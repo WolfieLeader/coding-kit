@@ -54,7 +54,9 @@ export const requireRouteSecurityTest: RuleModule = {
     if (baseName === "index" || baseName.endsWith("/index")) return {};
 
     const rootPrefix = normalized.slice(0, idx);
-    const candidates: string[] = [path.join(path.dirname(filename), `${path.basename(baseName)}${testSuffix}`)];
+    const ownFolder = path.dirname(filename);
+    const testFile = `${path.basename(baseName)}${testSuffix}`;
+    const candidates: string[] = [path.join(ownFolder, testFile), path.join(ownFolder, "tests", testFile)];
     if (options.testsDir !== undefined) {
       const cleanTestsDir = options.testsDir.replaceAll("\\", "/").replace(/^\/|\/$/g, "");
       candidates.push(path.join(rootPrefix, cleanTestsDir, `${baseName}${testSuffix}`));

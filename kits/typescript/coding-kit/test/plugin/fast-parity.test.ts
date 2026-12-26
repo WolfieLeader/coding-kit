@@ -228,14 +228,14 @@ describe("createOnce fast-path parity and spacing/oxfmt idempotency", () => {
     );
     expect(unwrapped).toEqual([]);
     // A CommonJS file can load a module with neither `import` nor `export` in its text.
-    expect(RULE_PRECHECKS["no-restricted-import-names"]?.('const h = require("react").createElement;', "a.js")).toBe(
-      true,
-    );
+    expect(
+      RULE_PRECHECKS["no-restricted-import-names"]?.('const h = require("react").createElement;', "a.js", []),
+    ).toBe(true);
   });
 
   it("reads no file that lacks what the rule needs", () => {
     // "import" holds "or", which let every file through.
-    expect(RULE_PRECHECKS["drizzle-sql-traps"]?.('import { add } from "./add.ts";', "a.ts")).toBe(false);
+    expect(RULE_PRECHECKS["drizzle-sql-traps"]?.('import { add } from "./add.ts";', "a.ts", [])).toBe(false);
   });
 
   it("keeps require-readable-spacing autofix idempotent with oxfmt --check and preserves CRLF", () => {

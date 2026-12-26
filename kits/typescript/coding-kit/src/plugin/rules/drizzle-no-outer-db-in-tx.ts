@@ -6,6 +6,7 @@ import {
   getRootIdentifierName,
   isAstNode,
   isTransparentWrapper,
+  nameOf,
   unwrapExpression,
   walkAst,
   type AstNode,
@@ -36,6 +37,11 @@ const NON_DB_CALL_OWNERS = new Set(["console", "expect", "assert", "Redacted", "
 const DRIZZLE_QUERIES = new Set(["select", "insert", "update", "delete", "execute"]);
 const TX_NAME = /^(?:tx|trx|transaction)$/;
 const DB_HANDLE = /(?:^|\.)(?:db|database)$/;
+
+interface DrizzleNoOuterDbInTxOptions {
+  /** Your own functions that open a transaction and hand it to their callback, such as `withTenant`. */
+  readonly openers?: readonly string[];
+}
 
 interface TxScope {
   readonly fnNode: AstNode;
@@ -105,8 +111,11 @@ function isEffectTransaction(call: AstNode, callback: AstNode): boolean {
   );
 }
 
-/** The scope that `call` opens: `db.transaction((tx) => …)`, or a helper whose callback runs queries on its `tx`. */
-function openedScope(call: AstNode): TxScope | undefined {
+/**
+ * The scope that `call` opens: `db.transaction((tx) => …)`, a helper that the options name, or one whose callback runs
+ * queries on its `tx`.
+ */
+function openedScope(call: AstNode, openers: ReadonlySet<string>): TxScope | undefined {
   const callee = unwrapExpression(call.callee);
   if (callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "transaction") {
     const callback = unwrapExpression(call.arguments?.[0]);
@@ -115,12 +124,14 @@ function openedScope(call: AstNode): TxScope | undefined {
     const txParamName = firstParamName(callback);
     return outerKey === undefined || outerKey === txParamName ? undefined : { fnNode: callback, outerKey, txParamName };
   }
+  const isOpener = openers.has(nameOf(callee) ?? "");
   for (const argument of call.arguments ?? []) {
     const callback = unwrapExpression(argument);
     if (callback === undefined || !isTxCallback(callback)) continue;
     const txParamName = firstParamName(callback);
-    if (txParamName === undefined || !TX_NAME.test(txParamName) || isEffectTransaction(call, callback)) continue;
-    if (runsQueriesOn(callback, txParamName)) return { fnNode: callback, outerKey: undefined, txParamName };
+    if (txParamName === undefined || !(isOpener || TX_NAME.test(txParamName))) continue;
+    if (isEffectTransaction(call, callback)) continue;
+    if (isOpener || runsQueriesOn(callback, txParamName)) return { fnNode: callback, outerKey: undefined, txParamName };
   }
   return undefined;
 }
@@ -154,9 +165,18 @@ export const drizzleNoOuterDbInTx: RuleModule = {
       outerDbInTx:
         "Used outer '{{outer}}' inside a transaction callback; use the transaction handle '{{tx}}' so this query runs inside the transaction and cannot deadlock the pool.",
     },
-    schema: [],
+    schema: [
+      {
+        type: "object",
+        properties: { openers: { type: "array", items: { type: "string", minLength: 1 } } },
+        additionalProperties: false,
+      },
+    ],
   },
   create(context) {
+    const { openers = [] } = (context.options?.[0] ?? {}) as DrizzleNoOuterDbInTxOptions;
+    const openerNames = new Set(openers);
+
     /** Whether `handle`, written as `key`, is from outside the callback of `scope`. */
     const isOuter = ({ outerKey, fnNode }: TxScope, handle: AstNode, key: string): boolean => {
       if (outerKey !== undefined) return key === outerKey;
@@ -187,7 +207,7 @@ export const drizzleNoOuterDbInTx: RuleModule = {
 
     return {
       CallExpression(node) {
-        const opened = openedScope(node);
+        const opened = openedScope(node, openerNames);
         if (opened !== undefined) pendingScopes.set(opened.fnNode, opened);
         const callee = unwrapExpression(node.callee);
         const isMethod = callee?.type === "MemberExpression";

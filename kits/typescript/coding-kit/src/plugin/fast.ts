@@ -1,6 +1,6 @@
 import type { AstNode, RuleContext, RuleModule, RuleVisitor, RuleVisitorWithHooks } from "./ast.ts";
 
-export type RulePrecheck = (text: string, filename: string) => boolean;
+export type RulePrecheck = (text: string, filename: string, options: readonly unknown[]) => boolean;
 
 function hasNonAscii(text: string): boolean {
   for (let i = 0; i < text.length; i += 1) {
@@ -41,7 +41,10 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
   // React Router's `replace(next)`, and a header in any case: `LOCATION`.
   "safe-redirect": (text) =>
     hasAnyOrUnicodeEscape(text, ["redirect", "Redirect", "replace", "href"]) || LOCATION.test(text),
-  "drizzle-no-outer-db-in-tx": (text) => hasAnyOrUnicodeEscape(text, ["transaction", "tx", "trx"]),
+  "drizzle-no-outer-db-in-tx": (text, _filename, [given]) => {
+    const { openers = [] } = (given ?? {}) as { readonly openers?: readonly string[] };
+    return hasAnyOrUnicodeEscape(text, ["transaction", "tx", "trx", ...openers]);
+  },
   "drizzle-write-needs-where": (text) => hasAnyOrUnicodeEscape(text, ["update", "delete"]),
   "drizzle-sql-traps": (text) => hasAnyOrUnicodeEscape(text, ["drizzle-orm"]),
   "drizzle-no-legacy-v0-api": (text) => hasAnyOrUnicodeEscape(text, ["relations", "enableRLS"]),
@@ -255,7 +258,7 @@ export function optimizeRule(name: string, rule: RuleModule): RuleModule {
           if (precheck !== undefined) {
             const text = context.sourceCode.text;
             const filename = context.filename;
-            if (!precheck(text, filename)) {
+            if (!precheck(text, filename, context.options ?? [])) {
               active = undefined;
               return false;
             }

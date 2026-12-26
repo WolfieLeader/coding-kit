@@ -4,6 +4,7 @@ import {
   collectJsxClassAttributeTokens,
   followConsts,
   getClassListFunctionName,
+  HOLE,
   type ClassToken,
 } from "../class-lists.ts";
 
@@ -11,8 +12,15 @@ const BRACKET_VALUE = /^[^[]*\[([^\]]+)\]/;
 const THEME_EXPR = /(?:var\(--[\w-]+(?:\s*,[^)]+)?\)|--spacing\([^)]+\)|env\(safe-area-inset-[a-z]+\))/g;
 const CUSTOM_PROP_DECL = /^--[\w-]+:/;
 const HAS_DIGIT = /\d/;
-/** `13px`, `1.5rem` and `.5em`, and not `0px`, which is the same in every theme. */
-const SIZE = /(?<![a-z\d.])(?!0+(?:\.0*)?(?:px|r?em)(?![a-z]))(?:\d+(?:\.\d+)?|\.\d+)(?:px|r?em)(?![a-z])/i;
+/**
+ * `13px`, `1.5rem`, `.5em`, `30ch` and `86dvh`, in any unit of length. Not `0px`, which is the same in every theme, nor
+ * `100dvh` and `100cqw`, which are the whole screen or box.
+ */
+const SIZE = (() => {
+  const box = "(?:[dls]?v|cq)(?:min|max|[bhiw])";
+  const unit = `(?:${box}|r?(?:cap|ch|em|ex|ic|lh)|px|pt|pc|cm|mm|in)(?![a-z])`;
+  return new RegExp(`(?<![a-z\\d.])(?!0+(?:\\.0*)?${unit}|100${box}(?![a-z]))(?:\\d+(?:\\.\\d+)?|\\.\\d+)${unit}`, "i");
+})();
 
 interface NoArbitraryValuesOptions {
   readonly classFunctions?: readonly string[];
@@ -23,7 +31,8 @@ interface NoArbitraryValuesOptions {
 function isDisallowedArbitraryUtility(utility: string, allowKeywordProperties: boolean): boolean {
   const match = BRACKET_VALUE.exec(utility);
   if (match === null) return false;
-  const inside = match[1] ?? "";
+  // Any number can fill a hole.
+  const inside = (match[1] ?? "").replaceAll(HOLE, "1");
   const stripped = inside.replace(THEME_EXPR, "");
   // A custom property may hold any value, such as a count or a side. Only a size has a scale to come from.
   if (CUSTOM_PROP_DECL.test(inside)) return SIZE.test(stripped);

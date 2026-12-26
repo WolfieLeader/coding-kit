@@ -514,6 +514,26 @@ function comparedSecret(
   return operands.some((node) => letsAnyTextIn(node, context) || isSent(node, context)) ? secret : undefined;
 }
 
+const SEARCHES = new Set(["includes", "indexOf"]);
+
+/**
+ * `signatures.includes(expected)` and `authHeader.includes(apiKey)`: each comes down to `===`. `token.includes(".")` asks
+ * what a text looks like, and `message.includes(token)` keeps a secret out of a message. `Set.has()` compares hashes.
+ */
+function isSecretAmongSecrets(
+  among: AstNode | null | undefined,
+  sought: AstNode | undefined,
+  context: RuleContext,
+): boolean {
+  if (getStringValue(resolveConstExpr(sought, context)) !== undefined) return false;
+  const holdsSecret = (node: AstNode | null | undefined): boolean => {
+    const names: string[] = [];
+    extractComparableNames(node, names, context);
+    return names.some((name) => isSecretLikeName(name.replace(/s$/, "")));
+  };
+  return holdsSecret(among) && (holdsSecret(sought) || isHmac(sought, context));
+}
+
 export const noPlainSecretCompare: RuleModule = {
   meta: {
     type: "problem",
@@ -571,6 +591,7 @@ export const noPlainSecretCompare: RuleModule = {
         let leftNode: AstNode | undefined;
         let rightNode: AstNode | undefined;
         let operatorLabel: string | undefined;
+        let throughBytes = true;
 
         if ((method === "equals" || method === "localeCompare") && args.length >= 1) {
           leftNode = callee.object ?? undefined;
@@ -589,11 +610,22 @@ export const noPlainSecretCompare: RuleModule = {
           leftNode = callee.object ?? undefined;
           rightNode = args[0];
           operatorLabel = ".compare()";
+        } else if (SEARCHES.has(method) && isSecretAmongSecrets(callee.object, args[0], context)) {
+          leftNode = callee.object ?? undefined;
+          rightNode = args[0];
+          operatorLabel = `.${method}()`;
+          throughBytes = false;
+        } else if (method === "is" && getIdentifierName(unwrapExpression(callee.object)) === "Object") {
+          leftNode = args[0];
+          rightNode = args[1];
+          operatorLabel = "Object.is()";
+          // Two buffers are never the same object, so their bytes are not what it compares.
+          throughBytes = false;
         } else {
           return;
         }
 
-        const secretName = comparedSecret(leftNode, rightNode, context, allowLiterals, true);
+        const secretName = comparedSecret(leftNode, rightNode, context, allowLiterals, throughBytes);
         if (secretName !== undefined) {
           context.report({
             node,

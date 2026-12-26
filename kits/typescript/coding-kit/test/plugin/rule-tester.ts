@@ -34,7 +34,9 @@ export function createTester(lang: "ts" | "tsx") {
         const precheck = RULE_PRECHECKS[name];
         if (precheck === undefined || cases.invalid.length === 0) return;
         it(`${title}: the precheck lets every invalid case through`, () => {
-          const skipped = cases.invalid.filter(({ code, filename }) => !precheck(code, filename ?? `file.${lang}`));
+          const skipped = cases.invalid.filter(
+            ({ code, filename, options }) => !precheck(code, filename ?? `file.${lang}`, options ?? []),
+          );
           expect(skipped.map(({ code }) => code)).toEqual([]);
         });
       });

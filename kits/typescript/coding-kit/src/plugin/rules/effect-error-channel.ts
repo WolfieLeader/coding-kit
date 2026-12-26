@@ -103,14 +103,21 @@ function getPromiseConcurrencyMethod(node: AstNode): string | undefined {
   return isJoin ? method : undefined;
 }
 
+/** `Effect`, the name that the file gives it, and `E.Effect` after `import * as E from "effect"`. */
+function isEffectModule(node: AstNode | null | undefined, effectNames: ReadonlySet<string>): boolean {
+  const target = unwrapExpression(node);
+  const name = getIdentifierName(target);
+  if (name !== undefined) return effectNames.has(name);
+  const owner = getIdentifierName(unwrapExpression(target?.object));
+  return owner !== undefined && effectNames.has(`${owner}.${getMemberPropertyName(target) ?? ""}`);
+}
+
 function getEffectMethod(node: AstNode | null | undefined, effectNames: ReadonlySet<string>): string | undefined {
   const target = unwrapExpression(node);
   if (target?.type !== "CallExpression") return undefined;
   const callee = unwrapExpression(target.callee);
   if (callee?.type !== "MemberExpression") return undefined;
-  const objName = getIdentifierName(unwrapExpression(callee.object));
-  if (objName === undefined || !effectNames.has(objName)) return undefined;
-  return getMemberPropertyName(callee);
+  return isEffectModule(callee.object, effectNames) ? getMemberPropertyName(callee) : undefined;
 }
 
 function unwrapPipeChain(
@@ -136,8 +143,7 @@ function isEffectVoidOrUndefined(node: AstNode | null | undefined, effectNames: 
   const target = unwrapExpression(node);
   if (target === undefined) return false;
   if (target.type === "MemberExpression" && getMemberPropertyName(target) === "void") {
-    const obj = getIdentifierName(unwrapExpression(target.object));
-    return obj !== undefined && effectNames.has(obj);
+    return isEffectModule(target.object, effectNames);
   }
   if (getEffectMethod(target, effectNames) === "succeed") {
     const arg = target.arguments?.[0];
@@ -331,8 +337,9 @@ function findRejectingCallInCallback(fn: AstNode | undefined): string | undefine
 /** The `Effect` method of a pipe step, called or not. */
 function getStepMethod(step: AstNode, effectNames: ReadonlySet<string>): string {
   const callee = unwrapExpression(step.type === "CallExpression" ? step.callee : step);
-  const isEffect = effectNames.has(getIdentifierName(unwrapExpression(callee?.object)) ?? "");
-  return callee?.type === "MemberExpression" && isEffect ? (getMemberPropertyName(callee) ?? "") : "";
+  return callee?.type === "MemberExpression" && isEffectModule(callee.object, effectNames)
+    ? (getMemberPropertyName(callee) ?? "")
+    : "";
 }
 
 /** The steps after `node` in `node.pipe(...)`. */
@@ -450,7 +457,7 @@ function isOnExitOnlyOnFailure(fnNode: AstNode | undefined, effectNames: Readonl
     const testCallee = unwrapExpression(test.callee);
     const isSuccessCheck =
       testCallee?.type === "MemberExpression" &&
-      getIdentifierName(unwrapExpression(testCallee.object)) === "Exit" &&
+      nameOf(testCallee.object) === "Exit" &&
       getMemberPropertyName(testCallee) === "isSuccess";
     return isSuccessCheck && isAstNode(target.consequent) && isEffectVoidOrUndefined(target.consequent, effectNames);
   };
@@ -603,10 +610,9 @@ export const effectErrorChannel: RuleModule = {
         }
         if (source === "effect") {
           for (const spec of node.specifiers ?? []) {
-            if (spec.type === "ImportSpecifier" && getPropertyName(spec.imported) === "Effect") {
-              const local = getIdentifierName(spec.local);
-              if (local !== undefined) effectNames.add(local);
-            }
+            const local = getIdentifierName(spec.local) ?? "";
+            if (spec.type === "ImportNamespaceSpecifier") effectNames.add(`${local}.Effect`);
+            else if (getPropertyName(spec.imported) === "Effect") effectNames.add(local);
           }
         } else if (source === "effect/Effect") {
           for (const spec of node.specifiers ?? []) {
@@ -768,11 +774,8 @@ export const effectErrorChannel: RuleModule = {
       },
       MemberExpression(node) {
         if (!importsEffect) return;
-        const objName = getIdentifierName(unwrapExpression(node.object));
         const method = getMemberPropertyName(node);
-        if (objName === undefined || !effectNames.has(objName) || method === undefined || method !== "ignoreCause") {
-          return;
-        }
+        if (method !== "ignoreCause" || !isEffectModule(node.object, effectNames)) return;
         // Only flag `Effect.ignoreCause` passed as an uncalled pipe step when no prior step in the pipe observed errors.
         const parent = node.parent;
         if (parent?.type !== "CallExpression" || parent.callee === node) return;

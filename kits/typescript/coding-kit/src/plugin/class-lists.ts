@@ -44,30 +44,63 @@ function pushTokens(text: string, node: AstNode, out: ClassToken[]): void {
   }
 }
 
-/** What a part of a class list stands for: itself, or the value of its const. */
-export type Follow = (node: AstNode | null | undefined) => AstNode | undefined;
+/** What a part of a class list stands for: itself, or what a const of this file holds for it. */
+export type Follow = (node: AstNode | null | undefined) => readonly AstNode[];
+
+const inPlace: Follow = (node) => {
+  const value = unwrapExpression(node);
+  return value === undefined ? [] : [value];
+};
+
+/** The value of a const. `sizes.lg` is one value of the object that `sizes` holds, and `sizes[size]` is any of them. */
+function valuesOf(node: unknown, context: RuleContext, depth = 6): readonly AstNode[] {
+  const value = isAstNode(node) ? resolveConstExpr(node, context) : undefined;
+  if (value === undefined || depth === 0) return [];
+  if (value.type !== "MemberExpression") return [value];
+  const key = getMemberPropertyName(value);
+  return valuesOf(value.object, context, depth - 1)
+    .flatMap((holder) => (holder.type === "ObjectExpression" ? (holder.properties ?? []) : []))
+    .filter((prop) => key === undefined || getPropertyName(prop.key, prop.computed === true) === key)
+    .flatMap((prop) => valuesOf(prop.value, context, depth - 1));
+}
 
 /** Follows a name to its const in this file, once for each const: every use of it holds the same classes. */
 export function followConsts(context: RuleContext): Follow {
   const followed = new Set<AstNode>();
   return (node) => {
-    const value = resolveConstExpr(node, context);
-    if (value === undefined || value === unwrapExpression(node)) return value;
-    if (followed.has(value)) return undefined;
-    followed.add(value);
-    return value;
+    const own = unwrapExpression(node);
+    return valuesOf(own, context).filter((value) => {
+      if (value === own) return true;
+      const isNew = !followed.has(value);
+      followed.add(value);
+      return isNew;
+    });
   };
+}
+
+/** Stands for a `${…}` between square brackets, as in `w-[${width}px]`. */
+export const HOLE = "…";
+/** Methods that give the classes of what they are called on. */
+const KEEPS_CLASSES = new Set(["concat", "filter", "join", "trim"]);
+
+/** The text of a template. A hole ends a class, except between brackets, where it is a part of one. */
+function templateText(node: AstNode): string {
+  return (node.quasis ?? []).reduce((text, { value }) => {
+    const isInBrackets = text.lastIndexOf("[") > Math.max(text.lastIndexOf("]"), text.search(/\s\S*$/));
+    return `${text}${isInBrackets ? HOLE : " "}${value.cooked ?? value.raw}`;
+  }, "");
 }
 
 /** Extract static Tailwind class tokens from JSX attributes or `cn`/`clsx`/`cva` arguments. */
 export function extractClassTokens(
   rawNode: AstNode | null | undefined,
   out: ClassToken[],
-  follow: Follow = unwrapExpression,
+  follow: Follow = inPlace,
 ): void {
-  const node = follow(rawNode);
-  if (node === undefined) return;
+  for (const node of follow(rawNode)) extractFrom(node, out, follow);
+}
 
+function extractFrom(node: AstNode, out: ClassToken[], follow: Follow): void {
   const str = getStringValue(node);
   if (str !== undefined) {
     pushTokens(str, node, out);
@@ -75,10 +108,7 @@ export function extractClassTokens(
   }
 
   if (node.type === "TemplateLiteral") {
-    for (const quasi of node.quasis ?? []) {
-      const cooked = quasi.value.cooked ?? quasi.value.raw;
-      if (cooked.length > 0) pushTokens(cooked, node, out);
-    }
+    pushTokens(templateText(node), node, out);
     for (const expr of node.expressions ?? []) {
       extractClassTokens(expr, out, follow);
     }
@@ -87,6 +117,21 @@ export function extractClassTokens(
 
   if (node.type === "JSXExpressionContainer") {
     extractClassTokens(node.expression, out, follow);
+    return;
+  }
+
+  if (node.type === "BinaryExpression" && node.operator === "+") {
+    extractClassTokens(node.left, out, follow);
+    extractClassTokens(node.right, out, follow);
+    return;
+  }
+
+  if (node.type === "CallExpression") {
+    const callee = unwrapExpression(node.callee);
+    const method = getMemberPropertyName(callee) ?? "";
+    if (!KEEPS_CLASSES.has(method)) return;
+    extractClassTokens(callee?.object, out, follow);
+    if (method === "concat") for (const part of node.arguments ?? []) extractClassTokens(part, out, follow);
     return;
   }
 
@@ -126,15 +171,16 @@ export function extractClassTokens(
   }
 }
 
-function extractCvaConfigTokens(configNode: AstNode | undefined, out: ClassToken[], follow?: Follow): void {
-  const config = unwrapExpression(configNode);
+function extractCvaConfigTokens(configNode: AstNode | undefined, out: ClassToken[], follow: Follow = inPlace): void {
+  const valueOf = (node: unknown): AstNode | undefined => (isAstNode(node) ? follow(node)[0] : undefined);
+  const config = valueOf(configNode);
   if (config?.type !== "ObjectExpression") return;
   const variantsProp = getObjectProperty(config, "variants");
-  const variantsObj = isAstNode(variantsProp?.value) ? unwrapExpression(variantsProp.value) : undefined;
+  const variantsObj = valueOf(variantsProp?.value);
   if (variantsObj?.type === "ObjectExpression") {
     for (const group of variantsObj.properties ?? []) {
       if (group.type !== "Property") continue;
-      const groupObj = isAstNode(group.value) ? unwrapExpression(group.value) : undefined;
+      const groupObj = valueOf(group.value);
       if (groupObj?.type !== "ObjectExpression") continue;
       for (const option of groupObj.properties ?? []) {
         if (option.type !== "Property") continue;
@@ -143,7 +189,7 @@ function extractCvaConfigTokens(configNode: AstNode | undefined, out: ClassToken
     }
   }
   const compoundProp = getObjectProperty(config, "compoundVariants");
-  const compoundArr = isAstNode(compoundProp?.value) ? unwrapExpression(compoundProp.value) : undefined;
+  const compoundArr = valueOf(compoundProp?.value);
   if (compoundArr?.type === "ArrayExpression") {
     for (const item of compoundArr.elements ?? []) {
       const obj = unwrapExpression(item);
@@ -182,6 +228,9 @@ export function collectCallClassTokens(callNode: AstNode, fnName: string, follow
   return tokens;
 }
 
+/** `className`, and a component's `contentClassName`, which goes to one of the elements in it. */
+const CLASS_ATTRIBUTE = /^class(?:Name)?$|ClassName$/;
+
 function getJsxAttributeName(node: AstNode): string | undefined {
   if (!isAstNode(node.name)) return undefined;
   if ((node.name.type === "JSXIdentifier" || node.name.type === "Identifier") && typeof node.name.name === "string") {
@@ -191,8 +240,7 @@ function getJsxAttributeName(node: AstNode): string | undefined {
 }
 
 export function collectJsxClassAttributeTokens(attrNode: AstNode, follow?: Follow): ClassToken[] {
-  const attrName = getJsxAttributeName(attrNode);
-  if (attrName !== "className" && attrName !== "class") return [];
+  if (!CLASS_ATTRIBUTE.test(getJsxAttributeName(attrNode) ?? "")) return [];
   const valueNode = isAstNode(attrNode.value) ? attrNode.value : undefined;
   if (valueNode === undefined) return [];
   const tokens: ClassToken[] = [];

@@ -21,11 +21,18 @@ import {
 
 interface NoInlineStylesOptions {
   readonly allowCustomProperties?: boolean;
+  /** Whether a component may put the `style` that it got on an element. */
+  readonly allowForwarded?: boolean;
   readonly allowKeys?: readonly string[];
 }
 
 /** Whether a style may set this property. */
 type Allows = (key: string) => boolean;
+
+interface Policy {
+  readonly allows: Allows;
+  readonly forwards: boolean;
+}
 
 /** Their callback gets an item of a list, and no component's props. */
 const LIST_METHODS = new Set(["flatMap", "forEach", "map"]);
@@ -155,11 +162,13 @@ function isNothing(node: AstNode): boolean {
 }
 
 /** Whether a style that is made elsewhere in this file, in a const or a function, sets only what it may. */
-function isAllowedStyle(raw: unknown, allows: Allows, context: RuleContext, depth = 8): boolean {
+function isAllowedStyle(raw: unknown, policy: Policy, context: RuleContext, depth = 8): boolean {
   const node = isAstNode(raw) ? unwrapExpression(raw) : undefined;
   if (node === undefined || depth === 0) return false;
-  if (isNothing(node) || isForwardedStyle(node, context)) return true;
-  const inside = (part: unknown): boolean => isAllowedStyle(part, allows, context, depth - 1);
+  if (isNothing(node)) return true;
+  if (isForwardedStyle(node, context)) return policy.forwards;
+  const { allows } = policy;
+  const inside = (part: unknown): boolean => isAllowedStyle(part, policy, context, depth - 1);
   switch (node.type) {
     case "ConditionalExpression":
       return inside(node.consequent) && inside(node.alternate);
@@ -183,13 +192,17 @@ function isAllowedStyle(raw: unknown, allows: Allows, context: RuleContext, dept
   }
 }
 
-type Report = (node: AstNode, messageId: "dynamicStyle" | "inlineStyle", data?: Record<string, string>) => void;
+type Report = (
+  node: AstNode,
+  messageId: "dynamicStyle" | "forwardedStyle" | "inlineStyle",
+  data?: Record<string, string>,
+) => void;
 
-function inspectStyleExpr(raw: unknown, allows: Allows, context: RuleContext, report: Report): void {
+function inspectStyleExpr(raw: unknown, policy: Policy, context: RuleContext, report: Report): void {
   const node = isAstNode(raw) ? unwrapExpression(raw) : undefined;
   if (node === undefined) return;
   const inspect = (part: unknown): void => {
-    inspectStyleExpr(part, allows, context, report);
+    inspectStyleExpr(part, policy, context, report);
   };
   switch (node.type) {
     case "JSXExpressionContainer": {
@@ -214,12 +227,14 @@ function inspectStyleExpr(raw: unknown, allows: Allows, context: RuleContext, re
         }
         const key = keyName(prop.key, prop.computed === true);
         if (key === undefined) report(prop, "dynamicStyle");
-        else if (!allows(key)) report(prop, "inlineStyle", { key });
+        else if (!policy.allows(key)) report(prop, "inlineStyle", { key });
       }
       return;
     }
     default: {
-      if (!isAllowedStyle(node, allows, context)) report(node, "dynamicStyle");
+      if (isAllowedStyle(node, policy, context)) return;
+      const isForwarded = !policy.forwards && isAllowedStyle(node, { ...policy, forwards: true }, context);
+      report(node, isForwarded ? "forwardedStyle" : "dynamicStyle");
     }
   }
 }
@@ -236,12 +251,15 @@ export const noInlineStyles: RuleModule = {
         "Avoid inline JSX style property `{{key}}`; use design-system classes or pass a CSS custom property (`--*`).",
       dynamicStyle:
         "Avoid opaque dynamic `style` objects that hide inline CSS properties; pass literal `--*` CSS custom properties, in place or in a `const` of this file, or forward the component's `style` prop.",
+      forwardedStyle:
+        "This puts a `style` that the component got on an element, so its callers can set any CSS, whatever type the prop has. Take a `className` or a variant, or set a `--*` custom property from a prop of its own.",
     },
     schema: [
       {
         type: "object",
         properties: {
           allowCustomProperties: { type: "boolean" },
+          allowForwarded: { type: "boolean" },
           allowKeys: { type: "array", items: { type: "string" } },
         },
         additionalProperties: false,
@@ -252,7 +270,10 @@ export const noInlineStyles: RuleModule = {
     const options = (context.options?.[0] ?? {}) as NoInlineStylesOptions;
     const allowCustomProps = options.allowCustomProperties !== false;
     const allowKeys = new Set<string>(options.allowKeys ?? []);
-    const allows: Allows = (key) => (allowCustomProps && key.startsWith("--")) || allowKeys.has(key);
+    const policy: Policy = {
+      allows: (key) => (allowCustomProps && key.startsWith("--")) || allowKeys.has(key),
+      forwards: options.allowForwarded !== false,
+    };
 
     return {
       JSXAttribute(node) {
@@ -263,7 +284,7 @@ export const noInlineStyles: RuleModule = {
             ? node.name.name
             : undefined;
         if (attrName !== "style") return;
-        inspectStyleExpr(node.value, allows, context, (target, messageId, data) => {
+        inspectStyleExpr(node.value, policy, context, (target, messageId, data) => {
           context.report({ node: target, messageId, ...(data !== undefined && { data }) });
         });
       },

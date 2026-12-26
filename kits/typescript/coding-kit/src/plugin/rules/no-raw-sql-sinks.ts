@@ -20,6 +20,10 @@ import { isChecked, originOf } from "../origin.ts";
 
 const RAW_SQL_RECEIVERS = new Set(["sql", "Prisma", "knex", "kysely"]);
 const QUERY_SINK_METHODS = new Set(["query", "execute", "exec", "prepare", "unsafe"]);
+/** They read rows one by one. A chat model has a `stream` too, so the text has to be a whole statement. */
+const ROW_BY_ROW_METHODS = new Set(["cursor", "stream"]);
+/** `client.query(new Cursor(text, values))`, and `new QueryStream(text, values)`. */
+const ROW_BY_ROW_PACKAGES = new Set(["pg-cursor", "pg-query-stream"]);
 const PG_DRIVER_METHODS = new Set(["query", "queryTyped", "stream", "copyFrom", "copyTo"]);
 
 const SQL_STATEMENT_START_PATTERNS: readonly RegExp[] = [
@@ -341,6 +345,7 @@ export const noRawSqlSinks: RuleModule = {
     const sqlIdentifierAliases = new Set<string>();
     const sqlObjectAliases = new Set<string>(RAW_SQL_RECEIVERS);
     const querySinkAliases = new Set<string>();
+    const rowByRowClasses = new Set<string>();
     let usesDrizzle = false;
     let usesPgDriver = false;
 
@@ -369,11 +374,14 @@ export const noRawSqlSinks: RuleModule = {
         : querySinkAliases.has(getIdentifierName(callee) ?? "");
     };
 
-    /** A query built before the call. `TemplateLiteral` reports the one that is written in it. */
-    const checkInterpolatedArg = (argument: AstNode): void => {
-      if (argument.type === "TemplateLiteral") return;
-      if (looksLikeSqlTemplate(argument, true, context)) {
-        context.report({ node: argument, messageId: "interpolatedSql" });
+    /** A query built before the call, also in `{ text }`. `TemplateLiteral` reports the one that is written in it. */
+    const checkInterpolatedArg = (argument: AstNode, insideSink = true): void => {
+      const given = resolveConstExpr(argument, context);
+      const isConfig = given?.type === "ObjectExpression";
+      const text = isConfig ? (getObjectProperty(given, "text") ?? getObjectProperty(given, "sql"))?.value : argument;
+      if (!isAstNode(text) || text.type === "TemplateLiteral") return;
+      if (looksLikeSqlTemplate(text, insideSink, context)) {
+        context.report({ node: text, messageId: "interpolatedSql" });
       }
     };
 
@@ -383,6 +391,9 @@ export const noRawSqlSinks: RuleModule = {
         if (source === undefined) return;
         if (isDrizzleSource(source)) usesDrizzle = true;
         if (isPgDriverSource(source)) usesPgDriver = true;
+        if (ROW_BY_ROW_PACKAGES.has(source)) {
+          for (const { local } of node.specifiers ?? []) rowByRowClasses.add(getIdentifierName(local) ?? "");
+        }
         if (TEXT_TAG_PACKAGES.has(source)) {
           for (const { local } of node.specifiers ?? []) sqlTags.delete(getIdentifierName(local) ?? "");
         }
@@ -494,6 +505,12 @@ export const noRawSqlSinks: RuleModule = {
           return;
         }
         if (isQuerySinkCall(node)) checkInterpolatedArg(firstArg);
+        else if (ROW_BY_ROW_METHODS.has(method ?? "")) checkInterpolatedArg(firstArg, false);
+      },
+      NewExpression(node) {
+        const query = node.arguments?.[0];
+        if (query !== undefined && rowByRowClasses.has(getIdentifierName(node.callee) ?? ""))
+          checkInterpolatedArg(query);
       },
       TemplateLiteral(node) {
         if ((node.expressions?.length ?? 0) === 0) return;
