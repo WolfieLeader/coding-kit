@@ -495,7 +495,7 @@ describe("CI workflow & container guards", () => {
     const path = fileURLToPath(new URL(`../../../github-actions/templates/${name}.yml`, import.meta.url));
     const concurrency = topLevelEntry(withoutComments(readFileSync(path, "utf8")), "concurrency");
     expect(concurrency).toContain(`group: ${name}-\${{ github.event_name == 'push' && github.sha || github.ref }}`);
-    expect(concurrency).toContain("cancel-in-progress: ${{ github.event_name != 'push' }}");
+    expect(concurrency).toContain(`cancel-in-progress: \${{ github.event_name != 'push' }}`);
   });
 
   it("rejects x86 runners, missing runner.arch in cache keys, a draft skip, unsafe downloads, ternaries and cancels, missing timeouts/persist-credentials, workflow PR paths, and extra jobs", () => {

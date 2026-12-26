@@ -523,17 +523,22 @@ func TestDynamoDBLock(t *testing.T) {
 		{"in its block", map[string]string{"main.tf": block(table)}, nil, []string{"main.tf:2: " + deprecated}},
 		{"with use_lockfile too", map[string]string{"main.tf": block(table + "use_lockfile = true\n")}, nil, nil},
 		{
-			"an empty name locks nothing", map[string]string{"main.tf": block("dynamodb_table = \"\"\n")},
-			[]string{"main.tf:2: " + tofuNone}, []string{"main.tf:2: " + none},
+			"an empty name locks nothing",
+			map[string]string{"main.tf": block("dynamodb_table = \"\"\n")},
+			[]string{"main.tf:2: " + tofuNone},
+			[]string{"main.tf:2: " + none},
 		},
 		{
-			"in one partial file of two", map[string]string{"main.tf": partial, "prod.s3.tfbackend": table, "stage.s3.tfbackend": "bucket = \"b\"\n"},
+			"in one partial file of two",
+			map[string]string{"main.tf": partial, "prod.s3.tfbackend": table, "stage.s3.tfbackend": "bucket = \"b\"\n"},
 			[]string{"stage.s3.tfbackend:1: " + tofuNone},
 			[]string{"prod.s3.tfbackend:1: " + deprecated, "stage.s3.tfbackend:1: " + none},
 		},
 		{
-			"a block's table and a partial file", map[string]string{"main.tf": block(table), "prod.s3.tfbackend": "bucket = \"b\"\n"},
-			nil, []string{"prod.s3.tfbackend:1: " + deprecated},
+			"a block's table and a partial file",
+			map[string]string{"main.tf": block(table), "prod.s3.tfbackend": "bucket = \"b\"\n"},
+			nil,
+			[]string{"prod.s3.tfbackend:1: " + deprecated},
 		},
 	} {
 		for engine, want := range map[string][]string{"tofu": tc.tofu, "terraform": tc.terraform} {
