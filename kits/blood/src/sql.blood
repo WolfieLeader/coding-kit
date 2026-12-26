@@ -559,7 +559,7 @@ priv fn refusal(mut db: bsqlite.Database, sql: str) -> Option<bsqlite.Error> nee
                 .Closed => .None
                 .Failed(e) => .Some(e)
                 .WrongOwner(still) => {
-                    release(move still)
+                    release(move still, 0)
                     .None
                 }
             }
@@ -567,10 +567,12 @@ priv fn refusal(mut db: bsqlite.Database, sql: str) -> Option<bsqlite.Error> nee
     }
 }
 
-/// A linear value has to end somewhere, and this one belongs to a database that is still open.
-priv fn release(move statement: bsqlite.Statement) {
+/// A linear value has to end somewhere, and this one belongs to a database that is still open. That can't be the one
+/// which prepared it, so a statement that comes back stops the program, where asking again would never end.
+priv fn release(move statement: bsqlite.Statement, tries: u64) {
+    assert tries == 0
     match move bsqlite.Statement.release_closed(move statement) {
         .None => {}
-        .Some(still) => release(move still)
+        .Some(still) => release(move still, tries + 1)
     }
 }

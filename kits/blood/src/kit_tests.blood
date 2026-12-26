@@ -367,7 +367,19 @@ test "a strange file is read in no time" {
     for i in 0..60 { doubled.push("    let v${i + 1} = \"$$v$i$$v$i\"\n") }
     let deep = "(".repeat(100_000)
     let holes = "\"$${".repeat(3000)
+    let ends: Vec<str> = []
+    // Each line has the value of the line before twice, in every way that a value can be in another one.
+    for form in ["let v@ = [v#, v#]", "let v@ = (v#, v#)", "let v@ = P { a: v#, b: v# }", "let v@ = .P(v#, v#)", "let v@ = P(v#, v#)", "let v@ = [v# for x in [1, 2]]", "let v@ = [v#, v#].map({ x => v# })", "let v@ = [v#, v#] v@.push(v@)", "let v@ = P { a: v# } v@.b = v@", "let v@ = http.HeaderBuf.new() v@.set(\"a\", v#) v@.set(\"b\", v#)"] {
+        let lines = ""
+        for i in 0..60 { lines.push("    ${form.replace("@", "${i + 1}").replace("#", "$i")}\n") }
+        ends.push("$lines    http.Client.get(v60)?.status\n}")
+    }
+    ends.push("    let xs = [v0, v0, v0]\n${"    xs = xs.flat_map({ x => xs })\n".repeat(60)}    http.Client.get(xs)?.status\n}")
+    // And each of these is a call of the kit in a call of the kit.
+    for part in ["a + ", "a || ", "return ", "try ", "move ", "1."] { ends.push("    let x = ${part.repeat(20_000)}1\n}") }
+    ends.push("    let p = P { a: v0 } p${".a".repeat(100_000)} = v0\n}")
     provide { std.sys.SystemFs } {
+        for end in ends { assert found_in("Package { name: \"app\" toolchain: \"0.0.19\" }", "$head$end")?.len() <= 1 }
         for end in ["$doubled    http.Client.get(v60)?.status\n}", "    let x = $deep", "    let x = $holes", "    match v0 { .Some(given) =>", "    let", "    try", "    v0 is ..", "    sql\"UPDATE$${(}$$id\"", "    std.json.encode()\n}", "    std.path.file_name_in(.Posix)\n}"] {
             assert found_in("Package { name: \"app\" toolchain: \"0.0.19\" }", "$head$end")?.len() <= 1
         }
@@ -419,6 +431,14 @@ test "a constant of a test says nothing of the program" {
 test "an address that a WebSocket calls with its own certificates is one of the caller" {
     let code = "fn f(req: http.Request, roots: tls.TrustStore) { http.WsConn.connect_with_roots(req.header(\"x-target\") ?? \"\", [], .None, http.WsDialConfig {}, roots)? }"
     provide { std.sys.SystemFs } { assert found_in("Package { name: \"app\" toolchain: \"0.0.19\" }", code)? == ["app/main.blood:1: request-url"] }
+}
+
+/// Two namespaces can each have a constant of one name. The one beside `LINK` is no whole site.
+test "a constant is read in its own namespace" {
+    let manifest = File { path: "package.blood", text: "Package { name: \"app\" toolchain: \"0.0.19\" }" }
+    let links = File { path: "links.blood", text: "namespace links\nconst SITE: str = \"https://\"\npub const LINK: str = SITE" }
+    let main = File { path: "main.blood", text: "namespace app\nconst SITE: str = \"https://img.example.com/\"\nfn f(req: http.Request) { http.Client.get(\"$${links.LINK}$${req.param(0) ?? \"\"}\")? }\nfn g(req: http.Request) { http.Client.get(\"$$SITE$${req.param(0) ?? \"\"}\")? }" }
+    provide { std.sys.SystemFs } { assert places(check_files([manifest, links, main])?) == ["main.blood:3: request-url"] }
 }
 
 /// The text four tokens on belongs to another line.
