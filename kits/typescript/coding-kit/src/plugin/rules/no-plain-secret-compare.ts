@@ -465,10 +465,22 @@ function namedSecret(
 /** What only a page or an extension has. Nobody but its own visitor can time what runs there. */
 const PAGE_GLOBALS = new Set(["chrome", "document", "localStorage", "sessionStorage", "window"]);
 
+/** The answer for each file: every comparison asks, and to find out takes a walk over the whole file. */
+const pages = new WeakMap<AstNode, boolean>();
+
 function runsInPage(compared: AstNode | undefined, context: RuleContext): boolean {
-  let found = false;
   const file = closest(compared, ({ type }) => type === "Program");
-  if (file === undefined || answersRequests(file)) return false;
+  if (file === undefined) return false;
+  let isPage = pages.get(file);
+  if (isPage === undefined) {
+    isPage = !answersRequests(file) && usesPageGlobals(file, context);
+    pages.set(file, isPage);
+  }
+  return isPage;
+}
+
+function usesPageGlobals(file: AstNode, context: RuleContext): boolean {
+  let found = false;
   walkAst(file, (node) => {
     // `page.evaluate(() => document.title)`: a program that drives a page.
     if (node.type === "CallExpression" && /^(?:evaluate|\$\$?eval)/.test(nameOf(node.callee) ?? "")) return false;

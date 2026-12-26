@@ -264,6 +264,41 @@ describe("require-image-dimensions", () => {
   });
 });
 
+/** The rule, which stops at a file that takes it more than 2 seconds. `createOnce` goes, since Oxlint prefers it. */
+async function timed(name: string): ReturnType<typeof getRule> {
+  const { rule } = await getRule(name);
+  const create: typeof rule.create = (context) => {
+    let spent = 0;
+    const visitor = Object.entries(rule.create(context)).map(([event, visit]) => [
+      event,
+      (node: never) => {
+        const start = performance.now();
+        visit?.(node);
+        spent += performance.now() - start;
+        if (spent > 2000) throw new Error(`${name} took ${String(Math.round(spent))} ms and isn't done`);
+      },
+    ]);
+    return Object.fromEntries(visitor);
+  };
+  return { name, rule: { meta: rule.meta, create } };
+}
+
+// Each comparison read the whole file again to learn whether a page runs it: 4,000 of them took over 10 seconds.
+const COMPARISONS = 4000;
+tester.run("no-plain-secret-compare (a long file of comparisons)", timed("no-plain-secret-compare"), {
+  valid: [],
+  invalid: [
+    {
+      name: "4,000 comparisons",
+      code: Array.from(
+        { length: COMPARISONS },
+        (_, at) => `export const is${String(at)} = (token: string) => token === storedToken;`,
+      ).join("\n"),
+      errors: COMPARISONS,
+    },
+  ],
+});
+
 const arbitrary = [{ messageId: "arbitraryValue" }];
 tester.run("no-arbitrary-values (every length, in every form)", getRule("no-arbitrary-values"), {
   valid: [
