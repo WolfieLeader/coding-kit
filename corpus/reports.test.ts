@@ -213,6 +213,24 @@ esac
     }
   });
 
+  it("is left alone by an import of run.ts, which starts no run", () => {
+    const cache = mkdtempSync(join(tmpdir(), "corpus-cache-"));
+    try {
+      const old = join(cache, "coding-kit-0a1b2c3d");
+      writeFileSync(old, "");
+      utimesSync(old, 0, 0);
+      const run = spawnSync(process.execPath, ["--input-type=module", "-e", 'await import("./run.ts");'], {
+        cwd: import.meta.dirname,
+        encoding: "utf8",
+        env: { CORPUS_CACHE: cache, PATH: cache },
+      });
+      expect(run.status, run.stderr).toBe(0);
+      expect(existsSync(old)).toBe(true);
+    } finally {
+      rmSync(cache, { recursive: true, force: true });
+    }
+  });
+
   it("is pruned by a run of the TypeScript kit alone", () => {
     const cache = mkdtempSync(join(tmpdir(), "corpus-cache-"));
     try {
