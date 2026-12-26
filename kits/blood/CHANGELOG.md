@@ -2,6 +2,14 @@
 
 All notable changes to the Blood kit (the Blood package `coding_kit` in `kits/blood`) are documented in this file. A tag `kits/blood/vX.Y.Z` releases the `## X.Y.Z` section.
 
+## Unreleased
+
+**Needs Blood `0.0.23`.** It also fixes loops that `0.0.21` and `0.0.22` compiled wrong.
+
+### Changed
+- **`raw-html` knows Blood's new `html` package:** a value in `html.Html.raw_trusted` or in the `raw_trusted` of an `html.Buffer`. Blood removed `http.SafeHtml` and `http.HtmlBuf`, so write `html.Html` and `html.Buffer`, `.raw_trusted` for `.raw`, `.element` for `.elem`, and add `html` to your `deps`.
+- **`store-in-git` is for older checkouts:** Blood now keeps its store in your user's cache folder, and no longer in `.blood/`.
+
 ## 0.4.1
 
 ### Added

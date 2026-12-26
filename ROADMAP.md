@@ -25,7 +25,7 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 | **Docker** | `hadolint` (+ ShellCheck), BuildKit, Compose Spec | Decided rules, copyable `.hadolint.yaml`, `check-docker.ts` for pins, users, UTC, `.dockerignore` and Compose security, distroless Dockerfile templates. | [docker](atlases/docker/README.md) |
 | **Kubernetes** | Kubernetes 1.38, Helm 4, `kubeconform`, `kube-linter`, Pod Security Admission | Decided checks, Pod Security restricted, Helm values & drain test templates. | [kubernetes](atlases/kubernetes/README.md) |
 | **Terraform** | OpenTofu 1.13 / Terraform 1.17, TFLint 0.66 (`aws`, `google`, `azurerm`) | Decided rules, copyable `tflint/*.hcl`, `check-terraform.ts` for lock files, pins, state locking and secrets. | [terraform](atlases/terraform/README.md) |
-| **Blood** *(experimental)* | Blood 0.0.22 | A Blood package: 33 checks for what the compiler and linter accept, in SQL, attacks and secrets, and a comparison for rewrites. Every `blood lint` rule decided, pinned installer. Blood is a pre-alpha, so the kit stays thin and moves with each release. | [blood](atlases/craft-orgs/blood.md), [ports](atlases/craft-orgs/blood-ports.md) |
+| **Blood** *(experimental)* | Blood 0.0.23 | A Blood package: 33 checks for what the compiler and linter accept, in SQL, attacks and secrets, and a comparison for rewrites. Every `blood lint` rule decided, pinned installer. Blood is a pre-alpha, so the kit stays thin and moves with each release. | [blood](atlases/craft-orgs/blood.md), [ports](atlases/craft-orgs/blood-ports.md) |
 | **Agent settings & Tools** | [`kits/repo/claude/settings.json`](kits/repo/claude/settings.json), `kits/repo/tools/tools.tsv` | Claude Code permission rules (secret reads, release tags, publishing, force pushes and git commands that throw work away denied; merges and deploys ask first; attribution off); checksum-verified macOS & Ubuntu CLI installers (`rg`, `fd`, `jq`, `yq`, `ast-grep`, `gh`, `betterleaks`, `osv-scanner`, `typos`, `lychee`, `rumdl`, `scc`, `shellcheck`, `shfmt`). | [cli-tools](atlases/cli-tools/README.md) |
 | **SDLC Templates, Skills & Reviewers** | `agentskills.io` spec, `SkillSpector` | Copyable lean `AGENTS.md`, diff-aware `.github/scripts/verify.ts`, `.githooks/`, feature-map verification CLI starter, TLA+ & property-test starters, tested TS runtime helpers, curated skills, fresh-context reviewer agents. | [agent-sdlc](atlases/agent-sdlc/README.md), [skills](atlases/skills/README.md) |
 
@@ -86,7 +86,6 @@ The nine attacks that no kit names depend on what the app allows. Seven have a t
 - [ ] **Two helpers to copy,** `safeUrl` and `resolveInside`, so that the reports on redirects and paths can name a way out.
 - [ ] **Two tests to copy:** `rls.sql` (every table with a tenant column has row-level security, and a second tenant sees nothing), and a GraphQL query that is too deep.
 - [ ] **A function that takes a session and never uses it** while it reads by ID. Try it on the corpus first.
-- [ ] **Blood:** a test without an assertion.
 
 ### Mistakes that shouldn't compile
 

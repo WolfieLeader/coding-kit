@@ -651,18 +651,18 @@ pub fn account(req: http.Request) -> http.Response {
 
 **Severity:** 🟠 High
 
-`http.SafeHtml` is Blood's promise that a text was escaped. `raw_trusted` and `.raw` give it to any text, and a tag in a name then runs as code in the page.
+`html.Html` is Blood's promise that a text was escaped. `raw_trusted` gives it to any text, and a tag in a name then runs as code in the page.
 
 ❌ The name isn't escaped:
 
 ```blood
 pub fn hello(req: http.Request) -> http.Response {
     let name = req.param(0) ?? ""
-    http.Response.html(200, http.SafeHtml.raw_trusted("<p>$name</p>"))
+    http.Response.html(200, html.Html.raw_trusted("<p>$name</p>"))
 }
 ```
 
-❌ The type goes past `http.SafeHtml`:
+❌ The type goes past `html.Html`:
 
 ```blood
 pub fn hello(req: http.Request) -> http.Response {
@@ -670,12 +670,12 @@ pub fn hello(req: http.Request) -> http.Response {
 }
 ```
 
-✅ `.elem` and `.text` escape what they get:
+✅ `.element` and `.text` escape what they get:
 
 ```blood
 pub fn hello(req: http.Request) -> http.Response {
-    let page = http.HtmlBuf.new()
-    page.elem("p", [], req.param(0) ?? "")
+    let page = html.Buffer.new()
+    page.element("p", [], req.param(0) ?? "")
     http.Response.html(200, page.finish())
 }
 ```
@@ -1158,13 +1158,13 @@ Package {
 }
 ```
 
-✅ `blood toolchain use 0.0.22` writes the line:
+✅ `blood toolchain use 0.0.23` writes the line:
 
 ```blood
 Package {
     name: "shop"
     version: "0.1.0"
-    toolchain: "0.0.22"
+    toolchain: "0.0.23"
 }
 ```
 
@@ -1172,7 +1172,7 @@ Package {
 
 **Severity:** 🟡 Medium
 
-`.blood/` holds results that later runs trust. One that comes from a pull request can hide an error.
+`.blood/` holds results that later runs trust. One that comes from a pull request can hide an error. Blood `0.0.23` keeps them in your user's cache folder instead, so this is for a checkout that an older release or `--db .blood/...` wrote to.
 
 ❌ `git ls-files` shows the store:
 
@@ -1193,4 +1193,4 @@ shop.blood
 
 ## Rules of `blood lint`
 
-[decisions.yaml](decisions.yaml) has all 60, on or off, and why. Blood 0.0.22 has no page that explains them, only [their code](https://github.com/anomalyco/blood/tree/v0.0.22/compiler/lint).
+[decisions.yaml](decisions.yaml) has all 60, on or off, and why. Blood 0.0.23 has no page that explains them, only [their code](https://github.com/anomalyco/blood/tree/v0.0.23/compiler/lint).

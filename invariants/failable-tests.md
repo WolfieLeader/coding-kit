@@ -2,9 +2,7 @@
 
 A test that checks nothing, or compares two constants, passes whatever the code does. It costs time and says the code works.
 
-Checked by `no-unfailable-test` (TypeScript) and `unfailabletest` (Go).
-
-> **No Blood case:** the kit has no rule for tests yet, and `blood test` passes an empty one.
+Checked by `no-unfailable-test` (TypeScript), `unfailabletest` (Go) and `assertless_test` (Blood).
 
 ## Bad: an empty test
 
@@ -20,6 +18,12 @@ package order
 import "testing"
 
 func TestAdd(t *testing.T) {} // bad
+```
+
+```blood main_tests.blood
+namespace app
+
+test "adds an order" {} // bad
 ```
 
 ## Bad: a constant compared with a constant
@@ -47,6 +51,8 @@ func TestPort(t *testing.T) {
 }
 ```
 
+> **No Blood case:** `blood lint` asks only whether a test checks anything.
+
 ## Bad: code runs and nothing checks it
 
 ```ts main.test.ts
@@ -72,6 +78,16 @@ func TestAdd(t *testing.T) { // bad
 
 > **Go differs:** `go test -race` fails on a data race with no assertion, and most such tests on public code check for a race or a panic on purpose.
 
+```blood main_tests.blood
+namespace app
+
+fn add(item: str) -> u64 { item.len() }
+
+test "adds an order" { // bad
+    let _ = add("book")
+}
+```
+
 ## Bad: a pause where the check should be
 
 ```ts main.test.ts
@@ -84,6 +100,8 @@ test("opens the shop", async ({ page }) => { // bad
 ```
 
 > **No Go case:** `testclock` and `forbidigo` report the pause itself.
+
+> **No Blood case:** `sleep_in_test` reports the pause itself.
 
 ## Good: the result is checked
 
@@ -107,6 +125,16 @@ func TestAdd(t *testing.T) {
 	if got := add("book"); got != 1 {
 		t.Fatalf("add() = %d, want 1", got)
 	}
+}
+```
+
+```blood main_tests.blood
+namespace app
+
+fn add(item: str) -> u64 { item.len() }
+
+test "adds an order" {
+    assert add("book") == 4
 }
 ```
 
@@ -144,6 +172,18 @@ func TestAdd(t *testing.T) {
 }
 ```
 
+```blood main_tests.blood
+namespace app
+
+fn add(item: str) -> u64 { item.len() }
+
+fn adds(item: str) { assert add(item) == 4 }
+
+test "adds an order" {
+    adds("book")
+}
+```
+
 ## Look-alike: a local value named like an import
 
 ```ts main.test.ts
@@ -172,3 +212,5 @@ func TestAdd(t *testing.T) {
 	}
 }
 ```
+
+> **No Blood case:** `assertless_test` reads no names.

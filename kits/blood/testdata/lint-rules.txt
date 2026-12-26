@@ -1,4 +1,4 @@
-# blood 0.0.22
+# blood 0.0.23
 ambient_libc warning
 assertless_test warning
 banned_knob_name advice

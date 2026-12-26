@@ -14,7 +14,7 @@ Every kit lives here, one folder per stack, with its decisions, its configs and 
 | [Docker](docker/README.md) | `hadolint`, ShellCheck, BuildKit, and Compose decisions, fixtures, copyable `.hadolint.yaml`, the `check-docker.ts` script for pinning, users, UTC, `.dockerignore` and Compose security, and distroless Go & Node Dockerfile templates |
 | [Kubernetes](kubernetes/README.md) | `kubeconform`, `kube-linter`, and Pod Security Admission decisions, fixtures, and Helm drain-budget test template |
 | [Terraform](terraform/README.md) | OpenTofu/Terraform and TFLint (4 rulesets) decisions, copyable `tflint/*.hcl`, the `check-terraform.ts` script, and fixtures |
-| [Blood](blood/README.md) | The `coding_kit` Blood package: 33 checks for what Blood 0.0.22 itself accepts, for SQL, attacks and secrets, and a comparison for programs being rewritten. Every `blood lint` rule decided, a pinned installer, and fixtures |
+| [Blood](blood/README.md) | The `coding_kit` Blood package: 33 checks for what Blood 0.0.23 itself accepts, for SQL, attacks and secrets, and a comparison for programs being rewritten. Every `blood lint` rule decided, a pinned installer, and fixtures |
 
 ## What every kit ships
 

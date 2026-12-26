@@ -71,17 +71,17 @@ pub fn show_account_shared(req: http.Request) -> http.Response {
 
 pub fn hello(req: http.Request) -> http.Response {
     let name = req.param(0) ?? ""
-    http.Response.html(200, http.SafeHtml.raw_trusted("<p>$name</p>"))
+    http.Response.html(200, html.Html.raw_trusted("<p>$name</p>"))
 }
 
 /// The text of a row, which a user wrote.
-pub fn comment(id: i64) -> http.SafeHtml needs { sql.Db } fails { sql.Error } {
+pub fn comment(id: i64) -> html.Html needs { sql.Db } fails { sql.Error } {
     let body = sql"SELECT body FROM comments WHERE id = $id".scalar<str>()?
-    http.SafeHtml.raw_trusted("<p>$body</p>")
+    html.Html.raw_trusted("<p>$body</p>")
 }
 
-pub fn bold(name: str) -> http.SafeHtml {
-    http.SafeHtml.raw_trusted("<b>".concat(name).concat("</b>"))
+pub fn bold(name: str) -> html.Html {
+    html.Html.raw_trusted("<b>".concat(name).concat("</b>"))
 }
 
 pub fn session_cookie(token: str) -> Option<str> {

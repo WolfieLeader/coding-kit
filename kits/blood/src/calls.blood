@@ -144,7 +144,6 @@ priv fn call_method(program: Program, code: [Token], i: u64, path: str, value: V
     take_call(code, i, args, mut r)
     if r.quest.aim != .Attack && answer_by_name(method, false, r) is .Some(answer) { return answer }
     let type_name = if value.what is .Parts { name, .. } { name.clone() } else { value.type_name.clone() }
-    if method == "raw" && last_part(type_name) == "HtmlBuf" && !args.is_empty() { arrive(.Page, i, args[0].from, args[0].value, mut r) }
     if !type_name.is_empty() && find_name(program, r.home, "$type_name.$method") is .Some(key) { return call_own(program, key, whole, mut r)? }
     if type_name == "sql.Select" { return found_nothing(code, i, method) }
     for arg in args { if arg.value.type_name == "sql.Select" { return found_nothing(code, i, method) } }
@@ -375,7 +374,7 @@ priv fn answer_value(method: str, args: Vec<Argument>) -> Value {
     case_value("Response", [("body", if has_text { args[args.len() - 1].value.clone() } else { text_value("", .Ours) })])
 }
 
-/// A method of an answer. One that says that its text is HTML goes past http.SafeHtml.
+/// A method of an answer. One that says that its text is HTML goes past html.Html.
 priv fn answer_call(i: u64, method: str, answer: Value, args: Vec<Argument>, mut r: Run) -> Value {
     let body = field_of(answer, "body") ?? return unknown(.Ours)
     let kind = ""
@@ -433,7 +432,7 @@ priv fn call_known(program: Program, code: [Token], i: u64, name: str, args: Vec
     if name.starts_with("http.Response.") { return answer_value(method, args) }
     // Each name and each value of a form is the caller's.
     if name == "http.Form.parse" { return if has_bad { Value { what: .Items([Value { what: .Items([unknown(.Theirs), bad_text(r)]) }, Value { what: .Items([bad_text(r), unknown(.Theirs)]) }]), owner: .Bad } } else { unknown(.Theirs) } }
-    if name.starts_with("http.HeaderBuf.") || name.starts_with("http.HtmlBuf.") { return case_value(if name.contains("Header") { "HeaderBuf" } else { "HtmlBuf" }, []) }
+    if name.starts_with("http.HeaderBuf.") || name.starts_with("html.Buffer.") { return case_value(if name.contains("Header") { "HeaderBuf" } else { "Buffer" }, []) }
     if name.starts_with("sql.") && !args.is_empty() && filter_call(method, args, mut r) is .Some(value) { return value }
     if name == "std.sys.command" && !args.is_empty() { return case_value("Command", [("program", args[0].value.clone()), ("args", Value { what: .Items([]) })]) }
     if name == "std.sys.arg" && args.len() == 2 {
