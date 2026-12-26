@@ -153,7 +153,7 @@ priv fn check_sql_text(code: [Token], program: Program, home: str, i: u64, mut f
         if query.index >= args.len() { continue }
         let expr = code[args[query.index].0..args[query.index].1]
         if query.is_direct && !has_quoted_hole(first_text(code, expr) ?? continue) { continue }
-        let text = source(code, program.known, expr, [])
+        let text = source(code, program.known, expr)
         if text is .Holds(value) {
             let fix = "write sql\"... $$value\", which binds it, sql.ident for a name, or pick between fixed texts with if or match"
             if !is_sql_call(t.text) { fix = "let `${t.text}` take a sql.Query, and give it sql\"... $$value\"" }
@@ -356,7 +356,7 @@ priv fn is_own_pair(a: str, b: str) -> bool {
 /// Whether one side of a `==` is a text that the code writes out, or a number, which is compared at once. Bytes
 /// are a list of numbers.
 priv fn is_no_guess(code: [Token], program: Program, side: [Token]) -> bool {
-    source(code, program.known, side, []) is .Fixed && !side.any({ t => t.kind is .Name && ["Vec", "["].any({ list => type_of_path(code, program, t.text) == list }) })
+    source(code, program.known, side) is .Fixed && !side.any({ t => t.kind is .Name && ["Vec", "["].any({ list => type_of_path(code, program, t.text) == list }) })
 }
 
 /// `token.expose() == given`.

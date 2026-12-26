@@ -217,8 +217,9 @@ priv fn count_inside(v: Value, limit: u64) -> u64 {
 /// A value that goes into another one, which costs the run a step for each value in it. In a few lines like
 /// `let b = [a, a]`, each twice as large as the last, no value could be read to its end.
 priv fn put_in(move v: Value, mut r: Run) -> Value {
-    r.steps += count_inside(v, MAX_RUN_STEPS)
-    v
+    let size = count_inside(v, MAX_LENGTH + 1)
+    r.steps += size
+    if size > MAX_LENGTH { unknown(v.owner) } else { v }
 }
 
 /// Whether a text has a part that can be anything.

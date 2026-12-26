@@ -247,6 +247,45 @@ test "code that refers to itself is read to its end" {
     }
 }
 
+/// Reading b through a first cuts the cycle at a. Reading b directly must still reach the parameter.
+test "a cycle cannot hide a value in a query" {
+    let code = r#"fn f(a: str) needs { sql.Db } {
+    let b = a
+    a = b
+    let r = a
+    r = "SELECT $b"
+    sql.exec(r, [])?
+}"#
+    let known = Known { fixed: Set.new(), built: Set.new() }
+    assert source(tokenize(code), known, tokenize("r")) is .Holds(_)
+    provide { std.sys.SystemFs } {
+        assert found_in("Package { name: \"app\" toolchain: \"0.0.23\" }", code)? == ["app/main.blood:6: sql-text"]
+    }
+}
+
+/// An answer cut short at the depth limit is no answer for a shorter path.
+test "the source budget limits work without saving partial answers" {
+    let known = Known { fixed: Set.new(), built: Set.new() }
+    let code = tokenize("fn f(x: str) { let a = x }")
+    let trail = Trail { path: ["b", "c", "d", "e", "f", "g", "h"] }
+    assert name_source(code, known, "a", mut trail) is .Unknown
+    assert !trail.settled.contains("a")
+    trail.path.truncate(0)
+    assert name_source(code, known, "a", mut trail) is .Given(_)
+    let full = Trail { count: MAX_NAMES }
+    assert name_source(code, known, "a", mut full) is .Unknown
+    assert full.settled.is_empty()
+}
+
+/// A single nested value cannot grow beyond the limit even at the last step of a run.
+test "a nested list stops growing at the length limit" {
+    let r = Run { quest: Quest {}, home: "", call: (0, 0) }
+    let values = [unit() for _ in 0..MAX_LENGTH]
+    let list = Value { what: .Items([Value { what: .Items(values) }]) }
+    assert put_in(move list, mut r).what is .Unknown
+    assert r.steps > MAX_RUN_STEPS
+}
+
 /// Each line reads the text of the one before, so reading all of them for each took minutes.
 test "a text that many lines add to is read once" {
     let lines = "    text = text.concat(\" AND seen\")\n".repeat(200)

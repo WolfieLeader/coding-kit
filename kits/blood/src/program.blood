@@ -294,7 +294,7 @@ priv fn add_built(units: Vec<Unit>, mut known: Known) -> bool {
             let code = unit.code[part.from..part.to]
             let at = keyword(code)
             if part.name.is_empty() || !is_at(code, at, "fn") { continue }
-            let is_built = known.built.contains("${part.name}()") || gives_text(code) && returned(code).any({ r => source(code, known, code[r.0..r.1], []) is .Holds(_) })
+            let is_built = known.built.contains("${part.name}()") || gives_text(code) && returned(code).any({ r => source(code, known, code[r.0..r.1]) is .Holds(_) })
             for name in ["${code[at + 1].text}()", "${part.name}()"] { found.insert(name.clone(), is_built && (found.get(name) ?? true)) }
         }
     }
@@ -331,7 +331,7 @@ priv fn gives_fixed(code: [Token], known: Known) -> bool {
     if !is_at(code, arrow, "-") { return false }
     if is_number(code, arrow + 2) { return true }
     let all = returned(code)
-    gives_text(code) && !all.is_empty() && all.all({ r => source(code, known, code[r.0..r.1], []) is .Fixed })
+    gives_text(code) && !all.is_empty() && all.all({ r => source(code, known, code[r.0..r.1]) is .Fixed })
 }
 
 /// The functions that ask for the database and are only used in `provide { sql.InTx(...) }`, or in
@@ -387,7 +387,7 @@ priv fn add_texts(mut program: Program) -> bool {
                 for text in query_texts(code, program, part.home, i) {
                     if text.index >= args.len() || is_sql_piece(code[i].text) { continue }
                     let (from, to) = args[text.index]
-                    let .Given(given) = source(code, program.known, code[from..to], []) else { continue }
+                    let .Given(given) = source(code, program.known, code[from..to]) else { continue }
                     let own = QueryText { index: f.parameters.find_index({ p => p == given }) ?? continue, is_direct: text.is_direct }
                     if !f.texts.contains(own) { found.push((part.name.clone(), own)) }
                 }
