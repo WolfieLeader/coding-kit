@@ -44,7 +44,7 @@ func (c *checker) text(e ast.Expr, result int, joined bool) source {
 	case tv.Type == nil:
 	case httpreq.IsRequest(tv.Type):
 		return request
-	case isError(tv.Type):
+	case typeutil.IsError(tv.Type):
 		if v := c.varOf(e); v != nil && v.Parent() == v.Pkg().Scope() {
 			return ours // errors.New("no rows"), and no value
 		}

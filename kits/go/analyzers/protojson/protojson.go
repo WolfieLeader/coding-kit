@@ -15,7 +15,6 @@ package protojson
 import (
 	"go/ast"
 	"go/types"
-	"slices"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
@@ -50,7 +49,7 @@ func run(pass *analysis.Pass) (any, error) {
 
 			call, _ := n.(*ast.CallExpr)
 			arg, methods := jsonValue(pass, call)
-			if t := pass.TypesInfo.TypeOf(arg); arg != nil && isMessage(t) && !hasMethod(t, methods) {
+			if t := pass.TypesInfo.TypeOf(arg); arg != nil && isMessage(t) && !typeutil.HasMethod(t, methods...) {
 				pass.Reportf(arg.Pos(), "a protobuf message goes through google.golang.org/protobuf/encoding/protojson, not encoding/json: "+
 					"encoding/json writes proto field names instead of lowerCamelCase, and breaks oneofs, enums and well-known types")
 			}
@@ -95,14 +94,6 @@ func jsonValue(pass *analysis.Pass, call *ast.CallExpr) (ast.Expr, []string) {
 	}
 
 	return nil, nil
-}
-
-// hasMethod says whether t has one of methods, which then encodes or decodes
-// it in place of the struct fields (often with protojson itself).
-func hasMethod(t types.Type, methods []string) bool {
-	mset := types.NewMethodSet(t)
-
-	return slices.ContainsFunc(methods, func(name string) bool { return mset.Lookup(nil, name) != nil })
 }
 
 // isMessage says whether t, or a pointer to it, has the method

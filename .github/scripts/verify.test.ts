@@ -117,6 +117,52 @@ describe("selectSteps", () => {
     }
   });
 
+  // analysistest loads real packages from source, which -race makes about four times slower. TestStrangeCode runs
+  // every analyzer, so it alone keeps the race detector there.
+  it.each([
+    [
+      "kits/go/analyzers",
+      [
+        "test -race -count=1 -run ^TestStrangeCode$ .",
+        expect.stringMatching(/^test (?:-p \d+ )?-count=1 -coverpkg=\.\/\.\.\. -coverprofile=\S+ \.\/\.\.\.$/),
+      ],
+    ],
+    [
+      "kits/go/validate",
+      [expect.stringMatching(/^test (?:-p \d+ )?-race -count=1 -coverpkg=\.\/\.\.\. -coverprofile=\S+ \.\/\.\.\.$/)],
+    ],
+  ])("runs the tests of %s for data races and for coverage", (module, commands) => {
+    const step = selectSteps(undefined).find(({ name }) => name === `go test (${module})`);
+    const dir = mkdtempSync(join(tmpdir(), "race-"));
+    try {
+      const log = join(dir, "log");
+      writeFileSync(
+        join(dir, "go"),
+        `#!/bin/sh\n[ "$1" = test ] && echo "$*" >>"${log}" && exit\nprintf 'total:\\t(statements)\\t100.0%%\\n'\n`,
+        { mode: 0o755 },
+      );
+      const env = { ...process.env, PATH: `${dir}:${String(process.env["PATH"])}` };
+      expect(spawnSync("sh", [...(step?.args ?? [])], { env }).status).toBe(0);
+      expect(readFileSync(log, "utf8").trim().split("\n")).toEqual(commands);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // `go test -run` passes when no test has the name.
+  it("races a test that runs every analyzer", () => {
+    const source = readFileSync(resolve(root, "kits/go/analyzers/strange_test.go"), "utf8");
+    expect(source).toMatch(/^func TestStrangeCode\(t \*testing\.T\) \{$/m);
+    expect(source).toContain("Requires: analyzers.All(),");
+  });
+
+  // -count=1 would turn off Go's test cache, which answers a second run in a second.
+  it("lets Go's test cache answer for a module that a change left alone", () => {
+    const steps = selectSteps(["go.mod"]).filter((step) => step.name.startsWith("go test"));
+    expect(steps.map((step) => step.name)).toEqual(["go test (root)", "go test (kits/go/analyzers)"]);
+    expect(steps.filter((step) => /-count|-race|-cover/.test(step.args.join(" ")))).toEqual([]);
+  });
+
   // Two runs of Blood in one package stop each other, so each waits for the one before it.
   it("runs the Blood kit's own steps one after the other when it changes", () => {
     const steps = selectSteps(["kits/blood/src/sql.blood"]).filter((step) => step.program === "blood");

@@ -2,6 +2,11 @@
 
 All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-kit/kits/go/analyzers`) are documented in this file. A tag `kits/go/analyzers/vX.Y.Z` releases the `## X.Y.Z` section.
 
+## Unreleased
+
+### Added
+- **`unreadcase` reports a field of a test table that the test never reads,** such as a `wantErr` that some cases set and no line checks. It is on, so a project that passed 0.4.1 can get new reports: use the field, or delete it. It says nothing when a case or the table is used whole, as in `run(t, tt)`.
+
 ## 0.4.1
 
 ### Highlights

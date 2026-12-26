@@ -41,6 +41,7 @@ import (
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/tokencheck"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/txscope"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/unfailabletest"
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/unreadcase"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/validatetag"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/websocketorigin"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/wirealloc"
@@ -114,6 +115,7 @@ func Custom() []*analysis.Analyzer {
 		tokencheck.Analyzer,
 		txscope.Analyzer,
 		unfailabletest.Analyzer,
+		unreadcase.Analyzer,
 		validatetag.Analyzer,
 		websocketorigin.Analyzer,
 		wirealloc.Analyzer,

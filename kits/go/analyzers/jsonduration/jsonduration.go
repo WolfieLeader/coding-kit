@@ -269,7 +269,7 @@ func checkReached(pass *analysis.Pass, call v2Call, seen map[*types.Var]bool) {
 				continue
 			}
 
-			if inner, isNamed := embedded(field, st.Tag(i)); isNamed && !hasMethod(inner, call.methods) {
+			if inner, isNamed := embedded(field, st.Tag(i)); isNamed && !typeutil.HasMethod(types.NewPointer(inner), call.methods...) {
 				if innerStruct, isStruct := inner.Underlying().(*types.Struct); isStruct && !visited[inner] {
 					visited[inner] = true
 					walkFields(inner.Obj().Name(), innerStruct, names)
@@ -301,7 +301,7 @@ func checkReached(pass *analysis.Pass, call v2Call, seen map[*types.Var]bool) {
 		case *types.Struct:
 			walkFields("struct", u, nil)
 		case *types.Named:
-			if st, isStruct := u.Underlying().(*types.Struct); isStruct && !hasMethod(u, call.methods) {
+			if st, isStruct := u.Underlying().(*types.Struct); isStruct && !typeutil.HasMethod(types.NewPointer(u), call.methods...) {
 				walkFields(u.Obj().Name(), st, nil)
 			}
 		}
@@ -387,13 +387,6 @@ func hasFormat(tag string) bool {
 	return typeutil.HasTagOption(opts, "format")
 }
 
-// hasMethod says whether t, or a pointer to it, has one of methods.
-func hasMethod(t *types.Named, methods []string) bool {
-	set := types.NewMethodSet(types.NewPointer(t))
-
-	return slices.ContainsFunc(methods, func(name string) bool { return set.Lookup(nil, name) != nil })
-}
-
 // encodesItself says whether st is the body of a type declared with a JSON method of its own.
 func encodesItself(pass *analysis.Pass, st *ast.StructType, stack []ast.Node) bool {
 	spec, ok := stack[len(stack)-2].(*ast.TypeSpec)
@@ -403,7 +396,7 @@ func encodesItself(pass *analysis.Pass, st *ast.StructType, stack []ast.Node) bo
 
 	named, ok := types.Unalias(pass.TypesInfo.Defs[spec.Name].Type()).(*types.Named)
 
-	return ok && spec.Type == st && (hasMethod(named, marshalMethods) || hasMethod(named, unmarshalMethods))
+	return ok && spec.Type == st && (typeutil.HasMethod(types.NewPointer(named), marshalMethods...) || typeutil.HasMethod(types.NewPointer(named), unmarshalMethods...))
 }
 
 // checkFields reports each json-tagged field that v2 fails on, and adds it to

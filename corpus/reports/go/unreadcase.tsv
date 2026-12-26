@@ -1,0 +1,22 @@
+real	e2b-dev/infra/packages/api/internal/handlers/sandbox_create_test.go:505:3	six cases expect resources and nothing looks at them
+real	e2b-dev/infra/packages/api/internal/handlers/sandbox_create_test.go:509:3	each case lists volume types that never reach the code
+real	e2b-dev/infra/packages/api/internal/template-manager/template_manager_test.go:55:3	the cases set wantErr instead; an err written here is never compared
+real	kenn-io/agentsview/internal/db/query_dialect_test.go:338:3	the arguments are compared with a list in the loop; one written here is never compared
+real	kenn-io/agentsview/internal/db/query_dialect_test.go:60:3	the arguments are compared with one list outside the table; one written here is never compared
+real	kenn-io/agentsview/internal/importer/importer_test.go:2118:3	the loop always sets up a full archive, whatever a case would say
+real	kenn-io/agentsview/internal/parser/tau_test.go:103:3	the loop never looks at an error, so a case that wants one passes
+real	kenn-io/agentsview/internal/parser/vscode_copilot_test.go:834:3	a check written for a case is never called
+false	kenn-io/agentsview/internal/sync/claude_format_test.go:106:3	says for the reader which agent wrote the two files, and each file names it too
+false	kenn-io/msgvault/cmd/msgvault/cmd/mcp_person_brief_operations_test.go:111:3	names for the reader the route that the edit beside it breaks
+false	kenn-io/msgvault/cmd/msgvault/cmd/person_facts_test.go:310:3	says for the reader what each command sends, and the lines below the loop check it
+real	kenn-io/msgvault/cmd/msgvault/cmd/serve_lifecycle_test.go:51:3	the tables are listed a second time below, so a new ledger here goes unchecked
+real	kenn-io/msgvault/cmd/msgvault/cmd/serve_reply_draft_test.go:292:3	the loop wants an empty mailbox, whatever a case would say
+real	kenn-io/roborev/internal/config/search_test.go:169:3	the loop wants no error, whatever a case would say
+real	openfga/openfga/cmd/run/run_test.go:1843:3	the loop wants no error, whatever a case would say
+real	openfga/openfga/pkg/server/commands/list_objects_shadow_test.go:108:3	the case for a switched-off shadow sets 0, which never reaches the query
+real	openfga/openfga/pkg/server/commands/list_objects_shadow_test.go:188:3	each case sets a percentage that never reaches the query
+real	openfga/openfga/pkg/server/commands/list_objects_shadow_test.go:191:3	the panic is compared with a fixed text; an error written here is never compared
+real	openfga/openfga/pkg/server/commands/list_objects_shadow_test.go:696:3	a wait group written for a case never reaches the query
+real	openfga/openfga/pkg/server/commands/read_authzmodel_test.go:46:3	the loop builds its own request, so the one of the case is never sent
+real	openfga/openfga/pkg/server/commands/read_authzmodel_test.go:47:3	the mock returns its own model; the one of the case is never stored
+real	openfga/openfga/pkg/server/test/reverse_expand.go:33:3	more than 30 cases expect a query count that nothing compares

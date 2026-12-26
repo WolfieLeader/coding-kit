@@ -386,20 +386,7 @@ func isOfAbout(info *types.Info, e ast.Expr) bool {
 
 	name := typeutil.UsedIdent(of)
 
-	return name != nil && isAbout(name.Name) || isAbout(typeName(info.TypeOf(of)))
-}
-
-// typeName returns User for User and *User, and "" for a type without a name.
-func typeName(t types.Type) string {
-	if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
-		t = ptr.Elem()
-	}
-
-	if of, ok := types.Unalias(t).(*types.Named); ok {
-		return of.Obj().Name()
-	}
-
-	return ""
+	return name != nil && isAbout(name.Name) || isAbout(typeutil.TypeName(info.TypeOf(of)))
 }
 
 // isWrittenOut reports a value that the code itself holds, as "********".
@@ -884,7 +871,7 @@ func (a *answer) leaksIn(t types.Type, isAddressable bool) []leak {
 			return leaks
 		}
 
-		if t == nil || len(known) > typeutil.MaxTypes || a.writesItself(t, isAddressable) || isAbout(typeName(t)) {
+		if t == nil || len(known) > typeutil.MaxTypes || a.writesItself(t, isAddressable) || isAbout(typeutil.TypeName(t)) {
 			return nil
 		}
 

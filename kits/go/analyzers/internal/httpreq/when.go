@@ -437,14 +437,14 @@ func (s *Scope) isAnswer(e ast.Expr, is bool) bool {
 
 // isOurs reads x == y, or x != y.
 func (s *Scope) isOurs(x, y ast.Expr, isEqual bool, isIt func(ast.Expr) bool) bool {
-	if isError(s.Info.TypeOf(x)) {
+	if typeutil.IsError(s.Info.TypeOf(x)) {
 		call := s.ErrorOf(x)
 
 		return isEqual && s.Info.Types[y].IsNil() && call != nil && s.accepts(call, isIt)
 	}
 
 	switch value := s.Info.Types[y].Value; {
-	case s.isNothing(y): // tenants[host] != nil
+	case s.IsNothing(y): // tenants[host] != nil
 		return !isEqual && slices.ContainsFunc(s.Held(x), func(held ast.Expr) bool { return s.finds(held, isIt) })
 	case value != nil && value.Kind() == constant.Int:
 		return s.isFound(x, token.EQL, value, isEqual, isIt)
@@ -461,7 +461,8 @@ func (s *Scope) isOwnHost(e ast.Expr) bool {
 	return ok && sel.Sel.Name == "Host"
 }
 
-func (s *Scope) isNothing(e ast.Expr) bool {
+// IsNothing reports nil and "".
+func (s *Scope) IsNothing(e ast.Expr) bool {
 	tv := s.Info.Types[e]
 
 	return tv.IsNil() || tv.Value != nil && tv.Value.Kind() == constant.String && constant.StringVal(tv.Value) == ""
@@ -733,7 +734,7 @@ func (s *Scope) IsAnswer(f Fact) bool {
 	return f.Says(func(f Fact) bool {
 		switch e := f.Cond.(type) {
 		case *ast.BinaryExpr:
-			return f.Is == (e.Op == token.EQL) && isError(s.Info.TypeOf(e.X)) && noSuch.MatchString(types.ExprString(e.Y))
+			return f.Is == (e.Op == token.EQL) && typeutil.IsError(s.Info.TypeOf(e.X)) && noSuch.MatchString(types.ExprString(e.Y))
 		case *ast.CallExpr:
 			return f.Is && typeutil.IsFunc(typeutil.CalleeFunc(s.Info, e), "errors", "Is") && !s.isFilledByOne(e) &&
 				noSuch.MatchString(types.ExprString(e.Args[1]))

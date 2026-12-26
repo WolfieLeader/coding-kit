@@ -14,7 +14,6 @@ package massassign
 
 import (
 	"go/ast"
-	"go/constant"
 	"go/token"
 	"go/types"
 	"reflect"
@@ -203,7 +202,7 @@ func (b body) sets(field string, use ast.Node) bool {
 func (b body) asks(field string, use ast.Node) bool {
 	return slices.ContainsFunc(b.When(use), func(f httpreq.Fact) bool {
 		return f.Says(func(f httpreq.Fact) bool {
-			if e, ok := f.Cond.(*ast.BinaryExpr); ok && (isEmpty(b.Info, e.X) || isEmpty(b.Info, e.Y)) {
+			if e, ok := f.Cond.(*ast.BinaryExpr); ok && (b.IsNothing(e.X) || b.IsNothing(e.Y)) {
 				return false
 			}
 
@@ -217,12 +216,6 @@ func (b body) asks(field string, use ast.Node) bool {
 			return found
 		})
 	})
-}
-
-func isEmpty(info *types.Info, e ast.Expr) bool {
-	tv := info.Types[e]
-
-	return tv.IsNil() || tv.Value != nil && tv.Value.Kind() == constant.String && constant.StringVal(tv.Value) == ""
 }
 
 // isField reports in.OwnerID.

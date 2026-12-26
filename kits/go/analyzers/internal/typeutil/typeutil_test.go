@@ -61,9 +61,20 @@ func TestIsTestFile(t *testing.T) {
 	}{
 		{"code that ships", "package a\n\nimport \"net/http\"\n", false},
 		{"a helper", "package a\n\nimport \"testing\"\n", true},
+		{"code that ships and asks whether it is tested", "package a\n\nimport \"testing\"\n\nvar quiet = testing.Testing()\n", false},
 		{"a stand-in server that compares with testify", "package a\n\nimport \"github.com/stretchr/testify/assert\"\n", true},
 	} {
-		if got := typeutil.IsTestFile(&analysis.Pass{Fset: token.NewFileSet()}, parse(t, tc.src)); got != tc.want {
+		f := parse(t, tc.src)
+		info := &types.Info{Uses: map[*ast.Ident]types.Object{}}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok {
+				pkg := types.NewPackage("testing", "testing")
+				info.Uses[sel.Sel] = types.NewFunc(token.NoPos, pkg, sel.Sel.Name, types.NewSignatureType(nil, nil, nil, nil, nil, false))
+			}
+
+			return true
+		})
+		if got := typeutil.IsTestFile(&analysis.Pass{Fset: token.NewFileSet(), TypesInfo: info}, f); got != tc.want {
 			t.Errorf("%s: IsTestFile = %v, want %v", tc.name, got, tc.want)
 		}
 	}
