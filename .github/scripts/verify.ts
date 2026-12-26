@@ -65,16 +65,22 @@ const goModules = gitLines(["ls-files", "go.mod", "*/go.mod"])
 const coverageFloor = 90;
 const publishedGoModules = ["kits/go/analyzers", "kits/go/validate"];
 
-// Runs a module's tests, then compares the total of `go tool cover` with $2. Optional $1 caps `-p`.
+// The test that runs every analyzer at once, on a package and its tests. The race detector watches it alone:
+// analysistest loads the packages of each fixture from source, and -race makes that about four times slower.
+const raceOnly: Readonly<Record<string, string>> = { "kits/go/analyzers": "TestStrangeCode" };
+
+// Runs a module's tests, then compares the total of `go tool cover` with $3. Optional $1 caps `-p`, and
+// optional $2 names the one test that runs with -race, before the others run without it.
 const goTestWithFloor = `
 profile=$(mktemp) || exit
 trap 'rm -f "$profile"' EXIT
-if [ -n "$1" ]; then
-  go test -p "$1" -race -count=1 -coverpkg=./... -coverprofile="$profile" ./... || exit
-else
-  go test -race -count=1 -coverpkg=./... -coverprofile="$profile" ./... || exit
+race=-race
+if [ -n "$2" ]; then
+  go test -race -count=1 -run "^$2$" . || exit
+  race=
 fi
-go tool cover -func="$profile" | awk -v floor="$2" '
+go test \${1:+-p "$1"} $race -count=1 -coverpkg=./... -coverprofile="$profile" ./... || exit
+go tool cover -func="$profile" | awk -v floor="$3" '
   /^total:/ { seen++; reached = $NF + 0 }
   END { if (seen != 1) { print "go tool cover printed no total"; exit 1 }
     print "the tests reach " reached "% of the code, and at least " floor "% is asked"; exit reached < floor }'
@@ -560,7 +566,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
       runFull && publishedGoModules.includes(dir)
         ? {
             program: "sh",
-            args: ["-c", goTestWithFloor, "sh", goPackageCap, String(coverageFloor)],
+            args: ["-c", goTestWithFloor, "sh", goPackageCap, raceOnly[dir] ?? "", String(coverageFloor)],
           }
         : { program: "go", args: goArgs };
     steps.push({ ...test, name: `go test (${label})`, cwd: dir, suite: true });
