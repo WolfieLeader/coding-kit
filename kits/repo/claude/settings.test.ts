@@ -181,6 +181,28 @@ describe("Claude Code settings template", () => {
     ])("reads %j as %s", (command, answer) => {
       expect(decide(settings, command)).toBe(answer);
     });
+
+    describe.each(["git", "git -C ../w"])("%s branch", (start) => {
+      // Git takes `-D` for `--delete --force`, and each half in its short or long form, in any order.
+      it.each(["-D old", "-Dq old", "-df old", "-fd old", "-rD origin/old", "-d -f old", "-f -d old", "-d old -f"])(
+        "asks before %s",
+        (rest) => {
+          expect(decide(settings, `${start} branch ${rest}`)).toBe("ask");
+        },
+      );
+      it.each(["-d --force old", "-d old --force", "-f --delete old", "--delete -f old", "--delete old -f"])(
+        "asks before %s",
+        (rest) => {
+          expect(decide(settings, `${start} branch ${rest}`)).toBe("ask");
+        },
+      );
+      it.each(["-d fix/foo", "-d fix-f", "-d feat/Dark", "-m old-D new", "-f main origin/main", "--list '*-f'"])(
+        "leaves %s alone",
+        (rest) => {
+          expect(decide(settings, `${start} branch ${rest}`)).toBe("neither");
+        },
+      );
+    });
   });
 
   it.each([
