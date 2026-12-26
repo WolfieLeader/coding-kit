@@ -373,7 +373,10 @@ describe("what pre-push runs", () => {
 
   it("runs the package.json script, also beside a Makefile", () => {
     const { dir, sha } = repo("feat: start");
-    writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: { verify: "echo checked >checked.txt; exit 1 #" } }));
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ scripts: { verify: "echo checked >checked.txt; exit 1 #" } }),
+    );
     writeFileSync(join(dir, "Makefile"), "verify:\n\t@true\n");
     expect(prePush(dir, sha).status).toBe(1);
     expect(readFileSync(join(dir, "checked.txt"), "utf8")).toBe("checked\n");
@@ -406,7 +409,10 @@ describe("what pre-push runs", () => {
 
 describe("commit-msg on main", () => {
   function commit(dir: string): Result {
-    const res = spawnSync("git", ["commit", "-q", "--allow-empty", "-m", "feat: start"], { cwd: dir, encoding: "utf8" });
+    const res = spawnSync("git", ["commit", "-q", "--allow-empty", "-m", "feat: start"], {
+      cwd: dir,
+      encoding: "utf8",
+    });
 
     return { status: res.status, stderr: res.stderr };
   }
