@@ -35,7 +35,7 @@ checks:
   - id: lock-file
     why: "The lock file pins every provider to checksums (website/docs/language/files/dependency-lock.mdx:51 says to commit it), so a root module commits it, with providers from its engine's registry and an h1: checksum for each platform that runs it."
   - id: state-locking
-    why: "Two applies against one state without a lock corrupt it; local and inmem state live on one machine, and so does the state of a root module with no backend, the s3, http and oss backends lock only when told to (use_lockfile, lock_address, tablestore_table), and consul can be told not to (lock = false)."
+    why: "Two applies against one state without a lock corrupt it; local and inmem state live on one machine, and so does the state of a root module with no backend, the s3, http and oss backends lock only when told to (use_lockfile, or dynamodb_table in OpenTofu; lock_address; tablestore_table), and consul can be told not to (lock = false)."
   - id: state-in-git
     why: "Local state is plain-text JSON holding every attribute a resource returns, initial passwords among them (website/docs/language/state/sensitive-data.mdx:8-12 at OpenTofu v1.13.13), and .terraform holds provider binaries and the backend settings."
   - id: secret-variables
