@@ -489,6 +489,15 @@ describe("CI workflow & container guards", () => {
     ).toStrictEqual([]);
   });
 
+  // promote-prod.yml deploys a commit of main only when its Verify run and its image are there. In a group that
+  // main shares, the next push cancels them.
+  it.each(["verify", "image"])("gives each commit of main a %s.yml run that no later push cancels", (name) => {
+    const path = fileURLToPath(new URL(`../../../github-actions/templates/${name}.yml`, import.meta.url));
+    const concurrency = topLevelEntry(withoutComments(readFileSync(path, "utf8")), "concurrency");
+    expect(concurrency).toContain(`group: ${name}-\${{ github.event_name == 'push' && github.sha || github.ref }}`);
+    expect(concurrency).toContain("cancel-in-progress: ${{ github.event_name != 'push' }}");
+  });
+
   it("rejects x86 runners, missing runner.arch in cache keys, a draft skip, unsafe downloads, ternaries and cancels, missing timeouts/persist-credentials, workflow PR paths, and extra jobs", () => {
     const badYaml = `name: Bad
 on:
