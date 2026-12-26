@@ -451,10 +451,10 @@ priv fn type_start(code: [Token], at: u64) -> u64 {
     i
 }
 
-/// The type that is written at `at`.
+/// The type that is written at `at`, or `[` for a list.
 priv fn type_at(code: [Token], at: u64) -> str {
     let i = type_start(code, at)
-    if i < code.len() && code[i].kind is .Name { code[i].text.clone() } else { "" }
+    if i < code.len() && (code[i].kind is .Name || is_at(code, i, "[")) { code[i].text.clone() } else { "" }
 }
 
 /// The type that this function writes for a variable, or "": `user: User`, `for user in users` where those

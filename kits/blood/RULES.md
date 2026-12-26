@@ -1063,7 +1063,15 @@ pub fn connect(api_key: std.Redacted<str>) needs { std.Log } {
 pub fn show(api_key: std.Redacted<str>) -> http.Response { http.Response.ok("${api_key.expose()}") }
 ```
 
-✅ `std.Redacted` prints `<REDACTED>`, and has no `==`:
+❌ `==` stops at the first letter that differs, and `expose()` gives it a text to compare. `into_inner()` does the same:
+
+```blood
+pub fn is_allowed(api_key: std.Redacted<str>, req: http.Request) -> bool {
+    req.header("x-api-key") == .Some(api_key.expose().to_owned())
+}
+```
+
+✅ `std.Redacted` prints `<REDACTED>`, and has no `==`. `eq_str` and `eq_bytes` take the same time for every guess. Two keys of your own, such as `old.api_key` and `new.api_key`, may be compared:
 
 ```blood
 pub struct Settings {
@@ -1073,6 +1081,10 @@ pub struct Settings {
 
 pub fn is_allowed(settings: Settings, given: str) -> bool {
     settings.api_key.eq_str(given)
+}
+
+pub fn has_new_key(old: Settings, new: Settings) -> bool {
+    !new.api_key.expose().is_empty() && old.api_key.expose() != new.api_key.expose()
 }
 
 pub fn connect(settings: Settings) needs { std.Log } { std.Log.info("connecting with ${settings.api_key}") }
