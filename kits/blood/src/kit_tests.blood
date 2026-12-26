@@ -603,6 +603,11 @@ priv struct Lint {
     allow: Vec<str>
 }
 
+test "the help names each way that secret-type finds a secret" {
+    let help = [c.1.clone() for c in CHECKS if c.0 == "secret-type"]
+    assert ["str", "log", "answer", "==", "!="].all({ way => help[0].contains(way) })
+}
+
 test "every file here names the same version of Blood" {
     provide { std.sys.SystemFs } {
         let doc = yaml.parse(std.sys.Fs.read_text("decisions.yaml")?)?
