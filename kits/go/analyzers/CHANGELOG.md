@@ -2,18 +2,14 @@
 
 All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-kit/kits/go/analyzers`) are documented in this file. A tag `kits/go/analyzers/vX.Y.Z` releases the `## X.Y.Z` section.
 
-## Unreleased
-
-### Added
-- **`unreadcase` reports a field of a test table that the test never reads,** such as a `wantErr` that some cases set and no line checks. It is on, so a project that passed 0.4.1 can get new reports: use the field, or delete it. It says nothing when a case or the table is used whole, as in `run(t, tt)`.
-
 ## 0.4.1
 
 ### Highlights
 - **Upgrade if you log structs with `slog`.** 0.4.0 trusted a `String()` that hides the password, and the JSON handler never calls it.
-- **One new analyzer, `secretanswer`,** for secrets in HTTP answers. It is on, so a project that passed 0.4.0 can get new reports.
+- **Two new analyzers, `secretanswer` and `unreadcase`,** for secrets in HTTP answers and unread fields in table-driven tests. They are on, so a project that passed 0.4.0 can get new reports.
 
 ### Added
+- **`unreadcase` reports a field of a test table that the test never reads,** such as a `wantErr` that some cases set and no line checks. It says nothing when a case or the table is used whole, as in `run(t, tt)`.
 - **`secretanswer` reports a secret in an HTTP answer:** a struct or a map with a `Password` or a `PasswordHash` that `encoding/json/v2` writes to an `http.ResponseWriter`, and a token that is the whole answer, as in `fmt.Fprint(w, accessToken)`. It follows the value through a variable, `json.Marshal` and your own `writeJSON`. `{"access_token": …}` passes: an endpoint may hand its owner a new token.
 - **`slogsafe` reports `os.Environ()`, an `http.Cookie`, and a field named for the hash of a password,** such as `password_hash`.
 
