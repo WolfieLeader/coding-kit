@@ -9,6 +9,7 @@ import {
   getStringValue,
   isAstNode,
   isTransparentWrapper,
+  resolveConstExpr,
   splitWords,
   unwrapExpression,
   walkAst,
@@ -277,10 +278,17 @@ interface Add {
   readonly entry: readonly AstNode[];
 }
 
+/** `ring[slot % 8]`: a buffer of a fixed size, unless the caller picks the size. */
+function isFixedSlot(key: AstNode | null | undefined, context: RuleContext): boolean {
+  const slot = resolveConstExpr(key, context);
+  return slot?.type === "BinaryExpression" && slot.operator === "%" && !comesFromCall(slot.right, context);
+}
+
 /** What `seen.set(id, user)` and `seen[id] = user` add, for the member that reads the collection. */
-function addedBy(member: AstNode): Add | undefined {
+function addedBy(member: AstNode, context: RuleContext): Add | undefined {
   const use = member.parent;
   if (use?.type === "AssignmentExpression" && use.left === member && member.computed === true) {
+    if (isFixedSlot(member.property, context)) return undefined;
     return { node: use, entry: [member.property, use.right].filter(isAstNode) };
   }
   const isCall = use?.type === "CallExpression" && use.callee === member;
@@ -300,7 +308,7 @@ function growsPerCall(variable: ScopeVariable, context: RuleContext): AstNode | 
     // `seen.delete(id)` and `delete seen[id]`.
     const isDeleted = member.parent?.type === "UnaryExpression" && member.parent.operator === "delete";
     if (isDeleted || BOUNDS.has(getMemberPropertyName(member) ?? "")) return undefined;
-    const added = addedBy(member);
+    const added = addedBy(member, context);
     if (added === undefined) continue;
     const { node, entry } = added;
     // `members.set(id, member)` and `seen.push({ userId: id })`: a field key counts when its value comes from the call.

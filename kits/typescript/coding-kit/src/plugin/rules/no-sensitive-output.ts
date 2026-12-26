@@ -254,13 +254,18 @@ function isWholeEnvNode(node: AstNode): boolean {
   return false;
 }
 
-/** `const env = process.env.NODE_ENV ?? "development"`: the name says env, and it holds one variable that is no secret. */
+/** `NODE_ENV`, `SENTRY_ENVIRONMENT`, and what a bundler gives to every visitor. A `DATABASE_URL` holds a password. */
+const NAMES_ENVIRONMENT =
+  /^(?:\w+_)?(?:ENV|ENVIRONMENT|MODE|STAGE)(?:_NAME)?$|^(?:NEXT_PUBLIC|VITE|PUBLIC|EXPO_PUBLIC|REACT_APP|GATSBY)_/;
+
+/** `const env = process.env.NODE_ENV ?? "development"`: the name says env, and it holds the name of one. */
 function isOneVariable(node: AstNode | null | undefined): boolean {
   const value = unwrapExpression(node);
   if (value?.type === "LogicalExpression") return isOneVariable(value.left) && isOneVariable(value.right);
   if (value?.type !== "MemberExpression") return value?.type === "Literal";
   const owner = unwrapExpression(value.object);
-  return owner !== undefined && isWholeEnvNode(owner) && !isEnvSecretMember(value);
+  const isName = NAMES_ENVIRONMENT.test(getMemberPropertyName(value) ?? "") && !isEnvSecretMember(value);
+  return isName && owner !== undefined && isWholeEnvNode(owner);
 }
 
 function isWholeRequestNode(node: AstNode): boolean {

@@ -335,15 +335,16 @@ export const requireSecureCookieFlags: RuleModule = {
         const callee = unwrapExpression(node.callee);
         if (callee === undefined || checkEffectCookieCall(callee, args, context, checkOptsObject)) return;
 
+        // First, since a `cookieStore` is often what `await cookies()` gave.
+        if (isNextCookieSetCall(callee, context)) {
+          checkNextCookieCall(args, names[0] ?? "", context, checkOptsObject);
+          return;
+        }
+
         if (isCookiesStoreSetCall(callee)) {
           const optsNode =
             args[2] ?? (resolveConstExpr(args[0], context)?.type === "ObjectExpression" ? args[0] : undefined);
           checkOptsObject(optsNode);
-          return;
-        }
-
-        if (isNextCookieSetCall(callee, context)) {
-          checkNextCookieCall(args, names[0] ?? "", context, checkOptsObject);
           return;
         }
 

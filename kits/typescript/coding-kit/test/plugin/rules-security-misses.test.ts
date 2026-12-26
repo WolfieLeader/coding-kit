@@ -69,6 +69,10 @@ tester.run("no-sensitive-output (one variable of the environment)", getRule("no-
     'const env = process.env.NODE_ENV || "development";\nconsole.log(`Starting in ${env}`);',
     "const env = process.env.NODE_ENV;\nconsole.log({ env });",
     'const env = "production";\nconsole.log(env);',
+    "const env = process.env.APP_ENV ?? process.env.NODE_ENV;\nconsole.log(env);",
+    "const env = process.env.SENTRY_ENVIRONMENT;\nconsole.log(env);",
+    "const env = process.env.NEXT_PUBLIC_SITE;\nconsole.log(env);",
+    "const env = process.env.EXPO_PUBLIC_SITE;\nconsole.log(env);",
   ],
   invalid: [
     ...reported("wholeEnv", [
@@ -77,6 +81,9 @@ tester.run("no-sensitive-output (one variable of the environment)", getRule("no-
       "const env = process.env ?? {};\nconsole.log(env);",
       "const env = loadEnv();\nconsole.log(env);",
       "const env = process.env.API_SECRET ?? '';\nconsole.log(env);",
+      "const env = process.env.DATABASE_URL;\nconsole.log(env);",
+      "const env = process.env.REDIS_URL ?? '';\nconsole.log(env);",
+      "const env = process.env.NEXT_PUBLIC_API_SECRET;\nconsole.log(env);",
     ]),
   ],
 });
@@ -100,6 +107,9 @@ tester.run("require-secure-cookie-flags (Next.js)", getRule("require-secure-cook
     // Nobody signs in with these.
     '(await cookies()).set("theme", theme);',
     'const jar = await cookies(); jar.set("flash", token);',
+    // The name of the variable changes nothing.
+    'const cookieStore = await cookies(); cookieStore.set("session", "");',
+    'const cookieStore = await cookies(); cookieStore.set("promo", id);',
     'response.cookies.set("csrf_token", value, { secure: true, sameSite: "lax" });',
     // An empty value takes the cookie away.
     'response.cookies.set("session", "");',
@@ -111,6 +121,8 @@ tester.run("require-secure-cookie-flags (Next.js)", getRule("require-secure-cook
     '(await cookies()).set("session", token);',
     'const jar = await cookies(); jar.set("session", token, { httpOnly: true });',
     'const jar = cookies(); jar.set("auth-token", token, { secure: true });',
+    'const cookieStore = await cookies(); cookieStore.set("session", token);',
+    'cookieStore.set("promo", id);',
     'response.cookies.set("session", token, { httpOnly: false, secure: true, sameSite: "lax" });',
     "res.cookies.set(SESSION_COOKIE, token);",
     '(await cookies()).set({ name: "session", value: token, httpOnly: true });',
@@ -176,12 +188,17 @@ tester.run("no-module-state (an object as a collection)", getRule("no-module-sta
     // Other code may empty it.
     "const seen = {};\nexport function add(userId: string) { seen[userId] = true; prune(seen); }",
     "const seen = {};\nfor (const user of users) seen[user.id] = user;",
+    // Eight places, whoever asks.
+    "const ring = [];\nlet slot = 0;\nexport function add(user: User) { ring[slot % 8] = user; slot += 1; }",
+    "const SIZE = 8;\nconst ring = [];\nexport function add(user: User) { const at = user.id % SIZE; ring[at] = user; }",
     "const labels = { on: 'On' };\nexport function add(userId: string) { labels[userId] = 'x'; }",
   ],
   invalid: reported("grows", [
     "const seen = {};\nexport function add(userId: string) { seen[userId] = Date.now(); }",
     "const hits: Record<string, number> = {};\nexport function count(ip: string) { hits[ip] = (hits[ip] ?? 0) + 1; }",
     "const hits: Record<string, number> = {};\nexport function count(ip: string) { hits[ip] ??= 0; return hits[ip]; }",
+    "const seen = {};\nexport function add(userId: number, most: number) { seen[userId % most] = true; }",
+    "const seen = {};\nexport function add(userId: number) { seen[userId + 8] = true; }",
   ]),
 });
 
@@ -204,5 +221,13 @@ tester.run("no-json-parse-cast (a declared type)", getRule("no-json-parse-cast")
     "async function load(req: Request): Promise<Order> { return JSON.parse(await req.text()); }",
     "const load = (req: Request): Order => JSON.parse(req.headers.get('x-order') ?? '');",
     "function load(req: Request): Order { return JSON.parse(req.body); }",
+    // A cast under a declared type is one mistake.
+    "async function load(req: Request) { const o: Order = JSON.parse(await req.text()) as Order; return o; }",
+    "async function load(req: Request) { const o: Order = <Order>JSON.parse(await req.text()); return o; }",
+    "async function load(req: Request) { const o: Order = (JSON.parse(await req.text()) as Order)!; return o; }",
+    "async function load(req: Request): Promise<Order> { return JSON.parse(await req.text()) as Order; }",
+    "const load = (req: Request): Order => JSON.parse(req.body) as Order;",
+    "async function load(req: Request) { const o: Order = JSON.parse(await req.text())!; return o; }",
+    "async function load(req: Request) { const o: Order = JSON.parse(await req.text()) as any; return o; }",
   ]),
 });
