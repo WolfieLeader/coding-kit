@@ -1,3 +1,5 @@
+import { textLength } from "../plugin/reason-text.ts";
+
 // Marks an override returned by `override()`, `domainPurity()`, `coreOnlyImports()`, or `boundaries()`.
 // A private Symbol cannot be forged via `Symbol.for(...)`, and Oxlint ignores symbol keys during serialization.
 export const overrideReason = Symbol("coding-kit/override-reason");
@@ -50,15 +52,19 @@ export function getBoundaryPolicy(entry: object): AttachedBoundaryPolicy | undef
 
 export const MIN_OVERRIDE_REASON_LENGTH = 10;
 
+/** Han, kana, Thai, Lao, Khmer and Burmese put no space between words, so there each letter counts as one. */
+const UNSPACED_CHAR = /[\p{sc=Han}\p{sc=Hira}\p{sc=Kana}\p{sc=Thai}\p{sc=Laoo}\p{sc=Khmr}\p{sc=Mymr}]/gu;
+const WORD_RE = /\p{L}[\p{L}\p{M}\p{N}_'-]*/gu;
+
 /**
  * Validate and normalize a justification string so repeated filler (`"aaaaaaaaaa"`, `"----------"`)
- * is rejected: requires at least 10 trimmed characters and 2+ distinct alphabetic words.
+ * is rejected: requires at least 10 trimmed characters and 2+ distinct words.
  */
 export function normalizeMeaningfulReason(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
-  if (trimmed.length < MIN_OVERRIDE_REASON_LENGTH) return undefined;
-  const words = trimmed.match(/[A-Za-z][A-Za-z0-9_'-]*/g) ?? [];
+  if (textLength(trimmed) < MIN_OVERRIDE_REASON_LENGTH) return undefined;
+  const words = trimmed.replace(UNSPACED_CHAR, " $& ").match(WORD_RE) ?? [];
   const distinctWords = new Set(words.map((w) => w.toLowerCase()));
   if (distinctWords.size < 2) return undefined;
   return trimmed;

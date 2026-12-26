@@ -12,6 +12,10 @@ export const DEFAULT_IGNORE_PATTERNS: readonly string[] = [
   "**/*.zod.gen.d.ts",
   "**/*.effect.gen.js",
   "**/*.effect.gen.d.ts",
+  // TanStack Router, Wrangler and Next.js write these, each in its own format.
+  "**/routeTree.gen.ts",
+  "**/worker-configuration.d.ts",
+  "**/next-env.d.ts",
 ];
 
 function normalizeStylesheetPath(stylesheet: string): string {

@@ -1,5 +1,6 @@
 import type { ConfigData as HtmlValidateConfig, RuleConfig, RuleOptions } from "html-validate";
 
+import { MIN_OVERRIDE_REASON_LENGTH, normalizeMeaningfulReason } from "../oxlint/reason.ts";
 import { htmlValidateDecisions } from "./decisions.ts";
 
 export { htmlValidateDecisions };
@@ -17,6 +18,7 @@ export interface HtmlValidateException {
 
 export interface HtmlValidateConfigOptions {
   readonly exceptions?: readonly HtmlValidateException[];
+  /** Your own elements, beside those of HTML. */
   readonly elements?: readonly (string | Record<string, unknown>)[];
   readonly transform?: Readonly<Record<string, string>>;
 }
@@ -38,10 +40,9 @@ export function htmlValidateConfig(options: HtmlValidateConfigOptions = {}): Htm
   }
 
   for (const exception of options.exceptions ?? []) {
-    const trimmedReason = exception.reason.trim();
-    if (trimmedReason.length < 10) {
+    if (normalizeMeaningfulReason(exception.reason) === undefined) {
       throw new Error(
-        `coding-kit htmlValidateConfig() exception for "${exception.rule}" requires a reason of at least 10 non-whitespace characters (got ${String(trimmedReason.length)}).`,
+        `coding-kit htmlValidateConfig() exception for "${exception.rule}" requires a meaningful reason of at least ${String(MIN_OVERRIDE_REASON_LENGTH)} characters and 2 distinct words (got ${JSON.stringify(exception.reason)}).`,
       );
     }
     rules[exception.rule] = "off";
@@ -54,7 +55,8 @@ export function htmlValidateConfig(options: HtmlValidateConfigOptions = {}): Htm
   };
 
   if (options.elements !== undefined && options.elements.length > 0) {
-    config.elements = [...options.elements];
+    // It replaces html-validate's default, and without "html5" no rule knows any element of HTML.
+    config.elements = ["html5", ...options.elements.filter((element) => element !== "html5")];
   }
 
   if (options.transform !== undefined && Object.keys(options.transform).length > 0) {

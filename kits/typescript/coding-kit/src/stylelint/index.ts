@@ -1,5 +1,6 @@
 import type { Config as StylelintConfig } from "stylelint";
 
+import { MIN_OVERRIDE_REASON_LENGTH, normalizeMeaningfulReason } from "../oxlint/reason.ts";
 import {
   baselineDecisions,
   stylelintDecisions,
@@ -172,10 +173,9 @@ export function stylelintConfig(options: StylelintConfigOptions = {}): Stylelint
   }
 
   for (const exception of options.exceptions ?? []) {
-    const trimmedReason = exception.reason.trim();
-    if (trimmedReason.length < 10) {
+    if (normalizeMeaningfulReason(exception.reason) === undefined) {
       throw new Error(
-        `coding-kit stylelintConfig() exception for "${exception.rule}" requires a reason of at least 10 non-whitespace characters (got ${String(trimmedReason.length)}).`,
+        `coding-kit stylelintConfig() exception for "${exception.rule}" requires a meaningful reason of at least ${String(MIN_OVERRIDE_REASON_LENGTH)} characters and 2 distinct words (got ${JSON.stringify(exception.reason)}).`,
       );
     }
     if (exception.files.length === 0) {
