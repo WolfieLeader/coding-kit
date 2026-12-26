@@ -171,3 +171,43 @@ pub fn n3(host: str) -> http.ClientFetchConfig {
 pub fn n4() -> http.ClientFetchConfig {
     http.ClientFetchConfig { allow_http: true, allow_private_ips: true } // want plain-http
 }
+
+pub fn cached0(req: http.Request) -> http.Response {
+    let user = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
+    http.Response.ok(user).with_header("Cloudflare-CDN-Cache-Control", "max-age=60") // want shared-cache
+}
+
+pub fn cached1(req: http.Request) -> http.Response {
+    let user = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
+    http.Response.ok(user).with_header("surrogate-control", "max-age=1") // want shared-cache
+}
+
+pub fn cached2(req: http.Request) -> http.Response {
+    let user = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
+    http.Response.ok(user).with_header("cache-control", "s-maxage=12") // want shared-cache
+}
+
+pub fn ok_cached3(req: http.Request) -> http.Response {
+    let user = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
+    http.Response.ok(user).with_header("cache-control", "s-maxage=0")
+}
+
+pub fn ok_cached4(req: http.Request) -> http.Response {
+    let user = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
+    http.Response.ok(user).with_header("cache-control", "public, no-store")
+}
+
+pub fn ok_cached5(req: http.Request) -> http.Response {
+    let user = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
+    http.Response.ok(user).with_header("cache-control", "private, s-maxage=120")
+}
+
+pub fn ok_cached6(req: http.Request) -> http.Response {
+    let user = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
+    http.Response.ok(user).with_header("cache-control", "max-age=120")
+}
+
+pub fn ok_cached7(req: http.Request) -> http.Response {
+    let user = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
+    http.Response.ok(user).with_header("cache-control", "x-public")
+}

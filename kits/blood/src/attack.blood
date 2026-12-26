@@ -58,7 +58,10 @@ priv const GOAL: str = "outside"
 priv const EVIL: str = "evil.example"
 
 /// The headers that name the site which a visitor asked for. A link can't change them, and a program can.
-priv const HOST_HEADERS: [str; 2] = ["host", "x-forwarded-host"]
+priv const HOST_HEADERS: [str; 4] = ["host", "x-forwarded-host", "x-forwarded-server", "x-original-host"]
+
+/// A positive max-age in one of these headers is for a shared cache alone.
+priv const CACHE_HEADERS: [str; 3] = ["cdn-cache-control", "cloudflare-cdn-cache-control", "surrogate-control"]
 
 /// How many ways through a function are tried for one text, how many steps all of them may take, and how many
 /// all the texts may take. A mistake behind 16 checks of 8 parameters needs 206 thousand, and a careful
@@ -130,7 +133,8 @@ priv fn take_call(code: [Token], i: u64, args: Vec<Argument>, mut r: Run) {
     if method.contains("header") || method == "set" || method == "push" {
         for k in 1..args.len() {
             let .Text(header) = args[k - 1].value.what else { continue }
-            match header.lower() {
+            let key = header.lower()
+            match key {
                 "location" => arrive(.Location, i, args[k].from, args[k].value, mut r)
                 "access-control-allow-origin" => arrive(.Reader, i, args[k].from, args[k].value, mut r)
                 "set-cookie" => {
@@ -138,8 +142,10 @@ priv fn take_call(code: [Token], i: u64, args: Vec<Argument>, mut r: Run) {
                     if !gap.is_empty() && r.stack.is_empty() { keep(Arrival { use: .Cookie, at: i, from: args[k].from, text: gap }, mut r) }
                 }
                 "vary" => r.varies.push(shown(args[k].value).lower())
-                "cache-control" => arrive_cached(i, args[k].from, shown(args[k].value).lower(), mut r)
-                _ => {}
+                _ => {
+                    let shared = is_one_of(key, CACHE_HEADERS)
+                    if shared || key == "cache-control" { arrive_cached(i, args[k].from, shown(args[k].value).lower(), shared, mut r) }
+                }
             }
         }
     }
@@ -184,9 +190,19 @@ priv fn cookie_gap(text: str) -> str {
 }
 
 /// `cache-control: public`. A function of ours that also reads who the visitor is reports it itself.
-priv fn arrive_cached(at: u64, from: u64, text: str, mut r: Run) {
+priv fn arrive_cached(at: u64, from: u64, text: str, shared: bool, mut r: Run) {
     let depth = r.stack.len()
-    if !text.contains("public") && !text.contains("s-maxage") { return }
+    let kept = false
+    for part in text.split(",") {
+        let directive = part.trim()
+        if directive == "private" || directive.starts_with("private=") || directive == "no-store" { return }
+        if directive == "public" { kept = true }
+        if directive.starts_with("s-maxage=") || (shared && directive.starts_with("max-age=")) {
+            let age = directive.split("=")[1]
+            if !age.is_empty() && age.byte(0) >= '1' && age.byte(0) <= '9' { kept = true }
+        }
+    }
+    if !kept { return }
     if depth > 0 && !r.logins.any({ login => login.1 < depth }) { return }
     let place = if depth == 0 { (at, from) } else { r.call }
     r.cached.push((Arrival { use: .Cached, at: place.0, from: place.1 }, depth))

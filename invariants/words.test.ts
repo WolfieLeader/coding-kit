@@ -1,0 +1,42 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { expect, it } from "vitest";
+
+const read = (path: string) => readFileSync(join(import.meta.dirname, "../kits", path), "utf8");
+const plugin = (file: string) => read(`typescript/coding-kit/src/plugin/${file}.ts`);
+const go = (file: string) => read(`go/analyzers/${file}.go`);
+const blood = read("blood/src/attack.blood");
+
+/** Read the named literal list in a Set, a Go slice or a Blood array. */
+function words(code: string, name: string): string[] {
+  const list = new RegExp(`\\b${name}(: \\[str; \\d+\\])?\\s*= (?:new Set\\(|\\[\\]string)?[\\[{]([^\\]}]+)`).exec(
+    code,
+  )?.[2];
+  if (!list) throw new Error(`No list named ${name}`);
+  const items = [...list.matchAll(/"([^"]+)"/g)].map(([, word = ""]) => word.toLowerCase());
+  expect(items.length).toBeGreaterThan(0);
+  return items.sort();
+}
+
+it("recognizes the same host headers in links", () => {
+  const headers = words(plugin("url-host"), "HOST_HEADERS");
+  // Go exposes Host as its own request field.
+  expect(["host", ...words(go("hostlink/hostlink"), "forwarded")].sort()).toEqual(headers);
+  expect(words(blood, "HOST_HEADERS")).toEqual(headers);
+});
+
+it("recognizes the same headers for shared caches", () => {
+  expect(words(blood, "CACHE_HEADERS")).toEqual(words(go("sharedcache/sharedcache"), "forCaches"));
+});
+
+it.each([
+  ["SECRETS", "secrets"],
+  ["PERSONAL", "personal"],
+  ["SAME_DATA", "sameData"],
+  ["HIDDEN", "hidden"],
+  ["OPENS_NOTHING", "opensNothing"],
+  ["OWN_MACHINES", "ownMachines"],
+])("keeps %s in step with Go", (tsName, goName) => {
+  expect(words(plugin("sensitive-names"), tsName)).toEqual(words(go("internal/sensitive/sensitive"), goName));
+});

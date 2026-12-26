@@ -636,7 +636,7 @@ pub fn share(req: http.Request) -> http.Response {
 
 **Severity:** 🟠 High
 
-A cache between you and your visitors keeps a `public` answer, and gives one visitor's account to the next. It is the same when a function of yours reads the cookie.
+A cache between you and your visitors keeps a `public` answer, and gives one visitor's account to the next. A positive `s-maxage` does the same, as does a positive `max-age` in `CDN-Cache-Control`, `Cloudflare-CDN-Cache-Control` or `Surrogate-Control`. The check follows cookie reads through your own functions.
 
 ❌ The answer is made from a cookie:
 
