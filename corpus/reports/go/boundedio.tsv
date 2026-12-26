@@ -1,7 +1,7 @@
 real	e2b-dev/infra/packages/envd/internal/api/compose.go:24:28	List of file paths read with no size limit on a listening server
 real	e2b-dev/infra/packages/envd/internal/api/init.go:241:27	Path needs no login and reads the body before checking the token
 false	e2b-dev/infra/packages/envd/main.go:491:28	the platform itself uploads a program of any size
-real	e2b-dev/infra/packages/shared/pkg/ginutils/body.go:36:31	Gin helper decodes c.Request.Body with no size limit, even under chunked encoding
+false	e2b-dev/infra/packages/shared/pkg/ginutils/body.go:36:31	All four callers are API handlers behind ReadRequestBody(maxUploadLimit), 16 MiB, in packages/api/pkg/apiserver/server.go
 real	kenn-io/agentsview/internal/server/huma_routes_recall.go:97:31	One-word action body read whole with no limit in handler or wrapper
 real	kenn-io/agentsview/internal/server/huma_routes_remote_sync.go:131:31	Network caller's body is read whole; sibling sync routes cap theirs
 real	kenn-io/agentsview/internal/server/huma_routes_remote_sync.go:166:31	the body is read whole; sibling sync routes cap theirs
