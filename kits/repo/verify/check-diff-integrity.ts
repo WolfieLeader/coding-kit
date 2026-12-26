@@ -12,9 +12,9 @@ import { LOCKED_DISABLE_RULES } from "./verify.ts";
  * It stops three things: a strict compiler option turned off with no reason, a lint baseline that
  * grows, and a merge that isn't finished, which no other check sees in a Markdown file. The rest is
  * often honest work, so it is listed for the reviewer and stops nothing: a deleted test, fewer
- * assertions, a new skip, and a change to a file that decides what passes. On 1,155 commits of three
- * public repositories it stopped 1, rightly, and listed something for 1 in 11, before the list of
- * deciding files grew.
+ * assertions, a new skip, a mock's switch that nothing sets, and a change to a file that decides what
+ * passes. On 1,155 commits of three public repositories it stopped 1, rightly, and listed something
+ * for 1 in 11, before the list of deciding files grew.
  */
 export type DiffAudit = {
   readonly stops: readonly string[];
@@ -234,6 +234,42 @@ function git(args: readonly string[]): string | undefined {
   return res.status === 0 ? res.stdout : undefined;
 }
 
+const MOCK_FILE_RE = /(?:mock|fake|stub)[^/]*\.[cm]?[jt]sx?$/i;
+/** `env.NAME` and `env["NAME"]`, but not where it gets its value. */
+const ENV_READ_RE = /\benv(?:\.|\[["'])([A-Z][A-Z0-9_]*)\b(?:["']\])?(?!\s*=[^=])/g;
+/** What the system or a tool sets, and what someone sets by hand to record or to measure. */
+const SET_ELSEWHERE_RE = /^(?:NODE|NPM|XDG|GITHUB|RUNNER|VITEST|PLAYWRIGHT)_|^[A-Z0-9]+$|RECORD|PERF|BENCH/;
+
+/**
+ * A mock often fails or waits on demand: `if (process.env.MOCK_FAIL_LOGIN === "1")`. When the test that
+ * sets the variable goes, the branch in the mock stays, and looks like something that a test covers.
+ */
+function auditMockSwitches(files: readonly FileDiff[]): readonly string[] {
+  const touched = files.flatMap(({ added, removed }) => [...added, ...removed]).join("\n");
+  const mocks = (git(["ls-files"]) ?? "").split("\n").filter((file) => MOCK_FILE_RE.test(file) && existsSync(file));
+  const found = mocks.flatMap((file) => {
+    const names = new Set([...readFileSync(file, "utf8").matchAll(ENV_READ_RE)].map(([, name = ""]) => name));
+    return [...names]
+      .filter((name) => !SET_ELSEWHERE_RE.test(name) && touched.includes(name) && isOnlyRead(name))
+      .map((name) => `${file}: ${name}`);
+  });
+  return found.length > 0 ? [`switches of a mock that nothing sets: ${list(found)}`] : [];
+}
+
+/** Whether every place that names the variable is a mock that reads it. */
+function isOnlyRead(name: string): boolean {
+  const holders = git(["grep", "--files-with-matches", "--word-regexp", "--fixed-strings", "-e", name]);
+  if (holders === undefined) return false;
+  return holders
+    .trim()
+    .split("\n")
+    .every(
+      (file) =>
+        MOCK_FILE_RE.test(file) &&
+        !new RegExp(String.raw`\b${name}\b`).test(readFileSync(file, "utf8").replaceAll(ENV_READ_RE, "")),
+    );
+}
+
 function main(): void {
   const ref = process.argv[2] ?? process.env["VERIFY_BASE"] ?? "origin/main";
   const base = git(["merge-base", ref, "HEAD"])?.trim();
@@ -255,7 +291,7 @@ function main(): void {
     .filter(({ file, isDeleted }) => TSCONFIG_RE.test(file) && !isDeleted && existsSync(file))
     .map(({ from, file }) => auditStrict(file, git(["show", `${base}:${from}`]) ?? "", readFileSync(file, "utf8")));
   const stops = strict.flatMap((one) => one.stops);
-  const looks = [...strict.flatMap((one) => one.looks), ...auditDiff(diff)];
+  const looks = [...strict.flatMap((one) => one.looks), ...auditDiff(diff), ...auditMockSwitches(files)];
   stops.push(...auditConflicts(diff));
   const baselines = git(["ls-files", "--cached", "--others", "--exclude-standard", "*oxlint-suppressions.json"]) ?? "";
   const grown = baselines
