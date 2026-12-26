@@ -8,7 +8,7 @@
 // socket with a visitor's cookies (cross-site WebSocket hijacking). Two
 // settings do that: InsecureSkipVerify set to true, and a pattern in
 // OriginPatterns that matches a site that anyone can register, such as "*",
-// "https://*", "*:3000", "*.com" and "*example.com". The package's own docs warn against "*"
+// "https://*", "*:3000", "*.com", "*example.com" and "*-app.co.uk". The package's own docs warn against "*"
 // (accept.go:31-54). "*.example.com" and "chrome-extension://*" pass.
 // A constant is reported, also in a variable; a value read or picked at run time
 // is not. Test files are skipped.
@@ -119,8 +119,13 @@ func firstOpen(s *httpreq.Scope, patterns []ast.Expr) string {
 // strangers are hosts that nobody would put on a list. A pattern that matches one matches any.
 var strangers = []string{"k7q3x9zt.com", "k7q3x9zt.net", "www.k7q3x9zt.org"}
 
-// site is a name that someone registers, such as example.com, and not one inside of it, such as app.example.com.
-var site = regexp.MustCompile(`^[a-z\d][a-z\d-]*\.[a-z]+$`)
+var (
+	// site is the end of a name that someone registers, such as example.com, -app.com and example.co.uk, and not of
+	// one inside of it, such as app.example.com.
+	site = regexp.MustCompile(`^[a-z\d-]+\.(?:(?:co|com|net|org)\.[a-z]{2}|[a-z]+)$`)
+	// anyStart gives each wildcard at the start of a pattern a text that it matches.
+	anyStart = strings.NewReplacer("*", "evil", "?", "x")
+)
 
 // isOpen asks path.Match, as the package does: about the host with its port, or about the
 // scheme and both when the pattern has a scheme (accept.go:239-261).
@@ -136,8 +141,8 @@ func isOpen(pattern string) bool {
 	host, port, _ := strings.Cut(address, ":")
 
 	// Anyone can register evilexample.com for *example.com, and nobody else a name under *.example.com.
-	if name := strings.TrimLeft(host, "*"); name != host && site.MatchString(name) {
-		hosts = append(slices.Clone(hosts), "evil"+name)
+	if name := strings.TrimLeft(host, "*?"); name != host && site.MatchString(name) {
+		hosts = append(slices.Clone(hosts), anyStart.Replace(strings.TrimSuffix(host, name))+name)
 	}
 
 	if _, err := strconv.Atoi(port); err != nil {
