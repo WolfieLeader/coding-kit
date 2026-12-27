@@ -2,8 +2,12 @@ import type { AstComment, RuleModule } from "../ast.ts";
 import { textLength } from "../reason-text.ts";
 
 const DISABLE_DIRECTIVE = /^[\s*]*(?:eslint|oxlint)-disable(?:-(?:next-line|line))?(?:\s([^]*))?$/;
+const NEXT_LINE_DISABLE = /^[\s*]*(?:eslint|oxlint)-disable-next-line(?=\s|$)/;
 const REST_OF_FILE_DISABLE = /^[\s*]*(?:eslint|oxlint)-disable(?=\s|$)/;
 const ENABLE_DIRECTIVE = /^[\s*]*(?:eslint|oxlint)-enable(?=\s|$)((?:(?!--)[^])*)/;
+// Oxlint ends the rule list at the first `--`, spaced or not (`rule-- reason` still names `rule`), or at a spaced `-`:
+// https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/disable_directives.rs#L939-L983
+const RULE_LIST_END = /--|(?<!\S)-(?=\s)/;
 const REASON_SEPARATOR = /\s--\s+/;
 const MIN_REASON_ALNUM = 6;
 const PLACEHOLDER_REASON_RE =
@@ -54,13 +58,19 @@ interface DisableNeedsReasonOptions {
   readonly disallowNonDirectiveComments?: boolean;
 }
 
+function normalizeDirectiveWhitespace(value: string): string {
+  // Oxlint uses Rust's `char::is_whitespace`, which treats U+0085 (NEL) as whitespace while JS `\s` does not.
+  return value.replaceAll("\u0085", " ");
+}
+
 function parseDisabledRuleNames(rulePart: string): string[] {
   return rulePart.split(/[\s,]+/).filter((name) => name.length > 0);
 }
 
 function isAllowedDirectiveComment(comment: AstComment): boolean {
   if (comment.type === "Shebang") return true;
-  return ALLOWED_TOOL_DIRECTIVES.some((pattern) => pattern.test(comment.value));
+  const value = normalizeDirectiveWhitespace(comment.value);
+  return ALLOWED_TOOL_DIRECTIVES.some((pattern) => pattern.test(value));
 }
 
 /** `// Stripe types this as any.` right above the disable comment says why as well as text after ` -- ` does. */
@@ -76,7 +86,7 @@ function explainsNextLine(above: AstComment | undefined, comment: AstComment): b
 /** `eslint-enable` further down, for every one of these rules or for all. */
 function isEnabledAgain(rules: readonly string[], below: readonly AstComment[]): boolean {
   const enabled = below.flatMap(({ value }) => {
-    const named = ENABLE_DIRECTIVE.exec(value)?.[1];
+    const named = ENABLE_DIRECTIVE.exec(normalizeDirectiveWhitespace(value))?.[1];
     return named === undefined ? [] : named.trim() === "" ? rules : parseDisabledRuleNames(named);
   });
   return rules.every((rule) => enabled.includes(rule));
@@ -90,22 +100,15 @@ function inspectDisableComment(
 ):
   | { readonly kind: "self" | "locked" | "blanket" | "restOfFile" | "missingReason"; readonly rule?: string }
   | undefined {
-  const match = DISABLE_DIRECTIVE.exec(comment.value);
+  const value = normalizeDirectiveWhitespace(comment.value);
+  const match = DISABLE_DIRECTIVE.exec(value);
   if (match === null) return undefined;
 
-  const rest = (match[1] ?? "").trim();
-  if (rest.length === 0) {
+  const list = match[1] ?? "";
+  const rules = parseDisabledRuleNames(list.split(RULE_LIST_END, 1)[0] ?? "");
+  if (rules.length === 0) {
     return { kind: "blanket" };
   }
-
-  // Oxlint ends the rule list at the first `--`, spaced or not (`rule-- reason` still names `rule`).
-  const ruleEnd = rest.indexOf("--");
-  const rulePart = (ruleEnd === -1 ? rest : rest.slice(0, ruleEnd)).trim();
-  if (rulePart.length === 0) {
-    return { kind: "blanket" };
-  }
-
-  const rules = parseDisabledRuleNames(rulePart);
   if (rules.includes("coding-kit/disable-needs-reason")) {
     return { kind: "self" };
   }
@@ -114,10 +117,11 @@ function inspectDisableComment(
     return { kind: "locked", rule: lockedHit };
   }
 
-  if (REST_OF_FILE_DISABLE.test(comment.value) && !isEnabledAgain(rules, comments.slice(index + 1))) {
+  if (REST_OF_FILE_DISABLE.test(value) && !isEnabledAgain(rules, comments.slice(index + 1))) {
     return { kind: "restOfFile" };
   }
 
+  const rest = list.trim();
   const sepMatch = REASON_SEPARATOR.exec(` ${rest}`);
   if (sepMatch === null) {
     return explainsNextLine(comments[index - 1], comment) ? undefined : { kind: "missingReason" };
@@ -154,7 +158,7 @@ export const disableNeedsReason: RuleModule = {
       missingReason:
         "Lint disable comments require an explanation after ` -- ` (at least 6 letters or digits, and not digits alone), e.g. `// oxlint-disable-next-line <rule> -- why this exception is safe`, or a comment on the line above.",
       blanketDisable:
-        "Blanket lint disable comments without explicit rule names are not allowed (they also suppress suppression guards). Name the specific rule and add ` -- <reason>`.",
+        "Blanket lint disable comments without explicit rule names are not allowed (line {{line}}; they also suppress suppression guards). Name the specific rule and add ` -- <reason>`.",
       restOfFileDisable:
         "File-wide `disable` comments silence code nobody has written yet. Scope the exception to one line with `oxlint-disable-next-line <rule> -- <reason>` or `oxlint-disable-line`.",
       selfSuppress:
@@ -176,19 +180,20 @@ export const disableNeedsReason: RuleModule = {
         for (const [index, comment] of comments.entries()) {
           const issue = inspectDisableComment(comment, index, comments, locked);
           if (issue !== undefined) {
-            if (issue.kind === "self") {
+            if (issue.kind === "self" || issue.kind === "blanket") {
               // Oxlint drops reports on the directive's own comment and on the Program, but no
               // disable directive reaches the end of the file, so report there and name the line.
+              // A blanket `-next-line` never covers its own comment, so that report stays on it.
               const end = context.sourceCode.getLocFromIndex(context.sourceCode.text.length);
+              const onComment =
+                issue.kind === "blanket" && NEXT_LINE_DISABLE.test(normalizeDirectiveWhitespace(comment.value));
               context.report({
-                loc: { start: end, end },
-                messageId: "selfSuppress",
+                ...(onComment ? { node: comment } : { loc: { start: end, end } }),
+                messageId: issue.kind === "self" ? "selfSuppress" : "blanketDisable",
                 data: { line: String(comment.loc?.start.line ?? 1) },
               });
             } else if (issue.kind === "locked") {
               context.report({ node: comment, messageId: "lockedRule", data: { rule: issue.rule ?? "" } });
-            } else if (issue.kind === "blanket") {
-              context.report({ node: comment, messageId: "blanketDisable" });
             } else if (issue.kind === "restOfFile") {
               context.report({ node: comment, messageId: "restOfFileDisable" });
             } else {

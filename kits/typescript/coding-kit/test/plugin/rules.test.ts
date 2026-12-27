@@ -1016,8 +1016,52 @@ tsTester.run("disable-needs-reason", getRule("disable-needs-reason"), {
       errors: [{ messageId: "selfSuppress" }],
     },
     {
+      // A blanket disable hides a report on its own place, so the report lands on the end of the file.
       code: "/* oxlint-disable -- blanket disabling all rules */\nconst x = 1;",
+      errors: [{ messageId: "blanketDisable", data: { line: "1" }, line: 2, column: 12 }],
+    },
+    ...[
+      "/* oxlint-disable */",
+      "/* eslint-disable */",
+      "// oxlint-disable",
+      "/* oxlint-disable , */",
+      "/* oxlint-disable - this code is generated */",
+      "/* oxlint-disable - */",
+      "/* oxlint-disable-line */",
+    ].map((comment) => ({
+      code: `const x = 1;\n${comment}\nconst y = 2;`,
+      errors: [{ messageId: "blanketDisable", data: { line: "2" }, line: 3, column: 12 }],
+    })),
+    {
+      code: "// oxlint-disable-next-line\nconst x = 1;",
+      errors: [{ messageId: "blanketDisable", data: { line: "1" }, line: 1, column: 0 }],
+    },
+    {
+      code: "/* eslint-disable */\nexport default eval('1');",
+      filename: "env.d.ts",
       errors: [{ messageId: "blanketDisable" }],
+    },
+    {
+      code: "/* oxlint-disable\u0085*/\nconst x = 1;",
+      errors: [{ messageId: "blanketDisable", data: { line: "1" }, line: 2, column: 12 }],
+    },
+    {
+      code: "// oxlint-disable-next-line no-console\u0085coding-kit/no-shell-exec -- split by NEL whitespace\nvoid 0;",
+      errors: [{ messageId: "lockedRule", data: { rule: "coding-kit/no-shell-exec" } }],
+    },
+    {
+      code: "// oxlint-disable-next-line\ninterface Env { KV: string }",
+      filename: "env.d.ts",
+      errors: [{ messageId: "blanketDisable" }],
+    },
+    {
+      code: "/* eslint-disable */\nconst x = 1;",
+      filename: "env.gen.ts",
+      errors: [{ messageId: "blanketDisable" }],
+    },
+    {
+      code: "// oxlint-disable-next-line no-console - the CLI prints its banner\nconsole.log('hi');",
+      errors: [{ messageId: "missingReason" }],
     },
     {
       code: "// oxlint-disable-next-line no-console--not-a-reason\nconsole.log('hi');",

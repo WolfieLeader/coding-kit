@@ -396,6 +396,27 @@ describe("findDisallowedDisables", () => {
     expect(findings[0]).toContain("coding-kit/no-shell-exec");
     expect(findings[1]).toContain("coding-kit/no-weak-crypto");
   });
+
+  it("catches comma-only, single-dash, and U+0085 whitespace disables that Oxlint accepts", () => {
+    const findings = findDisallowedDisables(
+      "src/a.ts",
+      [
+        "/* oxlint-disable , */",
+        "/* oxlint-disable - some reason */",
+        "// oxlint-disable-next-line - reason",
+        "/* oxlint-disable coding-kit/no-shell-exec - reason */",
+        "/* oxlint-disable\u0085*/",
+        "// oxlint-disable-next-line no-console\u0085coding-kit/no-shell-exec -- reason",
+      ].join("\n"),
+    );
+    expect(findings).toHaveLength(6);
+    expect(findings[0]).toContain("blanket lint disable");
+    expect(findings[1]).toContain("blanket lint disable");
+    expect(findings[2]).toContain("blanket lint disable");
+    expect(findings[3]).toContain("coding-kit/no-shell-exec");
+    expect(findings[4]).toContain("blanket lint disable");
+    expect(findings[5]).toContain("coding-kit/no-shell-exec");
+  });
 });
 
 describe("parseArgs & buildStepEnv", () => {

@@ -2,6 +2,7 @@
 -	anomalyco/nightmail/api/api.acceptance.test.ts:70514:82
 real	anomalyco/nightmail/api/src/mailbox/setup.ts:92:3	any for the SES command; the comment above covers only pacing
 -	anomalyco/nightmail/api/tear/delivery/delivery.host.ts:84:1
+false	anomalyco/nightmail/api/worker-configuration.d.ts:65:1	generated declaration file; list in ignorePatterns
 -	anomalyco/nightmail/app/src/components/AppShell.tsx:305:239
 -	anomalyco/nightmail/app/src/components/EmailFrame.tsx:157:16
 -	anomalyco/nightmail/app/src/components/ui/tooltip.tsx:56:14
@@ -60,6 +61,16 @@ dropped	anomalyco/nightmail/app/src/features/onboarding/index.tsx:505:136	leaves
 -	anomalyco/opencode/packages/ai/test/promise-api.test.ts:226:5
 -	anomalyco/opencode/packages/ai/test/promise-api.test.ts:236:5
 -	anomalyco/opencode/packages/ai/test/promise-api.test.ts:243:5
+real	anomalyco/opencode/packages/core/src/database/drizzle/effect-sqlite/driver.ts:53:1	a whole hand-written driver file silenced for every rule, with no reason
+real	anomalyco/opencode/packages/core/src/database/drizzle/effect-sqlite/session.ts:103:1	a whole hand-written driver file silenced for every rule, with no reason
+real	anomalyco/opencode/packages/core/src/database/drizzle/internal/drizzle-utils.ts:120:1	a whole hand-written driver file silenced for every rule, with no reason
+real	anomalyco/opencode/packages/core/src/database/drizzle/sqlite-core/effect/db.ts:113:1	a whole hand-written driver file silenced for every rule, with no reason
+real	anomalyco/opencode/packages/core/src/database/drizzle/sqlite-core/effect/delete.ts:254:1	a whole hand-written driver file silenced for every rule, with no reason
+real	anomalyco/opencode/packages/core/src/database/drizzle/sqlite-core/effect/insert.ts:332:1	a whole hand-written driver file silenced for every rule, with no reason
+real	anomalyco/opencode/packages/core/src/database/drizzle/sqlite-core/effect/raw.ts:50:1	a whole hand-written driver file silenced for every rule, with no reason
+real	anomalyco/opencode/packages/core/src/database/drizzle/sqlite-core/effect/select.ts:259:1	a whole hand-written driver file silenced for every rule, with no reason
+real	anomalyco/opencode/packages/core/src/database/drizzle/sqlite-core/effect/session.ts:235:1	a whole hand-written driver file silenced for every rule, with no reason
+real	anomalyco/opencode/packages/core/src/database/drizzle/sqlite-core/effect/update.ts:389:1	a whole hand-written driver file silenced for every rule, with no reason
 -	anomalyco/opencode/packages/core/test/automation.test.ts:255:11
 -	anomalyco/opencode/packages/core/test/session-prompt.test.ts:100:11
 -	anomalyco/opencode/packages/core/test/subagent-join-restart.test.ts:145:11
@@ -293,3 +304,6 @@ false	documenso/documenso/packages/ui/tailwind.config.cjs:1:1	a .cjs config can 
 -	kitlangton/motel/web/src/components/Waterfall.tsx:155:3
 -	midday-ai/midday/packages/ui/src/components/multiple-selector.tsx:328:7
 -	midday-ai/midday/packages/ui/src/components/multiple-selector.tsx:354:7
+false	openauthjs/openauth/examples/issuer/cloudflare/sst-env.d.ts:18:1	generated declaration file; list in ignorePatterns
+false	openauthjs/openauth/examples/issuer/lambda/sst-env.d.ts:10:1	generated declaration file; list in ignorePatterns
+false	openauthjs/openauth/examples/quickstart/sst/sst-env.d.ts:19:1	generated declaration file; list in ignorePatterns

@@ -246,6 +246,8 @@ export const LOCKED_DISABLE_RULES: readonly string[] = [
 ];
 
 const DISABLE_DIRECTIVE_RE = /^(?:oxlint|eslint)-disable(?:-next-line|-line)?(?:\s([\s\S]*))?$/;
+// Oxlint ends the rule list at the first `--` (even glued to a rule name) or spaced single `-`.
+const REASON_SEPARATOR_RE = /--|(?:^|\s)-(?:\s|$)/;
 
 type ExtractedComment = {
   readonly line: number;
@@ -405,16 +407,17 @@ export function findDisallowedDisables(filePath: string, content: string): reado
       )
     : extractComments(content);
   for (const comment of comments) {
-    const match = DISABLE_DIRECTIVE_RE.exec(comment.text);
+    // Oxlint uses Rust's `char::is_whitespace`, which includes U+0085 (NEL) unlike JS `\s`.
+    const text = comment.text.replaceAll("\u0085", " ").trim();
+    const match = DISABLE_DIRECTIVE_RE.exec(text);
     if (match === null) continue;
     const rest = (match[1] ?? "").trim();
-    // Oxlint ends the rule list at the first `--`, even one glued to a rule name (`rule-- why`).
-    const reasonStart = rest.indexOf("--");
-    const rulePart = (reasonStart === -1 ? rest : rest.slice(0, reasonStart)).trim();
-    if (rulePart.length === 0) {
+    const separator = REASON_SEPARATOR_RE.exec(rest);
+    const rulePart = (separator === null ? rest : rest.slice(0, separator.index)).trim();
+    const names = rulePart.split(/[\s,]+/).filter((part) => part.length > 0);
+    if (names.length === 0) {
       findings.push(`${filePath}:${String(comment.line)}: blanket lint disable without explicit rule names`);
     } else {
-      const names = rulePart.split(/[\s,]+/).filter((part) => part.length > 0);
       for (const locked of LOCKED_DISABLE_RULES) {
         if (names.includes(locked)) {
           findings.push(`${filePath}:${String(comment.line)}: inline disable of locked rule ${locked}`);

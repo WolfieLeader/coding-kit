@@ -341,4 +341,28 @@ describe("the secret scan", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  // The built-in rule for this token reports nothing unless the token's ID stands near it.
+  it("finds a PlanetScale service token without its ID, even in a test", () => {
+    const dir = mkdtempSync(join(tmpdir(), "planetscale-token-"));
+    const config = resolve(root, "kits/repo/betterleaks.toml");
+    const scan = (text: string): { readonly status: number | null; readonly found: number } => {
+      writeFileSync(join(dir, "db.test.ts"), text);
+      const args = [dir, `--config=${config}`, "--redact", "--jsonl", "--no-banner"];
+      const { status, stdout } = spawnSync("betterleaks", args, { encoding: "utf8" });
+      return { status, found: stdout.split('"rule_id":"planetscale-service-token"').length - 1 };
+    };
+    try {
+      const token = `pscale_tkn_${createHash("sha256").update("made up").digest("hex").slice(0, 43)}`;
+      const one = { status: 1, found: 1 };
+      expect(scan(`const key = "${token}";`)).toStrictEqual(one);
+      expect(scan(`https://id:${token}@example.com`)).toStrictEqual(one);
+      expect(scan(`pscale_id = 0dm7fw8prpel\n${token}`)).toStrictEqual(one);
+      const sample = `pscale_tkn_${"x".repeat(43)}`;
+      const placeholder = `${"pscale_tkn"}_your-service-token-goes-here-please-replace`;
+      expect(scan(`${sample} ${placeholder} pscale_tkn_abc123 my_${token}`)).toStrictEqual({ status: 0, found: 0 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

@@ -15,6 +15,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `require-fetch-deadline` | 🔧 noisy | 5.4 | 169 | 24 | 62% | 3 |
 | `no-pending-disabled` | 🔧 noisy | 3.1 | 206 | 36 | 91% | 1 |
 | `require-select-columns` | 🔧 noisy | 3.0 | 165 | 85 | 78% | 3 |
+| `disable-needs-reason` | 🔧 noisy | 2.4 | 304 | 54 | 90% | 5 |
 | `structured-logs` | ✅ trusted | 2.0 | 530 | 23 | 95% |  |
 | `no-junk-drawer-folders` | 🔧 noisy | 1.5 | 91 | 52 | 80% | 19 |
 | `no-json-parse-cast` | 🔧 noisy | 1.3 | 30 | 30 | 50% |  |
@@ -27,7 +28,6 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `require-image-dimensions` | ✅ quiet | 0.7 | 8 | 8 | 50% |  |
 | `require-server-input-validation` | ✅ quiet | 0.7 | 17 | 17 | 52% |  |
 | `no-raw-html-sinks` | ✅ quiet | 0.6 | 7 | 7 | 0% |  |
-| `disable-needs-reason` | ✅ trusted | 0.6 | 290 | 40 | 97% | 5 |
 | `bounded-decompress` | ✅ quiet | 0.6 | 7 | 7 | 0% |  |
 | `no-dynamic-regexp` | ✅ quiet | 0.5 | 6 | 6 | 0% |  |
 | `hono-security-and-rpc` | ✅ quiet | 0.4 | 9 | 9 | 44% |  |
@@ -118,6 +118,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `require-fetch-deadline` | 3 in 5 can hang for good. The others load the page's own files, or make no request at all. |
 | `no-pending-disabled` | 9 in 10 are right. It is noisy only because it finds so many. |
 | `require-select-columns` | 8 in 10 load columns that no caller reads, or send all of them to a client: one sends a connected app's access token, another every bank account's routing number and its encrypted account number. In the others the table is small, or its callers need most of the row, and the file with the query shows neither. |
+| `disable-needs-reason` | 9 in 10 reports catch unexplained or blanket disables in hand-written code, including disables that silence security rules. The false ones are generated `.d.ts` files emitted by tools such as `wrangler types` and SST, which belong in `ignorePatterns`. |
 | `no-junk-drawer-folders` | 8 in 10 are right. One app keeps 37 files on billing, teams and signing in a single `lib/utils/`, where nobody looks for them. The false ones hold one subject, which the folder above names. |
 | `no-json-parse-cast` | It guards data from outside. The false ones read what the program itself wrote, or are checked field by field where they are used. |
 | `design-system-footguns` | 51 of 58 reports catch issues such as content hidden behind phone toolbars or transitions on every property. Most false reports are on desktop-only pages. |
