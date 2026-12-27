@@ -1,15 +1,20 @@
 import {
+  closest,
   findVariable,
   getBlockStatements,
   getIdentifierName,
   getMemberPropertyName,
+  getPropertyName,
   getRootIdentifierName,
+  importedName,
   isAstNode,
   isTransparentWrapper,
   nameOf,
+  resolveConstExpr,
   unwrapExpression,
   walkAst,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
 
@@ -36,6 +41,7 @@ const NON_DB_CALL_OWNERS = new Set(["console", "expect", "assert", "Redacted", "
 /** Queries that say what `tx` is: a payment can be named `tx` too, and has no `insert`. */
 const DRIZZLE_QUERIES = new Set(["select", "insert", "update", "delete", "execute"]);
 const TX_NAME = /^(?:tx|trx|transaction)$/;
+const SQLITE_DRIVERS = new Set(["better-sqlite3", "bun:sqlite"]);
 const DB_HANDLE = /(?:^|\.)(?:db|database)$/;
 
 interface DrizzleNoOuterDbInTxOptions {
@@ -111,15 +117,71 @@ function isEffectTransaction(call: AstNode, callback: AstNode): boolean {
   );
 }
 
+/** `db: Database` or `db: Database.Database`, with the type of a SQLite driver. */
+function hasDriverType(declared: AstNode | null | undefined, context: RuleContext): boolean {
+  let name = declared?.typeAnnotation?.typeAnnotation?.typeName;
+  while (name?.type === "TSQualifiedName") name = name.left;
+  return SQLITE_DRIVERS.has(importedName(name, context)?.from ?? "");
+}
+
+/** `new Database("app.db")`, a `const` that holds one, or a variable or parameter of that type. */
+function isDriverValue(node: AstNode | null | undefined, context: RuleContext): boolean {
+  const target = unwrapExpression(node);
+  if (target?.type === "Identifier" && hasDriverType(findVariable(target, context)?.defs?.[0]?.name, context)) {
+    return true;
+  }
+  const made = resolveConstExpr(target, context);
+  return made?.type === "NewExpression" && SQLITE_DRIVERS.has(importedName(made.callee, context)?.from ?? "");
+}
+
+/** `this.db`, when its class gives it the type of a driver, or a driver each time that it sets it. */
+function isDriverField(node: AstNode | null | undefined, context: RuleContext): boolean {
+  const target = unwrapExpression(node);
+  if (target?.type !== "MemberExpression" || unwrapExpression(target.object)?.type !== "ThisExpression") return false;
+  const name = getMemberPropertyName(target);
+  const body = closest(target, ({ type }) => type === "ClassBody");
+  if (name === undefined || body === undefined) return false;
+
+  const declared: (AstNode | null | undefined)[] = [];
+  const values: (AstNode | undefined)[] = [];
+  walkAst(body, (inner) => {
+    // Another class has another `this`.
+    if (inner.type === "ClassBody" && inner !== body) return false;
+    if (inner.type === "PropertyDefinition" && getPropertyName(inner.key, inner.computed) === name) {
+      declared.push(inner);
+      if (isAstNode(inner.value)) values.push(inner.value);
+    } else if (inner.type === "TSParameterProperty") {
+      const given = inner.parameter?.type === "AssignmentPattern" ? inner.parameter.left : inner.parameter;
+      if (getIdentifierName(given) === name) declared.push(given);
+    } else if (inner.type === "AssignmentExpression" && receiverPath(inner.left) === `this.${name}`) {
+      values.push(inner.right ?? undefined);
+    }
+    return undefined;
+  });
+  return (
+    declared.some((node) => hasDriverType(node, context)) ||
+    (values.length > 0 && values.every((value) => isDriverValue(value, context)))
+  );
+}
+
+/**
+ * The handle of a SQLite driver by itself. Its `transaction()` hands the callback no transaction: all queries on its one
+ * connection run inside.
+ */
+function isSqliteDriver(handle: AstNode | null | undefined, context: RuleContext): boolean {
+  return isDriverValue(handle, context) || isDriverField(handle, context);
+}
+
 /**
  * The scope that `call` opens: `db.transaction((tx) => …)`, a helper that the options name, or one whose callback runs
  * queries on its `tx`.
  */
-function openedScope(call: AstNode, openers: ReadonlySet<string>): TxScope | undefined {
+function openedScope(call: AstNode, openers: ReadonlySet<string>, context: RuleContext): TxScope | undefined {
   const callee = unwrapExpression(call.callee);
   if (callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "transaction") {
     const callback = unwrapExpression(call.arguments?.[0]);
     if (callback === undefined || !isTxCallback(callback) || isEffectTransaction(call, callback)) return undefined;
+    if (isSqliteDriver(callee.object, context)) return undefined;
     const outerKey = receiverPath(callee.object);
     const txParamName = firstParamName(callback);
     return outerKey === undefined || outerKey === txParamName ? undefined : { fnNode: callback, outerKey, txParamName };
@@ -207,7 +269,7 @@ export const drizzleNoOuterDbInTx: RuleModule = {
 
     return {
       CallExpression(node) {
-        const opened = openedScope(node, openerNames);
+        const opened = openedScope(node, openerNames, context);
         if (opened !== undefined) pendingScopes.set(opened.fnNode, opened);
         const callee = unwrapExpression(node.callee);
         const isMethod = callee?.type === "MemberExpression";

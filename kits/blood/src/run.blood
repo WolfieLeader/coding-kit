@@ -116,6 +116,8 @@ priv struct Run {
     offset: u64 = 0
     site: u64 = 0
     steps: u64 = 0
+    /// How many expressions are around the one that runs now, also in the functions that called this one.
+    nested: u64 = 0
     /// The functions that called this one, and the call in the first of them.
     stack: Vec<str> = []
     call: (u64, u64)
@@ -144,9 +146,10 @@ priv struct Failure {
     at: u64
 }
 
-/// How long one run may take, how many functions deep it goes, and how often it goes round a loop.
+/// How long one run may take, how many functions and expressions deep it goes, and how often it goes round a loop.
 priv const MAX_RUN_STEPS: u64 = 20_000
 priv const MAX_STACK: u64 = 10
+priv const MAX_NESTED: u64 = 256
 priv const MAX_ROUNDS: u64 = 300
 
 priv fn unknown(owner: Owner) -> Value { Value { what: .Unknown, owner } }
@@ -192,6 +195,31 @@ priv fn is_bad(v: Value) -> bool {
         .Parts { fields, .. } => fields.any({ f => is_bad(f.1) })
         _ => false
     }
+}
+
+/// How many values are in a value, at every depth. It stops counting at `limit`.
+priv fn count_inside(v: Value, limit: u64) -> u64 {
+    let count: u64 = 0
+    match v.what {
+        .Items(all) => for item in all {
+            if count >= limit { return count }
+            count += 1 + count_inside(item, limit - count)
+        }
+        .Parts { fields, .. } => for f in fields {
+            if count >= limit { return count }
+            count += 1 + count_inside(f.1, limit - count)
+        }
+        _ => {}
+    }
+    count
+}
+
+/// A value that goes into another one, which costs the run a step for each value in it. In a few lines like
+/// `let b = [a, a]`, each twice as large as the last, no value could be read to its end.
+priv fn put_in(move v: Value, mut r: Run) -> Value {
+    let size = count_inside(v, MAX_LENGTH + 1)
+    r.steps += size
+    if size > MAX_LENGTH { unknown(v.owner) } else { v }
 }
 
 /// Whether a text has a part that can be anything.
@@ -287,6 +315,7 @@ priv fn run_line(program: Program, code: [Token], from: u64, to: u64, mut r: Run
     let start = if is_at(code, sign, "=") { sign + 1 } else { sign + 2 }
     let value = eval(program, code, start, to, mut r)?
     let name = code[from].text
+    if name.contains(".") { value = put_in(value, mut r) }
     if start == sign + 2 { value = calculated(code[sign].text, variable_value(program, code, from, mut r), value) }
     if start == sign + 1 && last_part(name) == "args" { take_options(code, from, start, value, 0, program_of(name, r), mut r) }
     if start == sign + 1 && last_part(name) == "allow_origins" { arrive(.Reader, from, start, value, mut r) }
@@ -458,10 +487,20 @@ priv fn generic_end(code: [Token], i: u64) -> u64 {
     code.len()
 }
 
-/// What an expression comes to.
+/// What an expression comes to. One that is too deep ends the run, as one that takes too long does.
 priv fn eval(program: Program, code: [Token], from: u64, to: u64, mut r: Run) -> Value fails { Left } {
     r.steps += 1
-    if r.steps > MAX_RUN_STEPS { fail .Stop }
+    if r.steps > MAX_RUN_STEPS || r.nested == MAX_NESTED { fail .Stop }
+    r.nested += 1
+    let result = try eval_operator(program, code, from, to, mut r)
+    r.nested -= 1
+    match result {
+        .Ok(value) => value
+        .Err(left) => fail left
+    }
+}
+
+priv fn eval_operator(program: Program, code: [Token], from: u64, to: u64, mut r: Run) -> Value fails { Left } {
     if from >= to { return unit() }
     r.site = r.offset + from
     let (at, right, sign) = last_operator(code, from, to) ?? return eval_term(program, code, from, to, mut r)?
@@ -652,7 +691,7 @@ priv fn eval_word(program: Program, code: [Token], i: u64, to: u64, mut r: Run) 
             let all = items(code, i)
             if all.len() == 1 && !is_at(code, end - 2, ",") { return (eval(program, code, all[0].0, all[0].1, mut r)?, end) }
             let values: Vec<Value> = []
-            for (from, last) in all { values.push(eval(program, code, from, last, mut r)?) }
+            for (from, last) in all { values.push(put_in(eval(program, code, from, last, mut r)?, mut r)) }
             (Value { what: .Items(values) }, end)
         }
         "[" => (eval_list(program, code, i, mut r)?, end)
@@ -692,7 +731,7 @@ priv fn eval_list(program: Program, code: [Token], open: u64, mut r: Run) -> Val
     if is_at(code, word, ";") { return unknown(.Ours) }
     if word >= end {
         let values: Vec<Value> = []
-        for (from, to) in items(code, open) { values.push(eval(program, code, from, to, mut r)?) }
+        for (from, to) in items(code, open) { values.push(put_in(eval(program, code, from, to, mut r)?, mut r)) }
         return Value { what: .Items(values) }
     }
     let within = word + 1
@@ -705,7 +744,7 @@ priv fn eval_list(program: Program, code: [Token], open: u64, mut r: Run) -> Val
         let count = r.names.len()
         bind(program, code, word + 1, within, item, mut r)
         let is_in = question >= end || is_yes(eval(program, code, question + 1, end, mut r)?, mut r)
-        if is_in { values.push(eval(program, code, open + 1, word, mut r)?) }
+        if is_in { values.push(put_in(eval(program, code, open + 1, word, mut r)?, mut r)) }
         r.names.truncate(count)
     }
     Value { what: .Items(values), owner: list.owner }
@@ -743,7 +782,7 @@ priv fn eval_case(program: Program, code: [Token], i: u64, mut r: Run) -> (Value
     let open = call_open(code, i) ?? return (case_value(name, []), i + 1)
     let end = closing(code, open) + 1
     let values: Vec<(str, Value)> = []
-    for (from, to) in items(code, open) { values.push(("${values.len()}", eval(program, code, from, to, mut r)?)) }
+    for (from, to) in items(code, open) { values.push(("${values.len()}", put_in(eval(program, code, from, to, mut r)?, mut r))) }
     if (name == "Some" || name == "Ok") && values.len() == 1 { return (values[0].1.clone(), end) }
     (case_value(name, values), end)
 }
@@ -756,11 +795,11 @@ priv fn eval_struct(program: Program, code: [Token], i: u64, mut r: Run) -> Valu
     let list: Option<(u64, u64)> = .None
     for (from, to) in items(code, i + 1) {
         if is_at(code, from, ".") {
-            if eval(program, code, from + 2, to, mut r)?.what is .Parts { fields: old, .. } { for f in old { if !fields.any({ own => own.0 == f.0 }) { fields.push(f.clone()) } } }
+            if put_in(eval(program, code, from + 2, to, mut r)?, mut r).what is .Parts { fields: old, .. } { for f in old { if !fields.any({ own => own.0 == f.0 }) { fields.push(f.clone()) } } }
             continue
         }
         let start = if is_at(code, from + 1, ":") { from + 2 } else { from }
-        let value = eval(program, code, start, to, mut r)?
+        let value = put_in(eval(program, code, start, to, mut r)?, mut r)
         match last_part(code[from].text) {
             "allow_origins" => arrive(.Reader, from, start, value, mut r)
             "http_only" | "secure" if last_part(name) != "CookieOptions" => {}
@@ -793,6 +832,7 @@ priv fn eval_text(program: Program, code: [Token], i: u64, mut r: Run) -> (Value
         let is_asked = r.quest.place != OWN_TEXTS && holes.any({ h => is_bad(h) }) && t.text.trim_start().upper().starts_with("SELECT")
         return (Value { what: .Unknown, type_name: if is_asked { "sql.Select" } else { "sql.Query" } }, next)
     }
+    if t.is_command { return (eval_command(code, i, holes, mut r), next) }
     let value = text_value("", .Ours)
     let count: u64 = 0
     for part in t.text.split("\0") {
@@ -803,6 +843,52 @@ priv fn eval_text(program: Program, code: [Token], i: u64, mut r: Run) -> (Value
     if !holes.any({ h => is_link(h) }) { arrive_link(i, value, mut r) }
     (value, next)
 }
+
+/// The command of `std.sys.ShBuilder"git clone $url"`. No shell reads it: a space outside quotes ends an argument,
+/// and what a hole holds stays in the one that it is in.
+priv fn eval_command(code: [Token], i: u64, holes: Vec<Value>, mut r: Run) -> Value {
+    let text = code[i].text
+    let words: Vec<Value> = []
+    let word = text_value("", .Ours)
+    let is_word = false
+    let quote: u8 = 0
+    let count: u64 = 0
+    // Where the letters start that `word` doesn't have yet.
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        let b = text.byte(at)
+        let is_end = quote == 0 && std.text.is_ascii_space(b)
+        let is_quote = if quote == 0 { b == '"' || b == '\'' } else { b == quote }
+        let is_escape = quote == '"' && b == '\\'
+        if b != 0 && !is_end && !is_quote && !is_escape {
+            is_word = true
+            at += 1
+            continue
+        }
+        word = added(word, text_value(text[from..at].clone(), .Ours))
+        from = at + 1
+        at += if is_escape { 2 } else { 1 }
+        if b == 0 {
+            word = added(word, holes[count])
+            count += 1
+        }
+        if is_quote { quote = if quote == 0 { b } else { 0 } }
+        if is_end && is_word {
+            words.push(word)
+            word = text_value("", .Ours)
+        }
+        is_word = !is_end
+    }
+    if is_word { words.push(added(word, text_value(text[from..].clone(), .Ours))) }
+    for own in words { arrive_link(i, own, mut r) }
+    start_program(code, i, i, Value { what: .Items(words.clone()) }, mut r)
+    if words.is_empty() { return unknown(.Ours) }
+    case_value("Command", [("program", words[0].clone()), ("args", Value { what: .Items(words[1..].to_vec()) })])
+}
+
+/// The same as `joined`, where a text with nothing added is still the text that a caller gave.
+priv fn added(a: Value, b: Value) -> Value { if shown(b).is_empty() { a.clone() } else if shown(a).is_empty() { b.clone() } else { joined(a, b) } }
 
 /// One text after another.
 priv fn joined(a: Value, b: Value) -> Value {
@@ -963,7 +1049,7 @@ priv fn eval_name(program: Program, code: [Token], i: u64, to: u64, mut r: Run) 
     match name {
         // It says where it is, for whoever asks where an answer comes from.
         "true" | "false" => return (Value { type_name: if r.stack.is_empty() { "$i" } else { "" }, ..truth_value(name == "true") }, i + 1)
-        "move" | "view" | "mut" => return eval_word(program, code, i + 1, to, mut r)?
+        "move" | "view" | "mut" => return eval_word(program, code, type_start(code, i), to, mut r)?
         "return" => {
             let value = eval(program, code, i + 1, to, mut r)?
             fail .Return(value)
@@ -991,7 +1077,9 @@ priv fn eval_name(program: Program, code: [Token], i: u64, to: u64, mut r: Run) 
         }
         "try" => {
             if !is_at(code, i + 1, "{") {
-                let (first, next) = eval_word(program, code, i + 1, to, mut r)?
+                let at = i + 1
+                while is_at(code, at, "try") { at += 1 }
+                let (first, next) = eval_word(program, code, at, to, mut r)?
                 let value = eval_after(program, code, first, next, to, mut r)?
                 if can_fail(value, i, mut r) { return (failed(failure()), to) }
                 return (Value { has_worked: true, ..value }, to)
@@ -1260,6 +1348,7 @@ priv fn assign(path: str, move value: Value, mut r: Run) {
 }
 
 priv fn with_part(v: Value, path: str, move part: Value) -> Value {
+    if path.count(".") > MAX_DEPTH { return unknown(if is_bad(v) || is_bad(part) { .Bad } else { v.owner }) }
     let name = path[..path.find(".") ?? path.len()].clone()
     let (type_name, fields): (str, Vec<(str, Value)>) = if v.what is .Parts { name: own, fields: old } { (own.clone(), [f.clone() for f in old if f.0 != name]) } else { (last_part(v.type_name).clone(), []) }
     let inner = if name.len() == path.len() { part } else { with_part(field_of(v, name) ?? unknown(.Ours), path[name.len() + 1..], part) }
@@ -1286,13 +1375,17 @@ priv fn variable_value(program: Program, code: [Token], i: u64, mut r: Run) -> V
     if is_known { sure_value(says_home(last) != .Some(true)) } else { unknown(.Ours) }
 }
 
-/// The value of a constant.
+/// The value of a constant, which reads the names in it where it is written.
 priv fn constant_value(program: Program, name: str, mut r: Run) -> Option<Value> {
     if !is_capital(last_part(name)) { return .None }
     let (unit, from, to) = constant_at(program, r.home, name) ?? return .None
+    let part = program.units[unit].parts.find({ p => p.from <= from && from < p.to }) ?? return .None
     let base = r.base
+    let home = r.home.clone()
     r.base = r.names.len()
+    r.home = part.home.clone()
     let value = try eval(program, program.units[unit].code, from, to, mut r)
     r.base = base
+    r.home = home
     .Some(match value { .Ok(own) => own, .Err(_) => unknown(.Ours) })
 }

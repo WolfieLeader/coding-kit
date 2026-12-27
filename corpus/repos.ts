@@ -2,10 +2,13 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
+import { type CodingKitConfigOptions, defineCodingKitConfig } from "../kits/typescript/coding-kit/src/index.ts";
+
 export type Repo = { readonly repo: string; readonly sha: string; readonly files: number };
-export type TypeScriptRepo = Repo & { readonly config: object };
+export type TypeScriptRepo = Repo & { readonly config: CodingKitConfigOptions };
 export type GoRepo = Repo & { readonly role: string; readonly modules: readonly string[] };
 
 export const CACHE = process.env["CORPUS_CACHE"] ?? join(homedir(), ".cache", "coding-kit-corpus");
@@ -13,6 +16,34 @@ export const CACHE = process.env["CORPUS_CACHE"] ?? join(homedir(), ".cache", "c
 export const REPOS = JSON.parse(readFileSync(join(import.meta.dirname, "repos.json"), "utf8")) as {
   readonly typescript: readonly TypeScriptRepo[];
   readonly go: readonly GoRepo[];
+};
+
+/** Count a repository once even when several package overrides enable the same rule. */
+const enabledFiles = new Map<string, number>();
+for (const { config, files } of REPOS.typescript) {
+  const resolved = defineCodingKitConfig(config);
+  const enabled = new Set<string>();
+  for (const entry of [resolved, ...(resolved.overrides ?? [])]) {
+    for (const [name, value] of Object.entries(entry.rules ?? {})) {
+      const level = Array.isArray(value) ? value[0] : value;
+      if (name.startsWith("coding-kit/") && level !== "off" && level !== "allow" && level !== 0)
+        enabled.add(name.slice("coding-kit/".length));
+    }
+  }
+  for (const rule of enabled) enabledFiles.set(rule, (enabledFiles.get(rule) ?? 0) + files);
+}
+
+export const FILES = {
+  typescript: {
+    total: REPOS.typescript.reduce((sum, repo) => sum + repo.files, 0),
+    enabled: (rule: string) => enabledFiles.get(rule) ?? 0,
+  },
+  go: {
+    total: REPOS.go.reduce((sum, repo) => sum + repo.files, 0),
+    // httperrortext returns before inspecting any file in a CLI.
+    enabled: (rule: string) =>
+      REPOS.go.reduce((sum, { files, role }) => (rule === "httperrortext" && role === "cli" ? sum : sum + files), 0),
+  },
 };
 
 const exec = promisify(execFile);
@@ -49,7 +80,15 @@ export async function checkout(repo: Repo): Promise<string> {
   if (head?.stdout.trim() !== repo.sha) {
     mkdirSync(dir, { recursive: true });
     await git("init", "--quiet");
-    await git("fetch", "--quiet", "--depth=1", `https://github.com/${repo.repo}`, repo.sha);
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await git("fetch", "--quiet", "--depth=1", `https://github.com/${repo.repo}`, repo.sha);
+        break;
+      } catch (error) {
+        if (attempt === 3) throw error;
+        await delay(250 * attempt);
+      }
+    }
     await git("checkout", "--quiet", "--force", "FETCH_HEAD");
   }
   return realpathSync(dir);

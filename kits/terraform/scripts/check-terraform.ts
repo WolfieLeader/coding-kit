@@ -18,9 +18,10 @@
 //                       hold an h1: checksum for each platform.
 //   state-locking       A directory with a provider block has a backend or cloud block, unless a module
 //                       call names it or it is under an examples or test folder. No local or inmem
-//                       backend; s3 sets use_lockfile = true, http lock_address,
-//                       oss tablestore_table (a partial backend block passes when every *.tfbackend
-//                       file beside it does); consul does not set lock = false.
+//                       backend; s3 sets use_lockfile = true (or, for OpenTofu, dynamodb_table, which
+//                       Terraform deprecated), http lock_address, oss tablestore_table (a partial
+//                       backend block passes when every *.tfbackend file beside it does); consul
+//                       does not set lock = false.
 //   module-source-pin   A git or Mercurial module source pins ?ref= (or ?rev=) to a full commit ID,
 //                       and an oci:// one ?digest= to a sha256 digest. An https://….git address has
 //                       git:: in front of it, without which no engine reads its ref.
@@ -765,28 +766,37 @@ function lockFile(add: Add, lock: string, engine: string, platforms: readonly st
 
 // lockSettings checks that a backend that locks only when told to is told so in its block, or
 // else in every *.tfbackend file beside it: init takes the rest of a partial block from one.
-function lockSettings(add: Add, name: string, dir: Dir, files: readonly string[]): void {
+function lockSettings(add: Add, name: string, dir: Dir, files: readonly string[], engine: string): void {
   const setting = LOCK_SETTINGS[dir.backend];
   if (setting === undefined) {
     return;
   }
-  const sets = (expr: Expr | undefined): boolean =>
-    setting === "use_lockfile" ? expr?.value === true : typeof expr?.value === "string" && expr.value !== "";
-  if (sets(dir.backendAttrs.get(setting))) {
+  const names = (expr: Expr | undefined): boolean => typeof expr?.value === "string" && expr.value !== "";
+  const isS3 = dir.backend === "s3";
+  const takesTable = isS3 && engine === "tofu";
+  const locks = (attrs: ReadonlyMap<string, Expr>): boolean =>
+    isS3
+      ? attrs.get(setting)?.value === true || (takesTable && names(attrs.get("dynamodb_table")))
+      : names(attrs.get(setting));
+  if (locks(dir.backendAttrs)) {
     return;
   }
-  const message =
-    setting === "use_lockfile"
-      ? "backend s3 locks state only with use_lockfile = true (dynamodb_table is deprecated): set it"
-      : `backend ${dir.backend} locks state only when ${setting} is set: set it`;
+  const report = (file: string, line: number, attrs: ReadonlyMap<string, Expr>): void => {
+    const hasTable = isS3 && [dir.backendAttrs, attrs].some((some) => names(some.get("dynamodb_table")));
+    const problem = hasTable
+      ? "locks state with dynamodb_table, which is deprecated in Terraform"
+      : `locks state only when ${setting}${takesTable ? " or dynamodb_table" : ""} is set`;
+    add("state-locking", file, line, `backend ${dir.backend} ${problem}: set ${isS3 ? "use_lockfile = true" : "it"}`);
+  };
   const partials = files.filter((f) => dirname(f) === name && f.endsWith(".tfbackend"));
   for (const file of partials) {
-    if (!sets(parseHCL(lex(read(file))).attrs.get(setting))) {
-      add("state-locking", file, 1, message);
+    const { attrs } = parseHCL(lex(read(file)));
+    if (!locks(attrs)) {
+      report(file, 1, attrs);
     }
   }
   if (partials.length === 0) {
-    add("state-locking", dir.backendFile, dir.backendLine, message);
+    report(dir.backendFile, dir.backendLine, dir.backendAttrs);
   }
 }
 
@@ -881,7 +891,7 @@ function main(): void {
         `the root module ${name} has no tracked lock file: run init, then providers lock for each platform, and commit ${LOCK_FILE}`,
       );
     }
-    lockSettings(add, name, dir, files);
+    lockSettings(add, name, dir, files, engine);
   }
 
   const order = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);

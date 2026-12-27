@@ -1,6 +1,6 @@
 # Providers: facts for one pick per job
 
-Facts for choosing one provider per job for the agentic-kit kits: Go 1.27 and TypeScript (Node 26, Cloudflare Workers, React 19 first). This file records facts with sources. It makes no recommendation and records no decision.
+Facts for choosing one provider per job for the coding-kit kits: Go 1.27 and TypeScript (Node 26, Cloudflare Workers, React 19 first). This file records facts with sources. It makes no recommendation and records no decision.
 
 Snapshot: 2026-12-14. Every price, version and status was read on that date unless a row says otherwise. Sources: vendor pricing, docs and trust pages; the npm registry; the Go module proxy; the GitHub API; the AWS Price List API; and status-page APIs. See [Method](#method).
 

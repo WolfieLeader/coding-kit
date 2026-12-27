@@ -2,8 +2,11 @@ import {
   nameOf,
   getIdentifierName,
   getMemberPropertyName,
+  getObjectProperty,
   getStringValue,
+  isAstNode,
   isTransparentWrapper,
+  resolveConstExpr,
   unwrapExpression,
   type AstNode,
   type RuleModule,
@@ -74,15 +77,24 @@ function findSqlAppendOnlyViolation(text: string, sqlTables: ReadonlySet<string>
   return undefined;
 }
 
-function getRawSqlText(node: AstNode | undefined): string | undefined {
-  const direct = getStringValue(node);
-  if (direct !== undefined) return direct;
-  const target = unwrapExpression(node);
-  if (target?.type === "TemplateLiteral") {
-    return (target.quasis ?? []).map((q) => q.value.cooked ?? q.value.raw).join(" $EXPR ");
-  }
-  return undefined;
+/** The text of a template. A listed table in it, `${auditLog}`, goes by its name. */
+function templateText(template: AstNode | null | undefined, tables: ReadonlySet<string>): string {
+  const names = (template?.expressions ?? []).map((part) => nameOf(part) ?? "");
+  return (template?.quasis ?? [])
+    .map(({ value }, i) => {
+      const name = names[i] ?? "";
+      return (value.cooked ?? value.raw) + (tables.has(name) ? name : " $EXPR ");
+    })
+    .join("");
 }
+
+function getRawSqlText(node: AstNode | undefined, tables: ReadonlySet<string>): string | undefined {
+  const target = unwrapExpression(node);
+  return getStringValue(target) ?? (target?.type === "TemplateLiteral" ? templateText(target, tables) : undefined);
+}
+
+/** They send a text to the database as it is: `pool.query("…")`, `db.execute("…")` and Prisma's unsafe calls. */
+const SENDS_TEXT = new Set(["$executeRawUnsafe", "$queryRawUnsafe", "execute", "query"]);
 
 export const noAppendOnlyWrites: RuleModule = {
   meta: {
@@ -147,22 +159,21 @@ export const noAppendOnlyWrites: RuleModule = {
           return;
         }
 
-        if (method === "raw") {
-          const objName = getIdentifierName(unwrapExpression(callee.object));
-          const rawText = getRawSqlText(firstArg);
-          if (objName !== undefined && sqlTags.has(objName) && rawText !== undefined) {
-            const hit = findSqlAppendOnlyViolation(rawText, sqlTables);
-            if (hit !== undefined) {
-              context.report({ node, messageId: "immutableWrite", data: { table: hit } });
-            }
-          }
+        const isRaw = method === "raw" && sqlTags.has(getIdentifierName(unwrapExpression(callee.object)) ?? "");
+        if (!isRaw && !SENDS_TEXT.has(method)) return;
+        const given = resolveConstExpr(firstArg, context);
+        // `pool.query({ text })` of node-postgres, and `{ sql }` of mysql2.
+        const field = (getObjectProperty(given, "text") ?? getObjectProperty(given, "sql"))?.value;
+        const rawText = getRawSqlText(isAstNode(field) ? resolveConstExpr(field, context) : given, tables);
+        const hit = rawText === undefined ? undefined : findSqlAppendOnlyViolation(rawText, sqlTables);
+        if (hit !== undefined) {
+          context.report({ node, messageId: "immutableWrite", data: { table: hit } });
         }
       },
       TaggedTemplateExpression(node) {
         const tag = getIdentifierName(unwrapExpression(node.tag));
         if (tag === undefined || !sqlTags.has(tag)) return;
-        const combined = (node.quasi?.quasis ?? []).map((q) => q.value.cooked ?? q.value.raw).join(" $EXPR ");
-        const hit = findSqlAppendOnlyViolation(combined, sqlTables);
+        const hit = findSqlAppendOnlyViolation(templateText(node.quasi, tables), sqlTables);
         if (hit !== undefined) {
           context.report({ node, messageId: "immutableWrite", data: { table: hit } });
         }

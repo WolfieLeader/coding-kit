@@ -14,7 +14,6 @@ export const drizzleConfig = {
   dialect: "postgresql",
   schema: "./src/db/schema.ts",
   out: "./drizzle",
-  strict: true,
   verbose: true,
   dbCredentials: {
     url: process.env["DATABASE_URL"] ?? "",

@@ -56,7 +56,10 @@ A second labeler who saw none of the labels judged 143 of them, 1 or 2 for each 
 | ✅ quiet | Less than one false report in 1,000 files |
 | 🔧 noisy | Neither: narrow the rule, make it optional, delete it, or say in `noisy.tsv` why it stays on |
 | ❔ label it | It reports, and nobody has labeled one |
-| ➖ no report | It reports nothing here, so the corpus says nothing about it |
+| ➖ no report | The rule ran and found nothing |
+| ⏸ not run | No repository enabled the rule |
+
+The noise rate counts files only in repositories that enable the rule. A rule enabled in one package counts the whole repository once. The total above each table includes every repository.
 
 Both bars exist because these repositories are mature: a rule for a rare mistake finds few real ones here, so its share of real reports says little, and what counts is that it stays out of the way.
 

@@ -223,7 +223,7 @@ export const noRealTimeWaitInTests: RuleModule = {
       realTimeWait:
         "Avoid real-time waits ('{{name}}') in tests, which cause flakiness and slow suites; use fake timers (`vi.useFakeTimers()`, or `jest.useFakeTimers()` in `bun:test`), deterministic condition waits, or Effect TestClock instead.",
       networkIdle:
-        '`waitUntil: "networkidle"` waits for 500ms of network silence rather than a concrete page state and is discouraged by Playwright. Wait for a web-first assertion, `waitForResponse`, or `waitForFunction` instead.',
+        '`"networkidle"` waits for 500ms of network silence rather than a concrete page state and is discouraged by Playwright. Wait for a web-first assertion, `waitForResponse`, or `waitForFunction` instead.',
       ignoredTimeout:
         "Playwright ignores `timeout` on `{{method}}()`: it returns the state right now, so this check does not wait. Use `await expect(locator).{{assertion}}()`, which retries until its timeout.",
       oneShotAssertion:
@@ -353,6 +353,10 @@ export const noRealTimeWaitInTests: RuleModule = {
 
         if (callee.type === "MemberExpression") {
           const method = getMemberPropertyName(callee);
+          if (method === "waitForLoadState" && getStringValue(node.arguments?.[0]) === "networkidle") {
+            context.report({ node, messageId: "networkIdle" });
+            return;
+          }
           if (method === "waitForTimeout") {
             context.report({
               node,

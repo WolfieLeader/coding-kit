@@ -93,17 +93,18 @@ function asksHolder(part: AstNode, row: string, context: RuleContext): boolean {
  * The old value, or the version of its row, once more in the `where` of the same statement: it writes only when nothing
  * changed. Or the `where` asks whether this worker still has the row.
  */
-function isCompared(statement: AstNode, old: AstNode, context: RuleContext): boolean {
+function isCompared(call: AstNode, old: AstNode, context: RuleContext): boolean {
+  const statement = closest(call, ({ type }) => /Statement$|Declaration$/.test(type)) ?? call;
   const { getText } = context.sourceCode;
   const row = getText(old.object ?? undefined);
   const isSame = ({ parent }: AstNode): boolean =>
     !ORDERS.test((parent?.type === "Property" ? getPropertyName(parent.key) : nameOf(parent?.callee)) ?? "");
   let found = false;
-  walkAst(statement, (node) => {
+  const read = (node: AstNode): void => {
     const isOption = node.type === "Property" && getPropertyName(node.key) === "where" && isAstNode(node.value);
     const asked = isMethod(node, "where") ? (node.arguments ?? []) : isOption ? [node.value] : [];
     for (const part of asked) {
-      walkAst(isAstNode(part) ? part : undefined, (inner) => {
+      walkAst(isAstNode(part) ? resolveConstExpr(part, context) : undefined, (inner) => {
         const isVersion =
           VERSIONS.test(getMemberPropertyName(inner) ?? "") && getText(inner.object ?? undefined) === row;
         const isOurs = CLAIMED.test(getIdentifierName(inner.callee) ?? "") && getText(inner.arguments?.[0]) === row;
@@ -111,7 +112,10 @@ function isCompared(statement: AstNode, old: AstNode, context: RuleContext): boo
         found ||= (isRead && isSame(inner)) || isOurs || asksHolder(inner, row, context);
       });
     }
-  });
+  };
+  walkAst(statement, read);
+  // `const args = { where, data }; prisma.post.update(args)`: the `where` stands in another statement.
+  walkAst(resolveConstExpr(call.arguments?.[0], context), read);
   return found;
 }
 
@@ -130,15 +134,15 @@ function isMethod(call: AstNode | null | undefined, name: string): boolean {
   return call?.type === "CallExpression" && getMemberPropertyName(unwrapExpression(call.callee)) === name;
 }
 
-/** The new values of `db.update(table).set(values)` and `prisma.post.update({ where, data })`. */
-function writtenValues(call: AstNode): AstNode | undefined {
-  const [first] = call.arguments ?? [];
-  const values = unwrapExpression(first);
+/** The new values of `db.update(table).set(values)` and `prisma.post.update({ where, data })`, also from a const. */
+function writtenValues(call: AstNode, context: RuleContext): AstNode | undefined {
+  if (!/^(?:set|update|updateMany)$/.test(getMemberPropertyName(unwrapExpression(call.callee)) ?? "")) return undefined;
+  const values = resolveConstExpr(call.arguments?.[0], context);
   if (values?.type !== "ObjectExpression") return undefined;
   const callee = unwrapExpression(call.callee);
   if (isMethod(call, "set")) return isMethod(unwrapExpression(callee?.object), "update") ? values : undefined;
   const data = isMethod(call, "update") || isMethod(call, "updateMany") ? getObjectProperty(values, "data") : undefined;
-  return isAstNode(data?.value) ? unwrapExpression(data.value) : undefined;
+  return isAstNode(data?.value) ? resolveConstExpr(data.value, context) : undefined;
 }
 
 export const noStaleWrite: RuleModule = {
@@ -158,13 +162,12 @@ export const noStaleWrite: RuleModule = {
     const { getText } = context.sourceCode;
     return {
       CallExpression(node) {
-        const values = writtenValues(node);
+        const values = writtenValues(node, context);
         if (values?.type !== "ObjectExpression") return;
-        const statement = closest(node, ({ type }) => /Statement$|Declaration$/.test(type)) ?? node;
         const within = enclosingFunction(enclosingFunction(node)) ?? enclosingFunction(node);
         for (const property of values.properties ?? []) {
           const old = property.type === "Property" ? readBefore(property, context) : undefined;
-          if (old === undefined || isCompared(statement, old, context) || isClaimed(old.object, context)) continue;
+          if (old === undefined || isCompared(node, old, context) || isClaimed(old.object, context)) continue;
           if (HOLDS_ROW.test(getText(within))) continue;
           const column = getPropertyName(property.key) ?? "";
           context.report({ node: property, messageId: "staleWrite", data: { old: getText(old), column } });

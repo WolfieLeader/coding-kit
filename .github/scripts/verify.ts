@@ -330,12 +330,20 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
     });
   }
 
-  if (matches(/^(?:corpus|invariants)\//)) {
+  if (matches(/^(?:corpus\/|invariants\/|kits\/(?:blood\/src|go\/analyzers|typescript\/coding-kit\/src)\/)/)) {
     steps.push({
       name: "corpus & invariants unit tests",
       program: "./kits/typescript/coding-kit/node_modules/.bin/vitest",
       suite: true,
-      args: ["run", ...vitestCap, "--exclude", ".claude/**", "corpus/reports.test.ts", "invariants/cases.test.ts"],
+      args: [
+        "run",
+        ...vitestCap,
+        "--exclude",
+        ".claude/**",
+        "corpus/reports.test.ts",
+        "invariants/cases.test.ts",
+        "invariants/words.test.ts",
+      ],
     });
   }
 
@@ -423,6 +431,9 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
           ".claude/**",
           "--exclude",
           ".local/**",
+          // It fails until a project connects its database. scaffolds.test.ts runs it, as it is and connected.
+          "--exclude",
+          "**/db-posture.test.ts",
           "kits/typescript/templates/ts/tests",
           "kits/typescript/templates/formal/property.test.ts",
           "kits/typescript/templates/formal/verify-tla.test.ts",

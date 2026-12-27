@@ -146,6 +146,9 @@ func Spread(ctx context.Context, conn *pgx.Conn) {
 	fmt.Println(slices.Contains(two()))
 }
 
+// Fatal logs and ends the program, as in logrus.
+func Fatal(args ...any) {}
+
 // Table and Settings are ours, or the program owner's.
 var Table = "users"
 

@@ -26,7 +26,11 @@ minimumReleaseAgeIgnoreMissingTime: false
 blockExoticSubdeps: true
 strictDepBuilds: true
 trustPolicy: no-downgrade
-trustPolicyIgnoreAfter: 1440
+# When a maintainer confirms that a version was published another way on purpose, list that exact
+# version with the reason, and delete the entry when you leave the version:
+# trustPolicyExclude:
+#   # 4.0.1 has a provenance attestation, and the later 4.0.3 was published without one.
+#   - "chokidar@4.0.3"
 
 # Allow lifecycle build scripts only for explicitly audited packages (pnpm v11+ replaced onlyBuiltDependencies with allowBuilds):
 allowBuilds: {}

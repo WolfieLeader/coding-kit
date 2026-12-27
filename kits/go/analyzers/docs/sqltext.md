@@ -78,7 +78,7 @@ func sorted(ctx context.Context, conn *pgx.Conn, order string) (pgx.Rows, error)
 
 ## Details
 
-It starts at each query of `database/sql`, `pgx` and `sqlx`, and walks back to where the text comes from: through variables, `+=`, `fmt.Sprintf`, `strings.Builder`, `strings.Join`, struct fields, channels, closures, methods, and your own functions, also in another package. It reports the place where a value joins the text, when the value comes from:
+It starts at each query of `database/sql`, `pgx`, `sqlx`, GORM and bun, and walks back to where the text comes from: through variables, `+=`, `fmt.Sprintf`, `strings.Builder`, `strings.Join`, struct fields, channels, closures, methods, and your own functions, also in another package. It reports the place where a value joins the text, when the value comes from:
 
 - the request: `net/http`, `net/url`, an upload, a field of a Protocol Buffers message, and what a function makes of it: `chi.URLParam(r, "id")`, `c.Query("sort")` in Gin, Echo or Fiber, `io.ReadAll(r.Body)`, a body decoded into a struct or a map;
 - a parameter of an exported function, or a field that another package fills in;
@@ -107,7 +107,7 @@ A function that only runs or returns the text of its caller isn't reported. Its 
 
 **Strict misses:**
 
-- a driver other than `database/sql`, `pgx` and `sqlx`;
+- a driver or a query builder other than `database/sql`, `pgx`, `sqlx`, GORM and bun;
 - two libraries that the kit's [lint profile](../../picks.yaml) bans: `squirrel`, which runs its own text after `RunWith(db)`, and what only `sqlx` has (`Get`, `Select`, `NamedExec`) behind an interface of your own;
 - the inside of a driver: a `pgx.QueuedQuery` or `pgx.TxOptions` that you fill in, a `pgx.QueryRewriter` of your own, `(*sql.Conn).Raw`, `pgproto3`, and `pgconn` behind an interface of your own;
 - a library that takes its queries as a list or hides them behind an interface, and an interface with a type parameter in place of the driver's type (`Query(sql string, args ...any) (R, error)`);

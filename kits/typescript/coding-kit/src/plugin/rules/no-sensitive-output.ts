@@ -8,6 +8,7 @@ import {
   getObjectProperty,
   getPropertyName,
   getStringValue,
+  importedName,
   isAstNode,
   isGlobalOrBareIdentifier,
   nameOf,
@@ -21,7 +22,7 @@ import {
   type RuleModule,
 } from "../ast.ts";
 import { isGuarded } from "../origin.ts";
-import { hidesSecret, namesSecret } from "../sensitive-names.ts";
+import { hidesSecret, namesSecret, OPENS_NOTHING } from "../sensitive-names.ts";
 
 const LOG_OBJECTS = new Set(["console", "Console", "logger", "log", "pino", "Sentry"]);
 
@@ -41,7 +42,7 @@ const LOG_METHODS = new Set([
 
 const EFFECT_LOG_METHODS = new Set(["log", "logInfo", "logWarning", "logError", "logDebug", "logFatal", "logTrace"]);
 const DEFAULT_CONTEXT_NAMES = new Set(["c", "ctx", "context", "res", "response", "reply", "HttpServerResponse"]);
-const RESPONSE_METHODS = new Set(["json", "text", "html", "body", "send", "unsafeJson", "raw"]);
+const RESPONSE_METHODS = new Set(["json", "text", "html", "body", "send", "unsafeJson", "raw", "end", "write"]);
 
 /** Hashes of what a person picks or types. Whoever has one tries a list of guesses against it. */
 const GUESSED_HASHES = [
@@ -140,6 +141,10 @@ const SAFE_METADATA_WORDS = new Set([
   "route",
   "email",
   "username",
+  // What a language model spent: `tokenUsage`, `tokenBudget`.
+  "usage",
+  "budget",
+  "cost",
 ]);
 
 /** Metadata words that hold the secret itself in a longer name: `token.magicUrl`, `credentials.authCode`. */
@@ -174,18 +179,8 @@ const SAFE_FLAG_PREFIXES = new Set([
   "num",
 ]);
 
-const SAFE_TOKEN_PREFIXES = new Set([
-  "page",
-  "next",
-  "prev",
-  "previous",
-  "cursor",
-  "continuation",
-  "sync",
-  "resume",
-  "pagination",
-  "scroll",
-]);
+/** The word before `token` in the token of a page or of a language model: `nextPageToken`, `timeToFirstToken`. */
+const SAFE_TOKEN_PREFIXES = new Set([...OPENS_NOTHING, "sync", "resume", "pagination", "scroll"]);
 
 const ENV_SECRET_SUFFIX = /(?:_SECRET|_TOKEN|_PASSWORD|_(?:API|ENCRYPTION|PRIVATE|SECRET|SECRET_ACCESS|SIGNING)_KEY)$/;
 const ERROR_NAME_PATTERN = /(?:^err$|^error$|^cause$|^ex$|^exception$|Error$|Err$)/;
@@ -219,9 +214,7 @@ function isSensitiveName(name: string, sensitiveWords: ReadonlySet<string>): boo
   if (first !== undefined && SAFE_FLAG_PREFIXES.has(first)) return false;
   if (sensitiveWords.has(secretHash(name) ?? "")) return true;
   if (SAFE_METADATA_WORDS.has(words.at(-1) ?? "")) return false;
-  if (words.at(-1) === "token" && words.length >= 2 && words.slice(0, -1).some((w) => SAFE_TOKEN_PREFIXES.has(w))) {
-    return false;
-  }
+  if (words.at(-1) === "token" && SAFE_TOKEN_PREFIXES.has(words.at(-2) ?? "")) return false;
 
   const joined = words.join("");
   if (sensitiveWords.has(joined)) return true;
@@ -259,6 +252,20 @@ function isWholeEnvNode(node: AstNode): boolean {
     return prop === "env" && (objName === "process" || objName === "c" || objName === "ctx" || objName === "context");
   }
   return false;
+}
+
+/** `NODE_ENV`, `SENTRY_ENVIRONMENT`, and what a bundler gives to every visitor. A `DATABASE_URL` holds a password. */
+const NAMES_ENVIRONMENT =
+  /^(?:\w+_)?(?:ENV|ENVIRONMENT|MODE|STAGE)(?:_NAME)?$|^(?:NEXT_PUBLIC|VITE|PUBLIC|EXPO_PUBLIC|REACT_APP|GATSBY)_/;
+
+/** `const env = process.env.NODE_ENV ?? "development"`: the name says env, and it holds the name of one. */
+function isOneVariable(node: AstNode | null | undefined): boolean {
+  const value = unwrapExpression(node);
+  if (value?.type === "LogicalExpression") return isOneVariable(value.left) && isOneVariable(value.right);
+  if (value?.type !== "MemberExpression") return value?.type === "Literal";
+  const owner = unwrapExpression(value.object);
+  const isName = NAMES_ENVIRONMENT.test(getMemberPropertyName(value) ?? "") && !isEnvSecretMember(value);
+  return isName && owner !== undefined && isWholeEnvNode(owner);
 }
 
 function isWholeRequestNode(node: AstNode): boolean {
@@ -383,6 +390,16 @@ function isErrorValue(node: AstNode | null | undefined, cfg: InspectConfig, part
   return cfg.sink === "log" || part === "stack" || !isOwnError(target, name, cfg.context);
 }
 
+/** `message` and `trace` in `catch ({ message, stack: trace })`. */
+function isCaughtText(name: AstNode, context: RuleContext): boolean {
+  const defined = findVariable(name, context)?.defs?.[0];
+  if (defined?.node?.type !== "CatchClause") return false;
+  const holder = defined.name?.parent;
+  // `{ message = "none" }` has the default between the name and its key.
+  const property = holder?.type === "AssignmentPattern" ? holder.parent : holder;
+  return /^(?:message|stack)$/.test(getPropertyName(property?.key, property?.computed === true) ?? "");
+}
+
 function isRedactedMakeCall(node: AstNode): boolean {
   if (node.type !== "CallExpression") return false;
   const callee = unwrapExpression(node.callee);
@@ -434,13 +451,16 @@ const TYPE_ONLY_DECLS = new Set(["TSInterfaceDeclaration", "TSTypeAliasDeclarati
 function isTypeOnlyDef(defNode: AstNode | undefined): boolean {
   if (defNode === undefined) return false;
   if (TYPE_ONLY_DECLS.has(defNode.type)) return true;
-  const nodeKind = (defNode as AstNode & { readonly importKind?: string }).importKind;
-  const parentKind = (defNode.parent as (AstNode & { readonly importKind?: string }) | null | undefined)?.importKind;
-  return nodeKind === "type" || parentKind === "type";
+  return defNode.importKind === "type" || defNode.parent?.importKind === "type";
 }
 
-/** The platform's own `Response`, and no value of that name that the file has or imports (type-only declarations don't shadow it). */
+/**
+ * Next.js's `NextResponse`, or the platform's own `Response`, and no value of that name that the file has or imports
+ * (type-only declarations don't shadow it).
+ */
 function isResponseClass(node: AstNode | undefined, context: RuleContext): boolean {
+  const imported = importedName(node, context);
+  if (imported?.from === "next/server") return imported.name === "NextResponse";
   if (!isGlobalOrBareIdentifier(node, "Response")) return false;
   if (node?.type !== "Identifier") return true;
   const defs = findVariable(node, context)?.defs ?? [];
@@ -709,6 +729,7 @@ function inspectOutputExpr(rawNode: AstNode | null | undefined, cfg: InspectConf
   if (node.type === "BinaryExpression" && VALUELESS_BINARY_OPS.has(node.operator ?? "")) return;
 
   if (isWholeEnvNode(node)) {
+    if (isOneVariable(resolveConstExpr(node, cfg.context))) return;
     cfg.report(node, "wholeEnv");
     return;
   }
@@ -725,8 +746,13 @@ function inspectOutputExpr(rawNode: AstNode | null | undefined, cfg: InspectConf
     return;
   }
   if (node.type === "Identifier") {
-    if (cfg.sink === "response" && cfg.forbidErrorInResponses && isErrorValue(node, cfg)) {
+    const isCaught = isCaughtText(node, cfg.context);
+    if (cfg.sink === "response" && cfg.forbidErrorInResponses && (isCaught || isErrorValue(node, cfg))) {
       cfg.report(node, "errorResponse");
+      return;
+    }
+    if (cfg.sink === "log" && cfg.forbidErrorMessageInLogs && isCaught) {
+      cfg.report(node, "errorTextInLog");
       return;
     }
     const name = getIdentifierName(node);

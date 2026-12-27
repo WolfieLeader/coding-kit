@@ -1,4 +1,5 @@
 import type { AstNode, RuleContext, RuleModule, RuleVisitor, RuleVisitorWithHooks } from "./ast.ts";
+import { DECLARES_TEST } from "./rules/no-leaky-test-globals.ts";
 
 export type RulePrecheck = (text: string, filename: string, options: readonly unknown[]) => boolean;
 
@@ -16,12 +17,48 @@ function hasAny(text: string, needles: readonly string[]): boolean {
   return false;
 }
 
-function hasAnyOrUnicodeEscape(text: string, needles: readonly string[]): boolean {
-  return text.includes("\\u") || hasAny(text, needles);
+/** An escape of a string or a name: `\u{6f}`, `\u006f`, `\x6f`, the octal `\157`, or one of a single character, `\o`. */
+const ESCAPE = /\\(?:u\{([\da-fA-F]+)\}|u([\da-fA-F]{4})|x([\da-fA-F]{2})|([0-3][0-7]{0,2}|[4-7][0-7]?)|(\r\n|[^]))/g;
+/** A line that goes on, and `\n` and the like: neither is part of a needle. */
+const LINE_END = /[\r\n\u2028\u2029]/;
+const CONTROL = /[bfnrtv]/;
+/** Where two strings become one: `"a" + "b"`, and both ends of `${"b"}` in a template. */
+const JOINT = /["'`]\s*\+\s*["'`]|\$\{\s*["'`]|["'`]\s*\}/g;
+
+function decodeEscape(
+  _escape: string,
+  braced?: string,
+  unicode?: string,
+  byte?: string,
+  octal?: string,
+  char = "",
+): string {
+  const hex = braced ?? unicode ?? byte;
+  if (hex === undefined && octal === undefined) return LINE_END.test(char) ? "" : CONTROL.test(char) ? " " : char;
+  const code = hex === undefined ? Number.parseInt(octal ?? "", 8) : Number.parseInt(hex, 16);
+  return code <= 0x10_ff_ff ? String.fromCodePoint(code) : "";
+}
+
+let latest = { text: "", decoded: "" };
+
+/** The text with its strings and names as the program sees them. Every rule asks about the same file, one after another. */
+function decode(text: string): string {
+  if (latest.text !== text) latest = { text, decoded: text.replace(ESCAPE, decodeEscape).replace(JOINT, "") };
+  return latest.decoded;
+}
+
+/** Whether a file has one of these in its text, or in a string or a name: `node:crypto` is in `from "node:crypt\x6f"`. */
+function mentions(text: string, needles: readonly string[]): boolean {
+  return hasAny(text, needles) || hasAny(decode(text), needles);
+}
+
+function matches(text: string, pattern: RegExp): boolean {
+  return pattern.test(text) || pattern.test(decode(text));
 }
 
 const LOCATION = /location/i;
-const ZOOM_LOCK = /maximum-scale|user-scalable/i;
+const TX_NAME = /\b(?:tx|trx)\b/;
+const ZOOM_LOCK = /maximum-?scale|user-?scalable/i;
 
 /**
  * Sound per-rule `before()` fast-skip predicates for Oxlint's `createOnce` API.
@@ -34,59 +71,58 @@ const ZOOM_LOCK = /maximum-scale|user-scalable/i;
 export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
   "no-invisible-characters": (text) => hasNonAscii(text) || text.includes("\\u"),
   "no-confusable-identifiers": (text) => hasNonAscii(text) || text.includes("\\u"),
-  "no-local-date-string": (text) => hasAnyOrUnicodeEscape(text, ["Date"]),
-  "require-fetch-deadline": (text) => hasAnyOrUnicodeEscape(text, ["fetch", "upstash", "connectrpc"]),
-  "fetch-body-consumed": (text) => hasAnyOrUnicodeEscape(text, ["fetch"]),
-  "no-dynamic-regexp": (text) => hasAnyOrUnicodeEscape(text, ["RegExp", "match", "search"]),
+  "no-local-date-string": (text) => mentions(text, ["Date"]),
+  "require-fetch-deadline": (text) => mentions(text, ["fetch", "upstash", "connectrpc"]),
+  "fetch-body-consumed": (text) => mentions(text, ["fetch"]),
+  "no-dynamic-regexp": (text) => mentions(text, ["RegExp", "match", "search"]),
   // React Router's `replace(next)`, and a header in any case: `LOCATION`.
-  "safe-redirect": (text) =>
-    hasAnyOrUnicodeEscape(text, ["redirect", "Redirect", "replace", "href"]) || LOCATION.test(text),
+  "safe-redirect": (text) => mentions(text, ["redirect", "Redirect", "replace", "href"]) || matches(text, LOCATION),
   "drizzle-no-outer-db-in-tx": (text, _filename, [given]) => {
     const { openers = [] } = (given ?? {}) as { readonly openers?: readonly string[] };
-    return hasAnyOrUnicodeEscape(text, ["transaction", "tx", "trx", ...openers]);
+    return mentions(text, ["transaction", ...openers]) || matches(text, TX_NAME);
   },
-  "drizzle-write-needs-where": (text) => hasAnyOrUnicodeEscape(text, ["update", "delete"]),
-  "drizzle-sql-traps": (text) => hasAnyOrUnicodeEscape(text, ["drizzle-orm"]),
-  "drizzle-no-legacy-v0-api": (text) => hasAnyOrUnicodeEscape(text, ["relations", "enableRLS"]),
-  "drizzle-column-types": (text) => hasAnyOrUnicodeEscape(text, ["pg-core"]),
-  "require-select-columns": (text) => hasAnyOrUnicodeEscape(text, ["select", "findMany", "findFirst", "returning"]),
-  "effect-pipe": (text) => hasAnyOrUnicodeEscape(text, ["pipe", "Effect", "effect", "Option", "Exit"]),
-  "effect-error-channel": (text) => hasAnyOrUnicodeEscape(text, ["effect", "Effect"]),
-  "effect-no-legacy-v3": (text) => hasAnyOrUnicodeEscape(text, ["effect", "Effect"]),
-  "try-holds-only-io": (text) => hasAnyOrUnicodeEscape(text, ["effect", "Effect"]),
-  "no-redacted-value": (text) => hasAnyOrUnicodeEscape(text, ["Redacted", "effect"]),
-  "require-catch-binding": (text) => hasAnyOrUnicodeEscape(text, ["catch"]),
-  "no-json-parse-cast": (text) => hasAnyOrUnicodeEscape(text, ["parse"]),
-  "no-unguarded-throwing-builtin": (text) => hasAnyOrUnicodeEscape(text, ["JSON", "decodeURI", "atob", "BigInt"]),
-  "react-effect-discipline": (text) => hasAnyOrUnicodeEscape(text, ["useEffect", "useLayoutEffect"]),
-  "react-no-leaked-render": (text) => text.includes("<"),
+  "drizzle-write-needs-where": (text) => mentions(text, ["update", "delete"]),
+  "drizzle-sql-traps": (text) => mentions(text, ["drizzle-orm"]),
+  "drizzle-no-legacy-v0-api": (text) => mentions(text, ["relations", "enableRLS"]),
+  "drizzle-column-types": (text) => mentions(text, ["pg-core"]),
+  "require-select-columns": (text) => mentions(text, ["select", "findMany", "findFirst", "returning"]),
+  "effect-pipe": (text) => mentions(text, ["pipe", "Effect", "effect", "Option", "Exit"]),
+  "effect-error-channel": (text) => mentions(text, ["effect", "Effect"]),
+  "effect-no-legacy-v3": (text) => mentions(text, ["effect", "Effect"]),
+  "try-holds-only-io": (text) => mentions(text, ["effect", "Effect"]),
+  "no-redacted-value": (text) => mentions(text, ["Redacted", "effect"]),
+  "require-catch-binding": (text) => mentions(text, ["catch"]),
+  "no-json-parse-cast": (text) => mentions(text, ["parse"]),
+  "no-unguarded-throwing-builtin": (text) => mentions(text, ["JSON", "decodeURI", "atob", "BigInt"]),
+  "react-effect-discipline": (text) => mentions(text, ["useEffect", "useLayoutEffect"]),
+  // JSX names have no escapes, and a space or a comment can stand on either side: `< img`, `disabled = {…}`.
+  "react-no-leaked-render": (text) => text.includes("&&") && text.includes("<"),
   "no-static-element-id": (text) => text.includes("<"),
-  "no-pending-disabled": (text) => text.includes("<"),
-  "require-image-dimensions": (text) => text.includes("<"),
-  "no-inline-styles": (text) => text.includes("<"),
-  "no-zoom-lock": (text) => text.includes("\\u") || ZOOM_LOCK.test(text),
+  "no-pending-disabled": (text) => text.includes("disabled") && text.includes("<"),
+  "require-image-dimensions": (text) => text.includes("img"),
+  "no-inline-styles": (text) => text.includes("style") && text.includes("<"),
+  "no-zoom-lock": (text) => matches(text, ZOOM_LOCK),
   "no-case-mismatched-compare": (text) =>
-    hasAnyOrUnicodeEscape(text, ["toLowerCase", "toUpperCase", "toLocaleLowerCase", "toLocaleUpperCase"]),
-  "safe-file-mode": (text) =>
-    hasAnyOrUnicodeEscape(text, ["chmod", "mkdir", "open", "writeFile", "appendFile", "mkdtemp", "mode"]),
-  "no-leaked-interval": (text) => hasAnyOrUnicodeEscape(text, ["setInterval"]),
-  "shutdown-handles-sigterm": (text) => hasAnyOrUnicodeEscape(text, ["SIGINT", "launch"]),
+    mentions(text, ["toLowerCase", "toUpperCase", "toLocaleLowerCase", "toLocaleUpperCase"]),
+  "safe-file-mode": (text) => mentions(text, ["chmod", "mkdir", "open", "writeFile", "appendFile", "mkdtemp", "mode"]),
+  "no-leaked-interval": (text) => mentions(text, ["setInterval"]),
+  "shutdown-handles-sigterm": (text) => mentions(text, ["SIGINT", "launch"]),
   "no-blocking-kdf": (text) =>
-    hasAnyOrUnicodeEscape(text, ["pbkdf2Sync", "scryptSync", "argon2Sync", "hashSync", "verifySync"]),
-  "no-cwd-relative-read": (text) => hasAnyOrUnicodeEscape(text, ["fs", "Bun", "bun"]),
+    mentions(text, ["pbkdf2Sync", "scryptSync", "argon2Sync", "hashSync", "verifySync", "compareSync"]),
+  "no-cwd-relative-read": (text) => mentions(text, ["fs", "Bun", "bun"]),
   "no-tls-verify-off": (text) =>
-    hasAnyOrUnicodeEscape(text, [
+    mentions(text, [
       "rejectUnauthorized",
       "NODE_TLS_REJECT_UNAUTHORIZED",
       "checkServerIdentity",
       "drizzle-orm/postgres",
     ]),
   "no-shell-exec": (text) =>
-    hasAnyOrUnicodeEscape(text, ["child_process", "exec", "spawn", "shell"]) ||
+    mentions(text, ["child_process", "exec", "spawn", "shell"]) ||
     // Bun Shell: a `$` tag imported from "bun" or read from `Bun`.
-    (text.includes("$") && (text.includes("bun") || text.includes("Bun"))),
+    (mentions(text, ["$"]) && mentions(text, ["bun", "Bun"])),
   "bounded-decompress": (text) =>
-    hasAnyOrUnicodeEscape(text, [
+    mentions(text, [
       "zlib",
       "fflate",
       "DecompressionStream",
@@ -102,39 +138,18 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
       "Unzlib",
       "connectrpc",
     ]),
+  // `CryptoHasher`, `MD5` and `SHA1` are Bun's. A version of TLS goes by its option: `TLSv${v}` can be any. The rest is
+  // on `crypto`, by import or as a global.
   "no-weak-crypto": (text) =>
-    hasAnyOrUnicodeEscape(text, [
-      "TLSv1",
-      "crypto",
-      "Crypto",
-      "subtle",
-      "createHash",
-      "createHmac",
-      "createSign",
-      "createCipher",
-      "digest",
-      "md5",
-      "MD5",
-      "sha1",
-      "SHA1",
-      "SHA-1",
-      "des",
-      "DES",
-      "rc4",
-      "RC4",
-      "ecb",
-      "ECB",
-      "pbkdf2",
-      "encrypt",
-    ]),
-  "require-secure-cookie-flags": (text) => hasAnyOrUnicodeEscape(text, ["cookie", "Cookie", "COOKIE"]),
+    mentions(text, ["minVersion", "DEFAULT_MIN_VERSION", "crypto", "CryptoHasher", "MD5", "SHA1"]),
+  "require-secure-cookie-flags": (text) => mentions(text, ["cookie", "Cookie", "COOKIE"]),
   "throw-route-answers": (text, _filename, [given]) => {
     const { functions = [] } = (given ?? {}) as { readonly functions?: readonly string[] };
-    return hasAnyOrUnicodeEscape(text, ["redirect", "Redirect", "notFound", "forbidden", "unauthorized", ...functions]);
+    return mentions(text, ["redirect", "Redirect", "notFound", "forbidden", "unauthorized", ...functions]);
   },
-  "use-tanstack-query-stable-client": (text) => hasAnyOrUnicodeEscape(text, ["QueryClient"]),
+  "use-tanstack-query-stable-client": (text) => mentions(text, ["QueryClient"]),
   "no-tanstack-query-void-query-fn": (text) =>
-    hasAnyOrUnicodeEscape(text, [
+    mentions(text, [
       "useQuery",
       "useSuspenseQuery",
       "useInfiniteQuery",
@@ -143,11 +158,11 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
       "infiniteQueryOptions",
     ]),
   "create-route-property-order": (text) =>
-    hasAnyOrUnicodeEscape(text, ["createFileRoute", "createRootRoute", "createRoute", "createLazyFileRoute"]),
+    mentions(text, ["createFileRoute", "createRootRoute", "createRoute", "createLazyFileRoute"]),
   "require-server-input-validation": (text) =>
-    hasAnyOrUnicodeEscape(text, ["createServerFn", "defineAction", "use server", "connectrpc", "json"]),
+    mentions(text, ["createServerFn", "defineAction", "use server", "connectrpc", "json"]),
   "nextjs-security": (text) =>
-    hasAnyOrUnicodeEscape(text, [
+    mentions(text, [
       "use cache",
       "NextResponse",
       "runtime",
@@ -155,11 +170,9 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
       "exposeTestingApiInProductionBuild",
       "dangerouslyAllowSVG",
     ]),
-  "no-public-env-secret": (text) => hasAnyOrUnicodeEscape(text, ["PUBLIC_", "VITE_"]),
+  "no-public-env-secret": (text) => mentions(text, ["PUBLIC_", "VITE_", "REACT_APP_", "GATSBY_"]),
   "no-raw-html-sinks": (text) =>
-    // `\x` too: a computed key such as `el["inner\x48TML"]` names the sink with a hex escape.
-    text.includes("\\x") ||
-    hasAnyOrUnicodeEscape(text, [
+    mentions(text, [
       "innerHTML",
       "outerHTML",
       "srcdoc",
@@ -167,24 +180,25 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
       "createContextualFragment",
       "HTMLUnsafe",
     ]) ||
-    (text.includes("write") && hasAny(text, ["document", "Document"])),
-  "hono-security-and-rpc": (text) => hasAnyOrUnicodeEscape(text, ["hono", "cors", "onError"]),
-  "effect-server-security": (text) => hasAnyOrUnicodeEscape(text, ["cors", "toWebHandler", "BunHttpServer"]),
-  "astro-security": (text) => hasAnyOrUnicodeEscape(text, ["pathname", "checkOrigin", "allowedDomains"]),
+    (mentions(text, ["write"]) && mentions(text, ["document", "Document"])),
+  "hono-security-and-rpc": (text) => mentions(text, ["hono", "cors", "onError"]),
+  "effect-server-security": (text) => mentions(text, ["cors", "toWebHandler", "BunHttpServer"]),
+  "astro-security": (text) => mentions(text, ["pathname", "checkOrigin", "allowedDomains"]),
   "websocket-server-security": (text) =>
-    hasAnyOrUnicodeEscape(text, ["upgrade", "Upgrade", "WebSocket"]) ||
+    mentions(text, ["upgrade", "Upgrade", "WebSocket"]) ||
     // `new ws.Server()` from `import ws from "ws"`.
-    (text.includes("Server") && hasAny(text, ['"ws"', "'ws'", "`ws`"])),
-  "effect-ui-security": (text) => hasAnyOrUnicodeEscape(text, ["effect/ui"]),
-  "prefer-zod-validate": (text) => hasAnyOrUnicodeEscape(text, ["zod"]),
-  "import-boundaries": (text) => hasAnyOrUnicodeEscape(text, ["import", "export", "require"]),
-  "no-restricted-import-names": (text) => hasAnyOrUnicodeEscape(text, ["import", "export", "require"]),
-  "zod-schema-name": (text) => hasAnyOrUnicodeEscape(text, ["zod"]),
-  "no-boolean-sort-comparator": (text) => hasAnyOrUnicodeEscape(text, ["sort", "toSorted"]),
+    (mentions(text, ["Server"]) && mentions(text, ['"ws"', "'ws'", "`ws`"])),
+  "effect-ui-security": (text) => mentions(text, ["effect/ui"]),
+  "prefer-zod-validate": (text) => mentions(text, ["zod"]),
+  "import-boundaries": (text) => mentions(text, ["import", "export", "require"]),
+  "no-restricted-import-names": (text) => mentions(text, ["import", "export", "require"]),
+  "zod-schema-name": (text) => mentions(text, ["zod"]),
+  "no-boolean-sort-comparator": (text) => mentions(text, ["sort", "toSorted"]),
   "require-readable-spacing": (_text, filename) => !filename.endsWith(".d.ts"),
-  "slow-test-reason": (text) => hasAnyOrUnicodeEscape(text, ["slow", "setTimeout"]),
+  "no-leaky-test-globals": (text) => matches(text, DECLARES_TEST),
+  "slow-test-reason": (text) => mentions(text, ["slow", "setTimeout"]),
   "no-real-time-wait-in-tests": (text) =>
-    hasAnyOrUnicodeEscape(text, [
+    mentions(text, [
       "setTimeout",
       "setInterval",
       "waitForTimeout",

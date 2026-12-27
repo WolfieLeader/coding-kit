@@ -1,5 +1,6 @@
 import type { Config as StylelintConfig } from "stylelint";
 
+import { MIN_OVERRIDE_REASON_LENGTH, normalizeMeaningfulReason } from "../oxlint/reason.ts";
 import {
   baselineDecisions,
   stylelintDecisions,
@@ -37,7 +38,11 @@ const BASELINE_RULE = "plugin/use-baseline";
 
 const TAILWIND_OPTIONS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
   "at-rule-no-unknown": {
-    ignoreAtRules: ["theme", "source", "utility", "variant", "custom-variant", "reference", "plugin"],
+    ignoreAtRules: ["theme", "source", "utility", "variant", "custom-variant", "reference", "plugin", "config"],
+  },
+  // Tailwind puts what stands in these into a rule of its own, so an `&` there has a parent.
+  "nesting-selector-no-missing-scoping-root": {
+    ignoreAtRules: ["utility", "custom-variant"],
   },
   "at-rule-prelude-no-invalid": {
     ignoreAtRules: ["apply"],
@@ -172,10 +177,9 @@ export function stylelintConfig(options: StylelintConfigOptions = {}): Stylelint
   }
 
   for (const exception of options.exceptions ?? []) {
-    const trimmedReason = exception.reason.trim();
-    if (trimmedReason.length < 10) {
+    if (normalizeMeaningfulReason(exception.reason) === undefined) {
       throw new Error(
-        `coding-kit stylelintConfig() exception for "${exception.rule}" requires a reason of at least 10 non-whitespace characters (got ${String(trimmedReason.length)}).`,
+        `coding-kit stylelintConfig() exception for "${exception.rule}" requires a meaningful reason of at least ${String(MIN_OVERRIDE_REASON_LENGTH)} characters and 2 distinct words (got ${JSON.stringify(exception.reason)}).`,
       );
     }
     if (exception.files.length === 0) {

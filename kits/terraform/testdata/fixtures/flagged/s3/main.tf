@@ -9,10 +9,9 @@ terraform {
   }
 
   backend "s3" {
-    bucket         = "state"
-    key            = "s3.tfstate"
-    region         = "eu-west-1"
-    dynamodb_table = "locks"
+    bucket = "state"
+    key    = "s3.tfstate"
+    region = "eu-west-1"
   }
 }
 

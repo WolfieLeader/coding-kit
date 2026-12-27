@@ -60,7 +60,6 @@ real	anomalyco/browse/cli/src/execute.ts:347:32	a failed request for help says o
 -	anomalyco/opencode/packages/cli/src/commands/handlers/stats.ts:17:5
 -	anomalyco/opencode/packages/cli/src/commands/handlers/uninstall.ts:115:24
 -	anomalyco/opencode/packages/cli/src/cpu-profile.ts:65:10
--	anomalyco/opencode/packages/cli/src/index.ts:118:1
 -	anomalyco/opencode/packages/cli/src/services/server-connection.ts:86:10
 -	anomalyco/opencode/packages/cli/src/services/service-config.ts:189:26
 -	anomalyco/opencode/packages/cli/src/services/service-config.ts:273:49

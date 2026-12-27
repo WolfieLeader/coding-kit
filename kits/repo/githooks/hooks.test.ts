@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 
@@ -24,38 +24,61 @@ function git(dir: string, ...args: string[]): string {
   }).trim();
 }
 
-// repo makes a repository with the hooks installed and one commit on a
-// feature branch, committed with -n so commit-msg never saw its message.
-function repo(message: string): { readonly dir: string; readonly sha: string } {
+/** A repository with the hooks installed and no commit. */
+function newRepo(branch: string): string {
   const dir = mkdtempSync(join(tmpdir(), "hooks-"));
   dirs.push(dir);
   mkdirSync(join(dir, ".githooks"));
   for (const hook of ["commit-msg", "pre-push"]) {
     copyFileSync(join(hooks, hook), join(dir, ".githooks", hook));
   }
-  git(dir, "init", "-q", "-b", "feature");
+  git(dir, "init", "-q", "-b", branch);
   git(dir, "config", "user.name", "Test");
   git(dir, "config", "user.email", "test@example.com");
   git(dir, "config", "core.hooksPath", ".githooks");
+
+  return dir;
+}
+
+// repo makes a repository with the hooks installed and one commit on a
+// feature branch, committed with -n so commit-msg never saw its message.
+function repo(message: string): { readonly dir: string; readonly sha: string } {
+  const dir = newRepo("feature");
   git(dir, "commit", "-q", "-n", "--allow-empty", "-m", message);
 
   return { dir, sha: git(dir, "rev-parse", "HEAD") };
 }
 
-function prePush(
+interface Result {
+  readonly status: number | null;
+  readonly stderr: string;
+}
+
+/** What git writes for a branch that one side does not have: https://git-scm.com/docs/githooks#_pre_push */
+const NONE = "0".repeat(40);
+/** Where a push ends that every other check lets through. */
+const NO_VERIFY = "found neither package.json nor Makefile";
+
+/** Runs pre-push with `refs`, the lines that git gives it. */
+function pushRefs(
   dir: string,
-  sha: string,
+  refs: readonly string[],
   hook = join(dir, ".githooks", "pre-push"),
   env: NodeJS.ProcessEnv = process.env,
-): { readonly status: number | null; readonly stderr: string } {
-  const res = spawnSync("sh", [hook, "origin", "git@example.com:repo.git"], {
+  url = "git@example.com:repo.git",
+): Result {
+  const res = spawnSync("sh", [hook, "origin", url], {
     cwd: dir,
     encoding: "utf8",
     env,
-    input: `refs/heads/feature ${sha} refs/heads/feature ${"0".repeat(40)}\n`,
+    input: refs.map((ref) => `${ref}\n`).join(""),
   });
 
   return { status: res.status, stderr: res.stderr };
+}
+
+function prePush(dir: string, sha: string, hook?: string, env?: NodeJS.ProcessEnv): Result {
+  return pushRefs(dir, [`refs/heads/feature ${sha} refs/heads/feature ${NONE}`], hook, env);
 }
 
 describe("pre-push", () => {
@@ -76,7 +99,7 @@ describe("pre-push", () => {
     const { dir, sha } = repo("fix(hooks): check messages again");
     const res = prePush(dir, sha);
     expect(res.stderr).not.toContain("commit-msg");
-    expect(res.stderr).toContain("Can't find package.json");
+    expect(res.stderr).toContain(NO_VERIFY);
   });
 
   // In a linked worktree git gives a hook GIT_DIR, and then `git -C <folder>` still changes the repository of the push.
@@ -134,7 +157,7 @@ describe("pre-push", () => {
     expect(refused).toContain(`commit ${sha.slice(0, 12)}`);
     expect(refused).toContain("run git fetch origin first");
     git(dir, "update-ref", "refs/remotes/origin/feature", sha);
-    expect(prePush(dir, sha).stderr).toContain("Can't find package.json");
+    expect(prePush(dir, sha).stderr).toContain(NO_VERIFY);
   });
 
   it("reads a remote it never fetched as empty, and says how to fix that", () => {
@@ -151,7 +174,7 @@ describe("pre-push", () => {
     expect(first).toContain("workstation path");
     expect(first).toContain("run git fetch origin first");
     git(dir, "update-ref", "refs/remotes/origin/main", "HEAD~1");
-    expect(prePush(dir, sha).stderr).toContain("Can't find package.json");
+    expect(prePush(dir, sha).stderr).toContain(NO_VERIFY);
   });
 
   it("reads a line with a byte that is not UTF-8", () => {
@@ -174,7 +197,7 @@ describe("pre-push", () => {
   });
 
   it.each([
-    ["not what it merged", "", "Can't find package.json"],
+    ["not what it merged", "", NO_VERIFY],
     ["what it wrote itself", `and ${ALICE}/b\n`, "workstation path"],
   ])("reads of a merge commit %s", (_, wrote, says) => {
     const { dir } = repo("fix: a");
@@ -239,6 +262,179 @@ describe("pre-push", () => {
     git(dir, "commit", "-q", "-m", "docs: add notes");
     const leaked = prePush(dir, git(dir, "rev-parse", "HEAD"), undefined, env);
     expect(leaked.stderr).toContain("workstation path");
+  });
+});
+
+describe("pre-push to main", () => {
+  /** A remote with no branch yet. */
+  function newRemote(): string {
+    const remote = mkdtempSync(join(tmpdir(), "remote-"));
+    dirs.push(remote);
+    git(remote, "init", "-q", "--bare");
+    return remote;
+  }
+
+  /** Runs pre-push for a push that makes `branch` on the remote at `url`. */
+  function pushNew(dir: string, sha: string, branch: string, url: string, none = NONE): Result {
+    const refs = [`refs/heads/feature ${sha} refs/heads/${branch} ${none}`];
+    return pushRefs(dir, refs, undefined, undefined, url);
+  }
+
+  // The second is what git writes in a repository with SHA-256: https://git-scm.com/docs/hash-function-transition
+  it.each([NONE, "0".repeat(64)])("passes the first push of a new repository, where the remote has %s", (none) => {
+    const { dir, sha } = repo("feat: start");
+    // What an earlier remote of this name had says nothing about this one.
+    git(dir, "update-ref", "refs/remotes/origin/main", sha);
+    expect(pushNew(dir, sha, "main", newRemote(), none).stderr).toContain(NO_VERIFY);
+  });
+
+  it.each(["main", "master"])("reads the first commits of %s like any others", (branch) => {
+    const { dir, sha } = repo("wip");
+    expect(pushNew(dir, sha, branch, newRemote()).stderr).toContain(`commit ${sha.slice(0, 12)}`);
+  });
+
+  it.each([
+    ["master", "main"],
+    ["main", "master"],
+    ["main", "trunk"],
+  ])("refuses to make %s in a repository that has %s", (branch, existing) => {
+    const { dir, sha } = repo("feat: start");
+    const remote = newRemote();
+    git(dir, "-c", "core.hooksPath=/dev/null", "push", "-q", remote, `feature:${existing}`);
+    const stderr = `pre-push: refusing to push directly to refs/heads/${branch}\n`;
+    expect(pushNew(dir, sha, branch, remote)).toStrictEqual({ status: 1, stderr });
+  });
+
+  it("refuses to make main when the remote doesn't say what it has", () => {
+    const { dir, sha } = repo("feat: start");
+    const res = pushNew(dir, sha, "main", join(dir, "gone"));
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain("refusing to push directly to refs/heads/main");
+  });
+
+  it("makes the main of a new remote in a push of git itself, with another branch beside it", () => {
+    const { dir } = repo("feat: start");
+    writeFileSync(join(dir, "Makefile"), "verify:\n\t@true\n");
+    const remote = newRemote();
+    git(dir, "push", "-q", remote, "feature:main", "feature");
+    expect(git(remote, "branch", "--format=%(refname:short)").split("\n")).toStrictEqual(["feature", "main"]);
+  });
+
+  it("refuses to change or delete the main that the remote has, also when it was never fetched", () => {
+    const { dir, sha } = repo("feat: start");
+    writeFileSync(join(dir, "Makefile"), "verify:\n\t@true\n");
+    for (const ref of [`refs/heads/main ${sha}`, `(delete) ${NONE}`]) {
+      const res = pushRefs(dir, [`${ref} refs/heads/main ${"1".repeat(40)}`]);
+      expect(res).toStrictEqual({ status: 1, stderr: "pre-push: refusing to push directly to refs/heads/main\n" });
+    }
+  });
+});
+
+describe("what pre-push runs", () => {
+  const deletion = `(delete) ${NONE} refs/heads/old ${"1".repeat(40)}`;
+
+  it("runs make verify in a repository without a package.json", () => {
+    const { dir, sha } = repo("feat: start");
+    writeFileSync(join(dir, "Makefile"), "verify:\n\t@echo checked >checked.txt\n");
+    expect(prePush(dir, sha)).toStrictEqual({ status: 0, stderr: "" });
+    expect(readFileSync(join(dir, "checked.txt"), "utf8")).toBe("checked\n");
+  });
+
+  it("stops the push when make verify fails, or the Makefile has none", () => {
+    const { dir, sha } = repo("feat: start");
+    for (const makefile of ["verify:\n\t@false\n", "build:\n\t@true\n"]) {
+      writeFileSync(join(dir, "Makefile"), makefile);
+      expect(prePush(dir, sha).status).not.toBe(0);
+    }
+  });
+
+  // To make, a target is a file: one that is there already is up to date, and make runs nothing for it.
+  it("stops the push when something named verify keeps make from running the target", () => {
+    const { dir, sha } = repo("feat: start");
+    mkdirSync(join(dir, "verify"));
+    for (const makefile of ["verify:\n\t@false\n", ".PHONY: build\nbuild:\n\t@true\n", ".PHONY: pre-verify\n"]) {
+      writeFileSync(join(dir, "Makefile"), makefile);
+      const res = prePush(dir, sha);
+      expect(res.status, makefile).toBe(1);
+      expect(res.stderr).toContain("add .PHONY: verify");
+    }
+  });
+
+  it.each([".PHONY: verify\n", ".PHONY: build \\\n\tverify lint\n", ".PHONY: build\n.PHONY: verify\n"])(
+    "runs make verify beside a folder of that name after %j",
+    (phony) => {
+      const { dir, sha } = repo("feat: start");
+      mkdirSync(join(dir, "verify"));
+      writeFileSync(join(dir, "Makefile"), `${phony}verify:\n\t@echo checked >checked.txt\n`);
+      expect(prePush(dir, sha)).toStrictEqual({ status: 0, stderr: "" });
+      expect(readFileSync(join(dir, "checked.txt"), "utf8")).toBe("checked\n");
+    },
+  );
+
+  it("runs the package.json script, also beside a Makefile", () => {
+    const { dir, sha } = repo("feat: start");
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ scripts: { verify: "echo checked >checked.txt; exit 1 #" } }),
+    );
+    writeFileSync(join(dir, "Makefile"), "verify:\n\t@true\n");
+    expect(prePush(dir, sha).status).toBe(1);
+    expect(readFileSync(join(dir, "checked.txt"), "utf8")).toBe("checked\n");
+  });
+
+  it("stops the push when it finds nothing to run", () => {
+    const { dir, sha } = repo("feat: start");
+    const res = prePush(dir, sha);
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain(NO_VERIFY);
+  });
+
+  it("runs nothing when the push only deletes", () => {
+    const { dir } = repo("feat: start");
+    writeFileSync(join(dir, "Makefile"), "verify:\n\t@false\n");
+    const inSha256 = `(delete) ${"0".repeat(64)} refs/heads/old ${"1".repeat(64)}`;
+    for (const refs of [[deletion, deletion], [inSha256]]) {
+      expect(pushRefs(dir, refs)).toStrictEqual({ status: 0, stderr: "" });
+    }
+  });
+
+  it("checks a push that deletes one branch and changes another, in any order", () => {
+    const { dir, sha } = repo("feat: start");
+    const change = `refs/heads/feature ${sha} refs/heads/feature ${NONE}`;
+    for (const refs of [[deletion, change], [change, deletion], []]) {
+      expect(pushRefs(dir, refs).stderr, refs.join()).toContain(NO_VERIFY);
+    }
+  });
+});
+
+describe("commit-msg on main", () => {
+  function commit(dir: string): Result {
+    const res = spawnSync("git", ["commit", "-q", "--allow-empty", "-m", "feat: start"], {
+      cwd: dir,
+      encoding: "utf8",
+    });
+
+    return { status: res.status, stderr: res.stderr };
+  }
+
+  it.each(["main", "master"])("lets a new repository start on %s, and stops the next commit", (branch) => {
+    const dir = newRepo(branch);
+    expect(commit(dir)).toStrictEqual({ status: 0, stderr: "" });
+    expect(commit(dir).stderr).toContain(`refusing to commit directly on ${branch}`);
+  });
+
+  it("refuses the first commit of an orphan main in a repository that has commits", () => {
+    const { dir } = repo("feat: start");
+    git(dir, "checkout", "-q", "--orphan", "main");
+    expect(commit(dir).stderr).toContain("refusing to commit directly on main");
+  });
+
+  it("refuses it when the only commits are fetched ones", () => {
+    const { dir } = repo("feat: start");
+    git(dir, "update-ref", "refs/remotes/origin/main", "HEAD");
+    git(dir, "checkout", "-q", "--orphan", "main");
+    git(dir, "branch", "-q", "-D", "feature");
+    expect(commit(dir).stderr).toContain("refusing to commit directly on main");
   });
 });
 

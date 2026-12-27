@@ -55,7 +55,7 @@ const SAME_DATA = new Set(["number", "address", "value", "raw"]);
 /** A first word that leaves no secret in it: `has_password` says yes or no, and `hashed_email` is a hash. */
 const HIDDEN = new Set(["has", "is", "hashed", "masked", "redacted", "encrypted"]);
 /** The token of a page or of a language model opens nothing: `next_page_token`, `time_to_first_token`. */
-const OPENS_NOTHING = new Set([
+export const OPENS_NOTHING: ReadonlySet<string> = new Set([
   "page",
   "next",
   "prev",

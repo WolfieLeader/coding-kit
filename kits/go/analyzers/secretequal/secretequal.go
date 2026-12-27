@@ -1,16 +1,18 @@
-// Package secretequal reports secrets compared with ==, !=, bytes.Equal or
-// strings.EqualFold. Each returns at the first byte that differs, so the time
-// a comparison takes tells an attacker how much of a guess was right.
-// crypto/subtle.ConstantTimeCompare and hmac.Equal take the same time for any
-// input of a given length.
+// Package secretequal reports secrets compared with ==, !=, bytes.Equal,
+// slices.Equal, reflect.DeepEqual or strings.EqualFold, or with
+// strings.Compare or bytes.Compare next to 0. Each returns at the first byte
+// that differs, so the time a comparison takes tells an attacker how much of a
+// guess was right. crypto/subtle.ConstantTimeCompare and hmac.Equal take the
+// same time for any input of a given length.
 //
 // A secret is text or bytes held in a name that says so. The name is cut into
 // words at underscores and at case changes (apiToken, auth_token, HMACKey), and
 // one word must be one of secretWords, or "api" followed by "key". A word
 // that only contains a secret word does not count, so plurals (formatTokens,
 // maxTokens) and other words (tokenizer) are not secrets. Two cases of a secret
-// word are not secrets either: a token after page, next or continuation is a
-// pagination cursor (nextPageToken, NextToken), and a secret word followed by
+// word are not secrets either: a token after a word such as page, next, cursor
+// or sync says where a list goes on (nextPageToken, NextToken), and one after
+// idempotency which request this is; and a secret word followed by
 // name, type, kind or id labels a secret without holding it (secretName,
 // tokenType). So does a name that ends in a word such as path, env, usage or
 // hash (accountPasswordResetPath, apiKeyEnv), but not the hash of a signature
@@ -55,7 +57,7 @@ import (
 )
 
 // secretWords are the words of a name, in lower case, that mark a secret.
-var secretWords = []string{"secret", "token", "password", "passwd", "signature", "hmac", "apikey"}
+var secretWords = []string{"secret", "token", "password", "passwd", "passphrase", "signature", "hmac", "apikey"}
 
 // vagueWords have other meanings where no guess arrives.
 var vagueWords = []string{"token", "signature"}
@@ -64,8 +66,8 @@ var vagueWords = []string{"token", "signature"}
 // is not one: far from a server, a client looks whether its own has changed.
 var grantingWords = []string{"api", "auth", "csrf", "invite", "refresh", "reset", "session", "verification"}
 
-// cursorWords before "token" make it a pagination cursor, which is no secret.
-var cursorWords = []string{"page", "next", "continuation"}
+// cursorWords before "token" make it a mark of a place in a list or of a request, which is no secret.
+var cursorWords = []string{"page", "next", "continuation", "cursor", "sync", "idempotency"}
 
 // labelWords after a secret word make the name a label of the secret.
 var labelWords = []string{"name", "type", "kind", "id"}
@@ -77,7 +79,7 @@ var lastLabelWords = []string{
 }
 
 // hashedWords make a name that ends in hash a secret all the same: signatureHash, passwordHash.
-var hashedWords = []string{"signature", "hmac", "password", "passwd"}
+var hashedWords = []string{"signature", "hmac", "password", "passwd", "passphrase"}
 
 // storedWords mark a value the program holds, not one the caller sent.
 var storedWords = []string{"row", "record", "stored", "existing", "current", "saved", "persisted", "previous", "prev", "prior"}
@@ -85,7 +87,7 @@ var storedWords = []string{"row", "record", "stored", "existing", "current", "sa
 // olderWords mark a copy that was kept to see whether something changed.
 var olderWords = []string{"last", "old", "previous", "prev", "prior"}
 
-var passwordWords = []string{"password", "passwd"}
+var passwordWords = []string{"password", "passwd", "passphrase"}
 
 // untypedWords mark a value that nobody types into a form.
 var untypedWords = []string{
@@ -106,7 +108,7 @@ var scheme = regexp.MustCompile(`^(?:[A-Za-z][\w-]* (?:%[sv])?|(?i:bearer))$`)
 // Analyzer reports secrets compared in variable time.
 var Analyzer = &analysis.Analyzer{
 	Name:     "secretequal",
-	Doc:      "report secrets compared with ==, !=, bytes.Equal or strings.EqualFold; use subtle.ConstantTimeCompare or hmac.Equal",
+	Doc:      "report secrets compared with ==, bytes.Equal, strings.Compare and the like; use subtle.ConstantTimeCompare or hmac.Equal",
 	Requires: []*analysis.Analyzer{inspect.Analyzer},
 	Run:      run,
 }
@@ -146,13 +148,19 @@ func run(pass *analysis.Pass) (any, error) {
 				// A test compares what it made itself; nothing there is timed by an attacker.
 				return !typeutil.IsGenerated(n) && !typeutil.IsTestFile(pass, n)
 			case *ast.BinaryExpr:
-				if (n.Op == token.EQL || n.Op == token.NEQ) && comparesSecret(pass, vars, guessed, n.X, n.Y) && !asksChange(pass.TypesInfo, kept, condition(stack)) {
+				if n.Op != token.EQL && n.Op != token.NEQ {
+					return true
+				}
+
+				if x, y := sides(pass, n); comparesSecret(pass, vars, guessed, x, y) && !asksChange(pass.TypesInfo, kept, condition(stack)) {
 					pass.Reportf(n.OpPos, message)
 				}
 			case *ast.CallExpr:
 				fn := typeutil.CalleeFunc(pass.TypesInfo, n)
-				if (typeutil.IsFunc(fn, "bytes", "Equal") || typeutil.IsFunc(fn, "strings", "EqualFold") && !headerWord(pass.TypesInfo, stack, n)) &&
-					len(n.Args) == 2 && comparesSecret(pass, vars, guessed, n.Args[0], n.Args[1]) {
+				isEqual := typeutil.IsFunc(fn, "bytes", "Equal") || typeutil.IsFunc(fn, "slices", "Equal") || typeutil.IsFunc(fn, "reflect", "DeepEqual") ||
+					typeutil.IsFunc(fn, "strings", "EqualFold") && !headerWord(pass.TypesInfo, stack, n)
+
+				if isEqual && len(n.Args) == 2 && comparesSecret(pass, vars, guessed, n.Args[0], n.Args[1]) {
 					pass.Reportf(n.Pos(), message)
 				}
 			}
@@ -160,6 +168,22 @@ func run(pass *analysis.Pass) (any, error) {
 			return true
 		})
 	})
+}
+
+// sides returns what == or != compares: x and y, also in strings.Compare(x, y) == 0.
+func sides(pass *analysis.Pass, bin *ast.BinaryExpr) (x, y ast.Expr) {
+	for _, e := range []ast.Expr{bin.X, bin.Y} {
+		call, ok := ast.Unparen(e).(*ast.CallExpr)
+		if !ok || len(call.Args) != 2 {
+			continue
+		}
+
+		if fn := typeutil.CalleeFunc(pass.TypesInfo, call); typeutil.IsFunc(fn, "strings", "Compare") || typeutil.IsFunc(fn, "bytes", "Compare") {
+			return call.Args[0], call.Args[1]
+		}
+	}
+
+	return bin.X, bin.Y
 }
 
 // held holds the variables set from hmac.New (macs), from an HMAC's Sum (sums)

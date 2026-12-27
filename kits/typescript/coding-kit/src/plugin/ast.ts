@@ -30,6 +30,8 @@ export interface AstNode {
   readonly raw?: string;
   readonly operator?: string;
   readonly kind?: string;
+  readonly importKind?: "type" | "value" | null;
+  readonly exportKind?: "type" | "value" | null;
   readonly computed?: boolean;
   readonly accessibility?: string;
   readonly optional?: boolean;
@@ -57,6 +59,7 @@ export interface AstNode {
   readonly key?: AstNode | null;
   readonly params?: readonly AstNode[];
   readonly param?: AstNode | null;
+  readonly parameter?: AstNode | null;
   readonly body?: AstNode | readonly AstNode[] | null;
   readonly specifiers?: readonly AstNode[];
   readonly imported?: AstNode | null;
@@ -595,10 +598,11 @@ export function getIdentifierName(node: AstNode | null | undefined): string | un
   return undefined;
 }
 
-/** Extract static key/property name from an Identifier, Literal, or static TemplateLiteral. */
+/** Extract static key/property name from an Identifier, a private `#name`, Literal, or static TemplateLiteral. */
 export function getPropertyName(node: AstNode | null | undefined, computed = false): string | undefined {
   if (node === null || node === undefined) return undefined;
-  if (!computed && node.type === "Identifier" && typeof node.name === "string") {
+  const isName = node.type === "Identifier" || node.type === "PrivateIdentifier";
+  if (!computed && isName && typeof node.name === "string") {
     return node.name;
   }
   const str = getStringValue(node);

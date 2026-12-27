@@ -1,6 +1,7 @@
 import {
   allowsAnyOrigin,
   collectPatternIdentifiers,
+  functionOf,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
@@ -171,7 +172,7 @@ export const honoSecurityAndRpc: RuleModule = {
     },
     messages: {
       wildcardCorsCredentials:
-        'This `cors()` sends credentials but names no site. An `origin` function that returns its argument lets any site read a signed-in user\'s responses, and with `*` (the default), `["*"]` or `true` browsers refuse every response. List the allowed origins.',
+        "This `cors()` sends credentials but names no site. An `origin` function that returns its argument, and Express's `origin: true`, let any site read a signed-in user's responses. With `*` (the default), `[\"*\"]` or a function that returns `true` browsers refuse every response. List the allowed origins.",
       onErrorMissingHttpException:
         "Hono `onError` handler must check `err instanceof HTTPException` and return `err.getResponse()` so framework HTTP errors are not overwritten with 500s.",
       legacyAdapterImport:
@@ -239,7 +240,7 @@ export const honoSecurityAndRpc: RuleModule = {
             const credsProp = getObjectProperty(opt, "credentials");
             const credsVal = isAstNode(credsProp?.value) && resolveStaticBoolean(credsProp.value, context) === true;
             const namesNoSite = isAstNode(originProp?.value)
-              ? allowsAnyOrigin(originProp.value, context)
+              ? allowsAnyOrigin(originProp.value, context) || resolveStaticBoolean(originProp.value, context) === true
               : !hasSpreadElement(opt);
             if (namesNoSite && credsVal) {
               context.report({ node: opt, messageId: "wildcardCorsCredentials" });
@@ -252,13 +253,10 @@ export const honoSecurityAndRpc: RuleModule = {
         if (importsHono && callee.type === "MemberExpression" && getMemberPropertyName(callee) === "onError") {
           const receiverName = getIdentifierName(unwrapExpression(callee.object));
           if (receiverName === "Effect") return;
-          const handler = unwrapExpression(node.arguments?.[0]);
-          if (
-            handler !== undefined &&
-            (handler.type === "ArrowFunctionExpression" || handler.type === "FunctionExpression") &&
-            answersEveryErrorItself(handler, context)
-          ) {
-            context.report({ node: handler, messageId: "onErrorMissingHttpException" });
+          const [given] = node.arguments ?? [];
+          const handler = functionOf(given, context);
+          if (given !== undefined && handler !== undefined && answersEveryErrorItself(handler, context)) {
+            context.report({ node: given, messageId: "onErrorMissingHttpException" });
           }
         }
       },

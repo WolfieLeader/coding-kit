@@ -63,7 +63,9 @@ func walk(t *testing.T, handler http.Handler, patterns []string, signIn func(*ht
 		// A pattern with no method serves them all.
 		if method == "" {
 			w.checkGet(pattern, target, isPublic)
-			w.checkWrite(pattern, http.MethodPost, target, isPublic)
+			for _, write := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+				w.checkWrite(pattern, write, target, isPublic)
+			}
 
 			continue
 		}
@@ -169,13 +171,18 @@ func fromOtherSite(r *http.Request) {
 	r.Header.Set("Sec-Fetch-Site", "cross-site")
 }
 
+// A method-less route may reject a method before checking the session or origin.
+func refusedMethod(pattern string, status int) bool {
+	return status == http.StatusMethodNotAllowed && len(strings.Fields(pattern)) == 1
+}
+
 func (w *walker) checkSession(pattern, method, target string, isPublic bool) {
 	if isPublic {
 		return
 	}
 
 	// A 404 for the example value is no refusal either.
-	if got := w.send(method, target, http.NoBody).status; got != http.StatusUnauthorized {
+	if got := w.send(method, target, http.NoBody).status; got != http.StatusUnauthorized && !refusedMethod(pattern, got) {
 		w.report(pattern, "answers %d without a session, not 401. Refuse it, or list it as public with a reason", got)
 	}
 }
@@ -245,7 +252,7 @@ func (w *walker) checkCrossSite(pattern, method, target string) {
 	for _, kind := range types {
 		got := w.send(method, target, http.NoBody, w.signIn, fromOtherSite, contentType(kind)).status
 		// 415: a route that takes only JSON is out of a form's reach.
-		if got != http.StatusForbidden && got != http.StatusUnsupportedMediaType {
+		if got != http.StatusForbidden && got != http.StatusUnsupportedMediaType && !refusedMethod(pattern, got) {
 			w.report(pattern, "answers %d to another site (%s), not 403", got, cmp.Or(kind, "no content type"))
 			return
 		}

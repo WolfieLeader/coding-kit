@@ -22,6 +22,14 @@ A stream has no such option, so count the bytes after it.
 source.pipeThrough(new DecompressionStream("gzip")).pipeTo(target);
 ```
 
+A file and an answer take every byte, so neither is a limit.
+
+```ts
+import { createGunzip } from "node:zlib";
+
+await pipeline(request, createGunzip(), createWriteStream(path));
+```
+
 ## ✅ Good
 
 ```ts
@@ -36,6 +44,12 @@ import { createGunzip } from "node:zlib";
 source.pipe(createGunzip()).pipe(limitBytes);
 ```
 
+```ts
+import { unzipSync } from "fflate";
+
+const files = unzipSync(upload, { filter: (file) => file.originalSize <= MAX_BYTES });
+```
+
 ## Details
 
-Require finite `maxOutputLength` on `node:zlib` buffer decompression calls (streams need a byte-counting Transform guard), and `readMaxBytes` on Connect servers (default ~4 GiB per message). Data that is written in the code passes.
+Require finite `maxOutputLength` on `node:zlib` buffer decompression calls (streams need a byte-counting Transform right after them: `createWriteStream`, `res` and `reply` don't count), an `out` buffer on `fflate` calls or a `filter` on its `unzip`, and `readMaxBytes` on Connect servers (default ~4 GiB per message). Data that is written in the code passes.

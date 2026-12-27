@@ -31,6 +31,6 @@ console.log(banner);
 
 ## Details
 
-Require a reason on every lint disable comment, after ` -- ` or in a comment on the line above, and refuse self-suppression. A disable comment for more than a line needs its `oxlint-enable` further down.
+Require a reason on every lint disable comment, after ` -- ` or in a comment on the line above, in any language, and refuse self-suppression. A reason has at least 6 letters or digits, and not digits alone; a Chinese, Japanese or Korean character counts as three. A disable comment for more than a line needs its `oxlint-enable` further down.
 
 `lockedRules: ["no-debugger"]` replaces the list of rules that no comment may turn off.

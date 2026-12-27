@@ -12,8 +12,10 @@ on:
 permissions: {}
 
 concurrency:
-  group: verify-${{ github.ref }}
-  cancel-in-progress: true
+  # Each push to main gets its own group: a group keeps one waiting run and cancels the one before
+  # it, so a shared group would leave a busy push without the green run that promote-prod.yml asks for.
+  group: verify-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
   verify:

@@ -1,12 +1,33 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { checkReasons, formatReports, merge, parseReasons, parseReports, renderScores, score } from "./reports.ts";
-import { pruneCache, REPOS } from "./repos.ts";
+import {
+  KITS,
+  readKit,
+  readReasons,
+  readScores,
+  checkReasons,
+  formatReports,
+  merge,
+  parseReasons,
+  parseReports,
+  renderScores,
+  score,
+} from "./reports.ts";
+import { FILES, pruneCache, REPOS } from "./repos.ts";
 
 const RECORD = "false\ta/b/x.ts:2:1\ta fixed value\n-\ta/b/x.ts:3:1\nreal\ta/b/y.ts:1:1\ta token in a log\n";
 
@@ -78,7 +99,7 @@ describe("score", () => {
       ]),
     ],
   ] as const);
-  const files = { typescript: 0, go: 1000 };
+  const files = { typescript: { total: 0, enabled: () => 0 }, go: { total: 1000, enabled: () => 1000 } };
 
   it("puts the noisiest rule first, and says why it stays on", () => {
     const text = renderScores(kits, files, parseReasons("loud\tit finds the worst bugs\n"));
@@ -96,6 +117,31 @@ describe("score", () => {
       "calm is not noisy: delete its reason.",
     ]);
     expect(() => parseReasons("loud\n")).toThrow("needs a reason");
+  });
+});
+
+describe("the pinned corpus", () => {
+  it("counts a repository once when any package enables a rule", () => {
+    const web = ["anomalyco/nightmail", "documenso/documenso", "midday-ai/midday"];
+    expect(FILES.typescript.enabled("design-system-footguns")).toBe(
+      REPOS.typescript.filter(({ repo }) => web.includes(repo)).reduce((sum, repo) => sum + repo.files, 0),
+    );
+    expect(FILES.go.enabled("httperrortext")).toBe(
+      REPOS.go.filter(({ role }) => role !== "cli").reduce((sum, repo) => sum + repo.files, 0),
+    );
+  });
+
+  it("distinguishes a disabled rule from an enabled one with no reports", () => {
+    expect(() => score(parseReports(RECORD), 0)).toThrow("disabled rule");
+    expect(score(new Map(), 0).verdict).toBe("not run");
+    expect(score(new Map(), 100).verdict).toBe("silent");
+  });
+
+  it("reproduces the scores and checks the reasons offline", () => {
+    const record = new Map(KITS.map((kit) => [kit, readKit(kit)]));
+    const reasons = readReasons();
+    expect(checkReasons(record, FILES, reasons)).toEqual([]);
+    expect(readScores()).toBe(renderScores(record, FILES, reasons));
   });
 });
 
@@ -131,6 +177,55 @@ describe("the cache", () => {
       expect(readdirSync(cache)).toHaveLength(3);
       // The first run has no cache yet.
       expect(() => pruneCache(join(cache, "none"))).not.toThrow();
+    } finally {
+      rmSync(cache, { recursive: true, force: true });
+    }
+  });
+
+  it("retries a failed fetch but stops after three attempts", () => {
+    const cache = mkdtempSync(join(tmpdir(), "corpus-fetch-"));
+    try {
+      writeFileSync(
+        join(cache, "git"),
+        `#!/bin/sh
+case "$3" in
+  fetch)
+    echo fetch >> "$2/log"
+    [ "$(wc -l < "$2/log")" -ge "$SUCCEED" ] ;;
+esac
+`,
+        { mode: 0o755 },
+      );
+      for (const succeed of [2, 4]) {
+        const code = `import { checkout } from "./repos.ts"; await checkout({repo:"sample/app",sha:"${String(succeed)}"});`;
+        const run = spawnSync(process.execPath, ["--input-type=module", "-e", code], {
+          cwd: import.meta.dirname,
+          encoding: "utf8",
+          env: { CORPUS_CACHE: cache, PATH: `${cache}:/usr/bin`, SUCCEED: String(succeed) },
+        });
+        expect(run.status, run.stderr).toBe(succeed === 2 ? 0 : 1);
+        expect(readFileSync(join(cache, "sample/app", String(succeed), "log"), "utf8")).toBe(
+          "fetch\n".repeat(Math.min(3, succeed)),
+        );
+      }
+    } finally {
+      rmSync(cache, { recursive: true, force: true });
+    }
+  });
+
+  it("is left alone by an import of run.ts, which starts no run", () => {
+    const cache = mkdtempSync(join(tmpdir(), "corpus-cache-"));
+    try {
+      const old = join(cache, "coding-kit-0a1b2c3d");
+      writeFileSync(old, "");
+      utimesSync(old, 0, 0);
+      const run = spawnSync(process.execPath, ["--input-type=module", "-e", 'await import("./run.ts");'], {
+        cwd: import.meta.dirname,
+        encoding: "utf8",
+        env: { CORPUS_CACHE: cache, PATH: cache },
+      });
+      expect(run.status, run.stderr).toBe(0);
+      expect(existsSync(old)).toBe(true);
     } finally {
       rmSync(cache, { recursive: true, force: true });
     }

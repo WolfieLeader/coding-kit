@@ -68,7 +68,7 @@ priv fn check_definition(code: [Token], program: Program, place: Place, all: Vec
                 check_sql_text(code, program, home, i, mut found)
                 check_transaction(code, program, home, i, mut found)
                 check_secret(code, i, mut found)
-                check_exposed(code, i, mut found)
+                check_exposed(code, program, i, mut found)
                 check_deadline(code, i, mut found)
                 check_signals(code, i, mut found)
                 check_labels(code, program, home, i, mut found)
@@ -82,7 +82,7 @@ priv fn check_definition(code: [Token], program: Program, place: Place, all: Vec
                 check_token_end(code, program, home, i, mut found)
                 check_dropped(code, program, home, i, mut found)
             }
-            .Other => {}
+            .Other => check_compared(code, program, i, mut found)
         }
     }
 }
@@ -153,7 +153,7 @@ priv fn check_sql_text(code: [Token], program: Program, home: str, i: u64, mut f
         if query.index >= args.len() { continue }
         let expr = code[args[query.index].0..args[query.index].1]
         if query.is_direct && !has_quoted_hole(first_text(code, expr) ?? continue) { continue }
-        let text = source(code, program.known, expr, [])
+        let text = source(code, program.known, expr)
         if text is .Holds(value) {
             let fix = "write sql\"... $$value\", which binds it, sql.ident for a name, or pick between fixed texts with if or match"
             if !is_sql_call(t.text) { fix = "let `${t.text}` take a sql.Query, and give it sql\"... $$value\"" }
@@ -218,12 +218,33 @@ priv fn check_secret(code: [Token], i: u64, mut found: Vec<Report>) {
     })
 }
 
-/// Whether the token at `at` gives the secret itself: `token.expose()`, or, for the log, `req.bearer()`. An answer
-/// with the caller's own token tells them nothing.
-priv fn is_exposed(code: [Token], at: u64, is_log: bool) -> bool {
-    let method = last_part(code[at].text)
-    code[at].kind is .Name && (method == "expose" || (is_log && method == "bearer")) && is_at(code, at + 1, "(") && is_at(code, at + 2, ")")
+/// What a secret goes to.
+@derive(Copy, Eq)
+priv enum Goal {
+    Log
+    Answer
+    Comparison
 }
+
+/// Whether the token at `at` gives the secret itself: `token.expose()`, `token.into_inner()`, or, for the log,
+/// `req.bearer()`. An answer with the caller's own token tells them nothing.
+priv fn is_exposed(code: [Token], program: Program, at: u64, goal: Goal) -> bool {
+    if !(code[at].kind is .Name) || !is_at(code, at + 1, "(") || !is_at(code, at + 2, ")") { return false }
+    let name = code[at].text
+    match last_part(name) {
+        "expose" => true
+        "bearer" => goal == .Log
+        "into_inner" => {
+            // A std.sync.Mutex and others have one too.
+            let owner = owner_of(name)
+            last_part(type_of_path(code, program, owner)) == "Redacted" || is_secret(last_part(owner))
+        }
+        _ => false
+    }
+}
+
+/// `vault.key` of `vault.key.expose`, or "".
+priv fn owner_of(name: str) -> str { name[..name.rfind(".") ?? 0].clone() }
 
 /// Whether the text around the hole that opens at `open` has nothing else in it: `"${key.expose()}"`.
 priv fn is_whole_text(code: [Token], open: u64) -> bool {
@@ -241,8 +262,8 @@ priv fn is_untouched(code: [Token], end: u64) -> bool {
 
 /// The name of the secret that the token at `at` gives whole, by itself or in a variable. What a variable was
 /// given last counts.
-priv fn shown_secret(code: [Token], at: u64, is_log: bool) -> Option<str> {
-    if is_exposed(code, at, is_log) { return if is_untouched(code, at + 3) { .Some(code[at].text.clone()) } else { .None } }
+priv fn shown_secret(code: [Token], program: Program, at: u64, goal: Goal) -> Option<str> {
+    if is_exposed(code, program, at, goal) { return if is_untouched(code, at + 3) { .Some(code[at].text.clone()) } else { .None } }
     if !(code[at].kind is .Name) { return .None }
     // `token.clone()` is one name.
     let name = code[at].text
@@ -254,20 +275,20 @@ priv fn shown_secret(code: [Token], at: u64, is_log: bool) -> Option<str> {
         if !is_at(code, line, name) { continue }
         let (from, to) = giver(code, line) ?? continue
         given = .None
-        for k in from..to { if is_exposed(code, k, is_log) && opening(code, k) == opening(code, from) && (k + 3 >= to || is_untouched(code, k + 3)) { given = .Some(code[k].text.clone()) } }
+        for k in from..to { if is_exposed(code, program, k, goal) && opening(code, k) == opening(code, from) && (k + 3 >= to || is_untouched(code, k + 3)) { given = .Some(code[k].text.clone()) } }
     }
     given
 }
 
 /// A secret itself in a line of the log, or as the whole answer. In `{"api_key": "..."}` the name says that its
 /// owner gets it, and a password goes back to nobody.
-priv fn check_exposed(code: [Token], i: u64, mut found: Vec<Report>) {
+priv fn check_exposed(code: [Token], program: Program, i: u64, mut found: Vec<Report>) {
     let name = code[i].text
     let is_log = name.starts_with("std.Log.")
     if !is_log && name != "http.Response.ok" && name != "http.Response.text" { return }
     let call = call_open(code, i) ?? return
     for at in call + 1..closing(code, call) {
-        let shown = shown_secret(code, at, is_log) ?? continue
+        let shown = shown_secret(code, program, at, if is_log { .Log } else { .Answer }) ?? continue
         // What is around it, up to the call: a list, a field or a text, and no function that makes something else.
         let is_whole = true
         let open = opening(code, at) ?? continue
@@ -283,6 +304,83 @@ priv fn check_exposed(code: [Token], i: u64, mut found: Vec<Report>) {
         let message = if is_log { "this writes the secret itself to the log, which more people read than the database: log the std.Redacted, which prints <REDACTED>, or an id" } else { "this gives the secret itself to whoever asks: leave it out, or send it to its owner as a named field of JSON" }
         found.push(Report { line, check: "secret-type", message })
     }
+}
+
+/// The words of a value that the program keeps, and not one that a caller sent.
+priv const KEPT: [str; 15] = [
+    "current", "existing", "last", "new", "next", "old", "persisted", "prev", "previous", "prior", "record", "row", "saved", "stored", "updated",
+]
+
+/// Where the side of a `==` starts that ends before `end`.
+priv fn side_start(code: [Token], end: u64) -> u64 {
+    let i = end
+    while i > 0 {
+        let last = code[i - 1]
+        let is_word = last.kind is .Name && ["if", "while", "match", "return", "else"].any({ word => last.text == word })
+        // Only the `>` of `=>` ends it: `get<str>("k")` has one too.
+        let is_after_arrow = i > 1 && is_arrow(code, i - 2)
+        if is_word || is_after_arrow || last.line < code[i].line || is_opener(last) || (last.kind is .Other && "&|,;=".contains(last.text)) { return i }
+        i = if is_closer(last) { opening(code, i - 1) ?? return i } else { i - 1 }
+    }
+    i
+}
+
+/// And where the side ends that starts at `from`.
+priv fn side_end(code: [Token], from: u64) -> u64 {
+    let end = expression_end(code, from)
+    for i in from..end { if opening(code, i) == opening(code, from) && (is_at(code, i, "&") || is_at(code, i, "|") || is_at(code, i, "{") || is_at(code, i, "=")) { return i } }
+    end
+}
+
+/// The secret that one side of a `==` is: `key.expose()`, `.Some(key.expose())`, `"Bearer ${key.expose()}"`, or a
+/// variable with one of them. What a function makes of it is another text.
+priv fn compared_secret(code: [Token], program: Program, from: u64, to: u64) -> Option<str> {
+    for at in from..to {
+        // Nothing comes after it in its side of the `==`.
+        let side = if opening(code, at) == opening(code, from) { code[..to] } else { code }
+        let secret = shown_secret(side, program, at, .Comparison) ?? continue
+        let open = opening(code, at)
+        while open is .Some(o) && o > from && (is_at(code, o, "$${") || is_at(code, o - 1, "Some") || !(code[o - 1].kind is .Name)) { open = opening(code, o) }
+        // `(key.expose()) == given` starts with its own bracket.
+        if (open ?? 0) <= from { return .Some(secret) }
+    }
+    .None
+}
+
+/// Whether nobody sends a guess: both are one field of two values that we keep, or a form asks for a password twice.
+priv fn is_own_pair(a: str, b: str) -> bool {
+    let (first, second) = (owner_of(a), owner_of(b))
+    let (holder, other) = (owner_of(first), owner_of(second))
+    if holder == other { return !holder.is_empty() || names_any("${first}_$second", ["again", "confirm", "confirmation", "confirmed", "repeat", "repeated"]) }
+    last_part(first) == last_part(second) && !is_password(first) && names_any(holder.replace(".", "_"), KEPT) && names_any(other.replace(".", "_"), KEPT)
+}
+
+/// Whether one side of a `==` is a text that the code writes out, or a number, which is compared at once. Bytes
+/// are a list of numbers.
+priv fn is_no_guess(code: [Token], program: Program, side: [Token]) -> bool {
+    source(code, program.known, side) is .Fixed && !side.any({ t => t.kind is .Name && ["Vec", "["].any({ list => type_of_path(code, program, t.text) == list }) })
+}
+
+/// `token.expose() == given`.
+priv fn check_compared(code: [Token], program: Program, i: u64, mut found: Vec<Report>) {
+    if !is_comparison(code, i) || is_test(code) { return }
+    let from = side_start(code, i)
+    let to = side_end(code, i + 2)
+    if from == i || to == i + 2 { return }
+    let left = compared_secret(code, program, from, i)
+    let right = compared_secret(code, program, i + 2, to)
+    if left is .None && right is .None { return }
+    if left is .Some(a) && right is .Some(b) && is_own_pair(a, b) { return }
+    if is_no_guess(code, program, code[from..i]) || is_no_guess(code, program, code[i + 2..to]) { return }
+    let line = code[i].line
+    if found.any({ r => r.line == line && r.check == "secret-type" }) { return }
+    let name = owner_of(left ?? right ?? "")
+    let call = if name.is_empty() { "eq_str(given)" } else { "$name.eq_str(given)" }
+    found.push(Report {
+        line,
+        check: "secret-type",
+        message: "== and != stop at the first letter that differs, so the time they take tells how much of a guess was right: write $call, or eq_bytes for bytes",
+    })
 }
 
 /// Whether the definition's `@derive(...)` writes this trait, as `Json`, `std.Json` or `sql.Row`.

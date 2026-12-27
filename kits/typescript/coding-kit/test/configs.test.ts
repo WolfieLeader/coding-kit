@@ -41,6 +41,50 @@ function wholeImportBans(config: ReturnType<typeof defineCodingKitConfig>): stri
   return value[1].paths.filter((entry) => entry.importNames === undefined).map((entry) => entry.name);
 }
 
+/** Long enough, and they say nothing. */
+const REFUSED_REASONS = [
+  "aaaaaaaaaa",
+  "----------",
+  "legacy legacy",
+  "1234567890 12",
+  "①②③④⑤⑥ ⑦⑧⑨⑩",
+  "Ⅷ½¼¾ Ⅶ⅓⅔⅛ Ⅻ",
+  "ああああああああああ",
+  "ㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋ",
+  "不要",
+  "오류",
+  "too short",
+];
+
+describe("what counts as a reason", () => {
+  it.each(REFUSED_REASONS)("refuses %j", (reason) => {
+    expect(() => override({ files: ["a.ts"], rules: { "no-eval": "off" }, reason })).toThrow(/meaningful reason/);
+  });
+
+  it.each([
+    "הספק שולח קובץ ישן",
+    "Поставщик шлёт старый файл",
+    "外部サービスが古い形式を返すため",
+    // No space between the Latin name and what follows.
+    "TypeScriptの型定義が間違っている",
+    "Stripeの型がanyを返すため",
+    "React组件需要动态样式才能工作",
+    "APIがエラーを返すから回避",
+    // A character says as much as a few letters.
+    "型が不正",
+    "类型有误",
+    "第三方库的类型错误",
+    "타입이 틀림",
+    // Korean has spaces, and people leave them out.
+    "타입오류입니다",
+  ])("takes one in any language: %s", (reason) => {
+    const exceptions = [{ rule: "block-no-empty", files: ["a.css"], reason }];
+    expect(override({ files: ["a.ts"], rules: { "no-eval": "off" }, reason })[overrideReason]).toBe(reason);
+    expect(() => stylelintConfig({ exceptions })).not.toThrow();
+    expect(() => htmlValidateConfig({ exceptions })).not.toThrow();
+  });
+});
+
 describe("oxlint override()", () => {
   it("throws when reason is missing, whitespace, or shorter than 10 characters", () => {
     expect(() => override({ files: ["src/config.ts"], rules: { "node/no-process-env": "off" }, reason: "" })).toThrow(
@@ -938,6 +982,9 @@ describe("oxfmtConfig()", () => {
         "**/*.zod.gen.d.ts",
         "**/*.effect.gen.js",
         "**/*.effect.gen.d.ts",
+        "**/routeTree.gen.ts",
+        "**/worker-configuration.d.ts",
+        "**/next-env.d.ts",
       ],
     });
   });
@@ -958,6 +1005,9 @@ describe("oxfmtConfig()", () => {
         "**/*.zod.gen.d.ts",
         "**/*.effect.gen.js",
         "**/*.effect.gen.d.ts",
+        "**/routeTree.gen.ts",
+        "**/worker-configuration.d.ts",
+        "**/next-env.d.ts",
         "dist/**",
         "src/routeTree.gen.ts",
       ],
@@ -994,7 +1044,7 @@ describe("stylelintConfig()", () => {
     expect(config.rules?.["at-rule-no-unknown"]).toEqual([
       true,
       {
-        ignoreAtRules: ["theme", "source", "utility", "variant", "custom-variant", "reference", "plugin"],
+        ignoreAtRules: ["theme", "source", "utility", "variant", "custom-variant", "reference", "plugin", "config"],
       },
     ]);
     expect(config.rules?.["at-rule-prelude-no-invalid"]).toEqual([true, { ignoreAtRules: ["media", "apply"] }]);
@@ -1013,6 +1063,37 @@ describe("stylelintConfig()", () => {
       config: stylelintConfig({ motion: true }),
     });
     expect(goodMotion.errored).toBe(false);
+  });
+
+  it.each(REFUSED_REASONS)("refuses the reason %j, as override() does", (reason) => {
+    expect(() => stylelintConfig({ exceptions: [{ rule: "block-no-empty", files: ["a.css"], reason }] })).toThrow(
+      /"block-no-empty" requires a meaningful reason/,
+    );
+  });
+
+  describe("Tailwind 4", () => {
+    const rulesOf = async (code: string, tailwind = true): Promise<readonly string[]> => {
+      const { results } = await stylelint.lint({ code, config: stylelintConfig({ tailwind }) });
+      expect(results.flatMap(({ invalidOptionWarnings }) => invalidOptionWarnings)).toEqual([]);
+      return results.flatMap(({ warnings }) => warnings.map(({ rule }) => rule));
+    };
+
+    // https://tailwindcss.com/docs/functions-and-directives and https://tailwindcss.com/docs/adding-custom-styles
+    it.each([
+      ["at-rule-no-unknown", '@config "../../tailwind.config.js";'],
+      ["nesting-selector-no-missing-scoping-root", "@utility x { &::-webkit-scrollbar { display: none; } }"],
+      ["nesting-selector-no-missing-scoping-root", "@custom-variant hov { &:hover { @slot; } }"],
+    ])("lets its own at-rules pass %s: %s", async (rule, code) => {
+      expect(await rulesOf(code)).toEqual([]);
+      expect(await rulesOf(code, false)).toContain(rule);
+    });
+
+    it.each(["&:hover { color: red; }", "@media (width >= 40rem) { &:hover { color: red; } }"])(
+      "still stops an `&` with no parent: %s",
+      async (code) => {
+        expect(await rulesOf(code)).toEqual(["nesting-selector-no-missing-scoping-root"]);
+      },
+    );
   });
 
   it("rejects exceptions with short reasons", () => {
@@ -1035,6 +1116,26 @@ describe("htmlValidateConfig()", () => {
       '<!doctype html><html lang="en"><head><title>Home</title></head><body><img src="hero.png" alt="Hero"></body></html>',
     );
     expect(good.valid).toBe(true);
+  });
+
+  // `elements` replaces html-validate's default, `["html5"]`, and without that it knows no element of HTML.
+  it.each([
+    [["html5", { "x-card": { flow: true } }]],
+    [[{ "x-card": { flow: true } }]],
+    [[{ "x-card": { flow: true } }, "html5"]],
+  ])("still knows HTML with the elements %j", async (elements) => {
+    const config = htmlValidateConfig({ elements });
+    expect(config.elements).toEqual(["html5", { "x-card": { flow: true } }]);
+    const report = await new HtmlValidate(config).validateString("<ul><p>no item</p></ul>");
+    expect(report.results.flatMap(({ messages }) => messages.map(({ ruleId }) => ruleId))).toContain(
+      "element-permitted-content",
+    );
+  });
+
+  it.each(REFUSED_REASONS)("refuses the reason %j, as override() does", (reason) => {
+    expect(() => htmlValidateConfig({ exceptions: [{ rule: "wcag/h37", reason }] })).toThrow(
+      /"wcag\/h37" requires a meaningful reason/,
+    );
   });
 
   it("supports justified exceptions and rejects short reasons", async () => {

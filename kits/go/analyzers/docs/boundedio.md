@@ -73,4 +73,17 @@ func unpack(gz *gzip.Reader) ([]byte, error) {
 
 Unbounded reads of `http.Request.Body`, also through a variable (`body := r.Body`), and `*gzip.Reader` (decompression bombs). The fix it names: `http.MaxBytesReader` for request bodies, which fails past the limit; for gzip, read at most n+1 bytes and fail when more than n arrive, since `io.LimitReader` alone cuts the data with no error. A response body is left out: the program picked who answers. A handler behind `http.MaxBytesHandler` passes, and so does each one it hands the request on to. Around a mux, a handler that comes in a variable, or one that calls the next through an interface, it covers every handler of the package.
 
+A middleware of your own that sets `r.Body = http.MaxBytesReader(w, r.Body, n)` and then runs the next handler counts the same way. The next handler is an `http.Handler`, an `http.HandlerFunc` or a `func(http.ResponseWriter, *http.Request)`. Another callback, such as `decode func(*http.Request) error`, says nothing about your handlers.
+
+**A helper passes when every caller limits the body first:**
+
+| Helper | Verdict |
+| --- | --- |
+| `read(r)`, and each place in the package that calls it sets the limit before | ✅ passes |
+| `read(r)`, and one place calls it without a limit | 🛑 reported |
+| `read`, handed on as a value | 🛑 reported: any request can reach it |
+| `ReadJSON(r)`, exported outside `package main` | 🛑 reported: another package can call it without a limit |
+
+So keep such a helper unexported (outside `package main`), or set the limit in the helper itself.
+
 **It can't see** a limit that another package sets, such as a middleware of your router. Set one in the handler too, or read the body through the kit's [`validate`](../../validate/README.md) module.

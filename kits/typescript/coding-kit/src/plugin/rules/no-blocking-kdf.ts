@@ -15,9 +15,17 @@ const NODE_CRYPTO = new Map([
   ["scryptSync", "crypto.scrypt"],
   ["argon2Sync", "crypto.argon2"],
 ]);
-const NODE_RS_ARGON2 = new Map([
+/** Packages whose async forms work on another thread. */
+const NATIVE_HASHERS = new Set(["@node-rs/argon2", "@node-rs/bcrypt", "bcrypt"]);
+const NATIVE_HASHES = new Map([
+  ["compareSync", "compare"],
   ["hashSync", "hash"],
   ["verifySync", "verify"],
+]);
+/** bcryptjs has no other thread: its async forms stop the service for 100 ms at a time (3.0.2 index.js, MAX_EXECUTION_TIME). */
+const BCRYPTJS = new Map([
+  ["compareSync", "compare` of `@node-rs/bcrypt"],
+  ["hashSync", "hash` of `@node-rs/bcrypt"],
 ]);
 const BUN_PASSWORD = new Map([
   ["hashSync", "Bun.password.hash"],
@@ -40,9 +48,15 @@ export const noBlockingKdf: RuleModule = {
   },
   create(context) {
     const cryptoTracker = createModuleImportTracker(new Set(["crypto", "node:crypto"]));
-    const argon2Tracker = createModuleImportTracker(new Set(["@node-rs/argon2"]));
+    const nativeTracker = createModuleImportTracker(NATIVE_HASHERS);
+    const bcryptjsTracker = createModuleImportTracker(new Set(["bcryptjs"]));
     const bunTracker = createBunTracker();
-    const trackers = [cryptoTracker, argon2Tracker, bunTracker];
+    const trackers = [cryptoTracker, nativeTracker, bcryptjsTracker, bunTracker];
+    const packages = [
+      [cryptoTracker, NODE_CRYPTO],
+      [nativeTracker, NATIVE_HASHES],
+      [bcryptjsTracker, BCRYPTJS],
+    ] as const;
 
     const report = (node: AstNode, name: string, replacement: string): void => {
       if (enclosingFunction(node) !== undefined)
@@ -60,16 +74,11 @@ export const noBlockingKdf: RuleModule = {
         for (const tracker of trackers) tracker.onVariableDeclarator(node);
       },
       CallExpression(node) {
-        const nodeName = cryptoTracker.resolveCall(node, context)?.name;
-        const nodeReplacement = nodeName === undefined ? undefined : NODE_CRYPTO.get(nodeName);
-        if (nodeName !== undefined && nodeReplacement !== undefined) {
-          report(node, nodeName, nodeReplacement);
-          return;
-        }
-        const argon2Name = argon2Tracker.resolveCall(node, context)?.name;
-        const argon2Replacement = argon2Name === undefined ? undefined : NODE_RS_ARGON2.get(argon2Name);
-        if (argon2Name !== undefined && argon2Replacement !== undefined) {
-          report(node, argon2Name, argon2Replacement);
+        for (const [tracker, replacements] of packages) {
+          const name = tracker.resolveCall(node, context)?.name ?? "";
+          const replacement = replacements.get(name);
+          if (replacement === undefined) continue;
+          report(node, name, replacement);
           return;
         }
         // `Bun.password.hashSync(...)`, or `password.verifySync(...)` with `password` imported from "bun"

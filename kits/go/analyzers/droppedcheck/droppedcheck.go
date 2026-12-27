@@ -43,6 +43,8 @@ func run(pass *analysis.Pass) (any, error) {
 				call, _ = ast.Unparen(n.X).(*ast.CallExpr)
 			case *ast.DeferStmt:
 				call = n.Call
+			case *ast.GoStmt:
+				call = n.Call
 			}
 
 			if call == nil {
@@ -84,10 +86,15 @@ func refusal(info *types.Info, call *ast.CallExpr) string {
 	return ""
 }
 
-// takesFormat reports func(ok bool, format string, args ...any) bool.
+// takesFormat reports func(ok bool, format string, args ...any) bool, and not
+// func(user string, roles ...string) bool.
 func takesFormat(sig *types.Signature) bool {
 	n := sig.Params().Len()
 	if !sig.Variadic() || n < 2 {
+		return false
+	}
+
+	if !types.Identical(sig.Params().At(n-1).Type(), types.NewSlice(types.Universe.Lookup("any").Type())) {
 		return false
 	}
 

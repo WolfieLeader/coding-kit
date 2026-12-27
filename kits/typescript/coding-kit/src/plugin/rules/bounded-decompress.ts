@@ -1,12 +1,15 @@
 import {
   type AstNode,
   createModuleImportTracker,
+  findVariable,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
+  getRootIdentifierName,
   hasSpreadElement,
   isAstNode,
   isUndefinedNode,
+  nameOf,
   resolveConstExpr,
   type RuleContext,
   type RuleModule,
@@ -19,6 +22,11 @@ const ZLIB_SPECIFIERS = new Set(["node:zlib", "zlib"]);
 const FFLATE_SPECIFIERS = new Set(["fflate"]);
 const FFLATE_DECOMPRESS_SYNC = new Set(["gunzipSync", "inflateSync", "decompressSync", "unzlibSync"]);
 const FFLATE_DECOMPRESS_ASYNC = new Set(["gunzip", "inflate", "decompress", "unzlib"]);
+/**
+ * They take no `out`. They make room for the `originalSize` that each file in the archive claims, after `filter` saw it
+ * (fflate 0.8.2 esm/browser.js:2625-2665).
+ */
+const FFLATE_UNZIP = new Set(["unzip", "unzipSync"]);
 
 /**
  * Convenience buffer decompression methods where Node.js enforces `maxOutputLength`
@@ -52,23 +60,43 @@ const STREAM_DECOMPRESS_CTORS = new Set([
   "createZstdDecompress",
 ]);
 
-function isNodeStreamBounded(node: AstNode): boolean {
-  // Recognize `src.pipe(createGunzip()).pipe(limitBytes)` or `pipeline(src, createGunzip(), limitBytes, dst)`.
-  const parent = node.parent;
-  if (parent?.type === "CallExpression") {
-    const callee = unwrapExpression(parent.callee);
-    const fnName = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : getIdentifierName(callee);
-    if (fnName === "pipe") {
-      const outer = parent.parent;
-      if (outer?.type === "MemberExpression" && outer.object === parent && getMemberPropertyName(outer) === "pipe") {
-        return true;
-      }
-    }
-    if (fnName === "pipeline" && (parent.arguments?.length ?? 0) >= 3) {
-      return true;
-    }
-  }
-  return false;
+/** An answer or a file takes every byte: `res`, `reply.raw` and `createWriteStream(path)`. */
+const TAKES_EVERYTHING = /^(?:createWriteStream|reply|res|response)$/;
+
+/** Whether a step after the unpacking can stop it. An end of the line can't, and neither can `pipeline`'s callback. */
+function canLimit(step: AstNode | undefined, context: RuleContext): boolean {
+  const target = resolveConstExpr(step, context);
+  if (target === undefined) return false;
+  if (target.type === "ArrowFunctionExpression") return target.async === true;
+  const name = target.type === "CallExpression" ? nameOf(target.callee) : getRootIdentifierName(target);
+  return !TAKES_EVERYTHING.test(name ?? "");
+}
+
+/** `pipe(limit)` right on this stream. */
+function isPipedToLimit(stream: AstNode, context: RuleContext): boolean {
+  const member = stream.parent;
+  const isPipe = member?.object === stream && getMemberPropertyName(member) === "pipe";
+  return isPipe && member.parent?.callee === member && canLimit(member.parent.arguments?.[0], context);
+}
+
+/** `src.pipe(gunzip).pipe(limit)`, `gunzip.pipe(limit)` and `pipeline(src, gunzip, limit, dst)`. */
+function isLimitedAt(stream: AstNode, context: RuleContext): boolean {
+  if (isPipedToLimit(stream, context)) return true;
+  const call = stream.parent;
+  const steps = call?.type === "CallExpression" ? (call.arguments ?? []) : [];
+  const at = steps.indexOf(stream);
+  if (call == null || at === -1) return false;
+  const name = nameOf(call.callee);
+  // `pipe` gives back the stream that it writes to.
+  if (name === "pipe") return isPipedToLimit(call, context);
+  return name === "pipeline" && steps.slice(at + 1).some((step) => canLimit(step, context));
+}
+
+/** Also for a stream with a name: `const gunzip = createGunzip();`. */
+function isNodeStreamBounded(node: AstNode, context: RuleContext): boolean {
+  const holder = node.parent?.type === "VariableDeclarator" ? node.parent.id : undefined;
+  const uses = holder == null ? [] : (findVariable(holder, context)?.references ?? []);
+  return isLimitedAt(node, context) || uses.some(({ identifier }) => isLimitedAt(identifier, context));
 }
 
 function isInfinityExpr(node: AstNode): boolean {
@@ -150,6 +178,8 @@ export const boundedDecompress: RuleModule = {
         "`{{method}}()` without a finite `maxOutputLength` is vulnerable to decompression bombs. Pass `{ maxOutputLength: ... }`.",
       unboundedFflate:
         "`fflate.{{method}}()` without a pre-allocated `{ out }` buffer cap is vulnerable to decompression bombs. Pass a bounded `{ out: new Uint8Array(MAX_BYTES) }` or use `node:zlib` with `maxOutputLength`.",
+      unboundedUnzip:
+        "`fflate.{{method}}()` unpacks every file in the archive, however large, and is vulnerable to decompression bombs. Pass a `filter` that refuses a file by its `originalSize`: `{ filter: (file) => file.originalSize <= MAX_BYTES }`.",
       unboundedWebStream:
         "`new DecompressionStream()` has no built-in byte limit and is vulnerable to decompression bombs. Pipe its output immediately through a byte-limiting `TransformStream` (`.pipeThrough(limitBytes(...))`).",
       unboundedConnectServer:
@@ -217,7 +247,7 @@ export const boundedDecompress: RuleModule = {
             return;
           }
 
-          if (STREAM_DECOMPRESS_CTORS.has(fnName) && !isNodeStreamBounded(node)) {
+          if (STREAM_DECOMPRESS_CTORS.has(fnName) && !isNodeStreamBounded(node, context)) {
             context.report({ node, messageId: "unboundedNodeStream", data: { method: fnName } });
           }
           return;
@@ -239,6 +269,13 @@ export const boundedDecompress: RuleModule = {
         const fflateCall = fflateTracker.resolveCall(node, context);
         if (fflateCall === undefined) return;
         const { name: fflateName, args } = fflateCall;
+        if (FFLATE_UNZIP.has(fflateName)) {
+          const hasOptions = fflateName === "unzipSync" || args.length > 2;
+          if (!hasOptions || !checkOptionsArg(context, args[1], "filter")) {
+            context.report({ node, messageId: "unboundedUnzip", data: { method: fflateName } });
+          }
+          return;
+        }
         if (FFLATE_DECOMPRESS_SYNC.has(fflateName)) {
           if (!checkOptionsArg(context, args[1], "out")) {
             context.report({ node, messageId: "unboundedFflate", data: { method: fflateName } });

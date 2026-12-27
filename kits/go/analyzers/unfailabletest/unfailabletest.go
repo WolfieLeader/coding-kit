@@ -3,7 +3,8 @@
 //  1. A TestXxx(t *testing.T) that calls nothing but conversions and the
 //     testing.T methods that cannot fail it (Parallel, Helper, Log ...): an
 //     empty test, or a compile-time check such as var _ I = (*T)(nil) placed
-//     in a test. A test that runs code and asserts nothing is not reported:
+//     in a test. An expression that can panic or wait, such as v.(I), rows[0]
+//     or <-done, is code. A test that runs code and asserts nothing is not reported:
 //     on public projects most such tests check on purpose that code does not
 //     panic or race (go test -race), and an added assertion would be noise.
 //  2. An assertion that compares two constants, such as
@@ -51,7 +52,10 @@ var quiet = []string{
 
 // comparisons are the testify functions that compare an expected value with
 // an actual one, in that order after t.
-var comparisons = []string{"Equal", "EqualValues", "Exactly", "NotEqual", "NotEqualValues"}
+var comparisons = []string{
+	"Equal", "EqualValues", "Exactly", "NotEqual", "NotEqualValues",
+	"Equalf", "EqualValuesf", "Exactlyf", "NotEqualf", "NotEqualValuesf",
+}
 
 func run(pass *analysis.Pass) (any, error) {
 	return typeutil.RunInspect(pass, func(insp *inspector.Inspector) {
@@ -98,11 +102,13 @@ func checkTest(pass *analysis.Pass, fn *ast.FuncDecl) {
 }
 
 // runsCode says whether body calls anything other than a conversion or a
-// testing.T method that cannot fail the test.
+// testing.T method that cannot fail the test, or can panic or wait without a call.
 func runsCode(info *types.Info, body *ast.BlockStmt) bool {
 	found := false
 
 	ast.Inspect(body, func(n ast.Node) bool {
+		found = found || canStop(info, n)
+
 		call, ok := n.(*ast.CallExpr)
 		if !ok || found {
 			return !found
@@ -122,6 +128,27 @@ func runsCode(info *types.Info, body *ast.BlockStmt) bool {
 	})
 
 	return found
+}
+
+// canStop reports v.(I) without an ok, rows[0], rows[1:] and <-done. A map
+// answers for every key, and generic[int] names a function.
+func canStop(info *types.Info, n ast.Node) bool {
+	switch n := n.(type) {
+	case *ast.TypeAssertExpr:
+		_, asksOK := info.TypeOf(n).(*types.Tuple)
+
+		return n.Type != nil && !asksOK
+	case *ast.IndexExpr:
+		_, isMap := typeutil.Under[*types.Map](info.TypeOf(n.X))
+
+		return info.Types[n.X].IsValue() && info.Types[n.Index].IsValue() && !isMap
+	case *ast.SliceExpr:
+		return true
+	case *ast.UnaryExpr:
+		return n.Op == token.ARROW
+	}
+
+	return false
 }
 
 // checkAssertion reports a testify comparison of two constants.

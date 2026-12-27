@@ -558,23 +558,23 @@ tsTester.run("no-raw-sql-sinks", getRule("no-raw-sql-sinks"), {
 // 12. effect-pipe
 tsTester.run("effect-pipe", getRule("effect-pipe"), {
   valid: [
-    "const program = fetchUser(id).pipe(Effect.flatMap(loadOrders), Effect.map(formatSummary));",
-    "const program = pipe(fetchUser(id), Effect.flatMap(loadOrders), Effect.map(formatSummary));",
-    "const program = Effect.gen(function* () { const u = yield* fetchUser(id); return u.name; });",
-    "const single = Effect.map(Effect.succeed(1), (n) => n + 1);",
-    "const both = Effect.all([Effect.succeed(1), Effect.succeed(2)]);",
-    "const forwarded = pipe(...steps);",
+    'import { Effect, pipe } from "effect"; const program = fetchUser(id).pipe(Effect.flatMap(loadOrders), Effect.map(formatSummary));',
+    'import { Effect, pipe } from "effect"; const program = pipe(fetchUser(id), Effect.flatMap(loadOrders), Effect.map(formatSummary));',
+    'import { Effect, pipe } from "effect"; const program = Effect.gen(function* () { const u = yield* fetchUser(id); return u.name; });',
+    'import { Effect, pipe } from "effect"; const single = Effect.map(Effect.succeed(1), (n) => n + 1);',
+    'import { Effect, pipe } from "effect"; const both = Effect.all([Effect.succeed(1), Effect.succeed(2)]);',
+    'import { Effect, pipe } from "effect"; const forwarded = pipe(...steps);',
     "const pipe = (stream) => ({ type: 'overlapped', stream }); const stdio = [pipe(stdin), pipe(stdout)];",
     'import { pipe } from "./gpu.ts"; const pass = pipe(shader);',
     'import { pipe } from "effect"; const build = (pipe) => pipe(shader);',
   ],
   invalid: [
     {
-      code: "const program = Effect.map(Effect.flatMap(a, f), g);",
+      code: 'import { Effect } from "effect"; const program = Effect.map(Effect.flatMap(a, f), g);',
       errors: [{ messageId: "nestedCombinator", data: { outer: "map", inner: "flatMap" } }],
     },
     {
-      code: "const program = Effect.tap(Effect.map(Effect.flatMap(a, f), g), h);",
+      code: 'import * as Effect from "effect/Effect"; const program = Effect.tap(Effect.map(Effect.flatMap(a, f), g), h);',
       errors: [{ messageId: "nestedCombinator", data: { outer: "tap", inner: "map" } }],
     },
     {
@@ -592,8 +592,8 @@ tsTester.run("effect-pipe", getRule("effect-pipe"), {
       errors: [{ messageId: "trivialPipe" }],
     },
     {
-      code: "const noop = eff.pipe();",
-      output: "const noop = eff;",
+      code: 'import { Effect } from "effect"; const noop = eff.pipe();',
+      output: 'import { Effect } from "effect"; const noop = eff;',
       errors: [{ messageId: "trivialMethodPipe" }],
     },
     {

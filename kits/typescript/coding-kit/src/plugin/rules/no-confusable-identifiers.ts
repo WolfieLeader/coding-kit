@@ -23,6 +23,15 @@ const CONFUSABLE_CODEPOINTS = new Set([
   0x2172, 0x2173, 0x2174, 0x2175, 0x2176, 0x2177, 0x2178, 0x2179, 0x217a, 0x217b,
 ]);
 
+/**
+ * `Δt`, `θmax` and `τ_1`: the Greek letters of formulas, beside one Latin letter or a word that says which value it is.
+ * Inside a longer word each of them reads as a Latin letter: `usεr`, `τoken`. Only `Δ`, a change, may start any name.
+ * `σ` and `γ` are left out, since Unicode lists them as look-alikes of `o` and `y`
+ * (https://www.unicode.org/Public/security/latest/confusables.txt).
+ */
+const FORMULA_NAME =
+  /^(?:[$_]*Δ\w+|(?:[\d$_ΓΔΘΛΞΠΣΦΨΩβδεζηθλμξπςτφψω]|(?<![A-Za-z])(?:[A-Za-z]|[Aa]vg|[Ee]nd|[Mm]ax|[Mm]in|[Ss]tart)(?![A-Za-z]))+)$/;
+
 function isFullwidthAsciiLetter(cp: number): boolean {
   return (cp >= 0xff21 && cp <= 0xff3a) || (cp >= 0xff41 && cp <= 0xff5a);
 }
@@ -36,7 +45,7 @@ function describeMixedScript(name: string): string | undefined {
       break;
     }
   }
-  if (!hasNonAscii) return undefined;
+  if (!hasNonAscii || FORMULA_NAME.test(name)) return undefined;
 
   const hasLatin = HAS_LATIN.test(name);
   const hasCyrillic = HAS_CYRILLIC.test(name);

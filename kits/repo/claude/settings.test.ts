@@ -1,10 +1,10 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import repo from "../../../.claude/settings.json" with { type: "json" };
 import template from "./settings.json" with { type: "json" };
@@ -17,6 +17,28 @@ function matches(rule: string, command: string): boolean {
   const parts = pattern.split("*").map((part) => part.replaceAll(/[.+?^${}()|[\]\\]/g, String.raw`\$&`));
   const bare = parts.length === 2 && pattern.endsWith(" *");
   return new RegExp(bare ? `^${parts[0]?.slice(0, -1)}(?: .*)?$` : `^${parts.join(".*")}$`, "s").test(command);
+}
+
+/**
+ * Whether the settings keep Claude, working in `cwd`, from reading a file. A rule is a gitignore pattern: `//` starts
+ * at the root of the disk, and anything else at `cwd`. The last relative rule that matches wins, and one that starts
+ * with `!` lets the file through: https://code.claude.com/docs/en/permissions ("Read and Edit").
+ */
+function isReadDenied({ permissions }: Settings, path: string, cwd = "/work/app"): boolean {
+  let isDenied = false;
+  for (const rule of permissions.deny) {
+    const [, bang, root, glob] = /^Read\((!?)(\/\/)?((?!~).+)\)$/.exec(rule) ?? [];
+    if (glob === undefined) continue;
+    const source = glob
+      .split(/(\*\*\/|\*)/)
+      .map((part) => (part === "**/" ? "(?:.*/)?" : part === "*" ? "[^/]*" : RegExp.escape(part)))
+      .join("");
+    const from = root === undefined ? `${cwd}/` : "/";
+    if (!path.startsWith(from) || !new RegExp(`^${source}$`).test(path.slice(from.length))) continue;
+    if (root !== undefined) return true;
+    isDenied = bang === "";
+  }
+  return isDenied;
 }
 
 type Settings = Pick<typeof template, "hooks"> & {
@@ -94,15 +116,93 @@ describe("Claude Code settings template", () => {
     expect(Object.values(template.attribution).filter(Boolean)).toStrictEqual([]);
   });
 
-  it("lists each Read exception after a relative rule it can carve from", () => {
+  it.each([
+    ["the template", template],
+    ["this repository", repo],
+  ])("lists each Read exception after a relative rule it can carve from, in %s", (_, settings) => {
     // A `!` rule reads its pattern as relative and carves only from relative rules listed
     // before it: https://code.claude.com/docs/en/permissions ("Special characters and `!` negation").
-    const reads = template.permissions.deny.filter((rule) => rule.startsWith("Read("));
+    const reads = settings.permissions.deny.filter((rule) => rule.startsWith("Read("));
     for (const [index, rule] of reads.entries()) {
       if (!rule.startsWith("Read(!")) continue;
       expect(rule).not.toMatch(/^Read\(!(?:\/|~)/);
       expect(reads.slice(0, index).some((before) => !/^Read\((?:!|\/|~)/.test(before))).toBe(true);
     }
+  });
+
+  describe.each([
+    ["the template", template],
+    ["this repository", repo],
+  ])("in %s", (_, settings) => {
+    // Another worktree of the repository, and a folder that Claude Code was not started in.
+    it.each(["/work/app/", "/work/app/packages/api/", "/work/app-fix/", "/work/app/.claude/worktrees/fix/", "/etc/x/"])(
+      "keeps the secrets in %s closed",
+      (folder) => {
+        const secrets = [".env", ".env.local", ".env.production.local", ".env.staging", ".env.production"]
+          .concat([".env.development", ".env.test", ".dev.vars", ".dev.vars.local", ".dev.vars.staging"])
+          .concat([".dev.vars.production", "tls.pem", "AuthKey.p8", "cert.p12", "tls.key"])
+          .concat(["terraform.tfstate", "terraform.tfstate.backup", "terraform.tfstate.1700000000.backup"]);
+        expect(secrets.filter((name) => !isReadDenied(settings, folder + name))).toStrictEqual([]);
+      },
+    );
+
+    it.each(["/work/app/", "/work/app/packages/api/", "/work/app-fix/"])("leaves the examples in %s open", (folder) => {
+      const examples = [".env.example", ".env.local.example", ".env.sample", ".env.template", ".dev.vars.example"];
+      const names = [...examples, "env.ts", ".environment", "keys.ts", "main.tf"];
+      expect(names.filter((name) => isReadDenied(settings, folder + name))).toStrictEqual([]);
+    });
+
+    it("closes any other .env file of the project it was started in", () => {
+      expect(isReadDenied(settings, "/work/app/.env.prod-eu")).toBe(true);
+      expect(isReadDenied(settings, "/work/app/.dev.vars.eu")).toBe(true);
+    });
+
+    // An option can follow what it is about.
+    it.each([
+      ["git clean . -f", "deny"],
+      ["git clean -d src -f", "deny"],
+      ["git clean src --force", "deny"],
+      ["git -C ../w clean src -f", "deny"],
+      ["git branch old -D", "ask"],
+      ["git branch -q old -D", "ask"],
+      ["git branch --delete --force old", "ask"],
+      ["git branch --force --delete old", "ask"],
+      ["git branch old --delete --force", "ask"],
+      ["git branch --delete old --force", "ask"],
+      ["git -C ../w branch old -D", "ask"],
+      ["git -C ../w branch --delete --force old", "ask"],
+      ["git -C ../w branch old --force --delete", "ask"],
+      ["git branch --delete merged", "neither"],
+      ["git branch -d fix/force-Delete", "neither"],
+      ["git branch -m old-D new", "neither"],
+      ["git branch --list 'fix-D*'", "neither"],
+      ["git branch --force main origin/main", "neither"],
+      ["git clean src -n", "neither"],
+    ])("reads %j as %s", (command, answer) => {
+      expect(decide(settings, command)).toBe(answer);
+    });
+
+    describe.each(["git", "git -C ../w"])("%s branch", (start) => {
+      // Git takes `-D` for `--delete --force`, and each half in its short or long form, in any order.
+      it.each(["-D old", "-Dq old", "-df old", "-fd old", "-rD origin/old", "-d -f old", "-f -d old", "-d old -f"])(
+        "asks before %s",
+        (rest) => {
+          expect(decide(settings, `${start} branch ${rest}`)).toBe("ask");
+        },
+      );
+      it.each(["-d --force old", "-d old --force", "-f --delete old", "--delete -f old", "--delete old -f"])(
+        "asks before %s",
+        (rest) => {
+          expect(decide(settings, `${start} branch ${rest}`)).toBe("ask");
+        },
+      );
+      it.each(["-d fix/foo", "-d fix-f", "-d feat/Dark", "-m old-D new", "-f main origin/main", "--list '*-f'"])(
+        "leaves %s alone",
+        (rest) => {
+          expect(decide(settings, `${start} branch ${rest}`)).toBe("neither");
+        },
+      );
+    });
   });
 
   it.each([
@@ -649,6 +749,10 @@ describe("Claude Code settings template", () => {
       "git diff --name-only -z | xargs -0 git checkout --",
       "git diff --name-only | xargs git checkout HEAD --",
       "git checkout HEAD -- gone.ts",
+      // Only the first name can be a branch, so what the shell puts after it is a file.
+      'git checkout HEAD "$(echo src/a.ts)"',
+      "git checkout HEAD $(echo src/a.ts)",
+      'git checkout HEAD "$file"',
     ])("stops %j", (command) => {
       expect(answers(command)).toStrictEqual([{ status: 2, said: CHECKOUT_LOSES_WORK }]);
     });
@@ -687,6 +791,13 @@ describe("Claude Code settings template", () => {
       "git -C nested checkout feat",
       "cd -P web && git checkout main",
       "git branch | xargs git checkout",
+      // Could be a branch, with quotes and without.
+      "git checkout $(cat branch)",
+      'git checkout "$(cat branch)"',
+      'git checkout "$branch"',
+      'git checkout -b "$(cat branch)"',
+      "git checkout -b fix/2",
+      "git checkout -b2",
     ])("lets %j pass", (command) => {
       expect(answers(command)).toStrictEqual([{ status: 0, said: "" }]);
     });
@@ -699,6 +810,319 @@ describe("Claude Code settings template", () => {
       for (const command of ["git checkout src/a.ts", "git -C web checkout app.ts"]) {
         expect(bashHandlers(template).filter((hook) => matches(hook.if, command))).toHaveLength(1);
       }
+    });
+  });
+
+  // The hook makes a merge again, so it needs the settings that git had: none of this machine's.
+  const NO_CONFIG = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" };
+
+  describe("--ours and --theirs in the middle of a merge", () => {
+    let dir = "";
+    const git = (...args: readonly string[]): string =>
+      spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], {
+        cwd: dir,
+        encoding: "utf8",
+        env: NO_CONFIG,
+      }).stdout;
+    const inConflict = ["a.ts", "b c.ts", "src/a.ts", "src/b.ts", "web/a.ts", "odd[1].ts", "$name.ts"];
+    const commit = (text: string, files: readonly string[]): void => {
+      for (const file of files) writeFileSync(join(dir, file), text);
+      git("add", ".");
+      git("commit", "-q", "--no-verify", "-m", text);
+    };
+    const answer = (command: string): unknown =>
+      bashHooks(template).map((hook) => runHookOn(hook, bashCall(command, dir), ROOT, NO_CONFIG));
+
+    beforeAll(() => {
+      dir = mkdtempSync(join(tmpdir(), "coding-kit-merge-"));
+      for (const folder of ["src", "web"]) mkdirSync(join(dir, folder));
+      git("init", "-q", "-b", "main");
+      commit("base", [...inConflict, "solved.ts", "clean.ts", "web/clean.ts", "web/b.ts", "odd1.ts"]);
+      git("checkout", "-q", "-b", "theirs");
+      commit("theirs", [...inConflict, "solved.ts"]);
+      git("checkout", "-q", "main");
+      commit("ours", [...inConflict, "solved.ts"]);
+      git("merge", "-q", "theirs");
+      git("add", "solved.ts");
+      // Work that no commit has.
+      for (const file of ["clean.ts", "web/clean.ts", "web/b.ts", "odd1.ts"]) writeFileSync(join(dir, file), "mine");
+    });
+    afterAll(() => {
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    it("has the files in conflict that it is about", () => {
+      const found = git("diff", "--name-only", "--diff-filter=U", "-z").split("\0").filter(Boolean);
+      expect(found.toSorted()).toStrictEqual(inConflict.toSorted());
+    });
+
+    it.each([
+      "git checkout --ours a.ts",
+      "git checkout --theirs a.ts src/a.ts",
+      "git checkout --theirs -- a.ts",
+      "git restore --ours a.ts",
+      "git restore --theirs ./src/a.ts 'b c.ts'",
+      "git restore a.ts --ours",
+      "git checkout --ours a.ts && git add a.ts",
+      "git status; git -C web checkout --ours a.ts",
+      "cd src && git checkout --theirs b.ts",
+    ])("lets %j pass", (command) => {
+      expect(answer(command)).toStrictEqual([{ status: 0, said: "" }]);
+    });
+
+    it.each([
+      // Nothing says which side to take.
+      "git checkout a.ts",
+      "git restore a.ts",
+      // A file that is not in conflict, also beside one that is.
+      "git checkout --ours clean.ts",
+      "git restore --theirs clean.ts",
+      "git restore --theirs solved.ts",
+      "git checkout --ours a.ts clean.ts",
+      "git restore --ours -- a.ts clean.ts",
+      // Not each path by its name.
+      "git checkout --ours .",
+      "git checkout --theirs -- .",
+      "git restore --ours .",
+      "git restore --ours :/",
+      "git checkout --ours src",
+      "git restore --theirs src/",
+      "git restore --theirs ''",
+      "git restore --ours *.ts",
+      "git restore --ours 'src/*.ts'",
+      "git restore --ours src/{a,b}.ts",
+      "git restore --ours ':(glob)src/**'",
+      "git restore --ours $(git diff --name-only --diff-filter=U)",
+      // To git this is a pattern for `odd1.ts`, and to the shell this may be any name.
+      "git restore --ours 'odd[1].ts'",
+      "git restore --ours $name.ts",
+      "git diff --name-only | xargs git restore --ours a.ts",
+      "git restore --ours --pathspec-from-file=list.txt",
+      "git restore --ours",
+      // Another option may change what it does.
+      "git restore --ours --source=HEAD a.ts",
+      "git restore --ours -W a.ts",
+      "git checkout --ours -f a.ts",
+      "git checkout --ours HEAD a.ts",
+      "git restore -- --ours a.ts",
+      // The file of that name in the other folder, or in one that only the shell knows.
+      "cd web && git checkout --ours b.ts src/b.ts",
+      "cd src && git checkout --ours ../web/b.ts",
+      "git -C web restore --ours b.ts",
+      'cd "$dir" && git restore --ours a.ts',
+      'git -C "$dir" restore --ours a.ts',
+      'cd "$(git rev-parse --show-toplevel)" && git checkout --ours a.ts',
+      'git -C "$(git rev-parse --show-toplevel)" checkout --theirs a.ts',
+      'cd "`git rev-parse --show-toplevel`" && git restore --ours a.ts',
+      // A file that only the shell knows. Git takes nothing but files with a side, however that is spelled.
+      'git checkout --ours "$(echo ../)a.ts"',
+      'git checkout --theirs "$name"',
+      'git checkout --our "$(echo ../)a.ts"',
+      'git checkout -2 "$(echo ../)a.ts"',
+      'git checkout -q3 "$(echo ../)a.ts"',
+      "pushd web && git restore --ours a.ts",
+      "cd - && git restore --ours a.ts",
+      // Another repository, or another index.
+      "git --git-dir=../other/.git restore --ours a.ts",
+      "git --work-tree=../other restore --ours a.ts",
+      "GIT_WORK_TREE=../other git restore --ours a.ts",
+      "export GIT_WORK_TREE=../other && git restore --ours a.ts",
+      "GIT_INDEX_FILE=../index; export GIT_INDEX_FILE; git checkout --ours a.ts",
+      "git restore --ours a.ts; git restore clean.ts",
+    ])("stops %j", (command) => {
+      const said = command.includes(" checkout ") ? CHECKOUT_LOSES_WORK : LOSES_WORK;
+      expect(answer(command)).toStrictEqual([{ status: 2, said }]);
+    });
+  });
+
+  describe("--ours and --theirs, only for what git itself wrote", () => {
+    let dir = "";
+    const git = (...args: readonly string[]): string =>
+      spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], {
+        cwd: dir,
+        encoding: "utf8",
+        env: NO_CONFIG,
+      }).stdout;
+    const write = (file: string, text: string): void => {
+      writeFileSync(join(dir, file), text);
+    };
+    const commit = (name: string): void => {
+      git("add", ".");
+      git("commit", "-q", "--no-verify", "-m", name);
+    };
+    // Two conflicts with a line between them that both sides have, as `git merge-file` and a merge may cut differently.
+    const lines = (text: string): string => `first\n${text} 1\n}\n${text} 2\nlast\n`;
+    const answer = (command: string): unknown =>
+      bashHooks(template).map((hook) => runHookOn(hook, bashCall(command, dir), ROOT, NO_CONFIG));
+    const PASSES = [{ status: 0, said: "" }];
+    const STOPS = [{ status: 2, said: CHECKOUT_LOSES_WORK }];
+
+    /** `a.ts` and `packages/k.ts` differ on two branches, `new.ts` is new on both, and `gone.ts` is gone on one. */
+    beforeEach(() => {
+      dir = mkdtempSync(join(tmpdir(), "coding-kit-sides-"));
+      git("init", "-q", "-b", "main");
+      for (const folder of ["packages", "packages/ui", "apps"]) mkdirSync(join(dir, folder));
+      symlinkSync("../packages/ui", join(dir, "apps/ui"));
+      const both = ["a.ts", "packages/k.ts"];
+      for (const file of [...both, "gone.ts", "apps/k.ts", "packages/ui/x.ts"]) write(file, lines("base"));
+      commit("base");
+      git("checkout", "-q", "-b", "other");
+      for (const file of [...both, "new.ts", "gone.ts"]) write(file, lines("other"));
+      commit("other");
+      git("checkout", "-q", "main");
+      for (const file of [...both, "new.ts"]) write(file, lines("main"));
+      rmSync(join(dir, "gone.ts"));
+      commit("main");
+    });
+    afterEach(() => {
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    const unmerged = (): readonly string[] =>
+      git("diff", "--name-only", "--diff-filter=U", "-z").split("\0").filter(Boolean);
+    const ALL = ["a.ts", "gone.ts", "new.ts", "packages/k.ts"];
+
+    it.each([
+      ["merge", ["merge", "-q", "other"]],
+      ["merge that shows the base too", ["-c", "merge.conflictStyle=diff3", "merge", "-q", "other"]],
+      ["rebase", ["rebase", "-q", "other"]],
+      ["rebase with patches", ["rebase", "-q", "--apply", "other"]],
+      ["cherry-pick", ["cherry-pick", "other"]],
+      ["merge of a commit", ["merge", "-q", "other^0"]],
+      ["rebase that shows the base too", ["-c", "merge.conflictStyle=diff3", "rebase", "-q", "other"]],
+      [
+        "rebase with patches that shows the base too",
+        ["-c", "merge.conflictStyle=diff3", "rebase", "-q", "--apply", "other"],
+      ],
+      ["cherry-pick that shows the base too", ["-c", "merge.conflictStyle=diff3", "cherry-pick", "other"]],
+    ])("passes in a %s until a file is edited by hand", (_name, start) => {
+      if (start.includes("merge.conflictStyle=diff3")) git("config", "merge.conflictStyle", "diff3");
+      git(...start);
+      expect(unmerged()).toStrictEqual(ALL);
+      for (const file of ALL) expect(answer(`git checkout --theirs ${file}`)).toStrictEqual(PASSES);
+
+      // A note beside the name of a side, on the line that git wrote.
+      const written = readFileSync(join(dir, "a.ts"), "utf8");
+      const markers = new Set(written.match(/^[<|>]{7} .*$/gm));
+      expect(markers.size).toBe(start.includes("merge.conflictStyle=diff3") ? 3 : 2);
+      for (const marker of markers) {
+        write(
+          "a.ts",
+          written.replace(marker, () => `${marker} and mine`),
+        );
+        expect({ marker, answer: answer("git checkout --ours a.ts") }).toStrictEqual({ marker, answer: STOPS });
+      }
+
+      write("a.ts", lines("solved"));
+      expect(unmerged()).toStrictEqual(ALL);
+      expect(answer("git checkout --ours a.ts")).toStrictEqual(STOPS);
+      expect(answer("git checkout --ours new.ts a.ts")).toStrictEqual(STOPS);
+      expect(answer("git checkout --ours new.ts")).toStrictEqual(PASSES);
+    });
+
+    it("passes when git writes the lines of a file with CRLF", () => {
+      git("config", "core.autocrlf", "true");
+      git("merge", "-q", "other");
+      expect(answer("git checkout --ours a.ts")).toStrictEqual(PASSES);
+    });
+
+    it("stops after one line is solved, and the other conflict is still open", () => {
+      git("merge", "-q", "other");
+      const written = readFileSync(join(dir, "a.ts"), "utf8");
+      write("a.ts", written.replace("last", "last, and mine"));
+      expect(answer("git checkout --theirs a.ts")).toStrictEqual(STOPS);
+    });
+
+    it("stops after an edit of a line that only looks like the end of a conflict", () => {
+      const quotes = "<<<<<<< HEAD\n||||||| old quote\n>>>>>>> old quote\n";
+      write("a.ts", quotes + lines("main"));
+      commit("main quotes");
+      git("checkout", "-q", "other");
+      write("a.ts", quotes + lines("other"));
+      commit("other quotes");
+      git("checkout", "-q", "main");
+      git("merge", "-q", "other");
+      const written = readFileSync(join(dir, "a.ts"), "utf8");
+      expect(written).toContain(quotes);
+      expect(answer("git checkout --ours a.ts")).toStrictEqual(PASSES);
+      for (const [quote, edit] of [
+        [">>>>>>> old quote", ">>>>>>> MY EDIT"],
+        ["||||||| old quote", "||||||| MY EDIT"],
+        ["<<<<<<< HEAD", "<<<<<<< MY EDIT"],
+      ] as const) {
+        write("a.ts", written.replace(quote, edit));
+        expect({ quote, answer: answer("git checkout --ours a.ts") }).toStrictEqual({ quote, answer: STOPS });
+      }
+    });
+
+    // Then git writes `HEAD:moved.ts` for a side, and it takes the first line of a long subject.
+    it.each(["merge", "rebase", "cherry-pick"])("passes in a %s of a file that one side moved", (start) => {
+      const long = (text: string): string => `${"same\n".repeat(20)}${text}\nlast\n`;
+      write("long.ts", long("base"));
+      commit("long");
+      git("checkout", "-q", "-b", "right");
+      write("long.ts", long("right"));
+      commit("right: ünï\nover two lines\n\nand why");
+      git("checkout", "-q", "main");
+      git("mv", "long.ts", "moved.ts");
+      write("moved.ts", long("left"));
+      commit("left: ünï\nover two lines\n\nand why");
+      git(start, "right");
+      expect(unmerged()).toStrictEqual(["moved.ts"]);
+      expect(readFileSync(join(dir, "moved.ts"), "utf8")).toMatch(/^<{7} HEAD:.*\.ts$/m);
+      expect(answer("git checkout --ours moved.ts")).toStrictEqual(PASSES);
+    });
+
+    it("stops when a link stands where the file was", () => {
+      git("merge", "-q", "other");
+      cpSync(join(dir, "a.ts"), join(dir, "copy.ts"));
+      rmSync(join(dir, "a.ts"));
+      symlinkSync("copy.ts", join(dir, "a.ts"));
+      expect(answer("git checkout --theirs a.ts")).toStrictEqual(STOPS);
+    });
+
+    it("stops after git checkout -m, whose conflict holds work that no commit has", () => {
+      write("a.ts", lines("mine"));
+      git("checkout", "-q", "-m", "other");
+      expect(unmerged()).toStrictEqual(["a.ts"]);
+      expect(answer("git checkout --ours a.ts")).toStrictEqual(STOPS);
+      expect(answer("git checkout --theirs a.ts")).toStrictEqual(STOPS);
+    });
+
+    it("stops after a stash that doesn't fit", () => {
+      write("a.ts", lines("mine"));
+      git("stash", "-q");
+      write("a.ts", lines("later"));
+      commit("later");
+      git("stash", "pop", "-q");
+      expect(unmerged()).toStrictEqual(["a.ts"]);
+      expect(answer("git checkout --theirs a.ts")).toStrictEqual(STOPS);
+    });
+
+    it("looks where git does when a folder is a link", () => {
+      git("merge", "-q", "other");
+      expect(answer("git -C apps/ui checkout --ours ../k.ts")).toStrictEqual(PASSES);
+      write("packages/k.ts", lines("solved"));
+      write("apps/k.ts", lines("mine"));
+      for (const command of [
+        "git -C apps/ui checkout --ours ../k.ts",
+        "git -C apps/ui/.. checkout --ours k.ts",
+        "git -C apps/ui -C .. checkout --ours k.ts",
+        "cd apps/ui && git checkout --ours ../k.ts",
+        "cd -P apps/ui/.. && git checkout --ours k.ts",
+        "cd -P apps/ui && cd .. && git checkout --ours k.ts",
+        "cd apps/ui && cd .. && git checkout --ours k.ts",
+        "git -C apps/ui checkout ../k.ts",
+      ]) {
+        expect({ command, answer: answer(command) }).toStrictEqual({ command, answer: STOPS });
+      }
+    });
+
+    it("sees a file that is there only behind the link", () => {
+      rmSync(join(dir, "apps/k.ts"));
+      write("packages/k.ts", lines("mine"));
+      expect(answer("git -C apps/ui checkout ../k.ts")).toStrictEqual(STOPS);
+      expect(answer("cd apps/ui && git checkout ../k.ts")).toStrictEqual(STOPS);
     });
   });
 

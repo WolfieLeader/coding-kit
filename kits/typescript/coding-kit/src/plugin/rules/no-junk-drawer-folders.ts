@@ -17,9 +17,9 @@ function countOwnExports(program: AstNode): number {
   let count = 0;
   for (const statement of asNodeList(program.body)) {
     if (statement.type === "ExportDefaultDeclaration") count += 1;
-    if (statement.type !== "ExportNamedDeclaration" || statement.source) continue;
-    const { declaration } = statement;
-    if (!declaration) count += statement.specifiers?.length ?? 0;
+    if (statement.type !== "ExportNamedDeclaration" || statement.source || statement.exportKind === "type") continue;
+    const { declaration, specifiers = [] } = statement;
+    if (!declaration) count += specifiers.filter(({ exportKind }) => exportKind !== "type").length;
     else if (!TYPE_DECLARATIONS.has(declaration.type)) count += declaration.declarations?.length ?? 1;
   }
   return count;

@@ -13,7 +13,8 @@
 
 -- kit_check_utc raises KIT01 when the session's time zone is not UTC, or a
 -- column outside the system schemas is timestamp without time zone, which
--- stores the wall-clock time of whatever zone the writer was in.
+-- stores the wall-clock time of whatever zone the writer was in. It passes the
+-- tstamp of goose's own table, whatever the table's name: goose creates it so.
 CREATE FUNCTION pg_temp.kit_check_utc() RETURNS void LANGUAGE plpgsql AS $$
 DECLARE
     zone text := current_setting('TimeZone');
@@ -34,7 +35,13 @@ BEGIN
       AND a.attnum > 0 AND NOT a.attisdropped
       AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
       AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-      AND (n.nspname NOT LIKE 'pg\_%' OR n.oid = pg_my_temp_schema());
+      AND (n.nspname NOT LIKE 'pg\_%' OR n.oid = pg_my_temp_schema())
+      AND NOT (a.attname = 'tstamp' AND 2 = (
+          SELECT count(*)
+          FROM pg_attribute AS goose
+          WHERE goose.attrelid = a.attrelid AND NOT goose.attisdropped
+            AND (goose.attname = 'version_id' AND goose.atttypid = 'bigint'::regtype
+              OR goose.attname = 'is_applied' AND goose.atttypid = 'boolean'::regtype)));
 
     IF naive IS NOT NULL THEN
         RAISE EXCEPTION USING ERRCODE = 'KIT01',

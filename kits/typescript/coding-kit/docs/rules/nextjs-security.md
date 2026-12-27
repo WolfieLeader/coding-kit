@@ -61,4 +61,4 @@ export function proxy(request: Request) {
 
 ## Details
 
-Refuse `cookies()`, `headers()` or `connection()` inside a `"use cache"` function (only `connection()` under `"use cache: private"`) and `searchParams` read by a cached page, `NextResponse.next({ headers })`, `export const runtime = "edge"`, and in `next.config.*`: `"null"` in `serverActions.allowedOrigins`, inline SVG pass-through with a policy that lets scripts run, and a literal `exposeTestingApiInProductionBuild: true`.
+Refuse `cookies()`, `headers()` or `connection()` inside a `"use cache"` function (only `connection()` under `"use cache: private"`) and `searchParams` read by a cached page, `NextResponse.next({ headers })` unless every header is written out in the code and none is `content-type`, `export const runtime = "edge"`, and in `next.config.*`: `"null"` in `serverActions.allowedOrigins`, inline SVG pass-through with a policy that lets scripts run, and a literal `exposeTestingApiInProductionBuild: true`.

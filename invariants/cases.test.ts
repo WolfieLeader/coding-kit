@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type Case, parseInvariant, problem } from "./cases.ts";
+import { type Case, gapProblem, parseInvariant, problem } from "./cases.ts";
 
 const HEAD = "# A rule\n\nChecked by `one` (TypeScript) and `two` or `three` (Go).\n\n> **No Blood case:** why.\n\n";
 const block = (fence: string, code: string): string => `\`\`\`${fence}\n${code}\n\`\`\`\n`;
@@ -28,6 +28,13 @@ describe("an invariant's file", () => {
     const { rules, cases } = parseInvariant(head + both("Bad: wrong", "x() // bad") + REST);
     expect(rules.get("TypeScript")).toEqual([]);
     expect(cases.get("TypeScript")).toHaveLength(3);
+  });
+
+  it("retires a gap when a rule reports a marked line", () => {
+    const [one] = parse(both("Bad: wrong", "x() // bad") + REST);
+    if (!one) throw new Error("Missing case");
+    expect(gapProblem(one, "main.ts:2", "other")).toBeUndefined();
+    expect(gapProblem(one, "main.ts:1", "one")).toContain("one reports main.ts:1");
   });
 
   it.each([

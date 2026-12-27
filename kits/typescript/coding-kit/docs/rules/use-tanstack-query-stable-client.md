@@ -28,4 +28,4 @@ function App() {
 
 ## Details
 
-Refuse `new QueryClient()` inside React component render bodies.
+Refuse `new QueryClient()` inside React component render bodies. An `async` component passes: it runs on the server once per request, where a client of its own keeps one user's data from another.

@@ -1416,7 +1416,11 @@ tester.run("effect-pipe (the fix keeps the order of the parts)", getRule("effect
       'import { pipe } from "effect"; const n = ((n) => n + 1)(3);',
       "trivialPipe",
     ],
-    ["const n = (a ?? b).pipe();", "const n = (a ?? b);", "trivialMethodPipe"],
+    [
+      'import { pipe } from "effect"; const n = (a ?? b).pipe();',
+      'import { pipe } from "effect"; const n = (a ?? b);',
+      "trivialMethodPipe",
+    ],
   ].map(([code = "", output = "", messageId = ""]) => ({ code, output, errors: [{ messageId }] })),
 });
 
@@ -1496,6 +1500,139 @@ tester.run("effect-error-channel (the end of a scope)", getRule("effect-error-ch
     code,
     errors: 1,
   })),
+});
+
+// The values of another library may have no `.pipe`, and the fix would break the code.
+tester.run("effect-pipe (an Effect, Option or Exit that is not Effect's)", getRule("effect-pipe"), {
+  valid: [
+    'import * as Option from "fp-ts/Option"; const has = Option.isSome(Option.flatten(x));',
+    'import { option as Option } from "fp-ts"; const has = Option.isSome(Option.flatten(x));',
+    'import { Exit } from "./door.ts"; const ok = Exit.isSuccess(Exit.asVoid(x));',
+    'import { Effect } from "./effects.ts"; const all = Effect.map(Effect.flatMap(a, f), g);',
+    "const has = Option.isSome(Option.flatten(x));",
+    "const all = Effect.map(Effect.flatMap(a, f), g);",
+    'import { of } from "rxjs"; const same = of(1).pipe();',
+    'import { Effect } from "effect"; import * as Option from "fp-ts/Option"; const has = Option.isSome(Option.flatten(x));',
+    // A type is gone when the code runs, so the value of that name is another one.
+    'import type { Effect } from "effect"; import { of } from "rxjs"; const same = of(1).pipe();',
+    'import { type Effect } from "effect"; import { of } from "rxjs"; const same = of(1).pipe();',
+    'import type { Option } from "effect"; const has = Option.isSome(Option.flatten(x));',
+    'import type * as Option from "effect/Option"; const has = Option.isSome(Option.flatten(x));',
+    // A parameter or a local value takes the name.
+    'import { Option } from "effect"; const has = (Option) => Option.isSome(Option.flatten(x));',
+    'import * as Option from "effect/Option"; const has = (Option) => Option.isSome(Option.flatten(x));',
+    'import { Effect } from "effect"; function run(Effect) { return Effect.map(Effect.flatMap(a, f), g); }',
+    'import { Exit } from "effect"; function run() { const Exit = load(); return Exit.isSuccess(Exit.asVoid(x)); }',
+  ],
+  invalid: [
+    ...[
+      'import { type Layer, Effect } from "effect"; const all = Effect.map(Effect.flatMap(a, f), g);',
+      'import { Effect } from "effect"; const E = Effect; const all = E.map(E.flatMap(a, f), g);',
+      'const { Effect } = require("effect"); const all = Effect.map(Effect.flatMap(a, f), g);',
+      'import { Effect } from "effect"; const run = (Option) => Effect.map(Effect.flatMap(Option.a, f), g);',
+    ].map((code) => ({ code, errors: [{ messageId: "nestedCombinator" }] })),
+    {
+      code: 'import { type Layer, Effect } from "effect"; const same = load().pipe();',
+      output: 'import { type Layer, Effect } from "effect"; const same = load();',
+      errors: [{ messageId: "trivialMethodPipe" }],
+    },
+    {
+      code: 'import { Effect as E } from "effect"; const all = E.map(E.flatMap(a, f), g);',
+      errors: [{ messageId: "nestedCombinator" }],
+    },
+    {
+      code: 'import * as O from "effect/Option"; const has = O.isSome(O.flatten(x));',
+      output: 'import * as O from "effect/Option"; const has = x.pipe(O.flatten, O.isSome);',
+      errors: [{ messageId: "nestedUnaryPipe" }],
+    },
+  ],
+});
+
+// Their `transaction()` hands its callback no transaction: every query on the one connection runs inside it.
+const PRUNE =
+  "const prune = db.transaction((ids) => { for (const id of ids) db.run('DELETE FROM a WHERE id = ?', id); });";
+tester.run("drizzle-no-outer-db-in-tx (a SQLite driver by itself)", getRule("drizzle-no-outer-db-in-tx"), {
+  valid: [
+    `import { Database } from "bun:sqlite"; const db = new Database("a.db"); ${PRUNE}`,
+    `import Database from "bun:sqlite"; const db = new Database("a.db"); ${PRUNE}`,
+    `import * as sqlite from "bun:sqlite"; const db = new sqlite.Database("a.db"); ${PRUNE}`,
+    `import Database from "better-sqlite3"; const db = new Database("a.db", { readonly: false }); ${PRUNE}`,
+    `const Database = require("better-sqlite3"); const db = new Database("a.db"); ${PRUNE}`,
+  ],
+  invalid: [
+    'import { Database } from "bun:sqlite"; import { drizzle } from "drizzle-orm/bun-sqlite"; const db = drizzle(new Database("a.db"));',
+    'import Database from "better-sqlite3"; const raw = new Database("a.db"); const db = drizzle({ client: raw });',
+    'import { Database } from "./database.ts"; const db = new Database("a.db");',
+    'import Database from "better-sqlite3";',
+  ].map((code) => ({
+    code: `${code} db.transaction((tx) => { db.insert(items).values(row).run(); });`,
+    errors: [{ messageId: "outerDbInTx" }],
+  })),
+});
+
+const BUN = 'import { Database } from "bun:sqlite"; import { drizzle } from "drizzle-orm/bun-sqlite";';
+const store = (members: string): string =>
+  `class Store { ${members} prune(ids) { this.db.transaction(() => { for (const id of ids) this.db.run("DELETE FROM a WHERE id = ?", id); })(); } }`;
+tester.run("drizzle-no-outer-db-in-tx (a SQLite driver by its type or field)", getRule("drizzle-no-outer-db-in-tx"), {
+  valid: [
+    `import { Database } from "bun:sqlite"; export function open(db: Database) { ${PRUNE} }`,
+    `import type { Database } from "bun:sqlite"; export const open = (db: Database) => { ${PRUNE} };`,
+    `import type * as sqlite from "bun:sqlite"; export const open = (db: sqlite.Database) => { ${PRUNE} };`,
+    `import Database from "better-sqlite3"; export function open(db: Database.Database) { ${PRUNE} }`,
+    `import type { Database } from "better-sqlite3"; export function open(db: Database) { ${PRUNE} }`,
+    `import type { Database } from "bun:sqlite"; const db: Database = connect("a.db"); ${PRUNE}`,
+    `${BUN} ${store('db = new Database("a.db");')}`,
+    `${BUN} ${store("db; constructor(path) { this.db = new Database(path); }")}`,
+    `${BUN} ${store("private readonly db: Database; constructor(path) { this.db = connect(path); }")}`,
+    `${BUN} ${store("constructor(private readonly db: Database) {}")}`,
+    `${BUN} ${store("db; constructor(db: Database) { this.db = db; }")}`,
+  ],
+  invalid: [
+    `import type { Database } from "./database.ts"; export function open(db: Database) { ${PRUNE} }`,
+    `import type { Database } from "bun:sqlite"; export function open(db: Database) { return (db) => { ${PRUNE} }; }`,
+    `${BUN} ${store("")}`,
+    `${BUN} ${store('db = drizzle(new Database("a.db"));')}`,
+    `${BUN} ${store('raw = new Database("a.db"); db = drizzle(this.raw);')}`,
+    `${BUN} ${store("db; constructor(path) { this.db = new Database(path); this.db = drizzle(this.db); }")}`,
+    `${BUN} ${store("db; constructor(path) { this.db = path ? new Database(path) : drizzle(path); }")}`,
+    `${BUN} ${store("constructor(private readonly db: BunSQLiteDatabase) {}")}`,
+    `${BUN} ${store("db; constructor(db) { this.db = db; }")}`,
+    `${BUN} ${store("db; open() { return class { constructor(path) { this.db = new Database(path); } }; }")}`,
+  ].map((code) => ({ code, errors: [{ messageId: "outerDbInTx" }] })),
+});
+
+const DISABLE = "// oxlint-disable-next-line no-eval --";
+tester.run("disable-needs-reason (a reason in any language)", getRule("disable-needs-reason"), {
+  valid: [
+    "הספק שולח קוד ישן",
+    "外部ライブラリの型が古いため",
+    "공급자가 오래된 코드를 보냅니다",
+    "Поставщик шлёт старый код",
+    "المورد يرسل رمزا قديما",
+    // A character says as much as a few letters.
+    "型が不正",
+    "类型有误",
+    "第三方库的类型错误",
+    "타입 틀림",
+  ].flatMap((reason) => [
+    `${DISABLE} ${reason}\neval(code);`,
+    `// ${reason}\n// oxlint-disable-next-line no-eval\neval(code);`,
+  ]),
+  invalid: [
+    "...",
+    "---",
+    "111111",
+    "！！！！！！！！",
+    "ああああああああ",
+    "不要",
+    "אבאבאבאב",
+    "👩‍💻👩‍💻👩‍💻👩‍💻",
+    // Numbers alone say nothing.
+    "123456",
+    "①②③④⑤⑥",
+    "Ⅷ½¼¾",
+    "Ⅷ½¼¾Ⅶ⅓⅔",
+  ].map((reason) => ({ code: `${DISABLE} ${reason}\neval(code);`, errors: [{ messageId: "missingReason" }] })),
 });
 
 tester.run("effect-pipe (one argument makes a step)", getRule("effect-pipe"), {
@@ -2190,4 +2327,251 @@ tester.run("no-unguarded-throwing-builtin (a script's own server)", getRule("no-
       errors: [{ messageId: "unguarded", data: { name: "decodeURIComponent" } }],
     }),
   ),
+});
+
+const reported = (messageId: string, codes: readonly string[]) =>
+  codes.map((code) => ({ code, errors: [{ messageId }] }));
+
+const queryClientRule = getRule("use-tanstack-query-stable-client");
+tester.run("use-tanstack-query-stable-client (a server renders it once)", queryClientRule, {
+  valid: [
+    "export default async function Page() { const client = new QueryClient(); await client.prefetchQuery(posts); return <Posts state={dehydrate(client)} />; }",
+    "const Page = async () => { const client = new QueryClient(); return <Posts state={dehydrate(client)} />; };",
+  ],
+  invalid: reported("unstableClient", [
+    "export default function Page() { const client = new QueryClient(); return <Posts client={client} />; }",
+    // The function inside is async, and the component isn't.
+    "function Page() { const load = async () => new QueryClient(); return <Posts load={load} />; }",
+  ]),
+});
+
+tester.run("safe-redirect (an address that is written out)", getRule("safe-redirect"), {
+  valid: [
+    'window.location.href = "mailto:help@example.com";',
+    'window.location.href = "tel:+15550100";',
+    'window.location.href = "?tab=billing";',
+    'window.location.href = "#billing";',
+    'c.redirect("https://app.example.com:8443/teams");',
+    'c.redirect("https://localhost:3000");',
+    'c.redirect("https://app.example.com?tab=billing");',
+  ],
+  invalid: reported("unsafeRedirect", [
+    'window.location.href = "javascript:alert(1)";',
+    'c.redirect("//evil.example");',
+    'c.redirect("https://app.example.com:8443@evil.example");',
+    'c.redirect("https://app.example.com:pass@evil.example/teams");',
+    'c.redirect("http://app.example.com:8080/teams");',
+    "c.redirect(`https://app.example.com:${c.req.query('port')}`);",
+  ]),
+});
+
+tester.run("database-clock (consts, another set, and createdAt)", getRule("database-clock"), {
+  valid: [
+    "cache.set({ expiresAt: new Date() });",
+    "new Map().set({ expiresAt: new Date() }, row);",
+    "form.update().set({ sentAt: new Date() });",
+    "const row = { startedAt: new Date() }; Object.values(row);",
+    "new Sheet().values({ sentAt: new Date() });",
+    "const sheet = sheet.rows(); sheet.values({ sentAt: new Date() });",
+    'timestamp("createdAt").notNull().defaultNow();',
+    "const now = await readClock(tx); await tx.update(orders).set({ paidAt: now });",
+    "const now = new Date(paid); await db.update(orders).set({ paidAt: now });",
+  ],
+  invalid: [
+    ...reported("appClock", [
+      "const now = new Date(); await db.update(orders).set({ paidAt: now });",
+      "const paidAt = isPaid ? new Date() : null; await db.update(orders).set({ paidAt });",
+      "const now = new Date(); await db.update(orders).set({ paidAt: given ?? now });",
+      "const row = { id, paidAt: new Date() }; await db.insert(orders).values(row);",
+      "const row = { id, paidAt: new Date() }; await db.insert(orders).values([row]);",
+      "const changes = { paidAt: new Date() }; await db.with(recent).update(orders).set(changes);",
+      "const query = db.update(orders); await query.set({ paidAt: new Date() });",
+      "const query = db.insert(orders); await query.values({ paidAt: new Date() });",
+      "await db.insert(orders).overridingSystemValue().values({ paidAt: new Date() });",
+      // One mistake, and one report.
+      "const now = new Date(); await db.insert(orders).values({ createdAt: now, updatedAt: now });",
+      "const row = { paidAt: new Date() }; await db.insert(orders).values(row).onConflictDoUpdate({ target: orders.id, set: row });",
+    ]),
+    ...reported("txStartClock", ["const now = sql`now()`; await db.update(orders).set({ paidAt: now });"]),
+    ...reported("nonCreationDefaultNow", ['timestamp("updatedAt").notNull().defaultNow();']),
+  ],
+});
+
+const builtinRule = getRule("no-unguarded-throwing-builtin");
+tester.run("no-unguarded-throwing-builtin (more loops, and more ways to read a store)", builtinRule, {
+  valid: [
+    "try { req.query.names.forEach((name) => { save(decodeURIComponent(req.query[name])); }); } catch (error) { refuse(error); }",
+    "try { names.reduceRight((all, name) => all + decodeURIComponent(req.query[name]), ''); } catch (error) { refuse(error); }",
+    'JSON.parse(localStorageMock["cart"]);',
+  ],
+  invalid: reported("unguarded", [
+    'JSON.parse(localStorage?.getItem("cart") ?? "[]");',
+    'JSON.parse(localStorage["cart"]);',
+    'const text = sessionStorage?.["cart"]; JSON.parse(text);',
+    'JSON.parse(window.localStorage!.getItem("cart")!);',
+    // A later run, which the `try` is no longer around.
+    "try { setTimeout(() => { save(decodeURIComponent(req.query.name)); }, 1); } catch (error) { refuse(error); }",
+  ]),
+});
+
+const zodFile = (code: string): string => `import { z } from "zod";\n${code}`;
+tester.run("zod-schema-name (what makes no schema)", getRule("zod-schema-name"), {
+  valid: [
+    "const message = z.prettifyError(result.error);",
+    "const errors = z.treeifyError(result.error);",
+    "const { fieldErrors } = z.flattenError(result.error);",
+    "const flat = z.flattenError(result.error);",
+    "const nested = z.formatError(result.error);",
+    "const add = z.function({ input: [z.number()], output: z.number() }).implement((n) => n + 1);",
+    "const load = z.function({ input: [z.string()] }).implementAsync(async (id) => read(id));",
+    "const text = z.safeEncode(zDay, day);",
+    "const day = zDay.safeDecode(text);",
+    "const day = await z.safeDecodeAsync(zDay, text);",
+  ].map((code) => zodFile(code)),
+  invalid: reported(
+    "invalidName",
+    [
+      "const add = z.function({ input: [z.number()], output: z.number() });",
+      "const day = z.codec(z.string(), z.date(), steps);",
+    ].map((code) => zodFile(code)),
+  ),
+});
+
+const NAMESPACE = 'import * as t from "drizzle-orm/pg-core";\n';
+const NAMED = 'import { pgTable, pgTableCreator } from "drizzle-orm/pg-core";\n';
+const schemaFile = (code: string) => ({ code, filename: "src/db/schema.ts" });
+tester.run("schema-table-exports (a namespace, and a list of exports)", getRule("schema-table-exports"), {
+  valid: [
+    `${NAMESPACE}export const teams = t.pgTable("teams", { id: t.uuid() });`,
+    `${NAMESPACE}export const teams = t.pgTable.withRLS("teams", {});`,
+    `${NAMESPACE}export const auth = t.pgSchema("auth"); export const teams = auth.table("teams", {});`,
+    `${NAMESPACE}export const createTable = t.pgTableCreator((name) => name); export const teams = createTable("teams", {});`,
+    `${NAMED}const teams = pgTable("teams", {}); const users = pgTable("users", {}); export { teams, users as people };`,
+    `${NAMED}export { teams }; const createTable = pgTableCreator((name) => name); const teams = createTable("teams", {});`,
+    `${NAMED}const teams = pgTable("teams", {}); type Team = typeof teams.$inferSelect; interface Row { id: string } export { teams, type Team, Row };`,
+  ].map((code) => schemaFile(code)),
+  invalid: reported("nonTableExport", [
+    `${NAMESPACE}export const id = t.uuid("id");`,
+    `${NAMESPACE}export const rows = t.pgTable("teams", {}).select();`,
+    'import * as t from "./tools.ts";\nexport const teams = t.pgTable("teams", {});',
+    `${NAMED}const teams = pgTable("teams", {}); const find = () => 1; export { teams, find };`,
+    `${NAMED}function find() { return 1; } export { find };`,
+    `${NAMED}export { missing };`,
+    'import { find } from "../queries.ts";\nexport { find };',
+  ]).map((given) => ({ ...given, filename: "src/db/schema.ts" })),
+});
+
+const THREE = "const one = 1; const two = 2; const three = 3;";
+const junkFile = (code: string) => ({ code, filename: "/repo/src/billing/utils.ts" });
+tester.run("no-junk-drawer-folders (types that a list exports)", getRule("no-junk-drawer-folders"), {
+  valid: [
+    "type A = 1; type B = 2; type C = 3; export type { A, B, C };",
+    "type A = 1; type B = 2; type C = 3; export { type A, type B, type C };",
+    `${THREE} type C = 3; export { one, two, type C };`,
+  ].map((code) => junkFile(code)),
+  invalid: reported("junkFile", [
+    `${THREE} export { one, two, three };`,
+    `${THREE} type C = 3; export { one, two, three, type C };`,
+  ]).map((given) => ({ ...given, filename: "/repo/src/billing/utils.ts" })),
+});
+
+tester.run("no-confusable-identifiers (a letter of a formula)", getRule("no-confusable-identifiers"), {
+  valid: [
+    "const \u0394t = 1;",
+    "const \u03B8max = 1;",
+    "const max\u03B8_2 = 1;",
+    "const $\u03BB1 = 1;",
+    "class Wave { #\u03C9min = 1; }",
+    "const \u0394time = 1;",
+    "const \u03B50 = 1;",
+    "const \u03C4_max = 1;",
+    "const x\u03B8 = 1;",
+  ],
+  invalid: reported("confusable", [
+    // These look like o, y, a, v and p.
+    "const \u03C3rder = 1;",
+    "const \u03B3ear = 1;",
+    "const \u0394\u03B1mount = 1;",
+    "const \u03BDalue = 1;",
+    "const \u03C1age = 1;",
+    // Any letter of a Greek alphabet reads as a Latin one inside a word.
+    "const us\u03B5r = 1;",
+    "const \u03C4oken = 1;",
+    "const toke\u03B7 = 1;",
+    "const stat\u03BCs = 1;",
+    "const max\u03C4oken = 1;",
+    // A Cyrillic letter, and a Latin one that isn't ASCII, beside the letter of a formula.
+    "const \u0394\u0430t = 1;",
+    "const \u0394\u0251t = 1;",
+  ]),
+});
+
+const nextResponse = 'import { NextResponse } from "next/server";\n';
+tester.run("nextjs-security (headers that are written out)", getRule("nextjs-security"), {
+  valid: [
+    'export const proxy = () => NextResponse.next({ headers: { "x-robots-tag": "noindex", "X-Frame-Options": "DENY" } });',
+    'const HEADERS = { "x-robots-tag": "noindex" };\nexport const proxy = () => NextResponse.next({ headers: HEADERS });',
+    'const TAG = "noindex";\nexport const proxy = () => NextResponse.next({ headers: { "x-robots-tag": TAG } });',
+    'const H = { "x-a": "b" };\nconst G = H;\nexport const proxy = () => NextResponse.next({ headers: G });',
+  ].map((code) => nextResponse + code),
+  invalid: reported(
+    "responseHeaders",
+    [
+      'export const proxy = (request) => NextResponse.next({ headers: { "x-user": request.headers.get("x-user") } });',
+      'export const proxy = (request) => NextResponse.next({ headers: { "x-a": "b", ...request.headers } });',
+      'export const proxy = (name) => NextResponse.next({ headers: { [name]: "b" } });',
+      // Next sets this one itself.
+      'export const proxy = () => NextResponse.next({ headers: { "Content-Type": "text/html" } });',
+      'export const proxy = (request) => { const headers = { "x-a": "b" }; headers.cookie = request.headers.get("cookie"); return NextResponse.next({ headers }); };',
+      'export const proxy = (request) => { const headers = { "x-a": "b" }; Object.assign(headers, all(request)); return NextResponse.next({ headers }); };',
+      // The same object under another name.
+      'export const proxy = (request) => { const H = { "x-a": "b" }; const G = H; G.cookie = request.headers.get("cookie"); return NextResponse.next({ headers: H }); };',
+      'export const proxy = (request) => { const H = { "x-a": "b" }; const G = H; H.cookie = request.headers.get("cookie"); return NextResponse.next({ headers: G }); };',
+      'export const proxy = (request) => { const init = { headers: { "x-a": "b" } }; init.headers = request.headers; return NextResponse.next(init); };',
+    ].map((code) => nextResponse + code),
+  ),
+});
+
+const PIPE = 'import { Effect, pipe } from "effect";';
+tester.run("effect-error-channel (pipe as a function)", getRule("effect-error-channel"), {
+  valid: [
+    `${PIPE} const user = pipe(Effect.tryPromise(() => load(id)), Effect.mapError((cause) => new LoadError({ cause })));`,
+    `${PIPE} const user = pipe(Effect.tryPromise(() => load(id)), Effect.timeout(1000), Effect.orDie);`,
+    `${PIPE} const user = pipe(Effect.try(() => read(text)), Effect.catch((error) => Effect.logError(error)));`,
+  ],
+  invalid: reported("missingCatchMapper", [
+    `${PIPE} const user = pipe(Effect.tryPromise(() => load(id)), Effect.map(toView));`,
+    // The step before it can't handle its failure.
+    `${PIPE} const user = pipe(first, Effect.mapError(toError), Effect.andThen(Effect.tryPromise(() => load(id))));`,
+    // In a method's pipe the first argument is a step, and the next one handles another value's failure.
+    `${PIPE} const user = first.pipe(Effect.tryPromise(() => load(id)), Effect.mapError(toError));`,
+  ]),
+});
+
+tester.run("effect-error-channel (a runner at the end of a pipe)", getRule("effect-error-channel"), {
+  valid: [
+    `${PIPE} Effect.succeed(1).pipe(Effect.runPromise);`,
+    `${PIPE} Effect.succeed(1).pipe(Effect.asVoid).pipe(Effect.runFork);`,
+    `${PIPE} Effect.succeed(1).pipe(Effect.runPromiseWith(services));`,
+    `${PIPE} Effect.succeed(1).pipe(runtime.runPromise);`,
+    `${PIPE} Effect.succeed(1).pipe(Effect.provide(live), NodeRuntime.runMain);`,
+    `${PIPE} it("adds", () => Effect.succeed(1).pipe(Effect.runPromise));`,
+    `${PIPE} it("adds", () => { return Effect.succeed(1).pipe(Effect.runPromise); });`,
+    `${PIPE} const run = Effect.gen(function* () { onClose(() => Effect.succeed(1).pipe(Effect.runSync)); });`,
+  ],
+  invalid: [
+    ...reported("floatingEffect", [
+      `${PIPE} Effect.succeed(1).pipe(Effect.asVoid);`,
+      `${PIPE} Effect.succeed(1).pipe(Effect.map(Effect.runSync));`,
+    ]),
+    ...reported("testReturnsEffect", [
+      `${PIPE} it("adds", () => Effect.succeed(1).pipe(Effect.asVoid));`,
+      `${PIPE} it("adds", () => { return Effect.succeed(1).pipe(Effect.asVoid); });`,
+    ]),
+    // It runs, in a runtime of its own.
+    ...reported("nestedRun", [
+      `${PIPE} const run = Effect.gen(function* () { return Effect.succeed(1).pipe(Effect.runPromise); });`,
+      `${PIPE} const run = Effect.gen(function* () { Effect.succeed(1).pipe(Effect.runFork); });`,
+    ]),
+  ],
 });
