@@ -84,6 +84,7 @@ func run(parent context.Context, logger *slog.Logger) error {
 	case err := <-errCh:
 		return err
 	case <-ctx.Done():
+		stop() // Let a second signal interrupt the drain.
 		logger.InfoContext(ctx, "http_draining")
 		drainCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), drainTimeout)
 		defer cancel()

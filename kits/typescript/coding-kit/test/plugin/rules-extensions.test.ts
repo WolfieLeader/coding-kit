@@ -264,6 +264,42 @@ describe("require-image-dimensions", () => {
   });
 });
 
+/** The rule, which stops at a file where it looks `variable` up in the scopes more often than `limit`. */
+async function countingLookups(name: string, variable: string, limit: number): ReturnType<typeof getRule> {
+  const { rule } = await getRule(name);
+  const create: typeof rule.create = (context) => {
+    let lookups = 0;
+    const getScope: typeof context.sourceCode.getScope = (node) => {
+      if (node.name === variable) lookups += 1;
+      if (lookups > limit) throw new Error(`${name} looked ${variable} up more than ${String(limit)} times`);
+      return context.sourceCode.getScope(node);
+    };
+    const sourceCode = Object.create(context.sourceCode, { getScope: { value: getScope } });
+    return rule.create(Object.create(context, { sourceCode: { value: sourceCode } }));
+  };
+  // Without `createOnce`, which Oxlint prefers.
+  return { name, rule: { meta: rule.meta, create } };
+}
+
+// Each comparison read the whole file again to learn whether a page runs it: 4,000 of them took over 40 seconds. One
+// read looks `document` up once, and finds a variable of this file, so it reads on to the end.
+const COMPARISONS = 100;
+const comparisons = "check((token: string) => token === storedToken); ".repeat(COMPARISONS);
+tester.run(
+  "no-plain-secret-compare (a long file of comparisons)",
+  countingLookups("no-plain-secret-compare", "document", 1),
+  {
+    valid: [],
+    invalid: [
+      {
+        name: "reads the file once",
+        code: `const document = load(); document.open(); ${comparisons}`,
+        errors: COMPARISONS,
+      },
+    ],
+  },
+);
+
 const arbitrary = [{ messageId: "arbitraryValue" }];
 tester.run("no-arbitrary-values (every length, in every form)", getRule("no-arbitrary-values"), {
   valid: [

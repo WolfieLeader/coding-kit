@@ -62,6 +62,19 @@ func pausesPolling(info *types.Info, stack []ast.Node) bool {
 	return false
 }
 
+// endsByCount says whether the range statement at the end of stack has a way
+// out, and none that is taken because something changed.
+func endsByCount(info *types.Info, stack []ast.Node) bool {
+	n, _ := stack[len(stack)-1].(*ast.RangeStmt)
+	l := loop{info: info, node: n, body: n.Body, fn: stack[1], own: map[types.Object]bool{}}
+
+	if labeled, ok := stack[len(stack)-2].(*ast.LabeledStmt); ok {
+		l.label = labeled.Label.Name
+	}
+
+	return l.hasWayOut(func([]ast.Node) bool { return true }) && !l.endsOnChange()
+}
+
 // targets returns what a statement writes to.
 func targets(stmt ast.Node) []ast.Expr {
 	switch stmt := stmt.(type) {
@@ -210,7 +223,10 @@ func (l *loop) variableChanges(obj types.Object, seen []types.Object) bool {
 
 // endsOnChange says whether a return or a break ends the loop because
 // something changed: if ready() { return }.
-func (l *loop) endsOnChange() bool {
+func (l *loop) endsOnChange() bool { return l.hasWayOut(l.isAnswer) }
+
+// hasWayOut says whether a return or a break that is so ends the loop.
+func (l *loop) hasWayOut(is func(stack []ast.Node) bool) bool {
 	var (
 		found bool
 		stack []ast.Node
@@ -228,7 +244,7 @@ func (l *loop) endsOnChange() bool {
 		}
 
 		stack = append(stack, n)
-		found = l.leaves(stack) && l.isAnswer(stack)
+		found = l.leaves(stack) && is(stack)
 
 		return true
 	})

@@ -423,6 +423,9 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
           ".claude/**",
           "--exclude",
           ".local/**",
+          // It fails until a project connects its database. scaffolds.test.ts runs it, as it is and connected.
+          "--exclude",
+          "**/db-posture.test.ts",
           "kits/typescript/templates/ts/tests",
           "kits/typescript/templates/formal/property.test.ts",
           "kits/typescript/templates/formal/verify-tla.test.ts",

@@ -15,6 +15,7 @@ type (
 
 func (*DB) Create(row any) *DB                   { return nil }
 func (*DB) Save(row any) *DB                     { return nil }
+func (*DB) Updates(values any) *DB               { return nil }
 func (*DB) First(into any, by ...any) *DB        { return nil }
 func (*DB) Find(into any, by ...any) *DB         { return nil }
 func (*DB) Count(into *int64) *DB                { return nil }
@@ -28,3 +29,6 @@ func (*DB) WithContext(ctx context.Context) *DB  { return nil }
 func (*DB) Transaction(run func(tx *DB) error, options ...*sql.TxOptions) error {
 	return nil
 }
+func (*DB) Raw(sql string, values ...any) *DB { return nil }
+func (*DB) Order(value any) *DB               { return nil }
+func (*DB) Get(key string) (any, bool)        { return nil, false }

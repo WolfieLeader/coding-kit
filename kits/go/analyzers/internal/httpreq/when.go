@@ -594,10 +594,33 @@ func (s *Scope) Together(a, b ast.Node) bool {
 			}
 		}
 
-		return !s.leavesFrom(a, parent)
+		return !s.leavesFrom(a, parent, b)
 	}
 
 	return true
+}
+
+// Skips reports whether a break, a continue or a goto that can run after from jumps over later:
+//
+//	if err != nil { ok = true; continue }
+//	ok = cached()
+func (s *Scope) Skips(from, later ast.Node) bool {
+	for n := range ast.Preorder(s.Decl) {
+		branch, ok := n.(*ast.BranchStmt)
+		if !ok || branch.Tok == token.FALLTHROUGH || branch.Pos() < from.End() || later.Pos() < branch.Pos() || !s.Together(from, branch) {
+			continue
+		}
+
+		if branch.Tok == token.GOTO {
+			if later.Pos() < s.Info.Uses[branch.Label].Pos() {
+				return true
+			}
+		} else if later.End() <= s.target(branch, nil).End() {
+			return true
+		}
+	}
+
+	return false
 }
 
 // IsBefore reports whether every way to later has gone through stmt: it stands
@@ -615,8 +638,8 @@ func (s *Scope) IsBefore(stmt ast.Stmt, later ast.Node) bool {
 	return false
 }
 
-// leavesFrom reports whether a branch around n, inside of end, leaves.
-func (s *Scope) leavesFrom(n, end ast.Node) bool {
+// leavesFrom reports whether a branch around n, inside of end, leaves before later.
+func (s *Scope) leavesFrom(n, end, later ast.Node) bool {
 	for at := s.parents[n]; at != nil && at != end; at = s.parents[at] {
 		var body []ast.Stmt
 
@@ -634,12 +657,25 @@ func (s *Scope) leavesFrom(n, end ast.Node) bool {
 			body = body[from:]
 		}
 
-		if Leaves(body) && !s.goesOn(body, end) {
+		if Leaves(body) && !s.goesOn(body, end) && !s.jumpsBefore(body, later) {
 			return true
 		}
 	}
 
 	return false
+}
+
+// jumpsBefore reports a goto in body whose label stands before later.
+func (s *Scope) jumpsBefore(body []ast.Stmt, later ast.Node) bool {
+	return slices.ContainsFunc(body, func(stmt ast.Stmt) bool {
+		for n := range ast.Preorder(stmt) {
+			if branch, ok := n.(*ast.BranchStmt); ok && branch.Tok == token.GOTO && s.Info.Uses[branch.Label].Pos() < later.Pos() {
+				return true
+			}
+		}
+
+		return false
+	})
 }
 
 // IsShape reports a function that only looks at how a text is written: validateTokenFormat, url.Parse.

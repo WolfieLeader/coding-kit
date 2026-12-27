@@ -5,7 +5,7 @@
 //
 // A password is a name that ends in the word: password, userPassword, passwd, or
 // a field of the request with such a name. The program's own, such as dbPassword,
-// is not one. Two uses are right and pass: a sum that goes into bcrypt, Argon2,
+// is not one, and neither is hashedPassword or encryptedPassword. Two uses are right and pass: a sum that goes into bcrypt, Argon2,
 // scrypt or PBKDF2, because bcrypt reads only so many bytes, and two sums that
 // subtle.ConstantTimeCompare compares, so that both have one length. A sum that
 // is compared with a stored hash is no such pair.
@@ -33,6 +33,12 @@ var (
 	formWords = []string{"bytes", "input", "plain", "raw", "str", "string", "text", "value"}
 	// programWords make it the program's own: dbPassword, redisPassword.
 	programWords = []string{"database", "db", "dsn", "mysql", "pg", "postgres", "proxy", "redis", "service", "smtp"}
+	// doneWords say that something was made of the password already.
+	doneWords = []string{"encrypted", "hashed"}
+	// keeps names the functions that give back the text they get, or a reader of it.
+	keeps = []string{
+		"append", "Concat", "Join", "NewBuffer", "NewBufferString", "NewReader", "string", "Sprint", "Sprintf", "ToLower", "TrimSpace",
+	}
 )
 
 // found is a password that goes into a fast hash, and what the hash comes from:
@@ -115,14 +121,14 @@ func isStoredHash(s *httpreq.Scope, all []found, e ast.Expr) bool {
 	return false
 }
 
-// writtenTo returns sha256.New() for h.Write(b) and io.WriteString(h, text) where h comes from it, or nil.
+// writtenTo returns sha256.New() for h.Write(b), io.WriteString(h, text) and io.Copy(h, r) where h comes from it, or nil.
 func writtenTo(s *httpreq.Scope, call *ast.CallExpr, fn *types.Func) ast.Expr {
 	var into ast.Expr
 
 	switch sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); {
 	case ok && fn.Signature().Recv() != nil && (fn.Name() == "Write" || fn.Name() == "Sum"):
 		into = sel.X
-	case fn.FullName() == "io.WriteString" || fn.FullName() == "fmt.Fprint" || fn.FullName() == "fmt.Fprintf":
+	case slices.Contains([]string{"fmt.Fprint", "fmt.Fprintf", "io.Copy", "io.WriteString"}, fn.FullName()):
 		into = call.Args[0]
 	default:
 		return nil
@@ -157,6 +163,14 @@ func holdsPassword(s *httpreq.Scope, e ast.Expr, seen map[ast.Expr]bool) bool {
 		return isPassword(e.Sel.Name)
 	case *ast.BinaryExpr:
 		return inside(e.X) || inside(e.Y)
+	case *ast.StarExpr:
+		return inside(e.X)
+	case *ast.SliceExpr:
+		return inside(e.X)
+	case *ast.CompositeLit: // the parts that Join gets
+		_, isList := typeutil.Under[*types.Slice](s.Info.TypeOf(e))
+
+		return isList && slices.ContainsFunc(e.Elts, inside)
 	case *ast.CallExpr:
 		name := typeutil.UsedIdent(e.Fun)
 		if name != nil && len(e.Args) == 0 { // the GetPassword method of a user
@@ -167,10 +181,9 @@ func holdsPassword(s *httpreq.Scope, e ast.Expr, seen map[ast.Expr]bool) bool {
 			return true
 		}
 
-		_, isBytes := e.Fun.(*ast.ArrayType)
+		_, isBytes := ast.Unparen(e.Fun).(*ast.ArrayType)
 
-		return (isBytes || name != nil && slices.Contains([]string{"append", "string", "Sprint", "Sprintf", "TrimSpace"}, name.Name)) &&
-			slices.ContainsFunc(e.Args, inside)
+		return (isBytes || name != nil && slices.Contains(keeps, name.Name)) && slices.ContainsFunc(e.Args, inside)
 	}
 
 	return false
@@ -183,5 +196,5 @@ func isPassword(name string) bool {
 	}
 
 	return slices.Contains(passwordWords, words[len(words)-1]) &&
-		!slices.ContainsFunc(words, func(word string) bool { return slices.Contains(programWords, word) })
+		!slices.ContainsFunc(words, func(word string) bool { return slices.Contains(programWords, word) || slices.Contains(doneWords, word) })
 }

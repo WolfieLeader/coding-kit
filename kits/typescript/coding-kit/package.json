@@ -96,8 +96,8 @@
   "peerDependencies": {
     "effect": ">=4.2.1 <5",
     "eslint-plugin-regexp": ">=3.0.0 <4",
-    "html-validate": ">=11.0.0 <12",
-    "knip": ">=6.0.0 <7",
+    "html-validate": ">=11.29.0 <12",
+    "knip": ">=6.45.0 <7",
     "oxc-parser": ">=0.162.0 <1",
     "oxc-resolver": ">=11.25.0 <12",
     "oxfmt": ">=0.83.0 <1",

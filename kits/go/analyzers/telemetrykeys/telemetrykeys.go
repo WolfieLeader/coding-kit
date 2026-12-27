@@ -8,7 +8,8 @@
 //     database; the user's ID or a hash identifies the user as well.
 //  2. A metric attribute or label whose key holds an ID or personal data
 //     (user_id, request_id, session_id, trace_id, order_id, email, client_ip
-//     ...), passed to OpenTelemetry's metric.WithAttributes or named in a
+//     ...), passed to OpenTelemetry's metric.WithAttributes, to
+//     metric.WithAttributeSet as an attribute.NewSet, or named in a
 //     Prometheus NewCounterVec, NewGaugeVec, NewHistogramVec or NewSummaryVec
 //     (prometheus, promauto, or promauto.With(reg)).
 //     "Every unique combination of key-value label pairs represents a new
@@ -79,7 +80,7 @@ func checkCall(pass *analysis.Pass, s *httpreq.Scope, call *ast.CallExpr, fn *ty
 					"fewer access controls than the database; record the user's ID or a hash instead", key)
 			}
 		}
-	case typeutil.IsFunc(fn, metric, "WithAttributes"):
+	case typeutil.IsFunc(fn, metric, "WithAttributes") || typeutil.IsFunc(fn, metric, "WithAttributeSet"):
 		for _, p := range parts(s, call.Args) {
 			checkLabel(pass, p.at, attributeKey(s, p.value))
 		}
@@ -111,8 +112,8 @@ func parts(s *httpreq.Scope, args []ast.Expr) []part {
 	return all
 }
 
-// values returns what e brings: itself, what its variable holds, the items of a list,
-// and those of what append adds to and gets.
+// values returns what e brings: itself, what its variable holds, the items of a list
+// or a set, and those of what append adds to and gets.
 func values(s *httpreq.Scope, e ast.Expr, seen map[ast.Expr]bool) []ast.Expr {
 	var all []ast.Expr
 
@@ -131,9 +132,12 @@ func values(s *httpreq.Scope, e ast.Expr, seen map[ast.Expr]bool) []ast.Expr {
 				items = []ast.Expr{held}
 			}
 		case *ast.CompositeLit:
-			items = held.Elts
+			if !typeutil.IsNamedType(s.Info.TypeOf(held), attribute, "KeyValue") {
+				items = held.Elts
+			}
 		case *ast.CallExpr:
-			if b, ok := s.Info.Uses[typeutil.UsedIdent(held.Fun)].(*types.Builtin); ok && b.Name() == "append" {
+			b, ok := s.Info.Uses[typeutil.UsedIdent(held.Fun)].(*types.Builtin)
+			if ok && b.Name() == "append" || typeutil.IsFunc(typeutil.CalleeFunc(s.Info, held), attribute, "NewSet") {
 				items = held.Args
 			}
 		}
@@ -181,22 +185,13 @@ func isPrometheusVec(fn *types.Func) bool {
 }
 
 // attributeKey returns the constant key of attribute.String("k", v) (or Int,
-// Int64 ...), or of attribute.Key("k").String(v), and "" for anything else. A Bool or
-// BoolSlice attribute holds no data, and a number under a token's name counts tokens,
-// so neither has a key to read.
+// Int64 ...), of attribute.Key("k").String(v) or of attribute.KeyValue{Key: "k", Value: v},
+// and "" for anything else. A Bool or BoolSlice attribute holds no data, and a number
+// under a token's name counts tokens, so neither has a key to read.
 func attributeKey(s *httpreq.Scope, e ast.Expr) string {
-	call, _ := ast.Unparen(e).(*ast.CallExpr)
-
-	fn := typeutil.CalleeFunc(s.Info, call)
-	if fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != attribute || fn.Name() == "Bool" || fn.Name() == "BoolSlice" {
+	name, kind := attributeParts(s, e)
+	if name == nil || strings.HasPrefix(kind, "Bool") {
 		return ""
-	}
-
-	var name ast.Expr = call
-	if sel, isSel := ast.Unparen(call.Fun).(*ast.SelectorExpr); isSel && fn.Signature().Recv() != nil {
-		name = sel.X
-	} else if len(call.Args) > 0 {
-		name = call.Args[0]
 	}
 
 	if held := s.Held(name); len(held) == 1 {
@@ -205,12 +200,50 @@ func attributeKey(s *httpreq.Scope, e ast.Expr) string {
 
 	key := s.Text(name)
 
-	isNumber := strings.HasPrefix(fn.Name(), "Int") || strings.HasPrefix(fn.Name(), "Float")
+	isNumber := strings.HasPrefix(kind, "Int") || strings.HasPrefix(kind, "Float")
 	if isNumber && strings.HasSuffix(strings.ToLower(key), "token") {
 		return ""
 	}
 
 	return key
+}
+
+// attributeParts returns what stands for an attribute's key, and the name of the
+// function that says what its value is: String, IntValue, BoolSlice.
+func attributeParts(s *httpreq.Scope, e ast.Expr) (key ast.Expr, kind string) {
+	switch e := ast.Unparen(e).(type) {
+	case *ast.CompositeLit:
+		for i, item := range e.Elts {
+			isKey := i == 0
+			if named, ok := item.(*ast.KeyValueExpr); ok {
+				field := typeutil.UsedIdent(named.Key)
+				item, isKey = named.Value, field != nil && field.Name == "Key"
+			}
+
+			if isKey {
+				key = item
+			} else if value, ok := ast.Unparen(item).(*ast.CallExpr); ok {
+				if fn := typeutil.CalleeFunc(s.Info, value); fn != nil {
+					kind = fn.Name()
+				}
+			}
+		}
+	case *ast.CallExpr:
+		fn := typeutil.CalleeFunc(s.Info, e)
+		if fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != attribute {
+			return nil, ""
+		}
+
+		if sel, isSel := ast.Unparen(e.Fun).(*ast.SelectorExpr); isSel && fn.Signature().Recv() != nil {
+			return sel.X, fn.Name()
+		}
+
+		if len(e.Args) > 0 {
+			return e.Args[0], fn.Name()
+		}
+	}
+
+	return key, kind
 }
 
 // unbounded says whether a metric label with this name takes a new value for

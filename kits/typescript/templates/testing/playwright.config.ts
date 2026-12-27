@@ -21,7 +21,9 @@ if (process.argv.includes("--")) {
 }
 
 const isCi = Boolean(process.env["CI"]);
-const baseURL = process.env["E2E_BASE_URL"] ?? "http://127.0.0.1:3000";
+// An app that already runs, such as a preview deployment. Without one, Playwright starts the app here.
+const deployedURL = process.env["E2E_BASE_URL"] ?? "";
+const baseURL = deployedURL === "" ? "http://127.0.0.1:3000" : deployedURL;
 // Optional local HTTPS proxy origin for WebKit secure-context APIs (WebAuthn, Clipboard, SW):
 const secureBaseURL = process.env["E2E_HTTPS_BASE_URL"] ?? baseURL;
 
@@ -76,12 +78,16 @@ export const playwrightConfig = {
       },
     },
   ],
-  webServer: {
-    command: "pnpm dev --port 3000",
-    url: baseURL,
-    reuseExistingServer: !isCi,
-    timeout: 60_000,
-  },
+  ...(deployedURL === ""
+    ? {
+        webServer: {
+          command: "pnpm dev --port 3000",
+          url: baseURL,
+          reuseExistingServer: !isCi,
+          timeout: 60_000,
+        },
+      }
+    : {}),
 } as const;
 
 export default playwrightConfig;

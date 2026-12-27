@@ -45,4 +45,4 @@ const names = Effect.gen(function* () {
 
 ## Details
 
-Enforce `.pipe(...)` / `Effect.gen` over nested combinators and auto-fix trivial `.pipe()`.
+Enforce `.pipe(...)` / `Effect.gen` over nested combinators and auto-fix trivial `.pipe()`. Only for what the file imports from `effect`, and not for a type alone or a parameter of that name: an `Option` of fp-ts has no `.pipe`.

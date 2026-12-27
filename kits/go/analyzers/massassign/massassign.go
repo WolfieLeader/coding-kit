@@ -39,7 +39,7 @@ var (
 	// owns names a column that says which row this is, and whose.
 	owns = regexp.MustCompile(`I[Dd]$`)
 	// keeps begins the name of a function that writes what it gets.
-	keeps = []string{"add", "create", "insert", "persist", "put", "register", "replace", "save", "set", "store", "update", "upsert"}
+	keeps = []string{"add", "create", "insert", "persist", "put", "register", "replace", "save", "set", "store", "update", "updates", "upsert"}
 )
 
 // Analyzer reports a request's body that sets a field which the caller must not choose.

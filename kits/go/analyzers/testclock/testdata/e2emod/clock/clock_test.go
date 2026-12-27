@@ -8,5 +8,5 @@ import (
 )
 
 func TestTick(t *testing.T) {
-	_ = time.Tick(time.Second) // want "time.Tick leaks"
+	_ = time.Tick(time.Second) // want "time.Tick uses wall-clock time"
 }

@@ -1,10 +1,10 @@
 import type { AstComment, RuleModule } from "../ast.ts";
+import { textLength } from "../reason-text.ts";
 
 const DISABLE_DIRECTIVE = /^[\s*]*(?:eslint|oxlint)-disable(?:-(?:next-line|line))?(?:\s([^]*))?$/;
 const REST_OF_FILE_DISABLE = /^[\s*]*(?:eslint|oxlint)-disable(?=\s|$)/;
 const ENABLE_DIRECTIVE = /^[\s*]*(?:eslint|oxlint)-enable(?=\s|$)((?:(?!--)[^])*)/;
 const REASON_SEPARATOR = /\s--\s+/;
-const ALNUM_CHAR = /[a-zA-Z0-9]/g;
 const MIN_REASON_ALNUM = 6;
 const PLACEHOLDER_REASON_RE =
   /^(?:todo|fixme|fix\s+later|wip|temp|temporary|ignore|ignored|none|n\/a|na|tbd|later|placeholder|ok|because|reason|needed|required|legacy|hack|xxx|test|testing)$/i;
@@ -13,8 +13,8 @@ function isPlaceholderReason(reason: string): boolean {
   const cleaned = reason.replace(/^[:\-\s]+|(?<![:\-\s.!?])[:\-\s.!?]+$/g, "").trim();
   if (PLACEHOLDER_REASON_RE.test(cleaned)) return true;
   if (/^(?:todo|fixme)\s*(?:[:-]\s*)?(?:fix\s+later|later|cleanup|remove)?$/i.test(cleaned)) return true;
-  const alnum = cleaned.toLowerCase().replace(/[^a-z0-9]/g, "");
-  if (alnum.length < MIN_REASON_ALNUM) return true;
+  const alnum = cleaned.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  if (textLength(alnum) < MIN_REASON_ALNUM || !/\p{L}/u.test(alnum)) return true;
   // Reject repeated filler like `aaaaaa` or `111111` (fewer than 3 distinct characters).
   return new Set(alnum).size < 3;
 }
@@ -124,12 +124,7 @@ function inspectDisableComment(
   }
 
   const reason = rest.slice(sepMatch.index - 1 + sepMatch[0].length).trim();
-  const alnumCount = (reason.match(ALNUM_CHAR) ?? []).length;
-  if (alnumCount < MIN_REASON_ALNUM || isPlaceholderReason(reason)) {
-    return { kind: "missingReason" };
-  }
-
-  return undefined;
+  return isPlaceholderReason(reason) ? { kind: "missingReason" } : undefined;
 }
 
 export const disableNeedsReason: RuleModule = {
@@ -157,7 +152,7 @@ export const disableNeedsReason: RuleModule = {
     ],
     messages: {
       missingReason:
-        "Lint disable comments require an explanation after ` -- ` (at least 6 alphanumeric characters), e.g. `// oxlint-disable-next-line <rule> -- why this exception is safe`, or a comment on the line above.",
+        "Lint disable comments require an explanation after ` -- ` (at least 6 letters or digits, and not digits alone), e.g. `// oxlint-disable-next-line <rule> -- why this exception is safe`, or a comment on the line above.",
       blanketDisable:
         "Blanket lint disable comments without explicit rule names are not allowed (they also suppress suppression guards). Name the specific rule and add ` -- <reason>`.",
       restOfFileDisable:
