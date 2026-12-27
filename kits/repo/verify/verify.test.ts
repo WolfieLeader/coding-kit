@@ -396,6 +396,23 @@ describe("findDisallowedDisables", () => {
     expect(findings[0]).toContain("coding-kit/no-shell-exec");
     expect(findings[1]).toContain("coding-kit/no-weak-crypto");
   });
+
+  it("catches comma-only and single-dash blanket disables that Oxlint accepts as file-wide", () => {
+    const findings = findDisallowedDisables(
+      "src/a.ts",
+      [
+        "/* oxlint-disable , */",
+        "/* oxlint-disable - some reason */",
+        "// oxlint-disable-next-line - reason",
+        "/* oxlint-disable coding-kit/no-shell-exec - reason */",
+      ].join("\n"),
+    );
+    expect(findings).toHaveLength(4);
+    expect(findings[0]).toContain("blanket lint disable");
+    expect(findings[1]).toContain("blanket lint disable");
+    expect(findings[2]).toContain("blanket lint disable");
+    expect(findings[3]).toContain("coding-kit/no-shell-exec");
+  });
 });
 
 describe("parseArgs & buildStepEnv", () => {

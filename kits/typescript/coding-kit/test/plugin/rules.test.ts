@@ -979,6 +979,11 @@ tsTester.run("disable-needs-reason", getRule("disable-needs-reason"), {
     "// oxlint-disable-next-line no-console -- CLI banner intentionally writes to stdout\nconsole.log('hi');",
     "/* eslint-disable-next-line no-bitwise -- binary wire protocol header mask */\nconst x = a & b;",
     "// Regular comment mentioning eslint-disable in prose is ignored",
+    // `wrangler types` and SST write this comment, and write it again on the next run.
+    ...["env.d.ts", "env.d.mts"].map((filename) => ({
+      code: "/* eslint-disable */\ninterface Env { KV: string }",
+      filename,
+    })),
   ],
   invalid: [
     {
@@ -1016,8 +1021,39 @@ tsTester.run("disable-needs-reason", getRule("disable-needs-reason"), {
       errors: [{ messageId: "selfSuppress" }],
     },
     {
+      // A blanket disable hides a report on its own place, so the report lands on the end of the file.
       code: "/* oxlint-disable -- blanket disabling all rules */\nconst x = 1;",
+      errors: [{ messageId: "blanketDisable", data: { line: "1" }, line: 2, column: 12 }],
+    },
+    ...[
+      "/* oxlint-disable */",
+      "/* eslint-disable */",
+      "// oxlint-disable",
+      "/* oxlint-disable , */",
+      "/* oxlint-disable - this code is generated */",
+      "/* oxlint-disable - */",
+      "/* oxlint-disable-line */",
+    ].map((comment) => ({
+      code: `const x = 1;\n${comment}\nconst y = 2;`,
+      errors: [{ messageId: "blanketDisable", data: { line: "2" }, line: 3, column: 12 }],
+    })),
+    {
+      code: "// oxlint-disable-next-line\nconst x = 1;",
+      errors: [{ messageId: "blanketDisable", data: { line: "1" }, line: 1, column: 0 }],
+    },
+    {
+      code: "// oxlint-disable-next-line\ninterface Env { KV: string }",
+      filename: "env.d.ts",
       errors: [{ messageId: "blanketDisable" }],
+    },
+    {
+      code: "/* eslint-disable */\nconst x = 1;",
+      filename: "env.gen.ts",
+      errors: [{ messageId: "blanketDisable" }],
+    },
+    {
+      code: "// oxlint-disable-next-line no-console - the CLI prints its banner\nconsole.log('hi');",
+      errors: [{ messageId: "missingReason" }],
     },
     {
       code: "// oxlint-disable-next-line no-console--not-a-reason\nconsole.log('hi');",

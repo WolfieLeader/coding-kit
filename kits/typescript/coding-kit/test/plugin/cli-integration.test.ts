@@ -393,6 +393,54 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     expect(codes).toContain("coding-kit(disable-needs-reason)");
   });
 
+  // `unicorn/no-abusive-eslint-disable` reports a blanket disable too, but a comment may turn that rule off.
+  describe("beside a reasoned disable of unicorn/no-abusive-eslint-disable", () => {
+    const allowed = "// oxlint-disable-next-line unicorn/no-abusive-eslint-disable -- the code below is generated\n";
+    let besideUnicorn: string;
+    const codesOf = (source: string): readonly string[] => {
+      const file = join(tempDir, "blanket.ts");
+      writeFileSync(file, source, "utf8");
+      return runOxlint(besideUnicorn, file).diagnostics.map(({ code }) => code);
+    };
+
+    beforeAll(() => {
+      besideUnicorn = join(tempDir, "beside-unicorn.json");
+      const names = ["unicorn/no-abusive-eslint-disable", "coding-kit/disable-needs-reason", "no-debugger"];
+      const rules = Object.fromEntries(names.map((name) => [name, "error"]));
+      writeFileSync(besideUnicorn, JSON.stringify({ plugins: ["unicorn"], jsPlugins: [pluginEntry], rules }), "utf8");
+    });
+
+    it.each([
+      `${allowed}/* oxlint-disable */\ndebugger;\n`,
+      `${allowed}/* eslint-disable */\ndebugger;\n`,
+      `${allowed}/* oxlint-disable -- the code below is generated */\ndebugger;\n`,
+      `${allowed}/* oxlint-disable - the code below is generated */\ndebugger;\n`,
+      `${allowed}/* oxlint-disable , */\ndebugger;\n`,
+      `${allowed}/*\n oxlint-disable\n*/\ndebugger;\n`,
+      `${allowed}// oxlint-disable\ndebugger;\n`,
+      `${allowed}/* oxlint-disable */\ndebugger;\n/* oxlint-enable */\n`,
+      `${allowed}/* oxlint-disable */\r\ndebugger;\r\n`,
+      `${allowed}/* oxlint-disable */ debugger;`,
+      `${allowed}debugger; // oxlint-disable-line\n`,
+      `${allowed}debugger; // oxlint-disable-line`,
+      `${allowed}debugger; /* eslint-disable-line -- the code here is generated */\n`,
+      `${allowed}// oxlint-disable-next-line\ndebugger;\n`,
+      `${allowed}/* oxlint-disable-line */ // oxlint-disable-next-line\ndebugger;`,
+      "/* oxlint-disable */\ndebugger;\n",
+    ])("reports the blanket disable in %j", (source) => {
+      expect(codesOf(source)).toContain("coding-kit(disable-needs-reason)");
+    });
+
+    it.each([
+      "// oxlint-disable-next-line no-debugger -- the test needs a real stop\ndebugger;\n",
+      "debugger; // oxlint-disable-line no-debugger -- the test needs a real stop\n",
+      "/* oxlint-disable no-debugger -- the test needs a real stop */\ndebugger;\n/* oxlint-enable no-debugger */\n",
+      `${allowed}export const a = 1;\n`,
+    ])("passes %j", (source) => {
+      expect(codesOf(source)).toStrictEqual([]);
+    });
+  });
+
   it("runs the plugin on an .astro file's frontmatter and scripts, but not its template", () => {
     const page = join(tempDir, "page.astro");
     writeFileSync(

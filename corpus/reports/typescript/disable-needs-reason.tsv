@@ -60,6 +60,16 @@ dropped	anomalyco/nightmail/app/src/features/onboarding/index.tsx:505:136	leaves
 -	anomalyco/opencode/packages/ai/test/promise-api.test.ts:226:5
 -	anomalyco/opencode/packages/ai/test/promise-api.test.ts:236:5
 -	anomalyco/opencode/packages/ai/test/promise-api.test.ts:243:5
+real	anomalyco/opencode/packages/core/src/database/drizzle/effect-sqlite/driver.ts:53:1	a whole hand-written driver file silenced for every rule, with no reason
+real	anomalyco/opencode/packages/core/src/database/drizzle/effect-sqlite/session.ts:103:1	a whole hand-written driver file silenced for every rule, with no reason
+real	anomalyco/opencode/packages/core/src/database/drizzle/internal/drizzle-utils.ts:120:1	a whole hand-written driver file silenced for every rule, with no reason
+real	anomalyco/opencode/packages/core/src/database/drizzle/sqlite-core/effect/db.ts:113:1	a whole hand-written driver file silenced for every rule, with no reason
+real	anomalyco/opencode/packages/core/src/database/drizzle/sqlite-core/effect/delete.ts:254:1	a whole hand-written driver file silenced for every rule, with no reason
+real	anomalyco/opencode/packages/core/src/database/drizzle/sqlite-core/effect/insert.ts:332:1	a whole hand-written driver file silenced for every rule, with no reason
+real	anomalyco/opencode/packages/core/src/database/drizzle/sqlite-core/effect/raw.ts:50:1	a whole hand-written driver file silenced for every rule, with no reason
+real	anomalyco/opencode/packages/core/src/database/drizzle/sqlite-core/effect/select.ts:259:1	a whole hand-written driver file silenced for every rule, with no reason
+real	anomalyco/opencode/packages/core/src/database/drizzle/sqlite-core/effect/session.ts:235:1	a whole hand-written driver file silenced for every rule, with no reason
+real	anomalyco/opencode/packages/core/src/database/drizzle/sqlite-core/effect/update.ts:389:1	a whole hand-written driver file silenced for every rule, with no reason
 -	anomalyco/opencode/packages/core/test/automation.test.ts:255:11
 -	anomalyco/opencode/packages/core/test/session-prompt.test.ts:100:11
 -	anomalyco/opencode/packages/core/test/subagent-join-restart.test.ts:145:11

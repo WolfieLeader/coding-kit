@@ -27,8 +27,8 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `require-image-dimensions` | ✅ quiet | 0.7 | 8 | 8 | 50% |  |
 | `require-server-input-validation` | ✅ quiet | 0.7 | 17 | 17 | 52% |  |
 | `no-raw-html-sinks` | ✅ quiet | 0.6 | 7 | 7 | 0% |  |
-| `disable-needs-reason` | ✅ trusted | 0.6 | 290 | 40 | 97% | 5 |
 | `bounded-decompress` | ✅ quiet | 0.6 | 7 | 7 | 0% |  |
+| `disable-needs-reason` | ✅ trusted | 0.5 | 300 | 50 | 98% | 5 |
 | `no-dynamic-regexp` | ✅ quiet | 0.5 | 6 | 6 | 0% |  |
 | `hono-security-and-rpc` | ✅ quiet | 0.4 | 9 | 9 | 44% |  |
 | `no-raw-sql-sinks` | ✅ quiet | 0.4 | 5 | 5 | 0% |  |
