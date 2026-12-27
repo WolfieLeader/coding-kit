@@ -53,7 +53,7 @@ The Go kit uses native Go tooling with no wrapper CLI or extra manifest format.
 2. **Install the Go analyzers, `deadcode` and `govulncheck` as Go tools** in `go.mod`:
 
    ```sh
-   go get -tool github.com/WolfieLeader/coding-kit/kits/go/analyzers/cmd/coding-kit@v0.4.1
+   go get -tool github.com/WolfieLeader/coding-kit/kits/go/analyzers/cmd/coding-kit@v0.4.2
    go get -tool golang.org/x/tools/cmd/deadcode@v0.54.0
    go get -tool golang.org/x/vuln/cmd/govulncheck@v1.11.0
    go mod tidy

@@ -2,6 +2,90 @@
 
 All notable changes to `coding-kit` are documented in this file.
 
+## 0.4.3
+
+### Highlights
+- **More rules follow code further,** so a project that passed 0.4.2 can get new reports. Many reports that were wrong are gone. Both lists are below.
+- **`templates/pnpm-workspace.yaml` turned its own trust check off.** `trustPolicyIgnoreAfter: 1440` beside `minimumReleaseAge: 1440` left no version to check. If you copied it, delete the `trustPolicyIgnoreAfter` line.
+- **`templates/testing/no-network.setup.ts` never turned itself on:** `setupFiles` only imports it, so tests could reach the network. Copy it again.
+- **`github-actions/templates/verify.yml` cancelled runs on `main`.** The next push stopped the run whose green result `promote-prod.yml` asks for. Copy its `concurrency` block.
+- **`repo/claude/settings.json` left the `.env` of another worktree open to reads.** Copy it again.
+
+### Added
+- **`no-sensitive-output` reads more ways out:** `NextResponse.json()`, `new NextResponse()`, `res.write()`, `res.end()`, `catch ({ message, stack })` and a private `this.#logger`. It also follows `const env = process.env.DATABASE_URL` to the line that logs it.
+- **`require-secure-cookie-flags` reads Next.js cookies:** `(await cookies()).set(…)`, `jar.set(…)` after `const jar = await cookies()`, and `response.cookies.set(…)` when the name signs someone in, such as `session` or `auth-token`.
+- **`no-raw-sql-sinks` reads Prisma's `$queryRawUnsafe` and `$executeRawUnsafe`,** and SQLite's `.all()`, `.get()` and `.run()` when the text is a whole SQL statement.
+- **`require-select-columns` reports a whole relation beside named columns:** `with: { author: true }`, when the rows are returned or sent to a client. A join table that only leads on to another one passes.
+- **`no-module-state` reports an empty object that gains entries:** `seen[userId] = true`. A ring buffer (`ring[slot % 8]`) and an object whose entries are deleted again (`delete seen[id]`) pass.
+- **`no-json-parse-cast` reads a type that no `as` writes:** `const order: Order = JSON.parse(await req.text())`, and `return JSON.parse(…)` in a function with a declared result. Both count only for text that a request sent.
+- **`no-unfailable-test` reads `test.each`, `test.for`, `skipIf` and `runIf`,** and reports two tests of one block with the same body (`duplicateBody: false` turns that off). `resultShapeOnly: true`, off by default, reports a test whose every check is `toBeDefined()`, `toBeTruthy()`, `not.toThrow()` or a bare `toHaveBeenCalled()`. A helper whose name ends in a check, such as `renderAndExpect` or `saveAndVerify`, counts as one.
+- **`no-public-env-secret` knows `EXPO_PUBLIC_*`, `REACT_APP_*` and `GATSBY_*`.**
+- **`no-blocking-kdf` reports `hashSync`, `compareSync` and `verifySync`** of `bcrypt`, `bcryptjs` and `@node-rs/bcrypt`.
+- **`no-append-only-writes` reads SQL text:** `` sql`DELETE FROM ${auditEvents}` ``, `.query(…)`, `.query({ text })`, `.execute(…)` and Prisma's unsafe calls.
+- **`bounded-decompress` no longer takes a destination for a limit:** `createWriteStream`, `res` and `reply` after a gunzip hold back nothing. `fflate` calls need an `out` buffer, or a `filter` for `unzip`.
+- **`drizzle-column-types` reads every way to declare a table:** `pgTable("orders", (t) => ({ id: t.serial() }))`, `({ serial }) => …`, `pgSchema("auth").table(…)` and `pgTableCreator`.
+- **`hono-security-and-rpc` reports `cors({ origin: true, credentials: true })`,** and follows `onError` to a handler that the file declares by name.
+- **`no-stale-write` follows the new values** through a `const`, to `.set(patch)` and to Prisma's arguments.
+- **`no-weak-crypto` checks that an IV is random as a whole.** One that `iv.set(randomBytes(4))` fills in part, or that is filled after the cipher read it, is reported. `iv.set(randomBytes(12))` and `getRandomValues(iv)` before the cipher pass. The rule also reads `const { subtle } = crypto`, and a TLS version put together from parts.
+- **`no-tls-verify-off` follows `const env = process.env`** to `env.NODE_TLS_REJECT_UNAUTHORIZED = "0"`.
+- **`no-raw-colors` reads one side of a border, and ring offsets:** `border-t-red-500`, `border-x-white` and `ring-offset-slate-900`.
+- **`no-zoom-lock` reads Next.js's `viewport` export and `generateViewport`,** with `maximumScale: 1` or `userScalable: false`.
+- **`no-real-time-wait-in-tests` reports `waitForLoadState("networkidle")`.**
+- **`safe-telemetry-keys` reads `startSpan({ attributes })`, `startActiveSpan` and `span.addEvent`.**
+- **`database-clock` follows `const now = new Date()`,** and reads `.values([row])` and `onConflictDoUpdate`.
+- **`no-unguarded-throwing-builtin` reads `localStorage["cart"]` and `localStorage?.getItem()`.**
+- **`checkEffectiveConfig()` refuses more ways to turn a locked rule off:** for a whole package (`apps/backend/**`, `services/*/src/**`), or through a negated glob (`!apps/web/**`). A package that holds only scripts belongs in `paths.scripts`, and the message says so.
+- **`paths.tests` takes a whole package of tests,** such as `apps/web-e2e/**` or `packages/test-helpers/**`.
+- **The `coding-kit` command has `--help`,** and says what stopped it: `coding-kit zod-prebuild needs the package "zod", which is not installed.`, or the file and line where your schemas file breaks. It exits with 2 when it could not check, and with 1 only when files are out of date.
+- **`repo/githooks/pre-push` runs `make verify`** in a repository with a `Makefile` and no `package.json`. With neither, it fails. Beside a file or a folder named `verify`, the `Makefile` needs `.PHONY: verify`.
+- **`repo/claude/settings.json` asks before every spelling of a forced branch delete:** `-D`, `-df`, `-d -f` and `--delete --force`, also with `git -C <folder>`.
+- **`repo/verify/check-diff-integrity.ts` lists changes to `scripts/verify-tla.*`, `scripts/file-size-exceptions.txt` and `pnpm-workspace.yaml`.** It stops a change that turns `noImplicitThis` or `strictBuiltinIteratorReturn` off with no reason.
+- **`repo/verify/verify.ts` scans `.astro` files** for comments that disable a locked rule, in the frontmatter and in `<script>`.
+- **`templates/testing/workflows.unit.test.ts` checks that each push to `main` keeps its own `verify` and `image` run.**
+- **`go/templates/routes/walk_test.go` tries a route with no method** with POST, PUT, PATCH and DELETE. It tried only POST. A 405 counts as a refusal.
+
+### Changed
+- **`knip` has to be 6.45.0 or later, and `html-validate` 11.29.0 or later.** The kit's configs use settings that older versions don't have: `subpaths` in Knip, `dialog-name` and `valid-table-headers` in html-validate.
+- **An exception in `stylelintConfig()` or `htmlValidateConfig()` needs a real reason,** as in `override()`: at least 10 characters and two different words. `"aaaaaaaaaa"` passed.
+- **`templates/testing/db-posture.test.ts` fails until `connect()` returns your database.** It passed on answers that it made up itself. Copy it again.
+- **`go/templates/Makefile` runs `go tool govulncheck ./...`,** so `go.mod` pins the version. Add it with `go get -tool golang.org/x/vuln/cmd/govulncheck@v1.11.0`.
+- **`agents/code-reviewer.md` asks what still fails for each deleted test.**
+
+### Fixed
+- **A reason may be in any language.** `disable-needs-reason`, `override()` and the others counted Chinese, Japanese and Korean as too short. Digits alone, such as `123456`, are refused.
+- **Rules missed names that are escaped or put together:** `"node:crypt\x6f"`, `fs["ch\x6dodSync"]` and `"TLS" + "v1.1"`. Each rule first looks for its words in the file, and left these files out.
+- **`no-plain-secret-compare` was slow on files with many comparisons.** 4,000 of them took 42 seconds, and now take less than one.
+- **`effect-pipe` broke code that isn't Effect's.** Its fix also rewrote fp-ts's `Option` and the `.pipe()` of rxjs. It now reads only what the file imports from `effect`.
+- **`require-catch-binding` took any `resolve` for a module lookup.** Only `require.resolve`, `import.meta.resolve` and `createRequire(…).resolve` may have an empty `catch`. `path.resolve` and a promise's `resolve(save(order))` no longer count.
+- **These rules no longer report code that is right:**
+  - **`no-sensitive-output`:** one harmless variable, `const env = process.env.NODE_ENV ?? "development"`, a public one, and counts of an LLM's tokens, such as `tokenUsage` and `timeToFirstToken`.
+  - **`require-secure-cookie-flags`:** a cookie that is deleted, with `maxAge: 0`, `new Date(0)` or an empty value.
+  - **`no-public-env-secret`:** `VITE_PASSWORD_MIN_LENGTH` and `NEXT_PUBLIC_RESET_PASSWORD_URL`.
+  - **`use-tanstack-query-stable-client`:** a client made in an async server component.
+  - **`safe-redirect`:** `mailto:`, `tel:`, `?tab=`, `#x` and a fixed host with a port, `https://host:8443/`.
+  - **`database-clock`:** `Object.values(row)`, `cache.set()` and a default for `createdAt`.
+  - **`drizzle-no-outer-db-in-tx`:** a `Database` of `bun:sqlite` or `better-sqlite3`.
+  - **`zod-schema-name`:** `z.prettifyError()`, `safeDecode` and `implement`.
+  - **`schema-table-exports`:** `t.pgTable` of a namespace import, and `export { teams }`.
+  - **`no-junk-drawer-folders`:** types in an export list.
+  - **`no-confusable-identifiers`:** the letters of a formula, `Δt`, `θmax` and `λ1`. `usεr` and `τoken` are still refused.
+  - **`nextjs-security`:** `NextResponse.next({ headers })` with every header written out.
+  - **`effect-error-channel`:** `pipe(effect, Effect.mapError(…))`, and a pipe that ends in `Effect.runPromise`.
+  - **`no-unguarded-throwing-builtin`:** a call in a loop inside `try`.
+- **`checkEffectiveConfig()` accepts an ignore of files that Oxlint never lints,** such as `**/*.md`.
+- **`stylelintConfig({ tailwind: true })` accepts `@config`,** and `&` inside `@utility` and `@custom-variant`.
+- **`htmlValidateConfig({ elements })` replaced html-validate's own list of elements,** so no rule knew HTML any more. Yours are now added to it.
+- **`oxfmtConfig()` leaves generated files alone:** `routeTree.gen.ts`, `worker-configuration.d.ts` and `next-env.d.ts`.
+- **`repo/claude/hooks/git-restore.mts` lets an agent settle a conflict:** `git checkout --ours a.ts` and `git restore --theirs a.ts` pass while the named file is still as Git wrote it. That needs Git 2.40 or later. Once the file is edited, they are stopped. The hook also stops `git checkout -2`, `git checkout -3` and `git checkout main "$file"`.
+- **`repo/claude/settings.json` denies reads of `.env*`, `.dev.vars*`, `*.p8` and `*.tfstate*` in every folder.** The old rules covered only the folder that Claude Code started in.
+- **`repo/githooks` work in a new repository:** `commit-msg` lets the first commit land on `main`, and `pre-push` lets the first push reach an empty remote. A push that only deletes branches runs no checks. Repositories with SHA-256 work too.
+- **`templates/pnpm-workspace.yaml` shows how to accept one version** that `trustPolicy` refuses: `trustPolicyExclude` with `chokidar@4.0.3`, which was published without the provenance that 4.0.1 has.
+- **`sql/templates/utc.sql` accepts goose's own `tstamp` column,** whatever you call its table.
+- **`terraform/scripts/check-terraform.ts` said that a backend with `dynamodb_table` doesn't lock.** It does. OpenTofu passes, and under Terraform the message says that the setting is deprecated: set `use_lockfile = true`.
+- **`templates/testing/playwright.config.ts` starts no local server when `E2E_BASE_URL` is set,** and `e2e.config.ts` waits for `/healthz`, the path that the kit's service answers. It was `/health`.
+- **`templates/setups/drizzle.config.ts` no longer sets `strict`,** which drizzle-kit 1.0 removed.
+- **`go/templates/service/main.go.tmpl` ends at once on a second signal.** The first one starts to drain, and the ones after it were ignored.
+
 ## 0.4.2
 
 ### Highlights

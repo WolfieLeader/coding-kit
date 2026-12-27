@@ -2,6 +2,15 @@
 
 All notable changes to the `validate` Go module (`github.com/WolfieLeader/coding-kit/kits/go/validate`) are documented in this file. A tag `kits/go/validate/vX.Y.Z` releases the `## X.Y.Z` section.
 
+## 0.4.1
+
+**Upgrade if you parse into a list of lists, or a map of lists.** The rules of the structs inside never ran, so a bad body passed.
+
+### Fixed
+- **`validate.Parse[[][]Line]` checked no `Line`.** `validator` goes down one level, so it read only the outer list. With `validate:"gte=1"` on `qty`, `[[{"sku":"A","qty":0}]]` passed, and now fails at `/0/0/qty`. The same holds for `[]map[string]Line`, `map[string][]Line`, `map[string]map[string]Line`, `[][2]Line`, `[]*[]Line`, three levels, and a named type such as `type Grid [][]Line`. A body that passed 0.4.0 can fail now.
+
+The memory limits hold for these types too. A list with no struct at the end, such as `[][]int`, `[][]byte` or `[][]any`, passes as before.
+
 ## 0.4.0
 
 **Upgrade from 0.1.0**, which every project with this module has: a small body can fill its memory. There is no 0.2 or 0.3. From here on, the version is the one of the rest of `coding-kit`.

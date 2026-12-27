@@ -2,6 +2,50 @@
 
 All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-kit/kits/go/analyzers`) are documented in this file. A tag `kits/go/analyzers/vX.Y.Z` releases the `## X.Y.Z` section.
 
+## 0.4.2
+
+### Highlights
+- **Two analyzers could crash:** `gooselock` on `goose.RunContext(args())`, and `jsonv2omitempty` on a type that holds itself through an alias.
+- **`sqltext` reads GORM and bun,** and more of `sqlx`.
+- **Most analyzers follow code further,** so a project that passed 0.4.1 can get new reports.
+- **`boundedio` accepts a body limit in your own middleware,** so you can delete the exceptions that you wrote for it.
+
+### Added
+- **`sqltext` reads GORM** (`Raw`, `Exec`, `Where`, `Order`, `Select`, `Joins`), **bun** (`NewRaw`, `Where`, `ColumnExpr`) and more of **`sqlx`** (`NamedExec`, `PrepareNamed`, `Get`, `Select`, `Preparex`, `MustExec`), also with `-sqltext.strict`. `g.Where("name = ?", text)` passes, and so do GORM's filters in a map or a struct.
+- **`boundedio` reads `c.Request.Body` in Gin,** and no longer takes `bufio.NewReader`, `io.TeeReader` or `io.NopCloser` for a limit. A request body that `compress/zlib` or `compress/flate` unpacks is a decompression bomb too, as with `gzip`.
+- **`connstream` reports `ReadString` and `ReadBytes` of a `bufio.Reader` on a connection:** they grow until the other side sends the delimiter. Use `ReadSlice` or a `bufio.Scanner`. It also follows a connection through `var r io.Reader = conn`, a type alias and a second reader.
+- **`failopen` reads a function in a variable or a field,** `CanView: func() bool {…}`, and an answer that a failure sets to true: `if err != nil { ok = true }; return ok`. That counts too when `break`, `continue` or `goto` skips the later answer.
+- **`txscope` knows `sqlx`:** `*sqlx.Tx`, its methods, and functions such as `sqlx.Get(db, …)`. It follows a copy, `outer := s.db`, and a helper named `execTx`.
+- **`tokencheck` accepts less as proof.** A check in the other branch no longer counts, and neither does `oauth2.Token.Valid()`, which reads no signature, or an `exp` that is set on something else. An `id_token` that may also come from the request is reported.
+- **`websocketorigin` reports a pattern that matches a site anyone can register:** `**`, `https://*`, `*:3000`, `*.com`, `*example.com` and `*-myapp.com`, also through `append`. `*.example.com`, `localhost:*` and `chrome-extension://*` pass.
+- **`httpclienttimeout` no longer takes a transport for a limit** when it has none: `Transport: nil`, `http.DefaultTransport` and `&http.Transport{}`.
+- **`shutdown` reports a context that has already ended:** `<-ctx.Done(); srv.Shutdown(ctx)` drains nothing, and neither does a `WithTimeout` made from that `ctx`. Make it from `context.WithoutCancel(ctx)`. `WithCancel`, `WithValue` and `WithoutCancel` of a root context have no limit, and are reported.
+- **`secretequal` reads `slices.Equal`, `reflect.DeepEqual`, `strings.Compare(a, b) == 0` and `bytes.Compare(a, b) == 0`,** and knows the name `passphrase`.
+- **`httperrortext` reads Connect:** `connect.NewError(connect.CodeInternal, err.Error())` and `connect.Errorf`, with a code that becomes a 5xx. Send a public message, and attach the error with `WithCause`.
+- **`hostlink` reads `r.Header["X-Forwarded-Host"][0]`, `cmp.Or(r.Host, "example.com")`** and several assignments on one line.
+- **`telemetrykeys` reads `metric.WithAttributeSet(attribute.NewSet(…))`** and a literal `attribute.KeyValue{Key: "user.email", …}`.
+- **`testclock` follows a wait through a variable,** `timer := time.NewTimer(d); <-timer.C`, and reports a loop over `time.NewTicker(d).C` that ends by count.
+- **`validatetag` reports a rule such as `min=1` on an `any` field that JSON fills:** `validator` panics when the document sends `true`. `required`, `eqfield`, a field with `json:"-"` and a named interface pass.
+- **`droppedcheck` reads `go hasRole("u")`,** and `hasRole(user string, roles ...string)`, which it took for a format function.
+- **`massassign` reads GORM's `Updates(&in)`.**
+- **`passwordhash` follows a password that is reshaped first:** by `strings.ToLower`, `strings.Join`, `bytes.Join`, `slices.Concat`, a slice or a pointer. It also reads `io.Copy(h, strings.NewReader(password))`.
+- **`unfailabletest` reads `Equalf`, `EqualValuesf`, `Exactlyf`, `NotEqualf` and `NotEqualValuesf`** with two constants.
+
+### Fixed
+- **`gooselock` crashed when one call fills every argument,** as in `goose.RunContext(args())`. It also reads `(goose.Up)(db, dir)` now.
+- **`jsonv2omitempty` never ended on a type that holds itself through an alias.** It now follows aliases, and leaves a number type with its own `MarshalText` or `MarshalJSON` alone.
+- **`boundedio` reported bodies that have a limit.** Your own middleware counts now when it sets `r.Body = http.MaxBytesReader(…)` and then runs the next handler, also through Gin's `c.Next()`. A helper passes when every caller sets the limit first. An exported one outside `package main` is still reported, because callers elsewhere can't be seen. A request that your program sends passes too, and so does a body put back from memory.
+- **`sqltext` knows more ways to check a name:** `err := validate(x)` and then `if err != nil`, `slices.Index(list, x) == -1`, a `switch` with no tag, `errors.Join(validate(a), validate(b))`, `validName(x) == false`, `parseColumn(x) == nil`, a helper that panics, and a logger's `Fatalw`. A check that `break`, `continue` or `goto` jumps past proves nothing.
+- **`connstream` accepts a connection type with its own `Read` that counts,** and a limit that replaces the reader, `r = io.LimitReader(r, maxMessage)`.
+- **`httpclienttimeout` accepts a client that is replaced by one with a limit,** and `(&http.Client{}).Do(req.WithContext(ctx))` when `ctx` has a deadline.
+- **`shutdown` accepts `Close` after a helper that drains,** and a deferred `Close` beside `Shutdown`.
+- **`slogsafe` accepts a struct that holds only numbers, flags and times,** at any depth: `struct{ From, To time.Time }`.
+- **`tokencheck` accepts claims that a loop copies,** and an expiry that your own method sets, `c.setExpiry(ttl)`.
+- **`testclock` accepts `if !timer.Stop() { <-timer.C }`,** and no longer says that `time.Tick` leaks.
+- **`unfailabletest` accepts a test whose code can panic or wait:** `v.(I)`, `rows[0]` and `<-done`.
+- **`plainhttp` accepts `http://localhost.:8080/`.**
+- **Names that only look like a secret or a permission pass:** `cursorToken`, `syncToken` and `idempotencyToken` in `secretequal`, `hashedPassword` and `encryptedPassword` in `passwordhash`, and `accessLogEnabled`, `shouldAuth` and `isAuthError` in `failopen`.
+
 ## 0.4.1
 
 ### Highlights
