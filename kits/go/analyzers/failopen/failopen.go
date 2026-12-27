@@ -90,20 +90,31 @@ func run(pass *analysis.Pass) (any, error) {
 				if fn, ok := s.Info.Defs[n.Name].(*types.Func); ok && n.Body != nil {
 					check(pass, s, question{n.Name.Name, fn.Signature(), n.Type, n.Body})
 				}
-			case *ast.AssignStmt: // isAdmin := func(id string) bool { … }
+			case *ast.AssignStmt:
 				for i, e := range n.Rhs {
-					fn, isFunc := ast.Unparen(e).(*ast.FuncLit)
-					name, isName := n.Lhs[i].(*ast.Ident)
-
-					if sig, ok := s.Info.TypeOf(e).(*types.Signature); ok && isFunc && isName {
-						check(pass, s, question{name.Name, sig, fn.Type, fn.Body})
-					}
+					checkLiteral(pass, s, n.Lhs[i], e)
 				}
+			case *ast.ValueSpec:
+				for i, e := range n.Values {
+					checkLiteral(pass, s, n.Names[i], e)
+				}
+			case *ast.KeyValueExpr:
+				checkLiteral(pass, s, n.Key, n.Value)
 			}
 		}
 	})
 
 	return nil, nil
+}
+
+func checkLiteral(pass *analysis.Pass, s *httpreq.Scope, key, value ast.Expr) {
+	fn, ok := ast.Unparen(value).(*ast.FuncLit)
+	name, named := key.(*ast.Ident)
+	if ok && named {
+		if sig, ok := s.Info.TypeOf(fn).(*types.Signature); ok {
+			check(pass, s, question{name.Name, sig, fn.Type, fn.Body})
+		}
+	}
 }
 
 // question is a function and its name.
@@ -148,6 +159,10 @@ func (q question) asksRight() bool {
 
 	words := typeutil.Words(q.name)
 	first, last := words[0], words[len(words)-1]
+
+	if last == "error" || first == "should" && last == "auth" || slices.Contains(words, "access") && slices.Contains(words, "log") && last == "enabled" {
+		return false
+	}
 
 	asks := slices.ContainsFunc(words, isOneOf(rightWords)) || first == "is" && slices.Contains(people, last) ||
 		first == "has" && slices.Contains(held, last) || first == "can" && len(words) > 1 && (slices.Contains(acts, words[1]) || slices.Contains(who, words[1]) && slices.Contains(acts, last))
@@ -209,7 +224,7 @@ func saysYes(s *httpreq.Scope, q question) []ast.Node {
 			return false
 		case *ast.ReturnStmt:
 			if len(n.Results) > 0 && !(len(n.Results) == 2 && !s.Info.Types[n.Results[1]].IsNil()) &&
-				(typeutil.IsTrue(s.Info, n.Results[0]) && isAfterFailure(s, n) || orFailed(s, n.Results[0])) {
+				(q.returnsYes(s, n) || orFailed(s, n.Results[0])) {
 				yes = append(yes, n)
 			}
 		case *ast.AssignStmt: // allowed = true, for the result (allowed bool)
@@ -223,6 +238,66 @@ func saysYes(s *httpreq.Scope, q question) []ast.Node {
 
 	return yes
 }
+
+// returnsYes also follows a local set to true in the failure branch.
+func (q question) returnsYes(s *httpreq.Scope, ret *ast.ReturnStmt) bool {
+	e := ret.Results[0]
+	if typeutil.IsTrue(s.Info, e) {
+		return isAfterFailure(s, ret)
+	}
+	v := s.Var(e)
+	if v == nil || v.Pos() < q.body.Pos() || !s.StartsHere(v) {
+		return false
+	}
+	given := s.Given(v)
+	for _, value := range given {
+		if value.Pos() < ret.Pos() && typeutil.IsTrue(s.Info, value) && s.Together(value, ret) && !q.isReplaced(s, v, value, ret) &&
+			(isAfterFailure(s, value) || len(given) == 1 && isAfterFailure(s, ret)) {
+			return true
+		}
+	}
+	return false
+}
+
+// isReplaced reports whether every way from value to ret gives v another answer, one that isn't made of the first:
+// ok = cached(), and not ok = ok || cached(). A break, a continue or a goto on the way can jump over it.
+func (q question) isReplaced(s *httpreq.Scope, v *types.Var, value ast.Expr, ret *ast.ReturnStmt) bool {
+	for n := range ast.Preorder(q.body) {
+		var list []ast.Stmt
+
+		switch n := n.(type) {
+		case *ast.BlockStmt:
+			list = n.List
+		case *ast.CaseClause:
+			list = n.Body
+		case *ast.CommClause:
+			list = n.Body
+		}
+
+		if !contains(n, value) && !contains(n, ret) {
+			continue
+		}
+
+		if slices.ContainsFunc(list, func(stmt ast.Stmt) bool {
+			if labeled, ok := stmt.(*ast.LabeledStmt); ok {
+				stmt = labeled.Stmt
+			}
+
+			assign, ok := stmt.(*ast.AssignStmt)
+
+			return ok && value.End() <= assign.Pos() && assign.End() <= ret.Pos() &&
+				slices.ContainsFunc(assign.Lhs, func(to ast.Expr) bool { return s.Var(to) == v }) &&
+				!slices.ContainsFunc(assign.Rhs, func(from ast.Expr) bool { return typeutil.Uses(s.Info, from, v) }) &&
+				!s.Skips(value, assign)
+		}) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func contains(around, n ast.Node) bool { return around.Pos() <= n.Pos() && n.End() <= around.End() }
 
 func isAfterFailure(s *httpreq.Scope, n ast.Node) bool {
 	facts := s.When(n)

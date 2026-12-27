@@ -4,3 +4,5 @@ package oauth2
 type Token struct{ AccessToken string }
 
 func (*Token) Extra(key string) any { return nil }
+
+func (*Token) Valid() bool { return false }

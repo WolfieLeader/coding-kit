@@ -2,6 +2,7 @@ package sqltext
 
 import (
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"regexp"
@@ -170,7 +171,7 @@ func (c *checker) giveAll(n int, to func(int) *types.Var, from []ast.Expr) {
 
 // since returns the code from pos on, up to where a check that is made now counts.
 func (c *checker) since(pos token.Pos) span {
-	return span{since: pos, from: pos, until: c.until, returns: c.returns}
+	return span{since: pos, from: pos, until: c.until}
 }
 
 func (c *checker) check(e ast.Expr, s span) {
@@ -203,11 +204,11 @@ func (c *checker) index(root ast.Node, results *types.Tuple) {
 
 			return false
 		case *ast.FuncLit:
-			sig, until, returns := c.signature(n), c.until, c.returns
-			c.until, c.returns = n.Body.End(), false
+			sig, until := c.signature(n), c.until
+			c.until = n.Body.End()
 			c.params = slices.AppendSeq(c.params, sig.Params().Variables())
 			c.index(n.Body, sig.Results())
-			c.until, c.returns = until, returns
+			c.until = until
 
 			return false
 		case *ast.IfStmt:
@@ -232,13 +233,17 @@ func (c *checker) index(root ast.Node, results *types.Tuple) {
 			if s, ok := info.Selections[n]; ok && settings.MatchString(typeutil.TypeName(s.Recv())) {
 				c.settings[c.varOf(n)] = true
 			}
-		case *ast.IndexExpr:
-			if m, ok := typeutil.Under[*types.Map](info.TypeOf(n.X)); ok && isSet(m) {
-				c.lookups = append(c.lookups, lookup{c.since(n.End()), n.X, n.Index})
-			}
 		case *ast.SwitchStmt:
-			if n.Tag != nil {
-				c.cases(n)
+			c.choose(n, results)
+
+			return false
+		case *ast.BlockStmt:
+			c.guards(n.List, n.End())
+		case *ast.CaseClause:
+			c.guards(n.Body, n.End())
+		case *ast.BinaryExpr: // validName(name) && run(name)
+			if n.Op == token.LAND || n.Op == token.LOR {
+				c.proof(n.X, n.Op == token.LAND, span{n.X.End(), n.Y.Pos(), n.Y.End(), false}, nil)
 			}
 		case *ast.TypeSwitchStmt:
 			if a, ok := n.Assign.(*ast.AssignStmt); ok {
@@ -290,10 +295,6 @@ func (c *checker) assign(n *ast.AssignStmt) {
 	}
 
 	switch from := ast.Unparen(n.Rhs[0]).(type) {
-	case *ast.IndexExpr:
-		if len(n.Lhs) == 2 {
-			c.lookups = append(c.lookups, lookup{c.since(n.End()), from.X, from.Index}) // a name that is not in the map gets ok == false
-		}
 	case *ast.CallExpr:
 		if fn := typeutil.CalleeFunc(c.pass.TypesInfo, from); fn != nil && makesSafe(fn) {
 			c.check(n.Lhs[0], c.since(n.End())) // the variable now holds the quoted name
@@ -304,20 +305,9 @@ func (c *checker) assign(n *ast.AssignStmt) {
 // branch indexes an if. What it checks counts for the rest of the function when a
 // bad value leaves or is dealt with, and else only for its body.
 func (c *checker) branch(n *ast.IfStmt, results *types.Tuple) {
-	until, returns := c.until, c.returns
 	sets := assigned(n.Body.List)
-	settled := leaves(n.Body.List) || len(sets) > 0
-
-	if c.affirms(n.Cond) {
-		other, ok := n.Else.(*ast.BlockStmt)
-		settled = ok && leaves(other.List)
-	}
-
-	if !settled {
-		c.until = n.Body.End()
-	}
-
-	c.returns = settled && ends(n.Body.List)
+	leaves := c.leaves(n.Body.List)
+	ends := c.ends(n.Body.List)
 
 	if n.Init != nil {
 		c.index(n.Init, results)
@@ -326,8 +316,8 @@ func (c *checker) branch(n *ast.IfStmt, results *types.Tuple) {
 	c.index(n.Cond, results)
 
 	for _, e := range c.refused(n.Cond) {
-		if leaves(n.Body.List) || slices.Contains(sets, nameOf(e)) {
-			c.check(e, span{n.Cond.End(), n.Body.End(), until, c.returns})
+		if leaves || slices.Contains(sets, nameOf(e)) {
+			c.check(e, span{n.Cond.End(), n.Body.End(), c.until, ends})
 		} else if n.Else != nil {
 			c.check(e, span{n.Cond.End(), n.Else.Pos(), n.Else.End(), false})
 		}
@@ -335,7 +325,19 @@ func (c *checker) branch(n *ast.IfStmt, results *types.Tuple) {
 
 	c.check(c.compared(n.Cond, token.LOR, token.EQL), span{n.Cond.End(), n.Cond.End(), n.Body.End(), false})
 
-	c.until, c.returns = until, returns
+	good := span{n.Cond.End(), n.Cond.End(), n.Body.End(), false}
+	if other, ok := n.Else.(*ast.BlockStmt); ok && c.leaves(other.List) {
+		good.until = c.until
+	}
+	c.proof(n.Cond, true, good, nil)
+	if leaves || c.collectsError(n) {
+		c.proof(n.Cond, false, span{n.Cond.End(), n.Body.End(), c.until, ends}, nil)
+	} else if len(sets) > 0 {
+		c.proof(n.Cond, false, span{n.Cond.End(), n.Body.End(), c.until, false}, sets)
+	} else if n.Else != nil {
+		c.proof(n.Cond, false, span{n.Cond.End(), n.Else.Pos(), n.Else.End(), false}, nil)
+	}
+
 	c.index(n.Body, results)
 
 	if n.Else != nil {
@@ -343,20 +345,213 @@ func (c *checker) branch(n *ast.IfStmt, results *types.Tuple) {
 	}
 }
 
-// affirms reports a condition that is true for a good value: valid(name), err == nil.
-func (c *checker) affirms(cond ast.Expr) bool {
+// collectsError recognizes a validator that accumulates the failures for a later return.
+func (c *checker) collectsError(n *ast.IfStmt) bool {
+	b, ok := ast.Unparen(n.Cond).(*ast.BinaryExpr)
+	if !ok || b.Op != token.NEQ || !c.pass.TypesInfo.Types[b.Y].IsNil() {
+		return false
+	}
+	err := c.varOf(b.X)
+	if err == nil || !typeutil.IsError(err.Type()) {
+		return false
+	}
+	for _, stmt := range n.Body.List {
+		a, ok := stmt.(*ast.AssignStmt)
+		if !ok || len(a.Rhs) != 1 {
+			continue
+		}
+		call, ok := ast.Unparen(a.Rhs[0]).(*ast.CallExpr)
+		if ok && len(call.Args) == 2 && c.varOf(call.Args[1]) == err && c.pass.TypesInfo.Uses[typeutil.UsedIdent(call.Fun)] == types.Universe.Lookup("append") {
+			return true
+		}
+	}
+	return false
+}
+
+// proof records only tests that must have succeeded on this path. A lookup
+// or a validation call alone proves nothing until its result is checked.
+func (c *checker) proof(cond ast.Expr, yes bool, scope span, replaced []string) {
 	switch e := ast.Unparen(cond).(type) {
 	case *ast.UnaryExpr:
-		return e.Op != token.NOT
-	case *ast.BinaryExpr:
-		if e.Op == token.LAND || e.Op == token.LOR {
-			return c.affirms(e.X) && c.affirms(e.Y)
+		if e.Op == token.NOT {
+			c.proof(e.X, !yes, scope, replaced)
 		}
+	case *ast.BinaryExpr:
+		switch e.Op {
+		case token.LAND, token.LOR:
+			if yes == (e.Op == token.LAND) {
+				c.proof(e.X, yes, scope, replaced)
+				c.proof(e.Y, yes, scope, replaced)
+			}
+		default:
+			c.comparison(e, yes, scope, replaced)
+		}
+	default:
+		if yes {
+			c.vouch(e, scope, replaced)
+		}
+	}
+}
 
-		return e.Op == token.EQL && c.pass.TypesInfo.Types[e.Y].IsNil()
+// comparison reads the answer of a test against a constant: validate(name) == nil, validName(name) == false,
+// slices.Index(list, name) >= 0, parseOrder(name) != "".
+func (c *checker) comparison(b *ast.BinaryExpr, yes bool, scope span, replaced []string) {
+	y := c.pass.TypesInfo.Types[b.Y]
+	isEqual := yes == (b.Op == token.EQL)
+
+	switch {
+	case y.IsNil(): // an error is nil for a good value, and a pointer for a bad one
+		if isEqual == typeutil.IsError(c.pass.TypesInfo.TypeOf(b.X)) {
+			c.vouch(b.X, scope, replaced)
+		}
+	case y.Value == nil:
+	case y.Value.Kind() == constant.Bool:
+		c.proof(b.X, isEqual == constant.BoolVal(y.Value), scope, replaced)
+	default:
+		if constant.Compare(c.missing(b, y.Value), b.Op, y.Value) != yes {
+			c.vouch(b.X, scope, replaced)
+		}
+	}
+}
+
+// missing is what the left side of b answers for a value that isn't there: "", and -1, as slices.Index does. A
+// function of the program's own can say 0 too, and one that is held against 0 does.
+func (c *checker) missing(b *ast.BinaryExpr, y constant.Value) constant.Value {
+	if y.Kind() == constant.String {
+		return constant.MakeString("")
 	}
 
-	return true
+	from, _ := c.answer(b.X)
+	call, _ := from.(*ast.CallExpr)
+
+	isIndex := typeutil.IsFunc(typeutil.CalleeFunc(c.pass.TypesInfo, call), "slices", "Index")
+	if (b.Op == token.EQL || b.Op == token.NEQ) && constant.Sign(y) == 0 && !isIndex {
+		return constant.MakeInt64(0)
+	}
+
+	return constant.MakeInt64(-1)
+}
+
+// answer returns the call or the lookup that e is the result of. In _, ok := set[key] and err := validate(key) that
+// is the last thing the variable got before e asks it, and nil when only some ways to e gave it that.
+func (c *checker) answer(e ast.Expr) (ast.Expr, int) {
+	e = ast.Unparen(e)
+	if _, isVariable := e.(*ast.Ident); !isVariable {
+		return e, 0
+	}
+
+	v := c.varOf(e)
+
+	held := c.holds[v]
+	if slices.ContainsFunc(held, func(val value) bool { return val.expr == nil }) {
+		return nil, 0 // written through a pointer
+	}
+
+	for _, last := range slices.Backward(held) {
+		// What a caller gives stands before the parameter, or after e.
+		if last.expr.Pos() < v.Pos() || e.Pos() < last.expr.End() {
+			continue
+		}
+
+		always, isReturned := c.passedBy(last.expr, e.Pos())
+		if isReturned {
+			continue
+		}
+
+		if !always || last.filled || last.joined {
+			break
+		}
+
+		return ast.Unparen(last.expr), last.result
+	}
+
+	return nil, 0
+}
+
+// passedBy reports whether every way to pos runs e before it, and whether e is what a return gives, which no way to
+// pos runs.
+func (c *checker) passedBy(e ast.Expr, pos token.Pos) (always, isReturned bool) {
+	always = true
+
+	ast.Inspect(c.around, func(n ast.Node) bool {
+		if n == nil || e.Pos() < n.Pos() || n.End() < e.End() {
+			return false
+		}
+
+		switch n.(type) {
+		case *ast.BlockStmt, *ast.CaseClause, *ast.CommClause:
+			always = always && n.Pos() <= pos && pos < n.End()
+		}
+
+		if stmt, ok := n.(ast.Stmt); ok {
+			_, isReturned = stmt.(*ast.ReturnStmt)
+		}
+
+		return true
+	})
+
+	return always, isReturned
+}
+
+// vouch notes what the yes of e says about a value. Writes to it count since the test was made.
+func (c *checker) vouch(e ast.Expr, scope span, replaced []string) {
+	from, result := c.answer(e)
+	if from == nil {
+		return
+	}
+
+	scope.since = from.End()
+	accept := func(arg ast.Expr) bool { return replaced == nil || slices.Contains(replaced, nameOf(arg)) }
+
+	switch x := from.(type) {
+	case *ast.IndexExpr:
+		if m, ok := typeutil.Under[*types.Map](c.pass.TypesInfo.TypeOf(x.X)); ok && (result == 1 || isSet(m)) && accept(x.Index) {
+			c.lookups = append(c.lookups, lookup{scope, x.X, x.Index})
+		}
+	case *ast.CallExpr:
+		fn := typeutil.CalleeFunc(c.pass.TypesInfo, x)
+		if fn == nil {
+			return
+		}
+		switch {
+		case typeutil.IsFunc(fn, "slices", "Contains"), typeutil.IsFunc(fn, "slices", "Index"):
+			if len(x.Args) == 2 && accept(x.Args[1]) {
+				c.lookups = append(c.lookups, lookup{scope, x.Args[0], x.Args[1]})
+			}
+		case typeutil.IsFunc(fn, "errors", "Join"): // nil when all of them are
+			for _, err := range x.Args {
+				c.vouch(err, scope, replaced)
+			}
+		case isCheck(fn):
+			for _, arg := range c.parts(x) {
+				if accept(arg) {
+					c.check(arg, scope)
+				}
+			}
+		}
+	}
+}
+
+// guards notes what a call that stands alone checks, when it gives no answer or says that it must: a bad
+// value ends the function in mustValid(name) itself.
+func (c *checker) guards(list []ast.Stmt, end token.Pos) {
+	for _, stmt := range list {
+		alone, ok := stmt.(*ast.ExprStmt)
+		if !ok {
+			continue
+		}
+
+		call, _ := ast.Unparen(alone.X).(*ast.CallExpr)
+
+		fn := typeutil.CalleeFunc(c.pass.TypesInfo, call)
+		if fn == nil || !isCheck(fn) || fn.Signature().Results().Len() > 0 && !strings.HasPrefix(strings.ToLower(fn.Name()), "must") {
+			continue
+		}
+
+		for _, arg := range c.parts(call) {
+			c.check(arg, span{stmt.End(), stmt.End(), end, false})
+		}
+	}
 }
 
 // refused returns the values that are one of our constants when cond is false:
@@ -387,6 +582,62 @@ func (c *checker) compared(cond ast.Expr, and, op token.Token) ast.Expr {
 	return nil
 }
 
+func (c *checker) choose(s *ast.SwitchStmt, results *types.Tuple) {
+	if s.Init != nil {
+		c.index(s.Init, results)
+	}
+
+	if s.Tag != nil {
+		c.index(s.Tag, results)
+		c.cases(s)
+	} else {
+		c.conditions(s)
+	}
+
+	c.index(s.Body, results)
+}
+
+// conditions reads a switch without a tag as an if with an else for each case: a case runs when its own
+// condition holds, and those before it don't.
+func (c *checker) conditions(s *ast.SwitchStmt) {
+	var (
+		passes  []ast.Expr // the cases that go on after the switch
+		refused = s.End()  // how far what no case names doesn't
+	)
+
+	for _, stmt := range s.Body.List {
+		clause, _ := stmt.(*ast.CaseClause)
+		until := c.keptFrom(s, clause.Body)
+
+		if clause.List == nil {
+			refused = until
+
+			continue
+		}
+
+		after := span{clause.End(), clause.End(), s.End(), false}
+		if len(passes) == 0 {
+			after.until, after.returns = until, c.ends(clause.Body)
+		}
+
+		for _, cond := range clause.List {
+			c.proof(cond, false, after, nil)
+
+			if len(clause.List) == 1 {
+				c.proof(cond, true, span{clause.Colon, clause.Colon, clause.End(), false}, nil)
+			}
+		}
+
+		if until == s.End() {
+			passes = append(passes, clause.List...)
+		}
+	}
+
+	if len(passes) == 1 {
+		c.proof(passes[0], true, span{s.End(), s.End(), refused, false}, nil)
+	}
+}
+
 // cases notes that the tag is one of our constants: in each case that lists only
 // constants, and after the switch when the default leaves or sets it again.
 func (c *checker) cases(s *ast.SwitchStmt) {
@@ -400,10 +651,71 @@ func (c *checker) cases(s *ast.SwitchStmt) {
 			if !slices.ContainsFunc(clause.List, isOther) {
 				c.check(s.Tag, span{s.Tag.End(), clause.Pos(), clause.End(), false})
 			}
-		case leaves(clause.Body), slices.Contains(assigned(clause.Body), nameOf(s.Tag)):
-			c.check(s.Tag, span{s.Tag.End(), s.End(), c.until, ends(clause.Body)})
+		case slices.Contains(assigned(clause.Body), nameOf(s.Tag)):
+			c.check(s.Tag, span{s.Tag.End(), s.End(), c.until, c.ends(clause.Body)})
+		default:
+			c.check(s.Tag, span{s.Tag.End(), s.End(), c.keptFrom(s, clause.Body), c.ends(clause.Body)})
 		}
 	}
+}
+
+// keptFrom returns the end of the code that a value doesn't get to after body, a case of s: the function after a
+// return, and the loop after a continue. It is the end of s when the code below s runs, as after a break or a goto.
+func (c *checker) keptFrom(s *ast.SwitchStmt, body []ast.Stmt) token.Pos {
+	if !c.leaves(body) {
+		return s.End()
+	}
+
+	until := c.until
+
+	for _, stmt := range body {
+		for n := range ast.Preorder(stmt) {
+			branch, ok := n.(*ast.BranchStmt)
+			if !ok {
+				continue
+			}
+
+			if branch.Tok == token.GOTO || branch.Tok == token.FALLTHROUGH {
+				return s.End()
+			}
+
+			if end := c.jumpEnd(branch); end >= s.End() { // and not that of a loop in body
+				until = min(until, end)
+			}
+		}
+	}
+
+	return until
+}
+
+// jumpEnd returns the end of the statement that a break or a continue ends or goes on with.
+func (c *checker) jumpEnd(branch *ast.BranchStmt) token.Pos {
+	var end token.Pos
+
+	ast.Inspect(c.around, func(n ast.Node) bool {
+		if n == nil || branch.Pos() < n.Pos() || n.End() < branch.End() {
+			return false
+		}
+
+		var isTarget bool
+
+		switch n := n.(type) {
+		case *ast.LabeledStmt:
+			isTarget = branch.Label != nil && n.Label.Name == branch.Label.Name
+		case *ast.ForStmt, *ast.RangeStmt:
+			isTarget = branch.Label == nil
+		case *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
+			isTarget = branch.Label == nil && branch.Tok == token.BREAK
+		}
+
+		if isTarget {
+			end = n.End()
+		}
+
+		return true
+	})
+
+	return end
 }
 
 func (c *checker) fields(lit *ast.CompositeLit) {
@@ -495,17 +807,9 @@ func (c *checker) follow(call *ast.CallExpr) {
 		if len(parts) == 2 {
 			c.give(c.varOf(parts[0]), value{expr: parts[1], joined: true})
 		}
-	case name == "slices.Contains", name == "slices.Index":
-		if len(call.Args) == 2 {
-			c.lookups = append(c.lookups, lookup{c.since(call.End()), call.Args[0], call.Args[1]})
-		}
-	case isCheck(fn):
-		for _, a := range parts {
-			c.check(a, c.since(call.End()))
-		}
 	}
 
-	if at := queryArg(fn); at >= 0 && at < len(args) {
+	if at := queryArg(fn); at >= 0 && at < len(args) && isQueryText(c.pass.TypesInfo, fn, args[at]) {
 		c.queries = append(c.queries, value{expr: args[at]})
 		c.asks[c.around] = true
 	}
@@ -572,23 +876,36 @@ func (c *checker) fill(call *ast.CallExpr, decodes bool) {
 }
 
 // leaves reports code that doesn't go on after its last statement.
-func leaves(body []ast.Stmt) bool {
+func (c *checker) leaves(body []ast.Stmt) bool {
 	_, isBranch := last(body).(*ast.BranchStmt)
 
-	return isBranch || ends(body)
+	return isBranch || c.ends(body)
 }
 
-var stops = regexp.MustCompile(`^(?:panic|(?:.*\.)?(?:Fatal|Panic|Exit|Goexit)\w*)$`)
+var (
+	stops = regexp.MustCompile(`^(?:os\.Exit|runtime\.Goexit)$`)
+	// fatal names what a logger does last: log.Fatalf, logrus.Panicln, Fatalw of zap's sugared one.
+	fatal = regexp.MustCompile(`^(?:Fatal|Panic)(?:f|ln|w|Fn|Context)?$`)
+)
 
 // ends reports code that ends its function.
-func ends(body []ast.Stmt) bool {
+func (c *checker) ends(body []ast.Stmt) bool {
 	switch end := last(body).(type) {
 	case *ast.ReturnStmt:
 		return true
 	case *ast.ExprStmt:
-		call, ok := end.X.(*ast.CallExpr)
+		call, ok := ast.Unparen(end.X).(*ast.CallExpr)
+		if !ok {
+			return false
+		}
+		info := c.pass.TypesInfo
+		if fn := typeutil.CalleeFunc(info, call); fn != nil {
+			isLogger := fn.Signature().Recv() != nil || fn.Pkg() != c.pass.Pkg
 
-		return ok && stops.MatchString(types.ExprString(call.Fun))
+			return stops.MatchString(fn.FullName()) || isLogger && fatal.MatchString(fn.Name())
+		}
+		id, ok := ast.Unparen(call.Fun).(*ast.Ident)
+		return ok && info.Uses[id] == types.Universe.Lookup("panic")
 	}
 
 	return false

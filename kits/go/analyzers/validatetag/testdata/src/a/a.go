@@ -19,6 +19,10 @@ type Item struct{ SKU string }
 
 type Base struct{ Name string }
 
+type Stringer interface{ String() string }
+
+type Empty interface{}
+
 type Tagged struct{ Tags []string }
 
 type Good struct {
@@ -49,7 +53,9 @@ type Good struct {
 	Mine     string   `validate:"slug"`
 	Next     string   `validate:"uuid8"`
 	Amount   Money    `validate:"min=1,datetime"`
-	Any      any      `validate:"min=1,dive"`
+	Any      any      `json:"-" validate:"min=1,dive"`
+	Anything any      `json:"anything" validate:"required,eqfield=Name"`
+	Named    Stringer `json:"named" validate:"min=1"`
 	Promoted string   `validate:"eqfield=Name,nefield=Base.Name"`
 	Indexed  string   `validate:"eqfield=Tags[0]"`
 	Ended    []string `validate:"dive,min=1,endkeys"`
@@ -122,6 +128,17 @@ type Bad struct {
 	AV    map[string][]int `validate:"unique"`                  // want `"unique" on a list of \[\]int: validator panics, it cannot hash them`
 	AW    []Tagged         `validate:"unique=Tags"`             // want `unique=Tags on a list of a.Tagged: Tags is a \[\]string, and validator panics, it cannot hash it`
 	AX    uint             `validate:"oneof=1 -1"`              // want `oneof value "-1" never equals an integer field`
+}
+
+// JSON fills an any with whatever kind the caller sent.
+type Sent struct {
+	Meta  any            `json:"meta" validate:"min=1"`                          // want `"min" on a field of type any: validator panics when the document sends another kind, such as true: give the field a type`
+	Bare  any            `validate:"datetime=2006-01-02"`                        // want `"datetime" on a field of type any`
+	Ptr   *interface{}   `validate:"omitempty,len=3"`                            // want `"len" on a field of type \*interface\{\}`
+	Items []any          `json:"items" validate:"dive,gt=0"`                     // want `"gt" on a field of type any`
+	Keyed map[string]any `json:"keyed" validate:"dive,keys,min=1,endkeys,max=5"` // want `"max" on a field of type any`
+	Dived any            `json:"dived" validate:"dive"`
+	Named Empty          `json:"named" validate:"min=1"`
 }
 
 type Forms[T any] struct {

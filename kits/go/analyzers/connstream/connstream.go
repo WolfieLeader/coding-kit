@@ -1,5 +1,6 @@
-// Package connstream reports a stream decoder, or io.ReadAll, reading straight
-// from a network connection, where the peer decides how much is read.
+// Package connstream reports a stream decoder, io.ReadAll, or a bufio.Reader's
+// ReadString or ReadBytes, reading straight from a network connection, where the
+// peer decides how much is read.
 //
 // encoding/json, encoding/json/jsontext, encoding/gob and encoding/xml
 // decoders buffer a whole value before they return it, so a peer that sends
@@ -7,12 +8,14 @@
 // jsontext.WithByteLimit is still commented out
 // (src/encoding/json/jsontext/options.go:272-304). A connection is a value
 // whose type has the net.Conn methods Read, LocalAddr, RemoteAddr and
-// SetReadDeadline, read directly or through bufio.NewReader(conn).
+// SetReadDeadline, read directly or through bufio.NewReader(conn). A type that
+// embeds a connection and has a Read of its own can count there, so it is none.
 package connstream
 
 import (
 	"go/ast"
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
@@ -24,7 +27,7 @@ import (
 // Analyzer reports unbounded stream reads from network connections.
 var Analyzer = &analysis.Analyzer{
 	Name:     "connstream",
-	Doc:      "report json, gob and xml decoders and io.ReadAll reading straight from a net.Conn",
+	Doc:      "report json, gob and xml decoders, io.ReadAll and bufio's ReadString reading straight from a net.Conn",
 	Requires: []*analysis.Analyzer{inspect.Analyzer},
 	Run:      run,
 }
@@ -35,6 +38,8 @@ const (
 		"read from io.LimitReader(conn, max)"
 	readAllMessage = "io.ReadAll on a raw connection reads as much as the peer sends: read at most n+1 bytes " +
 		"(io.LimitReader(conn, n+1)) and return an error when more than n arrive"
+	lineMessage = " on a raw connection keeps all that the peer sends before the delimiter: use ReadSlice, which fails " +
+		"with bufio.ErrBufferFull once the buffer is full, or a bufio.Scanner"
 )
 
 func run(pass *analysis.Pass) (any, error) {
@@ -54,6 +59,12 @@ func run(pass *analysis.Pass) (any, error) {
 			var message string
 
 			switch {
+			case typeutil.IsMethod(fn, "bufio", "Reader", "ReadString"), typeutil.IsMethod(fn, "bufio", "Reader", "ReadBytes"):
+				if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok && fromConn(pass.TypesInfo, sel.X, stack[1], nil) {
+					pass.Report(analysis.Diagnostic{Pos: call.Pos(), Message: fn.Name() + lineMessage})
+				}
+
+				return true
 			case typeutil.IsFunc(fn, "io", "ReadAll"):
 				message = readAllMessage
 			case typeutil.IsFunc(fn, "encoding/json", "NewDecoder"), typeutil.IsFunc(fn, "encoding/json/jsontext", "NewDecoder"),
@@ -64,7 +75,7 @@ func run(pass *analysis.Pass) (any, error) {
 				return true
 			}
 
-			if len(call.Args) > 0 && fromConn(pass.TypesInfo, call.Args[0], stack) {
+			if len(call.Args) > 0 && fromConn(pass.TypesInfo, call.Args[0], stack[1], nil) {
 				pass.Report(analysis.Diagnostic{Pos: call.Pos(), Message: message})
 			}
 
@@ -73,82 +84,70 @@ func run(pass *analysis.Pass) (any, error) {
 	})
 }
 
-// fromConn says whether e is a connection, bufio.NewReader of one, or a
-// variable set to bufio.NewReader of one in the enclosing function.
-func fromConn(info *types.Info, e ast.Expr, stack []ast.Node) bool {
+// fromConn says whether e is a connection, bufio.NewReader of one, or a variable
+// that decl gives nothing else. seen holds the variables on the way to e.
+func fromConn(info *types.Info, e ast.Expr, decl ast.Node, seen []types.Object) bool {
 	e = ast.Unparen(e)
 	if isConn(info.TypeOf(e)) {
 		return true
 	}
 
-	if call, ok := e.(*ast.CallExpr); ok {
-		return isBufferedConn(info, call)
-	}
+	switch e := e.(type) {
+	case *ast.CallExpr:
+		fn := typeutil.CalleeFunc(info, e)
+		handsOn := typeutil.IsFunc(fn, "bufio", "NewReader") || typeutil.IsFunc(fn, "bufio", "NewReaderSize") || info.Types[e.Fun].IsType()
 
-	id, ok := e.(*ast.Ident)
-	if !ok || info.Uses[id] == nil {
-		return false
-	}
-
-	obj := info.Uses[id]
-
-	for _, n := range stack {
-		switch n := n.(type) {
-		case *ast.FuncDecl:
-			if n.Body != nil && setToBufferedConn(info, n.Body, obj) {
-				return true
-			}
-		case *ast.FuncLit:
-			if setToBufferedConn(info, n.Body, obj) {
-				return true
-			}
+		return handsOn && len(e.Args) > 0 && fromConn(info, e.Args[0], decl, seen)
+	case *ast.Ident:
+		obj := info.Uses[e]
+		if obj == nil || slices.Contains(seen, obj) {
+			return obj != nil // r = bufio.NewReader(r): as sure as the rest of r
 		}
+
+		values := given(info, decl, obj)
+
+		return len(values) > 0 && !slices.ContainsFunc(values, func(value ast.Expr) bool {
+			return !fromConn(info, value, decl, append(seen, obj))
+		})
 	}
 
 	return false
 }
 
-// setToBufferedConn says whether body sets obj to bufio.NewReader of a
-// connection.
-func setToBufferedConn(info *types.Info, body *ast.BlockStmt, obj types.Object) bool {
-	found := false
+// given returns what decl gives to obj.
+func given(info *types.Info, decl ast.Node, obj types.Object) []ast.Expr {
+	var values []ast.Expr
 
-	ast.Inspect(body, func(n ast.Node) bool {
-		assign, ok := n.(*ast.AssignStmt)
-		if !ok || len(assign.Lhs) != len(assign.Rhs) {
-			return !found
-		}
-
-		for i, lhs := range assign.Lhs {
-			lid, isIdent := lhs.(*ast.Ident)
-			call, isCall := ast.Unparen(assign.Rhs[i]).(*ast.CallExpr)
-
-			if isIdent && isCall && info.ObjectOf(lid) == obj && isBufferedConn(info, call) {
-				found = true
+	for n := range ast.Preorder(decl) {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			for i, name := range n.Lhs {
+				if id, ok := name.(*ast.Ident); ok && info.ObjectOf(id) == obj {
+					values = append(values, n.Rhs[min(i, len(n.Rhs)-1)])
+				}
+			}
+		case *ast.ValueSpec:
+			for i, name := range n.Names {
+				if len(n.Values) > 0 && info.Defs[name] == obj {
+					values = append(values, n.Values[min(i, len(n.Values)-1)])
+				}
 			}
 		}
+	}
 
-		return !found
-	})
-
-	return found
-}
-
-func isBufferedConn(info *types.Info, call *ast.CallExpr) bool {
-	fn := typeutil.CalleeFunc(info, call)
-
-	return (typeutil.IsFunc(fn, "bufio", "NewReader") || typeutil.IsFunc(fn, "bufio", "NewReaderSize")) &&
-		len(call.Args) > 0 && isConn(info.TypeOf(call.Args[0]))
+	return values
 }
 
 // isConn says whether t has the methods that mark a net.Conn.
 func isConn(t types.Type) bool {
-	methods := types.NewMethodSet(t)
-	if _, isInterface := t.Underlying().(*types.Interface); !isInterface {
-		methods = types.NewMethodSet(types.NewPointer(t))
-		if _, isPointer := t.(*types.Pointer); isPointer {
-			methods = types.NewMethodSet(t)
-		}
+	base := types.Unalias(t)
+	if ptr, isPointer := base.(*types.Pointer); isPointer {
+		base = types.Unalias(ptr.Elem())
+	}
+
+	methods := types.NewMethodSet(base)
+	if !types.IsInterface(base) {
+		methods = types.NewMethodSet(types.NewPointer(base))
 	}
 
 	for _, name := range []string{"Read", "LocalAddr", "RemoteAddr", "SetReadDeadline"} {
@@ -157,5 +156,21 @@ func isConn(t types.Type) bool {
 		}
 	}
 
-	return true
+	return !countsItself(base, methods.Lookup(nil, "Read"))
+}
+
+// countsItself reports a type that embeds a connection, and whose Read is its own.
+func countsItself(t types.Type, read *types.Selection) bool {
+	str, ok := typeutil.Under[*types.Struct](t)
+	if !ok || len(read.Index()) > 1 {
+		return false
+	}
+
+	for field := range str.Fields() {
+		if field.Embedded() && isConn(field.Type()) {
+			return true
+		}
+	}
+
+	return false
 }

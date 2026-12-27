@@ -16,6 +16,9 @@ var signIns = []string{"BasicAuth", "Cookie", "Cookies", "CookiesNamed"}
 // HeaderRead returns the name of the header that e reads: Origin for
 // r.Header.Get("origin"), c.GetHeader("Origin") of Gin and c.Get("Origin") of Fiber.
 func (s *Scope) HeaderRead(e ast.Expr) string {
+	if index, ok := ast.Unparen(e).(*ast.IndexExpr); ok && typeutil.IsNamedType(s.Info.TypeOf(index.X), "net/http", "Header") {
+		return http.CanonicalHeaderKey(s.Text(index.Index))
+	}
 	call, ok := ast.Unparen(e).(*ast.CallExpr)
 	if !ok {
 		return ""
