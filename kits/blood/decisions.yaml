@@ -28,7 +28,7 @@ checks:
   - id: file-path
     why: std.sys.Fs opens the path it gets, and std.path.join keeps every `..` in it, so a name from a request can walk out of the folder.
   - id: program-option
-    why: std.sys runs a program without a shell, and the program still reads a value that starts with a - as an option. git, curl and tar have options that run a command.
+    why: std.sys runs a program without a shell, with a list of arguments or a ShBuilder, and the program still reads a value that starts with a - as an option. git, curl and tar have options that run a command.
   - id: request-url
     why: http.Client refuses private addresses, and calls any other site for whoever picks it. Nothing looks at a Location header, and //evil.example passes a check for a / at the start.
   - id: host-link
@@ -60,7 +60,7 @@ checks:
   - id: dropped-check
     why: unused_pure_result knows only functions that ask for no service, and a check of who may do what asks the database.
   - id: secret-type
-    why: std.Redacted has no ==, prints <REDACTED>, and doesn't fit in a log field. A secret kept as str loses all three, and so does one that expose() puts in a log line or an answer.
+    why: std.Redacted has no ==, prints <REDACTED>, and doesn't fit in a log field. A secret kept as str loses all three, and so does one that expose() or into_inner() puts in a log line, an answer or beside ==.
   - id: deadline-off
     why: The HTTP client has a deadline by default, and total_ms 0 is how a caller turns it off for a request that isn't a stream.
   - id: stop-signal

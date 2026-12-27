@@ -126,3 +126,8 @@ export function problem({ bad, expected }: Case, reported: ReadonlySet<string>):
     return "agrees now, so drop its known difference";
   return [...silent.map((place) => `doesn't report ${place}`), ...extra.map((place) => `reports ${place}`)].join(", ");
 }
+
+/** An unrelated report elsewhere in the file does not close a gap. */
+export function gapProblem({ bad }: Case, place: string, rule: string): string | undefined {
+  return bad.includes(place) ? `${rule} reports ${place}, so replace "nothing yet"` : undefined;
+}

@@ -25,7 +25,7 @@ Command-line tools used by coding agents and human developers across search, str
 ## Method
 
 - Repository stars, SPDX license IDs, primary languages, descriptions, and latest push dates were queried through the GitHub REST API on 2026-12-18.
-- Pinned versions in [kits/repo/tools/tools.tsv](../../kits/repo/tools/tools.tsv) are cross-referenced where a tool is already installed by `agentic-kit`.
+- Pinned versions in [kits/repo/tools/tools.tsv](../../kits/repo/tools/tools.tsv) are cross-referenced where a tool is already installed by `coding-kit`.
 - Quotes in [cli-vs-mcp.md](cli-vs-mcp.md) are verbatim from the primary posts read on 2026-12-18 or 2026-12-13 (dated beside each quote).
 
 ## Coverage limits

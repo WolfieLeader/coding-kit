@@ -1,10 +1,8 @@
 # A secret is compared in constant time
 
-`===` and `==` stop at the first character that differs, so the time they take tells an attacker how much of a guess was right. Compare with `crypto.timingSafeEqual` or `subtle.ConstantTimeCompare`.
+`===` and `==` stop at the first character that differs, so the time they take tells an attacker how much of a guess was right. Compare with `crypto.timingSafeEqual`, `subtle.ConstantTimeCompare`, or the `eq_str` of a `std.Redacted`.
 
-Checked by `no-plain-secret-compare` (TypeScript) and `secretequal` (Go).
-
-> **No Blood case:** `secret-type` refuses a secret that is plain text, and a `std.Redacted` one has no `==`.
+Checked by `no-plain-secret-compare` (TypeScript), `secretequal` (Go) and `secret-type` (Blood).
 
 ## Bad: a caller's API key
 
@@ -17,6 +15,14 @@ package auth
 
 func allowed(apiKey, stored string) bool {
 	return apiKey == stored // bad
+}
+```
+
+```blood
+namespace app
+
+pub fn is_allowed(api_key: std.Redacted<str>, given: str) -> bool {
+    api_key.expose() == given // bad
 }
 ```
 
@@ -36,7 +42,19 @@ func wrong(password string, c config) bool {
 }
 ```
 
+```blood
+namespace app
+
+pub struct Config { password: std.Redacted<str> }
+
+pub fn is_wrong(password: std.Redacted<str>, config: Config) -> bool {
+    password.expose() != config.password.expose() // bad
+}
+```
+
 ## Bad: a webhook signature against the HMAC we computed
+
+> **Blood differs:** `secret-type` knows a secret by its `std.Redacted`, and `hmac_sha256` gives plain bytes.
 
 ```ts
 import { createHmac } from "node:crypto";
@@ -64,6 +82,15 @@ func verify(body, key []byte, header string) bool {
 }
 ```
 
+```blood
+namespace app
+
+pub fn is_signed(body: [u8], key: [u8], header: str) -> bool {
+    let expected = std.enc.hex_str(std.crypto.hmac_sha256(key, body))
+    header == expected // bad
+}
+```
+
 ## Bad: the bytes of a secret
 
 ```ts
@@ -77,6 +104,14 @@ import "bytes"
 
 func allowed(apiKey, stored []byte) bool {
 	return bytes.Equal(apiKey, stored) // bad
+}
+```
+
+```blood
+namespace app
+
+pub fn is_allowed(move api_key: std.Redacted<Vec<u8>>, given: Vec<u8>) -> bool {
+    api_key.into_inner() == given // bad
 }
 ```
 
@@ -95,6 +130,14 @@ import "net/http"
 
 func allowed(r *http.Request, sessionToken string) bool {
 	return r.Header.Get("Authorization") == sessionToken // bad
+}
+```
+
+```blood
+namespace app
+
+pub fn is_allowed(req: http.Request, session_token: std.Redacted<str>) -> bool {
+    (req.header("authorization") ?? "") == "Bearer ${session_token.expose()}" // bad
 }
 ```
 
@@ -117,6 +160,12 @@ func allowed(token, stored []byte) bool {
 }
 ```
 
+```blood
+namespace app
+
+pub fn is_allowed(token: std.Redacted<str>, given: str) -> bool { token.eq_str(given) }
+```
+
 ## Look-alike: is there a token at all
 
 ```ts
@@ -129,6 +178,12 @@ package auth
 func missing(token string) bool {
 	return token == ""
 }
+```
+
+```blood
+namespace app
+
+pub fn is_missing(token: std.Redacted<str>) -> bool { token.expose() == "" || token.expose().len() == 0 }
 ```
 
 ## Look-alike: a new password typed twice
@@ -147,7 +202,17 @@ func matches(f form) bool {
 }
 ```
 
+```blood
+namespace app
+
+pub struct Form { password: std.Redacted<str>, password_confirm: std.Redacted<str> }
+
+pub fn is_match(form: Form) -> bool { form.password.expose() == form.password_confirm.expose() }
+```
+
 ## Look-alike: a pagination cursor
+
+> **No Blood case:** a cursor is no `std.Redacted`, and nothing else is reported.
 
 ```ts
 export const done = (nextPageToken: string, last: string) => nextPageToken === last;
@@ -164,6 +229,8 @@ func done(nextPageToken, last string) bool {
 ## Look-alike: a word of a text
 
 > **No TypeScript case:** `token === wanted` is as likely to compare a secret there, and the file doesn't say.
+>
+> **No Blood case:** a word is no `std.Redacted`.
 
 ```go
 package search
@@ -174,6 +241,8 @@ func matches(term, token string) bool {
 ```
 
 ## Look-alike: the name or kind of a secret
+
+> **No Blood case:** the kind of a secret is no `std.Redacted`.
 
 ```ts
 export const same = (tokenType: string, wanted: string) => tokenType === wanted;
@@ -212,6 +281,14 @@ func unchanged(file []byte, checksum string) bool {
 }
 ```
 
+```blood
+namespace app
+
+pub fn is_unchanged(file: std.Redacted<Vec<u8>>, checksum: str) -> bool {
+    std.enc.hex_str(std.crypto.sha256(file.expose().view_of())) == checksum
+}
+```
+
 ## Look-alike: did our own stored token change
 
 ```ts
@@ -227,6 +304,14 @@ type row struct{ Token string }
 func rotated(row, current row) bool {
 	return row.Token != current.Token
 }
+```
+
+```blood
+namespace app
+
+pub struct Row { token: std.Redacted<str> }
+
+pub fn is_rotated(row: Row, current: Row) -> bool { row.token.expose() != current.token.expose() }
 ```
 
 ## Look-alike: did anything change
@@ -245,5 +330,15 @@ type session struct{ RefreshToken, AccessToken string }
 
 func changed(next, old session) bool {
 	return next.RefreshToken != old.RefreshToken || next.AccessToken != old.AccessToken
+}
+```
+
+```blood
+namespace app
+
+pub struct Session { refresh_token: std.Redacted<str>, access_token: std.Redacted<str> }
+
+pub fn has_changed(next: Session, old: Session) -> bool {
+    next.refresh_token.expose() != old.refresh_token.expose() || next.access_token.expose() != old.access_token.expose()
 }
 ```

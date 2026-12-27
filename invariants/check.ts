@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 
 import type { Found } from "../corpus/lint.ts";
-import { type Invariant, type Language, LANGUAGES, parseInvariant, problem } from "./cases.ts";
+import { gapProblem, type Invariant, type Language, LANGUAGES, parseInvariant, problem } from "./cases.ts";
 import { blood, go, typeScript } from "./kits.ts";
 
 const [only] = process.argv.slice(2);
@@ -88,10 +88,14 @@ try {
         const place = ({ file, line }: Found): string => `${file.slice(folder.length)}:${String(line)}`;
         const refused = named.includes("blood check") ? undefined : reports.find(({ rule }) => rule === "blood check");
         const wrong =
-          refused === undefined
-            ? named.length > 0 && problem(one, new Set(reports.filter(({ rule }) => named.includes(rule)).map(place)))
-            : `doesn't compile at ${place(refused)}`;
-        if (wrong === false || wrong === undefined) continue;
+          refused !== undefined
+            ? `doesn't compile at ${place(refused)}`
+            : named.length === 0
+              ? reports
+                  .map((report) => gapProblem(one, place(report), report.rule))
+                  .find((issue) => issue !== undefined)
+              : problem(one, new Set(reports.filter(({ rule }) => named.includes(rule)).map(place)));
+        if (wrong === undefined) continue;
         failed = true;
         console.error(`  ✗ ${one.title}: ${wrong}`);
       }

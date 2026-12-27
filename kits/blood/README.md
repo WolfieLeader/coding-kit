@@ -87,7 +87,7 @@ To turn a check off, pass `["--allow", "secret-type"]` in place of `[]`, with a 
 | [`sql-no-order`](RULES.md#sql-no-order) | 🟡 Medium | `LIMIT` with no `ORDER BY`. `LIMIT 1` and `LIMIT 2` are fine | `ORDER BY` a unique column |
 | [`sql-required-column`](RULES.md#sql-required-column) | 🟡 Medium | `ADD COLUMN ... NOT NULL` with no `DEFAULT`: it fails on a table that has rows | A `DEFAULT` |
 | [`sql-tx`](RULES.md#sql-tx) | 🟠 High | A query in the block of `sql.tx` that isn't given to the transaction, also in a function that the block calls | `tx.exec(sql"...")`, or `provide { sql.InTx(tx.id()) }` around the call |
-| [`shell-text`](RULES.md#shell-text) | 🔴 Critical | A value inside a script that `sh -c` or `shell_command` runs | `std.sys.command` with `args`, or `$$1` in the script |
+| [`shell-text`](RULES.md#shell-text) | 🔴 Critical | A value inside a script that `sh -c`, `shell_command` or `raw_shell_command_for` runs | `std.sys.command` with `args`, or `$$1` in the script |
 | [`file-path`](RULES.md#file-path) | 🟠 High | What an `http.Request` holds in the path that `std.sys.Fs` opens | A check that the name has no `/` and no `..`, `std.path.file_name`, or a `match` over your own names |
 | [`program-option`](RULES.md#program-option) | 🔴 Critical | What an `http.Request` holds as an argument of a program, with no `--` before it: a value that starts with `-` is an option | `"--"` before it |
 | [`request-url`](RULES.md#request-url) | 🟠 High | A caller who picks the site that `http.Client` calls, or that a `Location` header sends a visitor to | The site in the code, or `std.url.resolve` and a comparison of its `.origin()` |
@@ -105,7 +105,7 @@ To turn a check off, pass `["--allow", "secret-type"]` in place of `[]`, with a 
 | [`token-expiry`](RULES.md#token-expiry) | 🟠 High | `require_exp = false`, and `jwt.sign` with claims that have no `exp` | An `exp` |
 | [`fail-open`](RULES.md#fail-open) | 🟠 High | A function such as `is_admin` or `can_edit` that says yes because a call in it failed: `?? true`, or `?? 0` before `bans == 0` | `?? return false` |
 | [`dropped-check`](RULES.md#dropped-check) | 🟠 High | `is_admin(id)` on a line of its own, and a response that no `return` sends | `if !is_admin(id) { return ... }` |
-| [`secret-type`](RULES.md#secret-type) | 🟠 High | A `password`, `api_key`, `access_token` and the like of type `str`, and `expose()` in a log line or as a whole answer | `std.Redacted<str>` |
+| [`secret-type`](RULES.md#secret-type) | 🟠 High | A `password`, `api_key`, `access_token` and the like of type `str`, and `expose()` or `into_inner()` in a log line, as a whole answer, or beside `==` | `std.Redacted<str>`, and `eq_str` to compare it |
 | [`deadline-off`](RULES.md#deadline-off) | 🟠 High | `http.ClientTimeout` with `total_ms: 0` and no `idle_ms` beside it | A limit, `ClientTimeout.streaming()`, or an `idle_ms` for a stream |
 | [`stop-signal`](RULES.md#stop-signal) | 🟡 Medium | `Signals.open` that has `.Int` and no `.Term` | `[.Int, .Term]` |
 | [`metric-label`](RULES.md#metric-label) | 🟡 Medium | A metric label such as `user_id` or `request_id` | A log field or a trace |
@@ -197,6 +197,7 @@ Each is an open issue in safe code that compiles. Drop the line when the issue c
 - No check asks whether a route has a sign-in, whether a row belongs to the caller, or whether an amount can be negative. Code can't say what it forgot: write a test for each route.
 - `secret-type` goes by the name. A browser or a password manager has to hold a password as text, and allows that check.
 - `secret-type` follows `expose()` through a variable, and not into another function, nor through a longer text: `let header = "Bearer ${key.expose()}"` and then `header` in the log passes. In an answer, a token with a name passes, as in `{"access_token": ...}`: its owner has to get it once.
+- `secret-type` knows a secret beside `==` by its `std.Redacted`. The bytes of `std.crypto.hmac_sha256` are no `std.Redacted`, so compare those with `std.crypto.ct_eq`: the check says nothing there.
 - Files under `testdata/`, tests, and files that Git ignores aren't checked.
 - Nothing here checks the origin of a WebSocket upgrade.
 

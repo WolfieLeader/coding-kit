@@ -247,6 +247,45 @@ test "code that refers to itself is read to its end" {
     }
 }
 
+/// Reading b through a first cuts the cycle at a. Reading b directly must still reach the parameter.
+test "a cycle cannot hide a value in a query" {
+    let code = r#"fn f(a: str) needs { sql.Db } {
+    let b = a
+    a = b
+    let r = a
+    r = "SELECT $b"
+    sql.exec(r, [])?
+}"#
+    let known = Known { fixed: Set.new(), built: Set.new() }
+    assert source(tokenize(code), known, tokenize("r")) is .Holds(_)
+    provide { std.sys.SystemFs } {
+        assert found_in("Package { name: \"app\" toolchain: \"0.0.23\" }", code)? == ["app/main.blood:6: sql-text"]
+    }
+}
+
+/// An answer cut short at the depth limit is no answer for a shorter path.
+test "the source budget limits work without saving partial answers" {
+    let known = Known { fixed: Set.new(), built: Set.new() }
+    let code = tokenize("fn f(x: str) { let a = x }")
+    let trail = Trail { path: ["b", "c", "d", "e", "f", "g", "h"] }
+    assert name_source(code, known, "a", mut trail) is .Unknown
+    assert !trail.settled.contains("a")
+    trail.path.truncate(0)
+    assert name_source(code, known, "a", mut trail) is .Given(_)
+    let full = Trail { count: MAX_NAMES }
+    assert name_source(code, known, "a", mut full) is .Unknown
+    assert full.settled.is_empty()
+}
+
+/// A single nested value cannot grow beyond the limit even at the last step of a run.
+test "a nested list stops growing at the length limit" {
+    let r = Run { quest: Quest {}, home: "", call: (0, 0) }
+    let values = [unit() for _ in 0..MAX_LENGTH]
+    let list = Value { what: .Items([Value { what: .Items(values) }]) }
+    assert put_in(move list, mut r).what is .Unknown
+    assert r.steps > MAX_RUN_STEPS
+}
+
 /// Each line reads the text of the one before, so reading all of them for each took minutes.
 test "a text that many lines add to is read once" {
     let lines = "    text = text.concat(\" AND seen\")\n".repeat(200)
@@ -273,6 +312,35 @@ test "bytes are one token with no holes" {
     assert code[2].kind is .Text && code[2].holes.is_empty() && arguments(code, 0).len() == 2
 }
 
+/// Only the name right before the quote makes a command of a text: `log "text"` is a name and a text.
+test "a ShBuilder is one token, and no other name takes the text after it" {
+    let command = tokenize("std.sys.ShBuilder\"git clone $$url\"?")
+    assert command[0].is_command && command[0].text == "git clone \0" && command[0].holes == ["url"]
+    for code in ["MyShBuilder\"a $$b\"", "std.sys.ShBuilder \"a $$b\"", "log \"a $$b\"", "sql\"a $$b\"", "b\"a\""] {
+        assert !tokenize(code).any({ t => t.is_command })
+    }
+}
+
+/// Blood's own `ShBuilder` says what the arguments are. The byte 0 is a hole, with a space and a quote in its value.
+test "a ShBuilder has the arguments that Blood gives it" {
+    let value = "v '1"
+    for text in ["git  log\t-1 ", "a 'b \\\"c' \"d 'e\"", "a \"b\\\\ c\\\"d\" ''", "a é'è' b", "a --x=\0'\0 3' \0", "\0 \"\0\"", "'a b'c\n\"\" d"] {
+        let built = std.sys.ShBuilder.begin(0, text.len())
+        let count: u64 = 0
+        for part in text.split("\0") {
+            if count > 0 { std.sys.ShBuilder.val(mut built, value) }
+            std.sys.ShBuilder.lit(mut built, part)
+            count += 1
+        }
+        let want = std.sys.ShBuilder.finish(move built)?
+        let r = Run { quest: Quest {}, home: "", call: (0, 0) }
+        let holes = [text_value(value.clone(), .Ours) for _ in 1..count]
+        let own = eval_command([Token { kind: .Text, line: 1, text: text.clone(), is_command: true }], 0, holes, mut r)
+        let .Items(args) = (field_of(own, "args") ?? unit()).what else { fail std.NotFound {} }
+        assert shown(field_of(own, "program") ?? unit()) == want.program && args.map({ arg => shown(arg) }) == want.args
+    }
+}
+
 /// `main` has a `-c` of its own, and `compile` gives one to a compiler.
 test "only a function that starts a shell counts as one" {
     let code = r#"const SHELL: str = "/bin/bash"
@@ -281,11 +349,14 @@ fn compile(file: str) { let cmd = std.sys.command("cc") cmd.args = ["-c", file] 
 fn by_name(script: str) { let cmd = std.sys.command("/bin/sh") cmd.args = ["-c", script] }
 fn by_constant(script: str) { let cmd = std.sys.command(SHELL) cmd.args = ["-c", script] }
 fn by_caller(shell: str, script: str) { let cmd = std.sys.command(shell) cmd.args = ["-c", script] }
-fn by_blood(script: str) { std.sys.shell_command(script) }"#
+fn by_blood(script: str) { std.sys.shell_command(script) }
+fn by_bytes(script: str) { std.sys.raw_shell_command_for(.Posix, std.bytes.of_str(script)) }
+fn by_builder(script: str) { std.sys.ShBuilder"docker exec web sh -c $script"? }
+fn no_shell(file: str) { std.sys.ShBuilder"cc -c $file"? }"#
     let program = read_program([read_unit(File { path: "main.blood", text: code })], Set.new())
     let shells = program.shells.items()
     shells.sort()
-    assert shells == ["by_blood", "by_caller", "by_constant", "by_name"]
+    assert shells == ["by_blood", "by_builder", "by_bytes", "by_caller", "by_constant", "by_name"]
 }
 
 /// A handler with two checks on each part of a request, and `own` on the one that names a file.
@@ -335,7 +406,19 @@ test "a strange file is read in no time" {
     for i in 0..60 { doubled.push("    let v${i + 1} = \"$$v$i$$v$i\"\n") }
     let deep = "(".repeat(100_000)
     let holes = "\"$${".repeat(3000)
+    let ends: Vec<str> = []
+    // Each line has the value of the line before twice, in every way that a value can be in another one.
+    for form in ["let v@ = [v#, v#]", "let v@ = (v#, v#)", "let v@ = P { a: v#, b: v# }", "let v@ = .P(v#, v#)", "let v@ = P(v#, v#)", "let v@ = [v# for x in [1, 2]]", "let v@ = [v#, v#].map({ x => v# })", "let v@ = [v#, v#] v@.push(v@)", "let v@ = P { a: v# } v@.b = v@", "let v@ = http.HeaderBuf.new() v@.set(\"a\", v#) v@.set(\"b\", v#)"] {
+        let lines = ""
+        for i in 0..60 { lines.push("    ${form.replace("@", "${i + 1}").replace("#", "$i")}\n") }
+        ends.push("$lines    http.Client.get(v60)?.status\n}")
+    }
+    ends.push("    let xs = [v0, v0, v0]\n${"    xs = xs.flat_map({ x => xs })\n".repeat(60)}    http.Client.get(xs)?.status\n}")
+    // And each of these is a call of the kit in a call of the kit.
+    for part in ["a + ", "a || ", "return ", "try ", "move ", "1."] { ends.push("    let x = ${part.repeat(20_000)}1\n}") }
+    ends.push("    let p = P { a: v0 } p${".a".repeat(100_000)} = v0\n}")
     provide { std.sys.SystemFs } {
+        for end in ends { assert found_in("Package { name: \"app\" toolchain: \"0.0.19\" }", "$head$end")?.len() <= 1 }
         for end in ["$doubled    http.Client.get(v60)?.status\n}", "    let x = $deep", "    let x = $holes", "    match v0 { .Some(given) =>", "    let", "    try", "    v0 is ..", "    sql\"UPDATE$${(}$$id\"", "    std.json.encode()\n}", "    std.path.file_name_in(.Posix)\n}"] {
             assert found_in("Package { name: \"app\" toolchain: \"0.0.19\" }", "$head$end")?.len() <= 1
         }
@@ -387,6 +470,14 @@ test "a constant of a test says nothing of the program" {
 test "an address that a WebSocket calls with its own certificates is one of the caller" {
     let code = "fn f(req: http.Request, roots: tls.TrustStore) { http.WsConn.connect_with_roots(req.header(\"x-target\") ?? \"\", [], .None, http.WsDialConfig {}, roots)? }"
     provide { std.sys.SystemFs } { assert found_in("Package { name: \"app\" toolchain: \"0.0.19\" }", code)? == ["app/main.blood:1: request-url"] }
+}
+
+/// Two namespaces can each have a constant of one name. The one beside `LINK` is no whole site.
+test "a constant is read in its own namespace" {
+    let manifest = File { path: "package.blood", text: "Package { name: \"app\" toolchain: \"0.0.19\" }" }
+    let links = File { path: "links.blood", text: "namespace links\nconst SITE: str = \"https://\"\npub const LINK: str = SITE" }
+    let main = File { path: "main.blood", text: "namespace app\nconst SITE: str = \"https://img.example.com/\"\nfn f(req: http.Request) { http.Client.get(\"$${links.LINK}$${req.param(0) ?? \"\"}\")? }\nfn g(req: http.Request) { http.Client.get(\"$$SITE$${req.param(0) ?? \"\"}\")? }" }
+    provide { std.sys.SystemFs } { assert places(check_files([manifest, links, main])?) == ["main.blood:3: request-url"] }
 }
 
 /// The text four tokens on belongs to another line.
@@ -510,6 +601,11 @@ test "every check and every lint rule is decided once, with a reason" {
 @derive(std.Json)
 priv struct Lint {
     allow: Vec<str>
+}
+
+test "the help names each way that secret-type finds a secret" {
+    let help = [c.1.clone() for c in CHECKS if c.0 == "secret-type"]
+    assert ["str", "log", "answer", "==", "!="].all({ way => help[0].contains(way) })
 }
 
 test "every file here names the same version of Blood" {

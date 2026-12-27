@@ -2,7 +2,7 @@
 
 A value pasted into a page is read as HTML, so a name that holds a `<script>` runs in every visitor's browser. Use what escapes each value by itself.
 
-Checked by nothing yet (TypeScript), `G203` or `G705` (Go) and `blood check` or `raw-html` (Blood).
+Checked by `no-raw-html-answer` (TypeScript), `G203` or `G705` (Go) and `blood check` or `raw-html` (Blood).
 
 ## Bad: a value pasted into the page
 

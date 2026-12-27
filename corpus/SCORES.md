@@ -13,32 +13,33 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `effect-error-channel` | 🔧 noisy | 9.4 | 285 | 13 | 61% | 3 |
 | `require-catch-binding` | 🔧 noisy | 9.3 | 541 | 20 | 80% | 3 |
 | `require-fetch-deadline` | 🔧 noisy | 5.4 | 169 | 24 | 62% | 3 |
+| `no-pending-disabled` | 🔧 noisy | 3.1 | 206 | 36 | 91% | 1 |
 | `require-select-columns` | 🔧 noisy | 3.0 | 165 | 85 | 78% | 3 |
 | `structured-logs` | ✅ trusted | 2.0 | 530 | 23 | 95% |  |
 | `no-junk-drawer-folders` | 🔧 noisy | 1.5 | 91 | 52 | 80% | 19 |
-| `no-pending-disabled` | 🔧 noisy | 1.5 | 206 | 36 | 91% | 1 |
 | `no-json-parse-cast` | 🔧 noisy | 1.3 | 30 | 30 | 50% |  |
+| `design-system-footguns` | 🔧 noisy | 1.3 | 58 | 58 | 87% | 8 |
 | `safe-redirect` | 🔧 noisy | 1.0 | 23 | 23 | 47% |  |
 | `no-sensitive-output` | ✅ quiet | 0.9 | 22 | 22 | 50% |  |
 | `no-unguarded-throwing-builtin` | ✅ quiet | 0.9 | 20 | 20 | 45% |  |
 | `no-plain-secret-compare` | ✅ quiet | 0.9 | 14 | 14 | 21% |  |
+| `react-effect-discipline` | ✅ quiet | 0.9 | 12 | 12 | 58% |  |
+| `require-image-dimensions` | ✅ quiet | 0.7 | 8 | 8 | 50% |  |
 | `require-server-input-validation` | ✅ quiet | 0.7 | 17 | 17 | 52% |  |
-| `disable-needs-reason` | ✅ trusted | 0.6 | 290 | 40 | 97% | 5 |
-| `design-system-footguns` | ✅ quiet | 0.6 | 58 | 58 | 87% | 8 |
-| `bounded-decompress` | ✅ quiet | 0.6 | 7 | 7 | 0% |  |
 | `no-raw-html-sinks` | ✅ quiet | 0.6 | 7 | 7 | 0% |  |
+| `disable-needs-reason` | ✅ trusted | 0.6 | 290 | 40 | 97% | 5 |
+| `bounded-decompress` | ✅ quiet | 0.6 | 7 | 7 | 0% |  |
 | `no-dynamic-regexp` | ✅ quiet | 0.5 | 6 | 6 | 0% |  |
-| `react-effect-discipline` | ✅ quiet | 0.4 | 12 | 12 | 58% |  |
 | `hono-security-and-rpc` | ✅ quiet | 0.4 | 9 | 9 | 44% |  |
 | `no-raw-sql-sinks` | ✅ quiet | 0.4 | 5 | 5 | 0% |  |
 | `no-shell-exec` | ✅ quiet | 0.4 | 5 | 5 | 0% |  |
 | `no-weak-crypto` | ✅ quiet | 0.4 | 5 | 5 | 0% |  |
-| `require-image-dimensions` | ✅ quiet | 0.3 | 8 | 8 | 50% |  |
 | `no-blocking-kdf` | ✅ quiet | 0.3 | 3 | 3 | 0% |  |
+| `react-no-leaked-render` | ✅ quiet | 0.2 | 5 | 5 | 80% |  |
+| `no-dynamic-member-write` | ✅ quiet | 0.2 | 3 | 3 | 33% | 3 |
 | `fetch-body-consumed` | ✅ quiet | 0.2 | 19 | 19 | 89% | 3 |
 | `effect-pipe` | ✅ quiet | 0.2 | 5 | 5 | 60% | 4 |
 | `drizzle-sql-traps` | ✅ quiet | 0.2 | 4 | 4 | 50% |  |
-| `no-dynamic-member-write` | ✅ quiet | 0.2 | 3 | 3 | 33% | 3 |
 | `no-leaked-interval` | ✅ quiet | 0.2 | 2 | 2 | 0% |  |
 | `no-constant-lookup` | ✅ quiet | 0.1 | 3 | 3 | 66% |  |
 | `drizzle-no-outer-db-in-tx` | ✅ quiet | 0.1 | 1 | 1 | 0% |  |
@@ -47,7 +48,6 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `websocket-server-security` | ✅ quiet | 0.1 | 1 | 1 | 0% |  |
 | `require-origin-check` | ✅ quiet | 0.1 | 10 | 10 | 90% |  |
 | `no-module-state` | ✅ quiet | 0.1 | 5 | 5 | 80% | 1 |
-| `react-no-leaked-render` | ✅ quiet | 0.1 | 5 | 5 | 80% |  |
 | `no-identical-branches` | ✅ trusted | 0.1 | 22 | 22 | 95% |  |
 | `no-restricted-import-names` | ✅ trusted | 0.0 | 324 | 42 | 100% |  |
 | `no-unfailable-test` | ✅ trusted | 0.0 | 103 | 24 | 100% | 1 |
@@ -65,49 +65,49 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `no-public-cache-with-cookie` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
 | `require-token-checks` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
 | `slow-test-reason` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
-| `astro-security` | ➖ no report |  | 0 | 0 |  |  |
-| `create-route-property-order` | ➖ no report |  | 0 | 0 |  |  |
-| `database-clock` | ➖ no report |  | 0 | 0 |  |  |
-| `deep-module-boundaries` | ➖ no report |  | 0 | 0 |  |  |
+| `astro-security` | ⏸ not run |  | 0 | 0 |  |  |
+| `create-route-property-order` | ⏸ not run |  | 0 | 0 |  |  |
+| `database-clock` | ⏸ not run |  | 0 | 0 |  |  |
+| `deep-module-boundaries` | ⏸ not run |  | 0 | 0 |  |  |
 | `drizzle-column-types` | ➖ no report |  | 0 | 0 |  |  |
 | `drizzle-no-legacy-v0-api` | ➖ no report |  | 0 | 0 |  |  |
 | `drizzle-write-needs-where` | ➖ no report |  | 0 | 0 |  |  |
 | `effect-no-legacy-v3` | ➖ no report |  | 0 | 0 |  |  |
-| `effect-ui-security` | ➖ no report |  | 0 | 0 |  |  |
-| `import-boundaries` | ➖ no report |  | 0 | 0 |  |  |
-| `no-append-only-writes` | ➖ no report |  | 0 | 0 |  |  |
-| `no-arbitrary-values` | ➖ no report |  | 0 | 0 |  |  |
+| `effect-ui-security` | ⏸ not run |  | 0 | 0 |  |  |
+| `import-boundaries` | ⏸ not run |  | 0 | 0 |  |  |
+| `no-append-only-writes` | ⏸ not run |  | 0 | 0 |  |  |
+| `no-arbitrary-values` | ⏸ not run |  | 0 | 0 |  |  |
 | `no-boolean-sort-comparator` | ➖ no report |  | 0 | 0 |  |  |
 | `no-case-mismatched-compare` | ➖ no report |  | 0 | 0 |  |  |
 | `no-code-from-input` | ➖ no report |  | 0 | 0 |  |  |
 | `no-confusable-identifiers` | ➖ no report |  | 0 | 0 |  |  |
 | `no-dropped-check` | ➖ no report |  | 0 | 0 |  |  |
 | `no-host-header-link` | ➖ no report |  | 0 | 0 |  |  |
-| `no-inline-styles` | ➖ no report |  | 0 | 0 |  |  |
+| `no-inline-styles` | ⏸ not run |  | 0 | 0 |  |  |
 | `no-leaky-test-globals` | ➖ no report |  | 0 | 0 |  |  |
 | `no-local-date-string` | ➖ no report |  | 0 | 0 |  | 1 |
 | `no-mocked-api-in-journeys` | ➖ no report |  | 0 | 0 |  |  |
 | `no-plain-http` | ➖ no report |  | 0 | 0 |  |  |
 | `no-proto-merge` | ➖ no report |  | 0 | 0 |  |  |
 | `no-public-env-secret` | ➖ no report |  | 0 | 0 |  |  |
-| `no-raw-colors` | ➖ no report |  | 0 | 0 |  |  |
+| `no-raw-colors` | ⏸ not run |  | 0 | 0 |  |  |
 | `no-raw-html-answer` | ➖ no report |  | 0 | 0 |  |  |
-| `no-redacted-value` | ➖ no report |  | 0 | 0 |  |  |
-| `no-style-assertions` | ➖ no report |  | 0 | 0 |  |  |
+| `no-redacted-value` | ⏸ not run |  | 0 | 0 |  |  |
+| `no-style-assertions` | ⏸ not run |  | 0 | 0 |  |  |
 | `no-tanstack-query-void-query-fn` | ➖ no report |  | 0 | 0 |  |  |
 | `no-token-in-web-storage` | ➖ no report |  | 0 | 0 |  |  |
-| `no-type-predicates` | ➖ no report |  | 0 | 0 |  | 1 |
+| `no-type-predicates` | ⏸ not run |  | 0 | 0 |  | 1 |
 | `no-unconditional-self-recursion` | ➖ no report |  | 0 | 0 |  |  |
-| `prefer-lookup-object` | ➖ no report |  | 0 | 0 |  |  |
-| `require-openapi-routes` | ➖ no report |  | 0 | 0 |  |  |
-| `require-readable-spacing` | ➖ no report |  | 0 | 0 |  |  |
-| `require-route-security-test` | ➖ no report |  | 0 | 0 |  |  |
+| `prefer-lookup-object` | ⏸ not run |  | 0 | 0 |  |  |
+| `require-openapi-routes` | ⏸ not run |  | 0 | 0 |  |  |
+| `require-readable-spacing` | ⏸ not run |  | 0 | 0 |  |  |
+| `require-route-security-test` | ⏸ not run |  | 0 | 0 |  |  |
 | `safe-file-mode` | ➖ no report |  | 0 | 0 |  |  |
 | `safe-telemetry-keys` | ➖ no report |  | 0 | 0 |  |  |
-| `schema-table-exports` | ➖ no report |  | 0 | 0 |  |  |
+| `schema-table-exports` | ⏸ not run |  | 0 | 0 |  |  |
 | `throw-route-answers` | ➖ no report |  | 0 | 0 |  |  |
 | `use-tanstack-query-stable-client` | ➖ no report |  | 0 | 0 |  |  |
-| `zod-schema-name` | ➖ no report |  | 0 | 0 |  |  |
+| `zod-schema-name` | ⏸ not run |  | 0 | 0 |  |  |
 
 | Noisy rule | Why it stays on |
 | --- | --- |
@@ -116,10 +116,11 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `effect-error-channel` | It finds errors that disappear, such as a `tryPromise` with no `catch`, whose users read only "An unknown error occurred". The false ones drop a failure on purpose while cleaning up, or give it a message a few lines below. |
 | `require-catch-binding` | 4 in 5 hide a failure without a word. In the others the failure means "no", and a comment inside the `catch` answers the rule. |
 | `require-fetch-deadline` | 3 in 5 can hang for good. The others load the page's own files, or make no request at all. |
+| `no-pending-disabled` | 9 in 10 are right. It is noisy only because it finds so many. |
 | `require-select-columns` | 8 in 10 load columns that no caller reads, or send all of them to a client: one sends a connected app's access token, another every bank account's routing number and its encrypted account number. In the others the table is small, or its callers need most of the row, and the file with the query shows neither. |
 | `no-junk-drawer-folders` | 8 in 10 are right. One app keeps 37 files on billing, teams and signing in a single `lib/utils/`, where nobody looks for them. The false ones hold one subject, which the folder above names. |
-| `no-pending-disabled` | 9 in 10 are right. It is noisy only because it finds so many. |
 | `no-json-parse-cast` | It guards data from outside. The false ones read what the program itself wrote, or are checked field by field where they are used. |
+| `design-system-footguns` | 51 of 58 reports catch issues such as content hidden behind phone toolbars or transitions on every property. Most false reports are on desktop-only pages. |
 | `safe-redirect` | Half of them let a stranger pick the site, or run a script URL. In the others another file wrote the address or checked it, and a saved `returnTo` looks the same either way. |
 
 ## Go
@@ -129,11 +130,11 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | Rule | Verdict | False per 1,000 files | Reports | Labeled | Real | Dropped |
 | --- | --- | --- | --- | --- | --- | --- |
 | `jsonv2omitempty` | 🔧 noisy | 5.7 | 457 | 39 | 82% |  |
+| `httperrortext` | ✅ quiet | 1.0 | 9 | 9 | 55% |  |
 | `httpclienttimeout` | ✅ quiet | 0.8 | 13 | 13 | 15% | 2 |
 | `secretequal` | ✅ quiet | 0.6 | 12 | 12 | 33% |  |
 | `pgxrowsaffected` | ✅ quiet | 0.4 | 10 | 10 | 40% | 1 |
 | `boundedio` | ✅ quiet | 0.3 | 23 | 23 | 82% | 2 |
-| `httperrortext` | ✅ quiet | 0.3 | 9 | 9 | 55% |  |
 | `mainrootctx` | ✅ quiet | 0.3 | 5 | 5 | 20% |  |
 | `unreadcase` | ✅ quiet | 0.2 | 22 | 22 | 86% |  |
 | `shutdown` | ✅ quiet | 0.2 | 6 | 6 | 50% |  |

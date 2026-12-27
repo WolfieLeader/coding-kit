@@ -119,7 +119,7 @@ priv fn eval_call(program: Program, code: [Token], i: u64, mut r: Run) -> Value 
     // `Paid(at)` and `Some(x)`.
     if is_capital(method) {
         if (method == "Some" || method == "Ok") && args.len() == 1 { return args[0].value.clone() }
-        return case_value(method, [("$k", args[k].value.clone()) for k in 0..args.len()])
+        return case_value(method, [("$k", put_in(args[k].value.clone(), mut r)) for k in 0..args.len()])
     }
     call_known(program, code, i, name, args, mut r)?
 }
@@ -157,7 +157,7 @@ priv fn call_method(program: Program, code: [Token], i: u64, path: str, value: V
         .Parts { name, .. } if name == "Url" => url_method(method, value, args, mut r)
         .Parts { name, .. } if name == "Response" => answer_call(i, method, value, args, mut r)
         .Parts { name, .. } if name == "HeaderBuf" => {
-            if (method == "set" || method == "push") && args.len() == 2 { assign(path, with_part(value, shown(args[0].value).lower(), args[1].value.clone()), mut r) }
+            if (method == "set" || method == "push") && args.len() == 2 { assign(path, with_part(value, shown(args[0].value).lower(), put_in(args[1].value.clone(), mut r)), mut r) }
             unknown(.Ours)
         }
         .Unknown if is_list_method(method) || (value.owner == .Ours && (method == "is_empty" || method == "len")) || (has_block && value.owner != .Bad) => list_call(program, code, method, path, value, args, mut r)?
@@ -309,6 +309,7 @@ priv fn list_call(program: Program, code: [Token], method: str, path: str, list:
     let k: u64 = 0
     for item in if is_known { all } else { elements(list, mut r) } {
         let answer = run_given(program, code, given, [item.clone()], mut r)?
+        if method.ends_with("map") { answer = put_in(answer, mut r) }
         match method {
             "any" => if is_yes(answer, mut r) { return truth_value(true) }
             "all" => if !is_yes(answer, mut r) { return truth_value(false) }
@@ -339,7 +340,7 @@ priv fn list_call(program: Program, code: [Token], method: str, path: str, list:
 /// `xs.push(x)`, `xs.append_move(more)` and `seen.insert(x)`, which says yes for what is new.
 priv fn add_to(code: [Token], method: str, path: str, list: Value, args: Vec<Argument>, mut r: Run) -> Value {
     if args.is_empty() { return unit() }
-    let added = args[args.len() - 1].value
+    let added = put_in(args[args.len() - 1].value.clone(), mut r)
     let is_one = method == "push" || method == "insert"
     let .Items(all) = list.what else {
         if is_bad(added) { assign(path, unknown(.Bad), mut r) }

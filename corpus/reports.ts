@@ -95,6 +95,8 @@ export function count(reports: Reports, label: Label): number {
 /** Under this many labels, a score is luck. */
 const ENOUGH = 20;
 
+type Files = Readonly<Record<Kit, { readonly total: number; readonly enabled: (rule: string) => number }>>;
+
 export type Score = {
   readonly reports: number;
   readonly labeled: number;
@@ -102,7 +104,7 @@ export type Score = {
   readonly real: number | undefined;
   /** False reports for every 1,000 files, as the labeled ones predict. */
   readonly noise: number | undefined;
-  readonly verdict: "trusted" | "quiet" | "noisy" | "unknown" | "silent";
+  readonly verdict: "trusted" | "quiet" | "noisy" | "unknown" | "silent" | "not run";
 };
 
 /**
@@ -114,13 +116,14 @@ export function score(reports: Reports, files: number): Score {
   const made = [...reports.values()].filter(({ label }) => label !== "missed" && label !== "dropped").length;
   const found = count(reports, "real");
   const labeled = found + count(reports, "false");
+  if (files === 0 && made > 0) throw new Error("A disabled rule has reports. Run the corpus again.");
   if (labeled === 0)
     return {
       reports: made,
       labeled,
       real: undefined,
       noise: undefined,
-      verdict: made === 0 ? "silent" : "unknown",
+      verdict: files === 0 ? "not run" : made === 0 ? "silent" : "unknown",
     };
   const real = found / labeled;
   const noise = ((made * (1 - real)) / files) * 1000;
@@ -131,12 +134,13 @@ export function score(reports: Reports, files: number): Score {
 /** What is wrong with the reasons: a noisy rule has none, or a rule that is not noisy has one. */
 export function checkReasons(
   kits: ReadonlyMap<Kit, ReadonlyMap<string, Reports>>,
-  files: Readonly<Record<Kit, number>>,
+  files: Files,
   reasons: Reasons,
 ): string[] {
   const noisy = new Set<string>();
   for (const [kit, rules] of kits)
-    for (const [rule, reports] of rules) if (score(reports, files[kit]).verdict === "noisy") noisy.add(rule);
+    for (const [rule, reports] of rules)
+      if (score(reports, files[kit].enabled(rule)).verdict === "noisy") noisy.add(rule);
   return [
     ...[...noisy]
       .filter((rule) => !reasons.has(rule))
@@ -151,11 +155,12 @@ const VERDICTS = {
   trusted: "✅ trusted",
   quiet: "✅ quiet",
   silent: "➖ no report",
+  "not run": "⏸ not run",
 } as const;
 
 export function renderScores(
   kits: ReadonlyMap<Kit, ReadonlyMap<string, Reports>>,
-  files: Readonly<Record<Kit, number>>,
+  files: Files,
   reasons: Reasons,
 ): string {
   const lines = [
@@ -168,11 +173,11 @@ export function renderScores(
     const rows = [...rules].map(([rule, reports]) => ({
       rule,
       dropped: count(reports, "dropped"),
-      ...score(reports, files[kit]),
+      ...score(reports, files[kit].enabled(rule)),
     }));
     rows.sort((a, b) => (b.noise ?? -1) - (a.noise ?? -1) || b.reports - a.reports || (a.rule < b.rule ? -1 : 1));
     lines.push(`## ${kit === "go" ? "Go" : "TypeScript"}`, "");
-    lines.push(`${String(files[kit])} files.`, "");
+    lines.push(`${String(files[kit].total)} files.`, "");
     lines.push(
       "| Rule | Verdict | False per 1,000 files | Reports | Labeled | Real | Dropped |",
       "| --- | --- | --- | --- | --- | --- | --- |",

@@ -1,6 +1,6 @@
 # Agent skills atlas
 
-How the open Agent Skills ecosystem specifies, distributes, pins, scans, and evaluates skills for coding agents. Facts only; curated adoption guidance for `agentic-kit` lives separately in [SKILLS.md](../../SKILLS.md).
+How the open Agent Skills ecosystem specifies, distributes, pins, scans, and evaluates skills for coding agents. Facts only; curated adoption guidance for `coding-kit` lives separately in [SKILLS.md](../../SKILLS.md).
 
 ## Snapshot
 
