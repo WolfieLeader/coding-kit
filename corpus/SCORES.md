@@ -129,7 +129,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | Rule | Verdict | False per 1,000 files | Reports | Labeled | Real | Dropped |
 | --- | --- | --- | --- | --- | --- | --- |
 | `jsonv2omitempty` | 🔧 noisy | 5.7 | 457 | 39 | 82% |  |
-| `httpclienttimeout` | ✅ quiet | 0.8 | 13 | 13 | 15% | 1 |
+| `httpclienttimeout` | ✅ quiet | 0.8 | 13 | 13 | 15% | 2 |
 | `secretequal` | ✅ quiet | 0.6 | 12 | 12 | 33% |  |
 | `pgxrowsaffected` | ✅ quiet | 0.4 | 10 | 10 | 40% | 1 |
 | `boundedio` | ✅ quiet | 0.3 | 23 | 23 | 82% | 2 |

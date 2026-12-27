@@ -3,7 +3,8 @@
 //
 // The zero-value http.Client has no timeout and can hang a goroutine
 // indefinitely on a stalled peer. Clients that configure a custom Transport
-// (e.g. streaming or SSE clients with Transport-level timeouts) are allowed.
+// (e.g. streaming or SSE clients with Transport-level timeouts) are allowed, but
+// nil, http.DefaultTransport and &http.Transport{} are no custom ones.
 // So is a local client whose requests carry a context with a deadline, and one
 // with Timeout: 0 written out: on public code that is a stream that must stay
 // open.
@@ -35,7 +36,7 @@ var Analyzer = &analysis.Analyzer{
 
 func run(pass *analysis.Pass) (any, error) {
 	return typeutil.RunInspect(pass, func(insp *inspector.Inspector) {
-		configured := configuredClients(pass)
+		configured, inline := configuredClients(pass)
 		nodes := []ast.Node{
 			(*ast.File)(nil),
 			(*ast.CompositeLit)(nil),
@@ -46,6 +47,10 @@ func run(pass *analysis.Pass) (any, error) {
 		insp.WithStack(nodes, func(n ast.Node, push bool, stack []ast.Node) bool {
 			if !push {
 				return false
+			}
+
+			if inline[n] {
+				return true
 			}
 
 			switch node := n.(type) {
@@ -64,47 +69,95 @@ func run(pass *analysis.Pass) (any, error) {
 	})
 }
 
-// configuredClients returns the variables whose client another statement gives a limit.
-func configuredClients(pass *analysis.Pass) map[types.Object]bool {
-	out := map[types.Object]bool{}
+// configuredClients returns the variables whose client another statement gives a
+// limit, and the clients in no variable whose requests carry a deadline.
+func configuredClients(pass *analysis.Pass) (configured map[types.Object]bool, inline map[ast.Node]bool) {
+	configured, inline = map[types.Object]bool{}, map[ast.Node]bool{}
 
 	for _, f := range pass.Files {
 		ast.Inspect(f, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.AssignStmt:
-				recordClientConfig(pass.TypesInfo, n, out)
+				recordClientConfig(pass.TypesInfo, n, configured)
 			case *ast.FuncDecl:
-				recordDeadline(pass.TypesInfo, n, out)
+				recordDeadline(pass.TypesInfo, n, configured, inline)
 			}
 
 			return true
 		})
 	}
 
-	return out
+	return configured, inline
 }
 
 func recordClientConfig(info *types.Info, assign *ast.AssignStmt, out map[types.Object]bool) {
-	for _, lhs := range assign.Lhs {
-		sel, ok := ast.Unparen(lhs).(*ast.SelectorExpr)
-		if !ok || !slices.Contains(limits, sel.Sel.Name) {
+	for i, lhs := range assign.Lhs {
+		client, value := lhs, assign.Rhs[min(i, len(assign.Rhs)-1)]
+
+		if field, ok := limitOf(info, lhs, value); ok {
+			client = field.X
+		} else if _, isWhole := ast.Unparen(lhs).(*ast.Ident); !isWhole || assign.Tok != token.ASSIGN || hasNoLimit(info, value) {
 			continue
 		}
 
 		// A field is one for every value of its type, so it says nothing about the others.
-		if v, ok := clientVar(info, sel.X).(*types.Var); ok && !v.IsField() && typeutil.IsNamedOrPtr(v.Type(), "net/http", "Client") {
+		if v, ok := clientVar(info, client).(*types.Var); ok && !v.IsField() && typeutil.IsNamedOrPtr(v.Type(), "net/http", "Client") {
 			out[v] = true
 		}
 	}
 }
 
+// limitOf returns the client.Timeout that a value is put in, when that is a limit.
+func limitOf(info *types.Info, to, value ast.Expr) (*ast.SelectorExpr, bool) {
+	sel, ok := ast.Unparen(to).(*ast.SelectorExpr)
+
+	return sel, ok && isLimit(info, sel.Sel.Name, value)
+}
+
+// isLimit reports a Timeout, and a Transport other than the ones that wait for ever.
+func isLimit(info *types.Info, field string, value ast.Expr) bool {
+	if field != "Transport" {
+		return slices.Contains(limits, field)
+	}
+
+	value = ast.Unparen(value)
+	if addr, ok := value.(*ast.UnaryExpr); ok && addr.Op == token.AND {
+		value = ast.Unparen(addr.X)
+	}
+
+	if lit, ok := value.(*ast.CompositeLit); ok {
+		return len(lit.Elts) > 0 || !typeutil.IsNamedType(info.TypeOf(lit), "net/http", "Transport")
+	}
+
+	obj := clientVar(info, value)
+
+	return !info.Types[value].IsNil() && (obj == nil || obj.Pkg() == nil || obj.Pkg().Path() != "net/http" || obj.Name() != "DefaultTransport")
+}
+
+// hasNoLimit reports a new client that has none: http.Client{}, &http.Client{} and new(http.Client).
+func hasNoLimit(info *types.Info, e ast.Expr) bool {
+	e = ast.Unparen(e)
+	if addr, ok := e.(*ast.UnaryExpr); ok {
+		e = ast.Unparen(addr.X)
+	}
+
+	if call, ok := e.(*ast.CallExpr); ok && isNew(info, call) {
+		return info.Types[call.Args[0]].IsType() || hasNoLimit(info, call.Args[0])
+	}
+
+	lit, ok := e.(*ast.CompositeLit)
+
+	return ok && !setsLimit(info, lit)
+}
+
 // recordDeadline records the local clients of fn whose requests get a context
 // with a deadline: all of them when a request is made with that context, or the
 // one that a call takes together with it.
-func recordDeadline(info *types.Info, fn *ast.FuncDecl, out map[types.Object]bool) {
+func recordDeadline(info *types.Info, fn *ast.FuncDecl, out map[types.Object]bool, inline map[ast.Node]bool) {
 	var (
 		deadlines = map[types.Object]token.Pos{}
 		clients   []types.Object
+		senders   []ast.Node // the new clients whose method is called at once
 		onRequest bool
 	)
 
@@ -120,6 +173,8 @@ func recordDeadline(info *types.Info, fn *ast.FuncDecl, out map[types.Object]boo
 				deadlines[info.ObjectOf(id)] = n.End()
 			}
 		case *ast.CallExpr:
+			senders = append(senders, newClients(info, n.Fun)...)
+
 			used := variables(info, n)
 			if !slices.ContainsFunc(used, func(obj types.Object) bool {
 				from, ok := deadlines[obj]
@@ -136,6 +191,10 @@ func recordDeadline(info *types.Info, fn *ast.FuncDecl, out map[types.Object]boo
 					out[obj] = true
 				}
 			}
+
+			for _, client := range newClients(info, n) {
+				inline[client] = true
+			}
 		}
 
 		return true
@@ -145,7 +204,35 @@ func recordDeadline(info *types.Info, fn *ast.FuncDecl, out map[types.Object]boo
 		for _, obj := range clients {
 			out[obj] = true
 		}
+
+		for _, client := range senders {
+			inline[client] = true
+		}
 	}
+}
+
+// newClients returns the clients that n makes, outside of a function in it.
+func newClients(info *types.Info, n ast.Node) []ast.Node {
+	var out []ast.Node
+
+	ast.Inspect(n, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.CompositeLit:
+			if typeutil.IsNamedOrPtr(info.TypeOf(n), "net/http", "Client") {
+				out = append(out, n)
+			}
+		case *ast.CallExpr:
+			if isNew(info, n) {
+				out = append(out, n)
+			}
+		}
+
+		return true
+	})
+
+	return out
 }
 
 // variables returns the variables that a call takes, its receiver included:
@@ -181,11 +268,11 @@ func setsDeadline(fn *types.Func) bool {
 
 // setsLimit reports a literal that writes a Timeout or a Transport. One without
 // field names writes them all.
-func setsLimit(lit *ast.CompositeLit) bool {
+func setsLimit(info *types.Info, lit *ast.CompositeLit) bool {
 	return slices.ContainsFunc(lit.Elts, func(e ast.Expr) bool {
 		field, ok := e.(*ast.KeyValueExpr)
 
-		return !ok || slices.Contains(limits, types.ExprString(field.Key))
+		return !ok || isLimit(info, types.ExprString(field.Key), field.Value)
 	})
 }
 
@@ -195,7 +282,7 @@ func checkCompositeLit(pass *analysis.Pass, lit *ast.CompositeLit, stack []ast.N
 		return
 	}
 
-	if setsLimit(lit) || isLimited(pass.TypesInfo, stack, configured) {
+	if setsLimit(pass.TypesInfo, lit) || isLimited(pass.TypesInfo, stack, configured) {
 		return
 	}
 
@@ -277,12 +364,15 @@ func isLimited(info *types.Info, stack []ast.Node, configured map[types.Object]b
 
 	for n := range ast.Preorder(stack[1]) {
 		assign, ok := n.(*ast.AssignStmt)
-		if ok && assign.Pos() > stack[len(stack)-1].Pos() && slices.ContainsFunc(assign.Lhs, func(e ast.Expr) bool {
-			set, ok := e.(*ast.SelectorExpr)
+		if !ok || assign.Pos() < stack[len(stack)-1].Pos() {
+			continue
+		}
 
-			return ok && slices.Contains(limits, set.Sel.Name) && types.ExprString(set.X) == types.ExprString(place)
-		}) {
-			return true
+		for i, e := range assign.Lhs {
+			set, ok := limitOf(info, e, assign.Rhs[min(i, len(assign.Rhs)-1)])
+			if ok && types.ExprString(set.X) == types.ExprString(place) {
+				return true
+			}
 		}
 	}
 

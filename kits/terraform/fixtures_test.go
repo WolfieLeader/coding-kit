@@ -498,6 +498,66 @@ func TestChecks(t *testing.T) {
 	}
 }
 
+// TestDynamoDBLock covers dynamodb_table, which locks S3 state under both
+// engines. OpenTofu keeps it (website/docs/language/settings/backends/s3.mdx:24
+// at v1.13.13) and Terraform deprecated it
+// (internal/backend/remote-state/s3/backend.go:151-155 at v1.15.0).
+func TestDynamoDBLock(t *testing.T) {
+	t.Parallel()
+
+	const (
+		partial    = "terraform {\n  backend \"s3\" {}\n}\n"
+		table      = "dynamodb_table = \"locks\"\n"
+		deprecated = "state-locking: backend s3 locks state with dynamodb_table, which is deprecated in Terraform: set use_lockfile = true"
+		tofuNone   = "state-locking: backend s3 locks state only when use_lockfile or dynamodb_table is set: set use_lockfile = true"
+		none       = "state-locking: backend s3 locks state only when use_lockfile is set: set use_lockfile = true"
+	)
+
+	block := func(setting string) string { return "terraform {\n  backend \"s3\" {\n    " + setting + "  }\n}\n" }
+
+	for _, tc := range []struct {
+		name            string
+		files           map[string]string
+		tofu, terraform []string
+	}{
+		{"in its block", map[string]string{"main.tf": block(table)}, nil, []string{"main.tf:2: " + deprecated}},
+		{"with use_lockfile too", map[string]string{"main.tf": block(table + "use_lockfile = true\n")}, nil, nil},
+		{
+			"an empty name locks nothing",
+			map[string]string{"main.tf": block("dynamodb_table = \"\"\n")},
+			[]string{"main.tf:2: " + tofuNone},
+			[]string{"main.tf:2: " + none},
+		},
+		{
+			"in one partial file of two",
+			map[string]string{"main.tf": partial, "prod.s3.tfbackend": table, "stage.s3.tfbackend": "bucket = \"b\"\n"},
+			[]string{"stage.s3.tfbackend:1: " + tofuNone},
+			[]string{"prod.s3.tfbackend:1: " + deprecated, "stage.s3.tfbackend:1: " + none},
+		},
+		{
+			"a block's table and a partial file",
+			map[string]string{"main.tf": block(table), "prod.s3.tfbackend": "bucket = \"b\"\n"},
+			nil,
+			[]string{"prod.s3.tfbackend:1: " + deprecated},
+		},
+	} {
+		for engine, want := range map[string][]string{"tofu": tc.tofu, "terraform": tc.terraform} {
+			t.Run(tc.name+", "+engine, func(t *testing.T) {
+				t.Parallel()
+
+				var got []string
+				for _, f := range checkTerraform(t, project(t, tc.files), "--engine="+engine) {
+					got = append(got, f.String())
+				}
+
+				if !slices.Equal(got, want) {
+					t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+				}
+			})
+		}
+	}
+}
+
 // TestCheckTerraformReport holds the script's report line for line, its
 // --platforms, and its usage errors (exit 2).
 func TestCheckTerraformReport(t *testing.T) {

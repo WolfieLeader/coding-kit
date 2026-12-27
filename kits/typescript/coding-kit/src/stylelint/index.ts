@@ -38,7 +38,11 @@ const BASELINE_RULE = "plugin/use-baseline";
 
 const TAILWIND_OPTIONS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
   "at-rule-no-unknown": {
-    ignoreAtRules: ["theme", "source", "utility", "variant", "custom-variant", "reference", "plugin"],
+    ignoreAtRules: ["theme", "source", "utility", "variant", "custom-variant", "reference", "plugin", "config"],
+  },
+  // Tailwind puts what stands in these into a rule of its own, so an `&` there has a parent.
+  "nesting-selector-no-missing-scoping-root": {
+    ignoreAtRules: ["utility", "custom-variant"],
   },
   "at-rule-prelude-no-invalid": {
     ignoreAtRules: ["apply"],

@@ -1044,7 +1044,7 @@ describe("stylelintConfig()", () => {
     expect(config.rules?.["at-rule-no-unknown"]).toEqual([
       true,
       {
-        ignoreAtRules: ["theme", "source", "utility", "variant", "custom-variant", "reference", "plugin"],
+        ignoreAtRules: ["theme", "source", "utility", "variant", "custom-variant", "reference", "plugin", "config"],
       },
     ]);
     expect(config.rules?.["at-rule-prelude-no-invalid"]).toEqual([true, { ignoreAtRules: ["media", "apply"] }]);
@@ -1068,6 +1068,31 @@ describe("stylelintConfig()", () => {
   it.each(REFUSED_REASONS)("refuses the reason %j, as override() does", (reason) => {
     expect(() => stylelintConfig({ exceptions: [{ rule: "block-no-empty", files: ["a.css"], reason }] })).toThrow(
       /"block-no-empty" requires a meaningful reason/,
+    );
+  });
+
+  describe("Tailwind 4", () => {
+    const rulesOf = async (code: string, tailwind = true): Promise<readonly string[]> => {
+      const { results } = await stylelint.lint({ code, config: stylelintConfig({ tailwind }) });
+      expect(results.flatMap(({ invalidOptionWarnings }) => invalidOptionWarnings)).toEqual([]);
+      return results.flatMap(({ warnings }) => warnings.map(({ rule }) => rule));
+    };
+
+    // https://tailwindcss.com/docs/functions-and-directives and https://tailwindcss.com/docs/adding-custom-styles
+    it.each([
+      ["at-rule-no-unknown", '@config "../../tailwind.config.js";'],
+      ["nesting-selector-no-missing-scoping-root", "@utility x { &::-webkit-scrollbar { display: none; } }"],
+      ["nesting-selector-no-missing-scoping-root", "@custom-variant hov { &:hover { @slot; } }"],
+    ])("lets its own at-rules pass %s: %s", async (rule, code) => {
+      expect(await rulesOf(code)).toEqual([]);
+      expect(await rulesOf(code, false)).toContain(rule);
+    });
+
+    it.each(["&:hover { color: red; }", "@media (width >= 40rem) { &:hover { color: red; } }"])(
+      "still stops an `&` with no parent: %s",
+      async (code) => {
+        expect(await rulesOf(code)).toEqual(["nesting-selector-no-missing-scoping-root"]);
+      },
     );
   });
 

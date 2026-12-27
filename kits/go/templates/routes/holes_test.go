@@ -249,3 +249,23 @@ func TestMuxServesOnlyWhatItLists(t *testing.T) {
 		}
 	}
 }
+
+func TestWalkAllMethods(t *testing.T) {
+	t.Parallel()
+	for _, open := range []string{"", "POST", "PUT", "PATCH", "DELETE"} {
+		h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == open {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		})
+		got := walk(t, h, []string{"/changes"}, signIn, nil)
+		if open == "" && len(got) > 0 || open != "" && (len(got) != 2 || !strings.Contains(got[0], "204 without a session") || !strings.Contains(got[1], "204 to another site")) {
+			t.Errorf("open method %q: %v", open, got)
+		}
+		if open == "" && len(walk(t, h, []string{"PUT /changes"}, signIn, nil)) == 0 {
+			t.Error("405 on an explicitly registered PUT went unnoticed")
+		}
+	}
+}

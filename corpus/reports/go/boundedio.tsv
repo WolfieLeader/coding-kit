@@ -1,6 +1,7 @@
 real	e2b-dev/infra/packages/envd/internal/api/compose.go:24:28	List of file paths read with no size limit on a listening server
 real	e2b-dev/infra/packages/envd/internal/api/init.go:241:27	Path needs no login and reads the body before checking the token
 false	e2b-dev/infra/packages/envd/main.go:491:28	the platform itself uploads a program of any size
+false	e2b-dev/infra/packages/shared/pkg/ginutils/body.go:36:31	All four callers are API handlers behind ReadRequestBody(maxUploadLimit), 16 MiB, in packages/api/pkg/apiserver/server.go
 real	kenn-io/agentsview/internal/server/huma_routes_recall.go:97:31	One-word action body read whole with no limit in handler or wrapper
 real	kenn-io/agentsview/internal/server/huma_routes_remote_sync.go:131:31	Network caller's body is read whole; sibling sync routes cap theirs
 real	kenn-io/agentsview/internal/server/huma_routes_remote_sync.go:166:31	the body is read whole; sibling sync routes cap theirs
@@ -20,6 +21,5 @@ real	kenn-io/msgvault/internal/api/handlers.go:2901:29	no limit here or in the r
 real	kenn-io/msgvault/internal/api/identity_links.go:486:29	No limit here or in the route wrapper; sibling handlers cap at 1 MiB
 false	livekit/livekit/cmd/test-server/handlers.go:137:25	Mock API server used only by client test suites
 false	livekit/livekit/cmd/test-server/signal.go:448:31	a stand-in server that only test suites call
-false	livekit/livekit/pkg/service/apibudget.go:60:27	a wrapper before this one caps the body
 dropped	openfga/openfga/internal/authn/oidc/oidc.go:229:26	Small settings document from an outside login host, read whole by a server. The check leaves responses out: 30 of 32 were right to read an answer whole
 dropped	usememos/memos/provider/idp/oauth2/oauth2.go:124:26	Admin-set login host; error branch caps at 4096 but the success body is uncapped. The check leaves responses out: 30 of 32 were right to read an answer whole

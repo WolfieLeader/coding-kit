@@ -1235,6 +1235,8 @@ function buildConfigForLayers(
       managed: true,
       exceptions: declaredExceptions,
       ...(packageLifts.length > 0 ? { packageLifts } : {}),
+      // So checkEffectiveConfig() can tell a package of scripts from one that serves people.
+      ...(paths?.scripts !== undefined && paths.scripts.length > 0 ? { scripts: [...paths.scripts] } : {}),
     };
   }
   if (Object.keys(mergedSettings).length > 0) {

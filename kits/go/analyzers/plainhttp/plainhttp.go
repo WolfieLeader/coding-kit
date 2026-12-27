@@ -79,7 +79,7 @@ func isAddress(fn *types.Func, i int) bool {
 func isInside(host string) bool {
 	ip, err := netip.ParseAddr(strings.Trim(host, "[]"))
 	if err != nil {
-		return ownNames.MatchString(host)
+		return ownNames.MatchString(strings.TrimSuffix(host, ".")) // localhost. is localhost
 	}
 
 	ip = ip.Unmap() // ::ffff:0.0.0.0 is 0.0.0.0

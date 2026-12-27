@@ -1,6 +1,7 @@
 package sqltext
 
 import (
+	"go/ast"
 	"go/types"
 	"regexp"
 	"slices"
@@ -68,17 +69,22 @@ func isMessage(recv *types.Var) bool {
 	return obj != nil
 }
 
+var sqlxQueries = []string{"NamedExec", "NamedExecContext", "NamedQuery", "NamedQueryContext", "PrepareNamed", "PrepareNamedContext", "Get", "GetContext", "Select", "SelectContext", "Preparex", "PreparexContext", "MustExec", "MustExecContext"}
+
 var queryMethods = []string{
 	"Exec", "Query", "QueryRow", "Prepare", "ExecContext", "QueryContext", "QueryRowContext", "PrepareContext", "Queue",
 	"Queryx", "QueryRowx", "QueryxContext", "QueryRowxContext", // sqlx builds Select and Get on them
 }
 
-var drivers = regexp.MustCompile(`^(?:database/sql|github\.com/jmoiron/sqlx|github\.com/jackc/pgx/.+)$`)
+var drivers = regexp.MustCompile(`^(?:database/sql|github\.com/uptrace/bun|github\.com/jmoiron/sqlx|github\.com/jackc/pgx/.+)$`)
 
 // queryArg returns which argument of fn is the text of a query, or -1. An
 // interface of our own counts when its method returns a type of the driver.
 func queryArg(fn *types.Func) int {
 	sig := fn.Signature()
+	if at := builderQueryArg(fn, sig); at >= 0 {
+		return at
+	}
 	if sig.Recv() == nil || !slices.Contains(queryMethods, fn.Name()) ||
 		!isDriver(sig.Recv()) && !slices.ContainsFunc(slices.Collect(sig.Results().Variables()), isDriver) {
 		return -1
@@ -93,6 +99,40 @@ func queryArg(fn *types.Func) int {
 	}
 
 	return at
+}
+
+func builderQueryArg(fn *types.Func, sig *types.Signature) int {
+	if fn.Pkg() == nil {
+		return -1
+	}
+	switch fn.Pkg().Path() {
+	case "gorm.io/gorm":
+		switch fn.Name() {
+		case "Where", "Or", "Not", "Select", "Order", "Having", "Group", "Joins", "Table", "Raw", "Exec":
+			if sig.Recv() != nil && typeutil.IsNamedOrPtr(sig.Recv().Type(), "gorm.io/gorm", "DB") {
+				return 0
+			}
+		}
+	case "github.com/uptrace/bun":
+		switch fn.Name() {
+		case "NewRaw", "Where", "WhereOr", "ColumnExpr", "OrderExpr", "GroupExpr", "TableExpr", "Join", "Having", "Set":
+			return 0
+		}
+	case "github.com/jmoiron/sqlx":
+		if slices.Contains(sqlxQueries, fn.Name()) {
+			for i := range sig.Params().Len() {
+				if isString(sig.Params().At(i).Type()) {
+					return i
+				}
+			}
+		}
+	}
+	return -1
+}
+
+// GORM accepts structured filters and SQL through the same argument.
+func isQueryText(info *types.Info, fn *types.Func, e ast.Expr) bool {
+	return fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != "gorm.io/gorm" || isString(info.TypeOf(e))
 }
 
 func isString(t types.Type) bool {

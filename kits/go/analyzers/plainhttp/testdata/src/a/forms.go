@@ -8,6 +8,13 @@ func cluster() {
 	_, _ = http.Get("http://billing.default.svc.cluster.local/")
 }
 
+// The dot at the end of a full name changes nothing about where it leads.
+func rooted() {
+	_, _ = http.Get("http://localhost.:8080/")
+	_, _ = http.Get("http://billing.default.svc.cluster.local./")
+	_, _ = http.Get("http://api.example.com./") // want `api\.example\.com`
+}
+
 // An IPv4 address in the form of IPv6 is that address.
 func mapped() {
 	_, _ = http.Get("http://[::ffff:0.0.0.0]:8080/")

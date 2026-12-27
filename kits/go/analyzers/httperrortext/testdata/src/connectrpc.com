@@ -1,0 +1,1 @@
+../../../connectvalidate/testdata/src/connectrpc.com

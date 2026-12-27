@@ -7,10 +7,14 @@
 //     build-tagged one, so one call alone says nothing. Skipped when the
 //     project's role is cli (typeutil.RoleEnv).
 //  2. (*http.Server).Shutdown called with context.Background() or context.TODO()
-//     instead of a bounded context.WithTimeout, also through a variable.
+//     instead of a bounded context.WithTimeout, also through a variable or in
+//     context.WithoutCancel, WithCancel or WithValue; and with a context that
+//     has ended already, since the code before it waited for its Done, so that
+//     Shutdown returns at once. What is made from an ended context has ended too.
 //  3. (*http.Server).Close called outside tests in a function that does not
-//     also drain with Shutdown, unless it is a method of a type whose other
-//     methods drain with Shutdown (a wrapper's Close beside its Shutdown).
+//     also drain with Shutdown, itself or in a function of the package, unless
+//     it is a method of a type whose other methods drain with Shutdown (a
+//     wrapper's Close beside its Shutdown).
 package shutdown
 
 import (
@@ -18,6 +22,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"strings"
 	"syscall"
 
 	"golang.org/x/tools/go/analysis"
@@ -48,11 +53,14 @@ func run(pass *analysis.Pass) (any, error) {
 			case isServerMethod(fn, "Shutdown"):
 				drains[receiver(s)] = true
 
-				if hasNoLimit(s, call.Args[0]) {
+				if hasNoLimit(s, call.Args[0], map[*types.Var]bool{}) {
 					pass.Reportf(call.Args[0].Pos(), "http.Server.Shutdown called with unbounded context; pass a context.WithTimeout")
+				} else if hasEnded(s, call.Args[0], call) {
+					pass.Reportf(call.Args[0].Pos(), "this context has ended already, so http.Server.Shutdown returns at once and open requests are cut off; "+
+						"pass a context.WithTimeout made from context.WithoutCancel(ctx)")
 				}
 			case isServerMethod(fn, "Close"):
-				closes = append(closes, serverClose{call, s.Func(call), receiver(s)})
+				closes = append(closes, serverClose{call, receiver(s), drainsServer(s, call)})
 			}
 		}
 	})
@@ -62,7 +70,7 @@ func run(pass *analysis.Pass) (any, error) {
 	for _, c := range closes {
 		// Close is right after a Shutdown that ran out of time, and as a
 		// method beside another one that drains.
-		if !callsServerShutdown(pass.TypesInfo, c.fn) && (c.recv == nil || !drains[c.recv]) {
+		if !c.isAfterDrain && (c.recv == nil || !drains[c.recv]) {
 			pass.Reportf(c.call.Pos(), "http.Server.Close immediately terminates active connections; prefer Shutdown with a timeout")
 		}
 	}
@@ -70,12 +78,12 @@ func run(pass *analysis.Pass) (any, error) {
 	return nil, nil
 }
 
-// serverClose is an http.Server.Close call, the function it is in, and that
-// function's receiver type, if it is a method.
+// serverClose is an http.Server.Close call, the receiver type of the method it is
+// in, if any, and whether the function around it drains the server too.
 type serverClose struct {
-	call *ast.CallExpr
-	fn   ast.Node
-	recv *types.TypeName
+	call         *ast.CallExpr
+	recv         *types.TypeName
+	isAfterDrain bool
 }
 
 func isServerMethod(fn *types.Func, name string) bool {
@@ -170,18 +178,153 @@ func isSignal(info *types.Info, e ast.Expr, want syscall.Signal) bool {
 		constant.Compare(number, token.EQL, constant.MakeInt64(int64(want)))
 }
 
-// hasNoLimit reports context.Background() and TODO(), also kept in a variable.
-func hasNoLimit(s *httpreq.Scope, ctx ast.Expr) bool {
+// hasNoLimit reports context.Background() and TODO(), also kept in a variable, and what
+// is made from one without a deadline: WithCancel, WithoutCancel, WithValue.
+func hasNoLimit(s *httpreq.Scope, ctx ast.Expr, seen map[*types.Var]bool) bool {
+	if v := s.Var(ctx); v != nil {
+		if seen[v] {
+			return true // ctx = context.WithValue(ctx, k, v): as sure as the rest of ctx
+		}
+
+		seen[v] = true
+	}
+
 	return s.Always(ctx, func(e ast.Expr) bool {
 		call, ok := ast.Unparen(e).(*ast.CallExpr)
+		if !ok {
+			return false
+		}
 
-		return ok && typeutil.IsContextRoot(s.Info, call)
+		switch fn := typeutil.CalleeFunc(s.Info, call); {
+		case typeutil.IsContextRoot(s.Info, call), typeutil.IsFunc(fn, "context", "WithoutCancel"):
+			return true
+		case typeutil.IsFunc(fn, "context", "WithValue"):
+			return hasNoLimit(s, call.Args[0], seen)
+		case typeutil.IsFunc(fn, "context", "WithCancel"), typeutil.IsFunc(fn, "context", "WithCancelCause"):
+			return hasNoLimit(s, call.Args[0], seen) && !isCancelled(s, call)
+		}
+
+		return false
 	})
 }
 
-func callsServerShutdown(info *types.Info, root ast.Node) bool {
+// isCancelled reports whether the cancel that call returns is there for more than a defer:
+// a second signal, or a timer, can end the wait.
+func isCancelled(s *httpreq.Scope, call *ast.CallExpr) bool {
+	var cancel *types.Var
+
+	deferred, uses := 0, 0
+
+	for n := range ast.Preorder(s.Decl) {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			if n.Rhs[0] == ast.Expr(call) && len(n.Lhs) == 2 {
+				cancel = s.Var(n.Lhs[1])
+			}
+		case *ast.DeferStmt:
+			if cancel != nil && s.Var(n.Call.Fun) == cancel {
+				deferred++
+			}
+		case *ast.Ident:
+			if cancel != nil && s.Info.Uses[n] == types.Object(cancel) {
+				uses++
+			}
+		}
+	}
+
+	return uses > deferred
+}
+
+// hasEnded reports a context whose Done the code waited for before at, or one that was made
+// from such a context.
+func hasEnded(s *httpreq.Scope, ctx ast.Expr, at ast.Node) bool {
+	if call, ok := ast.Unparen(ctx).(*ast.CallExpr); ok {
+		fn := typeutil.CalleeFunc(s.Info, call)
+		isChild := fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == "context" && strings.HasPrefix(fn.Name(), "With") && fn.Name() != "WithoutCancel"
+
+		return isChild && hasEnded(s, call.Args[0], call)
+	}
+
+	v := s.Var(ctx)
+	if v == nil {
+		return false
+	}
+
+	var last ast.Expr // what v was given before at
+
+	for _, held := range s.Given(v) {
+		if held.Pos() < at.Pos() && (last == nil || held.Pos() > last.Pos()) {
+			last = held
+		}
+	}
+
+	for n := range ast.Preorder(s.Decl) {
+		wait, ok := n.(*ast.ExprStmt)
+		if ok && (last == nil || wait.Pos() > last.Pos()) && s.Var(doneOf(s, wait.X)) == v && s.IsBefore(wait, at) {
+			return true
+		}
+	}
+
+	return last != nil && hasEnded(s, last, last)
+}
+
+// doneOf returns the ctx of <-ctx.Done(), or nil.
+func doneOf(s *httpreq.Scope, e ast.Expr) ast.Expr {
+	receive, ok := ast.Unparen(e).(*ast.UnaryExpr)
+	if !ok {
+		return nil
+	}
+
+	call, _ := ast.Unparen(receive.X).(*ast.CallExpr)
+	if !typeutil.IsMethod(typeutil.CalleeFunc(s.Info, call), "context", "Context", "Done") {
+		return nil
+	}
+
+	sel, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr) // a method is called on something
+
+	return sel.X
+}
+
+// drainsServer reports whether the function around a Close calls Shutdown too, itself or
+// in a function of the package. A closure that is deferred, or runs beside it, is a part of it.
+func drainsServer(s *httpreq.Scope, call *ast.CallExpr) bool {
+	fn := s.Func(call)
+
+	for n := range ast.Preorder(s.Decl) {
+		switch n := n.(type) {
+		case *ast.DeferStmt:
+			if ast.Node(n.Call.Fun) == fn {
+				fn = s.Func(n)
+			}
+		case *ast.GoStmt:
+			if ast.Node(n.Call.Fun) == fn {
+				fn = s.Func(n)
+			}
+		}
+	}
+
+	return callsShutdown(s, fn, map[ast.Node]bool{})
+}
+
+func callsShutdown(s *httpreq.Scope, root ast.Node, seen map[ast.Node]bool) bool {
+	if seen[root] {
+		return false
+	}
+
+	seen[root] = true
+
 	for n := range ast.Preorder(root) {
-		if call, ok := n.(*ast.CallExpr); ok && isServerMethod(typeutil.CalleeFunc(info, call), "Shutdown") {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			continue
+		}
+
+		fn := typeutil.CalleeFunc(s.Info, call)
+		if isServerMethod(fn, "Shutdown") {
+			return true
+		}
+
+		if body := s.Body(fn); body != nil && callsShutdown(s, body, seen) {
 			return true
 		}
 	}

@@ -15,7 +15,7 @@ import (
 
 var (
 	// handsOn names the packages whose functions return the text they get, or read it.
-	handsOn = regexp.MustCompile(`^(?:bufio|bytes|compress/\w+|encoding/(?:base32|base64|hex|json(?:/v2|/jsontext)?)|fmt|html|io|net|net/(?:http|url)|path(?:/filepath)?|slices|strings)$`)
+	handsOn = regexp.MustCompile(`^(?:bufio|bytes|cmp|compress/\w+|encoding/(?:base32|base64|hex|json(?:/v2|/jsontext)?)|fmt|html|io|net|net/(?:http|url)|path(?:/filepath)?|slices|strings)$`)
 	// fills names a function that writes into the variables it gets by address.
 	fills = regexp.MustCompile(`(?i)^(?:must|should)?(?:bind|bodyparser|decode|parse|read|scan|unmarshal)`)
 	// appends names a function that adds a text to a builder: b.WriteString(name), fmt.Fprintf(&b, "%s", name).
@@ -112,6 +112,14 @@ func (s *Scope) Always(e ast.Expr, is func(ast.Expr) bool) bool {
 	return !slices.ContainsFunc(held, func(e ast.Expr) bool { return !is(e) })
 }
 
+// StartsHere reports whether Given shows all that v can hold: it is no parameter,
+// and nothing writes into it through a pointer.
+func (s *Scope) StartsHere(v *types.Var) bool {
+	s.index()
+
+	return s.settled[v] || s.empty[v]
+}
+
 // Given returns what the declaration gives to v.
 func (s *Scope) Given(v *types.Var) []ast.Expr {
 	s.index()
@@ -198,6 +206,9 @@ func (s *Scope) read(e ast.Expr, seen map[*types.Var]bool) ast.Expr {
 
 		return s.read(e.Y, seen)
 	case *ast.IndexExpr:
+		if typeutil.IsNamedType(s.Info.TypeOf(e.X), "net/http", "Header") && s.read(e.X, seen) != nil {
+			return e
+		}
 		return s.read(e.X, seen)
 	case *ast.SliceExpr:
 		return s.read(e.X, seen)

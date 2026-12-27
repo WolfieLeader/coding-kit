@@ -10,7 +10,7 @@ import (
 func TestBad(t *testing.T) {
 	<-time.After(10 * time.Millisecond) // want "bare <-time.After is a wall-clock sleep"
 
-	_ = time.Tick(10 * time.Millisecond) // want "time.Tick leaks"
+	_ = time.Tick(10 * time.Millisecond) // want "^time.Tick uses wall-clock time"
 
 	for range 3 {
 		<-time.After(10 * time.Millisecond) // want "bare <-time.After is a wall-clock sleep"

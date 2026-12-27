@@ -253,13 +253,41 @@ export function isCatchAllSourceGlob(glob: string): boolean {
   return false;
 }
 
+/** https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/loader/partial_loader/mod.rs#L20-L25 */
+const LINTED_EXTENSIONS = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "vue", "astro", "svelte"];
+
+/** Whether an ignore pattern can match a file that Oxlint lints: `**\/*.md` can't. */
+function matchesLintedFile(glob: string): boolean {
+  return expandSimpleBraces(glob).some((variant) => {
+    const extension = /\*\.([a-z0-9*]+)$/i.exec(variant)?.[1]?.toLowerCase();
+    return extension === undefined || LINTED_EXTENSIONS.some((linted) => posix.matchesGlob(linted, extension));
+  });
+}
+
+/**
+ * Whether a glob holds most of the code of a package, whatever its name: `apps/backend/**` or `services/*\/src/**`. The
+ * package can stand at any depth, so `apps/**\/backend/**` is one too.
+ */
+function isWholePackageGlob(glob: string): boolean {
+  return expandSimpleBraces(glob.trim().replace(/^\.\//, "")).some((variant) => {
+    const inside = /^(?:apps|packages|services|\*)\/(?:\*\*\/)?[^/]+\/(.+)$/.exec(variant)?.[1];
+    if (inside === undefined) return false;
+    return LINTED_EXTENSIONS.some((extension) => {
+      const files = ["src/index", "src/routes/auth", "src/core/db/client"].map((file) => `${file}.${extension}`);
+      return files.filter((file) => posix.matchesGlob(file, inside)).length >= 2;
+    });
+  });
+}
+
 // Explicit test-only globs: `*.test.*` files and `__mocks__/**`, `__tests__/**`, `tests/**` or `test/**` folders under any
 // folders (`src/**/*.spec.ts`), and `e2e/**`, `e2e-tests/**`, `playwright/**`, `tear/**` (property tests) or `test-utils/**` under named or `*` folders (`services/api/e2e/**`).
+// Packages of tests too: `apps/web-e2e/**` and `packages/test-helpers/**`. An app such as `apps/test-prep/**` serves people.
 export const SAFE_TEST_FILE_GLOB_RE =
-  /^(?:(?:[^/*{}]+\/|\*\*?\/)*(?:\*\.(?:test|spec|\{test,spec\})\.(?:[a-z*]+|\{[a-z,]+\})|(?:__mocks__|__tests__|tests?)\/\*\*)|(?:(?:[^/*{}]+|\*)\/)*(?:e2e(?:[-_]tests?)?|playwright|tear|test-utils)\/\*\*)$/;
+  /^(?:(?:[^/*{}]+\/|\*\*?\/)*(?:\*\.(?:test|spec|\{test,spec\})\.(?:[a-z*]+|\{[a-z,]+\})|(?:__mocks__|__tests__|tests?)\/\*\*)|(?:(?:[^/*{}]+|\*)\/)*(?:e2e(?:[-_]tests?)?|playwright|tear|test-utils)\/\*\*|(?:(?:apps|packages|services)\/(?:[^/*{}]+|\*)-e2e|packages\/test-[^/*{}]+)\/\*\*)$/;
 
 export function isSafeTestFileGlob(glob: string): boolean {
-  if (glob.includes("..") || glob.startsWith("/") || isCatchAllSourceGlob(glob)) return false;
+  // Oxlint reads `!src/**/*.test.ts` as every file but the tests.
+  if (/^[!/]/.test(glob) || glob.includes("..") || isCatchAllSourceGlob(glob)) return false;
   return SAFE_TEST_FILE_GLOB_RE.test(glob);
 }
 
@@ -280,16 +308,19 @@ function extractKitSettings(printedConfig: Record<string, unknown>): {
   readonly exceptions: CodingKitExceptionRecord[];
   readonly invalidReasonCount: number;
   readonly packageLifts: ReadonlyMap<string, ReadonlySet<string>>;
+  /** The globs of `paths.scripts`. */
+  readonly scripts: readonly string[];
 } {
   const settings = asRecord(printedConfig["settings"]);
   const kitSettings = settings === undefined ? undefined : asRecord(settings["coding-kit"]);
   if (kitSettings === undefined) {
-    return { managed: false, exceptions: [], invalidReasonCount: 0, packageLifts: new Map() };
+    return { managed: false, exceptions: [], invalidReasonCount: 0, packageLifts: new Map(), scripts: [] };
   }
   const managed = kitSettings["managed"] === true;
   const packageLifts = extractPackageLifts(kitSettings);
+  const scripts = asStringArray(kitSettings["scripts"]);
   const raw = kitSettings["exceptions"];
-  if (!Array.isArray(raw)) return { managed, exceptions: [], invalidReasonCount: 0, packageLifts };
+  if (!Array.isArray(raw)) return { managed, exceptions: [], invalidReasonCount: 0, packageLifts, scripts };
 
   const result: CodingKitExceptionRecord[] = [];
   let invalidReasonCount = 0;
@@ -306,7 +337,7 @@ function extractKitSettings(printedConfig: Record<string, unknown>): {
     }
     result.push({ files, rules, reason: normalizedReason });
   }
-  return { managed, exceptions: result, invalidReasonCount, packageLifts };
+  return { managed, exceptions: result, invalidReasonCount, packageLifts, scripts };
 }
 
 function sameStringList(a: readonly string[], b: readonly string[]): boolean {
@@ -412,7 +443,7 @@ function checkEffectiveIgnorePatterns(root: Record<string, unknown>, violations:
   const rawIgnores = root["ignorePatterns"];
   if (!Array.isArray(rawIgnores)) return;
   for (const pattern of rawIgnores) {
-    if (typeof pattern === "string" && isCatchAllSourceGlob(pattern)) {
+    if (typeof pattern === "string" && isCatchAllSourceGlob(pattern) && matchesLintedFile(pattern)) {
       violations.push(
         `Effective Oxlint \`ignorePatterns\` contains broad source-excluding pattern '${pattern}', which silently skips linting production code.`,
       );
@@ -461,6 +492,7 @@ function checkEffectiveOverrides(
   required: ReadonlySet<string>,
   rootRules: Record<string, unknown> | undefined,
   packageLifts: ReadonlyMap<string, ReadonlySet<string>>,
+  scripts: readonly string[],
   violations: string[],
 ): void {
   const rootImportPaths = extractRestrictedImportPathNames(rootRules?.["eslint/no-restricted-imports"]);
@@ -491,6 +523,13 @@ function checkEffectiveOverrides(
     const isTestOverride = files.length > 0 && files.every((glob) => isSafeTestFileGlob(glob));
     const isScriptOverride = sameStringList(files, SCRIPT_FILES);
     const hasCatchAllGlob = files.some((glob) => isCatchAllSourceGlob(glob));
+    // `!apps/web/**` holds every file but those.
+    const hasWholePackage = files.some(
+      (glob) =>
+        glob.startsWith("!") || (isWholePackageGlob(glob) && !isSafeTestFileGlob(glob) && !scripts.includes(glob)),
+    );
+    const isTooBroadFor = (rule: string): boolean =>
+      LOCKED_SET.has(rule) ? hasCatchAllGlob || hasWholePackage : hasCatchAllGlob && rule.startsWith("coding-kit/");
 
     for (const [ruleName, value] of Object.entries(rules)) {
       checkSecurityRuleOptions(where, ruleName, value, violations, false);
@@ -502,9 +541,9 @@ function checkEffectiveOverrides(
       if (isScriptOverride && SCRIPT_LIFTED_RULES.includes(ruleName)) continue;
       if (lifted?.has(ruleName) === true && !LOCKED_SET.has(ruleName)) continue;
 
-      if (hasCatchAllGlob && (LOCKED_SET.has(ruleName) || ruleName.startsWith("coding-kit/"))) {
+      if (isTooBroadFor(ruleName)) {
         violations.push(
-          `${where} weakens '${ruleName}' over a catch-all source glob; narrow the override to specific boundary files.`,
+          `${where} weakens '${ruleName}' over a catch-all source glob; narrow the override to specific boundary files, or name a package of scripts in \`paths.scripts\`.`,
         );
         continue;
       }
@@ -543,7 +582,7 @@ export function checkEffectiveConfig(
   }
 
   const violations: string[] = [];
-  const { managed, exceptions, invalidReasonCount, packageLifts } = extractKitSettings(root);
+  const { managed, exceptions, invalidReasonCount, packageLifts, scripts } = extractKitSettings(root);
   const required = new Set<string>((options.requiredRules ?? []).map(canonicalizeOxlintRuleName));
   const expectedPluginSpecifier = options.expectedPluginSpecifier ?? "coding-kit/plugin";
 
@@ -608,7 +647,7 @@ export function checkEffectiveConfig(
 
   const overrides = root["overrides"];
   if (Array.isArray(overrides)) {
-    checkEffectiveOverrides(overrides, exceptions, required, rootRules, packageLifts, violations);
+    checkEffectiveOverrides(overrides, exceptions, required, rootRules, packageLifts, scripts, violations);
   }
 
   return {

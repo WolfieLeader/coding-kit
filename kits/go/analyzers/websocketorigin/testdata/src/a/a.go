@@ -18,7 +18,7 @@ func handlers(w http.ResponseWriter, r *http.Request, read bool) {
 	opts.InsecureSkipVerify = true // want `InsecureSkipVerify turns off`
 	_, _ = websocket.Accept(w, r, &opts)
 
-	_, _ = websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: []string{"app.example.com", "*"}}) // want `OriginPatterns "\*" accepts every origin`
+	_, _ = websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: []string{"app.example.com", "*"}}) // want `OriginPatterns "\*" accepts a site that anyone can register`
 
 	// The same-origin default, an allowlist, an explicit false and a value
 	// read at run time pass.
@@ -36,10 +36,10 @@ var _ = local{InsecureSkipVerify: true}
 var everyone = []string{"*"}
 
 func kept(w http.ResponseWriter, r *http.Request, given []string) {
-	_, _ = websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: everyone}) // want `OriginPatterns "\*" accepts every origin`
+	_, _ = websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: everyone}) // want `OriginPatterns "\*" accepts a site that anyone can register`
 
 	patterns, skipCheck := []string{"*"}, true
-	_, _ = websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: patterns, InsecureSkipVerify: skipCheck}) // want `OriginPatterns "\*" accepts every origin` `InsecureSkipVerify turns off`
+	_, _ = websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: patterns, InsecureSkipVerify: skipCheck}) // want `OriginPatterns "\*" accepts a site that anyone can register` `InsecureSkipVerify turns off`
 
 	// What the program picks at run time passes.
 	origins, isLocal := []string{"app.example.com"}, false

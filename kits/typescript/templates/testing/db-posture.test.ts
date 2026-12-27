@@ -8,10 +8,23 @@ import { describe, expect, it } from "vitest";
  * 2. The application role is NOT a superuser (`rolsuper = false`).
  * 3. The application role CANNOT bypass Row-Level Security (`rolbypassrls = false`).
  * 4. The application role does NOT hold `TRUNCATE` privilege on critical append-only tables.
+ *
+ * It fails until `connect()` returns your database. With `pg`, for example:
+ *
+ *   const pool = new Pool({ connectionString: env.DATABASE_URL });
+ *   return { query: async (sql, params = []) => (await pool.query(sql, [...params])).rows };
  */
 
 export interface SqlExecutor {
   readonly query: (sql: string, params?: readonly unknown[]) => Promise<readonly Readonly<Record<string, unknown>>[]>;
+}
+
+/** The tables that nothing may empty. Name your own. */
+const APPEND_ONLY_TABLES: readonly string[] = ["audit_events"];
+
+/** Connects as the role that the app uses, and not as the owner of the tables or the one that runs migrations. */
+function connect(): Promise<SqlExecutor> {
+  throw new Error("This test has checked no database yet: make connect() return the one that your app uses.");
 }
 
 export interface DbPostureReport {
@@ -74,6 +87,11 @@ export function assertSafeDbPosture(report: DbPostureReport): readonly string[] 
 }
 
 describe("database runtime security & UTC posture", () => {
+  it("holds for the role that the app connects as", async () => {
+    const report = await inspectDbPosture(await connect(), APPEND_ONLY_TABLES);
+    expect(assertSafeDbPosture(report)).toStrictEqual([]);
+  });
+
   it("passes a least-privilege UTC role with no RLS bypass and no TRUNCATE on append-only tables", async () => {
     const safeDb: SqlExecutor = {
       async query(sql) {

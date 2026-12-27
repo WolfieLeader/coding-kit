@@ -632,7 +632,7 @@ func ruleIssues(v *validator.Validate, t reflect.Type, value reflect.Value, seen
 	case reflect.Struct:
 		err = v.Struct(value.Addr().Interface())
 	case reflect.Slice, reflect.Array, reflect.Map:
-		err = v.Var(value.Interface(), "dive")
+		err = v.Var(value.Interface(), diveTag(t))
 	default:
 		return nil
 	}
@@ -666,6 +666,28 @@ func ruleIssues(v *validator.Validate, t reflect.Type, value reflect.Value, seen
 	sortByPath(issues[start:])
 
 	return issues[:min(len(issues), MaxIssues-len(seen))]
+}
+
+// diveTag is the tag that takes validator through the lists and maps of t to
+// the structs at their end: "dive" goes down one level. Where no struct is at the
+// end there is no rule to run, and a deeper dive panics on what an interface
+// holds. omitnil passes a nil pointer to a list, on which dive panics too.
+func diveTag(t reflect.Type) string {
+	tag, seen := "dive", map[reflect.Type]bool{}
+	for t = t.Elem(); !seen[t]; t = t.Elem() { // type Nest []Nest has no end
+		seen[t] = true
+		switch t.Kind() {
+		case reflect.Pointer:
+		case reflect.Slice, reflect.Array, reflect.Map:
+			tag += ",omitnil,dive"
+		case reflect.Struct:
+			return tag
+		default:
+			return "dive"
+		}
+	}
+
+	return "dive"
 }
 
 // fieldErrors is the failures in what validator returned, if any.

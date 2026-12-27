@@ -113,3 +113,14 @@ func TestServiceTemplateIsLintClean(t *testing.T) {
 		t.Errorf("%s:%d: %s", r.file, r.line, r.text)
 	}
 }
+
+func TestServiceRestoresSignalsBeforeDrain(t *testing.T) {
+	t.Parallel()
+	code, err := os.ReadFile("templates/service/main.go.tmpl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(code), "defer stop()") || !strings.Contains(string(code), "case <-ctx.Done():\n\t\tstop()") {
+		t.Error("restore default signal handling before draining and on early return")
+	}
+}

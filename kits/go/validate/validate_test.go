@@ -444,6 +444,16 @@ type Pointers struct {
 	More  *[]Rated `json:"more" validate:"omitnil,dive"`
 }
 
+// Grid is a list of lists under a name of its own.
+type Grid [][]Line
+
+// Nest, NestMap and NestPointer hold only themselves, so no rule waits at their end.
+type Nest []Nest
+
+type NestMap map[string]NestMap
+
+type NestPointer []*NestPointer
+
 // TestShapes covers targets beyond a plain struct: embedded fallbacks,
 // lists and maps of structs, case-insensitive names and numbers too large
 // for a float64.
@@ -493,6 +503,24 @@ func TestShapes(t *testing.T) {
 		{"list rules", parse[[]Line](v), `[{"sku":"","qty":0}]`, "/0/sku min=1; /0/qty gte=1"},
 		{"list pointer", parse[*[]Line](v), `[{"sku":"A","qty":0}]`, "/0/qty gte=1"},
 		{"array rules", parse[[1]Line](v), `[{"sku":"","qty":1}]`, "/0/sku min=1"},
+		{"nested list rules", parse[[][]Line](v), `[[{"sku":"A","qty":1}],[{"sku":"A","qty":0}]]`, "/1/0/qty gte=1"},
+		{"nested array rules", parse[[][2]Line](v), `[[{"sku":"","qty":0},{"sku":"A","qty":1}]]`, "/0/0/sku min=1; /0/0/qty gte=1"},
+		{"nested map rules", parse[map[string][]Line](v), `{"k":[{"sku":"","qty":1}]}`, "(body) min=1"},
+		{"map in a map rules", parse[map[string]map[string]Line](v), `{"k":{"j":{"sku":"","qty":1}}}`, "(body) min=1"},
+		{"list of maps rules", parse[[]map[string]Line](v), `[{"k":{"sku":"","qty":1}}]`, "/0 min=1"},
+		{"list of list pointers rules", parse[[]*[]Line](v), `[null,[{"sku":"A","qty":0}]]`, "/1/0/qty gte=1"},
+		{"list of lists of pointers rules", parse[[][]*Line](v), `[[null,{"sku":"A","qty":0}]]`, "/0/1/qty gte=1"},
+		{"three levels rules", parse[[][][]Line](v), `[[],[[],[{"sku":"A","qty":0}]]]`, "/1/1/0/qty gte=1"},
+		{"named nested list rules", parse[Grid](v), `[[{"sku":"A","qty":0}]]`, "/0/0/qty gte=1"},
+		{"list of any", parse[[]any](v), `[null,1,[2],{"a":[3]}]`, ""},
+		{"lists of any", parse[[][]any](v), `[[null,1],[]]`, ""},
+		{"list of bytes", parse[[][]byte](v), `["YQ=="]`, ""},
+		{"list of raw values", parse[[]jsontext.Value](v), `[1,{"a":2}]`, ""},
+		{"lists of numbers", parse[[][]int](v), `[[1],[]]`, ""},
+		{"lists of times", parse[[][]time.Time](v), `[["2026-12-21T10:00:00Z"]]`, ""},
+		{"list of itself", parse[Nest](v), `[[],[[]]]`, ""},
+		{"map of itself", parse[NestMap](v), `{"a":{"b":{}}}`, ""},
+		{"pointer list of itself", parse[NestPointer](v), `[null,[null]]`, ""},
 		{"map rules", parse[map[string]Line](v), `{"k":{"sku":"","qty":1}}`, "(body) min=1"},
 		{"case ignore missing", parse[Flags](v), `{}`, "/admin required"},
 		{"case ignore other case", parse[Flags](v), `{"ADMIN":true}`, ""},

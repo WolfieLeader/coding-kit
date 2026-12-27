@@ -2,7 +2,8 @@
 // testing/synctest bubbles.
 //
 // forbidigo catches time.Sleep in tests, but agents routinely disguise sleeps
-// as <-time.After(...), <-time.NewTimer(...).C or time.Tick(...). A wait in a
+// as <-time.After(...), <-time.NewTimer(...).C, the same through a variable of
+// the test, a loop over time.NewTicker(...).C or time.Tick(...). A wait in a
 // loop that ends early when a condition holds is not reported, and neither is a
 // ticker in a variable: on public code it polls a real database or process,
 // which synctest can't drive. Nor is a wait of 10 minutes or more: go test has
@@ -42,6 +43,8 @@ func run(pass *analysis.Pass) (any, error) {
 		nodes := []ast.Node{
 			(*ast.File)(nil),
 			(*ast.CallExpr)(nil),
+			(*ast.RangeStmt)(nil),
+			(*ast.UnaryExpr)(nil),
 		}
 
 		insp.WithStack(nodes, func(n ast.Node, push bool, stack []ast.Node) bool {
@@ -49,12 +52,19 @@ func run(pass *analysis.Pass) (any, error) {
 				return false
 			}
 
-			if f, isFile := n.(*ast.File); isFile {
-				return isUnitTestFile(pass, f)
-			}
-
-			if call, isCall := n.(*ast.CallExpr); isCall {
-				checkCall(pass, call, stack)
+			switch n := n.(type) {
+			case *ast.File:
+				return isUnitTestFile(pass, n)
+			case *ast.CallExpr:
+				if typeutil.IsFunc(typeutil.CalleeFunc(pass.TypesInfo, n), "time", "Tick") && !inSynctest(pass, stack) {
+					pass.Reportf(n.Pos(), "time.Tick uses wall-clock time in unit tests; use testing/synctest or a fake clock")
+				}
+			case *ast.UnaryExpr:
+				if n.Op == token.ARROW {
+					checkReceive(pass, n, stack)
+				}
+			case *ast.RangeStmt:
+				checkRange(pass, n, stack)
 			}
 
 			return true
@@ -90,21 +100,90 @@ func isUnitTestFile(pass *analysis.Pass, f *ast.File) bool {
 	})
 }
 
-func checkCall(pass *analysis.Pass, call *ast.CallExpr, stack []ast.Node) {
-	if inSynctest(pass, stack) {
+// checkReceive reports <-time.After(d) and <-time.NewTimer(d).C, also through a variable.
+func checkReceive(pass *analysis.Pass, receive *ast.UnaryExpr, stack []ast.Node) {
+	info := pass.TypesInfo
+
+	call, wait := waitOf(info, receive.X, stack[1])
+	if call == nil || isGuard(stack) || isDrain(info, stack) || inSynctest(pass, stack) || outlivesTest(info, call) || pausesPolling(info, stack) {
 		return
 	}
 
-	fn := typeutil.CalleeFunc(pass.TypesInfo, call)
-	switch {
-	case typeutil.IsFunc(fn, "time", "Tick"):
-		pass.Reportf(call.Pos(), "time.Tick leaks and uses wall-clock time in unit tests; use testing/synctest or a fake clock")
-	case typeutil.IsFunc(fn, "time", "After") && isBareReceive(stack) && !outlivesTest(pass.TypesInfo, call) && !pausesPolling(pass.TypesInfo, stack):
-		pass.Reportf(call.Pos(), "bare <-time.After is a wall-clock sleep in unit tests; use testing/synctest or synchronization")
-	case (typeutil.IsFunc(fn, "time", "NewTimer") || typeutil.IsFunc(fn, "time", "NewTicker")) &&
-		isBareReceive(stack[:len(stack)-1]) && !outlivesTest(pass.TypesInfo, call) && !pausesPolling(pass.TypesInfo, stack):
-		pass.Reportf(call.Pos(), "bare <-time.%s(...).C is a wall-clock sleep in unit tests; use testing/synctest or synchronization", fn.Name())
+	pass.Reportf(receive.X.Pos(), "bare <-%s is a wall-clock sleep in unit tests; use testing/synctest or synchronization", wait)
+}
+
+// checkRange reports a loop over time.NewTicker(d).C that ends after a number of turns.
+func checkRange(pass *analysis.Pass, loop *ast.RangeStmt, stack []ast.Node) {
+	call, wait := waitOf(pass.TypesInfo, loop.X, nil)
+	if call == nil || inSynctest(pass, stack) || !endsByCount(pass.TypesInfo, stack) {
+		return
 	}
+
+	pass.Reportf(loop.X.Pos(), "a range over %s is a wall-clock sleep in unit tests; use testing/synctest or synchronization", wait)
+}
+
+// waitOf returns the call of package time that the channel ch comes from, and how it
+// reads: time.After, time.NewTimer(...).C. A variable counts when fn gives it one
+// value and that is no ticker.
+func waitOf(info *types.Info, ch ast.Expr, fn ast.Node) (call *ast.CallExpr, wait string) {
+	ch = ast.Unparen(ch)
+
+	made, isField := ch, false
+	if sel, ok := ch.(*ast.SelectorExpr); ok && sel.Sel.Name == "C" {
+		made, isField = ast.Unparen(sel.X), true
+	}
+
+	id, isVar := made.(*ast.Ident)
+	if isVar {
+		made = onlyValue(info, info.Uses[id], fn)
+	}
+
+	call, _ = made.(*ast.CallExpr)
+
+	switch callee := typeutil.CalleeFunc(info, call); {
+	case !isField && typeutil.IsFunc(callee, "time", "After"):
+		return call, "time.After"
+	case isField && (typeutil.IsFunc(callee, "time", "NewTimer") || !isVar && typeutil.IsFunc(callee, "time", "NewTicker")):
+		return call, "time." + callee.Name() + "(...).C"
+	}
+
+	return nil, ""
+}
+
+// onlyValue returns the one value that fn gives to v, or nil.
+func onlyValue(info *types.Info, v types.Object, fn ast.Node) ast.Expr {
+	var given []ast.Expr
+
+	give := func(name, value ast.Expr) {
+		if id, ok := name.(*ast.Ident); ok && v != nil && info.ObjectOf(id) == v {
+			given = append(given, ast.Unparen(value))
+		}
+	}
+
+	if fn == nil {
+		return nil
+	}
+
+	for n := range ast.Preorder(fn) {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			for i, name := range n.Lhs {
+				give(name, n.Rhs[min(i, len(n.Rhs)-1)])
+			}
+		case *ast.ValueSpec:
+			for i, name := range n.Names {
+				if len(n.Values) > 0 {
+					give(name, n.Values[min(i, len(n.Values)-1)])
+				}
+			}
+		}
+	}
+
+	if len(given) != 1 {
+		return nil
+	}
+
+	return given[0]
 }
 
 // outlivesTest reports a constant wait as long as go test lets a test run: its
@@ -120,16 +199,11 @@ func outlivesTest(info *types.Info, call *ast.CallExpr) bool {
 	return exact && time.Duration(wait) >= 10*time.Minute
 }
 
-// isBareReceive reports whether the last node of stack is directly received
-// from (<-time.After(...)) outside a select case (CommClause). Select timeout guards are
-// allowed; out <- <-time.After(d) is none, since a select waits for what it sends first.
-func isBareReceive(stack []ast.Node) bool {
-	unary, ok := stack[len(stack)-2].(*ast.UnaryExpr)
-	if !ok || unary.Op != token.ARROW {
-		return false
-	}
-
-	at := len(stack) - 3
+// isGuard reports whether the receive at the end of stack is a select's case
+// (CommClause), which is a timeout. out <- <-time.After(d) is none, since a
+// select waits for what it sends first.
+func isGuard(stack []ast.Node) bool {
+	at := len(stack) - 2
 	for isParen(stack[at]) {
 		at--
 	}
@@ -137,7 +211,25 @@ func isBareReceive(stack []ast.Node) bool {
 	guard, ok := stack[at-1].(*ast.CommClause)
 	_, isSend := stack[at].(*ast.SendStmt)
 
-	return !ok || guard.Comm != stack[at] || isSend
+	return ok && guard.Comm == stack[at] && !isSend
+}
+
+// isDrain reports if !timer.Stop() { <-timer.C }: the time has passed already.
+func isDrain(info *types.Info, stack []ast.Node) bool {
+	return slices.ContainsFunc(stack, func(n ast.Node) bool {
+		stmt, ok := n.(*ast.IfStmt)
+		if !ok {
+			return false
+		}
+
+		for part := range ast.Preorder(stmt.Cond) {
+			if call, ok := part.(*ast.CallExpr); ok && typeutil.IsMethod(typeutil.CalleeFunc(info, call), "time", "Timer", "Stop") {
+				return true
+			}
+		}
+
+		return false
+	})
 }
 
 func isParen(n ast.Node) bool {
