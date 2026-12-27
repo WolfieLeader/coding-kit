@@ -426,6 +426,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
       `${allowed}debugger; /* eslint-disable-line -- the code here is generated */\n`,
       `${allowed}// oxlint-disable-next-line\ndebugger;\n`,
       `${allowed}/* oxlint-disable-line */ // oxlint-disable-next-line\ndebugger;`,
+      `${allowed}/* oxlint-disable\u0085*/\ndebugger;\n`,
       "/* oxlint-disable */\ndebugger;\n",
     ])("reports the blanket disable in %j", (source) => {
       expect(codesOf(source)).toContain("coding-kit(disable-needs-reason)");

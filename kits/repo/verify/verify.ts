@@ -407,7 +407,9 @@ export function findDisallowedDisables(filePath: string, content: string): reado
       )
     : extractComments(content);
   for (const comment of comments) {
-    const match = DISABLE_DIRECTIVE_RE.exec(comment.text);
+    // Oxlint uses Rust's `char::is_whitespace`, which includes U+0085 (NEL) unlike JS `\s`.
+    const text = comment.text.replaceAll("\u0085", " ").trim();
+    const match = DISABLE_DIRECTIVE_RE.exec(text);
     if (match === null) continue;
     const rest = (match[1] ?? "").trim();
     const separator = REASON_SEPARATOR_RE.exec(rest);

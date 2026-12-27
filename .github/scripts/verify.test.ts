@@ -359,7 +359,8 @@ describe("the secret scan", () => {
       expect(scan(`https://id:${token}@example.com`)).toStrictEqual(one);
       expect(scan(`pscale_id = 0dm7fw8prpel\n${token}`)).toStrictEqual(one);
       const sample = `pscale_tkn_${"x".repeat(43)}`;
-      expect(scan(`${sample} pscale_tkn_abc123 my_${token}`)).toStrictEqual({ status: 0, found: 0 });
+      const placeholder = `${"pscale_tkn"}_your-service-token-goes-here-please-replace`;
+      expect(scan(`${sample} ${placeholder} pscale_tkn_abc123 my_${token}`)).toStrictEqual({ status: 0, found: 0 });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

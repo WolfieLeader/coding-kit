@@ -979,11 +979,6 @@ tsTester.run("disable-needs-reason", getRule("disable-needs-reason"), {
     "// oxlint-disable-next-line no-console -- CLI banner intentionally writes to stdout\nconsole.log('hi');",
     "/* eslint-disable-next-line no-bitwise -- binary wire protocol header mask */\nconst x = a & b;",
     "// Regular comment mentioning eslint-disable in prose is ignored",
-    // `wrangler types` and SST write this comment, and write it again on the next run.
-    ...["env.d.ts", "env.d.mts"].map((filename) => ({
-      code: "/* eslint-disable */\ninterface Env { KV: string }",
-      filename,
-    })),
   ],
   invalid: [
     {
@@ -1040,6 +1035,19 @@ tsTester.run("disable-needs-reason", getRule("disable-needs-reason"), {
     {
       code: "// oxlint-disable-next-line\nconst x = 1;",
       errors: [{ messageId: "blanketDisable", data: { line: "1" }, line: 1, column: 0 }],
+    },
+    {
+      code: "/* eslint-disable */\nexport default eval('1');",
+      filename: "env.d.ts",
+      errors: [{ messageId: "blanketDisable" }],
+    },
+    {
+      code: "/* oxlint-disable\u0085*/\nconst x = 1;",
+      errors: [{ messageId: "blanketDisable", data: { line: "1" }, line: 2, column: 12 }],
+    },
+    {
+      code: "// oxlint-disable-next-line no-console\u0085coding-kit/no-shell-exec -- split by NEL whitespace\nvoid 0;",
+      errors: [{ messageId: "lockedRule", data: { rule: "coding-kit/no-shell-exec" } }],
     },
     {
       code: "// oxlint-disable-next-line\ninterface Env { KV: string }",

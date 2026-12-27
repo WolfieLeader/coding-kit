@@ -29,4 +29,4 @@ description = "Found a PlanetScale service token, which can read and change data
 confidence = "high"
 regex = '''\bpscale_tkn_[\w=.-]{32,64}'''
 keywords = ["pscale_tkn_"]
-filter = '''entropy(finding["secret"]) <= 3.0'''
+filter = '''entropy(finding["secret"]) <= 3.0 || !(finding["secret"] matches "[0-9]")'''
