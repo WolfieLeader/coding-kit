@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import { checkEffectiveConfig, type EffectiveConfigCheckOptions } from "../src/oxlint/effective-config.ts";
-import { defineCodingKitConfig } from "../src/oxlint/index.ts";
+import { defineCodingKitConfig, override } from "../src/oxlint/index.ts";
 
 type Json = Record<string, unknown>;
 
+const STACK = { runtime: ["node"], style: "plain", kind: "service" } as const;
+
 /** What the check says about a config the kit wrote, as `oxlint --print-config` prints it, with some keys replaced. */
 function violationsAfter(change: (config: Json) => Json, options?: EffectiveConfigCheckOptions): string {
-  const written = JSON.stringify(defineCodingKitConfig({ runtime: ["node"], style: "plain", kind: "service" }));
+  const written = JSON.stringify(defineCodingKitConfig(STACK));
   const config = JSON.parse(written) as Json;
   return checkEffectiveConfig({ ...config, ...change(config) }, options).violations.join("\n");
 }
@@ -139,6 +141,101 @@ describe("checkEffectiveConfig()", () => {
       "`allowLiterals` over a catch-all source glob",
     );
   });
+
+  describe("a whole package", () => {
+    const reasoned = (files: readonly string[], rule: string): string =>
+      violationsAfter(overriding(files, { [rule]: "off" }, { files, rules: [rule], reason: REASON }));
+
+    it.each([
+      "apps/backend/**",
+      "./apps/backend/**",
+      "apps/backend/**/*",
+      "apps/backend/**/*.ts",
+      "apps/backend/**/*.{ts,tsx}",
+      "apps/backend/*/**",
+      "packages/ui/**/*.tsx",
+      "services/*/**",
+      "services/billing/src/**",
+      "{apps,services}/billing/**",
+      "apps/backend/src/*/**",
+      "*/backend/**",
+      "apps/**/backend/**",
+      // Oxlint reads it as every file but these, tests or not.
+      "!zzz/**",
+      "!apps/other/**",
+      "!src/**/*.test.ts",
+    ])("keeps every locked rule on in %s, whatever the reason", (glob) => {
+      expect(reasoned([glob], "coding-kit/no-shell-exec")).toContain("over a catch-all source glob");
+      expect(reasoned(["apps/e2e/**", glob], "coding-kit/no-shell-exec")).toContain("over a catch-all source glob");
+    });
+
+    it.each([
+      // The tests' own packages.
+      ["apps/e2e/**", "coding-kit/no-shell-exec"],
+      ["packages/test-utils/**", "coding-kit/no-raw-sql-sinks"],
+      ["apps/web-e2e/**", "coding-kit/no-shell-exec"],
+      ["apps/*-e2e/**", "coding-kit/no-shell-exec"],
+      ["packages/test-helpers/**", "coding-kit/no-shell-exec"],
+      // A folder or a file of the package.
+      ["apps/backend/src/shell/**", "coding-kit/no-shell-exec"],
+      ["apps/backend/src/*/*.ts", "coding-kit/no-shell-exec"],
+      ["apps/*/migrations/**", "coding-kit/no-raw-sql-sinks"],
+      ["apps/backend/drizzle.config.ts", "coding-kit/no-shell-exec"],
+      ["apps/backend/**/*.sql.ts", "coding-kit/no-raw-sql-sinks"],
+      // What to think of a design system's code is up to the repository.
+      ["packages/ui/**", "coding-kit/no-inline-styles"],
+    ])("lets %s turn %s off with a reason", (glob, rule) => {
+      expect(reasoned([glob], rule)).toBe("");
+    });
+
+    it("of tests can stand in `paths.tests`, and an app that only sounds like one can't", () => {
+      const configFor = (glob: string) => defineCodingKitConfig({ ...STACK, paths: { tests: [glob] } });
+      for (const glob of ["apps/web-e2e/**", "packages/test-helpers/**"]) {
+        expect(checkEffectiveConfig(structuredClone(configFor(glob))).violations, glob).toEqual([]);
+      }
+      for (const glob of ["apps/test-prep/**", "apps/e2e-crypto/**", "!apps/web-e2e/**", "!src/**/*.test.ts"]) {
+        expect(() => configFor(glob), glob).toThrow("not an explicit test path");
+      }
+    });
+
+    it("of scripts is told about `paths.scripts`", () => {
+      expect(reasoned(["packages/scripts/**"], "coding-kit/no-shell-exec")).toContain("`paths.scripts`");
+    });
+
+    it("may turn a locked rule off when `paths.scripts` names it, and no other package may", () => {
+      const scripts = ["packages/scripts/**"];
+      const config = defineCodingKitConfig({ ...STACK, paths: { scripts } });
+      expect(checkEffectiveConfig(structuredClone(config)).violations).toEqual([]);
+      const off = (files: readonly string[], rule: string): string => {
+        const overrides = [override({ files, rules: { [rule]: "off" }, reason: REASON })];
+        const more = defineCodingKitConfig({ ...STACK, paths: { scripts }, overrides });
+        return checkEffectiveConfig(structuredClone(more)).violations.join("\n");
+      };
+      expect(off(scripts, "coding-kit/no-shell-exec")).toBe("");
+      expect(off(["apps/backend/**"], "coding-kit/safe-redirect")).toContain("over a catch-all source glob");
+    });
+
+    it("may be left out with a reason, such as a generated client", () => {
+      const ignorePatterns = [{ files: ["packages/api-client/**"], reason: "Generated from the OpenAPI document." }];
+      const config = defineCodingKitConfig({ ...STACK, ignorePatterns });
+      expect(checkEffectiveConfig(structuredClone(config)).violations).toEqual([]);
+    });
+  });
+
+  it.each(["**/*.md", "*.{md,mdx}", "**/*.json", "src/**/*.css"])(
+    "accepts an ignore of %s, which Oxlint never lints",
+    (pattern) => {
+      expect(violationsAfter(() => ({ ignorePatterns: [pattern] }))).toBe("");
+    },
+  );
+
+  // https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/loader/partial_loader/mod.rs#L20-L25
+  it.each(["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "vue", "astro", "svelte", "{md,ts}", "*", "m*", "TS"])(
+    "refuses an ignore of **/*.%s",
+    (extension) => {
+      expect(violationsAfter(() => ({ ignorePatterns: [`**/*.${extension}`] }))).toContain("broad source-excluding");
+    },
+  );
 
   it("refuses an override that replaces the root's import bans, but not one that keeps them", () => {
     const bans = (paths: unknown) => ["error", { paths }];

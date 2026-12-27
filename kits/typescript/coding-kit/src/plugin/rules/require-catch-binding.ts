@@ -6,10 +6,12 @@ import {
   getStringValue,
   isAstNode,
   nameOf,
+  resolveConstExpr,
   unwrapExpression,
   walkAst,
   type AstComment,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
 import { leaves, PARSES } from "../origin.ts";
@@ -34,7 +36,6 @@ const PROBES = new Set([
   "readFileSync",
   "realpath",
   "realpathSync",
-  "resolve",
   "sessionStorage",
   "stat",
   "statSync",
@@ -47,8 +48,18 @@ const SHOWS = /^(?:clearTimeout|set[A-Z]\w*|toast)$/;
 /** `const text = readFileSync(path); return JSON.parse(text);`: more than this and the catch hides other failures. */
 const MOST_STATEMENTS = 2;
 
+/**
+ * What has a `resolve` that asks whether a package is there: `require`, `import.meta` and `createRequire(url)`, also in a
+ * const. A promise's `resolve` and `path.resolve` ask nothing.
+ */
+function findsModules(node: AstNode | null | undefined, context: RuleContext): boolean {
+  if (/[rR]equire$/.test(getIdentifierName(unwrapExpression(node)) ?? "")) return true;
+  const made = resolveConstExpr(node, context);
+  return made?.type === "MetaProperty" || (made?.type === "CallExpression" && nameOf(made.callee) === "createRequire");
+}
+
 /** True when a `try` only asks a question that a throw answers with no: is this JSON, a URL, a file that exists? */
-function isProbe(tryBlock: AstNode | null | undefined): boolean {
+function isProbe(tryBlock: AstNode | null | undefined, context: RuleContext): boolean {
   const statements = getBlockStatements(tryBlock).filter(({ expression }) => {
     const shown = expression?.type === "AssignmentExpression" ? expression.right : expression;
     return !SHOWS.test(nameOf(unwrapExpression(unwrapExpression(shown)?.callee)) ?? "");
@@ -66,6 +77,7 @@ function isProbe(tryBlock: AstNode | null | undefined): boolean {
     const name = getMemberPropertyName(callee) ?? getIdentifierName(callee) ?? "";
     probes ||= owner === "JSON" && name === "stringify" && isAlone(node);
     probes ||= PROBES.has(name) || PROBES.has(owner ?? "") || PROBES.has(`${owner ?? ""}.${name}`);
+    probes ||= name === "resolve" && findsModules(callee?.object, context);
   });
   return probes;
 }
@@ -185,7 +197,7 @@ export const requireCatchBinding: RuleModule = {
         // A comment in the block says why the error is dropped.
         comments ??= context.sourceCode.getAllComments();
         const isExplained = comments.some(({ range }) => range[0] > node.range[0] && range[1] < node.range[1]);
-        const dropsOnPurpose = isExplained || isProbe(node.parent?.block);
+        const dropsOnPurpose = isExplained || isProbe(node.parent?.block, context);
 
         const statements = getBlockStatements(body);
         if (statements.length === 0) {

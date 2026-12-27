@@ -113,6 +113,14 @@ func gormUntaggedIds(c *gin.Context, db *gorm.DB) {
 	db.Save(&in)
 }
 
+func gormUpdates(c *gin.Context, db *gorm.DB) {
+	var in account
+	if err := c.ShouldBindJSON(&in); err != nil { // want `whoever sends the request sets Role too: decod`
+		return
+	}
+	db.Model(&account{}).Where("name = ?", in.Name).Updates(&in)
+}
+
 func embeddedRole(c *gin.Context, db *gorm.DB) {
 	var in embU
 	if err := c.ShouldBindJSON(&in); err != nil { // want `whoever sends the request sets IsAdmin too: de`

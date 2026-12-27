@@ -22,6 +22,16 @@ it("works", () => {
 });
 ```
 
+```ts
+it("adds a sale", () => {
+  expect(total([10, 5])).toBe(15);
+});
+
+it("adds a refund", () => {
+  expect(total([10, 5])).toBe(15);
+});
+```
+
 ## ✅ Good
 
 ```ts
@@ -35,6 +45,12 @@ it("adds an order", () => {
 
 Refuse a test that calls code, waits for nothing and checks nothing, and constant or restated assertions. A wait for a condition counts, and a wait for time (`waitForTimeout`) doesn't. A test whose title claims that nothing throws ("accepts an empty patch") may have no check. A count or a switch of an imported object passes after an `await` or a call that may change it: `reset(); expect(limiter.inFlight).toBe(0)`. A call on the test runner or on a plain global (`expect.assertions(1)`, `vi.clearAllMocks()`, `console.log()`, `Number("1")`) changes nothing. One that moves the clock, or sets what a getter reads, may: `vi.advanceTimersByTime(1000)`, `vi.useFakeTimers()`, `vi.setSystemTime(…)`, `vi.stubEnv("MAX", "100")`, `vi.stubGlobal(…)` and `vi.spyOn(…)`. So does a list of one module held against another's: `expect(KINDS).toEqual([...SMALL, "large"])`.
 
-`assertFunctionNames: ["looksLike"]` names helpers of your own that check something, where their name doesn't say it. `assert…`, `check…`, `expect…`, `must…`, `should…` and `verify…` count without it.
+`assertFunctionNames: ["looksLike"]` names helpers of your own that check something, where their name doesn't say it. `assert…`, `check…`, `expect…`, `must…`, `should…` and `verify…` count without it, and so does a longer name that ends in the check: `renderAndExpect`, `saveAndVerify`.
+
+`test.each`, `test.for`, `test.skipIf` and `test.runIf` are read like `test`. A table whose rows bring the check passes: `test.each(cases)("%s", (_name, run) => run())`.
+
+Two tests of one block that are the same but for their names are reported, because the second one's case is never tested. Tests of different `describe` blocks aren't compared, since each may set up its own state. `duplicateBody: false` turns this off.
+
+`resultShapeOnly: true` also reports a test whose every check is `toBeDefined()`, `toBeTruthy()`, `not.toThrow()` or a bare `toHaveBeenCalled()`: a wrong result passes it.
 
 A length, a count or a size is never below zero, so `expect(list.length).toBeGreaterThanOrEqual(0)` can't fail, and neither can `.toBeGreaterThan(-1)` or a value held against itself, `expect(total).toBe(total)`.

@@ -7,7 +7,7 @@ import {
 } from "../class-lists.ts";
 
 const COLOR_UTILITY_PREFIX =
-  /^(?:bg|text|border|border-[trblxyse]|outline|ring|ring-offset|divide|accent|caret|fill|stroke|decoration|shadow|from|via|to|placeholder)-/;
+  /^(?:bg|text|border(?:-[trblxyse])?|outline|ring(?:-offset)?|divide|accent|caret|fill|stroke|decoration|shadow|from|via|to|placeholder)-/;
 
 const RAW_PALETTE_COLOR =
   /^(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-(?:50|100|200|300|400|500|600|700|800|900|950)(?:\/[\w.[\]%]+)?$/;

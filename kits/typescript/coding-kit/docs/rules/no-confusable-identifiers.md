@@ -26,4 +26,4 @@ const приветствие = "hello";
 
 ## Details
 
-Refuse mixed-script Latin/Cyrillic/Greek homoglyph identifiers.
+Refuse mixed-script Latin/Cyrillic/Greek homoglyph identifiers. The Greek letters of a formula pass beside digits, one Latin letter, or `max`, `min`, `avg`, `start` and `end`: `θmax`, `λ1`. `Δ` may start any name (`Δt`, `Δtime`). In a longer word they read as Latin letters, so `usεr` and `τoken` are refused. `σ` and `γ` read as `o` and `y`, so a name that mixes them with Latin letters is still refused.

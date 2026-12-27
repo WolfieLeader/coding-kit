@@ -1,7 +1,7 @@
 import {
   createModuleImportTracker,
-  getIdentifierName,
   getMemberPropertyName,
+  importedName,
   unwrapExpression,
   type AstNode,
   type RuleContext,
@@ -9,6 +9,9 @@ import {
 } from "../ast.ts";
 
 const EFFECT_MODULES = new Set(["effect", "effect/Effect", "effect/Function", "effect/Option", "effect/Exit"]);
+
+/** The modules whose values have a `.pipe`. */
+const PIPED_MODULES = new Set(["Effect", "Option", "Exit"]);
 
 const EFFECT_COMBINATORS = new Set([
   "map",
@@ -119,39 +122,26 @@ interface PipeStep {
   readonly name: string;
 }
 
-function getEffectCombinatorName(node: AstNode | null | undefined): string | undefined {
+/** Which of Effect's modules an expression is, such as `Option`, or undefined for a value of another name or library. */
+type ModuleOf = (node: AstNode | null | undefined) => string | undefined;
+
+function getEffectCombinatorName(node: AstNode | null | undefined, moduleOf: ModuleOf): string | undefined {
   const target = unwrapExpression(node);
   if (target?.type !== "CallExpression") return undefined;
   const callee = unwrapExpression(target.callee);
-  if (callee?.type !== "MemberExpression") return undefined;
-  if (getIdentifierName(unwrapExpression(callee.object)) !== "Effect") return undefined;
   const method = getMemberPropertyName(callee);
   if (method === undefined || !EFFECT_COMBINATORS.has(method)) return undefined;
-  return method;
+  return moduleOf(callee?.object) === "Effect" ? method : undefined;
 }
 
-function resolvePipeModule(localName: string, moduleBindings: ReadonlyMap<string, string>): string | undefined {
-  const bound = moduleBindings.get(localName);
-  if (bound !== undefined) return bound;
-  if (localName === "Effect" || localName === "Option" || localName === "Exit") {
-    return localName;
-  }
-  return undefined;
-}
-
-function getSingleArgPipeStep(
-  node: AstNode | null | undefined,
-  moduleBindings: ReadonlyMap<string, string>,
-): PipeStep | undefined {
+function getSingleArgPipeStep(node: AstNode | null | undefined, moduleOf: ModuleOf): PipeStep | undefined {
   const target = unwrapExpression(node);
   if (target?.type !== "CallExpression" || target.optional === true) return undefined;
   const args = target.arguments ?? [];
   if (args.length !== 1 || args[0]?.type === "SpreadElement") return undefined;
   const callee = unwrapExpression(target.callee);
   if (callee?.type !== "MemberExpression") return undefined;
-  const objName = getIdentifierName(unwrapExpression(callee.object));
-  if (objName === undefined) return undefined;
-  const mod = resolvePipeModule(objName, moduleBindings);
+  const mod = moduleOf(callee.object);
   if (mod === undefined) return undefined;
   const method = getMemberPropertyName(callee);
   if (method === undefined) return undefined;
@@ -190,25 +180,21 @@ function hasCommentsOutsideSubject(context: RuleContext, outer: AstNode, subject
   return false;
 }
 
-function reportNestedUnaryPipe(
-  context: RuleContext,
-  node: AstNode,
-  moduleBindings: ReadonlyMap<string, string>,
-): boolean {
-  const unaryOuter = getSingleArgPipeStep(node, moduleBindings);
+function reportNestedUnaryPipe(context: RuleContext, node: AstNode, moduleOf: ModuleOf): boolean {
+  const unaryOuter = getSingleArgPipeStep(node, moduleOf);
   if (unaryOuter === undefined) return false;
 
   const parentIsUnary =
     node.parent?.type === "CallExpression" &&
     node.parent.arguments?.[0] === node &&
-    getSingleArgPipeStep(node.parent, moduleBindings) !== undefined;
+    getSingleArgPipeStep(node.parent, moduleOf) !== undefined;
   if (parentIsUnary) return false;
 
   const chain: PipeStep[] = [unaryOuter];
-  let next = getSingleArgPipeStep(unaryOuter.call.arguments?.[0], moduleBindings);
+  let next = getSingleArgPipeStep(unaryOuter.call.arguments?.[0], moduleOf);
   while (next !== undefined) {
     chain.push(next);
-    next = getSingleArgPipeStep(next.call.arguments?.[0], moduleBindings);
+    next = getSingleArgPipeStep(next.call.arguments?.[0], moduleOf);
   }
   const innermost = chain[chain.length - 1];
   const subject = innermost?.call.arguments?.[0];
@@ -260,34 +246,29 @@ export const effectPipe: RuleModule = {
   },
   create(context) {
     const tracker = createModuleImportTracker(EFFECT_MODULES);
-    const moduleBindings = new Map<string, string>();
-
-    const syncBindings = (): void => {
-      for (const [local, imported] of tracker.named) {
-        if (imported === "Effect" || imported === "Option" || imported === "Exit") {
-          moduleBindings.set(local, imported);
-        }
-      }
+    // By import only: `Option` can be fp-ts's too, and its values have no `.pipe`.
+    const moduleOf: ModuleOf = (node) => {
+      const target = unwrapExpression(node);
+      if (target?.type !== "Identifier" || !tracker.hasImport()) return undefined;
+      const named = tracker.resolveCallName(target, context);
+      if (named !== undefined) return PIPED_MODULES.has(named) ? named : undefined;
+      // `import * as Option from "effect/Option"`
+      const { from, name } = importedName(target, context) ?? {};
+      const module = from?.startsWith("effect/") === true ? from.slice("effect/".length) : "";
+      return name === "default" && PIPED_MODULES.has(module) ? module : undefined;
     };
+    const combinatorName = (node: AstNode | undefined): string | undefined => getEffectCombinatorName(node, moduleOf);
 
     return {
       ImportDeclaration(node) {
-        tracker.onImportDeclaration(node);
-        syncBindings();
-        const src = typeof node.source?.value === "string" ? node.source.value : "";
-        if (src === "effect/Effect" || src === "effect/Option" || src === "effect/Exit") {
-          const modName = src.slice("effect/".length);
-          for (const spec of node.specifiers ?? []) {
-            if (spec.type === "ImportNamespaceSpecifier" || spec.type === "ImportDefaultSpecifier") {
-              const local = getIdentifierName(spec.local);
-              if (local !== undefined) moduleBindings.set(local, modName);
-            }
-          }
-        }
+        // The code that runs has no type, so another value can have its name.
+        const all = node.specifiers ?? [];
+        const specifiers = all.filter((specifier) => specifier.importKind !== "type");
+        const holdsTypesOnly = node.importKind === "type" || (specifiers.length === 0 && all.length > 0);
+        if (!holdsTypesOnly) tracker.onImportDeclaration({ ...node, specifiers });
       },
       VariableDeclarator(node) {
         tracker.onVariableDeclarator(node);
-        syncBindings();
       },
       CallExpression(node) {
         const callee = unwrapExpression(node.callee);
@@ -311,7 +292,7 @@ export const effectPipe: RuleModule = {
         }
 
         if (callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "pipe") {
-          if (!hasSpread && args.length === 0) {
+          if (tracker.hasImport() && !hasSpread && args.length === 0) {
             const receiver = callee.object;
             context.report({
               node,
@@ -326,21 +307,21 @@ export const effectPipe: RuleModule = {
           return;
         }
 
-        if (reportNestedUnaryPipe(context, node, moduleBindings)) return;
+        if (reportNestedUnaryPipe(context, node, moduleOf)) return;
 
         // Multi-argument nested Effect combinators (`Effect.map(Effect.flatMap(eff, f), g)`):
-        const outerMethod = getEffectCombinatorName(node);
+        const outerMethod = combinatorName(node);
         if (outerMethod === undefined) return;
 
-        const innerMethod = nestedMethod(node, getEffectCombinatorName);
+        const innerMethod = nestedMethod(node, combinatorName);
         if (innerMethod === undefined) return;
 
         // The outermost call gets the report.
         const parent = node.parent;
         if (
           parent?.arguments?.[0] === node &&
-          getEffectCombinatorName(parent) !== undefined &&
-          nestedMethod(parent, getEffectCombinatorName) !== undefined
+          combinatorName(parent) !== undefined &&
+          nestedMethod(parent, combinatorName) !== undefined
         ) {
           return;
         }

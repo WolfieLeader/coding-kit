@@ -30,4 +30,4 @@ httpCounter.inc({ method: "GET", status: "200" });
 
 ## Details
 
-Refuse span keys that end in personal data or a secret (`user.email`, `api_key`, `url.full`), and metric labels with a value for each user or request (`user_id`, `request_id`). A fact about the data passes (`email.domain`, `next_page_token`).
+Refuse span keys that end in personal data or a secret (`user.email`, `api_key`, `url.full`), and metric labels with a value for each user or request (`user_id`, `request_id`). It reads the keys of `setAttribute`, `startSpan({ attributes })` and `span.addEvent` too. A fact about the data passes (`email.domain`, `next_page_token`).

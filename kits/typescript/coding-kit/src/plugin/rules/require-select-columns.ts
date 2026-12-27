@@ -453,6 +453,32 @@ function useOfName(name: AstNode | null | undefined, many: boolean, reading: Rea
   return reads === undefined ? undefined : joinUses(reads.map((ref) => useOf(ref.identifier, many, reading)));
 }
 
+/** Whether the options of a relational query leave out `columns`, or only drop some: `{ password: false }` keeps new ones. */
+function loadsWholeRow(opts: AstNode, context: RuleContext): boolean {
+  const value = getObjectProperty(opts, "columns")?.value;
+  const picks = isAstNode(value) ? (unwrapExpression(value)?.properties ?? []).map((prop) => prop.value) : [];
+  const dropsOnly = picks.every((pick) => isAstNode(pick) && resolveStaticBoolean(pick, context) === false);
+  return value === undefined || (picks.length > 0 && dropsOnly);
+}
+
+/** `author: true` in `with`, at any depth. A join table that has only a `with` of its own leads to the next one. */
+function wholeRelation(opts: AstNode, context: RuleContext): AstNode | undefined {
+  const relations = getObjectProperty(opts, "with")?.value;
+  for (const relation of isAstNode(relations) ? (unwrapExpression(relations)?.properties ?? []) : []) {
+    const value = isAstNode(relation.value) ? unwrapExpression(relation.value) : undefined;
+    if (value?.type !== "ObjectExpression") {
+      if (resolveStaticBoolean(value, context) === true) return relation;
+      continue;
+    }
+    const given = value.properties ?? [];
+    const onlyLeads = given.length > 0 && given.every((prop) => getPropertyName(prop.key) === "with");
+    if (!onlyLeads && loadsWholeRow(value, context)) return relation;
+    const inner = wholeRelation(value, context);
+    if (inner !== undefined) return inner;
+  }
+  return undefined;
+}
+
 export const requireSelectColumns: RuleModule = {
   meta: {
     type: "problem",
@@ -469,6 +495,8 @@ export const requireSelectColumns: RuleModule = {
         "`.{{name}}()` sends every column of the row to the client, and each column added later too. Name the columns that the client needs in the query.",
       returned:
         "`.{{name}}()` loads every column of the row, and this function returns them all, so each caller gets every column, and each column added later too. Name the columns that the callers need in the query.",
+      relation:
+        "The relation `{{name}}` loads every column of its table, each column added later too, and this code hands them all on. Name the ones that are needed: `{{name}}: { columns: { id: true } }`.",
       wholeRow:
         "`.{{name}}()` loads every column of the row, and each column added later too. Name the columns in the query.",
     },
@@ -493,7 +521,7 @@ export const requireSelectColumns: RuleModule = {
       }
     };
 
-    /** `db.query.users.findMany({ columns })`. */
+    /** `db.query.users.findMany({ columns, with })`. */
     const checkRelationalFind = (node: AstNode, name: string): void => {
       const tableMember = unwrapExpression(unwrapExpression(node.callee)?.object);
       if (tableMember?.type !== "MemberExpression") return;
@@ -503,11 +531,16 @@ export const requireSelectColumns: RuleModule = {
 
       const opts = unwrapExpression(node.arguments?.[0]);
       if (opts !== undefined && opts.type !== "ObjectExpression") return;
-      const value = opts === undefined ? undefined : getObjectProperty(opts, "columns")?.value;
-      const picks = isAstNode(value) ? (unwrapExpression(value)?.properties ?? []).map((prop) => prop.value) : [];
-      // `{ password: false }` alone returns every other column, new ones included.
-      const dropsOnly = picks.every((pick) => isAstNode(pick) && resolveStaticBoolean(pick, context) === false);
-      if (value === undefined || (picks.length > 0 && dropsOnly)) check(node, name, name === "findMany", false);
+      if (opts === undefined || loadsWholeRow(opts, context)) {
+        check(node, name, name === "findMany", false);
+        return;
+      }
+      const relation = wholeRelation(opts, context);
+      if (relation === undefined) return;
+      const use = useOf(wholeChain(node), name === "findMany", { context, seen: new Set() });
+      if (use === "answered" || use === "returned") {
+        context.report({ node: relation, messageId: "relation", data: { name: getPropertyName(relation.key) ?? "" } });
+      }
     };
 
     const checkSelect = (node: AstNode, columns: AstNode | undefined, name: string): void => {

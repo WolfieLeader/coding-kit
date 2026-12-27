@@ -42,6 +42,7 @@ function holdsNoSecret(value: string | undefined, names: readonly string[]): boo
 const HEADER_SETTERS = new Set(["set", "append", "header", "setHeader"]);
 // Astro's `Astro.cookies` and the `cookies` of an endpoint, middleware or Action context set no flags by default.
 const ASTRO_COOKIE_OWNERS = new Set(["Astro", "context", "ctx"]);
+const RESPONSE_NAMES = new Set(["res", "response"]);
 
 function isInvalidSameSite(node: AstNode | null | undefined, context: RuleContext): boolean {
   const boolVal = resolveStaticBoolean(node, context);
@@ -151,9 +152,17 @@ function cookieNameVariable(header: AstNode | undefined): string | undefined {
 function isCookieDeletionOptions(optionsNode: AstNode | undefined, context: RuleContext): boolean {
   const obj = resolveConstExpr(optionsNode, context);
   if (obj?.type !== "ObjectExpression") return false;
-  const maxAge = getObjectProperty(obj, "maxAge");
-  const val = isAstNode(maxAge?.value) ? resolveConstExpr(maxAge.value, context) : undefined;
-  return val?.type === "Literal" && val.value === 0;
+  const option = (name: string): AstNode | undefined => {
+    const value = getObjectProperty(obj, name)?.value;
+    return isAstNode(value) ? resolveConstExpr(value, context) : undefined;
+  };
+  const maxAge = option("maxAge");
+  // `-1` too. A `-lifetime` can be any number.
+  const isNegative = maxAge?.type === "UnaryExpression" && maxAge.operator === "-";
+  if (isNegative ? typeof unwrapExpression(maxAge.argument)?.value === "number" : maxAge?.value === 0) return true;
+  const expires = option("expires");
+  const isDate = expires?.type === "NewExpression" && getIdentifierName(expires.callee) === "Date";
+  return isDate && unwrapExpression(expires.arguments?.[0])?.value === 0;
 }
 
 function resolveCookieOptionsArg(fnName: string, args: readonly AstNode[], context: RuleContext): AstNode | undefined {
@@ -177,15 +186,53 @@ function isCookiesStoreSetCall(callee: AstNode): boolean {
     const owner = getIdentifierName(unwrapExpression(obj.object));
     return owner !== undefined && ASTRO_COOKIE_OWNERS.has(owner);
   }
-  if (obj?.type === "CallExpression") {
-    const inner = unwrapExpression(obj.callee);
-    const name = inner?.type === "MemberExpression" ? getMemberPropertyName(inner) : getIdentifierName(inner);
-    return name === "cookies";
+  return isCookiesCall(obj);
+}
+
+/** `cookies()` and `request.cookies()`. */
+function isCookiesCall(node: AstNode | undefined): boolean {
+  return node?.type === "CallExpression" && nameOf(node.callee) === "cookies";
+}
+
+/** A field of the one object in `store.set({ name, value })`, or undefined for a call with separate arguments. */
+function cookieField(arg: AstNode | undefined, key: string, context: RuleContext): AstNode | undefined {
+  const given = resolveConstExpr(arg, context);
+  const value = given?.type === "ObjectExpression" ? getObjectProperty(given, key)?.value : undefined;
+  return isAstNode(value) ? value : undefined;
+}
+
+function cookieName(arg: AstNode, context: RuleContext): string {
+  const named = cookieField(arg, "name", context) ?? arg;
+  return resolveStaticString(named, context) ?? nameOf(named) ?? "";
+}
+
+/**
+ * Next.js's `(await cookies()).set(…)`, `jar.set(…)` after `const jar = await cookies()`, and `response.cookies.set(…)`.
+ */
+function isNextCookieSetCall(callee: AstNode, context: RuleContext): boolean {
+  if (getMemberPropertyName(callee) !== "set") return false;
+  const store = resolveConstExpr(callee.object, context);
+  if (getMemberPropertyName(store) === "cookies") {
+    return RESPONSE_NAMES.has(getIdentifierName(unwrapExpression(store?.object)) ?? "");
   }
-  return false;
+  return isCookiesCall(store?.type === "AwaitExpression" ? unwrapExpression(store.argument) : store);
 }
 
 type CheckOptions = (optsNode: AstNode | undefined, at?: AstNode) => void;
+
+/** Next.js sets no flag, and most of these cookies hold a choice, so only one that signs someone in counts. */
+function checkNextCookieCall(
+  args: readonly AstNode[],
+  name: string,
+  context: RuleContext,
+  checkOptions: CheckOptions,
+): void {
+  if (!SIGNS_IN.test(name) || CSRF.test(name)) return;
+  const isObject = cookieField(args[0], "name", context) !== undefined;
+  // An empty value takes the cookie away.
+  const value = isObject ? cookieField(args[0], "value", context) : args[1];
+  if (resolveStaticString(value, context) !== "") checkOptions(isObject ? args[0] : args[2]);
+}
 
 /**
  * Effect's `Cookies` and `HttpServerResponse` calls. Returns true when the call was one of theirs, so the
@@ -262,7 +309,7 @@ export const requireSecureCookieFlags: RuleModule = {
       CallExpression(node) {
         const args = node.arguments ?? [];
         // `setCookie(c, "session", id, ...)`, `setCookie("session", id, ...)`, or a constant that holds the name.
-        const names = args.slice(0, 2).map((arg) => resolveStaticString(arg, context) ?? nameOf(arg) ?? "");
+        const names = args.slice(0, 2).map((arg) => cookieName(arg, context));
         const signsIn = (): boolean => {
           return names.some((name) => SIGNS_IN.test(name)) && !names.some((name) => CSRF.test(name));
         };
@@ -286,17 +333,22 @@ export const requireSecureCookieFlags: RuleModule = {
         };
 
         const callee = unwrapExpression(node.callee);
+        if (callee === undefined || checkEffectCookieCall(callee, args, context, checkOptsObject)) return;
 
-        if (callee !== undefined && checkEffectCookieCall(callee, args, context, checkOptsObject)) return;
+        // First, since a `cookieStore` is often what `await cookies()` gave.
+        if (isNextCookieSetCall(callee, context)) {
+          checkNextCookieCall(args, names[0] ?? "", context, checkOptsObject);
+          return;
+        }
 
-        if (callee !== undefined && isCookiesStoreSetCall(callee)) {
+        if (isCookiesStoreSetCall(callee)) {
           const optsNode =
             args[2] ?? (resolveConstExpr(args[0], context)?.type === "ObjectExpression" ? args[0] : undefined);
           checkOptsObject(optsNode);
           return;
         }
 
-        const fnName = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : getIdentifierName(callee);
+        const fnName = callee.type === "MemberExpression" ? getMemberPropertyName(callee) : getIdentifierName(callee);
         if (fnName !== undefined && COOKIE_SETTERS.has(fnName)) {
           // 1-arg `req.cookie("sid")` is a getter (e.g. Hono), not a cookie setter.
           if (fnName === "cookie" && args.length < 2) return;
@@ -305,7 +357,7 @@ export const requireSecureCookieFlags: RuleModule = {
         }
 
         if (
-          callee?.type === "MemberExpression" &&
+          callee.type === "MemberExpression" &&
           fnName !== undefined &&
           HEADER_SETTERS.has(fnName) &&
           args.length >= 2 &&

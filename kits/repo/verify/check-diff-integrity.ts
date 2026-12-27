@@ -29,7 +29,8 @@ const DECIDES_RE = new RegExp(
   [
     String.raw`^\.github/(?:workflows|actions|scripts)/`,
     String.raw`^\.(?:githooks|husky)/`,
-    String.raw`^scripts/(?:verify|verify-cli|feature-map|suite-lock|code-shape|install-blood|check-[^/]+)\.(?:[cm]?[tj]s|sh)$`,
+    String.raw`^scripts/(?:verify|verify-cli|verify-tla|feature-map|suite-lock|code-shape|install-blood|check-[^/]+)\.(?:[cm]?[tj]s|sh)$`,
+    String.raw`^scripts/file-size-exceptions\.txt$`,
     // Where the kit keeps them: a link such as `.githooks` runs them from here.
     String.raw`^kits/repo/(?:claude|githooks|verify)/`,
     String.raw`(?:^|/)\.claude/(?:settings\.json$|hooks/)`,
@@ -44,6 +45,8 @@ const DECIDES_RE = new RegExp(
     String.raw`(?:^|/)\.tflint\.hcl$`,
     String.raw`(?:^|/)(?:architecture|helm_drain|kubernetes)_test\.go$`,
     String.raw`(?:^|/)Makefile$`,
+    // It says which install scripts may run, and how old a release must be.
+    String.raw`(?:^|/)pnpm-workspace\.yaml$`,
     String.raw`(?:^|/)tools/tools\.tsv$`,
     String.raw`(?:^|/)\.betterleaks(?:\.toml|ignore)$`,
     String.raw`(?:^|/)oxlint-suppressions\.json$`,
@@ -54,9 +57,11 @@ const STRICT_OPTION = [
   "strict",
   "strictNullChecks",
   "noImplicitAny",
+  "noImplicitThis",
   "strictFunctionTypes",
   "strictBindCallApply",
   "strictPropertyInitialization",
+  "strictBuiltinIteratorReturn",
   "useUnknownInCatchVariables",
   "noUncheckedIndexedAccess",
   "exactOptionalPropertyTypes",

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 interface Generated {
@@ -61,12 +62,54 @@ function importPath(fromFile: string, toFile: string): string {
   return relative.startsWith("../") ? relative : `./${relative}`;
 }
 
+/** The package that an import did not find, without the subpath: `zod` for `zod/mini`. */
+const MISSING_PACKAGE = /^Cannot find (?:package|module) '((?:@[\w.-]+\/)?[\w-][\w.-]*)(?:\/[^']*)?'/;
+
+/** A file and a line: alone on the first line, as Node starts what it can't compile, or in a frame of the stack. */
+const PLACE = /^(?:(file:\/\/.+|\/.+|[A-Za-z]:\\.+):(\d+)| {4}at (?:.+ \()?(file:\/\/.+?):(\d+):\d+\)?)$/m;
+
+function placeIn(stack: string): string | undefined {
+  const [, file, line, frameFile, frameLine] = PLACE.exec(stack) ?? [];
+  const found = file ?? frameFile;
+  if (found === undefined) return undefined;
+  const onDisk = found.startsWith("file://") ? fileURLToPath(found) : found;
+  return `${path.relative(process.cwd(), onDisk)}:${line ?? frameLine ?? ""}`;
+}
+
+/** Where an import went wrong, such as `sub/ids.mjs:3`: the message alone doesn't say which file it is about. */
+function placeOf(err: unknown, url: string): string | undefined {
+  if (!(err instanceof Error)) return undefined;
+  const place = placeIn(err.stack ?? "");
+  if (place !== undefined || !(err instanceof SyntaxError)) return place;
+  // Node tells the place of a syntax error in JavaScript only when nothing catches it. Nothing in the file ran yet.
+  const script = "await import(process.argv[1]);";
+  const args = [...process.execArgv, "--input-type=module", "--eval", script, url];
+  return placeIn(spawnSync(process.execPath, args, { encoding: "utf8" }).stderr);
+}
+
+/** Ends with 2: 1 is only for files that are out of date. */
+function failToLoad(name: string, schemasArg: string, err: unknown, place?: string): never {
+  const message = err instanceof Error ? err.message : String(err);
+  const missing = MISSING_PACKAGE.exec(message)?.[1];
+  if (missing !== undefined) fail(`coding-kit ${name} needs the package "${missing}", which is not installed.`, 2);
+  return fail(`coding-kit ${name} can't use ${schemasArg}: ${message}${place === undefined ? "" : ` (${place})`}`, 2);
+}
+
+function help(): never {
+  process.stdout.write(`${USAGE}\n`);
+  process.exit(0);
+}
+
 function readArgs(args: readonly string[]) {
   try {
     return parseArgs({
       args: [...args],
       allowPositionals: true,
-      options: { out: { type: "string" }, check: { type: "boolean", default: false } },
+      options: {
+        out: { type: "string" },
+        check: { type: "boolean", default: false },
+        help: { type: "boolean", short: "h", default: false },
+      },
     });
   } catch (err: unknown) {
     return fail(`${err instanceof Error ? err.message : String(err)}\n${USAGE}`, 2);
@@ -75,6 +118,7 @@ function readArgs(args: readonly string[]) {
 
 async function prebuild(name: string, command: Command, args: readonly string[]): Promise<void> {
   const { values, positionals } = readArgs(args);
+  if (values.help) help();
   const [schemasArg, ...extra] = positionals;
   if (schemasArg === undefined || extra.length > 0 || values.out === undefined) fail(USAGE, 2);
   if (!values.out.endsWith(command.suffix)) {
@@ -88,9 +132,21 @@ async function prebuild(name: string, command: Command, args: readonly string[])
   const dtsFile = `${jsFile.slice(0, -".js".length)}.d.ts`;
   if (!existsSync(schemasFile)) fail(`${schemasArg} does not exist.\n${USAGE}`, 2);
 
-  const schemas: unknown = await import(pathToFileURL(schemasFile).href);
+  const schemasUrl = pathToFileURL(schemasFile).href;
+  let schemas: unknown;
+  try {
+    schemas = await import(schemasUrl);
+  } catch (err: unknown) {
+    return failToLoad(name, schemasArg, err, placeOf(err, schemasUrl));
+  }
   if (typeof schemas !== "object" || schemas === null) fail(`${schemasArg} did not load as a module.`, 2);
-  const result = await command.generate(schemas, importPath(jsFile, schemasFile));
+
+  let result: Generated;
+  try {
+    result = await command.generate(schemas, importPath(jsFile, schemasFile));
+  } catch (err: unknown) {
+    return failToLoad(name, schemasArg, err);
+  }
   const files = [
     [jsFile, result.js],
     [dtsFile, result.dts],
@@ -112,6 +168,7 @@ async function prebuild(name: string, command: Command, args: readonly string[])
 }
 
 const [name, ...rest] = process.argv.slice(2);
+if (name === "--help" || name === "-h") help();
 const command = name !== undefined && Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
 if (name === undefined || command === undefined) fail(USAGE, 2);
 await prebuild(name, command, rest);

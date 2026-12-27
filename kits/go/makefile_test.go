@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -82,5 +83,14 @@ meet-1 meet-2 meet-3:
 
 	if _, err := run(t, "meet", "JOBS=3"); err != nil {
 		t.Errorf("JOBS=3 did not run three targets at once: %v", err)
+	}
+}
+
+func TestVulnerabilityTool(t *testing.T) {
+	t.Parallel()
+	cmd := exec.CommandContext(t.Context(), "make", "-n", "-f", "templates/Makefile", "govulncheck")
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "go tool govulncheck ./...") {
+		t.Errorf("want the module's tool, got %s (%v)", out, err)
 	}
 }

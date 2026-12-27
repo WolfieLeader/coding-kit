@@ -89,7 +89,6 @@ type checker struct {
 	asks     map[ast.Node]bool // the functions that run a query
 	around   ast.Node          // the declaration that is being indexed
 	until    token.Pos         // where a check that is made now stops to count
-	returns  bool              // a check that fails now ends the function
 
 	// The walk back.
 	seen    map[visit]bool // false while the walk is still behind the variable

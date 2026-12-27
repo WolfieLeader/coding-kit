@@ -35,9 +35,11 @@ const IN_PLACE_ARRAY_METHODS = new Set([
   "findLast",
   "findLastIndex",
   "flatMap",
+  "forEach",
   "from",
   "map",
   "reduce",
+  "reduceRight",
   "replace",
   "replaceAll",
   "some",
@@ -103,12 +105,15 @@ function isFromMessage(text: AstNode | null | undefined, context: RuleContext, d
   return isSent;
 }
 
+/** `localStorage.getItem("cart")`, `localStorage?.getItem("cart")` and `localStorage["cart"]`. */
+const READS_STORE = /\b(?:local|session)Storage!?(?:\?\.|[.[])/;
+
 /** Text the program didn't write: from a request or a message, or kept by an older release in the browser. */
 function isOutsideText(node: AstNode | undefined, context: RuleContext): boolean {
   if (originOf(node, context) === "request") return true;
   const target = resolveConstExpr(node, context);
   if (target === undefined) return false;
-  return /\b(?:local|session)Storage\./.test(context.sourceCode.getText(target)) || isFromMessage(target, context);
+  return READS_STORE.test(context.sourceCode.getText(target)) || isFromMessage(target, context);
 }
 
 function getThrowingBuiltinName(context: RuleContext, rawNode: AstNode | null | undefined): string | undefined {

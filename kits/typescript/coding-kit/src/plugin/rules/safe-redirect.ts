@@ -134,9 +134,11 @@ function isSafeStaticRelativePath(text: string): boolean {
   return SAFE_SAME_SITE_PATH.test(text) && !WHATWG_STRIPPED_WS.test(text);
 }
 
-/** `/teams`, `../authorize` and `https://docs.example.com`: the code picked the page, or a whole site. */
+/** `/teams`, `../authorize`, `?tab=1`, `mailto:…` and `https://docs.example.com:8443`: the code picked the page or the site. */
+const FIXED_TARGET = /^(?:\.{1,2}\/|[?#]|mailto:|tel:|https:\/\/[\w.-]+(?::\d+)?(?:[/?#]|$))/;
+
 function isFixedTarget(text: string): boolean {
-  return isSafeStaticRelativePath(text) || /^(?:\.{1,2}\/|https:\/\/[\w.-]+(?:\/|$))/.test(text);
+  return isSafeStaticRelativePath(text) || FIXED_TARGET.test(text);
 }
 
 function isHeaderSetterReceiver(node: AstNode | null | undefined): boolean {

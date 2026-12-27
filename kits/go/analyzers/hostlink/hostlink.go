@@ -52,10 +52,11 @@ func run(pass *analysis.Pass) (any, error) {
 			return
 		}
 
+		writes := indexWrites(s)
 		shown, sentBack := given(s, shows), given(s, redirects)
 
 		for _, l := range links {
-			hasLink := func(e ast.Expr) bool { return holds(s, e, l) }
+			hasLink := func(e ast.Expr) bool { return holds(s, e, l, writes) }
 			if slices.ContainsFunc(shown, hasLink) || secret.MatchString(written(s, l.text)) && !slices.ContainsFunc(sentBack, hasLink) {
 				pass.Reportf(l.host.Pos(), "whoever sends the request writes this header, so they pick the site that the link opens: "+
 					"take your address from the config, or hold the host against your list first")
@@ -174,7 +175,7 @@ func isHost(s *httpreq.Scope, e ast.Expr) bool {
 
 	call, ok := from.(*ast.CallExpr)
 
-	return ok && (s.IsFiber(call, "Hostname") || slices.Contains(forwarded, s.HeaderRead(call)))
+	return ok && s.IsFiber(call, "Hostname") || slices.Contains(forwarded, s.HeaderRead(from))
 }
 
 // written returns the constant parts of a link's text.
@@ -211,7 +212,7 @@ func given(s *httpreq.Scope, name *regexp.Regexp) []ast.Expr {
 }
 
 // holds reports whether e is made of the link, also through data["Link"] = link.
-func holds(s *httpreq.Scope, e ast.Expr, l link) bool {
+func holds(s *httpreq.Scope, e ast.Expr, l link, writes map[*types.Var][]ast.Expr) bool {
 	if s.IsMadeOf(e, l.text) {
 		return true
 	}
@@ -221,34 +222,35 @@ func holds(s *httpreq.Scope, e ast.Expr, l link) bool {
 	for n := range ast.Preorder(e) {
 		if id, ok := n.(*ast.Ident); ok && !found {
 			v := s.Var(id)
-			found = v != nil && (v == l.in || puts(s, v, l.text))
+			found = v != nil && (v == l.in || slices.ContainsFunc(writes[v], func(value ast.Expr) bool { return s.IsMadeOf(value, l.text) }))
 		}
 	}
 
 	return found
 }
 
-// puts reports data["Link"] = link and data.Link = link.
-func puts(s *httpreq.Scope, v *types.Var, text ast.Expr) bool {
+// indexWrites reads data["Link"] = link and data.Link = link once for all links and calls.
+func indexWrites(s *httpreq.Scope) map[*types.Var][]ast.Expr {
+	writes := map[*types.Var][]ast.Expr{}
 	for n := range ast.Preorder(s.Decl) {
-		assign, ok := n.(*ast.AssignStmt)
-		if !ok || len(assign.Lhs) != 1 {
+		a, ok := n.(*ast.AssignStmt)
+		if !ok || len(a.Lhs) != len(a.Rhs) {
 			continue
 		}
-
-		var in ast.Expr
-
-		switch to := ast.Unparen(assign.Lhs[0]).(type) {
-		case *ast.IndexExpr:
-			in = to.X
-		case *ast.SelectorExpr:
-			in = to.X
-		}
-
-		if in != nil && s.Var(in) == v && s.IsMadeOf(assign.Rhs[0], text) {
-			return true
+		for i, lhs := range a.Lhs {
+			var target ast.Expr
+			switch to := ast.Unparen(lhs).(type) {
+			case *ast.IndexExpr:
+				target = to.X
+			case *ast.SelectorExpr:
+				target = to.X
+			default:
+				continue
+			}
+			if v := s.Var(target); v != nil {
+				writes[v] = append(writes[v], a.Rhs[i])
+			}
 		}
 	}
-
-	return false
+	return writes
 }

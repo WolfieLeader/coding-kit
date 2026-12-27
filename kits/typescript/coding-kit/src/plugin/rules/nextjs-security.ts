@@ -1,6 +1,7 @@
 import {
   FUNCTION_TYPES,
   createModuleImportTracker,
+  findVariable,
   getBlockStatements,
   getIdentifierName,
   getMemberPropertyName,
@@ -9,10 +10,13 @@ import {
   isAstNode,
   resolveConstExpr,
   resolveStaticBoolean,
+  resolveStaticString,
   resolveStaticStringValues,
   unwrapExpression,
   type AstNode,
+  type RuleContext,
   type RuleModule,
+  type ScopeVariable,
 } from "../ast.ts";
 
 // Facts below are checked against next@16.5.3 (`dist/` and `dist/docs/` in the package).
@@ -64,6 +68,36 @@ function isPageSegmentFunction(fn: AstNode): boolean {
   return (
     name !== undefined && PAGE_SEGMENT_EXPORTS.has(name) && parent?.parent?.parent?.type === "ExportNamedDeclaration"
   );
+}
+
+/** Whether nothing writes to the object that a const holds, by this name or by another: `const other = headers`. */
+function isNeverWritten(name: AstNode, context: RuleContext, seen = new Set<ScopeVariable>()): boolean {
+  const variable = findVariable(name, context);
+  if (variable === undefined || seen.has(variable)) return true;
+  seen.add(variable);
+  return variable.references.every(({ identifier: { parent } }) => {
+    if (parent?.type !== "VariableDeclarator") return parent?.type === "Property";
+    return [parent.id, parent.init].every((side) => {
+      const other = unwrapExpression(side);
+      return other?.type !== "Identifier" || isNeverWritten(other, context, seen);
+    });
+  });
+}
+
+/**
+ * `{ "x-robots-tag": "noindex" }`, in place or in a const that nothing writes to: no header of a request can be in it.
+ * Next sets the `Content-Type` itself.
+ */
+function areWrittenOut(headers: AstNode, context: RuleContext): boolean {
+  const name = unwrapExpression(headers);
+  const isKept = name?.type !== "Identifier" || isNeverWritten(name, context);
+  const given = resolveConstExpr(headers, context);
+  if (!isKept || given?.type !== "ObjectExpression") return false;
+  return (given.properties ?? []).every((property) => {
+    const header = getPropertyName(property.key, Boolean(property.computed))?.toLowerCase();
+    const value = isAstNode(property.value) ? resolveStaticString(property.value, context) : undefined;
+    return header !== undefined && header !== "content-type" && value !== undefined;
+  });
 }
 
 /** True when the property sits in the object under a `serverActions` key. */
@@ -218,7 +252,10 @@ export const nextjsSecurity: RuleModule = {
         ) {
           const options = resolveConstExpr(node.arguments?.[0], context);
           const headers = options === undefined ? undefined : getObjectProperty(options, "headers");
-          if (headers !== undefined) context.report({ node: headers, messageId: "responseHeaders" });
+          // Options in a const can get other headers after it.
+          const isInPlace = options === unwrapExpression(node.arguments?.[0]);
+          const isFixed = isInPlace && isAstNode(headers?.value) && areWrittenOut(headers.value, context);
+          if (headers !== undefined && !isFixed) context.report({ node: headers, messageId: "responseHeaders" });
           return;
         }
         const api = nextHeaders.resolveCallName(callee, context) ?? nextServer.resolveCallName(callee, context);

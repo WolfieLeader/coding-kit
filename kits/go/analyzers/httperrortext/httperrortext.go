@@ -38,6 +38,8 @@ var Analyzer = &analysis.Analyzer{
 	Run:      run,
 }
 
+const connectPath = "connectrpc.com/connect/v2"
+
 const message = "%s sends the error's text to the client with a 5xx status, " +
 	"and it can name hosts, users, paths, SQL or secrets: log the error and send http.StatusText(code)"
 
@@ -58,13 +60,15 @@ func run(pass *analysis.Pass) (any, error) {
 
 			switch n := n.(type) {
 			case *ast.File:
-				if !typeutil.ImportsPath(n, "net/http") || typeutil.IsGenerated(n) || typeutil.IsTestFile(pass, n) {
+				if !typeutil.ImportsPath(n, "net/http") && !typeutil.ImportsPath(n, connectPath) || typeutil.IsGenerated(n) || typeutil.IsTestFile(pass, n) {
 					return false
 				}
 
 				c.readVariables(n)
 			case *ast.CallExpr:
-				if c.sendsStatusAndText(n) {
+				if c.sendsConnectError(n) {
+					pass.Reportf(n.Pos(), "%s sends the error's text to the client: send a public message and attach the error with WithCause", types.ExprString(n.Fun))
+				} else if c.sendsStatusAndText(n) {
 					pass.Reportf(n.Pos(), message, types.ExprString(n.Fun))
 				}
 			case *ast.BlockStmt:
@@ -139,6 +143,27 @@ func (c *checker) readWrapper(assign *ast.AssignStmt) {
 	if isName && isWriter && fn != nil && strings.HasPrefix(fn.Name(), "New") {
 		c.wrapped[c.pass.TypesInfo.ObjectOf(name)] = c.pass.TypesInfo.Uses[writer]
 	}
+}
+
+// sendsConnectError follows the 5xx mapping in connecthttp's connectCodeToHTTP.
+func (c *checker) sendsConnectError(call *ast.CallExpr) bool {
+	if len(call.Args) < 2 {
+		return false
+	}
+	info := c.pass.TypesInfo
+	fn := typeutil.CalleeFunc(info, call)
+	if !typeutil.IsFunc(fn, connectPath, "NewError") && !typeutil.IsFunc(fn, connectPath, "Errorf") {
+		return false
+	}
+	code := info.Types[call.Args[0]].Value
+	if code == nil {
+		return false
+	}
+	switch code.ExactString() {
+	case "2", "4", "12", "13", "14", "15": // Unknown, DeadlineExceeded, Unimplemented, Internal, Unavailable, DataLoss
+		return slices.ContainsFunc(call.Args[1:], c.holdsErrorText) || slices.ContainsFunc(call.Args[2:], c.isError)
+	}
+	return false
 }
 
 // sendsStatusAndText says whether the call gets a ResponseWriter, a 5xx status

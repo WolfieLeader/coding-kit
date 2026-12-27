@@ -6,6 +6,7 @@ false	anomalyco/opencode/packages/cli/src/server-process.ts:234:78	generated pas
 false	anomalyco/opencode/packages/core/src/aisdk.ts:356:18	in-process copy of the provider's reply, never sent to a client
 false	anomalyco/opencode/packages/core/src/aisdk.ts:356:90	rebuilds a provider's answer inside the process
 false	anomalyco/opencode/packages/core/src/config/variable.ts:84:22	the token here is the file reference text, not a credential
+false	anomalyco/opencode/packages/plugin-browser/src/proxy.ts:188:22	only the app's own browser can use this proxy, behind a random password
 false	anomalyco/opencode/services/site/src/routes/video-editor/api/[...path].ts:8:63	development only; production answers 404
 false	documenso/documenso/packages/prisma/seed/analytics-seed.ts:920:36	constant password for local seed data
 real	documenso/documenso/packages/trpc/server/envelope-router/signing-status-envelope.ts:20:9	logs the token that opens the document for signing

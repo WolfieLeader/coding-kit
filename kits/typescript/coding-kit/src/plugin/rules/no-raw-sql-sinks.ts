@@ -19,9 +19,20 @@ import {
 import { isChecked, originOf } from "../origin.ts";
 
 const RAW_SQL_RECEIVERS = new Set(["sql", "Prisma", "knex", "kysely"]);
-const QUERY_SINK_METHODS = new Set(["query", "execute", "exec", "prepare", "unsafe"]);
-/** They read rows one by one. A chat model has a `stream` too, so the text has to be a whole statement. */
-const ROW_BY_ROW_METHODS = new Set(["cursor", "stream"]);
+const QUERY_SINK_METHODS = new Set([
+  "query",
+  "execute",
+  "exec",
+  "prepare",
+  "unsafe",
+  "$queryRawUnsafe",
+  "$executeRawUnsafe",
+]);
+/**
+ * They read rows one by one, or run a statement on SQLite. A chat model has a `stream` too, and a cache has a `get`, so
+ * the text has to be a whole statement.
+ */
+const STATEMENT_METHODS = new Set(["cursor", "stream", "all", "get", "run"]);
 /** `client.query(new Cursor(text, values))`, and `new QueryStream(text, values)`. */
 const ROW_BY_ROW_PACKAGES = new Set(["pg-cursor", "pg-query-stream"]);
 const PG_DRIVER_METHODS = new Set(["query", "queryTyped", "stream", "copyFrom", "copyTo"]);
@@ -514,7 +525,7 @@ export const noRawSqlSinks: RuleModule = {
           return;
         }
         if (isQuerySinkCall(node)) checkInterpolatedArg(firstArg);
-        else if (ROW_BY_ROW_METHODS.has(method ?? "")) checkInterpolatedArg(firstArg, false);
+        else if (STATEMENT_METHODS.has(method ?? "")) checkInterpolatedArg(firstArg, false);
       },
       NewExpression(node) {
         const query = node.arguments?.[0];

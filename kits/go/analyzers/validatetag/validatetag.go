@@ -16,6 +16,8 @@
 //     time.Time), a number it cannot read ("max=1.5" on an int), "unique" on
 //     values validator cannot hash ([][]string) or naming a missing field,
 //     and a "spicedb" parameter it does not know;
+//   - a rule that knows only some kinds on a field of type any, which JSON fills
+//     with whatever kind the caller sent: "min=1" panics on true;
 //   - a oneof value an integer field never equals ("oneof=a b" on an int);
 //   - a cross-field rule ("eqfield", "required_if", "required_with", ...)
 //     that names a field the struct does not have, often the JSON name: the
@@ -137,6 +139,7 @@ type checker struct {
 	custom map[string]bool
 	st     *types.Struct
 	pos    token.Pos
+	inJSON bool // a document can fill this field
 }
 
 func (c *checker) report(format string, args ...any) {
@@ -156,7 +159,7 @@ func checkStruct(pass *analysis.Pass, custom map[string]bool, n *ast.StructType,
 			}
 		}
 		if value, ok := reflect.StructTag(raw).Lookup(tagKey); ok {
-			c := &checker{pass: pass, custom: custom, st: st, pos: f.Tag.Pos()}
+			c := &checker{pass: pass, custom: custom, st: st, pos: f.Tag.Pos(), inJSON: reflect.StructTag(raw).Get("json") != "-"}
 			c.tags(value, pass.TypesInfo.TypeOf(f.Type))
 		}
 	}
@@ -255,6 +258,11 @@ func (c *checker) rule(name, param string, t types.Type) {
 	k := kindOf(t)
 	if r.kinds != 0 && k != 0 && !r.kinds.has(k) {
 		c.report("%q on a field of type %s: validator panics", name, t)
+
+		return
+	}
+	if r.kinds != 0 && c.inJSON && isAny(t) {
+		c.report("%q on a field of type %s: validator panics when the document sends another kind, such as true: give the field a type", name, t)
 
 		return
 	}
@@ -649,6 +657,14 @@ func derefNamed(t types.Type) types.Type {
 		}
 		t = p.Elem()
 	}
+}
+
+// isAny reports any itself, also behind a pointer. An interface with a name or a
+// method may hold only values that the program made, and so may a type parameter.
+func isAny(t types.Type) bool {
+	i, ok := types.Unalias(derefNamed(t)).(*types.Interface)
+
+	return ok && i.Empty()
 }
 
 func nillable(t types.Type) bool {

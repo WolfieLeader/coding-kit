@@ -45,7 +45,7 @@ Add these only for what you use:
 | **HTML & CSS** | `stylelint`, `stylelint-plugin-use-baseline`, `html-validate` |
 | **`tsconfig/node.json`** | `@types/node` |
 | **Dead code** | `knip` |
-| **[Module boundaries](#module-boundaries)** | `oxc-parser` 0.162+, `oxc-resolver` 11.25+ |
+| **[Module boundaries](#module-boundaries)** | `oxc-parser` 0.162.x (the one that Knip 6 uses), `oxc-resolver` 11.25+ |
 | **Prebuilt zod parsers** | `zod` 4.6.6+ |
 | **Effect** | `effect` 4.2.1+, `@effect/tsgo` |
 
@@ -408,7 +408,7 @@ Source: [Bun AOT trial](https://github.com/WolfieLeader/coding-kit/blob/main/atl
 ```bash
 # Writes src/schemas.zod.gen.js and src/schemas.zod.gen.d.ts from every zod schema src/schemas.ts exports
 pnpm exec coding-kit zod-prebuild src/schemas.ts --out src/schemas.zod.gen.js
-# In CI: exit 1 when the files no longer match the schemas or the installed zod
+# In CI: exit 1 when the files no longer match the schemas or the installed zod, 2 when it could not check
 pnpm exec coding-kit zod-prebuild src/schemas.ts --out src/schemas.zod.gen.js --check
 ```
 
@@ -440,7 +440,7 @@ Effect's `SchemaJITCompiler` builds decoders with `new Function`, so Workers and
 ```bash
 # Writes src/schemas.effect.gen.js and .d.ts from every schema src/schemas.ts exports
 pnpm exec coding-kit effect-prebuild src/schemas.ts --out src/schemas.effect.gen.js
-# In CI: exit 1 when the files no longer match the schemas or the installed effect
+# In CI: exit 1 when the files no longer match the schemas or the installed effect, 2 when it could not check
 pnpm exec coding-kit effect-prebuild src/schemas.ts --out src/schemas.effect.gen.js --check
 ```
 

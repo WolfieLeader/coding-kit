@@ -7,6 +7,24 @@ import { tanstackQueryDefaults } from "../../templates/setups/tanstack-start.ts"
 
 const setups = join(import.meta.dirname, "../../templates/setups");
 
+describe("pnpm-workspace.yaml", () => {
+  // With `trustPolicyIgnoreAfter: 1440`, pnpm skipped the check for each version older than a day, and
+  // `minimumReleaseAge: 1440` refuses each younger one, so no version was ever checked.
+  it("checks the trust of every version", () => {
+    const text = readFileSync(join(import.meta.dirname, "../../templates/pnpm-workspace.yaml"), "utf8");
+    expect(text).toMatch(/^minimumReleaseAge: 1440$/m);
+    expect(text).toMatch(/^trustPolicy: no-downgrade$/m);
+    expect(text).not.toMatch(/^trustPolicyIgnoreAfter:/m);
+  });
+
+  // Many projects have it below them, so it is the first version that this policy refuses.
+  it("names the version of chokidar that lost its provenance, and why it is refused", () => {
+    const text = readFileSync(join(import.meta.dirname, "../../templates/pnpm-workspace.yaml"), "utf8");
+    expect(text).toMatch(/^# trustPolicyExclude:\n(?:#.*\n)*# {3}- "chokidar@4\.0\.3"$/m);
+    expect(text).toContain("4.0.1 has a provenance attestation");
+  });
+});
+
 describe("the TanStack Start setup", () => {
   // `@vitejs/plugin-react` 6.0 took out its `babel` option and ignores one, so the compiler ran on nothing:
   // https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react/CHANGELOG.md#600-2026-03-12
