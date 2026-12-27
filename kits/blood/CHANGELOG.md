@@ -2,6 +2,24 @@
 
 All notable changes to the Blood kit (the Blood package `coding_kit` in `kits/blood`) are documented in this file. A tag `kits/blood/vX.Y.Z` releases the `## X.Y.Z` section.
 
+## 0.4.2
+
+**Still for Blood `0.0.23`.** Four checks and the host headers read more code, so a project that passed 0.4.1 can get new reports.
+
+### Added
+- **`secret-type` reports `==` and `!=` on an exposed secret:** `api_key.expose() == given`, also through a variable, in `.Some(…)` and in `"Bearer ${key.expose()}"`. The time that they take tells how much of a guess is right. Use `eq_str` or `eq_bytes`. A check for an empty text or a length passes, and so do a text in the code, two stored values, a password typed twice and a hash of the secret. It doesn't see the bytes of `std.crypto.hmac_sha256`: compare those with `std.crypto.ct_eq`.
+- **`secret-type` reads `into_inner()` like `expose()`,** in log lines and answers too.
+- **`shell-text` and `program-option` read more ways to start a program:** `std.sys.ShBuilder"git clone $repo"`, `std.sys.raw_shell_command_for`, `std.sys.RawCommand.new`, `std.sys.run_argvs` and `std.sys.exec_replace`.
+- **`shared-cache` reads the headers of a CDN:** a `max-age` above zero in `CDN-Cache-Control`, `Cloudflare-CDN-Cache-Control` or `Surrogate-Control`. It also reports a time that the code works out, `"s-maxage=$ttl"`.
+- **The checks for a host that the caller picks know `x-forwarded-server` and `x-original-host`.**
+
+### Fixed
+- **`shared-cache` reads whole directives.** `private, s-maxage=120`, `public, no-store`, `s-maxage=0` and `x-public` store nothing for other users, and pass.
+- **`sql-text` missed a value when two variables get each other,** `b = a` and `a = b`.
+- **`request-url` mixed up two constants of the same name.** A `SITE` in one file was read as the `SITE` of another. Each is now read in its own namespace.
+- **A few lines could hang or crash the kit:** some that double a value, `let b = [a, a]`, or an expression that nests tens of thousands deep. The run now ends.
+- **The `sql` check no longer asks forever** when SQLite gives a statement back. It stops the program.
+
 ## 0.4.1
 
 **Needs Blood `0.0.23`.** It also fixes loops that `0.0.21` and `0.0.22` compiled wrong.
