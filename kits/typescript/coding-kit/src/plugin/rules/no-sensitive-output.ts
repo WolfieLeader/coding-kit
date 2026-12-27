@@ -451,9 +451,7 @@ const TYPE_ONLY_DECLS = new Set(["TSInterfaceDeclaration", "TSTypeAliasDeclarati
 function isTypeOnlyDef(defNode: AstNode | undefined): boolean {
   if (defNode === undefined) return false;
   if (TYPE_ONLY_DECLS.has(defNode.type)) return true;
-  const nodeKind = (defNode as AstNode & { readonly importKind?: string }).importKind;
-  const parentKind = (defNode.parent as (AstNode & { readonly importKind?: string }) | null | undefined)?.importKind;
-  return nodeKind === "type" || parentKind === "type";
+  return defNode.importKind === "type" || defNode.parent?.importKind === "type";
 }
 
 /**
