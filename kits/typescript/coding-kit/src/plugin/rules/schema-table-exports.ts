@@ -1,8 +1,10 @@
 import {
+  findVariable,
   getIdentifierName,
   getMemberPropertyName,
   getPropertyName,
   getStringValue,
+  isAstNode,
   unwrapExpression,
   type AstNode,
   type RuleModule,
@@ -48,6 +50,7 @@ const CHAINED_SCHEMA_MODIFIERS = new Set([
   "withNoData",
   "withRLS",
 ]);
+const TYPE_DECLARATIONS = new Set(["TSInterfaceDeclaration", "TSTypeAliasDeclaration"]);
 
 interface SchemaTableExportsOptions {
   readonly helperFiles?: readonly string[];
@@ -76,8 +79,8 @@ interface Chain {
   readonly given: readonly AstNode[];
 }
 
-/** `auth`, `table` and `"users", {}` for `auth.table("users", {}).existing()`. */
-function readChain(init: AstNode | null | undefined): Chain {
+/** `auth`, `table` and `"users", {}` for `auth.table("users", {}).existing()`. The root of `t.pgTable(…)` is `t.pgTable`. */
+function readChain(init: AstNode | null | undefined, importedBuilders: ReadonlySet<string>): Chain {
   const methods: string[] = [];
   let given: readonly AstNode[] = [];
   let node = unwrapExpression(init);
@@ -86,7 +89,9 @@ function readChain(init: AstNode | null | undefined): Chain {
     else given = node.arguments ?? [];
     node = unwrapExpression(node.type === "MemberExpression" ? node.object : node.callee);
   }
-  return { root: getIdentifierName(node) ?? "", methods, given };
+  const root = getIdentifierName(node) ?? "";
+  const member = `${root}.${methods[0] ?? ""}`;
+  return importedBuilders.has(member) ? { root: member, methods: methods.slice(1), given } : { root, methods, given };
 }
 
 /** `"audit", { … }` for a table, and at least a name for a view or a sequence: `z.enum([…])` has none. */
@@ -105,7 +110,7 @@ function isAllowedSchemaInit(
   importedNames: ReadonlySet<string>,
 ): boolean {
   if (unwrapExpression(init)?.type !== "CallExpression") return false;
-  const { root, methods, given } = readChain(init);
+  const { root, methods, given } = readChain(init, importedBuilders);
   const [first = "", ...rest] = methods;
   if (importedBuilders.has(root)) return methods.every((method) => CHAINED_SCHEMA_MODIFIERS.has(method));
   return (
@@ -154,6 +159,11 @@ export const schemaTableExports: RuleModule = {
     const schemaVars = new Set<string>();
     /** `appSchema` from `import { appSchema } from "./schema.ts"`. */
     const importedNames = new Set<string>();
+    /** The names in `export { teams }`, which can stand above what they name. */
+    const listedNames: AstNode[] = [];
+
+    const isAllowed = (init: AstNode | null | undefined): boolean =>
+      isAllowedSchemaInit(init, importedBuilders, schemaVars, importedNames);
 
     return {
       ImportDeclaration(node) {
@@ -162,21 +172,25 @@ export const schemaTableExports: RuleModule = {
         }
         const source = getStringValue(node.source);
         if (source === undefined || !isDrizzleCoreSource(source)) return;
+        const addBuilder = (imported: string, local: string): void => {
+          if (!allowedBuilderNames.has(imported)) return;
+          importedBuilders.add(local);
+          if (SCHEMA_MAKERS.includes(imported)) schemaMakers.add(local);
+          if (TABLE_CREATORS.includes(imported)) tableCreators.add(local);
+        };
         for (const spec of node.specifiers ?? []) {
-          if (spec.type !== "ImportSpecifier") continue;
-          const imported = getPropertyName(spec.imported);
-          const local = getIdentifierName(spec.local);
-          if (imported !== undefined && local !== undefined && allowedBuilderNames.has(imported)) {
-            importedBuilders.add(local);
-            if (SCHEMA_MAKERS.includes(imported)) schemaMakers.add(local);
-            if (TABLE_CREATORS.includes(imported)) tableCreators.add(local);
+          const local = getIdentifierName(spec.local) ?? "";
+          if (spec.type === "ImportSpecifier") addBuilder(getPropertyName(spec.imported) ?? "", local);
+          // `import * as t` has every builder: `t.pgTable`.
+          if (spec.type === "ImportNamespaceSpecifier") {
+            for (const name of allowedBuilderNames) addBuilder(name, `${local}.${name}`);
           }
         }
       },
       VariableDeclarator(node) {
         const name = getIdentifierName(node.id);
         if (name === undefined) return;
-        const { root } = readChain(node.init);
+        const { root } = readChain(node.init, importedBuilders);
         if (schemaMakers.has(root)) schemaVars.add(name);
         if (tableCreators.has(root)) importedBuilders.add(name);
       },
@@ -194,11 +208,11 @@ export const schemaTableExports: RuleModule = {
         if (node.exportKind === "type") return;
         const decl = node.declaration;
         if (decl !== null && decl !== undefined) {
-          if (decl.type === "TSTypeAliasDeclaration" || decl.type === "TSInterfaceDeclaration") return;
+          if (TYPE_DECLARATIONS.has(decl.type)) return;
           if (decl.type === "VariableDeclaration") {
             if ((decl as AstNode & { readonly declare?: boolean }).declare === true) return;
             for (const d of decl.declarations ?? []) {
-              if (!isAllowedSchemaInit(d.init, importedBuilders, schemaVars, importedNames)) {
+              if (!isAllowed(d.init)) {
                 context.report({ node: d, messageId: "nonTableExport" });
               }
             }
@@ -209,8 +223,19 @@ export const schemaTableExports: RuleModule = {
         }
 
         const source = getStringValue(node.source);
-        if (source === undefined || !source.startsWith("./") || helperFiles.has(getBasename(source))) {
+        if (source === undefined) {
+          listedNames.push(...(node.specifiers ?? []).filter(({ exportKind }) => exportKind !== "type"));
+        } else if (!source.startsWith("./") || helperFiles.has(getBasename(source))) {
           context.report({ node, messageId: "nonTableExport" });
+        }
+      },
+      "Program:exit"() {
+        for (const listed of listedNames) {
+          const defined = isAstNode(listed.local) ? findVariable(listed.local, context)?.defs?.[0]?.node : undefined;
+          const isType = TYPE_DECLARATIONS.has(defined?.type ?? "");
+          if (!isType && (defined?.type !== "VariableDeclarator" || !isAllowed(defined.init))) {
+            context.report({ node: listed, messageId: "nonTableExport" });
+          }
         }
       },
     };

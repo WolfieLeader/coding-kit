@@ -58,7 +58,7 @@ function matches(text: string, pattern: RegExp): boolean {
 
 const LOCATION = /location/i;
 const TX_NAME = /\b(?:tx|trx)\b/;
-const ZOOM_LOCK = /maximum-scale|user-scalable/i;
+const ZOOM_LOCK = /maximum-?scale|user-?scalable/i;
 
 /**
  * Sound per-rule `before()` fast-skip predicates for Oxlint's `createOnce` API.
@@ -107,7 +107,8 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
   "safe-file-mode": (text) => mentions(text, ["chmod", "mkdir", "open", "writeFile", "appendFile", "mkdtemp", "mode"]),
   "no-leaked-interval": (text) => mentions(text, ["setInterval"]),
   "shutdown-handles-sigterm": (text) => mentions(text, ["SIGINT", "launch"]),
-  "no-blocking-kdf": (text) => mentions(text, ["pbkdf2Sync", "scryptSync", "argon2Sync", "hashSync", "verifySync"]),
+  "no-blocking-kdf": (text) =>
+    mentions(text, ["pbkdf2Sync", "scryptSync", "argon2Sync", "hashSync", "verifySync", "compareSync"]),
   "no-cwd-relative-read": (text) => mentions(text, ["fs", "Bun", "bun"]),
   "no-tls-verify-off": (text) =>
     mentions(text, [
@@ -169,7 +170,7 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
       "exposeTestingApiInProductionBuild",
       "dangerouslyAllowSVG",
     ]),
-  "no-public-env-secret": (text) => mentions(text, ["PUBLIC_", "VITE_"]),
+  "no-public-env-secret": (text) => mentions(text, ["PUBLIC_", "VITE_", "REACT_APP_", "GATSBY_"]),
   "no-raw-html-sinks": (text) =>
     mentions(text, [
       "innerHTML",

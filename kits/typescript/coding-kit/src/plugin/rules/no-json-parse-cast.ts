@@ -1,10 +1,13 @@
 import {
   claimsNothing,
+  closest,
   collectPatternIdentifiers,
+  enclosingFunction,
   getBlockStatements,
   getIdentifierName,
   getMemberPropertyName,
   getStringValue,
+  isAstNode,
   isGlobalOrBareIdentifier,
   resolveConstExpr,
   unwrapExpression,
@@ -86,12 +89,23 @@ function comesFromOutside(text: AstNode, context: RuleContext): boolean {
   return !source.startsWith("JSON.stringify(") && (letsAnyTextIn(text, context) || OUTSIDE_READ.test(source));
 }
 
+function isCast({ type }: AstNode): boolean {
+  return type === "TSAsExpression" || type === "TSTypeAssertion";
+}
+
+/** The type that a function says it returns: `Order` for `(): Order` and for `async (): Promise<Order>`. */
+function declaredResult(fn: AstNode | undefined): AstNode | null | undefined {
+  const type = fn?.returnType?.typeAnnotation;
+  const isPromise = fn?.async === true && getIdentifierName(type?.typeName) === "Promise";
+  return isPromise ? type?.typeArguments?.params?.[0] : type;
+}
+
 export const noJsonParseCast: RuleModule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        "Disallow casting `JSON.parse()` to a concrete type when the text comes from outside the program (a request, a file, browser storage, a caller) and nothing checks it.",
+        "Disallow casting `JSON.parse()` to a concrete type when the text comes from outside the program (a request, a file, browser storage, a caller) and nothing checks it, and declaring one for what a request sent.",
     },
     messages: {
       unsafeCast:
@@ -112,7 +126,7 @@ export const noJsonParseCast: RuleModule = {
       if (
         parent !== null &&
         parent !== undefined &&
-        (parent.type === "TSAsExpression" || parent.type === "TSTypeAssertion") &&
+        isCast(parent) &&
         parent.expression === node &&
         !claimsNothing(parent.typeAnnotation, isSent)
       ) {
@@ -121,9 +135,30 @@ export const noJsonParseCast: RuleModule = {
       context.report({ node, messageId: "unsafeCast" });
     };
 
+    /**
+     * `const order: Order = JSON.parse(text)`: the parse gives `any`, so the declared type is as unchecked as a cast.
+     * Many declare the type of the program's own file this way, so only what a request sent counts. `checkAssertion`
+     * reads a cast under the declared type.
+     */
+    const checkDeclared = (value: AstNode | null | undefined, type: AstNode | null | undefined): void => {
+      const node = unwrapExpression(value);
+      const text = parsedText(node);
+      if (node === undefined || text === undefined || type == null || type.type === "TSAnyKeyword") return;
+      const outer = closest(node, (at) => at === value || isCast(at));
+      if (outer === undefined || isCast(outer)) return;
+      if (originOf(text, context) !== "request" || claimsNothing(type, true)) return;
+      if (isCheckedNext(node) || isSigned(text, context) || isQuotedText(text, type)) return;
+      context.report({ node, messageId: "unsafeCast" });
+    };
+
     return {
       TSAsExpression: checkAssertion,
       TSTypeAssertion: checkAssertion,
+      VariableDeclarator: ({ id, init }) => checkDeclared(init, id?.typeAnnotation?.typeAnnotation),
+      ReturnStatement: (node) => checkDeclared(node.argument, declaredResult(enclosingFunction(node))),
+      ArrowFunctionExpression: (node) => {
+        if (isAstNode(node.body) && node.body.type !== "BlockStatement") checkDeclared(node.body, declaredResult(node));
+      },
     };
   },
 };

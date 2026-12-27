@@ -50,7 +50,8 @@ export const useTanstackQueryStableClient: RuleModule = {
       NewExpression(node) {
         if (getIdentifierName(unwrapExpression(node.callee)) !== "QueryClient") return;
         const component = findEnclosingReactComponent(node);
-        if (component === undefined) return;
+        // Only a Server Component can be async, and it renders once per request.
+        if (component === undefined || component.async === true) return;
         if (isInsideStableHookInitializer(node, component)) return;
         context.report({ node, messageId: "unstableClient" });
       },

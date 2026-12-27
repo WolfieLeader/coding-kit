@@ -37,4 +37,4 @@ export const hash = (password: string) => Bun.password.hash(password);
 
 ## Details
 
-Refuse `pbkdf2Sync`, `scryptSync`, `argon2Sync`, `@node-rs/argon2` `hashSync`/`verifySync` and `Bun.password.hashSync`/`verifySync` inside functions: with 4 logins at once they stalled the event loop for 34 to 676 ms, and their async forms for under 2 ms.
+Refuse `pbkdf2Sync`, `scryptSync`, `argon2Sync`, `Bun.password.hashSync`/`verifySync`, and `hashSync`/`verifySync`/`compareSync` of `@node-rs/argon2`, `bcrypt`, `@node-rs/bcrypt` and `bcryptjs`, inside functions. With 4 logins at once the first ones stalled the event loop for 34 to 676 ms, and their async forms for under 2 ms. `bcryptjs` is plain JavaScript, and its async forms still stop the server for 100 ms at a time, so the report names `@node-rs/bcrypt`.

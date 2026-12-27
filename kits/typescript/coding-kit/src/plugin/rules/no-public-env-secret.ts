@@ -8,13 +8,19 @@ import {
   type RuleModule,
 } from "../ast.ts";
 
-// The prefixes bundlers inline into browser code: Next.js `NEXT_PUBLIC_`, Vite `VITE_`, Astro and SvelteKit `PUBLIC_`.
-const PUBLIC_PREFIX = /^(?:NEXT_PUBLIC|VITE|PUBLIC)_/;
+// The prefixes bundlers inline into browser code: Next.js `NEXT_PUBLIC_`, Vite `VITE_`, Astro and SvelteKit `PUBLIC_`,
+// Expo `EXPO_PUBLIC_`, Create React App `REACT_APP_` and Gatsby `GATSBY_`.
+const PUBLIC_PREFIX = /^(?:NEXT_PUBLIC|VITE|PUBLIC|EXPO_PUBLIC|REACT_APP|GATSBY)_/;
 const SECRET_WORD = /SECRET|PASSWORD|PRIVATE_KEY|SERVICE_ROLE/;
+/** `RESET_PASSWORD_URL`, `PASSWORD_MIN_LENGTH` and `ENABLE_PASSWORD_LOGIN` say something about one, and hold none. */
+const HOLDS_NONE = /_(?:LENGTH|LOGIN|URL)$/;
+/** `SECRET_WEBHOOK_URL` is itself the secret, and `DB_PASSWORD_URL` has the password in it. */
+const HOLDS_ONE = /SECRET|PRIVATE_KEY|SERVICE_ROLE|_(?:DB|DATABASE)_/;
 
 /** The name when it is a secret under a public prefix. */
-function publicSecretName(name: string | undefined): string | undefined {
-  return name !== undefined && PUBLIC_PREFIX.test(name) && SECRET_WORD.test(name) ? name : undefined;
+function publicSecretName(name = ""): string | undefined {
+  const isSecret = SECRET_WORD.test(name) && (HOLDS_ONE.test(name) || !HOLDS_NONE.test(name));
+  return PUBLIC_PREFIX.test(name) && isSecret ? name : undefined;
 }
 
 /** `process.env` or `import.meta.env`. */
@@ -35,7 +41,7 @@ export const noPublicEnvSecret: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Disallow reading a secret-named environment variable under a browser-public prefix (`NEXT_PUBLIC_`, `VITE_`, `PUBLIC_`), which the bundler inlines into code every visitor downloads.",
+        "Disallow reading a secret-named environment variable under a browser-public prefix (`NEXT_PUBLIC_`, `VITE_`, `PUBLIC_`, `EXPO_PUBLIC_`, `REACT_APP_`, `GATSBY_`), which the bundler inlines into code every visitor downloads.",
     },
     messages: {
       publicSecret:

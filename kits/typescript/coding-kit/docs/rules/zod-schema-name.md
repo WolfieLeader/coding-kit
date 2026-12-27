@@ -27,4 +27,4 @@ type User = z.infer<typeof zUser>;
 
 ## Details
 
-Enforce `zPascalCase` naming on Zod schema declarations.
+Enforce `zPascalCase` naming on Zod schema declarations. A call that returns no schema passes, such as `safeDecode`, `implement` or `z.prettifyError(error)`.

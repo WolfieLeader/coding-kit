@@ -1,1 +1,3 @@
 false	anomalyco/browse/cli/src/relay/browser-pairing.ts:73:10	only one-shot setup commands call it, never the running server
+false	documenso/documenso/packages/lib/server-only/auth/hash.ts:10:10	only the scripts that seed the database call it, never the running server
+false	documenso/documenso/packages/lib/server-only/auth/hash.ts:14:10	a leftover export that nothing calls

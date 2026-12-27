@@ -40,4 +40,4 @@ export const chunk = (list: string[], size: number) => list.slice(0, size);
 
 ## Details
 
-Refuse a file named after no subject (`utils.ts`, `helpers.ts`, `common.ts`, `shared.ts`, `misc.ts`, or the index of such a folder) once it exports three values, and a file in `src/utils/`, `src/helpers/` or `src/misc/` that imports the app's own code: it belongs with that code.
+Refuse a file named after no subject (`utils.ts`, `helpers.ts`, `common.ts`, `shared.ts`, `misc.ts`, or the index of such a folder) once it exports three values (types don't count), and a file in `src/utils/`, `src/helpers/` or `src/misc/` that imports the app's own code: it belongs with that code.

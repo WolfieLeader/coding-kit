@@ -2328,3 +2328,250 @@ tester.run("no-unguarded-throwing-builtin (a script's own server)", getRule("no-
     }),
   ),
 });
+
+const reported = (messageId: string, codes: readonly string[]) =>
+  codes.map((code) => ({ code, errors: [{ messageId }] }));
+
+const queryClientRule = getRule("use-tanstack-query-stable-client");
+tester.run("use-tanstack-query-stable-client (a server renders it once)", queryClientRule, {
+  valid: [
+    "export default async function Page() { const client = new QueryClient(); await client.prefetchQuery(posts); return <Posts state={dehydrate(client)} />; }",
+    "const Page = async () => { const client = new QueryClient(); return <Posts state={dehydrate(client)} />; };",
+  ],
+  invalid: reported("unstableClient", [
+    "export default function Page() { const client = new QueryClient(); return <Posts client={client} />; }",
+    // The function inside is async, and the component isn't.
+    "function Page() { const load = async () => new QueryClient(); return <Posts load={load} />; }",
+  ]),
+});
+
+tester.run("safe-redirect (an address that is written out)", getRule("safe-redirect"), {
+  valid: [
+    'window.location.href = "mailto:help@example.com";',
+    'window.location.href = "tel:+15550100";',
+    'window.location.href = "?tab=billing";',
+    'window.location.href = "#billing";',
+    'c.redirect("https://app.example.com:8443/teams");',
+    'c.redirect("https://localhost:3000");',
+    'c.redirect("https://app.example.com?tab=billing");',
+  ],
+  invalid: reported("unsafeRedirect", [
+    'window.location.href = "javascript:alert(1)";',
+    'c.redirect("//evil.example");',
+    'c.redirect("https://app.example.com:8443@evil.example");',
+    'c.redirect("https://app.example.com:pass@evil.example/teams");',
+    'c.redirect("http://app.example.com:8080/teams");',
+    "c.redirect(`https://app.example.com:${c.req.query('port')}`);",
+  ]),
+});
+
+tester.run("database-clock (consts, another set, and createdAt)", getRule("database-clock"), {
+  valid: [
+    "cache.set({ expiresAt: new Date() });",
+    "new Map().set({ expiresAt: new Date() }, row);",
+    "form.update().set({ sentAt: new Date() });",
+    "const row = { startedAt: new Date() }; Object.values(row);",
+    "new Sheet().values({ sentAt: new Date() });",
+    "const sheet = sheet.rows(); sheet.values({ sentAt: new Date() });",
+    'timestamp("createdAt").notNull().defaultNow();',
+    "const now = await readClock(tx); await tx.update(orders).set({ paidAt: now });",
+    "const now = new Date(paid); await db.update(orders).set({ paidAt: now });",
+  ],
+  invalid: [
+    ...reported("appClock", [
+      "const now = new Date(); await db.update(orders).set({ paidAt: now });",
+      "const paidAt = isPaid ? new Date() : null; await db.update(orders).set({ paidAt });",
+      "const now = new Date(); await db.update(orders).set({ paidAt: given ?? now });",
+      "const row = { id, paidAt: new Date() }; await db.insert(orders).values(row);",
+      "const row = { id, paidAt: new Date() }; await db.insert(orders).values([row]);",
+      "const changes = { paidAt: new Date() }; await db.with(recent).update(orders).set(changes);",
+      "const query = db.update(orders); await query.set({ paidAt: new Date() });",
+      "const query = db.insert(orders); await query.values({ paidAt: new Date() });",
+      "await db.insert(orders).overridingSystemValue().values({ paidAt: new Date() });",
+      // One mistake, and one report.
+      "const now = new Date(); await db.insert(orders).values({ createdAt: now, updatedAt: now });",
+      "const row = { paidAt: new Date() }; await db.insert(orders).values(row).onConflictDoUpdate({ target: orders.id, set: row });",
+    ]),
+    ...reported("txStartClock", ["const now = sql`now()`; await db.update(orders).set({ paidAt: now });"]),
+    ...reported("nonCreationDefaultNow", ['timestamp("updatedAt").notNull().defaultNow();']),
+  ],
+});
+
+const builtinRule = getRule("no-unguarded-throwing-builtin");
+tester.run("no-unguarded-throwing-builtin (more loops, and more ways to read a store)", builtinRule, {
+  valid: [
+    "try { req.query.names.forEach((name) => { save(decodeURIComponent(req.query[name])); }); } catch (error) { refuse(error); }",
+    "try { names.reduceRight((all, name) => all + decodeURIComponent(req.query[name]), ''); } catch (error) { refuse(error); }",
+    'JSON.parse(localStorageMock["cart"]);',
+  ],
+  invalid: reported("unguarded", [
+    'JSON.parse(localStorage?.getItem("cart") ?? "[]");',
+    'JSON.parse(localStorage["cart"]);',
+    'const text = sessionStorage?.["cart"]; JSON.parse(text);',
+    'JSON.parse(window.localStorage!.getItem("cart")!);',
+    // A later run, which the `try` is no longer around.
+    "try { setTimeout(() => { save(decodeURIComponent(req.query.name)); }, 1); } catch (error) { refuse(error); }",
+  ]),
+});
+
+const zodFile = (code: string): string => `import { z } from "zod";\n${code}`;
+tester.run("zod-schema-name (what makes no schema)", getRule("zod-schema-name"), {
+  valid: [
+    "const message = z.prettifyError(result.error);",
+    "const errors = z.treeifyError(result.error);",
+    "const { fieldErrors } = z.flattenError(result.error);",
+    "const flat = z.flattenError(result.error);",
+    "const nested = z.formatError(result.error);",
+    "const add = z.function({ input: [z.number()], output: z.number() }).implement((n) => n + 1);",
+    "const load = z.function({ input: [z.string()] }).implementAsync(async (id) => read(id));",
+    "const text = z.safeEncode(zDay, day);",
+    "const day = zDay.safeDecode(text);",
+    "const day = await z.safeDecodeAsync(zDay, text);",
+  ].map((code) => zodFile(code)),
+  invalid: reported(
+    "invalidName",
+    [
+      "const add = z.function({ input: [z.number()], output: z.number() });",
+      "const day = z.codec(z.string(), z.date(), steps);",
+    ].map((code) => zodFile(code)),
+  ),
+});
+
+const NAMESPACE = 'import * as t from "drizzle-orm/pg-core";\n';
+const NAMED = 'import { pgTable, pgTableCreator } from "drizzle-orm/pg-core";\n';
+const schemaFile = (code: string) => ({ code, filename: "src/db/schema.ts" });
+tester.run("schema-table-exports (a namespace, and a list of exports)", getRule("schema-table-exports"), {
+  valid: [
+    `${NAMESPACE}export const teams = t.pgTable("teams", { id: t.uuid() });`,
+    `${NAMESPACE}export const teams = t.pgTable.withRLS("teams", {});`,
+    `${NAMESPACE}export const auth = t.pgSchema("auth"); export const teams = auth.table("teams", {});`,
+    `${NAMESPACE}export const createTable = t.pgTableCreator((name) => name); export const teams = createTable("teams", {});`,
+    `${NAMED}const teams = pgTable("teams", {}); const users = pgTable("users", {}); export { teams, users as people };`,
+    `${NAMED}export { teams }; const createTable = pgTableCreator((name) => name); const teams = createTable("teams", {});`,
+    `${NAMED}const teams = pgTable("teams", {}); type Team = typeof teams.$inferSelect; interface Row { id: string } export { teams, type Team, Row };`,
+  ].map((code) => schemaFile(code)),
+  invalid: reported("nonTableExport", [
+    `${NAMESPACE}export const id = t.uuid("id");`,
+    `${NAMESPACE}export const rows = t.pgTable("teams", {}).select();`,
+    'import * as t from "./tools.ts";\nexport const teams = t.pgTable("teams", {});',
+    `${NAMED}const teams = pgTable("teams", {}); const find = () => 1; export { teams, find };`,
+    `${NAMED}function find() { return 1; } export { find };`,
+    `${NAMED}export { missing };`,
+    'import { find } from "../queries.ts";\nexport { find };',
+  ]).map((given) => ({ ...given, filename: "src/db/schema.ts" })),
+});
+
+const THREE = "const one = 1; const two = 2; const three = 3;";
+const junkFile = (code: string) => ({ code, filename: "/repo/src/billing/utils.ts" });
+tester.run("no-junk-drawer-folders (types that a list exports)", getRule("no-junk-drawer-folders"), {
+  valid: [
+    "type A = 1; type B = 2; type C = 3; export type { A, B, C };",
+    "type A = 1; type B = 2; type C = 3; export { type A, type B, type C };",
+    `${THREE} type C = 3; export { one, two, type C };`,
+  ].map((code) => junkFile(code)),
+  invalid: reported("junkFile", [
+    `${THREE} export { one, two, three };`,
+    `${THREE} type C = 3; export { one, two, three, type C };`,
+  ]).map((given) => ({ ...given, filename: "/repo/src/billing/utils.ts" })),
+});
+
+tester.run("no-confusable-identifiers (a letter of a formula)", getRule("no-confusable-identifiers"), {
+  valid: [
+    "const \u0394t = 1;",
+    "const \u03B8max = 1;",
+    "const max\u03B8_2 = 1;",
+    "const $\u03BB1 = 1;",
+    "class Wave { #\u03C9min = 1; }",
+    "const \u0394time = 1;",
+    "const \u03B50 = 1;",
+    "const \u03C4_max = 1;",
+    "const x\u03B8 = 1;",
+  ],
+  invalid: reported("confusable", [
+    // These look like o, y, a, v and p.
+    "const \u03C3rder = 1;",
+    "const \u03B3ear = 1;",
+    "const \u0394\u03B1mount = 1;",
+    "const \u03BDalue = 1;",
+    "const \u03C1age = 1;",
+    // Any letter of a Greek alphabet reads as a Latin one inside a word.
+    "const us\u03B5r = 1;",
+    "const \u03C4oken = 1;",
+    "const toke\u03B7 = 1;",
+    "const stat\u03BCs = 1;",
+    "const max\u03C4oken = 1;",
+    // A Cyrillic letter, and a Latin one that isn't ASCII, beside the letter of a formula.
+    "const \u0394\u0430t = 1;",
+    "const \u0394\u0251t = 1;",
+  ]),
+});
+
+const nextResponse = 'import { NextResponse } from "next/server";\n';
+tester.run("nextjs-security (headers that are written out)", getRule("nextjs-security"), {
+  valid: [
+    'export const proxy = () => NextResponse.next({ headers: { "x-robots-tag": "noindex", "X-Frame-Options": "DENY" } });',
+    'const HEADERS = { "x-robots-tag": "noindex" };\nexport const proxy = () => NextResponse.next({ headers: HEADERS });',
+    'const TAG = "noindex";\nexport const proxy = () => NextResponse.next({ headers: { "x-robots-tag": TAG } });',
+    'const H = { "x-a": "b" };\nconst G = H;\nexport const proxy = () => NextResponse.next({ headers: G });',
+  ].map((code) => nextResponse + code),
+  invalid: reported(
+    "responseHeaders",
+    [
+      'export const proxy = (request) => NextResponse.next({ headers: { "x-user": request.headers.get("x-user") } });',
+      'export const proxy = (request) => NextResponse.next({ headers: { "x-a": "b", ...request.headers } });',
+      'export const proxy = (name) => NextResponse.next({ headers: { [name]: "b" } });',
+      // Next sets this one itself.
+      'export const proxy = () => NextResponse.next({ headers: { "Content-Type": "text/html" } });',
+      'export const proxy = (request) => { const headers = { "x-a": "b" }; headers.cookie = request.headers.get("cookie"); return NextResponse.next({ headers }); };',
+      'export const proxy = (request) => { const headers = { "x-a": "b" }; Object.assign(headers, all(request)); return NextResponse.next({ headers }); };',
+      // The same object under another name.
+      'export const proxy = (request) => { const H = { "x-a": "b" }; const G = H; G.cookie = request.headers.get("cookie"); return NextResponse.next({ headers: H }); };',
+      'export const proxy = (request) => { const H = { "x-a": "b" }; const G = H; H.cookie = request.headers.get("cookie"); return NextResponse.next({ headers: G }); };',
+      'export const proxy = (request) => { const init = { headers: { "x-a": "b" } }; init.headers = request.headers; return NextResponse.next(init); };',
+    ].map((code) => nextResponse + code),
+  ),
+});
+
+const PIPE = 'import { Effect, pipe } from "effect";';
+tester.run("effect-error-channel (pipe as a function)", getRule("effect-error-channel"), {
+  valid: [
+    `${PIPE} const user = pipe(Effect.tryPromise(() => load(id)), Effect.mapError((cause) => new LoadError({ cause })));`,
+    `${PIPE} const user = pipe(Effect.tryPromise(() => load(id)), Effect.timeout(1000), Effect.orDie);`,
+    `${PIPE} const user = pipe(Effect.try(() => read(text)), Effect.catch((error) => Effect.logError(error)));`,
+  ],
+  invalid: reported("missingCatchMapper", [
+    `${PIPE} const user = pipe(Effect.tryPromise(() => load(id)), Effect.map(toView));`,
+    // The step before it can't handle its failure.
+    `${PIPE} const user = pipe(first, Effect.mapError(toError), Effect.andThen(Effect.tryPromise(() => load(id))));`,
+    // In a method's pipe the first argument is a step, and the next one handles another value's failure.
+    `${PIPE} const user = first.pipe(Effect.tryPromise(() => load(id)), Effect.mapError(toError));`,
+  ]),
+});
+
+tester.run("effect-error-channel (a runner at the end of a pipe)", getRule("effect-error-channel"), {
+  valid: [
+    `${PIPE} Effect.succeed(1).pipe(Effect.runPromise);`,
+    `${PIPE} Effect.succeed(1).pipe(Effect.asVoid).pipe(Effect.runFork);`,
+    `${PIPE} Effect.succeed(1).pipe(Effect.runPromiseWith(services));`,
+    `${PIPE} Effect.succeed(1).pipe(runtime.runPromise);`,
+    `${PIPE} Effect.succeed(1).pipe(Effect.provide(live), NodeRuntime.runMain);`,
+    `${PIPE} it("adds", () => Effect.succeed(1).pipe(Effect.runPromise));`,
+    `${PIPE} it("adds", () => { return Effect.succeed(1).pipe(Effect.runPromise); });`,
+    `${PIPE} const run = Effect.gen(function* () { onClose(() => Effect.succeed(1).pipe(Effect.runSync)); });`,
+  ],
+  invalid: [
+    ...reported("floatingEffect", [
+      `${PIPE} Effect.succeed(1).pipe(Effect.asVoid);`,
+      `${PIPE} Effect.succeed(1).pipe(Effect.map(Effect.runSync));`,
+    ]),
+    ...reported("testReturnsEffect", [
+      `${PIPE} it("adds", () => Effect.succeed(1).pipe(Effect.asVoid));`,
+      `${PIPE} it("adds", () => { return Effect.succeed(1).pipe(Effect.asVoid); });`,
+    ]),
+    // It runs, in a runtime of its own.
+    ...reported("nestedRun", [
+      `${PIPE} const run = Effect.gen(function* () { return Effect.succeed(1).pipe(Effect.runPromise); });`,
+      `${PIPE} const run = Effect.gen(function* () { Effect.succeed(1).pipe(Effect.runFork); });`,
+    ]),
+  ],
+});
