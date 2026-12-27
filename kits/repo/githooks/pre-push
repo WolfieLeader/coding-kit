@@ -26,16 +26,33 @@ outgoing() {
 	git log -p -c --merges --text --no-color --full-history "$local_sha" --not "$known" -- "$@" | LC_ALL=C grep -aE '^\+\+'
 }
 
-while read -r local_ref local_sha remote_ref _remote_sha; do
+# Git writes zeros for a branch that one side does not have: 40, or 64 in a repository with SHA-256.
+is_none() {
+	case $1 in '' | *[!0]*) return 1 ;; esac
+}
+
+# Whether the remote answers, and has no branch.
+is_new_remote() {
+	branches=$(git ls-remote --heads "$1" </dev/null) && [ -z "$branches" ]
+}
+
+deletes=
+changes=
+while read -r local_ref local_sha remote_ref remote_sha; do
 	case "$remote_ref" in
 	refs/heads/main | refs/heads/master)
-		echo "pre-push: refusing to push directly to $remote_ref" >&2
-		exit 1
+		# The first push of a new repository makes it. The remote says so itself; origin/main may be old or missing.
+		if ! is_none "$remote_sha" || ! is_new_remote "$2"; then
+			echo "pre-push: refusing to push directly to $remote_ref" >&2
+			exit 1
+		fi
 		;;
 	esac
-	if [ "$local_sha" = "0000000000000000000000000000000000000000" ]; then
+	if is_none "$local_sha"; then
+		deletes=1
 		continue
 	fi
+	changes=1
 	if [ -n "$local_ref" ]; then
 		# git commit -n skips commit-msg, so read each outgoing message again.
 		for commit in $(git rev-list "$local_sha" --not "$known"); do
@@ -62,10 +79,27 @@ while read -r local_ref local_sha remote_ref _remote_sha; do
 	fi
 done
 
+# Deleting a branch pushes no code.
+if [ -n "$deletes" ] && [ -z "$changes" ]; then
+	exit 0
+fi
+
 # Git tells a hook which repository it is about, in GIT_DIR and others. With them, a test that runs git in a
 # folder of its own changes this repository instead.
 for name in $(git rev-parse --local-env-vars); do
 	unset "$name"
 done
 
-node --run verify -- --quiet
+if [ -f package.json ]; then
+	node --run verify -- --quiet
+elif [ -f Makefile ]; then
+	# With a file or folder of that name, make says it is up to date and runs nothing, unless the target is phony.
+	if [ -e verify ] && ! make -pnq verify 2>/dev/null | grep -Eq '^\.PHONY:(.* )?verify( |$)'; then
+		echo "pre-push: a file or folder named verify keeps make from running the target; add .PHONY: verify" >&2
+		exit 1
+	fi
+	make verify
+else
+	echo "pre-push: found neither package.json nor Makefile, so nothing checks this push; add a verify script or target" >&2
+	exit 1
+fi

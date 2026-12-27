@@ -43,8 +43,7 @@ interface NoRedactedValueOptions {
 }
 
 /** `import type { Redacted }` and `export { type Redacted }`: a type opens nothing. */
-function isTypeOnly(node: AstNode): boolean {
-  const { exportKind, importKind } = node as AstNode & { readonly exportKind?: string; readonly importKind?: string };
+function isTypeOnly({ exportKind, importKind }: AstNode): boolean {
   return exportKind === "type" || importKind === "type";
 }
 

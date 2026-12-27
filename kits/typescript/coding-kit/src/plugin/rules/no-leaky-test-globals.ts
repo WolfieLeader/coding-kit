@@ -22,7 +22,7 @@ const OTHER_TEST_RUNNERS = new Set(["bun:test", "node:test", "@playwright/test",
 const GLOBAL_OBJECTS = new Set(["globalThis", "global", "window", "self"]);
 
 /** A test declared with `globals: true`, so without an import. A preload file or a fixture declares none. */
-const DECLARES_TEST = /(?<![.\w])(?:describe|it|test)(?:\.\w+)*\(/;
+export const DECLARES_TEST = /(?<![.\w])(?:describe|it|test)(?:\.\w+)*\(/;
 
 /** Playwright methods that send their callback to the browser, where the test process's globals do not exist. */
 const BROWSER_CALLBACK_METHODS = new Set([
