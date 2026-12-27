@@ -29,7 +29,7 @@ export const e2eConfig = {
       engine: { kind: "web", viewport: { width: 390, height: 844 } },
       app: {
         url: webUrl,
-        readyUrl: `${webUrl}/health`,
+        readyUrl: `${webUrl}/healthz`,
         command: {
           executable: "pnpm",
           args: ["dev", "--port", webPort],

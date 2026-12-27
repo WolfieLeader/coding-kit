@@ -30,6 +30,12 @@ describe("auditStrict", () => {
     });
   });
 
+  it.each(["noImplicitThis", "strictBuiltinIteratorReturn"])("stops %s turned off, which strict turns on", (option) => {
+    expect(auditStrict("tsconfig.json", ON, `{ "strict": true, "${option}": false }`).stops).toStrictEqual([
+      stop(option),
+    ]);
+  });
+
   it("lists one with a reason, and one that is no longer set", () => {
     const after = '{ "strict": true, "noImplicitAny": false // the generated client\n}';
     expect(auditStrict("tsconfig.json", ON, after)).toStrictEqual({
@@ -211,6 +217,10 @@ describe("auditDiff", () => {
     // What drives the app, and the list of flows it must reach.
     "scripts/verify-cli.ts",
     "scripts/feature-map.ts",
+    "scripts/verify-tla.ts",
+    // How long a file may be, and which install scripts and new releases may run.
+    "scripts/file-size-exceptions.txt",
+    "pnpm-workspace.yaml",
     // Where the kit keeps them: a link such as `.githooks` makes these run as they are.
     "kits/repo/githooks/pre-push",
     "kits/repo/verify/verify.ts",
@@ -237,6 +247,9 @@ describe("auditDiff", () => {
         "src/architecture.go",
         "src/code-shape.ts",
         "data/tools.tsv",
+        "docs/file-size-exceptions.txt",
+        "docs/pnpm-workspace.yaml.md",
+        "src/verify-tla.ts",
       ]
         .map((file) => change(file, "+pay();"))
         .join("") + change("a.test.ts", "-expect(a).toBe(1);", "+expect(a).toBe(2);");
