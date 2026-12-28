@@ -1,8 +1,100 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
-import { checkLockfileSingletons, checkLockfileSources, checkPackageJsonDeps } from "./check-deps.ts";
+import {
+  checkLockfileSingletons,
+  checkLockfileSources,
+  checkLockfileSpecifiers,
+  checkPackageJsonDeps,
+} from "./check-deps.ts";
 
 describe("check-deps", () => {
+  // `package.json` says `catalog:`, and only the top one is read. The lockfile has what every package and catalog ask for.
+  it("rejects latest in a catalog and in a package of the workspace", () => {
+    const lock = [
+      "lockfileVersion: '9.0'",
+      "",
+      "catalogs:",
+      "  default:",
+      "    react:",
+      "      specifier: latest",
+      "      version: 19.2.0",
+      "    '@acme/ui':",
+      '      specifier: "latest"',
+      "      version: 1.0.0",
+      "    effect:",
+      "      specifier: ^4.2.1",
+      "      version: 4.2.1",
+      "  next:",
+      "    'vite':",
+      "      specifier: 'next'",
+      "      version: 9.0.0",
+      "",
+      "importers:",
+      "",
+      "  .:",
+      "    dependencies:",
+      "      react:",
+      "        specifier: 'catalog:'",
+      "        version: 19.2.0",
+      "  packages/api:",
+      "    dependencies:",
+      "      '@acme/shared':",
+      "        specifier: workspace:*",
+      "        version: link:../shared",
+      "      node:",
+      "        specifier: runtime:26.15.0",
+      "        version: runtime:26.15.0",
+      "    devDependencies:",
+      "      vitest:",
+      "        specifier: latest # today's",
+      "        version: 5.1.2",
+      "      zod:",
+      "        specifier: '>=4.0.0 <5'",
+      "        version: 4.1.0",
+      "",
+      "packages:",
+      "",
+      "  a@1.0.0:",
+      "    resolution: {integrity: sha512-abc}",
+      "    deprecated: 'use b, specifier: latest'",
+    ].join("\n");
+    const found = checkLockfileSpecifiers(lock);
+    expect(found.map(({ kind, pkg }) => `${kind} ${pkg}`)).toStrictEqual([
+      "exotic-spec react",
+      "exotic-spec @acme/ui",
+      "exotic-spec vite",
+      "exotic-spec vitest",
+    ]);
+    expect(found[0]?.detail).toContain('catalogs asks for "latest"');
+    expect(found[3]?.detail).toContain('importers asks for "latest"');
+  });
+
+  it("fails the command for a catalog at latest", () => {
+    const dir = mkdtempSync(join(tmpdir(), "coding-kit-deps-"));
+    try {
+      const run = (specifier: string): number | null => {
+        const lock = [
+          "catalogs:",
+          "  default:",
+          "    react:",
+          `      specifier: ${specifier}`,
+          "      version: 19.2.0",
+        ];
+        writeFileSync(join(dir, "package.json"), JSON.stringify({ dependencies: { react: "catalog:" } }));
+        writeFileSync(join(dir, "pnpm-lock.yaml"), lock.join("\n"));
+        return spawnSync(process.execPath, [join(import.meta.dirname, "check-deps.ts")], { cwd: dir }).status;
+      };
+      expect([run("latest"), run("^19.2.0")]).toStrictEqual([1, 0]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("accepts exact registry and workspace specs and rejects exotic or wildcard specs", () => {
     expect(
       checkPackageJsonDeps({

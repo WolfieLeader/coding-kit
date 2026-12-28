@@ -1,8 +1,6 @@
 package githubactions
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
@@ -24,12 +22,13 @@ func TestDocs(t *testing.T) {
 			t.Parallel()
 
 			dir := t.TempDir()
-			e.Write(t, dir)
 
-			// An example with no file in .github still has the folder.
-			if err := os.MkdirAll(filepath.Join(dir, ".github"), 0o750); err != nil {
-				t.Fatal(err)
+			// The Renovate example shows only its settings. Give the checker a workflow too.
+			if _, ok := e.Files["renovate.json"]; ok {
+				e.Files[".github/workflows/check.yml"] = "jobs:\n  test:\n    timeout-minutes: 5\n"
 			}
+
+			e.Write(t, dir)
 
 			var got []string
 			for _, f := range checkWorkflows(t, dir) {

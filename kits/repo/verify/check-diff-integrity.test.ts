@@ -77,6 +77,17 @@ describe("auditConflicts", () => {
 });
 
 describe("auditDiff", () => {
+  it.each(["orders.e2e.ts", "orders.e2e.tsx"])("recognizes %s", (file) => {
+    expect(auditDiff(deleted(file)).join()).toContain("test files deleted");
+  });
+
+  it("extends the defaults for custom test and config paths", () => {
+    const diff = deleted("cases/order.ts") + change("policy.yml") + change("a.test.ts", "+it.skip('order')");
+    const looks = auditDiff(diff, { test: /^cases\//, config: /^policy\.yml$/ });
+    expect(looks.join()).toMatch(/cases\/order.*a\.test.*policy\.yml/);
+    expect(auditDiff(diff)).toHaveLength(1);
+  });
+
   it.each([
     ["with git's own settings", {}],
     ["with other names for the two sides", { "diff.mnemonicPrefix": "true" }],

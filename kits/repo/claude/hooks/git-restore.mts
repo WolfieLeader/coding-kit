@@ -12,6 +12,10 @@
  * they pick a side of a merge, rebase or cherry-pick, and both sides are in a commit. Each file must be named. Once it is
  * edited, or when `git checkout -m` or `git stash pop` made the conflict, the file holds work that no commit has.
  *
+ * It also stops what the deny rules can only match as text, however it is spelled (`git -c a.b=c push -uf`): a forced
+ * `git push`, `git switch` or `git clean`, `git reset --hard`, `git stash drop` and `clear`, and a `git config` that
+ * changes `include.path` or `includeIf.*.path`, which can turn the repository's hooks off. Reading those keys passes.
+ *
  * It reads the command as typed. It can't see a git command that only the shell puts together: one inside a string
  * (`sh -c "…"`, `eval "…"`), a heredoc that a shell runs (`bash <<'EOF'`), a variable (`$g restore a.ts`), an alias of
  * the shell or of git, or a script that runs it. What `git checkout "$name"` or `xargs git checkout` gets could
@@ -186,7 +190,10 @@ const TAKES_VALUE = new Set([
   "--work-tree",
 ]);
 
-/** A `git restore` or `git checkout`: what follows it, the folders of git's own `-C`, and whether `xargs` adds more. */
+/** The commands of git that this reads. */
+const READ_COMMANDS = new Set(["checkout", "clean", "config", "push", "reset", "restore", "stash", "switch"]);
+
+/** One of them: what follows it, the folders of git's own `-C`, and whether `xargs` adds more. */
 type GitCall = {
   readonly name: string;
   readonly args: readonly string[];
@@ -209,7 +216,7 @@ function gitCall(words: readonly string[]): GitCall | undefined {
       at += TAKES_VALUE.has(words[at] ?? "") ? 2 : 1;
     }
     const name = words[at];
-    if (name === "restore" || name === "checkout") {
+    if (name !== undefined && READ_COMMANDS.has(name)) {
       const isPlain = words[0] === "git" && at === 1 + folders.length * 2;
       return { name, args: words.slice(at + 1), folders, getsMore: words.slice(0, at).includes("xargs"), isPlain };
     }
@@ -434,6 +441,101 @@ const RESTORE_LOSES_WORK =
 const CHECKOUT_LOSES_WORK =
   "git checkout with a file or --force throws away changes that no commit has: commit them first. To change to a branch, use git switch.";
 
+const INCLUDE_RE = /^include(?:if\..*)?$/i;
+const INCLUDE_PATH_RE = /^include(?:if\..*)?\.path$/i;
+
+/** The options of `git config` that take the next word as their value, and what it can do in place of `--get` and the like. */
+const CONFIG_TAKES_VALUE = ["--blob", "--comment", "--default", "--file", "--type", "--url", "--value"];
+const CONFIG_COMMANDS = new Set(["edit", "get", "list", "remove-section", "rename-section", "set", "unset"]);
+
+/** Whether `git config` changes which other files git reads its settings from. */
+function changesInclude(args: readonly string[]): boolean {
+  const options: string[] = [];
+  const names: string[] = [];
+  const words = args.values();
+  for (const word of words) {
+    if (word === "--") names.push(...words);
+    else if (!word.startsWith("-")) names.push(word);
+    else {
+      options.push(word);
+      if (
+        /^-z?[ft]$/.test(word) ||
+        (word.startsWith("--") && CONFIG_TAKES_VALUE.some((option) => option.startsWith(word)))
+      ) {
+        words.next();
+      }
+    }
+  }
+  const command = CONFIG_COMMANDS.has(names[0] ?? "") ? names.shift() : undefined;
+  if (command === "get" || command === "list" || options.some((option) => /^(?:--get|--lis|-z?l)/.test(option))) {
+    return false;
+  }
+  // `git config --rename-section a include` makes `a.path` an include.
+  if (command?.endsWith("-section") === true || options.some((option) => /^--re[mn]/.test(option))) {
+    return names.some((name) => INCLUDE_RE.test(name));
+  }
+  // A key alone asks for its value.
+  const changes = names.length > 1 || command === "unset" || options.some((option) => option.startsWith("--uns"));
+  return changes && INCLUDE_PATH_RE.test(names[0] ?? "");
+}
+
+/** Whether `git push` forces updates, mirrors all refs, or pushes a `+` refspec. */
+function forcePushes(args: readonly string[]): boolean {
+  const words = args.values();
+  for (const word of words) {
+    if (word === "--") {
+      for (const rest of words) if (rest.startsWith("+")) return true;
+      return false;
+    }
+    if (!word.startsWith("-")) {
+      if (word.startsWith("+")) return true;
+      continue;
+    }
+    // `-o` takes the rest as its value. Git refuses a shorter `--force`, which could be `--force-with-lease`.
+    if (/^-[^-o]*f/.test(word) || word === "--force" || isLong(word, "--mirror", "--m")) return true;
+    if (/^-[^-o]*o$/.test(word) || isLong(word, "--push-option", "--pu")) words.next();
+  }
+  return false;
+}
+
+/** Whether an option is this one, such as `--hard`, or a start of it that git takes for the whole. */
+function isLong(arg: string, option: string, shortest: string): boolean {
+  return option.startsWith(arg) && arg.startsWith(shortest);
+}
+
+/** What else loses work or commits, for each command: whether it does with these options and arguments, and why it stops. */
+const LOSSES: Readonly<
+  Record<string, readonly [loses: (options: readonly string[], args: readonly string[]) => boolean, reason: string]>
+> = {
+  clean: [
+    // `-e` takes the rest as its value.
+    (options) => options.some((arg) => /^-[^-e]*f/.test(arg) || isLong(arg, "--force", "--f")),
+    "git clean with --force deletes files that no commit has: list them with git clean -n, and leave the deletion to a person.",
+  ],
+  config: [
+    (_, args) => changesInclude(args),
+    "git config with include.path or includeIf makes git read other settings, which can turn off the hooks: ask a person to set it. To read it, use git config --get.",
+  ],
+  push: [
+    (_, args) => forcePushes(args),
+    "git push with --force, --mirror or a + throws away commits that someone else pushed: use git push --force-with-lease.",
+  ],
+  reset: [
+    (options) => options.some((arg) => isLong(arg, "--hard", "--h")),
+    "git reset --hard throws away changes that no commit has: commit them first. To keep them, use git reset --soft or git reset --keep.",
+  ],
+  stash: [
+    (_, [command]) => command === "drop" || command === "clear",
+    "git stash drop and git stash clear throw away changes that no commit has: leave the stash, or ask a person to delete it.",
+  ],
+  switch: [
+    // `-c` and `-C` take the rest as their value.
+    (options) =>
+      options.some((arg) => /^-[^-cC]*f/.test(arg) || arg === "--force" || isLong(arg, "--discard-changes", "--di")),
+    "git switch with --force or --discard-changes throws away changes that no commit has: commit them first, and switch without it.",
+  ],
+};
+
 /** Why a command must not run. */
 function lossOf(command: string, cwd: string): string | undefined {
   // Each folder that a `cd` may lead to, from any other: it can fail, or end with its `(…)`.
@@ -457,6 +559,13 @@ function lossOf(command: string, cwd: string): string | undefined {
     }
     const call = gitCall(words);
     if (call === undefined) continue;
+    const [loses, reason] = LOSSES[call.name] ?? [];
+    if (loses !== undefined) {
+      const end = call.args.indexOf("--");
+      const options = call.args.slice(0, end === -1 ? call.args.length : end).filter((arg) => arg.startsWith("-"));
+      if (loses(options, call.args)) return reason;
+      continue;
+    }
     const losesWork = call.name === "restore" ? changesFiles(call.args) : overwritesFiles(call, foldersOf(call));
     if (!losesWork) continue;
     const files = filesOfSide(call);
@@ -494,7 +603,5 @@ try {
   const loss = lossOf(command, cwd);
   if (loss !== undefined) stop(loss);
 } catch (error) {
-  stop(
-    `The hook that looks for git restore and git checkout can't read this command, so it doesn't run. ${String(error)}`,
-  );
+  stop(`The hook that reads git commands can't read this command, so it doesn't run. ${String(error)}`);
 }

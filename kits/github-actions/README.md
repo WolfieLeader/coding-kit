@@ -6,10 +6,10 @@ The one rule: every `zizmor` audit, every `actionlint` check, and every kit chec
 
 | File | What it is |
 | --- | --- |
-| [`decisions.yaml`](decisions.yaml) | The 42 `zizmor` audits, 18 `actionlint` checks, and 3 kit checks, on or off with reasons; `zizmor` settings; and `actionlint-gaps` where the pinned release predates GitHub syntax. |
+| [`decisions.yaml`](decisions.yaml) | The 42 `zizmor` audits, 18 `actionlint` checks, and 6 kit checks, on or off with reasons; `zizmor` settings; and `actionlint-gaps` where the pinned release predates GitHub syntax. |
 | [`actionlint.yaml`](actionlint.yaml) | Copyable `actionlint` config matching [`decisions.yaml`](decisions.yaml): it ignores the messages of the checks that are off and of the `actionlint-gaps`. |
 | [`zizmor.yml`](zizmor.yml) | Copyable `zizmor` config matching [`decisions.yaml`](decisions.yaml) (both offline and online audits). |
-| [`scripts/check-workflows.ts`](scripts/check-workflows.ts) | Dependency-free Node 26 TypeScript script running the kit checks: `pin-parity` (action SHA, version comment, toolchain version, and container image across workflows), `timeout-minutes`, and `update-bot`. Each finding prints as `file:line: rule: message`, and [RULES.md](RULES.md) shows bad and good workflows for each. |
+| [`scripts/check-workflows.ts`](scripts/check-workflows.ts) | Dependency-free Node 26 TypeScript script running the kit checks: `pin-parity` (action SHA, version comment, toolchain version, and container image across workflows), `timeout-minutes`, `update-bot`, `cache-key-arch`, `caller-permissions`, and `secret-variable`. Each finding prints as `file:line: rule: message`, and [RULES.md](RULES.md) shows bad and good workflows for each. |
 | [`rules.sh`](rules.sh) | Writes `testdata/zizmor-audits.txt` (from `zizmor`'s source at the pinned tag) and `testdata/actionlint-checks.txt` (from the installed `actionlint`). Tests fail on any undecided or removed rule. |
 | [`testdata/fixtures/`](testdata/fixtures) | Flagged and clean fixtures per active rule. `go test ./kits/github-actions/...` runs the pinned `actionlint` with [`actionlint.yaml`](actionlint.yaml), `zizmor` with [`zizmor.yml`](zizmor.yml), and [`check-workflows.ts`](scripts/check-workflows.ts) over each, as the quick start does. |
 
@@ -26,9 +26,13 @@ actionlint -pyflakes=
 zizmor --offline --config zizmor.yml --persona=auditor --no-ignores --strict-collection \
   --no-exit-codes --format=json .github | node scripts/check-workflows.ts --zizmor
 
-# 3. Kit checks: pin parity, job timeouts, update bot (Node 26+, zero dependencies)
+# 3. Kit checks (Node 26+, zero dependencies)
 node scripts/check-workflows.ts .github
 ```
+
+The script fails if it finds no workflows or actions. For a cache of source files shared across architectures, pass its exact single path as `--source-cache=<path>` after `.github`. It applies to workflows and composite actions. Keep binaries in a separate cache.
+
+Copy [`workflows.unit.test.ts`](../typescript/templates/testing/workflows.unit.test.ts) too. Point its import at your copy of `check-workflows.ts` and the template tests at your workflows. Pass the tracked file list, CI install selector and local check selector to `installFilterDrift` to catch a change that runs a check without its tools.
 
 `zizmor` takes one persona for all audits, so it runs at `auditor`, the most cautious, and `check-workflows.ts --zizmor` keeps each audit's findings up to the persona [`decisions.yaml`](decisions.yaml) gives it.
 
@@ -90,6 +94,9 @@ npm refuses a version that is older than another release, so nobody goes back to
 | Pull request code | No `pull_request_target` or `workflow_run` unless strictly required, and never `allow-unsafe-pr-checkout`. | `zizmor` `dangerous-triggers`, `unsafe-checkout`. |
 | Concurrency | A `concurrency` group on every workflow, with `cancel-in-progress`. | `zizmor` `concurrency-limits` (`pedantic`). |
 | Timeouts | `timeout-minutes` on every job that runs steps (a reusable workflow call inherits the callee's). | [`check-workflows.ts`](scripts/check-workflows.ts) [`timeout-minutes`](RULES.md#timeout-minutes). |
+| Cache keys | Include the runner architecture on restore and save. | [`cache-key-arch`](RULES.md#cache-key-arch) |
+| Local workflow calls | Grant the permissions the called jobs need. | [`caller-permissions`](RULES.md#caller-permissions) |
+| Secrets | Use distinct names for secrets and variables in a workflow. | [`secret-variable`](RULES.md#secret-variable) |
 | Update bot | Renovate, self-hosted and run by CI. Avoid `.github/dependabot.yml`; Dependabot security alerts need no file. | [`check-workflows.ts`](scripts/check-workflows.ts) [`update-bot`](RULES.md#update-bot). |
 | Own actions | `uses: $/path` loads actions/workflows from the repository at the running commit instead of `./path` from the workspace. | `zizmor` `self-repository`. |
 

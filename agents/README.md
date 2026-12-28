@@ -37,3 +37,9 @@ Invoke the reviewer in a fresh subagent or separate session with read-only tools
    - Explicit **Checked** and **Not Checked** sections.
 
 Disposition every finding explicitly: **fix it**, **contest it with code/runtime evidence**, or **escalate the trade-off** for a decision.
+
+## Independent reviews and parallel work
+
+For an authorized cross-provider review, give each provider the same scope and evidence in a fresh context. Ask each to follow both the end user and the administrator through failures and recovery, then check security, privacy, cost at scale and complexity. Resolve disagreement by trying to disprove each claim. Report what was read separately from what was run.
+
+Keep parallel assignments small and disjoint. Name the files and decision each reviewer owns, with one owner per finding. The caller runs suites that share a lock once and supplies the results to everyone.

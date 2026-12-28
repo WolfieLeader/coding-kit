@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { closeSync, constants, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, constants, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -37,6 +37,14 @@ function hasBrowserBlockedPort(ports: WorktreePorts): boolean {
   return [ports.web, ports.api, ports.db, ports.cache, ports.otel].some((port) => BROWSER_BLOCKED_PORTS.has(port));
 }
 
+/** Every slot that a browser can use, from this one on and around. */
+function* browserSafeSlots(from: number, basePort: number): Generator<WorktreePorts> {
+  for (let offset = 0; offset < 800; offset += 1) {
+    const candidate = portsForSlot((from + offset) % 800, basePort);
+    if (!hasBrowserBlockedPort(candidate)) yield candidate;
+  }
+}
+
 /**
  * Compute a deterministic candidate port slot for any git worktree path while avoiding
  * WHATWG Fetch browser-blocked ports (such as `6679` or `10080`).
@@ -53,16 +61,8 @@ export function portsOf(worktreePath: string, basePort: number = 10_000): Worktr
   const digest = createHash("sha256").update(normalized).digest();
   // 800 deterministic slots spaced by 10 ports each (basePort .. basePort + 7999)
   const rawSlot = digest.readUInt16BE(0) % 800;
-
-  let slot = rawSlot;
-  for (let attempts = 0; attempts < 800; attempts += 1) {
-    const candidate = portsForSlot(slot, basePort);
-    if (!hasBrowserBlockedPort(candidate)) {
-      return candidate;
-    }
-    slot = (slot + 1) % 800;
-  }
-
+  const [first] = browserSafeSlots(rawSlot, basePort);
+  if (first) return first;
   throw new Error(`Unable to allocate browser-safe ports starting from ${String(basePort)}`);
 }
 
@@ -143,6 +143,43 @@ function readHolder(lockFile: string): string | undefined {
   }
 }
 
+export type InspectedWorktreePorts = WorktreePorts & {
+  /** Whether this worktree holds the slot. If not, it is the next one that no other worktree holds. */
+  readonly reserved: boolean;
+};
+
+/**
+ * Read the worktree's reservation, or preview the slot that it would get, without claiming it. It opens no socket, so
+ * `reserveWorktreePorts()` can still pass over a previewed slot in which some other program listens.
+ */
+export function inspectWorktreePorts(
+  worktreePath: string,
+  options: Pick<ReservePortsOptions, "basePort" | "lockDir"> = {},
+): InspectedWorktreePorts {
+  const base = options.basePort ?? 10_000;
+  const preferred = portsOf(worktreePath, base);
+  const dir = options.lockDir ?? defaultLockDir();
+  let files: string[] = [];
+  try {
+    files = readdirSync(dir);
+  } catch (error) {
+    if (codeOf(error) !== "ENOENT") throw error;
+  }
+  const held = new Set<number>();
+  for (const file of files) {
+    const match = /^slot-(\d+)-(\d+)\.lock$/.exec(file);
+    const slot = Number(match?.[2]);
+    if (Number(match?.[1]) !== base || slot >= 800) continue;
+    const holder = readHolder(path.join(dir, file));
+    if (holder === path.resolve(worktreePath)) return { ...portsForSlot(slot, base), reserved: true };
+    if (holder !== undefined) held.add(slot);
+  }
+  for (const candidate of browserSafeSlots(preferred.slot, base)) {
+    if (!held.has(candidate.slot)) return { ...candidate, reserved: false };
+  }
+  throw new Error(`Every slot from port ${String(base)} is reserved`);
+}
+
 /** Takes a slot: it is `new`, or this worktree's `own` from before, or `held` by another one. */
 function takeLock(lockFile: string, worktree: string): "held" | "new" | "own" {
   // Its holder can give it back between the two steps. A slot that keeps changing hands is somebody's.
@@ -187,12 +224,8 @@ export async function reserveWorktreePorts(
   const normalized = path.resolve(worktreePath);
   mkdirSync(lockDir, { recursive: true, mode: 0o700 });
 
-  for (let offset = 0; offset < 800; offset += 1) {
-    const slot = (preferred.slot + offset) % 800;
-    const candidate = portsForSlot(slot, basePort);
-    if (hasBrowserBlockedPort(candidate)) continue;
-
-    const lockFile = path.join(lockDir, `slot-${String(basePort)}-${String(slot)}.lock`);
+  for (const candidate of browserSafeSlots(preferred.slot, basePort)) {
+    const lockFile = path.join(lockDir, `slot-${String(basePort)}-${String(candidate.slot)}.lock`);
     const lock = takeLock(lockFile, normalized);
     if (lock === "held") continue;
 
@@ -244,6 +277,10 @@ export type WorktreeState = {
   readonly project: string;
   readonly existsOnDisk: boolean;
   readonly mergedIntoMain: boolean;
+  readonly current: boolean;
+  readonly locked: boolean;
+  readonly recent: boolean;
+  readonly busy: boolean;
   /**
    * `git -C <path> status --porcelain --untracked-files=normal` prints something. Without the option, a repository with
    * `status.showUntrackedFiles=no` shows no untracked files, and Git removes them unasked. It does so with ignored ones
@@ -264,6 +301,10 @@ export type GcAction = {
   readonly reason: string;
 };
 
+function inUse(state: WorktreeState): boolean {
+  return state.current || state.locked || state.recent || state.busy;
+}
+
 /** Any count but 0 is work, also `NaN` or a negative one from a caller that failed to read it. */
 function holdsWork(state: WorktreeState): boolean {
   return state.dirty || state.unpushedCommits !== 0;
@@ -281,13 +322,14 @@ function holdsWork(state: WorktreeState): boolean {
  * may hold work holds it back. `git worktree repair <new path>` finds a folder that moved, and `git worktree lock <path>`
  * keeps one on a drive that isn't mounted.
  *
- * The plan can't see a process that runs in a worktree (`lsof +D <path>`, from outside it, lists them), or that a
- * worktree is new: with no commits of its own, it looks merged and without work.
+ * Mark the current checkout (including its subdirectories), locked worktrees, recent checkouts and
+ * those with active processes before planning. A fresh branch can already look merged.
  */
 export function planWorktreeGc(states: readonly WorktreeState[]): readonly GcAction[] {
   const actions: GcAction[] = [];
 
   for (const state of states) {
+    if (inUse(state)) continue;
     if (!state.existsOnDisk) {
       actions.push({
         kind: "compose-down",
@@ -317,7 +359,7 @@ export function planWorktreeGc(states: readonly WorktreeState[]): readonly GcAct
   }
 
   const missing = states.filter((state) => !state.existsOnDisk);
-  if (missing.length > 0 && !missing.some(holdsWork)) {
+  if (missing.length > 0 && !missing.some((state) => inUse(state) || holdsWork(state))) {
     actions.push({
       kind: "worktree-prune",
       target: "git-worktrees",
@@ -349,4 +391,24 @@ export function isOwnedProcess(recorded: RecordedPid, liveCommandLine: string | 
     return false;
   }
   return liveCommandLine.includes(recorded.expectedCommandFragment);
+}
+
+/** Run a local worker's schedules on demand. No timer or background server is started. */
+export async function triggerScheduled(
+  port: number,
+  crons: readonly string[],
+  send: (url: URL) => Promise<Response> = (url) =>
+    fetch(url, { signal: AbortSignal.timeout(10_000), redirect: "error" }),
+): Promise<void> {
+  for (const cron of crons) {
+    const url = new URL(`http://127.0.0.1:${String(port)}/cdn-cgi/local/scheduled`);
+    url.searchParams.set("cron", cron);
+    const response = await send(url);
+    await response.body?.cancel();
+    if (!response.ok) throw new Error(`Local cron ${cron} failed with HTTP ${String(response.status)}`);
+  }
+}
+
+if (import.meta.main && process.argv[2] === "ports") {
+  console.log(JSON.stringify(inspectWorktreePorts(process.cwd())));
 }

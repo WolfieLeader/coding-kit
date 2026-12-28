@@ -9,10 +9,8 @@ import {
   findDisallowedDisables,
   localGoPackages,
   localWorkerLimit,
-  runSteps,
-  runSuiteSteps,
+  runChecks,
   type Step,
-  SUITE_LOCK,
 } from "../../kits/repo/verify/verify.ts";
 
 const STEP_ENV: NodeJS.ProcessEnv = { ...buildStepEnv(process.env), GOWORK: "off" };
@@ -231,7 +229,12 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
     steps.push({
       name: "workflow checks",
       program: "node",
-      args: ["kits/github-actions/scripts/check-workflows.ts", ".github"],
+      // The corpus caches pinned source checkouts, shared across architectures.
+      args: [
+        "kits/github-actions/scripts/check-workflows.ts",
+        ".github",
+        "--source-cache=~/.cache/coding-kit-corpus/*/*/*",
+      ],
     });
   }
 
@@ -600,7 +603,7 @@ async function main(): Promise<void> {
   }
 
   const detected = full ? { fallbackFull: true, files: [] as string[] } : changedFiles();
-  const runFull = full || detected.fallbackFull;
+  const runFull = detected.fallbackFull || (process.env["CI"] !== undefined && detected.files.length === 0);
   const files = detected.files;
   const matchingFiles = (re: RegExp): string[] => files.filter((file) => re.test(file) && existsSync(file));
   const steps = selectSteps(runFull ? undefined : files, part);
@@ -622,35 +625,11 @@ async function main(): Promise<void> {
     findDisallowedDisables(file, readFileSync(file, "utf8")),
   );
 
-  let failed = 0;
-  if (disableViolations.length > 0) {
-    console.error("FAIL  locked disable directives");
-    for (const violation of disableViolations) {
-      console.error(`  ${violation}`);
-    }
-    failed += 1;
-  } else if (!quiet) {
+  if (!quiet && disableViolations.length === 0) {
     console.log(`ok    locked disable directives (${String(disableScanFiles.length)} files)`);
   }
-
-  const lightSteps = steps.filter((step) => step.suite !== true);
-  const suiteSteps = steps.filter((step) => step.suite === true);
-
-  failed += await runSteps(lightSteps, { quiet, env: STEP_ENV });
-
-  if (suiteSteps.length > 0) {
-    const suiteLimit = process.env["CI"] !== undefined ? 2 : 1;
-    failed += await runSuiteSteps(SUITE_LOCK, suiteSteps, {
-      quiet,
-      env: STEP_ENV,
-      limit: suiteLimit,
-    });
-  }
-
-  if (failed > 0) {
-    console.error(`\nverify: ${failed} of ${steps.length + 1} checks failed`);
-    process.exit(1);
-  }
+  const limit = process.env["CI"] !== undefined ? 2 : 1;
+  process.exitCode = await runChecks(steps, { quiet, env: STEP_ENV, limit }, disableViolations);
 }
 
 if (import.meta.main) {

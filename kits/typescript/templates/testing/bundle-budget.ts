@@ -13,6 +13,8 @@ export interface BuiltChunkSummary {
   readonly fileName: string;
   readonly isEntry: boolean;
   readonly imports: readonly string[];
+  readonly dynamicImports?: readonly string[];
+  readonly facadeModuleId?: string | null;
   readonly code: string;
 }
 
@@ -58,23 +60,115 @@ async function gzipByteLength(code: string): Promise<number> {
   return (await new Response(compressed).arrayBuffer()).byteLength;
 }
 
-function staticClosure(entry: BuiltChunkSummary, byName: ReadonlyMap<string, BuiltChunkSummary>): BuiltChunkSummary[] {
-  const seen = new Map<string, BuiltChunkSummary>([[entry.fileName, entry]]);
-  const pending = [...entry.imports];
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    const chunk = byName.get(next);
-    if (chunk !== undefined && !seen.has(next)) {
-      seen.set(next, chunk);
-      pending.push(...chunk.imports);
+type ChunkMap = ReadonlyMap<string, BuiltChunkSummary>;
+
+function reachable(
+  roots: readonly BuiltChunkSummary[],
+  chunks: ChunkMap,
+  entryFiles?: ReadonlySet<string>,
+): BuiltChunkSummary[] {
+  const seen = new Set<string>();
+  const pending = [...roots];
+  const result: BuiltChunkSummary[] = [];
+  for (const chunk of pending) {
+    if (seen.has(chunk.fileName)) continue;
+    seen.add(chunk.fileName);
+    result.push(chunk);
+    const lazy = entryFiles && !entryFiles.has(chunk.fileName) ? (chunk.dynamicImports ?? []) : [];
+    for (const name of [...chunk.imports, ...lazy]) {
+      const next = chunks.get(name);
+      if (next) pending.push(next);
     }
   }
-  return [...seen.values()];
+  return result;
 }
 
-/**
- * Computes the static gzip closure of every entry chunk and returns an actionable error
- * naming the largest chunks if any entry exceeds `maxGzipBytes`, or if there is no entry to measure.
- */
+export function staticClosure(roots: readonly BuiltChunkSummary[], chunks: ChunkMap): BuiltChunkSummary[] {
+  return reachable(roots, chunks);
+}
+
+/** Follow lazy features of a route, without following the entry router to every other route. */
+export function eventualClosure(
+  roots: readonly BuiltChunkSummary[],
+  chunks: ChunkMap,
+  entryFiles: ReadonlySet<string>,
+): BuiltChunkSummary[] {
+  return reachable(roots, chunks, entryFiles);
+}
+
+const ASSET_ONLY = /[?&](?:url|transform-only)(?:[=&]|$)/;
+
+export function vendorProblem(
+  built: readonly (BuiltChunkSummary & { readonly moduleIds: readonly string[] })[],
+  stable: RegExp,
+  firstParty: RegExp,
+): string | undefined {
+  const chunks = new Map(built.map((chunk) => [chunk.fileName, chunk]));
+  const modules = (chunk: BuiltChunkSummary): readonly string[] =>
+    chunks.get(chunk.fileName)!.moduleIds.filter((id) => !ASSET_ONLY.test(id));
+  const entries = built.filter((chunk) => chunk.isEntry);
+  const holders = staticClosure(entries, chunks).filter((chunk) => modules(chunk).some((id) => stable.test(id)));
+  if (holders.length === 0) return "No stable dependency found in the entry chunks. Check the vendor pattern.";
+  const own = staticClosure(holders, chunks)
+    .flatMap(modules)
+    .filter((id) => firstParty.test(id));
+  if (own.length === 0) return undefined;
+  return `Vendor chunks ${holders.map((chunk) => chunk.fileName).join(", ")} include or import first-party modules: ${own.slice(0, 3).join(", ")}. Separate them to preserve the vendor cache.`;
+}
+
+async function budgetProblem(
+  name: string,
+  chunks: readonly BuiltChunkSummary[],
+  max: number,
+): Promise<string | undefined> {
+  const files = await Promise.all(
+    chunks.map(async (chunk) => ({
+      fileName: chunk.fileName,
+      bytes: await gzipByteLength(chunk.code),
+    })),
+  );
+  const total = files.reduce((sum, item) => sum + item.bytes, 0);
+  if (total <= max) return undefined;
+  const largest = files
+    .toSorted((a, b) => b.bytes - a.bytes)
+    .slice(0, 3)
+    .map((file) => `${file.fileName} (${String(file.bytes)} B)`)
+    .join(", ");
+  return `${name} loads ${String(files.length)} chunks totaling ${String(total)} B gzip, over the ${String(max)} B budget. Largest: ${largest}.`;
+}
+
+type RouteBudget = { readonly routes: readonly string[]; readonly maxGzipBytes: number };
+
+/** Route names are facade module suffixes, including any split query. Count shared bytes only on first load. */
+export async function routeBudgetProblem(
+  built: readonly BuiltChunkSummary[],
+  budget: RouteBudget & { readonly secondStage?: RouteBudget },
+): Promise<string | undefined> {
+  const chunks = new Map(built.map((chunk) => [chunk.fileName, chunk]));
+  const entries = built.filter((chunk) => chunk.isEntry);
+  if (entries.length === 0) return "No entry chunk to measure";
+  const loaded = new Set<string>();
+  for (const stage of [budget, budget.secondStage]) {
+    if (!stage) continue;
+    const roots = stage === budget ? [...entries] : [];
+    if (stage.routes.length === 0) return "No route roots to measure";
+    for (const route of stage.routes) {
+      const matches = built.filter(
+        ({ facadeModuleId }) => facadeModuleId === route || facadeModuleId?.endsWith("/" + route),
+      );
+      if (matches.length === 0) return `No built chunk holds required route ${route}`;
+      roots.push(...matches);
+    }
+    const files = staticClosure(roots, chunks).filter((chunk) => !loaded.has(chunk.fileName));
+    const name = stage.routes.join(", ") + (stage === budget ? " first load" : " second stage");
+    const problem = await budgetProblem(name, files, stage.maxGzipBytes);
+    if (problem) return problem;
+    for (const file of files) loaded.add(file.fileName);
+  }
+  return undefined;
+}
+
+/** Check each entry separately when a build serves independent pages. */
 export async function firstLoadBudgetProblem(
   chunks: readonly BuiltChunkSummary[],
   maxGzipBytes: number,
@@ -84,30 +178,9 @@ export async function firstLoadBudgetProblem(
   if (entries.length === 0) {
     return `No entry chunk among the ${String(chunks.length)} chunks, so nothing was measured. Pass every chunk of the client build, with its \`isEntry\`.`;
   }
-
-  const loads = await Promise.all(
-    entries.map(async (entry) => {
-      const files = await Promise.all(
-        staticClosure(entry, byName).map(async (chunk) => ({
-          fileName: chunk.fileName,
-          bytes: await gzipByteLength(chunk.code),
-        })),
-      );
-      const sorted = files.toSorted((a, b) => b.bytes - a.bytes);
-      const total = sorted.reduce((sum, item) => sum + item.bytes, 0);
-      return { fileName: entry.fileName, files: sorted, total };
-    }),
-  );
-
-  const over = loads.find((load) => load.total > maxGzipBytes);
-  if (over === undefined) {
-    return undefined;
+  for (const entry of entries) {
+    const problem = await budgetProblem(entry.fileName, staticClosure([entry], byName), maxGzipBytes);
+    if (problem) return problem;
   }
-
-  const largest = over.files
-    .slice(0, 3)
-    .map((file) => `${file.fileName} (${String(file.bytes)} B)`)
-    .join(", ");
-
-  return `${over.fileName} loads ${String(over.files.length)} chunks totaling ${String(over.total)} B gzip, over the ${String(maxGzipBytes)} B budget. Largest: ${largest}.`;
+  return undefined;
 }

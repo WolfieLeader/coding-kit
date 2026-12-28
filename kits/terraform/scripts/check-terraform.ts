@@ -841,6 +841,7 @@ function main(): void {
     findings.push({ file, line, check, message });
   };
   const dirs = new Map<string, Dir>();
+  let checked = 0;
 
   for (const file of files) {
     pathChecks(add, file);
@@ -849,6 +850,7 @@ function main(): void {
     if (!config && !file.endsWith(".tfvars") && !file.endsWith(".tftest.hcl")) {
       continue;
     }
+    checked += 1;
     const src = read(file);
     const tokens = json ? [] : lex(src);
     suppressions(add, file, tokens);
@@ -904,7 +906,11 @@ function main(): void {
   if (reported.length > 0) {
     process.exit(1);
   }
-  console.log(`ok: ${String(files.length)} tracked files checked`);
+  if (checked === 0) {
+    console.error(".:1: no-input: no tracked Terraform files outside testdata");
+    process.exit(1);
+  }
+  console.log(`ok: ${String(checked)} tracked Terraform files checked`);
 }
 
 main();

@@ -17,9 +17,13 @@ Then only the lines whose left side matches the diff. Each came from something t
 | --- | --- | --- |
 | The shape of stored data | Rows written by the last release still load | Example: the incident or pull request |
 | A query | It is limited to one customer | |
+| A refusal, error or count rule | Walk the screen through zero results, the toast, reload and recovery. Can someone retry and see the right count? | |
+| A content filter or parser | Run the same representative real inputs on the default branch and this diff. Compare side by side for good inputs newly rejected and bad inputs newly accepted. Keep private examples local. | |
+| An alert or retry clock | Step through repeated retries past the alert deadline. Prove the alert fires even if each retry updates its timestamp. | |
 
 ## Report
 
+- **Try to disprove it first.** Trace the caller and existing guards, then try a counterexample. Separate what you read from what you executed and give the command and outcome. Leave an unproven suspicion as a question.
 - **Each finding** names its `file:line`, who it hurts and how, and the fix in one line. Without a line it is a question.
 - **Severity:** *important* can lead to the worst failure, lose data or break a caller. Style and names are a *nit*: five at most, because each one costs a commit and another look.
 - **The same problem in many places** is one finding that lists them all, so every place gets the fix.

@@ -309,3 +309,12 @@ kit-checks:
   - name: update-bot
     state: on
     why: "The kit's pick for dependency update pull requests is Renovate, self-hosted and run by the project's CI, so a .github/dependabot.yml is a second bot for the same job; Dependabot alerts and security updates need no such file."
+  - name: cache-key-arch
+    state: on
+    why: "A binary cache restored on another architecture can contain programs the runner cannot execute."
+  - name: caller-permissions
+    state: on
+    why: "A reusable workflow cannot raise the token permissions its caller grants."
+  - name: secret-variable
+    state: on
+    why: "Reading a secret as a variable can put its value into an unmasked log."

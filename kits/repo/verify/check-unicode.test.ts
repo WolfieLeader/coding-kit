@@ -69,6 +69,33 @@ describe("check-unicode", () => {
     expect(scanFilesForInvisibleChars(dir, ["deploy"])).toHaveLength(1);
   });
 
+  // Two names that look the same are two files, and an import takes the one that nobody sees.
+  it.each([
+    ["a joiner", "src/role\u200D.ts", "src/role<U+200D>.ts", 9, "U+200D"],
+    ["a joiner between English letters", "src/ro\u200Cle.ts", "src/ro<U+200C>le.ts", 7, "U+200C"],
+    ["a variation selector", "src/role\uFE0F.ts", "src/role<U+FE0F>.ts", 9, "U+FE0F"],
+    ["a Mongolian selector", "src/role\u180B.ts", "src/role<U+180B>.ts", 9, "U+180B"],
+    ["an old format character", "ro\u206Ale.ts", "ro<U+206A>le.ts", 3, "U+206A"],
+    ["a character in its folder", "s\u200Brc/a.ts", "s<U+200B>rc/a.ts", 2, "U+200B"],
+    ["an annotation mark", "a\uFFF9.png", "a<U+FFF9>.png", 2, "U+FFF9"],
+  ])("flags %s in the name of a file", (_, name, shown, column, codePoint) => {
+    const dir = makeTempDir();
+    mkdirSync(join(dir, name, ".."), { recursive: true });
+    writeFileSync(join(dir, name), Buffer.from([0x00]));
+    expect(scanFilesForInvisibleChars(dir, [name]).filter(({ line }) => line === 0)).toStrictEqual([
+      { file: shown, line: 0, column, codePoint },
+    ]);
+    expect(scanFilesForInvisibleChars(dir, [name], [name])).toStrictEqual([]);
+  });
+
+  it("allows a name in a script that needs a joiner, and reads none of a file that is gone", () => {
+    const dir = makeTempDir();
+    const names = ["می\u200Cخواهم.txt", "क्\u200Dष.txt", "👩\u200D💻.txt", "日本語.txt", "é.txt", "a b.txt"];
+    for (const name of names) writeFileSync(join(dir, name), "");
+    expect(scanFilesForInvisibleChars(dir, names)).toStrictEqual([]);
+    expect(scanFilesForInvisibleChars(dir, ["gone\u200D.ts", "é.txt/gone\u200D.ts"])).toStrictEqual([]);
+  });
+
   it("flags variation selectors that joiners keep apart", () => {
     const hidden = [0xe0148, 0xe0165, 0xe016c].map((code) => `${String.fromCodePoint(code)}\u200D`).join("");
     const sample = `const a = "ok${hidden}";\nconst b = "❤\uFE0F\u200D🔥";\nconst c = "👁\uFE0F\u200D🗨\uFE0F";\n`;
@@ -141,6 +168,18 @@ describe("check-unicode", () => {
       [["--ignore", "fixtures", "--ignore", "bad.ts"], 0],
     ])("reads the files that %j names", (args, status) => {
       expect(run(...args).status).toBe(status);
+    });
+
+    it("shows where the character in a name is", () => {
+      const dir = makeTempDir();
+      execFileSync("git", ["init", "-q"], { cwd: dir });
+      writeFileSync(join(dir, "role\u200D.ts"), "");
+      const { status, stderr } = spawnSync(process.execPath, [join(import.meta.dirname, "check-unicode.ts")], {
+        cwd: dir,
+        encoding: "utf8",
+      });
+      expect(stderr).toContain("role<U+200D>.ts: hidden Unicode character U+200D in the file's name");
+      expect(status).toBe(1);
     });
 
     it.each([

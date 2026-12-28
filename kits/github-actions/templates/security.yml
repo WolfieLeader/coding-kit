@@ -19,7 +19,7 @@ concurrency:
 jobs:
   security:
     name: Security & Dead Code
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     permissions:
       contents: read
@@ -43,7 +43,10 @@ jobs:
       # The job's token lets zizmor ask GitHub whether each pinned SHA belongs to the action's own
       # repository (impostor-commit), whether its comment names the right tag, and whether it has advisories.
       - name: Audit GitHub Actions workflows (zizmor)
-        run: zizmor --persona=auditor --no-ignores --strict-collection .github
+        shell: bash
+        run: |
+          zizmor --config zizmor.yml --persona=auditor --no-ignores --strict-collection \
+            --no-exit-codes --format=json .github | node scripts/check-workflows.ts --zizmor
         env:
           GH_TOKEN: ${{ github.token }}
 

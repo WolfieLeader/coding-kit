@@ -36,8 +36,12 @@ is_new_remote() {
 	branches=$(git ls-remote --heads "$1" </dev/null) && [ -z "$branches" ]
 }
 
-deletes=
-changes=
+# A ref without new code: a deletion, or a name for a commit that the remote has.
+codeless=
+# A ref that the checks below read, since its commits are in HEAD.
+checked=
+# A ref with commits on top of HEAD, such as the next branch of a stack.
+ahead=
 while read -r local_ref local_sha remote_ref remote_sha; do
 	case "$remote_ref" in
 	refs/heads/main | refs/heads/master)
@@ -49,10 +53,25 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 		;;
 	esac
 	if is_none "$local_sha"; then
-		deletes=1
+		codeless=1
 		continue
 	fi
-	changes=1
+	# An annotated tag is an object of its own, and a tag can also name a file.
+	if ! commit=$(git rev-parse --quiet --verify "$local_sha^{commit}"); then
+		echo "pre-push: $local_ref names no commit" >&2
+		exit 1
+	fi
+	if [ -z "$(git rev-list -1 "$commit" --not "$known")" ]; then
+		codeless=1
+	elif git merge-base --is-ancestor "$commit" HEAD; then
+		checked=1
+	elif git merge-base --is-ancestor HEAD "$commit"; then
+		ahead=1
+		echo "pre-push: $local_ref is ahead of HEAD, so the checks here don't read its newest commits. Check it out to run them." >&2
+	else
+		echo "pre-push: $local_ref is not in line with HEAD, so the checks here don't read it. Check it out before pushing." >&2
+		exit 1
+	fi
 	if [ -n "$local_ref" ]; then
 		# git commit -n skips commit-msg, so read each outgoing message again.
 		for commit in $(git rev-list "$local_sha" --not "$known"); do
@@ -79,9 +98,18 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 	fi
 done
 
-# Deleting a branch pushes no code.
-if [ -n "$deletes" ] && [ -z "$changes" ]; then
+if [ -n "$codeless" ] && [ -z "$checked$ahead" ]; then
 	exit 0
+fi
+
+if ! git diff --quiet HEAD --; then
+	# The changes are on HEAD, and it isn't pushed.
+	if [ -n "$ahead" ] && [ -z "$checked" ]; then
+		echo "pre-push: the checks didn't run, since tracked files have uncommitted changes" >&2
+		exit 0
+	fi
+	echo "pre-push: uncommitted changes to tracked files. Commit or stash them before pushing." >&2
+	exit 1
 fi
 
 # Git tells a hook which repository it is about, in GIT_DIR and others. With them, a test that runs git in a
