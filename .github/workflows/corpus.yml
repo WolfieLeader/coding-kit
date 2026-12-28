@@ -32,16 +32,24 @@ jobs:
       - name: Select affected kits
         id: kits
         run: |
-          kits='["typescript","go"]'
+          kits='["typescript","go","python","rust"]'
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
             .github/workflows/corpus.yml 'corpus/*.ts' corpus/repos.json; then
-            if git diff --quiet HEAD^1 HEAD -- kits/go/analyzers corpus/reports/go; then
-              kits='["typescript"]'
-            fi
-            if git diff --quiet HEAD^1 HEAD -- kits/typescript/coding-kit/src pnpm-lock.yaml \
+            selected=()
+            if ! git diff --quiet HEAD^1 HEAD -- kits/typescript/coding-kit/src pnpm-lock.yaml \
               corpus/reports/typescript corpus/SCORES.md corpus/noisy.tsv; then
-              if [ "$kits" = '["typescript"]' ]; then kits='[]'; else kits='["go"]'; fi
+              selected+=('"typescript"')
             fi
+            if ! git diff --quiet HEAD^1 HEAD -- kits/go/analyzers corpus/reports/go; then
+              selected+=('"go"')
+            fi
+            if ! git diff --quiet HEAD^1 HEAD -- kits/python/analyzers corpus/reports/python; then
+              selected+=('"python"')
+            fi
+            if ! git diff --quiet HEAD^1 HEAD -- kits/rust/analyzers kits/rust/scripts/install-rust.sh corpus/reports/rust; then
+              selected+=('"rust"')
+            fi
+            kits="[$(IFS=,; echo "${selected[*]:-}")]"
           fi
           echo "kits=$kits" >> "$GITHUB_OUTPUT"
 
@@ -70,6 +78,12 @@ jobs:
         run: |
           PREFIX="$RUNNER_TEMP/tools" sh kits/repo/tools/ubuntu.sh
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+      - name: Install the Rust release the Rust kit decides for
+        if: matrix.kit == 'rust'
+        # Standalone pinned Rust 1.101.0 toolchain for kits/rust/analyzers.
+        run: |
+          PREFIX="$RUNNER_TEMP/rust" sh kits/rust/scripts/install-rust.sh
+          echo "$RUNNER_TEMP/rust/bin" >> "$GITHUB_PATH"
       - name: Install workspace packages
         run: pnpm install --frozen-lockfile
       - name: Restore pinned checkouts

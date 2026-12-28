@@ -2,7 +2,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
@@ -19,6 +19,9 @@ const exec = promisify(execFile);
 const ROOT = join(import.meta.dirname, "..");
 const TYPESCRIPT_KIT = join(ROOT, "kits/typescript/coding-kit");
 const GO_KIT = join(ROOT, "kits/go/analyzers");
+const PYTHON_KIT = join(ROOT, "kits/python/analyzers");
+const RUST_KIT = join(ROOT, "kits/rust/analyzers");
+const PYTHON_CMD = ["run", "--quiet", "--locked", "--no-dev", "--project", PYTHON_KIT, "coding-kit"] as const;
 /** One for each checkout of the kit: two that run at once would otherwise score each other's rules. */
 const CHECKOUT = createHash("sha256").update(ROOT).digest("hex").slice(0, 8);
 const GO_BINARY = join(CACHE, `coding-kit-${CHECKOUT}`);
@@ -112,4 +115,81 @@ export async function lintGo(dir: string, env: NodeJS.ProcessEnv): Promise<Found
     }
   }
   return all;
+}
+
+type ExecOutput = { readonly stdout: string; readonly stderr: string; readonly code?: number | string | undefined };
+
+/** Reads the rule names listed under `rules:` in `--help`. */
+export function parseRules(help: string, name: string): string[] {
+  const section = help.split("\nrules:\n")[1]?.split("\n\n")[0];
+  const rules = [...(section ?? "").matchAll(/^ {2}([\w-]+): /gm)].map(([, rule = ""]) => rule);
+  if (rules.length === 0) throw new Error(`${name} --help listed no rules`);
+  return rules;
+}
+
+/**
+ * Parses `file:line:column: rule: message` lines from the Python or Rust analyzer.
+ * Exit 0 means clean, exit 1 means findings, and exit 2 (or any other failure) throws.
+ */
+export function parseOwnReports(
+  stdout: string,
+  stderr: string,
+  code: number | string | undefined,
+  name: string,
+): Found[] {
+  if (code !== undefined && code !== 0 && code !== 1)
+    throw new Error(`${name} failed (exit ${String(code)})\n${stderr}${stdout}`);
+  const found: Found[] = [];
+  for (const line of stdout.split("\n")) {
+    if (line === "") continue;
+    const match = /^(.+):(\d+):(\d+): ([\w-]+): /.exec(line);
+    if (match === null) throw new Error(`${name} printed unexpected output: ${line}`);
+    const [, file = "", row = "", column = "", rule = ""] = match;
+    found.push({ rule, file, line: Number(row), column: Number(column) });
+  }
+  // `uv` and Python also exit 1 when the command fails before writing any finding.
+  if (code === 1 && found.length === 0) throw new Error(`${name} failed\n${stderr}`);
+  return found;
+}
+
+async function runAnalyzer(program: string, args: readonly string[], cwd: string): Promise<ExecOutput> {
+  return await exec(program, args, { cwd, maxBuffer: MAX_OUTPUT }).catch((error: unknown) => {
+    const output = error as Partial<ExecOutput>;
+    if (typeof output.stdout === "string" && typeof output.stderr === "string") {
+      return { stdout: output.stdout, stderr: output.stderr, code: output.code };
+    }
+    throw error;
+  });
+}
+
+/** Syncs the Python analyzer environment once for `lintPython`, and returns its rule names. */
+export async function buildPython(): Promise<string[]> {
+  const { stdout } = await exec("uv", [...PYTHON_CMD, "--help"], { cwd: ROOT });
+  return parseRules(stdout, "coding-kit");
+}
+
+/** Fails when a file does not parse, cannot be read, or a rule crashes (exit 2). */
+export async function lintPython(dir: string, targets: readonly string[] = ["."]): Promise<Found[]> {
+  const output = await runAnalyzer("uv", [...PYTHON_CMD, ...targets], dir);
+  return parseOwnReports(output.stdout, output.stderr, output.code, `${dir}: coding-kit`);
+}
+
+function rustBinary(): string {
+  const target = resolve(RUST_KIT, process.env["CARGO_TARGET_DIR"] || "target");
+  return join(target, "release", process.platform === "win32" ? "cargo-coding-kit.exe" : "cargo-coding-kit");
+}
+
+/** Builds the Rust analyzer in release mode for `lintRust`, and returns its rule names. */
+export async function buildRust(): Promise<string[]> {
+  // Run inside RUST_KIT so a corpus repository's rust-toolchain.toml never overrides the toolchain.
+  const { stdout } = await exec("cargo", ["run", "--quiet", "--locked", "--release", "--", "--help"], {
+    cwd: RUST_KIT,
+  });
+  return parseRules(stdout, "cargo-coding-kit");
+}
+
+/** Fails when a file does not parse or cannot be read (exit 2). */
+export async function lintRust(dir: string, targets: readonly string[] = ["."]): Promise<Found[]> {
+  const output = await runAnalyzer(rustBinary(), targets, dir);
+  return parseOwnReports(output.stdout, output.stderr, output.code, `${dir}: cargo-coding-kit`);
 }

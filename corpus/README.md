@@ -1,6 +1,6 @@
 # Corpus
 
-What it is: every report the TypeScript and Go kits' own rules make on 15 public repositories, pinned by commit, with labels that say which reports are right.
+What it is: every report the TypeScript, Go, Python and Rust kits' own rules make on 29 public repositories, pinned by commit, with labels that say which reports are right.
 Why: a rule's tests hold the cases someone thought of. Real code holds the rest, and a rule that is often wrong teaches people to ignore it.
 The one rule: a change to a rule commits its change to `reports/`, so review sees what it does to real code.
 
@@ -16,7 +16,7 @@ The one rule: a change to a rule commits its change to `reports/`, so review see
 ## Change a rule
 
 ```sh
-node corpus/run.ts typescript   # or go; both with no argument, in about a minute
+node corpus/run.ts typescript   # or go, python, rust; all with no argument
 git diff corpus/
 ```
 

@@ -320,5 +320,80 @@
       "role": "service",
       "modules": ["."]
     }
+  ],
+  "python": [
+    {
+      "repo": "encode/httpx",
+      "sha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+      "files": 60
+    },
+    {
+      "repo": "fastapi/full-stack-fastapi-template",
+      "sha": "7578e890e346fad139e34ce8900fd6b72ef7ccb1",
+      "files": 43
+    },
+    {
+      "repo": "mealie-recipes/mealie",
+      "sha": "c84008dfe1af478d286ac987c89506d5b067bf96",
+      "files": 727
+    },
+    {
+      "repo": "paperless-ngx/paperless-ngx",
+      "sha": "63f3258b67a5eaebe405d8bbefd3f1ecdda133d5",
+      "files": 449
+    },
+    {
+      "repo": "polarsource/polar",
+      "sha": "3d462665102cb6af5f9966f58dfaef184617c406",
+      "files": 2829,
+      "exclude": ["sdk/generator"]
+    },
+    {
+      "repo": "pypi/warehouse",
+      "sha": "7dc151045aed016c70239bed93aee5b565e17406",
+      "files": 949
+    },
+    {
+      "repo": "simonw/datasette",
+      "sha": "fa8ff0888421c6a68da33ac223072d0afbbc7462",
+      "files": 261
+    }
+  ],
+  "rust": [
+    {
+      "repo": "atuinsh/atuin",
+      "sha": "1c0ee691f91544d0debcaef1bf234ca9e5eb602d",
+      "files": 1136
+    },
+    {
+      "repo": "dani-garcia/vaultwarden",
+      "sha": "967a1c785fe1afd841329199d1ac460645185caf",
+      "files": 69
+    },
+    {
+      "repo": "LemmyNet/lemmy",
+      "sha": "367901fb922ecde0a38dfafa8b8e3655feed2506",
+      "files": 529
+    },
+    {
+      "repo": "rust-lang/crates.io",
+      "sha": "18ce7c5c148b2719a4818378d3dc9ae680a829c0",
+      "files": 546
+    },
+    {
+      "repo": "seanmonstar/reqwest",
+      "sha": "01cb4999a71d7b64760e168a954d2f60e28a9e61",
+      "files": 74
+    },
+    {
+      "repo": "tokio-rs/axum",
+      "sha": "3c0aff4607290cf7b9b5a6165ead1b2bb991322b",
+      "files": 310
+    },
+    {
+      "repo": "transact-rs/sqlx",
+      "sha": "b509740f5f65c31547f9565ffbb69809926abdda",
+      "files": 458
+    }
   ]
 }

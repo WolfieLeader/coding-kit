@@ -181,3 +181,21 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | Noisy rule | Why it stays on |
 | --- | --- |
 | `jsonv2omitempty` | 4 in 5 are right. The others are structs that are only read, never written as JSON, and another package can decide that. |
+
+## Python
+
+5318 files.
+
+| Rule | Verdict | False per 1,000 files | Reports | Labeled | Real | Dropped |
+| --- | --- | --- | --- | --- | --- | --- |
+| `guessable-token` | ➖ no report |  | 0 | 0 |  |  |
+| `invisible-characters` | ➖ no report |  | 0 | 0 |  |  |
+
+## Rust
+
+3122 files.
+
+| Rule | Verdict | False per 1,000 files | Reports | Labeled | Real | Dropped |
+| --- | --- | --- | --- | --- | --- | --- |
+| `guessable-token` | ➖ no report |  | 0 | 0 |  |  |
+| `invisible-characters` | ➖ no report |  | 0 | 0 |  |  |

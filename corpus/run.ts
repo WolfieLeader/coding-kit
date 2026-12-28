@@ -1,17 +1,17 @@
 #!/usr/bin/env node
 /**
- * Runs every rule of the TypeScript and Go kits on the public repositories in repos.json, and
- * records what they report in reports/ and SCORES.md. With `--check`, it changes no file and fails
- * when the record is out of date. Either way it fails when a real report is missed, or when a noisy
- * rule has no reason to stay on in noisy.tsv.
+ * Runs every rule of the TypeScript, Go, Python and Rust kits on the public repositories in
+ * repos.json, and records what they report in reports/ and SCORES.md. With `--check`, it changes
+ * no file and fails when the record is out of date. Either way it fails when a real report is
+ * missed, or when a noisy rule has no reason to stay on in noisy.tsv.
  *
- *   node corpus/run.ts [typescript|go] [--check]
+ *   node corpus/run.ts [typescript|go|python|rust] [--check]
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import plugin from "../kits/typescript/coding-kit/src/plugin/index.ts";
-import { buildGo, lintGo, lintTypeScript } from "./lint.ts";
+import { buildGo, buildPython, buildRust, lintGo, lintPython, lintRust, lintTypeScript } from "./lint.ts";
 import {
   checkReasons,
   count,
@@ -27,11 +27,24 @@ import {
   writeKit,
   writeScores,
 } from "./reports.ts";
-import { checkFiles, checkout, FILES, type GoRepo, pruneCache, REPOS, type TypeScriptRepo } from "./repos.ts";
+import {
+  checkFiles,
+  checkout,
+  FILES,
+  type GoRepo,
+  includedTargets,
+  pruneCache,
+  type PythonRepo,
+  REPOS,
+  type RustRepo,
+  type TypeScriptRepo,
+} from "./repos.ts";
 
 type Places = Map<string, Set<string>>;
 
 const TYPESCRIPT_FILES = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".astro", ".vue", ".svelte"];
+const PYTHON_FILES = [".py", ".pyi"];
+const RUST_FILES = [".rs"];
 function add(places: Places, rule: string, place: string): void {
   const set = places.get(rule);
   if (set === undefined) throw new Error(`Unknown rule: ${rule}`);
@@ -78,6 +91,47 @@ async function runGo(repos: readonly GoRepo[]): Promise<Places> {
   return places;
 }
 
+async function runPython(repos: readonly PythonRepo[]): Promise<Places> {
+  const places: Places = new Map((await buildPython()).map((name) => [name, new Set()]));
+  await Promise.all(
+    repos.map(async ({ exclude, ...repo }) => {
+      const dir = await checkout(repo);
+      const files = await checkFiles(repo, dir, ["."], PYTHON_FILES, exclude);
+      const targets = includedTargets(
+        files.filter((path) => !/(?:^|\/)testdata\//.test(path)),
+        exclude,
+      );
+      for (const { rule, file, line, column } of await lintPython(dir, targets))
+        add(places, rule, `${repo.repo}/${file}:${String(line)}:${String(column)}`);
+    }),
+  );
+  return places;
+}
+
+async function runRust(repos: readonly RustRepo[]): Promise<Places> {
+  const places: Places = new Map((await buildRust()).map((name) => [name, new Set()]));
+  await Promise.all(
+    repos.map(async ({ exclude, ...repo }) => {
+      const dir = await checkout(repo);
+      const files = await checkFiles(repo, dir, ["."], RUST_FILES, exclude);
+      const targets = includedTargets(
+        files.filter((path) => !/(?:^|\/)testdata\//.test(path)),
+        exclude,
+      );
+      for (const { rule, file, line, column } of await lintRust(dir, targets))
+        add(places, rule, `${repo.repo}/${file}:${String(line)}:${String(column)}`);
+    }),
+  );
+  return places;
+}
+
+const RUNNERS: Readonly<Record<Kit, () => Promise<Places>>> = {
+  typescript: () => runTypeScript(REPOS.typescript),
+  go: () => runGo(REPOS.go),
+  python: () => runPython(REPOS.python),
+  rust: () => runRust(REPOS.rust),
+};
+
 /** Prints what a run adds to and removes from a rule's record; true when there is any. */
 function printChanges(rule: string, before: Reports, after: Reports): boolean {
   if (formatReports(before) === formatReports(after)) return false;
@@ -96,12 +150,7 @@ async function main(args: readonly string[]): Promise<void> {
   const record = new Map<Kit, Map<string, Reports>>(KITS.map((kit) => [kit, readKit(kit)]));
   let changed = false;
   let missed = 0;
-  const runs = await Promise.all(
-    kits.map(async (kit) => ({
-      kit,
-      places: kit === "go" ? await runGo(REPOS.go) : await runTypeScript(REPOS.typescript),
-    })),
-  );
+  const runs = await Promise.all(kits.map(async (kit) => ({ kit, places: await RUNNERS[kit]() })));
   for (const { kit, places } of runs) {
     const before = record.get(kit) ?? new Map<string, Reports>();
     const after = new Map<string, Reports>();

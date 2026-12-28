@@ -10,12 +10,17 @@ import { type CodingKitConfigOptions, defineCodingKitConfig } from "../kits/type
 export type Repo = { readonly repo: string; readonly sha: string; readonly files: number };
 export type TypeScriptRepo = Repo & { readonly config: CodingKitConfigOptions };
 export type GoRepo = Repo & { readonly role: string; readonly modules: readonly string[] };
+export type SourceRepo = Repo & { readonly exclude?: readonly string[] };
+export type PythonRepo = SourceRepo;
+export type RustRepo = SourceRepo;
 
 export const CACHE = process.env["CORPUS_CACHE"] ?? join(homedir(), ".cache", "coding-kit-corpus");
 
 export const REPOS = JSON.parse(readFileSync(join(import.meta.dirname, "repos.json"), "utf8")) as {
   readonly typescript: readonly TypeScriptRepo[];
   readonly go: readonly GoRepo[];
+  readonly python: readonly PythonRepo[];
+  readonly rust: readonly RustRepo[];
 };
 
 /** Count a repository once even when several package overrides enable the same rule. */
@@ -33,6 +38,9 @@ for (const { config, files } of REPOS.typescript) {
   for (const rule of enabled) enabledFiles.set(rule, (enabledFiles.get(rule) ?? 0) + files);
 }
 
+const pythonTotal = REPOS.python.reduce((sum, repo) => sum + repo.files, 0);
+const rustTotal = REPOS.rust.reduce((sum, repo) => sum + repo.files, 0);
+
 export const FILES = {
   typescript: {
     total: REPOS.typescript.reduce((sum, repo) => sum + repo.files, 0),
@@ -44,7 +52,17 @@ export const FILES = {
     enabled: (rule: string) =>
       REPOS.go.reduce((sum, { files, role }) => (rule === "httperrortext" && role === "cli" ? sum : sum + files), 0),
   },
+  python: {
+    total: pythonTotal,
+    enabled: (_rule: string) => pythonTotal,
+  },
+  rust: {
+    total: rustTotal,
+    enabled: (_rule: string) => rustTotal,
+  },
 };
+
+const ALL_REPOS: readonly Repo[] = [...REPOS.typescript, ...REPOS.go, ...REPOS.python, ...REPOS.rust];
 
 const exec = promisify(execFile);
 
@@ -60,7 +78,7 @@ const LEFTOVER_AGE = 24 * 60 * 60 * 1000;
 
 /** Without this, each worktree that ever ran the corpus or the invariants keeps its binary. */
 export function pruneCache(cache = CACHE): void {
-  const repos = [...REPOS.typescript, ...REPOS.go].map((repo) => [checkoutDir(repo, cache), CONFIG_RE] as const);
+  const repos = ALL_REPOS.map((repo) => [checkoutDir(repo, cache), CONFIG_RE] as const);
   for (const [folder, leftover] of [[cache, BINARY_RE] as const, ...repos]) {
     if (!existsSync(folder)) continue;
     for (const name of readdirSync(folder).filter((entry) => leftover.test(entry))) {
@@ -94,23 +112,58 @@ export async function checkout(repo: Repo): Promise<string> {
   return realpathSync(dir);
 }
 
-/** Throws unless `files` in repos.json is how many files with these endings the folders of a checkout hold. */
+function isExcluded(path: string, exclude: readonly string[]): boolean {
+  return exclude.some((raw) => {
+    const prefix = raw.replace(/\/+$/, "");
+    return path === prefix || path.startsWith(`${prefix}/`);
+  });
+}
+
+/**
+ * Minimal folders and files to pass to an analyzer so every file in `files` is checked and none
+ * under `exclude` is visited. Returns `["."]` when nothing is excluded.
+ */
+export function includedTargets(files: readonly string[], exclude: readonly string[] = []): string[] {
+  if (exclude.length === 0) return ["."];
+  const ancestors = new Set<string>();
+  for (const raw of exclude) {
+    const parts = raw.replace(/\/+$/, "").split("/");
+    for (let i = 1; i < parts.length; i += 1) ancestors.add(parts.slice(0, i).join("/"));
+  }
+  const targets = new Set<string>();
+  for (const file of files) {
+    const parts = file.split("/");
+    let i = 1;
+    while (i < parts.length && ancestors.has(parts.slice(0, i).join("/"))) i += 1;
+    targets.add(parts.slice(0, i).join("/"));
+  }
+  return [...targets].toSorted();
+}
+
+/**
+ * Throws unless `files` in repos.json is how many files with these endings the folders of a checkout hold,
+ * excluding any paths under `exclude`, and returns those tracked paths.
+ */
 export async function checkFiles(
   { repo, files }: Repo,
   dir: string,
   folders: readonly string[],
   endings: readonly string[],
-): Promise<void> {
+  exclude: readonly string[] = [],
+): Promise<string[]> {
   const { stdout } = await exec("git", ["-C", dir, "ls-files", "--", ...folders], {
     maxBuffer: 64 * 1024 * 1024,
   });
-  const found = stdout.split("\n").filter((path) => endings.some((ending) => path.endsWith(ending))).length;
-  if (found !== files) throw new Error(`${repo} has ${String(found)} files: set "files" in repos.json`);
+  const found = stdout
+    .split("\n")
+    .filter((path) => endings.some((ending) => path.endsWith(ending)) && !isExcluded(path, exclude));
+  if (found.length !== files) throw new Error(`${repo} has ${String(found.length)} files: set "files" in repos.json`);
+  return found;
 }
 
 /** The checked out file that `owner/repo/path` names. */
 export function cachedFile(path: string): string {
-  const repo = [...REPOS.typescript, ...REPOS.go].find((candidate) => path.startsWith(`${candidate.repo}/`));
+  const repo = ALL_REPOS.find((candidate) => path.startsWith(`${candidate.repo}/`));
   if (repo === undefined) throw new Error(`No repository holds ${path}`);
   return join(checkoutDir(repo), path.slice(repo.repo.length + 1));
 }
