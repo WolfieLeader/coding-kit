@@ -2,11 +2,7 @@
 
 A fast generator is a formula: from a few of its numbers, anyone can work out the next ones, and so the next reset link.
 
-Checked by `no-restricted-properties` (TypeScript), `G404` (Go) and `weak-crypto` (Blood).
-
-> **No Python case:** `S311` is off, because it reports each use of `random`, and its kit has no rule that asks what the number is for yet.
-
-> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+Checked by `no-restricted-properties` (TypeScript), `G404` (Go), `guessable-token` (Python), `weak-crypto` (Blood) and `guessable-token` (Rust).
 
 ## Bad: a reset token from a fast generator
 
@@ -27,12 +23,26 @@ func resetToken() string {
 }
 ```
 
+```py
+import random
+
+
+def reset_token() -> str:
+    return str(random.random())  # bad
+```
+
 ```blood
 namespace app
 
 pub fn reset_token(now: u64) -> str {
     let rng = std.rand.seeded(now) // bad
     "${rng.next()}"
+}
+```
+
+```rs
+pub fn reset_token() -> String {
+    format!("{:x}", fastrand::u128(..)) // bad
 }
 ```
 
@@ -50,10 +60,24 @@ import "crypto/rand"
 func resetToken() string { return rand.Text() }
 ```
 
+```py
+import secrets
+
+
+def reset_token() -> str:
+    return secrets.token_urlsafe()
+```
+
 ```blood
 namespace app
 
 pub fn reset_token() -> Vec<u8> needs { std.sys.Random } fails { std.os.Errno } { std.sys.Random.bytes(32)? }
+```
+
+```rs
+pub fn reset_token() -> [u8; 32] {
+    rand::random()
+}
 ```
 
 ## Look-alike: a wait of random length
@@ -72,8 +96,22 @@ func jitter(wait time.Duration, random func() float64) time.Duration {
 }
 ```
 
+```py
+import random
+
+
+def jitter(wait: float) -> float:
+    return wait * (1 + random.random())
+```
+
 ```blood
 namespace app
 
 pub fn jitter(ms: u64, mut rng: std.rand.Rng) -> u64 { ms + rng.below(100) }
+```
+
+```rs
+pub fn jitter(wait: u64) -> u64 {
+    wait + fastrand::u64(..100)
+}
 ```

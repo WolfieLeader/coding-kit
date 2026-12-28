@@ -52,7 +52,7 @@ const caseFolder = (name: string, index: number): string => `${name.replaceAll("
 
 /** The tools that a computer may lack: Blood is a pre-alpha, and the others are for one language alone. CI has them all. */
 const OPTIONAL: Partial<Record<Language, readonly string[]>> = {
-  Python: ["ruff", "ty"],
+  Python: ["ruff", "ty", "uv"],
   Blood: ["blood"],
   Rust: ["cargo", "cargo-clippy"],
 };
