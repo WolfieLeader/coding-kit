@@ -891,7 +891,7 @@ def _means_every_row(names: _Names) -> bool:
         return False
     given = names.scope.args
     return (
-        not {"all", "clear"}.isdisjoint(words(names.scope.name))
+        "all" in words(names.scope.name)
         and not given.vararg
         and not given.kwarg
         and all(

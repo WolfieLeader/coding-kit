@@ -82,7 +82,7 @@ Reports a `DELETE FROM` or an `UPDATE ... SET` with no `WHERE` of its own, also 
 
 It reports every table, whatever its name is: `user`, `status` and `site_settings` as much as `users`. One file can't show that a table holds a single row. For the rare one that does, allow the report and give the reason: `// coding-kit: allow[write-needs-where] -- site_settings holds one row`.
 
-A function with `all` or `clear` in its name passes when it gets nothing but what runs the query: `delete_all(pool)`, and not `delete_all(pool, team)`.
+A function with `all` in its name passes when it gets nothing but what runs the query: `delete_all(pool)`, and not `delete_all(pool, team)`. `clear_expired_sessions(pool)` is reported: a name with `clear` alone can mean some of the rows.
 
 In Diesel it reports `delete(users::table)` and `update(users::table)` that run without `.filter(...)` or `.find(...)`, and in SeaORM `User::delete_many()` and `User::update_many()` without `.filter(...)` or `.belongs_to(...)`. A filter that only one branch adds can be left out, and so can a `Condition::all()` that only one branch fills. It passes when every branch adds one, or when the function leaves first: `if name.is_none() { return Ok(()); }`.
 

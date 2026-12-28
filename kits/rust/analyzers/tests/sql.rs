@@ -503,10 +503,13 @@ fn follows_a_write_of_a_library() {
 fn passes_a_function_whose_name_says_every_row() {
     for (name, parameters, reported) in [
         ("delete_all", "&self", &[][..]),
-        ("clear_users", "tx: &mut Transaction<'_, Sqlite>", &[]),
+        ("clear_all", "tx: &mut Transaction<'_, Sqlite>", &[]),
         ("update_all_revisions", "&self, conn: &DbConn", &[]),
         // Its name says all, and it gets something that can say which.
-        ("clear", "conn: &mut PgConnection, team: i64", &[2, 3]),
+        ("delete_all", "conn: &mut PgConnection, team: i64", &[2, 3]),
+        // "Clear" can mean some rows, and then the WHERE is what somebody forgot.
+        ("clear_expired_sessions", "conn: &mut PgConnection", &[2, 3]),
+        ("clear", "conn: &mut PgConnection", &[2, 3]),
         ("remove", "conn: &mut PgConnection", &[2, 3]),
     ] {
         let code = format!(

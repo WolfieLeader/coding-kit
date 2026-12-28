@@ -301,13 +301,15 @@ def test_follows_a_write(run: Run, body: str, reported: list[int]) -> None:
     ("name", "parameters", "reported"),
     [
         ("delete_all", "self", []),
-        ("clear", "conn", []),
-        ("clear_users", "cls, db: sqlite3.Connection", []),
+        ("clear_all", "cls, db: sqlite3.Connection", []),
         ("set_all_verified", "*, session: AsyncSession", []),
         # Its name says all, and it gets something that can say which.
-        ("clear", "conn, team", [2, 3]),
+        ("delete_all", "conn, team", [2, 3]),
         ("delete_all", "conn, *teams", [2, 3]),
         ("delete_all", "conn, **filters", [2, 3]),
+        # "Clear" can mean some rows, and then the WHERE is what somebody forgot.
+        ("clear_expired_sessions", "conn", [2, 3]),
+        ("clear", "conn", [2, 3]),
         ("remove", "conn", [2, 3]),
     ],
 )

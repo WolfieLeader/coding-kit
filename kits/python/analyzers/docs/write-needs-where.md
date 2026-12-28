@@ -81,7 +81,7 @@ Reports a `DELETE FROM` or an `UPDATE ... SET` with no `WHERE` of its own, also 
 
 It reports every table, whatever its name is: `user`, `status` and `site_settings` as much as `users`. One file can't show that a table holds a single row. For the rare one that does, allow the report and give the reason: `# coding-kit: allow[write-needs-where] -- site_settings holds one row`.
 
-A function with `all` or `clear` in its name passes when it gets nothing but what runs the query: `delete_all(conn)`, and not `delete_all(conn, team)`.
+A function with `all` in its name passes when it gets nothing but what runs the query: `delete_all(conn)`, and not `delete_all(conn, team)`. `clear_expired_sessions(conn)` is reported: a name with `clear` alone can mean some of the rows.
 
 In SQLAlchemy and SQLModel it reports `delete(User)` and `update(User)` that a query runs without `.where(...)`, `.filter(...)` or `.filter_by(...)`, and `session.query(User).delete()`. A filter that only one branch adds can be left out, and `.where(*filters)` has none when the list stays empty. It passes when every branch adds one, or when the function leaves first: `if not filters: return`.
 

@@ -1858,9 +1858,7 @@ fn write_needs_where(source: &Source) -> Vec<Report> {
 impl Names<'_> {
     /// Whether a function has every row in its name, and gets nothing that says which: `delete_all(pool)`.
     fn means_every_row(&self) -> bool {
-        let name = words(&self.function.name);
-        name.iter()
-            .any(|word| ["all", "clear"].contains(&word.as_str()))
+        words(&self.function.name).iter().any(|word| word == "all")
             && self
                 .parameters
                 .iter()
