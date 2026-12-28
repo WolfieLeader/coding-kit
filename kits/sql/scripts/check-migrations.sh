@@ -663,9 +663,18 @@ sqlite_statements() {
 		function report(rule, message) {
 			found[++findings] = began "\t" ended "\t" rule "\t" file ":" line ": " rule ": " message
 		}
+		# rest holds the next characters of a line alone, 250 or more until its end:
+		# each step copies and searches all of it, which takes minutes on a long line.
+		function fill() {
+			if (length(rest) < 250 && taken < size_of_line) {
+				rest = rest substr($0, taken + 1, 500)
+				taken += 500
+			}
+		}
 		function step(size) {
 			rest = substr(rest, size + 1)
 			at += size
+			fill()
 		}
 		# table reads the name of a table from the word at i on, and sets i to the
 		# word after it. SQLite tells no names apart by case, quoted or not.
@@ -759,9 +768,12 @@ sqlite_statements() {
 		}
 		down && NR >= down { exit }
 		{
-			rest = $0
+			rest = ""
+			taken = 0
+			size_of_line = length($0)
 			at = offset
-			offset += length($0) + 1
+			offset += size_of_line + 1
+			fill()
 			if (NR == 1 && substr(rest, 1, 3) == "\357\273\277") step(3)
 		}
 		{
@@ -769,8 +781,10 @@ sqlite_statements() {
 				first = substr(rest, 1, 1)
 				if (closing) {
 					end = index(rest, closing)
-					text = text (end ? substr(rest, 1, end - 1) : rest "\n")
-					step(end ? end + length(closing) - 1 : length(rest))
+					more = taken < size_of_line
+					text = text (end ? substr(rest, 1, end - 1) : more ? rest : rest "\n")
+					# The * of a */ can be the last character at hand.
+					step(end ? end + length(closing) - 1 : length(rest) - (more && closing == "*/"))
 					if (!end) continue
 					# Two quotes are one inside a quoted name or a string.
 					if (closing !~ /[]*]/ && substr(rest, 1, 1) == closing) {
@@ -789,6 +803,7 @@ sqlite_statements() {
 					# Drizzle splits a file here, with a semicolon before it or not.
 					if (rest ~ /^--> statement-breakpoint/) statement()
 					rest = ""
+					taken = size_of_line
 				} else if (rest ~ /^\/\*/) {
 					closing = "*/"
 					step(2)

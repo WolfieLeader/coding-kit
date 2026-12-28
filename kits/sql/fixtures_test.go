@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // migrationFixture is a goose migration of testdata/fixtures, the rules its
@@ -843,6 +844,36 @@ func TestSQLiteMigrations(t *testing.T) {
 		if (err != nil) != (len(tt.want) > 0) || !slices.Equal(got, tt.want) {
 			t.Errorf("%s: got %v, %q, want %q:\n%s", tt.name, err, got, tt.want, out)
 		}
+	}
+}
+
+// TestSQLiteLongLines holds that a long line, such as a seed's, takes no
+// minutes, and that a token reads the same wherever in the line it starts.
+func TestSQLiteLongLines(t *testing.T) {
+	t.Parallel()
+
+	const statements = 600
+
+	var sql strings.Builder
+
+	sql.WriteString("INSERT INTO a VALUES (0, 'x')" + strings.Repeat(", (1, 'abc', 2.5, NULL)", 1000) + ";")
+
+	for i := range statements {
+		sql.WriteString("SELECT '" + strings.Repeat("x", i) + "''; DROP TABLE b;' /* DROP TABLE c; **/, \"d\"\"; DROP TABLE d;\"; DELETE FROM a;")
+	}
+
+	root := t.TempDir()
+	write("migrations/0001_a.sql", sql.String())(t, root)
+
+	start := time.Now()
+	out, err := sqliteScript(t, root, "SKIP_HISTORY_CHECK=1", "--sqlite", "migrations")
+
+	if got := strings.Count(out, "migrations/0001_a.sql:1: all-rows: "); err == nil || got != statements || strings.Count(out, "\n") != statements {
+		t.Errorf("got %v and %d of %d findings", err, got, statements)
+	}
+
+	if took := time.Since(start); took > 30*time.Second {
+		t.Errorf("a line of %d bytes took %v", sql.Len(), took)
 	}
 }
 
