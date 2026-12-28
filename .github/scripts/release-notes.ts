@@ -11,11 +11,11 @@ import process from "node:process";
 const PACKAGE_JSON = "kits/typescript/coding-kit/package.json";
 const CHANGELOG = "kits/typescript/coding-kit/CHANGELOG.md";
 // Each manifest that a package in a folder can have, and where its version stands. In TOML only the package's own table
-// counts: a tool or a dependency can have a `version` too.
+// counts: a tool or a dependency can have a `version` too, and the `[` of a table can stand after spaces.
 const MANIFESTS: readonly (readonly [string, RegExp])[] = [
   ["package.blood", /^\s*version:\s*"([^"]+)"/m],
-  ["pyproject.toml", /^\[project\].*\n(?:(?!\[).*\n)*?version\s*=\s*"([^"]+)"/m],
-  ["Cargo.toml", /^\[package\].*\n(?:(?!\[).*\n)*?version\s*=\s*"([^"]+)"/m],
+  ["pyproject.toml", /^\[project\].*\n(?:(?![\t ]*\[).*\n)*?version\s*=\s*"([^"]+)"/m],
+  ["Cargo.toml", /^\[package\].*\n(?:(?![\t ]*\[).*\n)*?version\s*=\s*"([^"]+)"/m],
 ];
 // The expression that https://semver.org suggests, without its groups.
 const SEMVER =

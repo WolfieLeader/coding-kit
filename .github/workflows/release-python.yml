@@ -6,7 +6,8 @@ name: Release Python package
 #   runs the Python analyzers' part of `pnpm verify --full`, with zero secrets and no cache. It builds the wheel and the
 #   sdist, runs the wheel, and refuses a package with a secret, an env file or dependencies in it.
 # - `publish` runs in the protected `pypi` environment with `id-token: write`, never checks out or runs the
-#   repository's code, reads the packed metadata as data, and publishes via PyPI Trusted Publishing with attestations.
+#   repository's code, reads the packed metadata as data, refuses files that don't belong to the package, and publishes
+#   via PyPI Trusted Publishing with attestations.
 # - `release` writes the GitHub Release `coding-kit-python@v<version>` from that changelog section, which creates the
 #   tag `kits/python/analyzers/v<version>`. It is never marked Latest: the npm package keeps it.
 # Before the first run, a maintainer does this once:
@@ -138,11 +139,13 @@ jobs:
             exit 1
           fi
           # betterleaks passes over these folders, so bundled dependencies would go out unread.
-          modules=$(find . \( -name node_modules -o -name .venv \) -prune -print)
+          modules=$(find . \( -name node_modules -o -name .venv -o -name site-packages \) -prune -print)
           if [ -n "$modules" ]; then
             echo "::error::The package holds dependencies that no scan reads: ${modules//$'\n'/ }"
             exit 1
           fi
+          # It passes over the metadata of a wheel too, unless the folder has another name.
+          find . -depth -name '*.dist-info' -exec mv {} {}.read \;
           betterleaks filesystem --no-banner --no-color --redact --no-allow-signatures \
             --config "$GITHUB_WORKSPACE/.betterleaks.toml" .
       - name: Upload the wheel and the sdist
@@ -185,6 +188,21 @@ jobs:
           found=$(find . -mindepth 1 -print)
           if [ "$(wc -l <<< "$found")" -ne 2 ] || [ ! -f "$wheel" ] || [ ! -f "$sdist" ]; then
             echo "::error::Expected exactly $wheel and $sdist, found: ${found//$'\n'/ }"
+            exit 1
+          fi
+          # Python runs a `.pth` file at the root of a wheel whenever it starts, and an installer puts what a `.data` folder
+          # holds outside the package. So a wheel holds the package and its metadata, an sdist one folder, and neither a link.
+          wheel_files=$(unzip -Z1 "$wheel")
+          sdist_files=$(tar -tzPf "$sdist") # Without -P it hides a leading `..`.
+          listed=$(unzip -Z "$wheel" && tar -tvzPf "$sdist")
+          strays=$(
+            grep -vE "^coding_kit(-$VERSION\.dist-info)?/" <<< "$wheel_files" || true
+            grep -vE "^coding_kit-$VERSION/" <<< "$sdist_files" || true
+            grep -E '(^|/)\.\.(/|$)' <<< "$wheel_files"$'\n'"$sdist_files" || true
+            grep '^[bchlps]' <<< "$listed" || true
+          )
+          if [ -n "$strays" ]; then
+            echo "::error::Unexpected files in the package: ${strays//$'\n'/ }"
             exit 1
           fi
           # The fields end at the first empty line. The README follows, and can say anything.

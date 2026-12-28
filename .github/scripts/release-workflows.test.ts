@@ -8,6 +8,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,7 +23,7 @@ import { selectSteps, VERIFY_PARTS } from "./verify.ts";
 // that.
 // The `--push` of a `docker build` can be on a later line of its step.
 const PUBLISH =
-  /\b(?:npm|pnpm|yarn) publish\b|\bcargo publish\b|\buv publish\b|\btwine upload\b|\bpypa\/gh-action-pypi-publish@|\bdocker push\b|\bdocker\/build-push-action@|\bdocker (?:buildx )?build\b(?:(?!\n *- )[^])*? --push\b|\bgh release (?:create|edit)\b|proxy\.golang\.org/;
+  /\b(?:npm|pnpm|yarn) publish\b|\bcargo publish\b|\buv publish\b|\btwine upload\b|\bpypa\/gh-action-pypi-publish@|\brust-lang\/crates-io-auth-action@|\bdocker push\b|\bdocker\/build-push-action@|\bdocker (?:buildx )?build\b(?:(?!\n *- )[^])*? --push\b|\bgh release (?:create|edit)\b|proxy\.golang\.org/;
 
 /** What stands at the given indent of the `on:` block, in order: the name of an event, or a line that has no plain one. */
 function triggerKeys(lines: readonly string[], indent: number): string[] {
@@ -177,6 +178,13 @@ describe("release workflows", () => {
     }
   });
 
+  // A check that is skipped, or may fail, leaves its job green. This holds the scan and the inspection too.
+  it.each(["release-python.yml", "release-rust.yml"])("%s skips no step, and lets none fail", (file) => {
+    const text = readFileSync(join(root, ".github/workflows", file), "utf8");
+    expect(text.match(/^ {6,}(?:- )?if:.*$/gm)).toEqual(["        if: always() && !cancelled()"]);
+    expect(text).not.toContain("continue-on-error");
+  });
+
   // `publish.yml` runs every part, and these two only the one of their own package.
   it.each([
     ["release-python.yml", "python-analyzers"],
@@ -222,6 +230,7 @@ describe("release workflows", () => {
 
   it.each([
     "uses: pypa/gh-action-pypi-publish@release/v1",
+    "uses: rust-lang/crates-io-auth-action@v1",
     "uses: docker/build-push-action@v6",
     "run: docker push example/app",
     "run: docker build --push --tag example/app .",
@@ -652,9 +661,14 @@ describe.each(RELEASES)("%s", (workflow) => {
     // A tag of an action can move to other code, and a commit can't.
     const actions = text().match(/\buses: .+/g) ?? [];
     expect(actions.filter((line) => !/^uses: [\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/.test(line))).toEqual([]);
-    const writers = [...jobBlocks(text())].filter(([, job]) => job.includes("contents: write"));
-    expect(writers.map(([id]) => id)).toEqual(["release"]);
-    expect(writers[0]?.[1]).toMatch(/^ {4}needs: (?:\w+|\[\w+(?:, \w+)*\])$/m);
+    // `write-all` too, and a right that has no comment.
+    const rights = [...jobBlocks(text())].flatMap(([id, job]) =>
+      (job.match(/\b[a-z-]+: write\b/g) ?? []).map((right) => `${id} ${right}`),
+    );
+    expect(rights.filter((right) => right !== "publish id-token: write")).toEqual(["release contents: write"]);
+    expect(jobBlocks(text()).get("release")).toMatch(/^ {4}needs: (?:\w+|\[\w+(?:, \w+)*\])$/m);
+    // A run that stops halfway can leave a version in the registry with no tag.
+    expect(text()).toMatch(/^concurrency:\n {2}group: .+\n {2}cancel-in-progress: false$/m);
     // What a person typed reaches a script as data, never as a part of it.
     const inputs = text().match(/^.*\binputs\..*$/gm) ?? [];
     expect(inputs.filter((line) => !/^ +[A-Za-z_]+: [a-z-]*\$\{\{ inputs\.\w+ \}\}$/.test(line))).toEqual([]);
@@ -1063,26 +1077,29 @@ describe.each([
     const publish = jobs.get("publish") ?? "";
     const environment = { [PYTHON]: "pypi", [RUST]: "crates-io" }[workflow] ?? "npm";
     expect(publish).toContain(`\n    environment: ${environment}\n`);
-    const rights = /^ {4}permissions:\n((?: {6}.+\n)+) {4}env:$/m.exec(publish)?.[1]?.match(/[a-z-]+: [a-z]+(?= #)/g);
+    const rights = /^ {4}permissions:\n((?: {6}.+\n)+) {4}env:$/m.exec(publish)?.[1]?.match(/^ {6}\S.+?(?= #|$)/gm);
     // A copy of the template may be in a private repository, where nobody reads main without a right.
-    expect(rights).toEqual(["id-token: write", ...(workflow === TEMPLATE ? ["contents: read"] : [])]);
+    const wanted = ["id-token: write", ...(workflow === TEMPLATE ? ["contents: read"] : [])];
+    expect(rights?.map((right) => right.trim())).toEqual(wanted);
     // Cargo publishes from a checkout only. That job compiles nothing, which has a test of its own below.
     expect(publish.includes("actions/checkout@")).toBe(workflow === RUST);
     expect([...jobs].filter(([, job]) => job.includes("id-token: write")).map(([id]) => id)).toEqual(["publish"]);
   });
 });
 
-/** Packs a folder with the files, in the format that the name of the archive says. */
+/** Packs the files, in the format that the name of the archive says. A content that starts with `->` is a link. */
 function packFiles(temp: string, archive: string, files: Readonly<Record<string, string>>): void {
   const source = join(temp, "source", archive);
   for (const [file, content] of Object.entries(files)) {
     const path = join(source, file);
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, content);
+    if (content.startsWith("->")) symlinkSync(content.slice(2), path);
+    else writeFileSync(path, content);
   }
   mkdirSync(dirname(join(temp, archive)), { recursive: true });
-  const [tool, flags] = archive.endsWith(".whl") ? ["zip", "-qr"] : ["tar", "-czf"];
-  const packed = spawnSync(tool, [flags, join(temp, archive), "."], {
+  const [tool, flags] = archive.endsWith(".whl") ? ["zip", "-qry"] : ["tar", "-czf"];
+  // By name, as a build does it: in an archive of `.` GNU tar finds no `package/README.md`, only `./package/README.md`.
+  const packed = spawnSync(tool, [flags, join(temp, archive), ...readdirSync(source)], {
     cwd: source,
     encoding: "utf8",
   });
@@ -1103,7 +1120,16 @@ describe.each([
   // What only the language of this package leaves behind.
   const own: [string, Record<string, string>, string][] = [];
   if (workflow === PYTHON)
-    own.push(["refuses a virtual environment", { ".venv/pyvenv.cfg": "version = 3.15\n" }, ".venv"]);
+    own.push(
+      ["refuses a virtual environment", { ".venv/pyvenv.cfg": "version = 3.15\n" }, ".venv"],
+      // betterleaks reads neither of these two folders by itself.
+      [
+        "refuses a virtual environment of another name",
+        { "venv/lib/python3.15/site-packages/accounts.py": `"${token}"\n` },
+        "site-packages",
+      ],
+      ["refuses a token in the metadata", { "../orders-1.2.3.dist-info/METADATA": `"${token}"\n` }, "github"],
+    );
   if (workflow === RUST) own.push(["refuses a build", { "target/debug/orders": "" }, "target"]);
 
   it.each<[string, Record<string, string>, string | undefined]>([
@@ -1165,6 +1191,47 @@ describe("the workflow that publishes to PyPI", () => {
     `Metadata-Version: 2.4\nName: ${name}\nVersion: ${version}\n\n# Kit\n\nName: other\nVersion: 9.9.9\n`;
   const right = fields("coding-kit", "1.2.3");
   const main = { VERSION: "1.2.3", GITHUB_REF: "refs/heads/main" };
+  const inspect = (temp: string, env: Readonly<Record<string, string>>) =>
+    runStep(PYTHON, "Inspect the package metadata as data", temp, {
+      ...env,
+      GITHUB_STEP_SUMMARY: join(temp, "summary.md"),
+    });
+
+  // pip runs a `.pth` file at each start of Python, and puts what `.data` holds where it says.
+  it.each<[string, string, string, string]>([
+    ["a .pth file", WHEEL, "kit.pth", "import os\n"],
+    ["a data folder", WHEEL, "coding_kit-1.2.3.data/data/lib/kit.pth", "import os\n"],
+    ["the module of another package", WHEEL, "requests/__init__.py", ""],
+    ["a link", WHEEL, "coding_kit/keys", "->/etc/hosts"],
+    ["a file outside its folder", SDIST, "setup.py", ""],
+    ["a link", SDIST, "coding_kit-1.2.3/keys", "->/etc/hosts"],
+  ])("refuses %s in %s", (_name, archive, file, content) => {
+    withTemp((temp) => {
+      const wheel = { "coding_kit/__init__.py": "", "coding_kit-1.2.3.dist-info/METADATA": right };
+      const sdist = { "coding_kit-1.2.3/PKG-INFO": right };
+      packFiles(temp, WHEEL, { ...wheel, ...(archive === WHEEL ? { [file]: content } : {}) });
+      packFiles(temp, SDIST, { ...sdist, ...(archive === SDIST ? { [file]: content } : {}) });
+      const run = inspect(temp, main);
+      expect(run.status, run.stdout + run.stderr).toBe(1);
+      expect(run.stdout).toContain("::error::Unexpected files in the package: ");
+      expect(run.stdout).toContain(file);
+    });
+  });
+
+  it("refuses a path that leaves the folder it starts in", () => {
+    withTemp((temp) => {
+      packFiles(temp, WHEEL, { "coding_kit-1.2.3.dist-info/METADATA": right });
+      const files = { "coding_kit-1.2.3/PKG-INFO": right, "setup.py": "" };
+      packFiles(temp, SDIST, files);
+      // `-P` keeps the `..` in the name.
+      const names = ["coding_kit-1.2.3/PKG-INFO", "coding_kit-1.2.3/../setup.py"];
+      const cwd = join(temp, "source", SDIST);
+      expect(spawnSync("tar", ["-czPf", join(temp, SDIST), ...names], { cwd }).status).toBe(0);
+      const run = inspect(temp, main);
+      expect(run.status, run.stdout + run.stderr).toBe(1);
+      expect(run.stdout).toContain("Unexpected files in the package: coding_kit-1.2.3/../setup.py\n");
+    });
+  });
 
   it.each<[string, Record<string, string>, Record<string, string>, string | undefined]>([
     ["passes the wheel and the sdist of the version", { [WHEEL]: right, [SDIST]: right }, main, undefined],
@@ -1216,11 +1283,7 @@ describe("the workflow that publishes to PyPI", () => {
         const file = archive.endsWith(".whl") ? "coding_kit-1.2.3.dist-info/METADATA" : "coding_kit-1.2.3/PKG-INFO";
         packFiles(temp, archive, { [file]: content });
       }
-      const summary = { GITHUB_STEP_SUMMARY: join(temp, "summary.md") };
-      const run = runStep(PYTHON, "Inspect the package metadata as data", temp, {
-        ...env,
-        ...summary,
-      });
+      const run = inspect(temp, env);
       expect(run.status, run.stdout + run.stderr).toBe(refusal === undefined ? 0 : 1);
       expect(run.stdout).toContain(refusal ?? "");
     });

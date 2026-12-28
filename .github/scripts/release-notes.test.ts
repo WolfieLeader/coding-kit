@@ -239,6 +239,27 @@ describe(".github/scripts/release-notes.ts", () => {
       "",
       "kits/rust/analyzers/Cargo.toml has no version.\n",
     ],
+    // TOML lets a table's name stand after spaces, and a text stand in single quotes.
+    [
+      "refuses a Cargo.toml whose only version is in a table after spaces",
+      "kits/rust/analyzers/v0.4.0",
+      {
+        "Cargo.toml": '[package]\nversion.workspace = true\n\n  [dependencies.syn]\nversion = "0.4.0"\n',
+        "CHANGELOG.md": changes,
+      },
+      "",
+      "kits/rust/analyzers/Cargo.toml has no version.\n",
+    ],
+    [
+      "refuses a version in single quotes, and takes no dependency's for it",
+      "kits/rust/analyzers/v0.4.0",
+      {
+        "Cargo.toml": `[package]\nversion = '0.4.1'\n# version = "0.4.0"\n\n[dependencies]\nsyn = { version = "0.4.0" }\n`,
+        "CHANGELOG.md": changes,
+      },
+      "",
+      "kits/rust/analyzers/Cargo.toml has no version.\n",
+    ],
     [
       "refuses a Rust version with no section",
       "kits/rust/analyzers/v0.4.0",
