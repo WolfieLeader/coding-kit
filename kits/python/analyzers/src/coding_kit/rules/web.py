@@ -1063,6 +1063,10 @@ _ERROR_MESSAGE = (
     "an internal error's text can name hosts, tables and values, and the caller reads it: "
     "log the error, and answer with a fixed text"
 )
+_DEBUG_MESSAGE = (
+    "with debug on, the app answers a crash with its traceback and variables, and the caller reads them: "
+    "take debug from the settings, and keep it off in production"
+)
 _SERVER_ERRORS = frozenset(one.name for one in HTTPStatus if one.is_server_error)
 # The place of the status in what makes an answer. The rest of its arguments is what the caller reads.
 _STATUS_AT = {
@@ -1088,6 +1092,13 @@ def _is_server_error(node: ast.expr | None) -> bool:
         return isinstance(node.value, int) and 500 <= node.value <= 599
     name = (last_name(node) if node else None) or ""
     return name.startswith("HTTP_5") or name in _SERVER_ERRORS
+
+
+def _asks_debug(test: ast.expr) -> bool:
+    """Says whether a yes means that debugging is on. Whoever turned it on reads their own errors."""
+    return not isinstance(test, ast.UnaryOp) and any(
+        "debug" in words(name) for name in _names_in(test)
+    )
 
 
 class _Errors(_Flow):
@@ -1140,10 +1151,7 @@ class _Errors(_Flow):
         )
 
     def checks(self, test: ast.expr) -> tuple[_Taint, _Taint]:
-        # Whoever turned debugging on reads their own errors.
-        if not isinstance(test, ast.UnaryOp) and any(
-            "debug" in words(name) for name in _names_in(test)
-        ):
+        if _asks_debug(test):
             return _CLEAN.union({"traceback"}, *self.held.values()), _CLEAN
         return super().checks(test)
 
@@ -1169,6 +1177,47 @@ class _Errors(_Flow):
                 status
             ) and self.taint(body):
                 self.report(value, _ERROR_MESSAGE)
+
+
+def _debug_apps(source: Source) -> Iterator[Report]:
+    """Finds a Starlette or FastAPI app whose debug mode is on for everyone."""
+
+    def is_app(node: ast.expr | None) -> bool:
+        return (
+            isinstance(node, ast.Call) and full_name(node.func, source.imports) in _APPS
+        )
+
+    apps: set[str] = set()
+    debugging: set[int] = set()
+    for node in ast.walk(source.tree):
+        match node:
+            case (
+                ast.Assign(targets=[ast.Name(id=name)], value=value)
+                | ast.AnnAssign(target=ast.Name(id=name), value=value)
+            ) if is_app(value):
+                apps.add(name)
+            case ast.If(test=test) | ast.IfExp(test=test) if _asks_debug(test):
+                body = node.body if isinstance(node, ast.If) else [node.body]
+                debugging |= {id(one) for line in body for one in ast.walk(line)}
+    for node in ast.walk(source.tree):
+        if id(node) in debugging:
+            continue
+        match node:
+            case ast.Call(keywords=keywords) if is_app(node) and any(
+                one.arg == "debug" and ast.unparse(one.value) == "True"
+                for one in keywords
+            ):
+                yield source.at(node, _DEBUG_MESSAGE)
+            case ast.Assign(
+                targets=[ast.Attribute(value=ast.Name(id=name), attr="debug")],
+                value=ast.Constant(value=True),
+            ) if name in apps:
+                yield source.at(node, _DEBUG_MESSAGE)
+
+
+def _error_text(source: Source) -> Iterator[Report]:
+    yield from _Errors(source).run()
+    yield from _debug_apps(source)
 
 
 # known-origin
@@ -2063,8 +2112,11 @@ RULES: tuple[Rule, ...] = (
     _rule(
         "error-text",
         "the text of an internal error in an answer",
-        lambda source: _Errors(source).run(),
-        re.compile(r"\b5\d\d\b|HTTP_5|ServerError|" + "|".join(sorted(_SERVER_ERRORS))),
+        _error_text,
+        re.compile(
+            r"\b5\d\d\b|HTTP_5|ServerError|debug\s*=\s*True|"
+            + "|".join(sorted(_SERVER_ERRORS))
+        ),
     ),
     _rule(
         "known-origin",

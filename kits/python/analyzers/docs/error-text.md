@@ -43,4 +43,6 @@ def count(db) -> int:
 
 An error's text in an answer with a status of 500 to 599 that is written in the code: `HTTPException`, `abort`, the `Response` classes of Starlette, FastAPI and Django, aiohttp's `json_response`, and Flask's `return body, 500`. The text can be `str(error)`, `repr(error)`, `error.args`, `traceback.format_exc()`, or a text that one of them is pasted into, also through a variable. The error is one that `except` caught, or that an error handler got.
 
+An app of FastAPI or Starlette with `debug=True`, or `app.debug = True` after it: [its answer to a crash](https://github.com/Kludex/starlette/blob/1.11.2/starlette/middleware/errors.py) is the traceback, with the variables of each frame. `debug=settings.debug` passes, and so does either one inside `if settings.debug:`.
+
 It passes with a status of 400 to 499, which is about the caller's own mistake, and with one that is known only at run time. So do `type(error).__name__` and `error.code`, an answer inside `if settings.debug:`, and an error whose class the project wrote, because its message is ours.

@@ -191,6 +191,40 @@ def test_error_text_of_a_parameter(run: Run, code: str) -> None:
     check(run, "error-text", f"{code}\n")
 
 
+@pytest.mark.parametrize(
+    "code",
+    [
+        "app = FastAPI(debug=True)  # bad",
+        "app = FastAPI(title='x', debug=True)  # bad",
+        "app = Starlette(debug=True, routes=[])  # bad",
+        "app = fastapi.FastAPI(debug=True)  # bad",
+        "def make():\n    return FastAPI(debug=True)  # bad",
+        "app = FastAPI()\napp.debug = True  # bad",
+        "app: Starlette = Starlette()\napp.debug = True  # bad",
+        "if not settings.debug:\n    app = FastAPI(debug=True)  # bad",
+        "if settings.debug:\n    log()\nelse:\n    app = FastAPI(debug=True)  # bad",
+        # The settings say it, or nobody turned it on.
+        "app = FastAPI(debug=settings.debug)",
+        "app = FastAPI(debug=False)\napp.debug = False",
+        "app = FastAPI()\napp.debug = settings.debug",
+        "app = FastAPI()\nif settings.debug:\n    app.debug = True",
+        "app = FastAPI(debug=True) if settings.debug else FastAPI()",
+        # Another thing that has a `debug`.
+        "app = Engine(debug=True)",
+        "app = Engine()\napp.debug = True",
+        "app = FastAPI()\nengine.debug = True\napp.state.debug = True",
+    ],
+)
+def test_error_text_of_a_debug_app(run: Run, code: str) -> None:
+    imported = "import fastapi\nfrom fastapi import FastAPI\nfrom starlette.applications import Starlette\n"
+    check(run, "error-text", f"{imported}{code}\n")
+
+
+def test_error_text_leaves_a_debug_app_of_a_test_alone(run: Run) -> None:
+    code = "from fastapi import FastAPI\napp = FastAPI(debug=True)\napp.debug = True\n"
+    check(run, "error-text", code, name="tests/test_app.py")
+
+
 # known-origin
 
 
