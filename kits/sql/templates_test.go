@@ -693,6 +693,10 @@ func TestIndexesTemplate(t *testing.T) {
 				{"a primary key of two columns", "CREATE UNIQUE INDEX extra ON shop.events (at, id)", "", "shop.extra on shop.events" + redundant},
 				{"a plain index of the primary key and more", "CREATE INDEX extra ON shop.orders (status, id)", "", ""},
 				{"half of the primary key", "CREATE UNIQUE INDEX extra ON shop.events_1 (id)", "", ""},
+				{
+					"the columns of a WITHOUT OVERLAPS primary key, compared the other way round",
+					"CREATE TABLE shop.shifts (a int4range, b int4range, PRIMARY KEY (a, b WITHOUT OVERLAPS), UNIQUE (b, a WITHOUT OVERLAPS))", "", "",
+				},
 				{"a duplicate that is allowed", "CREATE INDEX extra ON shop.orders (at)", "shop.extra", ""},
 				{"both allowed", "CREATE INDEX extra ON shop.orders (at); CREATE UNIQUE INDEX more ON shop.orders (status, id)", "shop.more, shop.orders_at_idx", ""},
 				{"one of two allowed", "CREATE INDEX extra ON shop.orders (at); CREATE UNIQUE INDEX more ON shop.orders (status, id)", "shop.extra", "shop.more on shop.orders" + redundant},

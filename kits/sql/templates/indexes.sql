@@ -26,8 +26,8 @@
 -- Two indexes are the same when they have one table, access method and
 -- predicate, and the same columns and expressions in the same order, with the
 -- same operator classes, collations, directions and INCLUDE. One of the two may
--- be unique: it serves all that the plain one does. Two exclusion constraints
--- can differ in their operators, so they are not compared.
+-- be unique: it serves all that the plain one does. Exclusion constraints, and
+-- keys WITHOUT OVERLAPS, can differ in their operators, so no two are compared.
 --
 -- A unique index that a foreign key or the replica identity uses is needed as it
 -- is: FOREIGN KEY (account_id, order_id) wants UNIQUE (account_id, id). A column
@@ -54,7 +54,7 @@ LANGUAGE sql AS $$
     UNION ALL
     SELECT format('%s on %s holds the whole primary key: its uniqueness is redundant with the primary key', u.name, u.table_name), ARRAY[u.name]
     FROM indexes AS u JOIN indexes AS p ON p.indrelid = u.indrelid AND p.indisprimary
-    WHERE u.indisunique AND NOT u.indisprimary AND NOT u.indisreplident AND NOT u.is_copy
+    WHERE u.indisunique AND NOT u.indisexclusion AND NOT u.indisprimary AND NOT u.indisreplident AND NOT u.is_copy
       AND NOT EXISTS (SELECT FROM pg_constraint AS f WHERE f.contype = 'f' AND f.conindid = u.indexrelid)
       AND NOT EXISTS (
           -- indkey, indclass and indcollation count from 0, and the columns of INCLUDE come last.

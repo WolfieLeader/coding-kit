@@ -108,6 +108,7 @@ sh scripts/check-migrations.sh --sqlite d1/migrations
 | [`all-rows`](RULES.md#all-rows) | a `DELETE` or an `UPDATE` with no `WHERE` of its own. Write `WHERE true` when every row is meant |
 
 - **A table rebuild passes,** the one that SQLite's docs give and that `drizzle-kit` writes, in one migration and in this order: `CREATE TABLE new`, `INSERT INTO new SELECT ... FROM old`, `DROP TABLE old`, `ALTER TABLE new RENAME TO old`. It doesn't compare the columns, or read a `WHERE` in the copy, so a rebuild that leaves something behind passes too.
+- ⚠️ **A rebuild can empty the tables that refer to the old one.** With foreign keys on, `DROP TABLE` first deletes every row, and `ON DELETE CASCADE` [deletes theirs too](https://sqlite.org/foreignkeys.html#fk_schemacommands). `PRAGMA foreign_keys=OFF` does [nothing inside a transaction](https://sqlite.org/pragma.html#pragma_foreign_keys), so run it before the `BEGIN`. The check can't see how your migrator runs the file.
 - **What isn't run by the migration passes:** a `-- +goose Down` section, the body of a trigger, and what a string, a comment or a quoted name says.
 - **When you mean it,** list the statement as a [reviewed exception](#reviewed-exceptions).
 - With `SKIP_HISTORY_CHECK=1` it can't tell which migrations are merged, and reads them all.
@@ -245,7 +246,7 @@ It reads `pg_roles`, so the role that migrates can run it on a live database. Su
 
 ### What indexes.sql reports
 
-- **The same index twice:** one table, access method and `WHERE`, and the same columns or expressions in the same order, with the same operator classes, collations and directions. Every write pays for both.
+- **The same index twice:** one table, access method and `WHERE`, and the same columns or expressions in the same order, with the same operator classes, collations and directions. Every write pays for both. One of them may do more, by being unique for example: keep that one.
 - **A unique index with the whole primary key in it,** such as `UNIQUE (status, id)` beside `PRIMARY KEY (id)`. Its uniqueness is redundant with the primary key: no two rows have the same `id` anyway. One that a foreign key or the replica identity uses passes.
 
 ⚠️ **That is no order to drop the index.** It may serve reads, where a plain index does the same, or an `ON CONFLICT (status, id)` may name it. List each one that you keep, by schema and name: `PGOPTIONS='-c kit.allowed_indexes=shop.orders_status_id_key'`. A name that excuses nothing fails.
