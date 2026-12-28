@@ -8,6 +8,8 @@ Checked by `no-real-time-wait-in-tests` (TypeScript) and `testclock` (Go).
 
 > **No Blood case:** the clock is a service, so a test that waits for the real one has to ask for it by name.
 
+> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+
 ## Bad: a sleep before the check
 
 ```ts main.test.ts

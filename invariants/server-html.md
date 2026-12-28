@@ -6,6 +6,8 @@ Checked by `no-raw-html-answer` (TypeScript), `G203` or `G705` (Go) and `blood c
 
 > **No Python case:** `S701` and `S704` report templates without escaping and `Markup`, and their cases are only in the kit's own tests yet.
 
+> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+
 ## Bad: a value pasted into the page
 
 ```ts

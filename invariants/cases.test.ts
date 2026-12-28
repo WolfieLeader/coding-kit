@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { type Case, gapProblem, parseInvariant, problem } from "./cases.ts";
 
 const HEAD =
-  "# A rule\n\nChecked by `one` (TypeScript) and `two` or `three` (Go).\n\n> **No Python case:** why.\n\n> **No Blood case:** why.\n\n";
+  "# A rule\n\nChecked by `one` (TypeScript) and `two` or `three` (Go).\n\n> **No Python case:** why.\n\n> **No Blood case:** why.\n\n> **No Rust case:** why.\n\n";
 const block = (fence: string, code: string): string => `\`\`\`${fence}\n${code}\n\`\`\`\n`;
 const both = (title: string, code: string): string => `## ${title}\n\n${block("ts", code)}\n${block("go", code)}\n`;
 const REST = both("Good: right", "ok()") + both("Look-alike: near", "near()");
@@ -87,7 +87,7 @@ describe("an invariant's file", () => {
 
 describe("a Python case", () => {
   const head =
-    "# A rule\n\nChecked by `S608` (Python).\n\n> **No TypeScript case:** why.\n\n> **No Go case:** why.\n\n> **No Blood case:** why.\n\n";
+    "# A rule\n\nChecked by `S608` (Python).\n\n> **No TypeScript case:** why.\n\n> **No Go case:** why.\n\n> **No Blood case:** why.\n\n> **No Rust case:** why.\n\n";
   const python = (title: string, code: string, fence = "py"): string => `## ${title}\n\n${block(fence, code)}\n`;
   const rest = python("Good: right", "ok()") + python("Look-alike: near", "near()");
   const parsePython = (cases: string): readonly Case[] => parseInvariant(head + cases).cases.get("Python") ?? [];

@@ -113,4 +113,12 @@ EOF
 [ "$(sed -n 's/^squawk: \(.*\)$/\1/p' "$root/kits/sql/squawk.yaml")" = "$(rows | awk -F "$tab" '$1 == "squawk" { print $2 }' | sort -u)" ] ||
 	fail "kits/sql/squawk.yaml does not decide the rules of the squawk release tools.tsv pins"
 
+# The Rust kit pins the same Cargo companion tools as tools.tsv.
+rust_kit="$root/kits/rust/decisions.yaml"
+for tool in cargo-deny cargo-nextest cargo-llvm-cov cargo-machete; do
+	want_rust_tool="$(sed -n "s/^$tool: \"\(.*\)\"\$/\1/p" "$rust_kit")"
+	[ "$(rows | awk -F "$tab" -v n="$tool" '$1 == n { print $2 }' | sort -u)" = "$want_rust_tool" ] ||
+		fail "tools.tsv does not pin $tool $want_rust_tool, which kits/rust/decisions.yaml pins"
+done
+
 exit "$bad"

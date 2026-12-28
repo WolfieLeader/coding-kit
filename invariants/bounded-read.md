@@ -8,6 +8,8 @@ Checked by `bounded-decompress` (TypeScript) and `boundedio` (Go).
 
 > **No Blood case:** the standard library's unpackers stop at 64 MiB and its HTTP server refuses a body over 1 MiB, unless the code says otherwise.
 
+> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+
 ## Bad: unpacking with no limit
 
 ```ts

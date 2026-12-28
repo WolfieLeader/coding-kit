@@ -83,6 +83,10 @@ describe("selectSteps", () => {
     // .github/scripts/release-notes.test.ts reads the Blood kit's version and its notes.
     ["kits/blood/CHANGELOG.md", "release unit tests"],
     ["kits/blood/package.blood", "release unit tests"],
+    // kits/rust/kit_test.go tests the Rust kit and invariants/kits.ts runs Rust cases.
+    ["kits/rust/decisions.yaml", "tools parity"],
+    ["kits/rust/profiles/service/Cargo.lints.toml", "invariants"],
+    ["kits/rust/profiles/service/Cargo.lints.toml", "go test (root)"],
   ])("a change to %s runs %s", (file, name) => {
     expect(selectSteps([file]).map((step) => step.name)).toContain(name);
   });

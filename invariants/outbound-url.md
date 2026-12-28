@@ -4,6 +4,8 @@ A server that fetches any address it is given also fetches the ones only it can 
 
 Checked by `coding-kit.ssrf` (TypeScript), `G704` (Go), `python-ssrf` (Python) and `request-url` (Blood).
 
+> **No Rust case:** `rust-ssrf` is fixture- and doc-tested in `kits/rust/`; cross-language Rust cases are queued after the five starter invariants.
+
 ## Bad: the caller sends the address
 
 ```ts

@@ -6,6 +6,8 @@ Checked by `require-token-checks` (TypeScript), `tokencheck` (Go) and `token-exp
 
 > **No Python case:** its kit has no rule to compare yet.
 
+> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+
 ## Bad: the token is read and nothing is checked
 
 ```ts

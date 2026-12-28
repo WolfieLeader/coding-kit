@@ -4,6 +4,8 @@ The name `../../etc/passwd` walks out of the folder it is joined to. Open files 
 
 Checked by `coding-kit.path-traversal` (TypeScript), `G703` (Go), `python-path-traversal` (Python) and `file-path` (Blood).
 
+> **No Rust case:** `rust-path-traversal` is fixture- and doc-tested in `kits/rust/`; cross-language Rust cases are queued after the five starter invariants.
+
 ## Bad: the name is joined to the folder
 
 ```ts

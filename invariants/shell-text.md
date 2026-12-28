@@ -2,7 +2,7 @@
 
 A value inside a shell script becomes a part of the script: the folder `x; rm -rf ~` then runs `rm`. Start the program itself, with the value as one of its arguments.
 
-Checked by `no-shell-exec` (TypeScript), `G204` (Go), `S602` or `python-command-injection` (Python) and `shell-text` (Blood).
+Checked by `no-shell-exec` (TypeScript), `G204` (Go), `S602` or `python-command-injection` (Python), `shell-text` (Blood) and `rust-command-injection` (Rust).
 
 ## Bad: a value in the script
 
@@ -46,6 +46,14 @@ pub fn list(dir: str) -> std.sys.Command {
     let cmd = std.sys.command("sh")
     cmd.args = ["-c", "ls $dir"] // bad
     cmd
+}
+```
+
+```rs
+use std::process::Command;
+
+pub fn list(dir: &str) -> std::io::Result<std::process::Output> {
+    Command::new("sh").arg("-c").arg(format!("ls {dir}")).output() // bad
 }
 ```
 
@@ -96,6 +104,17 @@ pub fn list(dir: str) -> std.sys.Command {
 }
 ```
 
+```rs
+use std::process::Command;
+
+pub fn list(dir: &str) -> std::io::Result<Option<std::process::Output>> {
+    if dir.starts_with('/') {
+        return Ok(None);
+    }
+    Command::new("sh").arg("-c").arg(format!("ls {dir}")).output().map(Some) // bad
+}
+```
+
 ## Good: no shell, and the value after `--`
 
 ```ts
@@ -138,6 +157,14 @@ pub fn list(dir: str) -> std.sys.Command {
 }
 ```
 
+```rs
+use std::process::Command;
+
+pub fn list(dir: &str) -> std::io::Result<std::process::Output> {
+    Command::new("ls").arg("--").arg(dir).output()
+}
+```
+
 ## Look-alike: a script with nothing pasted into it
 
 ```ts
@@ -177,5 +204,13 @@ pub fn count() -> std.sys.Command {
     let cmd = std.sys.command("sh")
     cmd.args = ["-c", "ls | wc -l"]
     cmd
+}
+```
+
+```rs
+use std::process::Command;
+
+pub fn count() -> std::io::Result<std::process::Output> {
+    Command::new("sh").args(["-c", "ls | wc -l"]).output()
 }
 ```

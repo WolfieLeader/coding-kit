@@ -65,6 +65,12 @@ jobs:
         run: |
           PREFIX="$RUNNER_TEMP/blood" sh kits/blood/scripts/install-blood.sh
           echo "$RUNNER_TEMP/blood/bin" >> "$GITHUB_PATH"
+      - name: Install the Rust release the Rust kit decides for
+        if: matrix.part == 'go-root' || matrix.part == 'blood'
+        # Standalone pinned Rust 1.101.0 toolchain for kits/rust tests and Rust invariants.
+        run: |
+          PREFIX="$RUNNER_TEMP/rust" sh kits/rust/scripts/install-rust.sh
+          echo "$RUNNER_TEMP/rust/bin" >> "$GITHUB_PATH"
       - name: Verify tag matches package version and has changelog notes
         run: node .github/scripts/release-notes.ts "$GITHUB_REF_NAME" > /dev/null
       - name: Install workspace packages

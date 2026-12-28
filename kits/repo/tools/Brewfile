@@ -29,6 +29,9 @@ brew "kubeconform"
 brew "kube-linter"
 brew "node"
 brew "pnpm"
+brew "cargo-deny"
+brew "cargo-nextest"
+brew "cargo-llvm-cov"
 # direct: squawk
 # direct: opengrep
 # direct: terraform
@@ -40,3 +43,4 @@ brew "pnpm"
 # direct: uv
 # direct: ruff
 # direct: ty
+# direct: cargo-machete

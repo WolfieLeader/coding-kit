@@ -2,7 +2,7 @@
 
 With the certificate check off, anyone on the way can answer as the server and read every request. A private authority goes in the list of trusted ones.
 
-Checked by `no-tls-verify-off` (TypeScript), `G402` (Go) and `S501` or `python-tls-verify-off` (Python).
+Checked by `no-tls-verify-off` (TypeScript), `G402` (Go), `S501` or `python-tls-verify-off` (Python) and `rust-tls-verify-off` (Rust).
 
 > **No Blood case:** its HTTP client has no setting that turns the check off.
 
@@ -46,6 +46,15 @@ def context() -> ssl.SSLContext:
     return trusting
 ```
 
+```rs
+use std::time::Duration;
+
+pub fn new_client() -> Result<reqwest::Client, String> {
+    let builder = reqwest::Client::builder().timeout(Duration::from_secs(5));
+    builder.danger_accept_invalid_certs(true).build() // bad
+}
+```
+
 ## Good: a private authority
 
 ```ts
@@ -82,6 +91,17 @@ def new_client(ca: str) -> httpx.Client:
     return httpx.Client(verify=ssl.create_default_context(cafile=ca))
 ```
 
+```rs
+use std::time::Duration;
+
+pub fn new_client(cert: reqwest::Certificate) -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .add_root_certificate(cert)
+        .build()
+}
+```
+
 ## Look-alike: the check, said out loud
 
 ```ts
@@ -113,4 +133,13 @@ def context() -> ssl.SSLContext:
     strict.check_hostname = True
     strict.verify_mode = ssl.CERT_REQUIRED
     return strict
+```
+
+```rs
+use std::time::Duration;
+
+pub fn new_client() -> Result<reqwest::Client, String> {
+    let builder = reqwest::Client::builder().timeout(Duration::from_secs(5));
+    builder.danger_accept_invalid_certs(false).build()
+}
 ```

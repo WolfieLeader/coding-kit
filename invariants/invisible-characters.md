@@ -10,6 +10,8 @@ Checked by `no-invisible-characters` (TypeScript) and `invisiblechar` (Go).
 
 > **No Blood case:** neither the compiler nor the kit reads for them. `check-unicode.ts` of the repo kit does, in every file.
 
+> **No Rust case:** `rustc` denies bidirectional overrides (`text_direction_codepoint_in_literal`/`text_direction_codepoint_in_comment`), and `check-unicode.ts` checks invisible characters in every file.
+
 ## Bad: a zero-width space in a string
 
 ```ts

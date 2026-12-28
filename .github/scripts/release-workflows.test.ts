@@ -100,7 +100,7 @@ describe("release workflows", () => {
         .map((step) => step.trimEnd().replaceAll(/^(?:name:| *#).*\n/gm, ""));
     const kit = steps("kit.yml");
 
-    expect(kit).toHaveLength(6);
+    expect(kit).toHaveLength(7);
     expect(kit.filter((step) => !steps("publish.yml").includes(step))).toEqual([]);
   });
 

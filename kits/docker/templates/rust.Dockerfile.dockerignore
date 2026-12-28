@@ -1,0 +1,6 @@
+# Keep secrets, history and local Cargo artifacts out of the build.
+.git
+**/.env
+**/.env.*
+!**/.env.example
+/target

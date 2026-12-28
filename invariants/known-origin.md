@@ -6,6 +6,8 @@ Checked by `require-origin-check` (TypeScript), `origincheck` (Go) and `origin-c
 
 > **No Python case:** its kit has no rule to compare yet.
 
+> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+
 ## Bad: the end of the name is enough
 
 ```ts

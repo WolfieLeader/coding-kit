@@ -8,6 +8,8 @@ Checked by `require-server-input-validation` (TypeScript) and `connectvalidate` 
 
 > **No Blood case:** it has no RPC package. `req.json<T>()` refuses a body that is not a `T`.
 
+> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+
 ## Bad: a server with no validation
 
 ```ts

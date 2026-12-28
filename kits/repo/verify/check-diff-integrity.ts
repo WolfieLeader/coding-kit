@@ -23,14 +23,14 @@ export type DiffAudit = {
 };
 
 const TEST_FILE_RE =
-  /(?:^|\/)(?:__tests__\/.*|[^/]+\.(?:test|spec|e2e)\.[cm]?[tj]sx?|[^/]+_test\.(?:go|py)|test_[^/]+\.py)$/;
+  /(?:^|\/)(?:__tests__\/.*|[^/]+\.(?:test|spec|e2e)\.[cm]?[tj]sx?|[^/]+_test\.(?:go|py)|test_[^/]+\.py|tests\/[^/]+\.rs|[^/]+_test\.rs)$/;
 
 /** Files that decide what passes: an edit here can turn a check off for everyone. */
 const DECIDES_RE = new RegExp(
   [
     String.raw`^\.github/(?:workflows|actions|scripts)/`,
     String.raw`^\.(?:githooks|husky)/`,
-    String.raw`^scripts/(?:verify|verify-cli|verify-tla|feature-map|suite-lock|code-shape|install-blood|check-[^/]+)\.(?:[cm]?[tj]s|sh)$`,
+    String.raw`^scripts/(?:verify|verify-cli|verify-tla|feature-map|suite-lock|code-shape|install-blood|install-rust|check-[^/]+)\.(?:[cm]?[tj]s|sh)$`,
     String.raw`^scripts/file-size-exceptions\.txt$`,
     // Where the kit keeps them: a link such as `.githooks` runs them from here.
     String.raw`^kits/repo/(?:claude|githooks|verify)/`,
@@ -44,6 +44,8 @@ const DECIDES_RE = new RegExp(
     String.raw`(?:^|/)tsconfig(?:\.[^/]+)?\.json$`,
     String.raw`(?:^|/)(?:\.golangci|\.?hadolint|\.?kube-linter|actionlint|buf|sqlc|zizmor)\.ya?ml$`,
     String.raw`(?:^|/)\.tflint\.hcl$`,
+    String.raw`(?:^|/)(?:Cargo|(?:\.)?clippy|deny|(?:\.)?rustfmt|rust-toolchain)\.toml$`,
+    String.raw`(?:^|/)\.cargo/config\.toml$`,
     String.raw`(?:^|/)(?:architecture|helm_drain|kubernetes)_test\.go$`,
     String.raw`(?:^|/)(?:pyproject|\.?ruff|ty|uv|\.?pytest)\.toml$`,
     String.raw`(?:^|/)(?:\.?pytest\.ini|conftest\.py|test_architecture\.py)$`,
@@ -111,7 +113,7 @@ export function auditStrict(file: string, before: string, after: string): DiffAu
 }
 
 const SKIP_RE =
-  /\b(?:it|test|describe|suite)(?:\.\w+)*\.(?:skip|only|todo|fails|fixme|skipIf|runIf)\b|\b(?:xit|xdescribe|xtest|fit|fdescribe)\s*\(|\bt\.Skip(?:f|Now)?\s*\(|^\/\/go:build\s+ignore\b|\bpytest\.(?:mark\.(?:skip|xfail)|skip|xfail|importorskip)|@unittest\.(?:skip|expectedFailure)/;
+  /\b(?:it|test|describe|suite)(?:\.\w+)*\.(?:skip|only|todo|fails|fixme|skipIf|runIf)\b|\b(?:xit|xdescribe|xtest|fit|fdescribe)\s*\(|\bt\.Skip(?:f|Now)?\s*\(|^\/\/go:build\s+ignore\b|\bpytest\.(?:mark\.(?:skip|xfail)|skip|xfail|importorskip)|@unittest\.(?:skip|expectedFailure)|#\[\s*ignore\b/;
 
 /** An assertion that says which value is right. `toBeTruthy` and `toBeDefined` accept almost any. */
 const ASSERTION_RE = /\b(?:expect(?:\.\w+)?|assert\w*(?:\.\w+)?|require\.\w+|t\.(?:Error|Fatal)f?)\s*\(/g;

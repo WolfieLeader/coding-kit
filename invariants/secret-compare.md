@@ -6,6 +6,8 @@ Checked by `no-plain-secret-compare` (TypeScript), `secretequal` (Go) and `secre
 
 > **No Python case:** its kit has no rule to compare yet.
 
+> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+
 ## Bad: a caller's API key
 
 ```ts

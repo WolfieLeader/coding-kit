@@ -2,7 +2,7 @@
 
 A peer that stops answering must not hold a request, a goroutine or a connection forever. The caller sets the longest time it will wait.
 
-Checked by `require-fetch-deadline` (TypeScript), `httpclienttimeout` (Go), `S113` or `python-http-timeout` (Python) and `deadline-off` (Blood).
+Checked by `require-fetch-deadline` (TypeScript), `httpclienttimeout` (Go), `S113` or `python-http-timeout` (Python), `deadline-off` (Blood) and `rust-unbounded-client` or `clippy::disallowed_methods` (Rust).
 
 ## Bad: a call with no deadline
 
@@ -28,6 +28,12 @@ def load(url: str) -> requests.Response:
 
 > **No Blood case:** its client gives up after 60 seconds unless the code says otherwise.
 
+```rs
+pub fn load() -> reqwest::Client {
+    reqwest::Client::new() // bad
+}
+```
+
 ## Bad: a deadline that is switched off
 
 ```ts
@@ -51,6 +57,8 @@ pub fn timeout() -> http.ClientTimeout {
     http.ClientTimeout { connect_ms: 5_000, total_ms: 0 } // bad
 }
 ```
+
+> **No Rust case:** `reqwest::ClientBuilder` has no setting that switches a timeout back off; omitting `.timeout(...)` is the case above.
 
 ## Bad: a deadline on something else
 
@@ -97,6 +105,15 @@ async def restart(server: asyncio.Server, client: httpx.AsyncClient, url: str) -
 
 > **No Blood case:** its client gives up after 60 seconds unless the code says otherwise.
 
+```rs
+use std::time::Duration;
+
+pub fn restart() -> Result<reqwest::Client, String> {
+    let _shutdown_budget = Duration::from_secs(5);
+    reqwest::Client::builder().build() // bad
+}
+```
+
 ## Good: a deadline on the call
 
 ```ts
@@ -127,6 +144,14 @@ namespace app
 
 pub fn load(url: str) -> http.ClientRequest {
     http.ClientRequest.get(url).with_timeout(http.ClientTimeout { total_ms: 5_000 })
+}
+```
+
+```rs
+use std::time::Duration;
+
+pub fn load() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder().timeout(Duration::from_secs(5)).build()
 }
 ```
 
@@ -174,6 +199,16 @@ pub fn timeout(wait: u64) -> http.ClientTimeout {
 }
 ```
 
+```rs
+use std::time::Duration;
+
+pub fn new_client(wait: Duration) -> Result<reqwest::Client, String> {
+    let builder = reqwest::Client::builder();
+    let builder = builder.timeout(wait);
+    builder.build()
+}
+```
+
 ## Look-alike: the caller brings the deadline
 
 ```ts
@@ -217,6 +252,14 @@ pub fn load(url: str, timeout: http.ClientTimeout) -> http.ClientRequest {
 }
 ```
 
+```rs
+use std::time::Duration;
+
+pub fn load(timeout: Duration) -> Result<reqwest::Client, String> {
+    reqwest::Client::builder().timeout(timeout).build()
+}
+```
+
 ## Look-alike: a stream that must stay open, and says so
 
 > **No TypeScript case:** a stream passes the caller's `signal`, which is the case above.
@@ -240,6 +283,8 @@ namespace app
 
 pub fn timeout() -> http.ClientTimeout { http.ClientTimeout.streaming() }
 ```
+
+> **No Rust case:** streaming requests use a dedicated client or per-request timeout rather than a streaming preset.
 
 ## Look-alike: something else with the same name
 
@@ -272,4 +317,17 @@ namespace app
 pub struct Report { total_ms: u64 }
 
 pub fn empty() -> Report { Report { total_ms: 0 } }
+```
+
+```rs
+pub struct Client {
+    pub name: String,
+}
+
+impl Client {
+    #[must_use]
+    pub fn new() -> Self {
+        Self { name: String::new() }
+    }
+}
 ```

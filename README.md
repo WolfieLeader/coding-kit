@@ -115,6 +115,19 @@ Copy the kit's files from a tagged commit into your repository and run its tools
 </details>
 
 <details>
+<summary><b>By hand: Rust</b></summary>
+
+```bash
+sh kits/rust/scripts/install-rust.sh
+cp kits/rust/profiles/service/{rust-toolchain.toml,rustfmt.toml,clippy.toml,deny.toml} .
+cargo clippy --workspace --all-targets --locked -- -D warnings
+```
+
+[Kit docs](./kits/rust/README.md) · [Rules](./kits/rust/RULES.md)
+
+</details>
+
+<details>
 <summary><b>By hand: Blood</b></summary>
 
 ```bash
@@ -190,6 +203,7 @@ One example each, from the 103 custom TypeScript rules, the 41 custom Go analyze
 | [Kubernetes](./kits/kubernetes/RULES.md) | a Service that sends traffic before the app is ready |
 | [Terraform](./kits/terraform/RULES.md) | state with no lock, so two runs can overwrite each other |
 | [Blood](./kits/blood/RULES.md) | a missing filter that drops the `WHERE`, so a `DELETE` takes every row |
+| [Rust](./kits/rust/RULES.md) | `reqwest::Client::builder().build()` with no timeout, which hangs a task forever on a stalled peer |
 | [Repo](./kits/repo/RULES.md) | a sign-in bypass for tests that reaches the browser bundle |
 
 ## Products 📦
@@ -219,7 +233,7 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 | [**Kubernetes**](./kits/kubernetes/README.md) *(experimental)* | Kubernetes 1.38, Helm 4, `kubeconform`, `kube-linter` | Pod Security restricted checks, Helm values and graceful-drain test templates | Copy |
 | [**Terraform**](./kits/terraform/README.md) *(experimental)* | OpenTofu 1.13 / Terraform 1.17, TFLint 0.66 (`aws`, `google`, `azurerm`) | Decided rules, copyable `tflint/*.hcl`, `check-terraform.ts` for lock files, pins, state locking and secrets | Copy |
 | [**Blood**](./kits/blood/README.md) *(experimental)* | Blood 0.0.23 | A Blood package with 33 checks for what the compiler and linter accept: SQL (a `DELETE` with no `WHERE`, a misspelled column), attacks (a redirect to any site, a reset link from the `Host` header) and secrets, a comparison for rewrites, every `blood lint` rule decided, pinned installer | `blood pkg add` |
-| **Rust** *(planned)* | — | — | — |
+| [**Rust**](./kits/rust/README.md) | Rust 1.101.0 (Edition 2024), Clippy 0.1.101, `cargo-deny`, `cargo-nextest`, `cargo-llvm-cov`, `cargo-machete`, Opengrep | 258 `rustc` and 841 Clippy lints decided, `service`/`library`/`cli` profiles (`Cargo.lints.toml`, `clippy.toml`, `deny.toml`, `rustfmt.toml`, `rust-toolchain.toml`, `.cargo/config.toml`), 6 Opengrep security/reliability checks, Axum starter, pinned installer | Copy |
 
 ## What It Is, and What It Isn't 🧭
 

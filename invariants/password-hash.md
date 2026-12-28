@@ -6,6 +6,8 @@ Checked by `no-weak-crypto` (TypeScript), `passwordhash` (Go) and `weak-crypto` 
 
 > **No Python case:** `S324` reports MD5 and SHA-1, and nothing asks for a slow hash yet.
 
+> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+
 ## Bad: SHA-256 of a password
 
 ```ts

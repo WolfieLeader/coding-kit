@@ -1,0 +1,27 @@
+# The Rust kit's own Opengrep checks (kits/rust/opengrep/request-input.yaml).
+# Each rule has a documented severity, rationale, and tested examples in RULES.md.
+rules:
+  - rule: rust-sql-injection
+    severity: "🔴 Critical"
+    state: on
+    why: "Interpolating or concatenating values into SQL text allows an attacker to alter query structure, read tables, or delete rows."
+  - rule: rust-command-injection
+    severity: "🔴 Critical"
+    state: on
+    why: "Passing dynamic strings to a shell with -c turns untrusted input into shell commands."
+  - rule: rust-ssrf
+    severity: "🟠 High"
+    state: on
+    why: "Letting request input choose the destination URL of an outbound HTTP client exposes internal services and cloud metadata endpoints."
+  - rule: rust-path-traversal
+    severity: "🟠 High"
+    state: on
+    why: "Passing request input directly to filesystem APIs lets ../ sequences read or overwrite files outside the intended directory."
+  - rule: rust-tls-verify-off
+    severity: "🔴 Critical"
+    state: on
+    why: "Disabling TLS certificate or hostname verification lets any network attacker intercept or modify traffic."
+  - rule: rust-unbounded-client
+    severity: "🟠 High"
+    state: on
+    why: "An HTTP client built without a timeout can hold tasks, file descriptors, and connections open indefinitely when a peer stalls."

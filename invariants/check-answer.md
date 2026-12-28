@@ -6,6 +6,8 @@ Checked by `no-dropped-check` (TypeScript), `droppedcheck` (Go) and `dropped-che
 
 > **No Python case:** ty's `unused-coroutine` reports a check that nobody awaited, and nothing reports a dropped answer yet.
 
+> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+
 ## Bad: the signature is compared, and the code goes on
 
 ```ts

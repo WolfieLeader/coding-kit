@@ -2,7 +2,7 @@
 
 A value pasted into a query can change what the query does: the name `' OR true --` deletes every user. Send the value beside the text, and pick a column's name from a fixed list.
 
-Checked by `no-raw-sql-sinks` (TypeScript), `sqltext` (Go), `python-sql-injection` (Python) and `sql-text` (Blood).
+Checked by `no-raw-sql-sinks` (TypeScript), `sqltext` (Go), `python-sql-injection` (Python), `sql-text` (Blood) and `rust-sql-injection` or `clippy::disallowed_methods` (Rust).
 
 ## Bad: a value pasted into the text
 
@@ -47,6 +47,13 @@ pub fn remove(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
 }
 ```
 
+```rs
+pub fn remove(name: &str) -> sqlx::Query {
+    let text = format!("DELETE FROM users WHERE name = '{name}'");
+    sqlx::query(&text) // bad
+}
+```
+
 ## Bad: the same, through a driver with its own functions
 
 ```ts
@@ -85,6 +92,13 @@ def remove(db: Connection, name: str) -> None:
 
 > **No Blood case:** every driver is behind the one `sql` package.
 
+```rs
+pub fn remove(name: &str) -> sqlx::Query {
+    let text = format!("DELETE FROM users WHERE name = '{name}'");
+    sqlx::raw_sql(&text) // bad
+}
+```
+
 ## Bad: the caller names the column to sort by
 
 ```ts
@@ -122,6 +136,12 @@ namespace app
 
 pub fn sorted(order: str) -> sql.Query {
     sql"SELECT id FROM users ORDER BY ${sql.unsafe_raw(order)}" // bad
+}
+```
+
+```rs
+pub fn sorted(order: &str) -> sqlx::Query {
+    sqlx::query(&format!("SELECT id FROM users ORDER BY {order}")) // bad
 }
 ```
 
@@ -180,7 +200,19 @@ pub fn sorted(order: str, fields: Set<str>) -> sql.Query {
 }
 ```
 
+```rs
+pub fn sorted(order: &str, raw_fields: &str) -> Option<sqlx::Query> {
+    let fields: Vec<&str> = raw_fields.split(',').collect();
+    if !fields.contains(&order) {
+        return None;
+    }
+    Some(sqlx::query(&format!("SELECT id FROM users ORDER BY {order}"))) // bad
+}
+```
+
 ## Bad: the text goes through our own function
+
+> **Rust differs:** Opengrep's Rust SQL taint check is intra-procedural and does not follow dynamic query text into helper functions yet.
 
 ```ts
 import type { Client } from "pg";
@@ -239,6 +271,16 @@ pub fn remove(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
 }
 ```
 
+```rs
+fn run(text: &str) -> sqlx::Query {
+    sqlx::query(text)
+}
+
+pub fn remove(name: &str) -> sqlx::Query {
+    run(&format!("DELETE FROM users WHERE name = '{name}'")) // bad
+}
+```
+
 ## Good: the value beside the text
 
 ```ts
@@ -279,6 +321,12 @@ namespace app
 
 pub fn remove(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
     sql"DELETE FROM users WHERE name = $name".exec()?
+}
+```
+
+```rs
+pub fn remove(name: &str) -> sqlx::Query {
+    sqlx::query("DELETE FROM users WHERE name = $1").bind(name)
 }
 ```
 
@@ -328,6 +376,17 @@ pub fn sorted(by_name: bool) -> sql.Query {
 }
 ```
 
+```rs
+pub fn sorted(by_name: bool) -> sqlx::Query {
+    let text = if by_name {
+        "SELECT id FROM users ORDER BY name"
+    } else {
+        "SELECT id FROM users ORDER BY id"
+    };
+    sqlx::query(text)
+}
+```
+
 ## Look-alike: a long text in two parts
 
 ```ts
@@ -370,6 +429,12 @@ const ACTIVE: str = "WHERE active"
 
 pub fn stop() -> i64 needs { sql.Db } fails { sql.Error } {
     sql.exec("UPDATE users SET seen = true $ACTIVE", [])?
+}
+```
+
+```rs
+pub fn active() -> sqlx::Query {
+    sqlx::query(concat!("SELECT id FROM users ", "WHERE active"))
 }
 ```
 
@@ -429,5 +494,15 @@ pub fn sorted(column: str) -> sql.Query {
         _ => "id",
     }
     sql"SELECT id FROM users ORDER BY ${sql.unsafe_raw(order)}"
+}
+```
+
+```rs
+pub fn sorted(column: &str) -> Result<sqlx::Query, &'static str> {
+    const COLUMNS: &[&str] = &["id", "name"];
+    if !COLUMNS.contains(&column) {
+        return Err("no such column");
+    }
+    Ok(sqlx::query(&format!("SELECT id FROM users ORDER BY {column}")))
 }
 ```

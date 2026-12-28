@@ -57,6 +57,7 @@ terraform=https://releases.hashicorp.com/terraform/1.17.3
 tofu=https://github.com/opentofu/opentofu/releases/download/v1.13.13
 linters=https://github.com/terraform-linters
 astral=https://github.com/astral-sh
+machete=https://github.com/bnjbvr/cargo-machete/releases/download/v0.10.1
 
 if [ "$arch" = arm64 ]; then
 	direct squawk v2.77.0 "$squawk/squawk-darwin-arm64" 056e34f00423f8865a8f6620a926b21c99d90428e4dd39842fdb059b3a7e5af4 ""
@@ -70,6 +71,7 @@ if [ "$arch" = arm64 ]; then
 	direct uv 0.14.0 "$astral/uv/releases/download/0.14.0/uv-aarch64-apple-darwin.tar.gz" 9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1 uv-aarch64-apple-darwin/uv
 	direct ruff 0.17.8 "$astral/ruff/releases/download/0.17.8/ruff-aarch64-apple-darwin.tar.gz" 4a03725c823daa642e533db3a50b8d76b11149626ec39b0bcc1ad4b356704f5b ruff-aarch64-apple-darwin/ruff
 	direct ty 1.5.0 "$astral/ty/releases/download/1.5.0/ty-aarch64-apple-darwin.tar.gz" 96d7d389ffea673a1e5e2c4123a47eb59ea5726af0ffa120f9f7e3925afc2d0b ty-aarch64-apple-darwin/ty
+	direct cargo-machete 0.10.1 "$machete/cargo-machete-v0.10.1-aarch64-apple-darwin.tar.gz" 0659860970e26179d730d1a2e99fc6513e41fea122ad5451d7ae43234fc1ebab cargo-machete-v0.10.1-aarch64-apple-darwin/cargo-machete
 else
 	direct squawk v2.77.0 "$squawk/squawk-darwin-x64" cb4db3085c04657a28fbc6e3b3208dfce3d40385349b8731fd3afd1f7b662864 ""
 	direct opengrep v2.2.0 "$opengrep/opengrep_osx_x86" 764387bef0eab6ce0ce211c4e7c515530a772c1bd08c28e6863963bbe77035fc ""
@@ -82,4 +84,5 @@ else
 	direct uv 0.14.0 "$astral/uv/releases/download/0.14.0/uv-x86_64-apple-darwin.tar.gz" 07fdb9ee2c47f75a690aa112499a47795d16f4d4c6003e1fb039d129a7f75f45 uv-x86_64-apple-darwin/uv
 	direct ruff 0.17.8 "$astral/ruff/releases/download/0.17.8/ruff-x86_64-apple-darwin.tar.gz" 5e195932481573e33ff329a081bf115d0f6aa551d81375810e6a23dcdedf6fb4 ruff-x86_64-apple-darwin/ruff
 	direct ty 1.5.0 "$astral/ty/releases/download/1.5.0/ty-x86_64-apple-darwin.tar.gz" 64919a4531c11e0af258d966fd0f87cb8e9db60d708885be50be695f2dce80ca ty-x86_64-apple-darwin/ty
+	direct cargo-machete 0.10.1 "$machete/cargo-machete-v0.10.1-x86_64-apple-darwin.tar.gz" 19c7384d636a27032ff0b4695b67e79b75a366e5c0573b220bd12bc71b59b435 cargo-machete-v0.10.1-x86_64-apple-darwin/cargo-machete
 fi

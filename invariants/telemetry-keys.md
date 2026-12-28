@@ -8,6 +8,8 @@ Checked by `safe-telemetry-keys` (TypeScript) and `telemetrykeys` (Go).
 
 > **No Blood case:** `metric-label` reads the labels of a metric, and nothing reads the names on a span yet.
 
+> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+
 ## Bad: personal data on a span
 
 ```ts

@@ -6,6 +6,8 @@ Checked by `no-public-cache-with-cookie` (TypeScript), `sharedcache` (Go) and `s
 
 > **No Python case:** its kit has no rule to compare yet.
 
+> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+
 ## Bad: an answer from the session is public
 
 ```ts

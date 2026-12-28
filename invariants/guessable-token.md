@@ -6,6 +6,8 @@ Checked by `no-restricted-properties` (TypeScript), `G404` (Go) and `weak-crypto
 
 > **No Python case:** `S311` is off, because it reports each use of `random`, and its kit has no rule that asks what the number is for yet.
 
+> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+
 ## Bad: a reset token from a fast generator
 
 ```ts

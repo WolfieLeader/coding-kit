@@ -6,6 +6,8 @@ Checked by `no-stale-write` (TypeScript), `stalewrite` (Go) and `stale-write` (B
 
 > **No Python case:** its kit has no rule to compare yet.
 
+> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+
 ## Bad: a balance is read, and written back smaller
 
 ```ts

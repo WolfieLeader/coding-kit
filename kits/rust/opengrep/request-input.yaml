@@ -1,0 +1,297 @@
+# Security rules for Rust services, libraries, and CLIs enforced via Opengrep 2.2.0.
+#
+#   opengrep scan --config kits/rust/opengrep/request-input.yaml --no-rewrite-rule-ids --error .
+rules:
+  - id: rust-sql-injection
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      Dynamic SQL text built with format! or string concatenation opens SQL injection.
+      Pass a static query literal and bind values with `.bind(...)` or `sqlx::query!`.
+    metadata:
+      category: security
+      cwe: "CWE-89: SQL Injection"
+    mode: taint
+    pattern-sources:
+      - pattern: format!(...)
+      - patterns:
+          - pattern: $A + $B
+          - metavariable-regex:
+              metavariable: $B
+              regex: ^(?!").+
+      - pattern: $S.push_str(...)
+    pattern-sanitizers:
+      - patterns:
+          - pattern-either:
+              - pattern: format!($FMT)
+              - pattern: format!($FMT, ...)
+          - pattern-inside: |
+              const $LIST: $TY = $INIT;
+              ...
+              if !$LIST.contains(&$X) {
+                  ...
+              }
+              ...
+    pattern-sinks:
+      - pattern: sqlx::query($Q)
+      - pattern: sqlx::query_as($Q)
+      - pattern: sqlx::query_scalar($Q)
+      - pattern: sqlx::raw_sql($Q)
+      - pattern: $DB.execute($Q, ...)
+      - pattern: $DB.query($Q, ...)
+      - pattern: $DB.query_one($Q, ...)
+      - pattern: $DB.query_opt($Q, ...)
+      - pattern: $DB.fetch_all($Q)
+      - pattern: $DB.fetch_one($Q)
+
+  - id: rust-command-injection
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      Dynamic script passed to a shell (`sh -c`) opens command injection.
+      Execute the target program directly with `Command::new("program").arg("--").arg(value)`.
+    metadata:
+      category: security
+      cwe: "CWE-78: OS Command Injection"
+    mode: taint
+    pattern-sources:
+      - pattern: format!(...)
+      - patterns:
+          - pattern: $A + $B
+          - metavariable-regex:
+              metavariable: $B
+              regex: ^(?!").+
+      - pattern: $S.push_str(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $CMD::new($SHELL).arg("-c").arg($SCRIPT)
+              - pattern: $CMD::new($SHELL).args(["-c", $SCRIPT])
+              - pattern: $CMD::new($SHELL).args(&["-c", $SCRIPT])
+              - patterns:
+                  - pattern-inside: |
+                      let mut $C = $CMD::new($SHELL);
+                      ...
+                  - pattern-either:
+                      - pattern: $C.arg("-c").arg($SCRIPT)
+                      - pattern: $C.args(["-c", $SCRIPT])
+                      - pattern: $C.args(&["-c", $SCRIPT])
+          - metavariable-regex:
+              metavariable: $CMD
+              regex: ^(?:(?:std|tokio)::process::)?Command$
+          - metavariable-regex:
+              metavariable: $SHELL
+              regex: ^"(?:/bin/|/usr/bin/)?(?:sh|bash|dash|zsh|ash)"$
+          - focus-metavariable: $SCRIPT
+
+  - id: rust-ssrf
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      Request input controls the outbound HTTP URL (SSRF), which can reach internal services
+      or cloud metadata endpoints. Keep the origin fixed (`format!("https://api.example.com/items/{id}")`)
+      or parse with `url::Url` and verify `host_str()` against an allowlist first.
+    metadata:
+      category: security
+      cwe: "CWE-918: Server-Side Request Forgery (SSRF)"
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-inside: |
+              fn $FN(..., $EX($VAR): $EX<$TY>, ...) {
+                  ...
+              }
+          - metavariable-regex:
+              metavariable: $EX
+              regex: ^(?:Query|Path|Json|Form)$
+          - pattern: $VAR
+      - patterns:
+          - pattern-inside: |
+              async fn $FN(..., $EX($VAR): $EX<$TY>, ...) {
+                  ...
+              }
+          - metavariable-regex:
+              metavariable: $EX
+              regex: ^(?:Query|Path|Json|Form)$
+          - pattern: $VAR
+      - patterns:
+          - pattern-inside: |
+              fn $FN(..., $EX($VAR): $EX<$TY>, ...) -> $RET {
+                  ...
+              }
+          - metavariable-regex:
+              metavariable: $EX
+              regex: ^(?:Query|Path|Json|Form)$
+          - pattern: $VAR
+      - patterns:
+          - pattern-inside: |
+              async fn $FN(..., $EX($VAR): $EX<$TY>, ...) -> $RET {
+                  ...
+              }
+          - metavariable-regex:
+              metavariable: $EX
+              regex: ^(?:Query|Path|Json|Form)$
+          - pattern: $VAR
+      - patterns:
+          - pattern: $HEADERS.get(...)
+          - metavariable-regex:
+              metavariable: $HEADERS
+              regex: ^(?:headers|header_map|req_headers)$
+      - patterns:
+          - pattern: $E
+          - metavariable-regex:
+              metavariable: $E
+              regex: ^format!\(\s*"https?://[^"/]*\{
+      - pattern: $REQ.uri()
+    pattern-sanitizers:
+      - patterns:
+          - pattern: $E
+          - metavariable-regex:
+              metavariable: $E
+              regex: ^format!\(\s*"https?://[^/{}"\s]+/
+      - patterns:
+          - pattern-inside: |
+              if <... $U.host_str() ...> { ... }
+              ...
+          - pattern: $U
+      - patterns:
+          - pattern-inside: |
+              if <... !$ALLOWED.contains($X) ...> { ... return ...; }
+              ...
+          - pattern: $X
+      - patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(?:safe|allowed|validate)_(?:url|origin|host)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $CLIENT.$METHOD($U)
+              - pattern: reqwest::get($U)
+          - metavariable-regex:
+              metavariable: $METHOD
+              regex: ^(?:get|post|put|patch|delete|head)$
+          - focus-metavariable: $U
+      - patterns:
+          - pattern: $CLIENT.request($M, $U)
+          - focus-metavariable: $U
+
+  - id: rust-path-traversal
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      Request input reaches a filesystem path (path traversal), so `../` can read or overwrite
+      files outside the intended directory. Use `Path::new(&input).file_name()` or canonicalize
+      and verify `resolved.starts_with(root)` before opening the file.
+    metadata:
+      category: security
+      cwe: "CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-inside: |
+              fn $FN(..., $EX($VAR): $EX<$TY>, ...) {
+                  ...
+              }
+          - metavariable-regex:
+              metavariable: $EX
+              regex: ^(?:Query|Path|Json|Form)$
+          - pattern: $VAR
+      - patterns:
+          - pattern-inside: |
+              async fn $FN(..., $EX($VAR): $EX<$TY>, ...) {
+                  ...
+              }
+          - metavariable-regex:
+              metavariable: $EX
+              regex: ^(?:Query|Path|Json|Form)$
+          - pattern: $VAR
+      - patterns:
+          - pattern-inside: |
+              fn $FN(..., $EX($VAR): $EX<$TY>, ...) -> $RET {
+                  ...
+              }
+          - metavariable-regex:
+              metavariable: $EX
+              regex: ^(?:Query|Path|Json|Form)$
+          - pattern: $VAR
+      - patterns:
+          - pattern-inside: |
+              async fn $FN(..., $EX($VAR): $EX<$TY>, ...) -> $RET {
+                  ...
+              }
+          - metavariable-regex:
+              metavariable: $EX
+              regex: ^(?:Query|Path|Json|Form)$
+          - pattern: $VAR
+    pattern-sanitizers:
+      - pattern: $P.file_name()
+      - patterns:
+          - pattern-inside: |
+              if <... !$P.starts_with($ROOT) ...> { ... return ...; }
+              ...
+          - pattern: $P
+      - patterns:
+          - pattern-inside: |
+              if <... $P.starts_with($ROOT) ...> { ... }
+          - pattern: $P
+      - patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(?:safe_path|resolve_inside|resolve_within)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: std::fs::$F($P, ...)
+              - pattern: tokio::fs::$F($P, ...)
+              - pattern: fs::$F($P, ...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(?:read|read_to_string|write|remove_file|remove_dir|remove_dir_all|copy|rename|metadata|read_dir)$
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-either:
+              - pattern: File::open($P)
+              - pattern: File::create($P)
+              - pattern: std::fs::File::open($P)
+              - pattern: std::fs::File::create($P)
+              - pattern: tokio::fs::File::open($P)
+              - pattern: tokio::fs::File::create($P)
+          - focus-metavariable: $P
+
+  - id: rust-tls-verify-off
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      TLS certificate or hostname verification is disabled. Remove `danger_accept_invalid_certs(true)`
+      and `danger_accept_invalid_hostnames(true)`, and trust private CAs with `add_root_certificate`.
+    metadata:
+      category: security
+      cwe: "CWE-295: Improper Certificate Validation"
+    pattern-either:
+      - pattern: $B.danger_accept_invalid_certs(true)
+      - pattern: $B.danger_accept_invalid_hostnames(true)
+
+  - id: rust-unbounded-client
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      HTTP client built without a request timeout can hang indefinitely on a stalled peer.
+      Set `.timeout(Duration::from_secs(...))` on `reqwest::Client::builder()`.
+    metadata:
+      category: reliability
+      cwe: "CWE-400: Uncontrolled Resource Consumption"
+    mode: taint
+    pattern-sources:
+      - pattern: reqwest::Client::builder()
+      - pattern: reqwest::ClientBuilder::new()
+      - pattern: reqwest::Client::new()
+      - pattern: reqwest::get(...)
+    pattern-sanitizers:
+      - pattern: $B.timeout(...)
+    pattern-sinks:
+      - pattern: $B.build()
+      - pattern: reqwest::Client::new()
+      - pattern: reqwest::get(...)
