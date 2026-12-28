@@ -1,23 +1,33 @@
 name: Release Go module
 
-# A tag `kits/go/<module>/vX.Y.Z` releases that Go module (`kits/go/analyzers` is the Go analyzers, `go tool coding-kit`).
-# Go has no upload step: the tag is the release, and proxy.golang.org serves it once asked (https://go.dev/doc/modules/publishing).
-# - `module` refuses a tag whose commit is not on main or whose module changelog has no `## X.Y.Z`
-#   notes, tests the module at the tag, then asks proxy.golang.org for the version so `go get` and
-#   the checksum database have it at once.
+# A maintainer runs it by hand on main, and it releases one Go module (`kits/go/analyzers` is the Go analyzers,
+# `go tool coding-kit`). Go has no upload step: the tag `kits/go/<module>/vX.Y.Z` is the release, and
+# proxy.golang.org serves it once asked (https://go.dev/doc/modules/publishing).
+# - `module` refuses a version whose tag exists or whose module changelog has no `## X.Y.Z` notes, and one
+#   that Go can't serve, then tests the module.
 # - `release` writes the GitHub Release `coding-kit-go@vX.Y.Z` (`coding-kit-validate-go@vX.Y.Z` for `validate`, and
-#   `kits/go/<module>@vX.Y.Z` for any other module) from those notes, never marked Latest (the npm package keeps it);
-#   the README's Go module badge finds it by that name.
+#   `kits/go/<module>@vX.Y.Z` for any other module) from those notes, which creates the tag. It is never marked Latest
+#   (the npm package keeps it); the README's Go module badge finds it by that name.
+# - `proxy` asks proxy.golang.org for the version, so `go get` and the checksum database have it at once. It is a job of
+#   its own, so no Go command runs beside a token that can write.
 # npm releases stay in publish.yml, the file npm Trusted Publishing is bound to.
 on:
-  push:
-    tags:
-      - "kits/go/*/v*.*.*"
+  workflow_dispatch:
+    inputs:
+      module:
+        description: Folder of the Go module
+        type: choice
+        required: true
+        options: [kits/go/analyzers, kits/go/validate]
+      version:
+        description: Version without the v. Empty takes the first one in the module's CHANGELOG.md
+        type: string
+        required: false
 
 permissions: {}
 
 concurrency:
-  group: release-go-${{ github.ref }}
+  group: release-go-${{ inputs.module }}
   cancel-in-progress: false
 
 defaults:
@@ -26,47 +36,88 @@ defaults:
 
 jobs:
   module:
-    name: Test the module and publish it to the Go proxy
+    name: Test the module
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
+    outputs:
+      module: ${{ steps.version.outputs.module }}
+      version: ${{ steps.version.outputs.version }}
+      go_module: ${{ steps.version.outputs.go_module }}
+    env:
+      MODULE: ${{ inputs.module }}
     steps:
+      - name: Refuse any ref but main
+        run: |
+          if [ "${GITHUB_REF:-}" != "refs/heads/main" ]; then
+            echo "::error::Refusing to release from ${GITHUB_REF:-an unknown ref}: run this workflow on main."
+            exit 1
+          fi
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Verify tagged commit is on main
-        run: |
-          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::Refusing to release tag ${GITHUB_REF_NAME}: commit ${GITHUB_SHA} is not on origin/main."
-            exit 1
-          fi
       - name: Install pinned tools (fresh checksum-verified download)
         run: |
           PREFIX="$RUNNER_TEMP/tools" sh kits/repo/tools/ubuntu.sh
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
-      - name: Verify the module changelog has notes for the tag
-        run: node .github/scripts/release-notes.ts "$GITHUB_REF_NAME" > /dev/null
-      - name: Test the module
-        run: cd "${GITHUB_REF_NAME%/v*}" && go test ./...
-      - name: Publish the version to proxy.golang.org
+      - name: Read the version, and check that it has changelog notes
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          module=$(cd "${GITHUB_REF_NAME%/v*}" && go list -m)
-          cd "$RUNNER_TEMP"
-          GOPROXY=https://proxy.golang.org go list -m "$module@${GITHUB_REF_NAME##*/}"
+          if [ ! -f "$MODULE/go.mod" ]; then
+            echo "::error::$MODULE has no go.mod."
+            exit 1
+          fi
+          version="${INPUT_VERSION:-$(awk '/^## / {print $2; exit}' "$MODULE/CHANGELOG.md")}"
+          node .github/scripts/release-notes.ts "$MODULE/v$version" > /dev/null
+          go_module=$(cd "$MODULE" && go list -m)
+          # Go takes the build metadata off a version, and then finds no tag: https://go.dev/ref/mod#versions
+          if [[ "$version" == *+* ]]; then
+            echo "::error::Go can't serve $version: a module version has no build metadata (+...)."
+            exit 1
+          fi
+          # https://go.dev/ref/mod#major-version-suffixes
+          major="${version%%.*}"
+          if [[ "$major" != [01] && "$go_module" != */"v$major" ]]; then
+            echo "::error::Go can't serve $version: the module path $go_module has to end in /v$major."
+            exit 1
+          fi
+          {
+            echo "module=$MODULE"
+            echo "version=$version"
+            echo "go_module=$go_module"
+          } >> "$GITHUB_OUTPUT"
+      - name: Refuse a version that is already released
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # For a tag that exists GitHub ignores the release's target, so the release would name another commit.
+          existing=$(git ls-remote --tags origin "refs/tags/$MODULE/v$VERSION")
+          if [ -n "$existing" ]; then
+            echo "::error::The tag $MODULE/v$VERSION already exists."
+            exit 1
+          fi
+      - name: Test the module
+        run: cd "$MODULE" && go test ./...
 
   release:
     name: Write GitHub Release from changelog
     needs: module
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      contents: write # Required to create or edit the GitHub Release for this tag.
+      contents: write # Required to create the tag, and to create or edit its GitHub Release.
+    env:
+      MODULE: ${{ needs.module.outputs.module }}
+      VERSION: ${{ needs.module.outputs.version }}
     steps:
-      - name: Check out tagged commit
+      - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -76,27 +127,59 @@ jobs:
           node-version: "26"
           package-manager-cache: false
       - name: Extract release notes
-        run: node .github/scripts/release-notes.ts "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+        run: node .github/scripts/release-notes.ts "$MODULE/v$VERSION" > "$RUNNER_TEMP/notes.md"
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          version="${GITHUB_REF_NAME##*/}"
-          module="${GITHUB_REF_NAME%/v*}"
-          title="$module@$version"
-          if [[ "$module" == kits/go/analyzers ]]; then
-            title="coding-kit-go@$version"
-          elif [[ "$module" == kits/go/validate ]]; then
-            title="coding-kit-validate-go@$version"
+          tag="$MODULE/v$VERSION"
+          title="$MODULE@v$VERSION"
+          if [[ "$MODULE" == kits/go/analyzers ]]; then
+            title="coding-kit-go@v$VERSION"
+          elif [[ "$MODULE" == kits/go/validate ]]; then
+            title="coding-kit-validate-go@v$VERSION"
           fi
-          args=(--verify-tag --latest=false --title "$title" --notes-file "$RUNNER_TEMP/notes.md")
-          if [[ "${version%%+*}" == *-* ]]; then
+          args=(--target "$GITHUB_SHA" --latest=false --title "$title" --notes-file "$RUNNER_TEMP/notes.md")
+          if [[ "${VERSION%%+*}" == *-* ]]; then
             args+=(--prerelease)
           fi
-          # A re-run edits the release it already made instead of failing.
-          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release edit "$GITHUB_REF_NAME" "${args[@]}"
-          else
-            gh release create "$GITHUB_REF_NAME" "${args[@]}"
+          tag_commit() { gh api "repos/$GH_REPO/commits/tags/$tag" --jq .sha; }
+          refuse_unless_tested() {
+            if [ "$1" != "$GITHUB_SHA" ]; then
+              echo "::error::The tag $tag is at $1, not at the tested commit $GITHUB_SHA."
+              exit 1
+            fi
+          }
+          # For a tag that exists GitHub ignores the target, and somebody may have pushed one since the first job.
+          if found=$(tag_commit 2> "$RUNNER_TEMP/tag.log"); then
+            refuse_unless_tested "$found"
+          elif ! grep -qE 'HTTP (404|422)' "$RUNNER_TEMP/tag.log"; then
+            cat "$RUNNER_TEMP/tag.log"
+            echo "::error::GitHub didn't say whether it has the tag $tag."
+            exit 1
           fi
+          # A re-run edits the release it already made instead of failing.
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release edit "$tag" "${args[@]}"
+          else
+            gh release create "$tag" "${args[@]}"
+          fi
+          # Asked again, because a tag can also come between the first answer and the release.
+          found=$(tag_commit)
+          refuse_unless_tested "$found"
+
+  proxy:
+    name: Ask the Go proxy for the version
+    needs: [module, release]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Publish the version to proxy.golang.org
+        # The runner's own Go is enough: it only asks for the version, and builds nothing.
+        run: GOPROXY=https://proxy.golang.org go list -m "$GO_MODULE@v$VERSION"
+        env:
+          GO_MODULE: ${{ needs.module.outputs.go_module }}
+          VERSION: ${{ needs.module.outputs.version }}

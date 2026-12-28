@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import process from "node:process";
 
 // Release notes come from the `## <version>` section of the changelog. The publish workflows run this
-// before they build a tag and again to write the GitHub Release, so a tag without notes never ships.
+// before they build a version and again to write the GitHub Release, so a version without notes never ships.
 // A `v<version>` tag releases the npm package; a `<dir>/v<version>` tag releases the Go module
 // (https://go.dev/ref/mod#vcs-version) or the Blood package in `<dir>`, whose notes live in
 // `<dir>/CHANGELOG.md`. A Go module has its version only in the tag. The other two also write it in
@@ -10,6 +10,9 @@ import process from "node:process";
 
 const PACKAGE_JSON = "kits/typescript/coding-kit/package.json";
 const CHANGELOG = "kits/typescript/coding-kit/CHANGELOG.md";
+// The expression that https://semver.org suggests, without its groups.
+const SEMVER =
+  /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?$/;
 
 export function releaseNotes(input: {
   readonly tag: string;
@@ -21,6 +24,9 @@ export function releaseNotes(input: {
   const file = input.changelogPath ?? CHANGELOG;
   if (input.tag !== `v${input.version}`) {
     throw new Error(`Tag ${input.tag} does not match ${input.manifestPath ?? PACKAGE_JSON} version ${input.version}.`);
+  }
+  if (!SEMVER.test(input.version)) {
+    throw new Error(`${JSON.stringify(input.version)} is not a semantic version, such as 1.2.3 or 1.2.3-rc.1.`);
   }
   const lines = input.changelog.split("\n").map((line) => line.trimEnd());
   const start = lines.indexOf(`## ${input.version}`);
@@ -56,7 +62,12 @@ function notesForTag(tag: string): string {
       throw new Error(`Tag ${tag} is not <dir>/v<version> with a ${dir}/go.mod or a ${manifestPath}.`);
     }
     const version = versionTag.slice(1);
-    return releaseNotes({ tag: versionTag, version, changelog: readFileSync(changelogPath, "utf8"), changelogPath });
+    return releaseNotes({
+      tag: versionTag,
+      version,
+      changelog: readFileSync(changelogPath, "utf8"),
+      changelogPath,
+    });
   }
   const pkg: unknown = JSON.parse(readFileSync(PACKAGE_JSON, "utf8"));
   const version = typeof pkg === "object" && pkg !== null && "version" in pkg ? pkg.version : undefined;

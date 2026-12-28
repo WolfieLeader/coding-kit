@@ -149,6 +149,7 @@ describe("Claude Code settings template", () => {
         const secrets = [".env", ".env.local", ".env.production.local", ".env.staging", ".env.production"]
           .concat([".env.development", ".env.test", ".dev.vars", ".dev.vars.local", ".dev.vars.staging"])
           .concat([".dev.vars.production", "tls.pem", "AuthKey.p8", "cert.p12", "tls.key"])
+          .concat([".pypirc", ".cargo/credentials.toml", ".cargo/credentials"])
           .concat(["terraform.tfstate", "terraform.tfstate.backup", "terraform.tfstate.1700000000.backup"]);
         expect(secrets.filter((name) => !isReadDenied(settings, folder + name))).toStrictEqual([]);
       },
@@ -279,11 +280,25 @@ describe("Claude Code settings template", () => {
     "gh api repos/example/app/git/refs -f ref=refs/tags/v0.5.0 -f sha=abc",
     "gh api -X POST /repos/example/app/git/refs --input ref.json",
     "gh api repos/example/app/releases -f tag_name=v0.5.0",
+    // A workflow that a person starts by hand can release or deploy.
+    "gh workflow run",
+    "gh workflow run publish.yml --ref main",
+    "gh workflow -R example/app run publish.yml",
+    "gh workflow --repo example/app run publish.yml -f version=0.5.0",
+    "gh api -X POST repos/example/app/actions/workflows/publish.yml/dispatches -f ref=main",
+    "gh api /repos/example/app/dispatches -f event_type=release",
     "npm publish",
     "npm publish --access public",
     "pnpm publish",
     "pnpm --filter coding-kit publish --no-git-checks",
     "pnpm -r publish",
+    "uv publish",
+    "uv publish --token xyz",
+    "twine upload dist/*",
+    "cargo publish",
+    "cargo publish --locked",
+    "cargo +nightly publish",
+    "cargo +1.101.0 publish --workspace",
     "git reset --hard",
     "git reset --hard origin/main",
     "git -C ../other reset --hard HEAD~1",
@@ -470,6 +485,11 @@ describe("Claude Code settings template", () => {
     "npm pack --dry-run",
     "npm view coding-kit version",
     "pnpm --filter coding-kit build",
+    "uv build",
+    "uv sync --locked",
+    "twine check dist/*",
+    "cargo package --locked",
+    "cargo check --workspace",
     "git reset --soft HEAD~1",
     "git reset HEAD src/a.ts",
     "git clean -nd",
@@ -492,6 +512,12 @@ describe("Claude Code settings template", () => {
     "gh release download v0.5.0",
     "gh api repos/example/app/releases/latest",
     "gh api repos/example/app/git/ref/heads/main",
+    "gh workflow list",
+    "gh workflow view publish.yml",
+    "gh workflow -R example/app view publish.yml",
+    "gh run list --workflow publish.yml",
+    "gh run watch 12",
+    "gh api repos/example/app/actions/workflows/publish.yml/runs",
     "git checkout -b fix/new",
     "git checkout main",
     "git -C ../other checkout main",
