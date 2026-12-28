@@ -1,4 +1,5 @@
 import type { AstNode, RuleContext, RuleModule, RuleVisitor, RuleVisitorWithHooks } from "./ast.ts";
+import { RTL } from "./rules/isolate-names.ts";
 import { DECLARES_TEST } from "./rules/no-leaky-test-globals.ts";
 
 export type RulePrecheck = (text: string, filename: string, options: readonly unknown[]) => boolean;
@@ -89,7 +90,10 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
   "effect-pipe": (text) => mentions(text, ["pipe", "Effect", "effect", "Option", "Exit"]),
   "effect-error-channel": (text) => mentions(text, ["effect", "Effect"]),
   "effect-no-legacy-v3": (text) => mentions(text, ["effect", "Effect"]),
-  "try-holds-only-io": (text) => mentions(text, ["effect", "Effect"]),
+  "try-holds-only-io": (text, _filename, [given]) => {
+    const { importedWrappers = {} } = (given ?? {}) as { readonly importedWrappers?: Readonly<Record<string, number>> };
+    return mentions(text, ["effect", "Effect", ...Object.keys(importedWrappers)]);
+  },
   "no-redacted-value": (text) => mentions(text, ["Redacted", "effect"]),
   "require-catch-binding": (text) => mentions(text, ["catch"]),
   "no-json-parse-cast": (text) => mentions(text, ["parse"]),
@@ -196,6 +200,10 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
   "no-boolean-sort-comparator": (text) => mentions(text, ["sort", "toSorted"]),
   "require-readable-spacing": (_text, filename) => !filename.endsWith(".d.ts"),
   "no-leaky-test-globals": (text) => matches(text, DECLARES_TEST),
+  "reuse-intl": (text) => mentions(text, ["Intl", "toLocale"]),
+  // JSX text may write a letter as `&#1488;`.
+  "isolate-names": (text) => matches(text, RTL) || text.includes("&#"),
+  "no-pooled-session-state": (text) => mentions(text, ["sql", "query", "Raw", "exec", "prepare", "raw", "unsafe"]),
   "slow-test-reason": (text) => mentions(text, ["slow", "setTimeout"]),
   "no-real-time-wait-in-tests": (text) =>
     mentions(text, [
@@ -221,6 +229,7 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
  */
 const DISCOVERY_OPTIONS: Readonly<Record<string, readonly unknown[]>> = {
   "import-boundaries": [{ policies: [{ files: ["**"], patterns: [{ regex: "^x$", message: "x" }] }] }],
+  "isolate-names": [{ names: ["x"] }],
   "no-restricted-import-names": [{ paths: [{ name: "x", importNames: ["x"], message: "x" }] }],
 };
 

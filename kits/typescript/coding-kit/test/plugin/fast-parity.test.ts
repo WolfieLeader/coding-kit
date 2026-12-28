@@ -33,9 +33,9 @@ function runOxlintJson(configPath: string, files: readonly string[], cwd: string
 }
 
 describe("codingKitPlugin metadata", () => {
-  it("exports plugin name 'coding-kit' and all 100 rules with docs and messages", () => {
+  it("exports plugin name 'coding-kit' and all 103 rules with docs and messages", () => {
     expect(codingKitPlugin.meta.name).toBe("coding-kit");
-    expect(Object.keys(codingKitPlugin.rules)).toHaveLength(100);
+    expect(Object.keys(codingKitPlugin.rules)).toHaveLength(103);
     expect(codingKitPlugin.rules).toBe(codingKitRules);
 
     for (const [name, rule] of Object.entries(codingKitPlugin.rules)) {
@@ -81,6 +81,8 @@ describe("createOnce fast-path parity and spacing/oxfmt idempotency", () => {
         rulesConfig[`coding-kit/${ruleName}`] = ["error", { disallowJit: true }];
       } else if (ruleName === "deep-module-boundaries") {
         rulesConfig[`coding-kit/${ruleName}`] = ["error", { roots: ["modules"] }];
+      } else if (ruleName === "isolate-names") {
+        rulesConfig[`coding-kit/${ruleName}`] = ["error", { names: ["customerName"] }];
       } else if (ruleName === "import-boundaries") {
         rulesConfig[`coding-kit/${ruleName}`] = [
           "error",
@@ -102,6 +104,15 @@ describe("createOnce fast-path parity and spacing/oxfmt idempotency", () => {
       {
         name: "plain.ts",
         content: "export function add(a: number, b: number): number {\n  return a + b;\n}\n",
+      },
+      {
+        name: "labels.tsx",
+        content: [
+          "export const Greeting = ({ customerName }: { customerName: string }) => <p>שלום {customerName}</p>;",
+          "export const price = (n: number) => new Intl.NumberFormat().format(n);",
+          'export const listen = (client: any) => client.query("LISTEN orders");',
+          "",
+        ].join("\n"),
       },
       {
         name: "zod-mini.ts",

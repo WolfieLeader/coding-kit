@@ -44,3 +44,5 @@ Two options name fields that a log must have. Both are empty at first, and neith
 A spread counts for the fields that this file shows: `{ ...ctx }` has an `orgId` when `const ctx = { orgId }` is there, and hasn't when `ctx` comes from a parameter or another file. Write `{ ...ctx, orgId }` then.
 
 `allowConsole: true` lets `console.log()` pass, for a command-line program.
+
+`checkPages: true` holds the `console.error` and `console.warn` of a page to the rule as well, for a page whose console goes to a log of yours. A command may still print.

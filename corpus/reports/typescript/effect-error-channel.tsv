@@ -248,6 +248,7 @@ real	anomalyco/opencode/packages/http-recorder/src/websocket/recorder.ts:329:19	
 -	anomalyco/opencode/packages/server/script/workerd-machine-link.ts:287:30
 -	anomalyco/opencode/packages/server/script/workerd-machine-link.ts:302:28
 -	anomalyco/opencode/packages/server/src/handlers/persistent-pty-handoff.ts:40:14
+real	anomalyco/opencode/packages/server/src/handlers/persistent-pty-handoff.ts:68:5	`Exit.isFailure(exit) ? reset : Effect.void` in `onExit` is what `Effect.onError` does, without the empty branch
 -	anomalyco/opencode/packages/server/src/workerd.ts:183:36
 -	anomalyco/opencode/packages/server/src/workerd.ts:185:41
 dropped	anomalyco/opencode/packages/server/test/schema-error.test.ts:18:28	several stubs die with the same bare "unused"; an Error would show which. Tests may fail with any value

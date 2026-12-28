@@ -1,4 +1,6 @@
 import {
+  calledFunction,
+  findVariable,
   FUNCTION_TYPES,
   getIdentifierName,
   getMemberPropertyName,
@@ -8,6 +10,7 @@ import {
   nameOf,
   unwrapExpression,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
 
@@ -26,11 +29,20 @@ const NON_SCHEMA_PARSERS = new Set(["JSON", "URL", "Date", "Number", "DateTime",
 interface TryHoldsOnlyIoOptions {
   /** Helpers that do the I/O themselves: `parsedRows` in `parsedRows.parse(query)`. */
   readonly wrappers?: readonly string[];
+  /** Imported functions that run a callback in `try`, each with the place of that callback: `{ dbQuery: 0 }`. */
+  readonly importedWrappers?: Readonly<Record<string, number>>;
+}
+
+/** What the rule knows of a file while it looks for the `try` around a call. */
+interface File {
+  readonly context: RuleContext;
+  readonly effectNames: ReadonlySet<string>;
+  readonly importedWrappers: ReadonlyMap<string, number>;
 }
 
 const EFFECT_RUNNER = /^run(?:Promise|Sync|Fork|Callback)(?:Exit)?(?:With)?$/;
 
-/** The function in `Effect.tryPromise({ try: … })`, and the one in `Effect.tryPromise(…)` itself. */
+/** The function in `Effect.tryPromise({ try: … })`, and the one in `Effect.tryPromise(…)` itself, also by its name. */
 function isTryCallback(fn: AstNode, effectNames: ReadonlySet<string>): boolean {
   const { parent } = fn;
   const isOption = parent?.type === "Property" && getPropertyName(parent.key, Boolean(parent.computed)) === "try";
@@ -44,10 +56,29 @@ function isTryCallback(fn: AstNode, effectNames: ReadonlySet<string>): boolean {
   );
 }
 
-function isInsideTryPromiseTry(node: AstNode, effectNames: ReadonlySet<string>): boolean {
+/**
+ * Whether a call runs `argument` in a `try`: a function of this file that hands its parameter on, such as
+ * `const run = (thunk) => Effect.tryPromise({ try: thunk, … })`, or one that `importedWrappers` names.
+ */
+function isGivenToWrapper(argument: AstNode, file: File, seen: ReadonlySet<AstNode>): boolean {
+  const call = argument.parent;
+  const at = call?.type === "CallExpression" ? (call.arguments?.indexOf(argument) ?? -1) : -1;
+  if (call == null || at === -1) return false;
+  if (file.importedWrappers.get(getIdentifierName(unwrapExpression(call.callee)) ?? "") === at) return true;
+  const param = calledFunction(call, file.context)?.params?.[at];
+  if (param?.type !== "Identifier" || seen.has(param)) return false;
+  const known = new Set([...seen, param]);
+  return (findVariable(param, file.context)?.references ?? []).some(({ identifier }) => {
+    const isCalled = identifier.parent?.type === "CallExpression" && identifier.parent.callee === identifier;
+    if (isCalled) return isInsideTryPromiseTry(identifier, file, known);
+    return isTryCallback(identifier, file.effectNames) || isGivenToWrapper(identifier, file, known);
+  });
+}
+
+function isInsideTryPromiseTry(node: AstNode, file: File, seen: ReadonlySet<AstNode> = new Set()): boolean {
   for (let current = node.parent; current !== null && current !== undefined; current = current.parent) {
     if (!FUNCTION_TYPES.has(current.type)) continue;
-    if (isTryCallback(current, effectNames)) return true;
+    if (isTryCallback(current, file.effectNames) || isGivenToWrapper(current, file, seen)) return true;
     // `{ onSave: (next) => Effect.runPromise(save(next)) }` hands a function to someone else, who calls it later.
     if (current.parent?.type === "Property" || current.parent?.type === "VariableDeclarator") return false;
   }
@@ -75,14 +106,23 @@ export const tryHoldsOnlyIo: RuleModule = {
     schema: [
       {
         type: "object",
-        properties: { wrappers: { type: "array", items: { type: "string" } } },
+        properties: {
+          wrappers: { type: "array", items: { type: "string" } },
+          importedWrappers: { type: "object", additionalProperties: { type: "integer", minimum: 0 } },
+        },
         additionalProperties: false,
       },
     ],
   },
   create(context) {
-    const wrappers = new Set(((context.options?.[0] ?? {}) as TryHoldsOnlyIoOptions).wrappers);
+    const options = (context.options?.[0] ?? {}) as TryHoldsOnlyIoOptions;
+    const wrappers = new Set(options.wrappers);
     const effectNames = new Set<string>(["Effect"]);
+    const file: File = {
+      context,
+      effectNames,
+      importedWrappers: new Map(Object.entries(options.importedWrappers ?? {})),
+    };
 
     return {
       ImportDeclaration(node) {
@@ -104,12 +144,13 @@ export const tryHoldsOnlyIo: RuleModule = {
         }
       },
       CallExpression(node) {
-        if (!isInsideTryPromiseTry(node, effectNames)) return;
-
         const callee = unwrapExpression(node.callee);
         const method = getMemberPropertyName(callee) ?? "";
+        const isRunner = EFFECT_RUNNER.test(method);
+        if ((!isRunner && !SCHEMA_PARSE_METHODS.has(method)) || !isInsideTryPromiseTry(node, file)) return;
+
         const objName = getIdentifierName(unwrapExpression(callee?.object));
-        if (objName !== undefined && effectNames.has(objName) && EFFECT_RUNNER.test(method)) {
+        if (objName !== undefined && effectNames.has(objName) && isRunner) {
           context.report({ node, messageId: "nestedRunInTry", data: { name: method } });
           return;
         }

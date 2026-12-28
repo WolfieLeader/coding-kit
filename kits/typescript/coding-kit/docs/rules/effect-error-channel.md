@@ -76,6 +76,13 @@ const users = Effect.forEach(ids, loadUser, { concurrency: 4 });
 
 ## Details
 
-It knows `Effect` by each name that an import gives it: `import { Effect as Fx } from "effect"`, `import * as Fx from "effect/Effect"`, and `E.Effect` after `import * as E from "effect"`. `pipe(effect, …)` counts the same as `effect.pipe(…)`, and `effect.pipe(Effect.runPromise)` runs it.
+It knows `Effect` by each name that an import gives it: `import { Effect as Fx } from "effect"`, `import * as Fx from "effect/Effect"`, `E.Effect` after `import * as E from "effect"`, and each function on its own: `import { tryPromise } from "effect/Effect"`. `pipe(effect, …)` counts the same as `effect.pipe(…)`, and `effect.pipe(Effect.runPromise)` runs it.
 
 No text or caught value as a failure (the compiler reports a plain `new Error()`: use `tsconfig/effect.json`), `Effect.try*` catch mappers, bounded concurrency, no database read or request per list item (queue, polling and first-match loops pass), no rejecting `Effect.promise`, no unrun Effects. `Effect.ignore` and a named `catchTag` say that a failure may be dropped, so they pass; `Effect.ignoreCause` and an empty `catchAll` don't, except in `Effect.addFinalizer`, where nobody is left to tell. A loop over batches passes (`inArray(users.id, batch)`), and so does a caught value that the pipe around the generator reads.
+
+A throw counts in each callback that Effect calls, `Effect.forEach` and `Effect.catchTag` too, also when the callback has a name of its own in this file, unless it is `async`: other code may await that one. `Effect.tryPromise(read)` has no `catch` either, so it is reported, and options that a caller hands on aren't. `Effect.all(orders.map(load), { mode: "result" })` passes: `Effect.forEach` can't give each result.
+
+Two options, both off at first, report more than this file can prove:
+
+- `checkNPlusOneHelpers: true` also reports a helper that runs once per item, `yield* loadUser(id)`, where nothing here shows that it asks a database.
+- `checkUnboundedConcurrency: true` reports each `concurrency: "unbounded"`, also over a list that is written out or that sends no request.

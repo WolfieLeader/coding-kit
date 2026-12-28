@@ -3,12 +3,15 @@ import {
   getIdentifierName,
   getMemberPropertyName,
   getPropertyName,
+  importedName,
   isAstNode,
   isGlobalOrBareIdentifier,
   isTransparentWrapper,
   unwrapExpression,
   type AstNode,
+  type RuleContext,
   type RuleModule,
+  type RuleVisitor,
 } from "../ast.ts";
 
 const ENV_HOSTS = ["process", "Bun", "Deno"] as const;
@@ -16,6 +19,10 @@ const ENV_IMPORT_MODULES = new Set(["node:process", "process", "cloudflare:worke
 const CONFIG_FILE_RE = /(?:^|[\\/])[^\\/]+\.config\.[cm]?[tj]sx?$/i;
 const WORKERS_SECRET_KEY_RE = /(?:_SECRET|_TOKEN|_PASSWORD|_PRIVATE_KEY|_API_KEY|_SIGNING_KEY)$/;
 const VITE_BUILTIN_ENV_KEYS = new Set(["MODE", "DEV", "PROD", "SSR", "BASE_URL"]);
+/** A binding that `secretsOnly` takes for a secret: `HMAC_KEY` and `SIGNER_KEY_PEM` too. */
+const SECRET_BINDING = /(?:^|_)(?:CREDENTIALS?|KEY|PASSWORD|PEM|SECRET|TOKEN)$/;
+/** `readConfig` from `../config.ts` or `../core/env.ts` is what takes the whole env. */
+const CONFIG_MODULE = /(?:^|[/.-])(?:config|env)(?:\/[^/]+)?(?:\.[cm]?[jt]s)?$/;
 const ASTRO_BUILTIN_ENV_KEYS = new Set([...VITE_BUILTIN_ENV_KEYS, "SITE", "ASSETS_PREFIX"]);
 const ASTRO_ENV_SOURCES = new Set(["import.meta.env", "process.env", "node:process.env"]);
 /** What a shell or a terminal says about itself. A project's settings have no such value to check at startup. */
@@ -58,11 +65,7 @@ function getEnvSource(node: AstNode, builtinKeys: ReadonlySet<string>): string |
       }
     }
 
-    if (
-      obj.type === "MetaProperty" &&
-      getIdentifierName(obj.meta) === "import" &&
-      getIdentifierName(obj.property) === "meta"
-    ) {
+    if (isImportMeta(obj)) {
       // Allow Vite's built-in compile-time flags (`import.meta.env.DEV`, `.PROD`, `.MODE`, `.SSR`, `.BASE_URL`).
       const parent = node.parent;
       if (parent?.type === "MemberExpression" && unwrapExpression(parent.object) === node) {
@@ -107,6 +110,72 @@ function reportWorkersEnvDestructuring(
   }
 }
 
+/** `import.meta` in `const { env } = import.meta`. */
+function isImportMeta(node: AstNode | undefined): boolean {
+  return node?.type === "MetaProperty" && getIdentifierName(node.meta) === "import";
+}
+
+/** `{ DEV, MODE }`: what the bundler fills in. */
+function takesOnly(pattern: unknown, keys: ReadonlySet<string>): boolean {
+  if (!isAstNode(pattern) || pattern.type !== "ObjectPattern") return false;
+  return (pattern.properties ?? []).every((prop) => keys.has(getPropertyName(prop.key, prop.computed === true) ?? ""));
+}
+
+/**
+ * What `secretsOnly` reports, for a Worker: its env holds every secret beside plain bindings such as a database, so a
+ * file may read one binding by name, and hand the whole on only to the module that reads its secrets.
+ */
+function checkSecrets(context: RuleContext): RuleVisitor {
+  const report = (node: AstNode, source: string): void => {
+    context.report({ node, messageId: "envAccess", data: { source } });
+  };
+  /** `c.env`, and the `env` of `cloudflare:workers` or a handler's parameter. */
+  const envName = (raw: AstNode | null | undefined): string | undefined => {
+    const node = unwrapExpression(raw);
+    if (node === undefined) return undefined;
+    const root = isWorkersEnvMember(node);
+    if (root !== undefined) return `${root}.env`;
+    const isProcess = getMemberPropertyName(node) === "env" && isGlobalOrBareIdentifier(node.object, "process");
+    return isProcess ? "process.env" : getIdentifierName(node) === "env" ? "env" : undefined;
+  };
+  const checkPattern = (pattern: AstNode, source: string): void => {
+    for (const prop of pattern.properties ?? []) {
+      const key = getPropertyName(prop.key, prop.computed === true);
+      if (prop.type === "RestElement" || key === undefined) report(prop, source);
+      else if (SECRET_BINDING.test(key)) report(prop, `${source}.${key}`);
+    }
+  };
+  /** Whether `c.env` is read by name, taken apart, or given to the config module. */
+  const isTakenApart = (env: AstNode): boolean => {
+    let whole = env;
+    while (whole.parent != null && isTransparentWrapper(whole.parent)) whole = whole.parent;
+    const { parent } = whole;
+    if (parent?.type === "MemberExpression") return parent.object === whole;
+    if (parent?.type === "CallExpression") {
+      return parent.callee !== whole && CONFIG_MODULE.test(importedName(parent.callee, context)?.from ?? "");
+    }
+    return (parent?.type === "VariableDeclarator" ? parent.id : parent?.left)?.type === "ObjectPattern";
+  };
+  return {
+    MemberExpression(node) {
+      if (isWorkersEnvMember(node) !== undefined && !isTakenApart(node)) report(node, envName(node) ?? "");
+      const source = envName(node.object);
+      if (source === undefined || writesEnv(unwrapExpression(node.object) ?? node)) return;
+      const key = getMemberPropertyName(node);
+      if (key === undefined) report(node, `${source}[...]`);
+      else if (SECRET_BINDING.test(key)) report(node, `${source}.${key}`);
+    },
+    VariableDeclarator(node) {
+      const source = envName(node.init);
+      if (source !== undefined && node.id?.type === "ObjectPattern") checkPattern(node.id, source);
+    },
+    AssignmentExpression(node) {
+      const source = envName(node.right);
+      if (source !== undefined && node.left?.type === "ObjectPattern") checkPattern(node.left, source);
+    },
+  };
+}
+
 export const envOnlyInConfig: RuleModule = {
   meta: {
     type: "problem",
@@ -122,7 +191,7 @@ export const envOnlyInConfig: RuleModule = {
     schema: [
       {
         type: "object",
-        properties: { astro: { type: "boolean" } },
+        properties: { astro: { type: "boolean" }, secretsOnly: { type: "boolean" } },
         additionalProperties: false,
       },
     ],
@@ -131,7 +200,8 @@ export const envOnlyInConfig: RuleModule = {
     if (CONFIG_FILE_RE.test(context.filename)) {
       return {};
     }
-    const opts = (context.options?.[0] ?? {}) as { readonly astro?: boolean };
+    const opts = (context.options?.[0] ?? {}) as { readonly astro?: boolean; readonly secretsOnly?: boolean };
+    if (opts.secretsOnly === true) return checkSecrets(context);
     const astro = opts.astro === true;
     // Workers bindings (`cloudflare:workers`, `c.env`) are not strings, so `astro:env` cannot replace them.
     const messageIdFor = (source: string): "astroEnvAccess" | "envAccess" =>
@@ -164,6 +234,7 @@ export const envOnlyInConfig: RuleModule = {
           // `const { env } = process`, `= proc` after an import, and `= require("node:process")`.
           const initName = getIdentifierName(init);
           const owner =
+            (isImportMeta(init) ? "import.meta" : undefined) ??
             ENV_HOSTS.find((host) => isGlobalOrBareIdentifier(init, host)) ??
             (envTracker.namespaces.has(initName ?? "") ? initName : undefined);
           for (const prop of node.id.properties ?? []) {
@@ -171,6 +242,7 @@ export const envOnlyInConfig: RuleModule = {
             const local = isAstNode(prop.value) ? getIdentifierName(prop.value) : undefined;
             const isLoaded = envTracker.named.size > beforeNamedSize && envTracker.named.get(local ?? "") === "env";
             if (owner === undefined && !isLoaded) continue;
+            if (owner === "import.meta" && takesOnly(prop.value, builtinKeys)) continue;
             const source = owner === undefined ? "env" : `${owner}.env`;
             context.report({ node: prop, messageId: messageIdFor(source), data: { source } });
           }
@@ -184,6 +256,15 @@ export const envOnlyInConfig: RuleModule = {
             });
           }
         }
+      },
+      AssignmentExpression(node) {
+        // `({ API_SECRET: secret } = c.env)`.
+        const right = unwrapExpression(node.right);
+        const workersRoot = right === undefined ? undefined : isWorkersEnvMember(right);
+        if (workersRoot === undefined || node.left?.type !== "ObjectPattern") return;
+        reportWorkersEnvDestructuring(node.left, workersRoot, (target, source) => {
+          context.report({ node: target, messageId: messageIdFor(source), data: { source } });
+        });
       },
       MemberExpression(node) {
         if (isSpreadForwardingEnv(node) || writesEnv(node)) return;

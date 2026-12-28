@@ -10,8 +10,8 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | --- | --- | --- | --- | --- | --- | --- |
 | `env-only-in-config` | 🔧 noisy | 11.4 | 666 | 25 | 80% |  |
 | `no-real-time-wait-in-tests` | 🔧 noisy | 11.2 | 391 | 27 | 66% | 2 |
-| `effect-error-channel` | 🔧 noisy | 9.4 | 285 | 13 | 61% | 3 |
 | `require-catch-binding` | 🔧 noisy | 9.3 | 541 | 20 | 80% | 3 |
+| `effect-error-channel` | 🔧 noisy | 8.8 | 286 | 14 | 64% | 3 |
 | `require-fetch-deadline` | 🔧 noisy | 5.4 | 169 | 24 | 62% | 3 |
 | `no-pending-disabled` | 🔧 noisy | 3.1 | 206 | 36 | 91% | 1 |
 | `require-select-columns` | 🔧 noisy | 3.0 | 165 | 85 | 78% | 3 |
@@ -75,6 +75,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `effect-no-legacy-v3` | ➖ no report |  | 0 | 0 |  |  |
 | `effect-ui-security` | ⏸ not run |  | 0 | 0 |  |  |
 | `import-boundaries` | ⏸ not run |  | 0 | 0 |  |  |
+| `isolate-names` | ⏸ not run |  | 0 | 0 |  |  |
 | `no-append-only-writes` | ⏸ not run |  | 0 | 0 |  |  |
 | `no-arbitrary-values` | ⏸ not run |  | 0 | 0 |  |  |
 | `no-boolean-sort-comparator` | ➖ no report |  | 0 | 0 |  |  |
@@ -88,6 +89,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `no-local-date-string` | ➖ no report |  | 0 | 0 |  | 1 |
 | `no-mocked-api-in-journeys` | ➖ no report |  | 0 | 0 |  |  |
 | `no-plain-http` | ➖ no report |  | 0 | 0 |  |  |
+| `no-pooled-session-state` | ⏸ not run |  | 0 | 0 |  |  |
 | `no-proto-merge` | ➖ no report |  | 0 | 0 |  |  |
 | `no-public-env-secret` | ➖ no report |  | 0 | 0 |  |  |
 | `no-raw-colors` | ⏸ not run |  | 0 | 0 |  |  |
@@ -102,6 +104,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `require-openapi-routes` | ⏸ not run |  | 0 | 0 |  |  |
 | `require-readable-spacing` | ⏸ not run |  | 0 | 0 |  |  |
 | `require-route-security-test` | ⏸ not run |  | 0 | 0 |  |  |
+| `reuse-intl` | ⏸ not run |  | 0 | 0 |  |  |
 | `safe-file-mode` | ➖ no report |  | 0 | 0 |  |  |
 | `safe-telemetry-keys` | ➖ no report |  | 0 | 0 |  |  |
 | `schema-table-exports` | ⏸ not run |  | 0 | 0 |  |  |
@@ -113,8 +116,8 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | --- | --- |
 | `env-only-in-config` | A convention: one module reads the environment. 4 in 5 reports are right, in repositories that never adopted it. |
 | `no-real-time-wait-in-tests` | 2 in 3 make a test slow or flaky. The others wait on purpose: to show that nothing happens, or for a real server's clock. |
-| `effect-error-channel` | It finds errors that disappear, such as a `tryPromise` with no `catch`, whose users read only "An unknown error occurred". The false ones drop a failure on purpose while cleaning up, or give it a message a few lines below. |
 | `require-catch-binding` | 4 in 5 hide a failure without a word. In the others the failure means "no", and a comment inside the `catch` answers the rule. |
+| `effect-error-channel` | It finds errors that disappear, such as a `tryPromise` with no `catch`, whose users read only "An unknown error occurred". The false ones drop a failure on purpose while cleaning up, or give it a message a few lines below. |
 | `require-fetch-deadline` | 3 in 5 can hang for good. The others load the page's own files, or make no request at all. |
 | `no-pending-disabled` | 9 in 10 are right. It is noisy only because it finds so many. |
 | `require-select-columns` | 8 in 10 load columns that no caller reads, or send all of them to a client: one sends a connected app's access token, another every bank account's routing number and its encrypted account number. In the others the table is small, or its callers need most of the row, and the file with the query shows neither. |

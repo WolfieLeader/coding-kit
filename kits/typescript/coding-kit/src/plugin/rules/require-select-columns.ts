@@ -26,6 +26,8 @@ import {
 interface RequireSelectColumnsOptions {
   /** Report each query that loads whole rows, also where this file doesn't show what becomes of them. */
   readonly strict?: boolean;
+  /** Ask for the columns in the call itself, so a reader sees what the query loads. */
+  readonly literalColumns?: boolean;
 }
 
 const SELECT_COLUMNS_ARG_INDEX = new Map<string, number>([
@@ -479,6 +481,21 @@ function wholeRelation(opts: AstNode, context: RuleContext): AstNode | undefined
   return undefined;
 }
 
+/** The first part of the columns that another place holds: `columns`, `{ ...columns }` and `{ user: userColumns }`. */
+function unwrittenColumns(columns: AstNode, context: RuleContext): AstNode | undefined {
+  const written = unwrapExpression(columns);
+  if (written?.type !== "ObjectExpression") return columns;
+  for (const prop of written.properties ?? []) {
+    if (prop.type === "SpreadElement") return prop;
+    const value = isAstNode(prop.value) ? unwrapExpression(prop.value) : undefined;
+    // `{ total }` can be one column. Only a group of them has a list of its own.
+    const isGroup = resolveConstExpr(value, context)?.type === "ObjectExpression";
+    const inside = isGroup && value !== undefined ? unwrittenColumns(value, context) : undefined;
+    if (inside !== undefined) return inside;
+  }
+  return undefined;
+}
+
 export const requireSelectColumns: RuleModule = {
   meta: {
     type: "problem",
@@ -497,13 +514,22 @@ export const requireSelectColumns: RuleModule = {
         "`.{{name}}()` loads every column of the row, and this function returns them all, so each caller gets every column, and each column added later too. Name the columns that the callers need in the query.",
       relation:
         "The relation `{{name}}` loads every column of its table, each column added later too, and this code hands them all on. Name the ones that are needed: `{{name}}: { columns: { id: true } }`.",
+      literalColumns:
+        "The columns of `.{{name}}()` are written elsewhere, so this query shows nothing of what it loads, and gains what is added there. Write them in the call: `.{{name}}({ id: users.id })`.",
       wholeRow:
         "`.{{name}}()` loads every column of the row, and each column added later too. Name the columns in the query.",
     },
-    schema: [{ type: "object", properties: { strict: { type: "boolean" } }, additionalProperties: false }],
+    schema: [
+      {
+        type: "object",
+        properties: { strict: { type: "boolean" }, literalColumns: { type: "boolean" } },
+        additionalProperties: false,
+      },
+    ],
   },
   create(context) {
-    const isStrict = ((context.options?.[0] ?? {}) as RequireSelectColumnsOptions).strict === true;
+    const { strict: isStrict = false, literalColumns = false } = (context.options?.[0] ??
+      {}) as RequireSelectColumnsOptions;
     let usesDrizzle = false;
 
     const check = (node: AstNode, name: string, many: boolean, nested: boolean): void => {
@@ -543,9 +569,16 @@ export const requireSelectColumns: RuleModule = {
       }
     };
 
+    /** Whether `literalColumns` had something to report, which says more than a check of whole rows. */
+    const reportsUnwritten = (columns: AstNode | undefined, name: string): boolean => {
+      const node = literalColumns && columns !== undefined ? unwrittenColumns(columns, context) : undefined;
+      if (node !== undefined) context.report({ node, messageId: "literalColumns", data: { name } });
+      return node !== undefined;
+    };
+
     const checkSelect = (node: AstNode, columns: AstNode | undefined, name: string): void => {
       const sources = selectSources(node);
-      if (sources === undefined) return;
+      if (sources === undefined || reportsUnwritten(columns, name)) return;
       const tables = tablesOf(sources, context);
       for (const cte of ctesOf(node)) tables.delete(context.sourceCode.getText(unwrapExpression(cte)));
       const whole = columns === undefined && tables.size > 0 ? "flat" : wholeTableIn(columns, tables, context);
@@ -574,6 +607,7 @@ export const requireSelectColumns: RuleModule = {
           const chain = writeChain(node);
           if (!chain.fromWrite || (!usesDrizzle && !chain.hasDrizzleHandle)) return;
           const columns = node.arguments?.[0];
+          if (reportsUnwritten(columns, name)) return;
           const whole =
             columns === undefined ? "flat" : wholeTableIn(columns, tablesOf(chain.sources, context), context);
           if (whole !== undefined) check(node, name, true, whole === "nested");

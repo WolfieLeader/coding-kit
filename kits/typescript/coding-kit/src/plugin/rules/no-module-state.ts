@@ -8,6 +8,7 @@ import {
   getPropertyName,
   getStringValue,
   isAstNode,
+  isShadowedIdentifier,
   isTransparentWrapper,
   resolveConstExpr,
   splitWords,
@@ -25,10 +26,10 @@ const COLLECTIONS = new Set(["Map", "Set", "Array"]);
 const ADDS = new Set(["set", "add", "push", "unshift"]);
 /** Methods and properties that keep a collection in bounds: an entry goes, or its size is looked at. */
 const BOUNDS = new Set(["delete", "clear", "pop", "shift", "splice", "size", "length"]);
-const GLOBAL_OBJECTS = new Set(["globalThis", "global"]);
+const GLOBAL_OBJECTS = new Set(["globalThis", "global", "self"]);
 /** Words that name one caller, or what belongs to one: `currentUser`, `sessionId`. A bare `id` is as often a plugin's. */
 const CALLER_WORDS = new Set(
-  "account actor auth ctx customer email identity ip member org organization principal req request session team tenant token user viewer workspace".split(
+  "account actor auth ctx customer email identity ip member org organization phone principal req request session team tenant token user viewer workspace".split(
     " ",
   ),
 );
@@ -81,6 +82,47 @@ const SETS_UP =
 
 interface NoModuleStateOptions {
   readonly socketClients?: boolean;
+  /** Refuse all state at module scope, whoever's it is. */
+  readonly strict?: boolean;
+  /** With `strict`, the classes whose instances may live there: `Hono`, `Intl.NumberFormat`. */
+  readonly allowedClasses?: readonly string[];
+  /** With `strict`, the properties of `globalThis` that code may set. */
+  readonly allowedGlobalWrites?: readonly string[];
+}
+
+/** They hold no state until something writes to them, so `strict` asks for the write. */
+const CONTAINERS = new Set(["Array", "Map", "Set", "WeakMap", "WeakSet"]);
+const MUTATORS = /^(?:add|clear|copyWithin|delete|fill|pop|push|reverse|set|shift|sort|splice|unshift)$/;
+
+const className = (made: AstNode | undefined, context: RuleContext): string | undefined =>
+  made?.type === "NewExpression" ? context.sourceCode.getText(unwrapExpression(made.callee)) : undefined;
+
+/** `rows.push(row)`, `config.flags.isOn = true`, `counts.done++`, `delete byId[id]` and `Object.assign(settings, more)`. */
+function mutates(identifier: AstNode, context: RuleContext): boolean {
+  let held = identifier;
+  while (held.parent != null && (isTransparentWrapper(held.parent) || held.parent.object === held)) held = held.parent;
+  const { parent } = held;
+  if (parent?.type === "CallExpression") {
+    const isAssigned =
+      parent.arguments?.[0] === held && context.sourceCode.getText(parent.callee ?? undefined) === "Object.assign";
+    return isAssigned || (parent.callee === held && MUTATORS.test(getMemberPropertyName(unwrapExpression(held)) ?? ""));
+  }
+  return (
+    held !== identifier &&
+    (parent?.type === "UpdateExpression" ||
+      (parent?.type === "AssignmentExpression" && parent.left === held) ||
+      (parent?.type === "UnaryExpression" && parent.operator === "delete"))
+  );
+}
+
+/** `export const KINDS = new Set(…)` and `export { KINDS }`, where no type says that it stays as it is. */
+function isExportedCollection(id: AstNode, made: string | undefined, variable: ScopeVariable): boolean {
+  if (made !== "Map" && made !== "Set") return false;
+  if (/^Readonly/.test(getIdentifierName(id.typeAnnotation?.typeAnnotation?.typeName) ?? "")) return false;
+  return (
+    id.parent?.parent?.parent?.type === "ExportNamedDeclaration" ||
+    variable.references.some(({ identifier }) => identifier.parent?.type === "ExportSpecifier")
+  );
 }
 
 interface SocketImports {
@@ -130,10 +172,12 @@ function isModuleScopeDeclaration(node: AstNode): boolean {
 }
 
 /** The name of a property written on the global object: `globalThis.currentUser`. */
-function globalPropertyName(left: AstNode | null | undefined): string | undefined {
+function globalPropertyName(left: AstNode, context: RuleContext): string | undefined {
   const target = unwrapExpression(left);
   const owner = target?.type === "MemberExpression" ? getIdentifierName(unwrapExpression(target.object)) : undefined;
-  return GLOBAL_OBJECTS.has(owner ?? "") ? `${owner}.${getMemberPropertyName(target) ?? "[…]"}` : undefined;
+  // `const self = this` is an object of the program itself.
+  if (owner === undefined || !GLOBAL_OBJECTS.has(owner) || isShadowedIdentifier(context, left, owner)) return undefined;
+  return `${owner}.${getMemberPropertyName(target) ?? "[…]"}`;
 }
 
 /** Whether a name in the code is about one caller: `currentUser = await load(c)` or `seen.add(session.id)`. */
@@ -353,10 +397,30 @@ export const noModuleState: RuleModule = {
         "Each call adds to `{{name}}` and nothing takes entries out, so it grows until the server runs out of memory. Limit its size, delete entries when they are done, or keep it in the request.",
       queryClient:
         "`{{name}}` caches answers per server, not per user, so a page rendered for one user can show another's data. Make the `QueryClient` for each request.",
+      moduleVariable:
+        "`{{name}}` can change at module scope, so one request can leave a value for the next. Make it a `const`, or keep it in the function that needs it.",
+      mutatedState:
+        "A function changes `{{name}}`, which lives as long as the server, so each call sees what the ones before it left. Make it in the function, or keep it in the request's context.",
+      classInstance:
+        "This `new {{name}}()` lives as long as the server and may keep state between requests. Make it for each request, or name the class in `allowedClasses` when it keeps none.",
+      exportedCollection: "Any file can change the exported `{{name}}`. Type it as a `ReadonlyMap` or a `ReadonlySet`.",
+      globalWrite:
+        "`{{name}}` is shared by all code in the process. Pass the value as an argument, or name the property in `allowedGlobalWrites`.",
       socketClient:
         '`{{name}}(...)` at module scope opens a socket that Cloudflare Workers ties to the first request; the next request fails with "Cannot perform I/O on behalf of a different request". Create the client inside the handler (or a Durable Object) and close it with `ctx.waitUntil(...)`.',
     },
-    schema: [{ type: "object", properties: { socketClients: { type: "boolean" } }, additionalProperties: false }],
+    schema: [
+      {
+        type: "object",
+        properties: {
+          socketClients: { type: "boolean" },
+          strict: { type: "boolean" },
+          allowedClasses: { type: "array", items: { type: "string" } },
+          allowedGlobalWrites: { type: "array", items: { type: "string" } },
+        },
+        additionalProperties: false,
+      },
+    ],
   },
   create(context) {
     // A tla-ts model declares its state as top-level `let`s; `tla` checks it and no program runs it.
@@ -365,6 +429,32 @@ export const noModuleState: RuleModule = {
     const isComponentFile = /\.[jt]sx$/.test(context.filename);
     const options = (context.options?.[0] ?? {}) as NoModuleStateOptions;
     const sockets: SocketImports = { direct: new Map(), namespaces: new Map() };
+
+    const allowedClasses = new Set(options.allowedClasses);
+    const allowedGlobalWrites = new Set(options.allowedGlobalWrites);
+
+    /** What `strict` adds: any state, where the checks below ask whether it is a caller's. */
+    const reportState = (
+      declaration: AstNode,
+      id: AstNode,
+      init: AstNode | undefined,
+      variable: ScopeVariable,
+    ): void => {
+      const report = (messageId: string, name = variable.name, node = declaration): void => {
+        context.report({ node, messageId, data: { name } });
+      };
+      const made = className(init, context);
+      const change = variable.references.find(
+        ({ identifier }) => enclosingFunction(identifier) !== undefined && mutates(identifier, context),
+      );
+      const isLiteral = init?.type === "ObjectExpression" || init?.type === "ArrayExpression";
+      if (declaration.kind !== "const") report("moduleVariable");
+      else if (made !== undefined && !CONTAINERS.has(made)) {
+        if (!allowedClasses.has(made)) report("classInstance", made);
+      } else if (change !== undefined && (isLiteral || made !== undefined)) {
+        report("mutatedState", variable.name, change.identifier);
+      } else if (isExportedCollection(id, made, variable)) report("exportedCollection");
+    };
 
     const reportSocketClients = (declaration: AstNode): void => {
       if (sockets.direct.size === 0 && sockets.namespaces.size === 0) return;
@@ -384,20 +474,32 @@ export const noModuleState: RuleModule = {
         if (options.socketClients === true) collectSocketImports(node, sockets);
       },
       AssignmentExpression(node) {
-        const name = globalPropertyName(node.left);
+        const name = isAstNode(node.left) ? globalPropertyName(node.left, context) : undefined;
         if (name !== undefined && keepsCaller({ node, name, value: node.right }, context)) {
           context.report({ node, messageId: "callData", data: { name } });
+        } else if (
+          name !== undefined &&
+          options.strict === true &&
+          !allowedGlobalWrites.has(name.replace(/^\w+\./, ""))
+        ) {
+          context.report({ node, messageId: "globalWrite", data: { name } });
         }
       },
       VariableDeclaration(node) {
-        if (!isModuleScopeDeclaration(node)) return;
+        // `declare let version: string` makes nothing.
+        if (!isModuleScopeDeclaration(node) || node.declare === true) return;
         reportSocketClients(node);
         for (const { id, init } of node.declarations ?? []) {
           const name = getIdentifierName(id);
           const variable = isAstNode(id) ? findVariable(id, context) : undefined;
           if (name === undefined || variable === undefined) continue;
-          if (isQueryClient(unwrapExpression(init))) context.report({ node, messageId: "queryClient", data: { name } });
-          if (isComponentFile) continue;
+          const isClient = isQueryClient(unwrapExpression(init));
+          if (isClient) context.report({ node, messageId: "queryClient", data: { name } });
+          const isStrict = options.strict === true && !isClient && isAstNode(id);
+          if (isComponentFile) {
+            if (isStrict) reportState(node, id, unwrapExpression(init), variable);
+            continue;
+          }
           const holds = unwrapExpression(init)?.type;
           const keeps = variable.references
             .map((ref) => writeThrough(ref.identifier, holds))
@@ -407,6 +509,9 @@ export const noModuleState: RuleModule = {
           const grows =
             !isExported && startsEmpty(unwrapExpression(init)) ? growsPerCall(variable, context) : undefined;
           if (grows !== undefined) context.report({ node: grows, messageId: "grows", data: { name } });
+          if (isStrict && keeps === undefined && grows === undefined) {
+            reportState(node, id, unwrapExpression(init), variable);
+          }
         }
       },
     };

@@ -18,12 +18,14 @@ import {
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
+import { allowedInFile, fileExceptionsSchema, type FileException } from "../file-exceptions.ts";
 
 interface NoInlineStylesOptions {
   readonly allowCustomProperties?: boolean;
-  /** Whether a component may put the `style` that it got on an element. */
-  readonly allowForwarded?: boolean;
+  /** Whether a component may put the `style` that it got on an element: `"own"` asks it to name the prop. */
+  readonly allowForwarded?: boolean | "own";
   readonly allowKeys?: readonly string[];
+  readonly allow?: readonly FileException<"key">[];
 }
 
 /** Whether a style may set this property. */
@@ -31,7 +33,8 @@ type Allows = (key: string) => boolean;
 
 interface Policy {
   readonly allows: Allows;
-  readonly forwards: boolean;
+  /** `"own"`: the `style` of `({ style })`, and not `props.style`, which reads like any other object's. */
+  readonly forwards: boolean | "own";
 }
 
 /** Their callback gets an item of a list, and no component's props. */
@@ -51,12 +54,17 @@ function partNamed(name: AstNode, declaration: AstNode): string | undefined {
   return part?.type === "RestElement" ? "..." : getPropertyName(part?.key, part?.computed === true);
 }
 
-/** Whether a function is a component by its name, also in `memo(forwardRef(…))`. */
-function isComponent(fn: AstNode): boolean {
+/** The name of a function, also in `memo(forwardRef(…))`. */
+function functionName(fn: AstNode): string {
   let outer = fn;
   while (outer.parent?.type === "CallExpression") outer = outer.parent;
-  return /^[A-Z]/.test(getIdentifierName(fn.id) ?? getIdentifierName(bindingOf(outer)) ?? "");
+  return getIdentifierName(fn.id) ?? getIdentifierName(bindingOf(outer)) ?? "";
 }
+
+const isComponent = (fn: AstNode): boolean => /^[A-Z]/.test(functionName(fn));
+
+/** `row({ style })` is called like any function, so its `style` was in no `style` prop. One without a name may be a component. */
+const isPlainFunction = (fn: AstNode): boolean => /^[a-z]/.test(functionName(fn));
 
 /** Whether a parameter holds what a component got: `props`, the first one of `Card`, and the `rest` of either. */
 function isPropsParam(name: AstNode, fn: AstNode): boolean {
@@ -98,7 +106,8 @@ function isForwardedStyle(node: AstNode, context: RuleContext): boolean {
   if (name === undefined || declaration === undefined) return node.name === "style";
   const part = partNamed(name, declaration);
   if (declaration.type === "VariableDeclarator") return part === "style" && isProps(declaration.init, context);
-  if (!FUNCTION_TYPES.has(declaration.type) || isListCallback(declaration)) return false;
+  if (!FUNCTION_TYPES.has(declaration.type) || isListCallback(declaration) || isPlainFunction(declaration))
+    return false;
   const isWhole = declaration.params?.some((param) => param === name || param === name.parent) === true;
   return (isWhole ? name.name : part) === "style";
 }
@@ -166,7 +175,7 @@ function isAllowedStyle(raw: unknown, policy: Policy, context: RuleContext, dept
   const node = isAstNode(raw) ? unwrapExpression(raw) : undefined;
   if (node === undefined || depth === 0) return false;
   if (isNothing(node)) return true;
-  if (isForwardedStyle(node, context)) return policy.forwards;
+  if (isForwardedStyle(node, context)) return policy.forwards === "own" ? node.type === "Identifier" : policy.forwards;
   const { allows } = policy;
   const inside = (part: unknown): boolean => isAllowedStyle(part, policy, context, depth - 1);
   switch (node.type) {
@@ -233,7 +242,7 @@ function inspectStyleExpr(raw: unknown, policy: Policy, context: RuleContext, re
     }
     default: {
       if (isAllowedStyle(node, policy, context)) return;
-      const isForwarded = !policy.forwards && isAllowedStyle(node, { ...policy, forwards: true }, context);
+      const isForwarded = policy.forwards !== true && isAllowedStyle(node, { ...policy, forwards: true }, context);
       report(node, isForwarded ? "forwardedStyle" : "dynamicStyle");
     }
   }
@@ -259,8 +268,9 @@ export const noInlineStyles: RuleModule = {
         type: "object",
         properties: {
           allowCustomProperties: { type: "boolean" },
-          allowForwarded: { type: "boolean" },
+          allowForwarded: { enum: [true, false, "own"] },
           allowKeys: { type: "array", items: { type: "string" } },
+          allow: fileExceptionsSchema("key"),
         },
         additionalProperties: false,
       },
@@ -269,10 +279,10 @@ export const noInlineStyles: RuleModule = {
   create(context) {
     const options = (context.options?.[0] ?? {}) as NoInlineStylesOptions;
     const allowCustomProps = options.allowCustomProperties !== false;
-    const allowKeys = new Set<string>(options.allowKeys ?? []);
+    const allowKeys = new Set([...(options.allowKeys ?? []), ...allowedInFile(context, options.allow, "key")]);
     const policy: Policy = {
       allows: (key) => (allowCustomProps && key.startsWith("--")) || allowKeys.has(key),
-      forwards: options.allowForwarded !== false,
+      forwards: options.allowForwarded ?? true,
     };
 
     return {

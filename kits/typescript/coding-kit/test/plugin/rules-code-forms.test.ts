@@ -341,9 +341,12 @@ forms("no-type-predicates", {
 });
 forms("no-type-predicates", {
   options: [{ disallowIsHelpers: true }],
-  invalid: { isHelper: ["const isDate = (value: unknown) => value instanceof Date;"] },
+  invalid: { isHelper: ['const isDate = (value: unknown) => value instanceof Date || typeof value === "string";'] },
   valid: [
     "const isDate = (value: unknown): value is Date => value instanceof Date;",
+    // Says less than the predicate above, and proves as much.
+    "const isDate = (value: unknown) => value instanceof Date;",
+    "const isDate = function (value: unknown) { return value instanceof Date; };",
     "function isDate(value: unknown): value is Date { return value instanceof Date; }",
   ],
 });
@@ -354,7 +357,6 @@ forms("no-type-predicates", {
     isHelper: [
       'function isText(value: unknown) { return typeof value === "string"; }',
       "const isList = (value: unknown) => Array.isArray(value);",
-      "const isDate = function (value: unknown) { return value instanceof Date; };",
       'const isPoint = (value: object) => "x" in value && "y" in value;',
       "const isSlug = (text: string) => /^[a-z-]+$/.test(text) && !text.includes(`--`);",
       'function isShape(value) { if (typeof value !== "object") return false; if (value === null) { return false; } return "sides" in value; }',

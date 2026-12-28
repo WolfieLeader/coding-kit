@@ -1234,7 +1234,7 @@ for (const file of [
   "test/sec/pay.sec.ts",
 ]) {
   mkdirSync(dirname(join(routeRoot, file)), { recursive: true });
-  writeFileSync(join(routeRoot, file), "", "utf8");
+  writeFileSync(join(routeRoot, file), 'it("refuses a stranger", check);', "utf8");
 }
 const route = (file: string): string => join(routeRoot, file);
 const customRoutes = [{ routesDir: "app/api", testsDir: "test/sec", testSuffix: ".sec.ts" }];
