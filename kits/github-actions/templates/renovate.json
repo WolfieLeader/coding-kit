@@ -1,0 +1,28 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": [
+    "Copy to renovate.json. A new release waits 7 days before Renovate opens a pull request for it, because most malicious releases are found and removed before that.",
+    "pnpm's own minimumReleaseAge of 1 day in pnpm-workspace.yaml stays: it holds on every install, by a person too, and for the dependencies of dependencies, which Renovate doesn't see.",
+    "A security fix doesn't wait the 7 days. When it is less than a day old, pnpm still refuses it and the pull request shows an artifact error: wait out the day, or add that one version to minimumReleaseAgeExclude.",
+    "A release from a registry with no publish times, such as a GHCR image, waits in the Dependency Dashboard until a person ticks it."
+  ],
+  "extends": ["config:best-practices"],
+  "minimumReleaseAge": "7 days",
+  "packageRules": [
+    {
+      "description": "config:best-practices gives npm 3 days in a rule of its own, which wins over the 7 days above. A later rule wins over it.",
+      "matchDatasources": ["npm"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "minimumReleaseAge": "7 days"
+    },
+    {
+      "description": "Renovate knows no release time for these, so with a wait they would never come.",
+      "matchUpdateTypes": ["bump", "lockFileMaintenance", "lockfileUpdate", "pin", "replacement", "rollback"],
+      "minimumReleaseAge": null
+    }
+  ],
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "minimumReleaseAge": null
+  }
+}

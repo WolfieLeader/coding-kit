@@ -551,6 +551,51 @@ describe("the template that publishes to npm", () => {
     }
   });
 
+  // Built at run time, so that this file holds no token of its own.
+  const token = ["ghp", "k9Qz7Lm2Xw4RtB8vN3cY6hJ5dF1sG0pAeUiO"].join("_");
+
+  it.each<[string, Record<string, string>, string | undefined]>([
+    ["passes a package with no secret", { "dist/index.js": "export const port = 5432;\n" }, undefined],
+    ["passes an example of an env file", { ".env.example": "DATABASE_URL=\n" }, undefined],
+    ["refuses a token in a build", { "dist/index.js": `export const token = "${token}";\n` }, "github"],
+    ["refuses an env file, whatever it holds", { ".env": "PORT=5432\n" }, ".env"],
+    ["refuses an env file in a folder", { "dist/.env.production": "PORT=5432\n" }, ".env.production"],
+  ])("%s", (_name, files, refusal) => {
+    const temp = mkdtempSync(join(tmpdir(), "scan-"));
+    try {
+      const manifest = JSON.stringify({ name: "orders", version: "1.2.3" });
+      for (const [file, content] of Object.entries({ "package.json": manifest, ...files })) {
+        const path = join(temp, "package", file);
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, content);
+      }
+      mkdirSync(join(temp, "pack"));
+      expect(spawnSync("tar", ["-czf", "pack/orders-1.2.3.tgz", "package"], { cwd: temp }).status).toBe(0);
+      const script = stepScript(template, "Scan the packed files for secrets (betterleaks)");
+      const run = spawnSync("bash", ["-eo", "pipefail", "-c", script], {
+        cwd: temp,
+        encoding: "utf8",
+        env: { PATH: process.env["PATH"], RUNNER_TEMP: temp, GITHUB_WORKSPACE: root },
+      });
+      const said = run.stdout + run.stderr;
+      expect(run.status, said).toBe(refusal === undefined ? 0 : 1);
+      expect(said).toContain(refusal ?? "");
+      expect(said).not.toContain(token);
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
+  });
+
+  it("scans the tarball before anyone else can get it", () => {
+    const steps = [...readFileSync(join(root, template), "utf8").matchAll(/^ {6}- name: (.+)$/gm)].map(
+      ([, name]) => name,
+    );
+    const at = (name: string): number => steps.indexOf(name);
+    const scan = at("Scan the packed files for secrets (betterleaks)");
+    expect(scan).toBeGreaterThan(at("Verify package exports (publint & attw) and pack tarball"));
+    expect(scan).toBeLessThan(at("Upload packed tarball and release notes"));
+  });
+
   it("writes the GitHub Release only after npm has the version", () => {
     const jobs = readFileSync(join(root, template), "utf8").split(/^(?= {2}[a-z]+:$)/m);
     const release = jobs.find((job) => job.startsWith("  release:"));

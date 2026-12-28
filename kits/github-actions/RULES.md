@@ -112,7 +112,7 @@ updates:
       interval: weekly
 ```
 
-✅ Renovate does:
+✅ Renovate does. Copy [`templates/renovate.json`](templates/renovate.json): it also lets a release wait 7 days, and a security fix not at all. pnpm's `minimumReleaseAge` of 1 day stays beside it, for each install and for the dependencies of dependencies:
 
 ```json
 // renovate.json
