@@ -2,11 +2,7 @@
 
 A value pasted into a page is read as HTML, so a name that holds a `<script>` runs in every visitor's browser. Use what escapes each value by itself.
 
-Checked by `no-raw-html-answer` (TypeScript), `G203` or `G705` (Go) and `blood check` or `raw-html` (Blood).
-
-> **No Python case:** `S701` and `S704` report templates without escaping and `Markup`, and their cases are only in the kit's own tests yet.
-
-> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+Checked by `no-raw-html-answer` (TypeScript), `G203` or `G705` (Go), `server-html` or `S704` (Python), `blood check` or `raw-html` (Blood) and `server-html` (Rust).
 
 ## Bad: a value pasted into the page
 
@@ -32,12 +28,37 @@ func hello(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
+```py
+from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
+
+app = FastAPI()
+
+
+@app.get("/hello")
+def hello(name: str) -> HTMLResponse:
+    return HTMLResponse(f"<p>{name}</p>")  # bad
+```
+
 ```blood
 namespace app
 
 pub fn hello(req: http.Request) -> http.Response {
     let name = req.param(0) ?? ""
     http.Response.html(200, "<p>$name</p>") // bad
+}
+```
+
+```rs
+use axum::extract::Query;
+use axum::response::Html;
+
+pub struct Hello {
+    pub name: String,
+}
+
+pub async fn hello(Query(q): Query<Hello>) -> Html<String> {
+    Html(format!("<p>{}</p>", q.name)) // bad
 }
 ```
 
@@ -65,12 +86,38 @@ func hello(w http.ResponseWriter, r *http.Request, page *template.Template) {
 }
 ```
 
+```py
+from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
+from markupsafe import Markup
+
+app = FastAPI()
+
+
+@app.get("/hello")
+def hello(name: str) -> HTMLResponse:
+    return HTMLResponse(Markup("<p>{}</p>").format(Markup(name)))  # bad
+```
+
 ```blood
 namespace app
 
 pub fn hello(req: http.Request) -> http.Response {
     let name = req.param(0) ?? ""
     http.Response.html(200, html.Html.raw_trusted("<p>$name</p>")) // bad
+}
+```
+
+```rs
+use axum::extract::Query;
+use maud::{Markup, PreEscaped, html};
+
+pub struct Hello {
+    pub name: String,
+}
+
+pub async fn hello(Query(q): Query<Hello>) -> Markup {
+    html! { p { (PreEscaped(q.name)) } } // bad
 }
 ```
 
@@ -98,6 +145,20 @@ func hello(w http.ResponseWriter, r *http.Request, page *template.Template) {
 }
 ```
 
+```py
+from html import escape
+
+from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
+
+app = FastAPI()
+
+
+@app.get("/hello")
+def hello(name: str) -> HTMLResponse:
+    return HTMLResponse(f"<p>{escape(name)}</p>")
+```
+
 ```blood
 namespace app
 
@@ -105,6 +166,19 @@ pub fn hello(req: http.Request) -> http.Response {
     let page = html.Buffer.new()
     page.element("p", [], req.param(0) ?? "")
     http.Response.html(200, page.finish())
+}
+```
+
+```rs
+use axum::extract::Query;
+use maud::{Markup, html};
+
+pub struct Hello {
+    pub name: String,
+}
+
+pub async fn hello(Query(q): Query<Hello>) -> Markup {
+    html! { p { (q.name) } }
 }
 ```
 
@@ -132,11 +206,35 @@ func hello(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
+```py
+from fastapi import FastAPI
+from fastapi.responses import PlainTextResponse
+
+app = FastAPI()
+
+
+@app.get("/hello")
+def hello(name: str) -> PlainTextResponse:
+    return PlainTextResponse(f"Hello {name}")
+```
+
 ```blood
 namespace app
 
 pub fn hello(req: http.Request) -> http.Response {
     let name = req.param(0) ?? ""
     http.Response.ok("Hello $name")
+}
+```
+
+```rs
+use axum::extract::Query;
+
+pub struct Hello {
+    pub name: String,
+}
+
+pub async fn hello(Query(q): Query<Hello>) -> String {
+    format!("Hello {}", q.name)
 }
 ```

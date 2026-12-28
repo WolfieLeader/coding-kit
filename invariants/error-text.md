@@ -2,11 +2,7 @@
 
 A database's error names tables, hosts and values. Log it, and tell the caller only that something went wrong.
 
-Checked by `no-sensitive-output` (TypeScript), `httperrortext` (Go) and `error-text` (Blood).
-
-> **No Python case:** its kit has no rule to compare yet.
-
-> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+Checked by `no-sensitive-output` (TypeScript), `httperrortext` (Go), `error-text` (Python), `error-text` (Blood) and `error-text` (Rust).
 
 ## Bad: the caller reads our error
 
@@ -28,12 +24,37 @@ func count(w http.ResponseWriter, _ *http.Request, run func() error) {
 }
 ```
 
+```py
+from collections.abc import Callable
+
+from fastapi import HTTPException
+
+
+def count(run: Callable[[], int]) -> int:
+    try:
+        return run()
+    except OSError as error:
+        raise HTTPException(status_code=500, detail=str(error)) from error  # bad
+```
+
 ```blood
 namespace app
 
 pub fn count() -> http.Response needs { sql.Db } {
     let text = try { "${sql"SELECT count(*) FROM users WHERE true".scalar<i64>()?}" } catch { e => "failed: $e" }
     http.Response.ok(text) // bad
+}
+```
+
+```rs
+use std::io;
+
+use axum::http::StatusCode;
+
+pub fn count(found: io::Result<u64>) -> Result<String, (StatusCode, String)> {
+    found
+        .map(|count| count.to_string())
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())) // bad
 }
 ```
 
@@ -64,6 +85,20 @@ func count(w http.ResponseWriter, _ *http.Request, run func() error) {
 }
 ```
 
+```py
+from collections.abc import Callable
+
+from fastapi.responses import JSONResponse
+
+
+def count(run: Callable[[], int]) -> JSONResponse:
+    try:
+        return JSONResponse({"count": run()})
+    except OSError as error:
+        message = f"count failed: {error}"
+        return JSONResponse({"error": message}, status_code=500)  # bad
+```
+
 ```blood
 namespace app
 
@@ -72,6 +107,22 @@ pub fn count() -> http.Response needs { sql.Db } {
         e => {
             let message = "count failed: $e"
             http.Response.ok(message) // bad
+        }
+    }
+}
+```
+
+```rs
+use std::io;
+
+use axum::http::StatusCode;
+
+pub fn count(found: io::Result<u64>) -> (StatusCode, String) {
+    match found {
+        Ok(count) => (StatusCode::OK, count.to_string()),
+        Err(err) => {
+            let message = format!("count failed: {err}");
+            (StatusCode::INTERNAL_SERVER_ERROR, message) // bad
         }
     }
 }
@@ -105,7 +156,33 @@ func count(w http.ResponseWriter, _ *http.Request, run func() error) {
 }
 ```
 
+```py
+from collections.abc import Callable
+
+from starlette.responses import Response
+
+
+def count(run: Callable[[], int]) -> Response:
+    try:
+        return Response(str(run()))
+    except OSError as error:
+        return Response(repr(error), status_code=500)  # bad
+```
+
 > **No Blood case:** a handler returns its answer, and writes none by hand.
+
+```rs
+use std::io;
+
+use axum::response::Response;
+
+pub fn count(found: io::Result<u64>) -> Result<Response, String> {
+    match found {
+        Ok(count) => Response::builder().status(200).body(count.to_string()),
+        Err(err) => Response::builder().status(500).body(format!("{err:?}")), // bad
+    }
+}
+```
 
 ## Good: a fixed answer, and the error in the log
 
@@ -137,6 +214,23 @@ func count(w http.ResponseWriter, r *http.Request, log *slog.Logger, run func() 
 }
 ```
 
+```py
+import logging
+from collections.abc import Callable
+
+from fastapi import HTTPException
+
+log = logging.getLogger(__name__)
+
+
+def count(run: Callable[[], int]) -> int:
+    try:
+        return run()
+    except OSError as error:
+        log.exception("count failed")
+        raise HTTPException(status_code=500, detail="internal error") from error
+```
+
 ```blood
 namespace app
 
@@ -146,6 +240,22 @@ pub fn count() -> http.Response needs { sql.Db, std.Log } {
             let text = "$e"
             std.Log.error("count failed", [.Str("error", text)])
             http.Response.status(500)
+        }
+    }
+}
+```
+
+```rs
+use std::io;
+
+use axum::http::StatusCode;
+
+pub fn count(found: io::Result<u64>, log: impl Fn(&str)) -> (StatusCode, String) {
+    match found {
+        Ok(count) => (StatusCode::OK, count.to_string()),
+        Err(err) => {
+            log(&format!("count failed: {err}"));
+            (StatusCode::INTERNAL_SERVER_ERROR, "internal error".to_owned())
         }
     }
 }
@@ -177,6 +287,17 @@ func user(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
+```py
+from fastapi import HTTPException
+
+
+def user(text: str) -> int:
+    try:
+        return int(text)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+```
+
 ```blood
 namespace app
 
@@ -185,5 +306,14 @@ pub fn user(req: http.Request) -> http.Response {
         .Some(id) => http.Response.ok(id),
         .None => http.Response.status(400),
     }
+}
+```
+
+```rs
+use axum::http::StatusCode;
+
+pub fn user(text: &str) -> Result<u64, (StatusCode, String)> {
+    text.parse::<u64>()
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))
 }
 ```

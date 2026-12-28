@@ -2,13 +2,9 @@
 
 A module, a plugin and a template are programs. Whoever picks one, or writes it, runs their code as our server.
 
-Checked by `no-code-from-input` (TypeScript) and `requestcode` (Go).
-
-> **No Python case:** `S102` and `S307` report each `exec` and `eval`, whatever it runs, so there is no request to follow.
+Checked by `no-code-from-input` (TypeScript), `requestcode` (Go), `code-from-input` (Python) and `code-from-input` (Rust).
 
 > **No Blood case:** its kit has no rule to compare yet.
-
-> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
 
 ## Bad: the request names the plugin
 
@@ -34,6 +30,34 @@ func load(r *http.Request) (*plugin.Plugin, error) {
 }
 ```
 
+```py
+import importlib
+
+from fastapi import FastAPI
+
+app = FastAPI()
+
+
+@app.get("/run")
+def run(name: str) -> dict[str, bool]:
+    plugin = importlib.import_module(f"plugins.{name}")  # bad
+    return {"loaded": plugin is not None}
+```
+
+```rs
+use axum::extract::Query;
+use libloading::Library;
+
+pub struct Run {
+    pub name: String,
+}
+
+pub async fn run(Query(run): Query<Run>) -> Result<Library, String> {
+    // SAFETY: a sample, and nothing runs it.
+    unsafe { Library::new(format!("/srv/plugins/{}.so", run.name)) } // bad
+}
+```
+
 ## Good: we name it
 
 ```ts
@@ -52,6 +76,29 @@ import "plugin"
 
 func load() (*plugin.Plugin, error) {
 	return plugin.Open("/srv/plugins/main.so")
+}
+```
+
+```py
+import importlib
+
+from fastapi import FastAPI
+
+app = FastAPI()
+
+
+@app.get("/run")
+def run() -> dict[str, bool]:
+    plugin = importlib.import_module("plugins.main")
+    return {"loaded": plugin is not None}
+```
+
+```rs
+use libloading::Library;
+
+pub async fn run() -> Result<Library, String> {
+    // SAFETY: a sample, and nothing runs it.
+    unsafe { Library::new("/srv/plugins/main.so") }
 }
 ```
 
@@ -86,5 +133,42 @@ func load(r *http.Request, known map[string]bool) (*plugin.Plugin, error) {
 		return nil, os.ErrNotExist
 	}
 	return plugin.Open("/srv/plugins/" + name)
+}
+```
+
+```py
+import importlib
+
+from fastapi import FastAPI, HTTPException
+
+PLUGINS = frozenset({"main", "search"})
+
+app = FastAPI()
+
+
+@app.get("/run")
+def run(name: str) -> dict[str, bool]:
+    if name not in PLUGINS:
+        raise HTTPException(404)
+    plugin = importlib.import_module(f"plugins.{name}")
+    return {"loaded": plugin is not None}
+```
+
+```rs
+use axum::extract::Query;
+use libloading::Library;
+
+const PLUGINS: [&str; 2] = ["main", "search"];
+
+pub struct Run {
+    pub name: String,
+}
+
+pub async fn run(Query(run): Query<Run>) -> Result<Library, String> {
+    if !PLUGINS.contains(&run.name.as_str()) {
+        return Err("no such plugin".to_owned());
+    }
+    // SAFETY: a sample, and nothing runs it.
+    unsafe { Library::new(format!("/srv/plugins/{}.so", run.name)) }
 }
 ```

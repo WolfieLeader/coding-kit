@@ -2,11 +2,7 @@
 
 A cache in front of the server looks at the address alone. With `Cache-Control: public`, the next visitor gets the first one's page.
 
-Checked by `no-public-cache-with-cookie` (TypeScript), `sharedcache` (Go) and `shared-cache` (Blood).
-
-> **No Python case:** its kit has no rule to compare yet.
-
-> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+Checked by `no-public-cache-with-cookie` (TypeScript), `sharedcache` (Go), `shared-cache` (Python), `shared-cache` (Blood) and `shared-cache` (Rust).
 
 ## Bad: an answer from the session is public
 
@@ -39,12 +35,36 @@ func me(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
+```py
+from app.sessions import name_of
+from fastapi import FastAPI, Request, Response
+
+app = FastAPI()
+
+
+@app.get("/me")
+async def me(request: Request, response: Response) -> dict[str, str]:
+    name = await name_of(request.cookies.get("session"))
+    response.headers["Cache-Control"] = "public, max-age=300"  # bad
+    return {"name": name}
+```
+
 ```blood
 namespace app
 
 pub fn me(req: http.Request) -> http.Response {
     let session = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
     http.Response.ok(session).with_header("cache-control", "public, max-age=300") // bad
+}
+```
+
+```rs
+use axum::response::IntoResponse;
+use axum_extra::extract::cookie::CookieJar;
+
+pub async fn me(jar: CookieJar) -> impl IntoResponse {
+    let name = jar.get("session").map(ToString::to_string).unwrap_or_default();
+    ([("cache-control", "public, max-age=300")], name) // bad
 }
 ```
 
@@ -79,12 +99,36 @@ func me(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
+```py
+from app.sessions import name_of
+from fastapi import FastAPI, Request, Response
+
+app = FastAPI()
+
+
+@app.get("/me")
+async def me(request: Request, response: Response) -> dict[str, str]:
+    name = await name_of(request.cookies.get("session"))
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"name": name}
+```
+
 ```blood
 namespace app
 
 pub fn me(req: http.Request) -> http.Response {
     let session = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
     http.Response.ok(session).with_header("cache-control", "private, no-store")
+}
+```
+
+```rs
+use axum::response::IntoResponse;
+use axum_extra::extract::cookie::CookieJar;
+
+pub async fn me(jar: CookieJar) -> impl IntoResponse {
+    let name = jar.get("session").map(ToString::to_string).unwrap_or_default();
+    ([("cache-control", "private, no-store")], name)
 }
 ```
 
@@ -110,11 +154,30 @@ func logo(w http.ResponseWriter, _ *http.Request) {
 }
 ```
 
+```py
+from fastapi import FastAPI, Response
+
+app = FastAPI()
+
+
+@app.get("/logo.svg")
+async def logo() -> Response:
+    return Response("<svg/>", headers={"Cache-Control": "public, max-age=31536000, immutable"})
+```
+
 ```blood
 namespace app
 
 pub fn logo() -> http.Response {
     http.Response.no_content().with_header("cache-control", "public, max-age=31536000, immutable")
+}
+```
+
+```rs
+use axum::response::IntoResponse;
+
+pub async fn logo() -> impl IntoResponse {
+    ([("cache-control", "public, max-age=31536000, immutable")], "<svg/>")
 }
 ```
 
@@ -149,12 +212,36 @@ func me(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
+```py
+from app.sessions import name_of
+from fastapi import FastAPI, Request, Response
+
+app = FastAPI()
+
+
+@app.get("/me")
+async def me(request: Request, response: Response) -> dict[str, str]:
+    name = await name_of(request.cookies.get("session"))
+    response.headers["CDN-Cache-Control"] = "max-age=300"  # bad
+    return {"name": name}
+```
+
 ```blood
 namespace app
 
 pub fn me(req: http.Request) -> http.Response {
     let session = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
     http.Response.ok(session).with_header("cdn-cache-control", "max-age=300") // bad
+}
+```
+
+```rs
+use axum::response::IntoResponse;
+use axum_extra::extract::cookie::CookieJar;
+
+pub async fn me(jar: CookieJar) -> impl IntoResponse {
+    let name = jar.get("session").map(ToString::to_string).unwrap_or_default();
+    ([("cdn-cache-control", "max-age=300")], name) // bad
 }
 ```
 
@@ -189,12 +276,36 @@ func me(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
+```py
+from app.sessions import name_of
+from fastapi import FastAPI, Request, Response
+
+app = FastAPI()
+
+
+@app.get("/me")
+async def me(request: Request, response: Response) -> dict[str, str]:
+    name = await name_of(request.cookies.get("session"))
+    response.headers["CDN-Cache-Control"] = "s-maxage=300"  # bad
+    return {"name": name}
+```
+
 ```blood
 namespace app
 
 pub fn me(req: http.Request) -> http.Response {
     let session = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
     http.Response.ok(session).with_header("cdn-cache-control", "s-maxage=300") // bad
+}
+```
+
+```rs
+use axum::response::IntoResponse;
+use axum_extra::extract::cookie::CookieJar;
+
+pub async fn me(jar: CookieJar) -> impl IntoResponse {
+    let name = jar.get("session").map(ToString::to_string).unwrap_or_default();
+    ([("cdn-cache-control", "s-maxage=300")], name) // bad
 }
 ```
 
@@ -229,12 +340,36 @@ func me(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
+```py
+from app.sessions import name_of
+from fastapi import FastAPI, Request, Response
+
+app = FastAPI()
+
+
+@app.get("/me")
+async def me(request: Request, response: Response) -> dict[str, str]:
+    name = await name_of(request.cookies.get("session"))
+    response.headers["CDN-Cache-Control"] = "public"  # bad
+    return {"name": name}
+```
+
 ```blood
 namespace app
 
 pub fn me(req: http.Request) -> http.Response {
     let session = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
     http.Response.ok(session).with_header("cdn-cache-control", "public") // bad
+}
+```
+
+```rs
+use axum::response::IntoResponse;
+use axum_extra::extract::cookie::CookieJar;
+
+pub async fn me(jar: CookieJar) -> impl IntoResponse {
+    let name = jar.get("session").map(ToString::to_string).unwrap_or_default();
+    ([("cdn-cache-control", "public")], name) // bad
 }
 ```
 
@@ -273,12 +408,36 @@ func me(w http.ResponseWriter, r *http.Request, ttl int) {
 }
 ```
 
+```py
+from app.sessions import name_of
+from fastapi import FastAPI, Request, Response
+
+app = FastAPI()
+
+
+@app.get("/me")
+async def me(request: Request, response: Response, ttl: int) -> dict[str, str]:
+    name = await name_of(request.cookies.get("session"))
+    response.headers["Cache-Control"] = f"s-maxage={ttl}"  # bad
+    return {"name": name}
+```
+
 ```blood
 namespace app
 
 pub fn me(req: http.Request, ttl: u64) -> http.Response {
     let session = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
     http.Response.ok(session).with_header("cache-control", "s-maxage=$ttl") // bad
+}
+```
+
+```rs
+use axum::response::IntoResponse;
+use axum_extra::extract::cookie::CookieJar;
+
+pub async fn me(jar: CookieJar, ttl: u64) -> impl IntoResponse {
+    let name = jar.get("session").map(ToString::to_string).unwrap_or_default();
+    ([("cache-control", format!("s-maxage={ttl}"))], name) // bad
 }
 ```
 
@@ -313,11 +472,35 @@ func me(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
+```py
+from app.sessions import name_of
+from fastapi import FastAPI, Request, Response
+
+app = FastAPI()
+
+
+@app.get("/me")
+async def me(request: Request, response: Response) -> dict[str, str]:
+    name = await name_of(request.cookies.get("session"))
+    response.headers["Cache-Control"] = "private, s-maxage=0"
+    return {"name": name}
+```
+
 ```blood
 namespace app
 
 pub fn me(req: http.Request) -> http.Response {
     let session = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
     http.Response.ok(session).with_header("cache-control", "private, s-maxage=0")
+}
+```
+
+```rs
+use axum::response::IntoResponse;
+use axum_extra::extract::cookie::CookieJar;
+
+pub async fn me(jar: CookieJar) -> impl IntoResponse {
+    let name = jar.get("session").map(ToString::to_string).unwrap_or_default();
+    ([("cache-control", "private, s-maxage=0")], name)
 }
 ```

@@ -2,11 +2,7 @@
 
 `https://evil-example.com` ends in `example.com` too, and anyone can register it.
 
-Checked by `require-origin-check` (TypeScript), `origincheck` (Go) and `origin-check` (Blood).
-
-> **No Python case:** its kit has no rule to compare yet.
-
-> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+Checked by `require-origin-check` (TypeScript), `origincheck` (Go), `known-origin` (Python), `origin-check` (Blood) and `known-origin` (Rust).
 
 ## Bad: the end of the name is enough
 
@@ -26,10 +22,21 @@ func isOurs(origin string) bool {
 }
 ```
 
+```py
+def is_ours(origin: str) -> bool:
+    return origin.endswith("example.com")  # bad
+```
+
 ```blood
 namespace app
 
 pub fn is_ours(origin: str) -> bool { origin.ends_with("example.com") } // bad
+```
+
+```rs
+pub fn is_ours(origin: &str) -> bool {
+    origin.ends_with("example.com") // bad
+}
 ```
 
 ## Good: the origin is in our list
@@ -50,10 +57,26 @@ func isOurs(origin string) bool {
 }
 ```
 
+```py
+OURS = frozenset({"https://example.com", "https://app.example.com"})
+
+
+def is_ours(origin: str) -> bool:
+    return origin in OURS
+```
+
 ```blood
 namespace app
 
 pub fn is_ours(origin: str) -> bool { origin == "https://example.com" || origin == "https://app.example.com" }
+```
+
+```rs
+const OURS: [&str; 2] = ["https://example.com", "https://app.example.com"];
+
+pub fn is_ours(origin: &str) -> bool {
+    OURS.contains(&origin)
+}
 ```
 
 ## Look-alike: a parsed host that ends in our name and its dot
@@ -77,8 +100,22 @@ func isOurs(origin *url.URL) bool {
 }
 ```
 
+```py
+from urllib.parse import urlsplit
+
+
+def is_ours(origin: str) -> bool:
+    return (urlsplit(origin).hostname or "").endswith(".example.com")
+```
+
 ```blood
 namespace app
 
 pub fn is_ours(host: str) -> bool { host == "example.com" || host.ends_with(".example.com") }
+```
+
+```rs
+pub fn is_ours(host: &str) -> bool {
+    host == "example.com" || host.ends_with(".example.com")
+}
 ```
