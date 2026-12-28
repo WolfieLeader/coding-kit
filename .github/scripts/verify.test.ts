@@ -83,6 +83,9 @@ describe("selectSteps", () => {
     // .github/scripts/release-notes.test.ts reads the Blood kit's version and its notes.
     ["kits/blood/CHANGELOG.md", "release unit tests"],
     ["kits/blood/package.blood", "release unit tests"],
+    // .github/scripts/release-workflows.test.ts reads the versions of the two analyzer packages.
+    ["kits/python/analyzers/pyproject.toml", "release unit tests"],
+    ["kits/rust/analyzers/Cargo.toml", "release unit tests"],
     // kits/rust/kit_test.go tests the Rust kit and invariants/kits.ts runs Rust cases.
     ["kits/rust/decisions.yaml", "tools parity"],
     ["kits/rust/profiles/service/Cargo.lints.toml", "invariants"],

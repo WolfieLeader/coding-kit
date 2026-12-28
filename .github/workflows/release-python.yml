@@ -1,0 +1,291 @@
+name: Release Python package
+
+# Secretless OIDC publishing for the PyPI package `coding-kit`, the Python analyzers in `kits/python/analyzers`:
+# - A maintainer runs it by hand on main. The version is the one in `kits/python/analyzers/pyproject.toml`.
+# - `verify` refuses a version that PyPI or a tag already has, or that has no `## <version>` changelog section, then
+#   runs the Python analyzers' part of `pnpm verify --full`, with zero secrets and no cache. It builds the wheel and the
+#   sdist, runs the wheel, and refuses a package with a secret, an env file or dependencies in it.
+# - `publish` runs in the protected `pypi` environment with `id-token: write`, never checks out or runs the
+#   repository's code, reads the packed metadata as data, refuses files that don't belong to the package, and publishes
+#   via PyPI Trusted Publishing with attestations.
+# - `release` writes the GitHub Release `coding-kit-python@v<version>` from that changelog section, which creates the
+#   tag `kits/python/analyzers/v<version>`. It is never marked Latest: the npm package keeps it.
+# Before the first run, a maintainer does this once:
+# - On PyPI, add a pending publisher for the project `coding-kit`, with this repository, the workflow
+#   `release-python.yml` and the environment `pypi`. The first run then creates the project, with no upload by hand:
+#   https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/. It doesn't reserve the name until then.
+# - On GitHub, create the environment `pypi`, and let only `main` deploy to it.
+# GitHub lets no workflow token make a release whose commit has other workflow files than main has now. So `publish`
+# refuses when main has moved on since the run started. If main moves right after that, and `release` fails while PyPI
+# has the version, don't run it all again. A maintainer whose token has the `workflow` scope finishes it, with the
+# changelog section in a file:
+#   gh release create kits/python/analyzers/v<version> --target <sha> --latest=false \
+#     --title coding-kit-python@v<version> --notes-file <file>
+# Whoever runs it from another branch runs that branch's copy of this file, so the `if:` below stops mistakes. What
+# stops an attacker is the `pypi` environment, which lets only `main` deploy.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-python-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    name: Verify and build the package
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Refuse any ref but main
+        run: |
+          if [ "${GITHUB_REF:-}" != "refs/heads/main" ]; then
+            echo "::error::Refusing to release from ${GITHUB_REF:-an unknown ref}: run this workflow on main."
+            exit 1
+          fi
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install pinned tools (fresh checksum-verified download)
+        run: |
+          PREFIX="$RUNNER_TEMP/tools" sh kits/repo/tools/ubuntu.sh
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+      - name: Read the version, and check that it has changelog notes
+        id: version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' kits/python/analyzers/pyproject.toml)
+          node .github/scripts/release-notes.ts "kits/python/analyzers/v$version" > /dev/null
+          # https://packaging.python.org/en/latest/specifications/version-specifiers/
+          if [[ "$version" == *[-+]* ]]; then
+            echo "::error::PyPI can't serve $version as it is: it writes 1.0.0-rc.1 as 1.0.0rc1, and takes no +build."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Refuse a version that is already released
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # PyPI answers 404 for a version it doesn't have. Any other answer but 200 is none, so it stops the release.
+          status=$(curl --silent --show-error --retry 3 --max-time 30 --output /dev/null --write-out '%{http_code}' \
+            "https://pypi.org/pypi/coding-kit/$VERSION/json") || true
+          if [ "$status" = 200 ]; then
+            echo "::error::PyPI already has coding-kit==$VERSION."
+            exit 1
+          elif [ "$status" != 404 ]; then
+            echo "::error::PyPI didn't say whether it has coding-kit==$VERSION (HTTP $status)."
+            exit 1
+          fi
+          # For a tag that exists GitHub ignores the release's target, so the release would name another commit.
+          existing=$(git ls-remote --tags origin "refs/tags/kits/python/analyzers/v$VERSION")
+          if [ -n "$existing" ]; then
+            echo "::error::The tag kits/python/analyzers/v$VERSION already exists."
+            exit 1
+          fi
+      - name: Run this part of the full offline verification
+        run: node --run verify:full -- --part=python-analyzers
+      - name: Check for a clean worktree
+        if: always() && !cancelled()
+        run: test -z "$(git status --porcelain)" || { git status --porcelain; exit 1; }
+      - name: Build and smoke-test the exact release files
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          uv build --project kits/python/analyzers --no-create-gitignore --out-dir "$RUNNER_TEMP/dist"
+          uv venv --python 3.15 "$RUNNER_TEMP/smoke"
+          # With no index, a dependency that slipped in fails here.
+          uv pip install --python "$RUNNER_TEMP/smoke" --no-index \
+            "$RUNNER_TEMP/dist/coding_kit-$VERSION-py3-none-any.whl"
+          mkdir "$RUNNER_TEMP/code"
+          cd "$RUNNER_TEMP/code"
+          kit="$RUNNER_TEMP/smoke/bin/coding-kit"
+          "$kit" --help > /dev/null
+          said=$("$kit" --version)
+          if [ "$said" != "coding-kit $VERSION" ]; then
+            echo "::error::The wheel of $VERSION says that it is $said."
+            exit 1
+          fi
+          printf 'import secrets\n\ntoken = secrets.token_urlsafe()\n' > good.py
+          "$kit" good.py
+          printf 'import random\n\ntoken = str(random.random())\n' > bad.py
+          status=0
+          found=$("$kit" bad.py) || status=$?
+          if [ "$status" -ne 1 ] || [[ "$found" != *guessable-token* ]]; then
+            echo "::error::The installed command missed a guessable token (exit code $status): $found"
+            exit 1
+          fi
+      # What a build packs is not what git tracks, so the repository's scan doesn't see it. This runs before the upload,
+      # since whoever can read the repository can download the artifact.
+      - name: Scan the packed files for secrets (betterleaks)
+        run: |
+          mkdir -p "$RUNNER_TEMP/scan/sdist" "$RUNNER_TEMP/scan/wheel"
+          tar -xzf "$RUNNER_TEMP"/dist/*.tar.gz -C "$RUNNER_TEMP/scan/sdist"
+          unzip -q "$RUNNER_TEMP"/dist/*.whl -d "$RUNNER_TEMP/scan/wheel"
+          cd "$RUNNER_TEMP/scan"
+          env_files=$(find . -name '.env*' ! -name '.env.example' -print)
+          if [ -n "$env_files" ]; then
+            echo "::error::The package holds an env file: ${env_files//$'\n'/ }"
+            exit 1
+          fi
+          # betterleaks passes over these folders, so bundled dependencies would go out unread.
+          modules=$(find . \( -name node_modules -o -name .venv -o -name site-packages \) -prune -print)
+          if [ -n "$modules" ]; then
+            echo "::error::The package holds dependencies that no scan reads: ${modules//$'\n'/ }"
+            exit 1
+          fi
+          # It passes over the metadata of a wheel too, unless the folder has another name.
+          find . -depth -name '*.dist-info' -exec mv {} {}.read \;
+          betterleaks filesystem --no-banner --no-color --redact --no-allow-signatures \
+            --config "$GITHUB_WORKSPACE/.betterleaks.toml" .
+      - name: Upload the wheel and the sdist
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coding-kit-python-dist
+          path: |
+            ${{ runner.temp }}/dist/*.whl
+            ${{ runner.temp }}/dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish coding-kit to PyPI via OIDC
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      id-token: write # Required for PyPI OIDC Trusted Publishing and attestations.
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - name: Download the wheel and the sdist
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coding-kit-python-dist
+          path: ${{ runner.temp }}/dist
+      - name: Inspect the package metadata as data
+        run: |
+          if [ "${GITHUB_REF:-}" != "refs/heads/main" ]; then
+            echo "::error::Refusing to publish from ${GITHUB_REF:-an unknown ref}."
+            exit 1
+          fi
+          cd "$RUNNER_TEMP/dist"
+          wheel="coding_kit-$VERSION-py3-none-any.whl"
+          sdist="coding_kit-$VERSION.tar.gz"
+          # The action below uploads every file in this folder.
+          found=$(find . -mindepth 1 -print)
+          if [ "$(wc -l <<< "$found")" -ne 2 ] || [ ! -f "$wheel" ] || [ ! -f "$sdist" ]; then
+            echo "::error::Expected exactly $wheel and $sdist, found: ${found//$'\n'/ }"
+            exit 1
+          fi
+          # Python runs a `.pth` file at the root of a wheel whenever it starts, and an installer puts what a `.data` folder
+          # holds outside the package. So a wheel holds the package and its metadata, an sdist one folder, and neither a link.
+          wheel_files=$(unzip -Z1 "$wheel")
+          sdist_files=$(tar -tzPf "$sdist") # Without -P it hides a leading `..`.
+          listed=$(unzip -Z "$wheel" && tar -tvzPf "$sdist")
+          strays=$(
+            grep -vE "^coding_kit(-$VERSION\.dist-info)?/" <<< "$wheel_files" || true
+            grep -vE "^coding_kit-$VERSION/" <<< "$sdist_files" || true
+            grep -E '(^|/)\.\.(/|$)' <<< "$wheel_files"$'\n'"$sdist_files" || true
+            grep '^[bchlps]' <<< "$listed" || true
+          )
+          if [ -n "$strays" ]; then
+            echo "::error::Unexpected files in the package: ${strays//$'\n'/ }"
+            exit 1
+          fi
+          # The fields end at the first empty line. The README follows, and can say anything.
+          identity() {
+            awk '/^\r?$/ { body = 1 }
+              !body && /^Name: / { name = $2 }
+              !body && /^Version: / { version = $2 }
+              END { print name "==" version }'
+          }
+          in_wheel=$(unzip -p "$wheel" "coding_kit-$VERSION.dist-info/METADATA" | identity)
+          in_sdist=$(tar -xzOf "$sdist" "coding_kit-$VERSION/PKG-INFO" | identity)
+          for package in "$in_wheel" "$in_sdist"; do
+            if [ "$package" != "coding-kit==$VERSION" ]; then
+              echo "::error::Unexpected package metadata: $package, not coding-kit==$VERSION."
+              exit 1
+            fi
+          done
+          echo "Publishing coding-kit==$VERSION from $wheel and $sdist." >> "$GITHUB_STEP_SUMMARY"
+      - name: Refuse to publish when main has moved on
+        run: |
+          # The `release` job couldn't make the tag then, if a workflow changed, and PyPI would already have the version.
+          head=$(git ls-remote --exit-code "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/main | cut -f1)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::error::main is at $head now, and this run tested $GITHUB_SHA. Run the workflow again on main."
+            exit 1
+          fi
+      - name: Publish with OIDC attestations
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: ${{ runner.temp }}/dist
+          attestations: true
+          print-hash: true
+
+  release:
+    name: Write GitHub Release from changelog
+    needs: [verify, publish]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # Required to create the tag, and to create or edit its GitHub Release.
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      - name: Extract release notes
+        run: node .github/scripts/release-notes.ts "kits/python/analyzers/v$VERSION" > "$RUNNER_TEMP/notes.md"
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="kits/python/analyzers/v$VERSION"
+          args=(--target "$GITHUB_SHA" --latest=false --title "coding-kit-python@v$VERSION" --notes-file "$RUNNER_TEMP/notes.md")
+          tag_commit() { gh api "repos/$GH_REPO/commits/tags/$tag" --jq .sha; }
+          refuse_unless_tested() {
+            if [ "$1" != "$GITHUB_SHA" ]; then
+              echo "::error::The tag $tag is at $1, not at the tested commit $GITHUB_SHA."
+              exit 1
+            fi
+          }
+          # For a tag that exists GitHub ignores the target, and somebody may have pushed one since the first job.
+          if found=$(tag_commit 2> "$RUNNER_TEMP/tag.log"); then
+            refuse_unless_tested "$found"
+          elif ! grep -qE 'HTTP (404|422)' "$RUNNER_TEMP/tag.log"; then
+            cat "$RUNNER_TEMP/tag.log"
+            echo "::error::GitHub didn't say whether it has the tag $tag."
+            exit 1
+          fi
+          # A re-run edits the release it already made instead of failing.
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release edit "$tag" "${args[@]}"
+          else
+            gh release create "$tag" "${args[@]}"
+          fi
+          # Asked again, because a tag can also come between the first answer and the release.
+          found=$(tag_commit)
+          refuse_unless_tested "$found"
