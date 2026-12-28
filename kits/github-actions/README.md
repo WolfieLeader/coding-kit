@@ -30,7 +30,7 @@ zizmor --offline --config zizmor.yml --persona=auditor --no-ignores --strict-col
 node scripts/check-workflows.ts .github
 ```
 
-The script fails if it finds no workflows or actions. For a cache of source files shared across architectures, pass its exact single path as `--source-cache=<path>` after `.github`. Keep binaries in a separate cache.
+The script fails if it finds no workflows or actions. For a cache of source files shared across architectures, pass its exact single path as `--source-cache=<path>` after `.github`. It applies to workflows and composite actions. Keep binaries in a separate cache.
 
 Copy [`workflows.unit.test.ts`](../typescript/templates/testing/workflows.unit.test.ts) too. Point its import at your copy of `check-workflows.ts` and the template tests at your workflows. Pass the tracked file list, CI install selector and local check selector to `installFilterDrift` to catch a change that runs a check without its tools.
 

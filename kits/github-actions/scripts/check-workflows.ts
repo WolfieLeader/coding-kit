@@ -3,7 +3,7 @@
 //
 // Copy into your repository (for example scripts/check-workflows.ts) and run
 // with Node 26+ (no dependencies required):
-//   node scripts/check-workflows.ts [.github]
+//   node scripts/check-workflows.ts [.github] [--source-cache=<path>]
 //
 // It reads .github/workflows/*.y*ml, .github/actions/**/action.y*ml and
 // .github/dependabot.y*ml, prints each finding as `file:line: rule: message`,
@@ -17,7 +17,9 @@
 //   timeout-minutes  Every job of a workflow sets `timeout-minutes`, except a job that
 //                    calls a reusable workflow (`uses:`), where GitHub refuses the key.
 //   cache-key-arch   Cache keys and restore prefixes distinguish CPU architectures.
-//   caller-permissions A local reusable workflow stays within the caller's grants.
+//                    --source-cache names the one path that holds source files, for any CPU.
+//   caller-permissions A local reusable workflow stays within the caller's grants. A caller
+//                    that sets none gets the repository's default, which no file says.
 //   secret-variable  No workflow reads a name as both a secret and a variable.
 //   update-bot       No .github/dependabot.y*ml: the kit's pick for update pull requests
 //                    is Renovate.
@@ -345,7 +347,8 @@ function checkNames(lines: readonly string[], file: string, findings: Finding[])
   const seen = new Map<string, Set<string>>();
   const code = lines.map((line) => line.replace(/(?:^|\s)#.*$/, "")).join("\n");
   for (const expression of code.matchAll(/\$\{\{[\s\S]*?\}\}|^[ \t]*(?:-[ \t]+)?if:.*$/gm)) {
-    for (const match of expression[0].matchAll(/\b(secrets|vars)(?:\.(\w+)|\[['"](\w+)['"]\])/gi)) {
+    // `steps.vars` and `steps.my-vars` are steps.
+    for (const match of expression[0].matchAll(/(?<![.\w-])(secrets|vars)(?:\.(\w+)|\[['"](\w+)['"]\])/gi)) {
       const name = (match[2] ?? match[3])!.toUpperCase();
       const contexts = seen.get(name) ?? new Set<string>();
       if (contexts.size === 2) continue;
@@ -363,6 +366,37 @@ function checkNames(lines: readonly string[], file: string, findings: Finding[])
   }
 }
 
+type StepInput = { readonly name: string; value: string; line: number };
+
+/** What the `with:` of a step passes. The step's keys are at `indent`, and `start` is the line below its `uses:`. */
+function stepInputs(lines: readonly string[], start: number, indent: number): readonly StepInput[] {
+  const inputs: StepInput[] = [];
+  let inputIndent = Number.POSITIVE_INFINITY;
+  let eachLine = false;
+  for (let j = start; j < lines.length; j++) {
+    const raw = lines[j]!;
+    if (isBlankOrComment(raw)) continue;
+    const depth = indentOf(raw);
+    if (depth < indent || (depth === indent && raw.trimStart().startsWith("- "))) break;
+    const last = inputs.at(-1);
+    if (depth > inputIndent && last) {
+      // Below `|`, each line is a path or a prefix of its own. A key is one value, however many lines it takes.
+      if (last.value === "") Object.assign(last, { value: raw.trim(), line: j + 1 });
+      else if (eachLine) inputs.push({ name: last.name, value: raw.trim(), line: j + 1 });
+      else last.value += ` ${raw.trim()}`;
+      continue;
+    }
+    inputIndent = Number.POSITIVE_INFINITY;
+    const input = readEntry(raw);
+    if (!input || depth <= indent) continue;
+    const isBlock = /^[|>][-+\d]*$/.test(input.value);
+    inputIndent = depth;
+    eachLine = input.value.startsWith("|") && input.key !== "key";
+    inputs.push({ name: input.key, value: isBlock ? "" : input.value, line: j + 1 });
+  }
+  return inputs;
+}
+
 function checkCache(lines: readonly string[], file: string, findings: Finding[], sourceCache?: string): void {
   let scalarIndent = -1;
   for (const [i, line] of lines.entries()) {
@@ -372,35 +406,18 @@ function checkCache(lines: readonly string[], file: string, findings: Finding[],
     scalarIndent = entry && /^[|>][-+\d]*$/.test(entry.value) ? indentOf(line) + (entry.isItem ? 2 : 0) : -1;
     if (entry?.key !== "uses" || !/^actions\/cache(?:\/(?:restore|save))?@/i.test(entry.value)) continue;
     const indent = indentOf(line) + (entry.isItem ? 2 : 0);
-    const inputs: { name: string; value: string; line: number }[] = [];
-    let block = -1;
-    let key = "";
-    for (let j = i + 1; j < lines.length; j++) {
-      const raw = lines[j]!;
-      if (isBlankOrComment(raw)) continue;
-      const depth = indentOf(raw);
-      if (depth < indent || (depth === indent && raw.trimStart().startsWith("- "))) break;
-      if (depth > block && block >= 0) {
-        inputs.push({ name: key, value: raw.trim(), line: j + 1 });
-        continue;
-      }
-      block = -1;
-      const input = readEntry(raw);
-      if (!input || depth <= indent) continue;
-      key = input.key;
-      if (/^[|>][-+\d]*$/.test(input.value)) block = depth;
-      else inputs.push({ name: key, value: input.value, line: j + 1 });
-    }
+    const inputs = stepInputs(lines, i + 1, indent);
     const paths = inputs.filter(({ name }) => name === "path");
     if (sourceCache && paths.length === 1 && paths[0]?.value === sourceCache) continue;
     for (const input of inputs) {
       if (input.name !== "key" && input.name !== "restore-keys") continue;
-      if (/\brunner\.arch\b|^\$\{\{\s*steps\.[\w-]+\.outputs\.cache-primary-key\s*\}\}$/.test(input.value)) continue;
+      if (/\b(?:runner|matrix)\.arch\b|^\$\{\{\s*steps\.[\w-]+\.outputs\.cache-primary-key\s*\}\}$/.test(input.value))
+        continue;
       findings.push({
         file,
         line: input.line,
         rule: "cache-key-arch",
-        message: `${input.name} must include runner.arch`,
+        message: `${input.name} must include runner.arch or matrix.arch`,
       });
     }
   }
@@ -431,10 +448,11 @@ export function workflowContracts(
           rule: "timeout-minutes",
           message: `job "${job.name}" ${TIMEOUT_MESSAGE}`,
         });
-      if (!job.called) continue;
+      // Without permissions in the job or the workflow, the repository's settings decide, and no file says what they are.
+      if (!job.called || !job.permissions) continue;
       for (const inner of byName.get(job.called) ?? []) {
         for (const [scope, level] of inner.permissions ?? []) {
-          const granted = job.permissions?.get(scope) ?? job.permissions?.get("*") ?? "none";
+          const granted = job.permissions.get(scope) ?? job.permissions.get("*") ?? "none";
           if (levels.indexOf(level) <= levels.indexOf(granted)) continue;
           findings.push({
             file,
@@ -551,6 +569,11 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
+  const sourceCache = process.argv
+    .slice(3)
+    .find((arg) => arg.startsWith("--source-cache="))
+    ?.slice("--source-cache=".length);
+
   const display = (file: string): string => relative(process.cwd(), file) || file;
   const files = collectFiles(targetDir);
   const pins = new Map<string, Occurrence[]>();
@@ -571,7 +594,7 @@ async function main(): Promise<void> {
     if (dirname(file) === join(targetDir, "workflows")) {
       workflows.set(display(file), text);
     } else {
-      checkCache(lines, display(file), findings);
+      checkCache(lines, display(file), findings, sourceCache);
     }
   }
 
@@ -579,10 +602,6 @@ async function main(): Promise<void> {
     console.error(`${targetDir}:1: no-input: no workflow or action files found`);
     process.exit(1);
   }
-  const sourceCache = process.argv
-    .slice(3)
-    .find((arg) => arg.startsWith("--source-cache="))
-    ?.slice("--source-cache=".length);
   findings.push(...workflowContracts(workflows, sourceCache, true));
   checkParity(pins, findings);
 

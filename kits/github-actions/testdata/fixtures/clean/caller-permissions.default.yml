@@ -1,0 +1,17 @@
+# lift: excessive-permissions
+# path: .github/workflows/caller.yml
+# with: .github/workflows/called.yml
+name: Check
+
+on:
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  call:
+    uses: $/.github/workflows/called.yml
+    with:
+      mode: fast

@@ -601,6 +601,35 @@ jobs:
 	}
 }
 
+// TestSourceCache: the one path that holds source files needs no architecture
+// in its key, in a composite action as in a workflow. Any other path does.
+func TestSourceCache(t *testing.T) {
+	t.Parallel()
+
+	cache := "- uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9\n"
+	step := "      " + cache + "        with:\n          path: ~/src\n          key: all\n"
+	dir := t.TempDir()
+
+	for name, content := range map[string]string{
+		".github/workflows/a.yml":          "jobs:\n  a:\n    timeout-minutes: 5\n    steps:\n" + step,
+		".github/actions/setup/action.yml": "runs:\n  using: composite\n  steps:\n" + step,
+	} {
+		if err := os.MkdirAll(filepath.Join(dir, path.Dir(name)), 0o750); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for cached, want := range map[string]int{"~/src": 0, "~/bin": 2} {
+		if got := script(t, dir, "", ".github", "--source-cache="+cached); len(got) != want {
+			t.Errorf("--source-cache=%s reported %d findings, want %d:\n%s", cached, len(got), want, joined(got))
+		}
+	}
+}
+
 func TestNoWorkflowFiles(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

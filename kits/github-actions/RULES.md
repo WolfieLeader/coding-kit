@@ -124,7 +124,7 @@ updates:
 
 ## cache-key-arch
 
-A binary restored on another architecture may fail to start. Include the architecture in the key and every restore prefix.
+A binary restored on another architecture may fail to start. Include `runner.arch` or `matrix.arch` in the key and every restore prefix.
 
 ❌
 
@@ -154,7 +154,7 @@ jobs:
 
 ## caller-permissions
 
-A called workflow cannot raise its caller’s permissions. A job-level map replaces the workflow defaults.
+A called workflow cannot raise its caller’s permissions. A job-level map replaces the workflow defaults. A caller that sets no permissions gets the repository's default, which no file says, so the check skips it.
 
 ❌
 
@@ -198,6 +198,13 @@ A variable can appear unmasked in logs. Give each secret a distinct name.
 env:
   KEY: ${{ secrets.ORDER_KEY }}
   MODE: ${{ vars.ORDER_KEY }}
+```
+
+❌ A fallback of one name is reported on purpose. When the secret is missing, it takes the variable, and nothing says so. The value is then in the logs, and whoever may read the settings can read it:
+
+```yaml
+env:
+  KEY: ${{ secrets.ORDER_KEY || vars.ORDER_KEY }}
 ```
 
 ✅
