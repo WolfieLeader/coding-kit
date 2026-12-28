@@ -400,3 +400,139 @@ func (db postgres) run(t *testing.T, user string, env []string, script string) {
 		t.Fatalf("psql as %s: %v\n%s", user, err, out)
 	}
 }
+
+// rlsSchema is a project the row-level security template passes on: two
+// tables of tenant 1, whose policy lets a tenant at its own rows alone.
+const rlsSchema = `
+CREATE ROLE app_user LOGIN;
+CREATE SCHEMA shop;
+CREATE TABLE shop.accounts (id bigint PRIMARY KEY);
+CREATE TABLE shop.users (id bigint PRIMARY KEY, tenant_id bigint NOT NULL REFERENCES shop.accounts);
+CREATE TABLE shop.orders (id bigint PRIMARY KEY, tenant_id bigint NOT NULL REFERENCES shop.accounts, user_id bigint REFERENCES shop.users);
+INSERT INTO shop.accounts VALUES (1), (2);
+INSERT INTO shop.users VALUES (1, 1), (2, 2);
+INSERT INTO shop.orders VALUES (1, 1, 1), (2, 2, 2);
+GRANT USAGE ON SCHEMA shop TO app_user;
+GRANT SELECT, INSERT, UPDATE, DELETE ON shop.users, shop.orders TO app_user;
+ALTER TABLE shop.users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE shop.users FORCE ROW LEVEL SECURITY;
+ALTER TABLE shop.orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE shop.orders FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON shop.users USING (tenant_id = current_setting('app.tenant_id')::bigint);
+CREATE POLICY tenant ON shop.orders USING (tenant_id = current_setting('app.tenant_id')::bigint);
+`
+
+// TestRlsTemplate runs rls.sql on PostgreSQL 18 and 19: it passes on a
+// project whose tenants cannot reach each other's rows, and fails once one
+// can, or once it would have checked nothing. It needs docker, and runs when
+// KIT_POSTGRES is set.
+func TestRlsTemplate(t *testing.T) {
+	t.Parallel()
+
+	if os.Getenv("KIT_POSTGRES") == "" {
+		t.Skip("set KIT_POSTGRES=1 to run the template on PostgreSQL 18 and 19 in docker")
+	}
+
+	data, err := os.ReadFile(filepath.Join("templates", "rls.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const (
+		options = "PGOPTIONS=-c kit.runtime_role=app_user -c kit.tenant_schemas=shop -c kit.tenant_a=1 -c kit.tenant_b=99"
+		owned   = "tenant_id = current_setting('app.tenant_id')::bigint"
+		restore = "DROP POLICY IF EXISTS wide ON shop.orders; DROP POLICY IF EXISTS tenant ON shop.orders; CREATE POLICY tenant ON shop.orders USING (" + owned + ")"
+	)
+
+	for major, image := range postgresImages {
+		t.Run("PostgreSQL "+major, func(t *testing.T) {
+			t.Parallel()
+
+			db := startPostgres(t, image)
+			db.run(t, "postgres", nil, rlsSchema)
+
+			for _, tt := range []struct {
+				name, options  string
+				breakIt, fixIt string
+				want           string
+			}{
+				{
+					"a table with row-level security off", "",
+					"ALTER TABLE shop.orders DISABLE ROW LEVEL SECURITY", "ALTER TABLE shop.orders ENABLE ROW LEVEL SECURITY",
+					"not enabled on shop.orders",
+				},
+				{
+					"a table whose owner gets past it", "",
+					"ALTER TABLE shop.orders NO FORCE ROW LEVEL SECURITY", "ALTER TABLE shop.orders FORCE ROW LEVEL SECURITY",
+					"not forced on shop.orders",
+				},
+				{
+					"a new table that nobody secured", "",
+					"CREATE TABLE shop.notes (id bigint, tenant_id bigint)", "DROP TABLE shop.notes",
+					"not enabled on shop.notes",
+				},
+				{
+					"a partition, which a query can name", "",
+					"CREATE TABLE shop.events (tenant_id bigint) PARTITION BY LIST (tenant_id); CREATE TABLE shop.events_1 PARTITION OF shop.events FOR VALUES IN (1);" +
+						"INSERT INTO shop.events VALUES (1); ALTER TABLE shop.events ENABLE ROW LEVEL SECURITY; ALTER TABLE shop.events FORCE ROW LEVEL SECURITY",
+					"DROP TABLE shop.events", "not enabled on shop.events_1",
+				},
+				{
+					"a second policy that lets everyone read", "",
+					"CREATE POLICY wide ON shop.orders FOR SELECT USING (true)", restore, "reads the rows of tenant 1 in shop.orders",
+				},
+				{
+					"a policy that lets everyone update", "",
+					"CREATE POLICY wide ON shop.orders FOR UPDATE USING (true)", restore, "updates rows that are not its own in shop.orders",
+				},
+				{
+					"a policy that lets everyone delete", "",
+					"CREATE POLICY wide ON shop.orders FOR DELETE USING (true)", restore, "deletes rows that are not its own in shop.orders",
+				},
+				{
+					"a delete that only a foreign key stops", "",
+					"CREATE POLICY wide ON shop.users FOR DELETE USING (true)", "DROP POLICY wide ON shop.users", "deletes rows that are not its own in shop.users",
+				},
+				{
+					"a policy that lets a tenant write another one's rows", "",
+					"DROP POLICY tenant ON shop.orders; CREATE POLICY tenant ON shop.orders USING (" + owned + ") WITH CHECK (true)",
+					restore, "gives its rows in shop.orders to another tenant",
+				},
+				{
+					"a role that row-level security passes over", "",
+					"ALTER ROLE app_user BYPASSRLS", "ALTER ROLE app_user NOBYPASSRLS", "reads the rows of tenant 1 in shop.orders",
+				},
+				{
+					"a table with no row to test with", "",
+					"DELETE FROM shop.orders WHERE tenant_id = 1", "INSERT INTO shop.orders VALUES (1, 1, 1)", "no row of tenant 1 in shop.orders",
+				},
+				{
+					"a setting that the policies don't read", "-c kit.tenant_setting=app.account_id", "", "",
+					"cannot read its own rows in shop.orders",
+				},
+				{"a column that no table has", "-c kit.tenant_column=org_id", "", "", "no table in shop has the column org_id"},
+				{"a schema that isn't there", "-c kit.tenant_schemas=shop,billing", "", "", "no schema named billing"},
+				{"a second tenant that has rows", "-c kit.tenant_b=2", "", "", "tenant 2 has rows in shop.orders"},
+				{"one tenant twice", "-c kit.tenant_b=1", "", "", "kit.tenant_a and kit.tenant_b"},
+			} {
+				env := []string{options + " " + tt.options}
+
+				db.run(t, "postgres", []string{options}, string(data))
+				db.run(t, "postgres", nil, tt.breakIt)
+
+				if out, err := db.psql(t, "postgres", env, string(data)); err == nil || !strings.Contains(out, tt.want) || !strings.Contains(out, "KIT01") {
+					t.Errorf("%s: %v, want KIT01 with %q\n%s", tt.name, err, tt.want, out)
+				}
+
+				db.run(t, "postgres", nil, tt.fixIt)
+			}
+
+			if out, err := db.psql(t, "app_user", []string{options}, string(data)); err == nil || !strings.Contains(out, "run it as a superuser") {
+				t.Errorf("as the application's role: %v, want KIT01\n%s", err, out)
+			}
+
+			// Every write it tried is gone.
+			db.run(t, "postgres", nil, "DO $$ BEGIN ASSERT (SELECT count(*) FROM shop.orders) = 2 AND (SELECT count(*) FROM shop.users) = 2; END $$")
+		})
+	}
+}
