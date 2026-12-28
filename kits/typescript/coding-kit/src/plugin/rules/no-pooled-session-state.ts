@@ -3,6 +3,7 @@ import {
   isAstNode,
   nameOf,
   resolveConstExpr,
+  resolveStaticBoolean,
   type AstNode,
   type RuleContext,
   type RuleModule,
@@ -24,7 +25,18 @@ const SINKS = new Set([
 ]);
 /** Stands for a part of the text that this file doesn't show. */
 const PART = "?";
-const COMMENTS = /--.*|\/\*[^]*?\*\//g;
+const SQL_STRING_OR_COMMENT = /'(?:''|[^'])*'|--[^\n]*|\/\*[^]*?\*\//g;
+
+/** Strip SQL comments without touching `--` or `/*` inside single-quoted string literals. */
+function stripSqlComments(text: string): string {
+  return text.replaceAll(SQL_STRING_OR_COMMENT, (match) => (match.startsWith("'") ? match : " "));
+}
+
+/** Resolve static booleans such as `${false}` in SQL templates so `set_config(..., ${false})` is seen. */
+function partText(node: AstNode, context: RuleContext): string {
+  const bool = resolveStaticBoolean(node, context);
+  return bool === undefined ? PART : String(bool);
+}
 
 /** What stays with the connection when the transaction is over, by the message for it. */
 const SESSION_STATE: readonly (readonly [string, RegExp])[] = [
@@ -41,7 +53,7 @@ const SESSION_STATE: readonly (readonly [string, RegExp])[] = [
 function queryText(query: AstNode | undefined, context: RuleContext): string {
   const given = resolveConstExpr(query, context);
   const text = given?.type === "ObjectExpression" ? getObjectProperty(given, "text")?.value : given;
-  return isAstNode(text) ? builtText(text, context, () => PART) : "";
+  return isAstNode(text) ? builtText(text, context, partText) : "";
 }
 
 export const noPooledSessionState: RuleModule = {
@@ -65,7 +77,7 @@ export const noPooledSessionState: RuleModule = {
   },
   create(context) {
     const check = (node: AstNode, text: string): void => {
-      const statement = text.replaceAll(COMMENTS, " ");
+      const statement = stripSqlComments(text);
       for (const [messageId, pattern] of SESSION_STATE) {
         if (pattern.test(statement)) context.report({ node, messageId });
       }
@@ -74,10 +86,7 @@ export const noPooledSessionState: RuleModule = {
     return {
       TaggedTemplateExpression(node) {
         if (isAstNode(node.quasi) && SQL_TAGS.has(nameOf(node.tag) ?? "")) {
-          check(
-            node,
-            builtText(node.quasi, context, () => PART),
-          );
+          check(node, builtText(node.quasi, context, partText));
         }
       },
       CallExpression(node) {

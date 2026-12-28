@@ -148,10 +148,20 @@ function isModuleConstant(node: AstNode | null | undefined, context: RuleContext
   return declared === undefined || (!FUNCTION_TYPES.has(declared.type) && enclosingFunction(declared) === undefined);
 }
 
+const WRITTEN_COLLECTIONS = new Set(["Set", "Map"]);
+
 /** `["a", "b"]`, `new Set(["a"])` and `{ a: 1 }`, in place or in a const of this file. */
 function isWrittenList(node: AstNode | null | undefined, context: RuleContext): boolean {
   const list = resolveConstExpr(node, context);
-  return list?.type === "ArrayExpression" || list?.type === "ObjectExpression" || list?.type === "NewExpression";
+  if (list?.type === "ArrayExpression") return (list.elements ?? []).some((el) => el !== null);
+  if (list?.type === "ObjectExpression") return (list.properties?.length ?? 0) > 0;
+  if (list?.type === "NewExpression") {
+    const ctor = getIdentifierName(unwrapExpression(list.callee));
+    if (ctor === undefined || !WRITTEN_COLLECTIONS.has(ctor)) return false;
+    const init = resolveConstExpr(list.arguments?.[0], context);
+    return init?.type === "ArrayExpression" && (init.elements ?? []).some((el) => el !== null);
+  }
+  return false;
 }
 
 /** Whether an expression only holds the parameter `name` against fixed values: `method === "GET" || method === "HEAD"`. */

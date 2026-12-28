@@ -1,5 +1,5 @@
 import { normalizeMeaningfulReason } from "../oxlint/reason.ts";
-import { isAllowedRelativePath, type RuleContext } from "./ast.ts";
+import { configRelativePaths, matchesAllowPath, type RuleContext } from "./ast.ts";
 
 /** One thing that one file may hold, and why: `{ file: "src/map.tsx", key: "height", reason: "…" }`. */
 export type FileException<Key extends string> = Readonly<Record<Key | "file" | "reason", string>>;
@@ -24,8 +24,16 @@ export function allowedInFile<Key extends string>(
   allow: readonly FileException<Key>[] | undefined,
   key: Key,
 ): ReadonlySet<string> {
-  const here = (allow ?? []).filter(
-    ({ file, reason }) => normalizeMeaningfulReason(reason) !== undefined && isAllowedRelativePath(context, [file]),
-  );
-  return new Set(here.map((entry) => entry[key]));
+  if (allow === undefined || allow.length === 0) return new Set();
+  const paths = configRelativePaths(context);
+  const allowed = new Set<string>();
+  for (const entry of allow) {
+    if (
+      normalizeMeaningfulReason(entry.reason) !== undefined &&
+      paths.some((relPath) => matchesAllowPath(relPath, [entry.file]))
+    ) {
+      allowed.add(entry[key]);
+    }
+  }
+  return allowed;
 }

@@ -1,5 +1,6 @@
 import {
   createModuleImportTracker,
+  findVariable,
   getIdentifierName,
   getMemberPropertyName,
   getPropertyName,
@@ -129,6 +130,7 @@ function checkSecrets(context: RuleContext): RuleVisitor {
   const report = (node: AstNode, source: string): void => {
     context.report({ node, messageId: "envAccess", data: { source } });
   };
+  const workersEnvBindings = new Set<string>();
   /** `c.env`, and the `env` of `cloudflare:workers` or a handler's parameter. */
   const envName = (raw: AstNode | null | undefined): string | undefined => {
     const node = unwrapExpression(raw);
@@ -136,7 +138,9 @@ function checkSecrets(context: RuleContext): RuleVisitor {
     const root = isWorkersEnvMember(node);
     if (root !== undefined) return `${root}.env`;
     const isProcess = getMemberPropertyName(node) === "env" && isGlobalOrBareIdentifier(node.object, "process");
-    return isProcess ? "process.env" : getIdentifierName(node) === "env" ? "env" : undefined;
+    if (isProcess) return "process.env";
+    const id = getIdentifierName(node);
+    return id === "env" || (id !== undefined && workersEnvBindings.has(id)) ? id : undefined;
   };
   const checkPattern = (pattern: AstNode, source: string): void => {
     for (const prop of pattern.properties ?? []) {
@@ -145,11 +149,12 @@ function checkSecrets(context: RuleContext): RuleVisitor {
       else if (SECRET_BINDING.test(key)) report(prop, `${source}.${key}`);
     }
   };
-  /** Whether `c.env` is read by name, taken apart, or given to the config module. */
+  /** Whether `c.env` or `cloudflare:workers`'s `env` is read by name, taken apart, or given to the config module. */
   const isTakenApart = (env: AstNode): boolean => {
     let whole = env;
     while (whole.parent != null && isTransparentWrapper(whole.parent)) whole = whole.parent;
     const { parent } = whole;
+    if (parent?.type === "TSTypeQuery") return true;
     if (parent?.type === "MemberExpression") return parent.object === whole;
     if (parent?.type === "CallExpression") {
       return parent.callee !== whole && CONFIG_MODULE.test(importedName(parent.callee, context)?.from ?? "");
@@ -157,6 +162,23 @@ function checkSecrets(context: RuleContext): RuleVisitor {
     return (parent?.type === "VariableDeclarator" ? parent.id : parent?.left)?.type === "ObjectPattern";
   };
   return {
+    ImportDeclaration(node) {
+      if (node.importKind === "type") return;
+      const mod = unwrapExpression(node.source);
+      if (mod?.type !== "Literal" || mod.value !== "cloudflare:workers") return;
+      for (const spec of node.specifiers ?? []) {
+        if (spec.importKind === "type") continue;
+        if (spec.type === "ImportSpecifier" && getPropertyName(spec.imported) === "env" && isAstNode(spec.local)) {
+          const local = getIdentifierName(spec.local);
+          if (local !== undefined) workersEnvBindings.add(local);
+          for (const { identifier } of findVariable(spec.local, context)?.references ?? []) {
+            if (identifier !== spec.local && !isTakenApart(identifier)) {
+              report(identifier, local ?? "env");
+            }
+          }
+        }
+      }
+    },
     MemberExpression(node) {
       if (isWorkersEnvMember(node) !== undefined && !isTakenApart(node)) report(node, envName(node) ?? "");
       const source = envName(node.object);

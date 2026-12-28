@@ -47,6 +47,15 @@ function endpointPath(call: AstNode, context: RuleContext): string | undefined {
   return route?.startsWith("/") === true ? route : undefined;
 }
 
+/** Join a `basePath` and a route without a trailing slash (`"/orders" + "/"`) or doubled slash (`"/orders/" + "/refund"`). */
+function joinEndpoint(basePath: string, route: string): string {
+  if (basePath === "") return route;
+  let base = basePath;
+  while (base.endsWith("/")) base = base.slice(0, -1);
+  if (route === "/" || route === "") return base || "/";
+  return `${base}${route.startsWith("/") ? route : `/${route}`}`;
+}
+
 /** Whether one line of the test has the path, with a value for each parameter: `/orders/7/refund`. */
 function namesEndpoint(test: string, endpoint: string): boolean {
   const parts = endpoint.split(/:\w+(?:\{[^{}]*\})?\??|\{[^{}]*\}/).filter((part) => part !== "/" && part !== "");
@@ -148,7 +157,7 @@ export const requireRouteSecurityTest: RuleModule = {
       },
       "Program:exit"() {
         for (const { node, route } of endpoints) {
-          const endpoint = `${basePath}${route}`;
+          const endpoint = joinEndpoint(basePath, route);
           if (!namesEndpoint(tests ?? "", endpoint)) {
             context.report({ node, messageId: "missingEndpoint", data: { ...data, endpoint } });
           }

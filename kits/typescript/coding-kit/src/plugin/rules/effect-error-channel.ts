@@ -527,11 +527,13 @@ function isOnExitOnlyOnFailure(fnNode: AstNode | undefined, effectNames: EffectN
     const testCallee = unwrapExpression(test.callee);
     if (testCallee?.type !== "MemberExpression" || nameOf(testCallee.object) !== "Exit") return false;
     const asks = getMemberPropertyName(testCallee);
-    if (asks === "isSuccess")
-      return isAstNode(target.consequent) && isEffectVoidOrUndefined(target.consequent, effectNames);
+    const exitParam = getIdentifierName(fn.params?.[0]);
     // `Exit.isFailure(exit) ? Scope.close(scope, exit) : Effect.void` needs the exit, and `onError` gives the cause alone.
-    const passesExit =
-      isAstNode(target.consequent) && usesName(target.consequent, getIdentifierName(fn.params?.[0]), 1);
+    if (asks === "isSuccess") {
+      const passesExit = isAstNode(target.alternate) && usesName(target.alternate, exitParam, 1);
+      return !passesExit && isAstNode(target.consequent) && isEffectVoidOrUndefined(target.consequent, effectNames);
+    }
+    const passesExit = isAstNode(target.consequent) && usesName(target.consequent, exitParam, 1);
     return asks === "isFailure" && !passesExit && isEffectVoidOrUndefined(target.alternate, effectNames);
   };
 
@@ -750,19 +752,25 @@ export const effectErrorChannel: RuleModule = {
 
     return {
       ImportDeclaration(node) {
+        if (node.importKind === "type") return;
         const source = getStringValue(node.source);
         if (source === undefined) return;
+        const specs = node.specifiers ?? [];
+        const hasValueImport = specs.length === 0 || specs.some((spec) => spec.importKind !== "type");
+        if (!hasValueImport) return;
         if (source === "effect" || (source.startsWith("effect/") && source !== "effect/Redacted")) {
           importsEffect = true;
         }
         if (source === "effect") {
-          for (const spec of node.specifiers ?? []) {
+          for (const spec of specs) {
+            if (spec.importKind === "type") continue;
             const local = getIdentifierName(spec.local) ?? "";
             if (spec.type === "ImportNamespaceSpecifier") effectNames.modules.add(`${local}.Effect`);
             else if (getPropertyName(spec.imported) === "Effect") effectNames.modules.add(local);
           }
         } else if (source === "effect/Effect") {
-          for (const spec of node.specifiers ?? []) {
+          for (const spec of specs) {
+            if (spec.importKind === "type") continue;
             if (spec.type === "ImportNamespaceSpecifier" || spec.type === "ImportDefaultSpecifier") {
               const local = getIdentifierName(spec.local);
               if (local !== undefined) effectNames.modules.add(local);

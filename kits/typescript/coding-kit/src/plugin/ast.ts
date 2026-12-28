@@ -229,7 +229,7 @@ function nearestFolderWith(names: readonly string[], folder: string): string | u
 }
 
 /** Each entry is a file, a folder (`src/core/schemas`) or a glob of either (`src/core/schemas/**`, `src/*\/schemas`). */
-function matchesAllowPath(relPath: string, allowPaths: readonly string[]): boolean {
+export function matchesAllowPath(relPath: string, allowPaths: readonly string[]): boolean {
   return allowPaths.some((entry) => {
     const clean = entry
       .replaceAll("\\", "/")

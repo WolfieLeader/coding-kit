@@ -44,10 +44,18 @@ interface NoMockedApiOptions {
 
 const prefixPatterns = new Map<string, RegExp | undefined>();
 
-/** `"/(?:orders|accounts)"` as a pattern. A glob such as `"**\/rpc/*"` is none, and only counts as text. */
+/** `"/(?:orders|accounts)"` as a pattern. A glob (`"**\/rpc/*"`, `"/rpc/*"`) or invalid regex only counts as text. */
 function prefixPattern(prefix: string): RegExp | undefined {
   if (!prefixPatterns.has(prefix)) {
-    prefixPatterns.set(prefix, /(?:^|\*)\*/.test(prefix) ? undefined : new RegExp(prefix));
+    let compiled: RegExp | undefined;
+    if (!prefix.includes("*")) {
+      try {
+        compiled = new RegExp(prefix);
+      } catch {
+        compiled = undefined;
+      }
+    }
+    prefixPatterns.set(prefix, compiled);
   }
   return prefixPatterns.get(prefix);
 }
@@ -241,12 +249,12 @@ export const noMockedApiInJourneys: RuleModule = {
         const patternText = routePatternText(pattern, context);
         if (patternText === undefined) return;
         const isRegExp = pattern?.value instanceof RegExp || madePattern(pattern) !== undefined;
+        const isExternal = isExternalThirdPartyUrl(patternText, isRegExp);
         const matchesApi =
-          customPrefixes.length > 0
-            ? customPrefixes.some((prefix) => hasPrefix(patternText, prefix))
-            : !isExternalThirdPartyUrl(patternText, isRegExp) &&
-              DEFAULT_API_RE.test(patternText) &&
-              !isStaticFile(patternText, isRegExp);
+          !isStaticFile(patternText, isRegExp) &&
+          (customPrefixes.length > 0
+            ? customPrefixes.some((prefix) => (!isExternal || prefix.includes("://")) && hasPrefix(patternText, prefix))
+            : !isExternal && DEFAULT_API_RE.test(patternText));
         if (!matchesApi) return;
         if (isAllowedHandler(node.arguments?.[1], context)) return;
 

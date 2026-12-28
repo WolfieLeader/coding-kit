@@ -598,9 +598,9 @@ forms("effect-error-channel", {
     ],
     allOfMap: [effect("export const a = Effect.all(ids.map((id) => load(id)));")],
     onExitOnlyOnFailure: [
-      effect("export const a = Effect.onExit(load, (exit) => (Exit.isSuccess(exit) ? Effect.void : log(exit)));"),
+      effect("export const a = Effect.onExit(load, (exit) => (Exit.isSuccess(exit) ? Effect.void : log()));"),
       effect(
-        "export const a = load.pipe(Effect.onExit((exit) => { return Exit.isSuccess(exit) ? Effect.void : log(exit); }));",
+        "export const a = load.pipe(Effect.onExit((exit) => { return Exit.isSuccess(exit) ? Effect.void : log(); }));",
       ),
     ],
     floatingEffect: [effect('Effect.log("on");'), effect('Effect.log("on").pipe(Effect.delay("1 second"));')],

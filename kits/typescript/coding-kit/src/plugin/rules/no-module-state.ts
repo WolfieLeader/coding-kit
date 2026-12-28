@@ -98,14 +98,17 @@ const className = (made: AstNode | undefined, context: RuleContext): string | un
   made?.type === "NewExpression" ? context.sourceCode.getText(unwrapExpression(made.callee)) : undefined;
 
 /** `rows.push(row)`, `config.flags.isOn = true`, `counts.done++`, `delete byId[id]` and `Object.assign(settings, more)`. */
-function mutates(identifier: AstNode, context: RuleContext): boolean {
+function mutates(identifier: AstNode, isPlainObject: boolean, context: RuleContext): boolean {
   let held = identifier;
   while (held.parent != null && (isTransparentWrapper(held.parent) || held.parent.object === held)) held = held.parent;
   const { parent } = held;
   if (parent?.type === "CallExpression") {
     const isAssigned =
       parent.arguments?.[0] === held && context.sourceCode.getText(parent.callee ?? undefined) === "Object.assign";
-    return isAssigned || (parent.callee === held && MUTATORS.test(getMemberPropertyName(unwrapExpression(held)) ?? ""));
+    if (isAssigned) return true;
+    const callMember = unwrapExpression(held);
+    const isDirectOnObject = isPlainObject && unwrapExpression(callMember?.object) === identifier;
+    return !isDirectOnObject && parent.callee === held && MUTATORS.test(getMemberPropertyName(callMember) ?? "");
   }
   return (
     held !== identifier &&
@@ -444,10 +447,11 @@ export const noModuleState: RuleModule = {
         context.report({ node, messageId, data: { name } });
       };
       const made = className(init, context);
+      const isPlainObject = init?.type === "ObjectExpression";
       const change = variable.references.find(
-        ({ identifier }) => enclosingFunction(identifier) !== undefined && mutates(identifier, context),
+        ({ identifier }) => enclosingFunction(identifier) !== undefined && mutates(identifier, isPlainObject, context),
       );
-      const isLiteral = init?.type === "ObjectExpression" || init?.type === "ArrayExpression";
+      const isLiteral = isPlainObject || init?.type === "ArrayExpression";
       if (declaration.kind !== "const") report("moduleVariable");
       else if (made !== undefined && !CONTAINERS.has(made)) {
         if (!allowedClasses.has(made)) report("classInstance", made);

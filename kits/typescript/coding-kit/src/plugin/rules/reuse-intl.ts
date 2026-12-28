@@ -37,7 +37,14 @@ function dependsOnCall(node: AstNode, context: RuleContext): boolean {
   let depends = false;
   for (const argument of node.arguments ?? []) {
     walkAst(argument, (part) => {
-      const { name } = (part.type === "Identifier" ? findVariable(part, context)?.defs?.[0] : undefined) ?? {};
+      if (part.type !== "Identifier") return !depends;
+      const { parent } = part;
+      const isLabel =
+        parent?.computed !== true &&
+        ((parent?.type === "MemberExpression" && parent.property === part) ||
+          (parent?.type === "Property" && parent.shorthand !== true && parent.key === part));
+      if (isLabel) return !depends;
+      const { name } = findVariable(part, context)?.defs?.[0] ?? {};
       depends ||= enclosingFunction(name) !== undefined;
       return !depends;
     });

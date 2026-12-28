@@ -2,8 +2,9 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { afterAll } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 
+import { allowedInFile } from "../../src/plugin/file-exceptions.ts";
 import { createTester, getRule, type Cases } from "./rule-tester.ts";
 
 const tester = createTester("tsx");
@@ -47,6 +48,9 @@ tester.run(
       `${NAMED}const ping = async () => { throw new Error("down"); };\nexport const a = promise(ping);`,
       'import { map } from "./lists.ts"; import "effect";\nexport const a = map(() => { throw new Error("x"); });',
       'import { type Effect } from "effect/Effect";\nexport const a = Effect.tryPromise({ try: load, catch: toError });',
+      'import type { tryPromise } from "effect/Effect";\nconst tryPromise = (fn: () => void) => fn();\nexport const a = tryPromise(() => load());',
+      'import { type map } from "effect/Effect";\nconst map = (x: unknown, fn: (v: unknown) => void) => fn(x);\nexport const a = map(user, (u) => { throw new Error(String(u)); });',
+      'import type { Effect as Fx } from "effect";\nexport const a = Fx.tryPromise(() => load());',
     ],
     {
       missingCatchMapper: [
@@ -92,6 +96,7 @@ tester.run(
       `${FX}export const a = Effect.onExit(work, (exit) => Exit.isFailure(exit) ? undo : done);`,
       // `onError` gives the cause alone.
       `${FX}export const a = Effect.onExit(work, (exit) => Exit.isFailure(exit) ? Scope.close(scope, exit) : Effect.void);`,
+      `${FX}export const a = Effect.onExit(work, (exit) => Exit.isSuccess(exit) ? Effect.void : Scope.close(scope, exit));`,
       `${FX}export const a = Effect.onExit(work, (exit) => Exit.isInterrupted(exit) ? undo : Effect.void);`,
       `${FX}export const a = Effect.all(ids.map(load), { mode: "result" });`,
       `${FX}export const a = Effect.all(ids.map(load), { concurrency: 4, mode: "result" });`,
@@ -131,6 +136,7 @@ tester.run(
       ],
       onExitOnlyOnFailure: [
         `${FX}export const a = Effect.onExit(work, (exit) => Exit.isFailure(exit) ? undo : Effect.void);`,
+        `${FX}export const a = Effect.onExit(work, (exit) => Exit.isSuccess(exit) ? Effect.void : undo);`,
       ],
       allOfMap: [
         `${FX}export const a = Effect.all(ids.map(load));`,
@@ -328,14 +334,40 @@ ts.run(
   getRule("no-mocked-api-in-journeys"),
   withOptions(
     [{ apiPrefixes: ["/(?:orders|accounts)\\b", "^/users", "**/rpc/*"] }],
-    [`page.route("**/invoices", ${answer});`, `page.route("**/app/users", ${answer});`],
+    [
+      `page.route("**/invoices", ${answer});`,
+      `page.route("**/app/users", ${answer});`,
+      `page.route("https://example.com/orders/1", ${answer});`,
+      `page.route("**/orders/logo.png", ${answer});`,
+      `page.route("/orders/client.js", ${answer});`,
+    ],
     {
       mockedApi: [
         `page.route("**/orders", ${answer});`,
         `page.route("**/accounts/7", ${answer});`,
         `page.route("**/users", ${answer});`,
-        `page.route("https://example.com/orders/1", ${answer});`,
+        `page.route("http://localhost:3000/orders/1", ${answer});`,
         `page.route("**/rpc/*", ${answer});`,
+      ],
+    },
+    journey,
+  ),
+);
+ts.run(
+  "no-mocked-api-in-journeys (apiPrefixes globs, invalid regex, and explicit host)",
+  getRule("no-mocked-api-in-journeys"),
+  withOptions(
+    [{ apiPrefixes: ["/rpc/*", "[unclosed", "https://api.partner.example/orders/"] }],
+    [
+      `page.route("**/rpc", ${answer});`,
+      `page.route("https://other.example/rpc/*", ${answer});`,
+      `page.route("https://api.partner.example/orders/logo.png", ${answer});`,
+    ],
+    {
+      mockedApi: [
+        `page.route("**/rpc/*", ${answer});`,
+        `page.route("**/[unclosed/items", ${answer});`,
+        `page.route("https://api.partner.example/orders/1", ${answer});`,
       ],
     },
     journey,
@@ -372,12 +404,15 @@ ts.run(
       '(globalThis.__registry ??= {}).orders = "ready";',
       "export const KINDS: ReadonlySet<string> = new Set(['a']);",
       "declare let version: string;",
+      "const USER_REPO = { delete: (id: string) => removeRow(id) }; export const remove = (id: string) => USER_REPO.delete(id);",
+      "const OPS = { add: (a: number, b: number) => a + b }; export const sum = (a: number, b: number) => OPS.add(a, b);",
     ],
     {
       moduleVariable: ["let count = 0;", "export let current: string | undefined;", "var total = 1;"],
       classInstance: ["const client = new Client();", "export const cache = new LRU({ max: 5 });"],
       mutatedState: [
         "const rows: string[] = []; export function add(row: string) { rows.push(row); }",
+        "const state = { rows: [] as string[] }; export const add = (x: string) => { state.rows.push(x); };",
         "const config = { flags: { isOn: false } }; export const turnOn = () => { config.flags.isOn = true; };",
         "const counts = { done: 0 }; export const done = () => { counts.done++; };",
         "const byId = {}; export const drop = (id: string) => { delete byId[id]; };",
@@ -499,6 +534,8 @@ for (const [file, text] of Object.entries({
   "api/src/routes/skipped.security.test.ts":
     'describe("orders", () => { it.todo("refuses"); test.skip("x", () => {}); });',
   "api/src/routes/orders.security.test.ts": REFUSES,
+  "api/src/routes/basepath.security.test.ts":
+    'it("refuses", async () => { await app.request("/orders"); await app.request("/orders/refund"); });',
   "api/src/routes/each.security.test.ts": "test.each(callers)('%s', refuse);",
   "api/src/routes/suite.security.test.ts": 'securitySuite(app, "/suite");',
 })) {
@@ -533,11 +570,18 @@ ts.run("require-route-security-test (a test file without a test)", getRule("requ
 const endpoint = { requireEndpoint: true };
 ts.run("require-route-security-test (requireEndpoint)", getRule("require-route-security-test"), {
   valid: [
-    'app.post("/orders/:id/refund", refund);',
-    'export const route = createRoute({ method: "post", path: "/orders/{id}/refund" });',
-    'const app = new Hono().basePath("/orders"); app.post("/:id/refund", refund);',
-    'app.post("/", create); app.use("/admin", check); cache.get("/key");',
-  ].map((code) => ({ code, filename: api("orders.ts"), options: [endpoint] })),
+    ...[
+      'app.post("/orders/:id/refund", refund);',
+      'export const route = createRoute({ method: "post", path: "/orders/{id}/refund" });',
+      'const app = new Hono().basePath("/orders"); app.post("/:id/refund", refund);',
+      'app.post("/", create); app.use("/admin", check); cache.get("/key");',
+    ].map((code) => ({ code, filename: api("orders.ts"), options: [endpoint] })),
+    ...[
+      'const app = new Hono().basePath("/orders"); app.post("/", create);',
+      'const app = new Hono().basePath("/orders/"); app.post("/refund", refund);',
+      'const app = new Hono().basePath("/orders"); export const route = createRoute({ method: "post", path: "refund" });',
+    ].map((code) => ({ code, filename: api("basepath.ts"), options: [endpoint] })),
+  ],
   invalid: [
     'app.post("/orders/:id/cancel", cancel);',
     'export const route = createRoute({ method: "post", path: "/invoices/{id}" });',
@@ -709,6 +753,11 @@ ts.run(
       'const isOpen = async (value: string) => value === "open";',
       "const isAllowed = (value: string) => store.allows(value);",
       'const sameName = (value: string) => value === "a";',
+      "const seen = new Set<string>(); const isSeen = (id: string) => seen.has(id);",
+      "const seen = new Set<string>([]); const isSeen = (id: string) => seen.has(id);",
+      "const byId = new Map<string, number>(); const isKnown = (id: string) => byId.has(id);",
+      "const cache = new LruCache(); const isCached = (id: string) => cache.has(id);",
+      "const list: string[] = []; const isListed = (id: string) => list.includes(id);",
     ],
     {
       isHelper: [
@@ -717,6 +766,7 @@ ts.run(
         'const isListed = (name: string) => ["a", "b"].includes(name);',
         'const names = ["a", "b"]; const isSurface = (name: string) => names.some((each) => each === name);',
         'const known = new Set(["a"]); function isKnown(name: string) { return known.has(name); }',
+        'const known = new Map([["a", 1]]); const isKnown = (name: string) => known.has(name);',
         "const prices = { a: 1 }; const isKey = (name: string) => name in prices;",
         "const prices = { a: 1 }; const isKey = (name: string) => Object.hasOwn(prices, name);",
         'const isOther = (kind: string) => !(kind === "a");',
@@ -759,6 +809,8 @@ ts.run(
       "const mode = c.env.ENVIRONMENT;",
       "const { BUCKET } = c.env;",
       'import { env } from "cloudflare:workers"; export const db = env.HYPERDRIVE;',
+      'import { env } from "cloudflare:workers"; import { readConfig } from "../config.ts"; export const config = readConfig(env);',
+      'import { env } from "cloudflare:workers"; export type WorkerEnv = typeof env;',
       'import { readConfig } from "../config.ts"; export const config = readConfig(c.env);',
       "const key = parsed.HMAC_KEY;",
       "const { env } = import.meta;",
@@ -768,6 +820,9 @@ ts.run(
         "const key = c.env.HMAC_KEY;",
         "const key = c.env.SIGNER_KEY_PEM;",
         'import { env } from "cloudflare:workers"; export const token = env["ADMIN_TOKEN"];',
+        'import { env } from "cloudflare:workers"; saveOrder(env);',
+        'import { env } from "cloudflare:workers"; const copy = { ...env };',
+        'import { env } from "cloudflare:workers"; const alias = env;',
         "const read = (name: string) => c.env[name];",
         "const { PAYMENT_SECRET } = c.env;",
         "const { ENVIRONMENT, ...others } = c.env;",
@@ -826,11 +881,35 @@ ts.run(
 const FORMATTERS = [{ formatterModules: ["src/formatters.ts"] }];
 const perLocale = "export const numbers = (locale: string) => new Intl.NumberFormat(locale);";
 ts.run("reuse-intl (formatterModules)", getRule("reuse-intl"), {
-  valid: [{ code: perLocale, filename: here("src/formatters.ts"), options: FORMATTERS }],
+  valid: [
+    { code: perLocale, filename: here("src/formatters.ts"), options: FORMATTERS },
+    {
+      code: 'export const numbers = (style: string) => new Intl.NumberFormat("en", { style });',
+      filename: here("src/formatters.ts"),
+      options: FORMATTERS,
+    },
+    {
+      code: 'const LOCALES = { en: "en-US" }; export const numbers = (en: keyof typeof LOCALES) => new Intl.NumberFormat(LOCALES[en]);',
+      filename: here("src/formatters.ts"),
+      options: FORMATTERS,
+    },
+  ],
   invalid: [
     { code: perLocale, filename: here("src/orders.ts"), options: FORMATTERS, errors: [{ messageId: "construct" }] },
     {
       code: 'export const numbers = () => new Intl.NumberFormat("en");',
+      filename: here("src/formatters.ts"),
+      options: FORMATTERS,
+      errors: [{ messageId: "construct" }],
+    },
+    {
+      code: 'export const numbers = (style: string) => new Intl.NumberFormat("en", { style: "currency" });',
+      filename: here("src/formatters.ts"),
+      options: FORMATTERS,
+      errors: [{ messageId: "construct" }],
+    },
+    {
+      code: 'const LOCALES = { en: "en-US" }; export const numbers = (en: string) => new Intl.NumberFormat(LOCALES.en);',
       filename: here("src/formatters.ts"),
       options: FORMATTERS,
       errors: [{ messageId: "construct" }],
@@ -908,8 +987,10 @@ ts.run(
       'client.query("SET LOCAL statement_timeout = 5000");',
       'client.query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE");',
       "db.execute(sql`select set_config('app.org_id', ${orgId}, true)`);",
+      "db.execute(sql`select set_config('app.org_id', ${orgId}, ${true})`);",
       "db.execute(sql`select pg_advisory_xact_lock(${key})`);",
       'client.query("UPDATE users SET name = $1 WHERE id = $2", [name, id]);',
+      "client.query(\"SELECT '-- SET ROLE reader'\");",
       'client.query("NOTIFY orders");',
       'log("SET role = admin");',
       'const title = "LISTEN to this";',
@@ -924,11 +1005,16 @@ ts.run(
         'client.query("SET ROLE reader");',
         "db.execute(sql`BEGIN; set app.org_id = ${orgId}`);",
         "client.query(\"-- first\\nSET TIME ZONE 'UTC'\");",
+        "client.query(\"SELECT 'a--b'; SET ROLE reader\");",
+        "client.query(\"SELECT 'it''s--here'; SET ROLE reader\");",
         "db.execute(sql.raw(`SET ${name} = 1`));",
       ],
       sessionConfig: [
         "db.execute(sql`select set_config('app.org_id', ${orgId}, false)`);",
+        "db.execute(sql`select set_config('app.org_id', ${orgId}, ${false})`);",
+        "const isLocal = false; db.execute(sql`select set_config('app.org_id', ${orgId}, ${isLocal})`);",
         "client.query(\"select set_config('a', concat('b', $1), 'f')\", [id]);",
+        "client.query(\"SELECT set_config('app.note', 'a--b', false)\");",
       ],
       sessionLock: [
         "db.execute(sql`select pg_advisory_lock(${key})`);",
@@ -939,3 +1025,32 @@ ts.run(
     },
   ),
 );
+
+describe("allowedInFile", () => {
+  it("computes config-relative paths once per file across all allow entries", () => {
+    let cwdReads = 0;
+    const context = {
+      filename: here("src/map.tsx"),
+      get cwd(): string {
+        cwdReads += 1;
+        return process.cwd();
+      },
+    } as Parameters<typeof allowedInFile>[0];
+
+    expect(allowedInFile(context, [], "key")).toEqual(new Set());
+    expect(cwdReads).toBe(0);
+
+    const matched = allowedInFile(
+      context,
+      [
+        { file: "src/a.tsx", key: "width", reason },
+        { file: "src/b.tsx", key: "margin", reason },
+        { file: "src/map.tsx", key: "height", reason },
+      ],
+      "key",
+    );
+    expect(matched).toEqual(new Set(["height"]));
+    // configRelativePaths reads context.cwd twice in one call; repeating it per entry would read 6 times.
+    expect(cwdReads).toBe(2);
+  });
+});
