@@ -1,0 +1,5 @@
+[package]
+name = "hmac"
+version = "0.12.1"
+edition = "2024"
+license = "MIT"

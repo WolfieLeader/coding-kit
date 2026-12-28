@@ -6,6 +6,8 @@ Checked by `no-weak-crypto` (TypeScript), `G407` (Go) and `weak-crypto` (Blood).
 
 > **No Python case:** its kit has no rule to compare yet.
 
+> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+
 ## Bad: the same nonce each time
 
 ```ts

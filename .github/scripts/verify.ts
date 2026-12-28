@@ -101,7 +101,7 @@ function goModuleTrigger(dir: string): RegExp {
     return /^(?:kits\/go\/validate\/|\.golangci\.yml$)/;
   }
   // kits/go/atlas_test.go reads the go-lint atlas.
-  return /(?:\.go$|(?:^|\/)go\.(?:mod|sum)$|^atlases\/go-lint\/|^kits\/(?:docker|github-actions|go|kubernetes|python|repo\/tools|sql|terraform)\/|^\.golangci\.yml$)/;
+  return /(?:\.go$|(?:^|\/)go\.(?:mod|sum)$|^atlases\/go-lint\/|^kits\/(?:docker|github-actions|go|kubernetes|python|repo\/tools|rust|sql|terraform)\/|^\.golangci\.yml$)/;
 }
 
 /** The parts of a full run. CI runs each on a runner of its own (`--part=<name>`), side by side. */
@@ -354,7 +354,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
   // The cases that the kits must agree on.
   if (
     matches(
-      /^(?:invariants\/|corpus\/(?:lint|repos)\.ts$|kits\/blood\/|kits\/go\/(?:analyzers|profiles)\/|kits\/python\/(?:opengrep|profiles)\/|kits\/typescript\/coding-kit\/(?:src|opengrep)\/)/,
+      /^(?:invariants\/|corpus\/(?:lint|repos)\.ts$|kits\/blood\/|kits\/go\/(?:analyzers|profiles)\/|kits\/python\/(?:opengrep|profiles)\/|kits\/rust\/(?:profiles|opengrep|testdata\/fixtures\/stubs)\/|kits\/typescript\/coding-kit\/(?:src|opengrep)\/)/,
     )
   ) {
     steps.push({ name: "invariants", program: "node", args: ["invariants/check.ts"], suite: true });
@@ -493,7 +493,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
 
   if (
     matches(
-      /^(?:kits\/repo\/tools\/|kits\/(?:go|python)\/decisions\.yaml$|\.node-version$|package\.json$|kits\/sql\/squawk\.yaml$)/,
+      /^(?:kits\/repo\/tools\/|kits\/(?:go|python|rust)\/decisions\.yaml$|\.node-version$|package\.json$|kits\/sql\/squawk\.yaml$)/,
     )
   ) {
     steps.push({

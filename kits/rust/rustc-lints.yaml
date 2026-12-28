@@ -1,0 +1,1056 @@
+# Every individual lint of rustc 1.101.0 (rustc -W help), explicitly decided.
+# Unstable lints requiring nightly are marked unstable: true and omitted from stable Cargo.lints.toml.
+rustc: "1.101.0"
+lints:
+  - name: aarch64_softfloat_neon
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Detects code that could be affected by ABI issues on aarch64 softfloat targets."
+  - name: absolute_paths_not_starting_with_crate
+    default: allow
+    level: warn
+    why: "Leading crate::, self::, or external crate names keep paths unambiguous in Edition 2024."
+  - name: aligned_fields_in_packed
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: `repr(C, align)` types nested inside `repr(C, packed)` types do not always have a C-compatible layout."
+  - name: ambiguous_associated_items
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Ambiguous associated items."
+  - name: ambiguous_derive_helpers
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects derive helper attributes that are ambiguous with built-in attributes."
+  - name: ambiguous_glob_imported_traits
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects uses of ambiguously glob imported traits."
+  - name: ambiguous_glob_imports
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Detects certain glob imports that require reporting an ambiguity error."
+  - name: ambiguous_glob_reexports
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Ambiguous glob re-exports."
+  - name: ambiguous_import_visibilities
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects certain glob imports that require reporting an ambiguity error."
+  - name: ambiguous_negative_literals
+    default: allow
+    level: warn
+    why: "Ambiguous negative literals like -1.abs() misread operator precedence."
+  - name: ambiguous_panic_imports
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects ambiguous core and std panic imports."
+  - name: ambiguous_wide_pointer_comparisons
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects ambiguous wide pointer comparisons."
+  - name: anonymous_parameters
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects anonymous parameters."
+  - name: arithmetic_overflow
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Arithmetic operation overflows."
+  - name: array_into_iter
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects calling `into_iter` on arrays in Rust 2015 and 2018."
+  - name: asm_sub_register
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Using only a subset of a register for inline asm inputs."
+  - name: async_fn_in_trait
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Use of `async fn` in definition of a publicly-reachable trait."
+  - name: bad_asm_style
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Incorrect use of inline assembly."
+  - name: bare_trait_objects
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Suggest using `dyn Trait` for trait objects."
+  - name: binary_asm_labels
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Labels in inline assembly containing only 0 or 1 digits."
+  - name: bindings_with_variant_name
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Detects pattern bindings with the same name as one of the matched variants."
+  - name: boxed_slice_into_iter
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects calling `into_iter` on boxed slices in Rust 2015, 2018, and 2021."
+  - name: break_with_label_and_loop
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: `break` expression with label and unlabeled loop as value expression."
+  - name: c_void_returns
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects use of `c_void` as a return type."
+  - name: clashing_extern_declarations
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects when an extern fn has been declared with the same name but different types."
+  - name: closure_returning_async_block
+    default: allow
+    level: warn
+    why: "Edition 2024 async closures avoid extra boilerplate and capture lifetimes more cleanly than closures returning async blocks."
+  - name: coherence_leak_check
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Distinct impls distinguished only by the leak-check code."
+  - name: conflicting_repr_hints
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Conflicts between `#[repr(..)]` hints that were previously accepted and used in practice."
+  - name: confusable_idents
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects visually confusable pairs between identifiers."
+  - name: const_evaluatable_unchecked
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects a generic constant is used in a type without a emitting a warning."
+  - name: const_item_interior_mutations
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Checks for calls which mutates a interior mutable const-item."
+  - name: const_item_mutation
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects attempts to mutate a `const` item."
+  - name: dangerous_implicit_autorefs
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Implicit reference to a dereference of a raw pointer."
+  - name: dangling_pointers_from_locals
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects returning a pointer from a local variable."
+  - name: dangling_pointers_from_temporaries
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects getting a pointer from a temporary."
+  - name: dead_code
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detect unused, unexported items."
+  - name: dead_code_pub_in_binary
+    default: allow
+    level: warn
+    layers: [service, cli]
+    why: "Unused public items inside a binary crate are dead code that no external crate can call."
+  - name: default_overrides_default_fields
+    default: deny
+    level: deny
+    unstable: true
+    why: "Unstable rustc lint requiring nightly; omitted from stable Cargo.toml."
+  - name: deprecated
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects use of deprecated items."
+  - name: deprecated_in_future
+    default: allow
+    level: allow
+    why: "Internal stdlib future-deprecation marker not actionable in application crates."
+  - name: deprecated_llvm_intrinsic
+    default: allow
+    level: allow
+    unstable: true
+    why: "Unstable rustc lint requiring nightly; omitted from stable Cargo.toml."
+  - name: deprecated_safe_2024
+    default: allow
+    level: deny
+    why: "Functions marked unsafe in Edition 2024 such as std::env::set_var cause UB under concurrency and must not be called as safe."
+  - name: deprecated_where_clause_location
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Deprecated where clause location."
+  - name: deref_into_dyn_supertrait
+    default: allow
+    level: warn
+    why: "Deref into a supertrait object is shadowed by trait upcasting and hides surprising dispatch."
+  - name: deref_nullptr
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Detects when an null pointer is dereferenced."
+  - name: double_negations
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects expressions of the form `--x`."
+  - name: drop_bounds
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Bounds of the form `T: Drop` are most likely incorrect."
+  - name: dropping_copy_types
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Calls to `drop` and `drop_in_place` where the dropped value implements Copy."
+  - name: dropping_references
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Calls to `drop` and `drop_in_place` where the dropped type is a reference instead of an owned value."
+  - name: duplicate_features
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Duplicate features found in crate-level `#[feature]` directives."
+  - name: duplicate_macro_attributes
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Duplicated attribute."
+  - name: duplicate_tools
+    default: deny
+    level: deny
+    unstable: true
+    why: "Unstable rustc lint requiring nightly; omitted from stable Cargo.toml."
+  - name: dyn_drop
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Trait objects of the form `dyn Drop` are useless."
+  - name: edition_2024_expr_fragment_specifier
+    default: allow
+    level: allow
+    why: "Edition migration lint for transitioning Edition 2021 macros; Edition 2024 uses expr directly."
+  - name: elided_lifetimes_in_paths
+    default: allow
+    level: warn
+    why: "Explicit anonymous lifetimes in struct paths make borrowed data visible at the call site."
+  - name: ellipsis_inclusive_range_patterns
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: `...` range patterns are deprecated."
+  - name: enum_intrinsics_non_enums
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Detects calls to `core::mem::discriminant` and `core::mem::variant_count` with non-enum types."
+  - name: explicit_builtin_cfgs_in_flags
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Detects builtin cfgs set via the `--cfg`."
+  - name: explicit_outlives_requirements
+    default: allow
+    level: warn
+    why: "Redundant T: 'a bounds duplicate outlives requirements the compiler already infers."
+  - name: exported_private_dependencies
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Public interface leaks type from a private dependency."
+  - name: ffi_unwind_calls
+    default: allow
+    level: warn
+    why: "Unwinding across FFI boundaries without an unwinding ABI is undefined behavior."
+  - name: float_literal_f32_fallback
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects unsuffixed floating point literals whose type fallback to `f32`."
+  - name: for_loops_over_fallibles
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: For-looping over an `Option` or a `Result`, which is more clearly expressed as an `if let`."
+  - name: forbidden_lint_groups
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Applying forbid to lint-groups."
+  - name: forgetting_copy_types
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Calls to `std::mem::forget` with a value that implements Copy."
+  - name: forgetting_references
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Calls to `std::mem::forget` with a reference instead of an owned value."
+  - name: function_casts_as_integer
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Casting a function into an integer."
+  - name: function_item_references
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Suggest casting to a function pointer when attempting to take references to function items."
+  - name: hidden_glob_reexports
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Name introduced by a private item shadows a name introduced by a public glob re-export."
+  - name: if_let_rescope
+    default: allow
+    level: allow
+    why: "Edition migration lint for transitioning Edition 2021 code; Edition 2024 already applies the shorter lifetime."
+  - name: ill_formed_attribute_input
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Ill-formed attribute inputs that were previously accepted and used in practice."
+  - name: impl_trait_overcaptures
+    default: allow
+    level: warn
+    why: "Silent lifetime overcapture in impl Trait return types breaks callers expecting independent lifetimes."
+  - name: impl_trait_redundant_captures
+    default: allow
+    level: warn
+    why: "Redundant precise-capturing use<...> bounds clutter impl Trait signatures."
+  - name: implicit_provenance_casts
+    default: allow
+    level: allow
+    unstable: true
+    why: "Unstable rustc lint requiring nightly; omitted from stable Cargo.toml."
+  - name: improper_ctypes
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Proper use of libc types in foreign modules."
+  - name: improper_ctypes_definitions
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Proper use of libc types in foreign item definitions."
+  - name: improper_gpu_kernel_arg
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: GPU kernel entry points have a limited ABI."
+  - name: incomplete_features
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Incomplete features that may function improperly in some or all cases."
+  - name: incomplete_include
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Trailing content in included file."
+  - name: ineffective_unstable_reexports
+    default: deny
+    level: deny
+    unstable: true
+    why: "Unstable rustc lint requiring nightly; omitted from stable Cargo.toml."
+  - name: ineffective_unstable_trait_impl
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Detects `#[unstable]` on stable trait implementations for stable types."
+  - name: inline_no_sanitize
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects incompatible use of `#[inline(always)]` and `#[sanitize(... = \"off\")]`."
+  - name: integer_to_ptr_transmutes
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects integer to pointer transmutes."
+  - name: internal_eq_trait_method_impls
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Manual implementation of the internal `Eq::assert_receiver_is_total_eq` method."
+  - name: internal_features
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Internal features are not supposed to be used."
+  - name: invalid_atomic_ordering
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Usage of invalid atomic ordering in atomic operations and memory fences."
+  - name: invalid_doc_attributes
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects invalid `#[doc(...)]` attributes."
+  - name: invalid_from_utf8
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Using a non UTF-8 literal in `std::str::from_utf8`."
+  - name: invalid_from_utf8_unchecked
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Using a non UTF-8 literal in `std::str::from_utf8_unchecked`."
+  - name: invalid_macro_export_arguments
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: \"invalid_parameter\" isn't a valid argument for `#[macro_export]`."
+  - name: invalid_nan_comparisons
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects invalid floating point NaN comparisons."
+  - name: invalid_null_arguments
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Invalid null pointer in arguments."
+  - name: invalid_reference_casting
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Casts of `&T` to `&mut T` without interior mutability."
+  - name: invalid_runtime_symbol_definitions
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Invalid definition of a symbol used by the standard library."
+  - name: invalid_type_param_default
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Type parameter default erroneously allowed in invalid location."
+  - name: invalid_value
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: An invalid value is being created (such as a null reference)."
+  - name: irrefutable_let_patterns
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects irrefutable patterns in `if let` and `while let` statements."
+  - name: keyword_idents_2018
+    default: allow
+    level: warn
+    why: "Avoid identifiers reserved as keywords in Edition 2018+."
+  - name: keyword_idents_2024
+    default: allow
+    level: warn
+    why: "Avoid identifiers reserved as keywords in Edition 2024."
+  - name: large_assignments
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects large moves or copies."
+  - name: late_bound_lifetime_arguments
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects generic lifetime arguments in path segments with late bound lifetime parameters."
+  - name: legacy_derive_helpers
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Detects derive helper attributes that are used before they are introduced."
+  - name: let_underscore_drop
+    default: allow
+    level: warn
+    why: "Binding a value with a destructor to _ drops it immediately instead of holding it for the scope."
+  - name: let_underscore_drop_guard
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Non-binding let on a `DropGuard`."
+  - name: let_underscore_lock
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Non-binding let on a synchronization lock."
+  - name: linker_info
+    default: allow
+    level: allow
+    why: "Informational linker messages do not indicate code defects."
+  - name: linker_messages
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Warnings emitted at runtime by the target-specific linker program."
+  - name: long_running_const_eval
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Detects long const eval operations."
+  - name: macro_expanded_macro_exports_accessed_by_absolute_paths
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Macro-expanded `macro_export` macros from the current crate cannot be referred to by absolute paths."
+  - name: macro_use_extern_crate
+    default: allow
+    level: deny
+    why: "Import macros through normal module paths instead of legacy #[macro_use] extern crate."
+  - name: malformed_diagnostic_attributes
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects malformed diagnostic attributes."
+  - name: malformed_diagnostic_filters
+    default: warn
+    level: warn
+    unstable: true
+    why: "Unstable rustc lint requiring nightly; omitted from stable Cargo.toml."
+  - name: malformed_diagnostic_format_literals
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects diagnostic attribute with malformed diagnostic format literals."
+  - name: map_unit_fn
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: `Iterator::map` call that discard the iterator's values."
+  - name: meta_variable_misuse
+    default: allow
+    level: warn
+    why: "Unused or mismatched metavariables in macro_rules definitions indicate broken macro arms."
+  - name: method_call_on_diverging_infer_var
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects method calls on a result of never-to-any coercion."
+  - name: mismatched_lifetime_syntaxes
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects when a lifetime uses different syntax between arguments and return values."
+  - name: misplaced_diagnostic_attributes
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects diagnostic attributes that are placed on the wrong item."
+  - name: missing_abi
+    default: warn
+    level: warn
+    why: "Omitting the explicit ABI on extern blocks obscures calling conventions."
+  - name: missing_copy_implementations
+    default: allow
+    level: allow
+    why: "Implementing Copy is an irreversible semver commitment and should be chosen intentionally per type."
+  - name: missing_debug_implementations
+    default: allow
+    level: warn
+    layers: [library]
+    why: "Public library types should implement Debug so callers and tracing spans can inspect them."
+  - name: missing_docs
+    default: allow
+    level: warn
+    layers: [library]
+    why: "Public library APIs need doc comments so consumers understand contracts and invariants."
+  - name: missing_gpu_kernel_export_name
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Mangled gpu-kernel function."
+  - name: missing_unsafe_on_extern
+    default: allow
+    level: deny
+    why: "Foreign function declarations carry FFI safety contracts and must be marked unsafe extern in Edition 2024."
+  - name: mixed_script_confusables
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects Unicode scripts whose mixed script confusables codepoints are solely used."
+  - name: multiple_supertrait_upcastable
+    default: allow
+    level: allow
+    unstable: true
+    why: "Unstable rustc lint requiring nightly; omitted from stable Cargo.toml."
+  - name: must_not_suspend
+    default: allow
+    level: allow
+    unstable: true
+    why: "Unstable rustc lint requiring nightly; omitted from stable Cargo.toml."
+  - name: mutable_transmutes
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Transmuting &T to &mut T is undefined behavior, even if the reference is unused."
+  - name: named_arguments_used_positionally
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Named arguments in format used positionally."
+  - name: named_asm_labels
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Named labels in inline assembly."
+  - name: never_type_fallback_flowing_into_unsafe
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Never type fallback affecting unsafe function calls."
+  - name: no_link_attributes
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Detects usage of `#[no_link]` on `extern crate` items."
+  - name: no_mangle_const_items
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Const items will not have their symbols exported."
+  - name: non_ascii_idents
+    default: allow
+    level: deny
+    why: "Non-ASCII identifiers allow confusable look-alike names in code review."
+  - name: non_camel_case_types
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Types, variants, traits and type parameters should have camel case names."
+  - name: non_contiguous_range_endpoints
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects off-by-one errors with exclusive range patterns."
+  - name: non_exhaustive_omitted_patterns
+    default: allow
+    level: allow
+    unstable: true
+    why: "Unstable rustc lint requiring nightly; omitted from stable Cargo.toml."
+  - name: non_fmt_panics
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detect single-argument panic!() invocations in which the argument is not a format string."
+  - name: non_local_definitions
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Checks for non-local definitions."
+  - name: non_shorthand_field_patterns
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Using `Struct { x: x }` instead of `Struct { x }` in a pattern."
+  - name: non_snake_case
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Variables, methods, functions, lifetime parameters and modules should have snake case names."
+  - name: non_upper_case_globals
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Static constants should have uppercase identifiers."
+  - name: noop_method_call
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects the use of well-known noop methods."
+  - name: opaque_hidden_inferred_bound
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects the use of nested `impl Trait` types in associated type bounds that are not general enough."
+  - name: out_of_scope_macro_calls
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Detects out of scope calls to `macro_rules` in key-value attributes."
+  - name: overflowing_literals
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Literal out of range for its type."
+  - name: overlapping_range_endpoints
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects range patterns with overlapping endpoints."
+  - name: partial_stack_protector
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Partial use of stack-protector that was previously accepted and used in practice."
+  - name: path_statements
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Path statements with no effect."
+  - name: patterns_in_fns_without_body
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Patterns in functions without body were erroneously allowed."
+  - name: private_bounds
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Private type in secondary interface of an item."
+  - name: private_interfaces
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Private type in primary interface of an item."
+  - name: proc_macro_derive_resolution_fallback
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Detects proc macro derives using inaccessible names from parent modules."
+  - name: ptr_to_integer_transmute_in_consts
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects pointer to integer transmutes in const functions and associated constants."
+  - name: pub_use_of_private_extern_crate
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Detect public re-exports of private extern crates."
+  - name: raw_borrows_via_references
+    default: allow
+    level: warn
+    why: "Creating raw pointers through intermediate references risks aliasing UB; use &raw const or &raw mut."
+  - name: recursion_depth_exceeding_limit
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects trait solving overflow that only happens with the next solver."
+  - name: redundant_imports
+    default: allow
+    level: warn
+    why: "Duplicate use imports clutter modules without adding meaning."
+  - name: redundant_lifetimes
+    default: allow
+    level: warn
+    why: "Redundant lifetime parameters complicate signatures when two lifetimes are always equal."
+  - name: redundant_semicolons
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects unnecessary trailing semicolons."
+  - name: refining_impl_trait_internal
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Impl trait in impl method signature does not match trait method signature."
+  - name: refining_impl_trait_reachable
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Impl trait in impl method signature does not match trait method signature."
+  - name: renamed_and_removed_lints
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Lints that have been renamed or removed."
+  - name: repeated_reprs
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects repeated representations in `#[repr(..)]` attributes."
+  - name: repr_c_enums_larger_than_int
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Repr(C) enums with discriminant values that do not fit into a C int."
+  - name: resolving_to_items_shadowing_supertrait_items
+    default: allow
+    level: allow
+    unstable: true
+    why: "Unstable rustc lint requiring nightly; omitted from stable Cargo.toml."
+  - name: rtsan_nonblocking_async
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects incompatible uses of `#[sanitize(realtime = \"nonblocking\")]` on async functions."
+  - name: rust_2021_incompatible_closure_captures
+    default: allow
+    level: allow
+    why: "Edition migration lint already superseded on Edition 2024 codebases."
+  - name: rust_2021_incompatible_or_patterns
+    default: allow
+    level: allow
+    why: "Edition migration lint already superseded on Edition 2024 codebases."
+  - name: rust_2021_prefixes_incompatible_syntax
+    default: allow
+    level: allow
+    why: "Edition migration lint already superseded on Edition 2024 codebases."
+  - name: rust_2021_prelude_collisions
+    default: allow
+    level: allow
+    why: "Edition migration lint already superseded on Edition 2024 codebases."
+  - name: rust_2024_guarded_string_incompatible_syntax
+    default: allow
+    level: allow
+    why: "Edition migration lint already enforced natively by Edition 2024 syntax."
+  - name: rust_2024_incompatible_pat
+    default: allow
+    level: allow
+    why: "Edition migration lint already enforced natively by Edition 2024 syntax."
+  - name: rust_2024_prelude_collisions
+    default: allow
+    level: allow
+    why: "Edition migration lint already resolved natively on Edition 2024."
+  - name: self_constructor_from_outer_item
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detect unsupported use of `Self` from outer item."
+  - name: semicolon_in_expressions_from_macros
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Trailing semicolon in macro body used as expression."
+  - name: semicolon_in_expressions_from_non_local_macros
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Trailing semicolon in macro body used as expression."
+  - name: shadowing_supertrait_items
+    default: allow
+    level: allow
+    unstable: true
+    why: "Unstable rustc lint requiring nightly; omitted from stable Cargo.toml."
+  - name: single_use_lifetimes
+    default: allow
+    level: warn
+    why: "Named lifetimes used only once can be elided for clearer signatures."
+  - name: special_module_name
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Module declarations for files with a special meaning."
+  - name: stable_features
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Stable features found in `#[feature]` directive."
+  - name: static_mut_refs
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Creating a shared reference to mutable static."
+  - name: suspicious_double_ref_op
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Suspicious call of trait method on `&&T`."
+  - name: suspicious_runtime_symbol_definitions
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Suspicious definition of a symbol used by the standard library."
+  - name: tail_call_track_caller
+    default: warn
+    level: warn
+    unstable: true
+    why: "Unstable rustc lint requiring nightly; omitted from stable Cargo.toml."
+  - name: tail_expr_drop_order
+    default: allow
+    level: allow
+    why: "Edition migration lint for transitioning Edition 2021 code; Edition 2024 already applies the new drop order."
+  - name: test_unstable_lint
+    default: deny
+    level: deny
+    unstable: true
+    why: "Unstable rustc lint requiring nightly; omitted from stable Cargo.toml."
+  - name: text_direction_codepoint_in_comment
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Invisible directionality-changing codepoints in comment."
+  - name: text_direction_codepoint_in_literal
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Detect special Unicode codepoints that affect the visual representation of text on screen, changing the direction in which text flows."
+  - name: trivial_bounds
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: These bounds don't depend on an type parameters."
+  - name: trivial_casts
+    default: allow
+    level: warn
+    why: "Casts that perform no conversion obscure real type conversions."
+  - name: trivial_numeric_casts
+    default: allow
+    level: warn
+    why: "Numeric casts to the same type add noise without changing values."
+  - name: type_alias_bounds
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Bounds in type aliases are not enforced."
+  - name: tyvar_behind_raw_pointer
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Raw pointer to an inference variable."
+  - name: uncommon_codepoints
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects uncommon Unicode codepoints in identifiers."
+  - name: unconditional_panic
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Operation will cause a panic at runtime."
+  - name: unconditional_recursion
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Functions that cannot return without calling themselves."
+  - name: uncovered_param_in_projection
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Impl contains type parameters that are not covered."
+  - name: undropped_manually_drops
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Calls to `drop` and `drop_in_place` where the dropped value is `std::mem::ManuallyDrop`."
+  - name: unevaluated_default_field_value
+    default: warn
+    level: warn
+    unstable: true
+    why: "Unstable rustc lint requiring nightly; omitted from stable Cargo.toml."
+  - name: unexpected_cfgs
+    default: warn
+    level: warn
+    why: "Catches misspelled #[cfg(...)] names and values before dead branches ship."
+  - name: unfulfilled_lint_expectations
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Unfulfilled lint expectation."
+  - name: ungated_async_fn_track_caller
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Enabling track_caller on an async fn is a no-op unless the async_fn_track_caller feature is enabled."
+  - name: uninhabited_static
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Uninhabited static."
+  - name: unit_bindings
+    default: allow
+    level: warn
+    why: "Binding a unit value to a named variable usually signals a missing return value."
+  - name: unknown_crate_types
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Unknown crate type found in `#[crate_type]` directive."
+  - name: unknown_diagnostic_attributes
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects unknown diagnostic attributes."
+  - name: unknown_lints
+    default: warn
+    level: warn
+    why: "Catches misspelled or removed lint names in attributes and Cargo.toml."
+  - name: unmarked_unchecked_type_aliases
+    default: allow
+    level: allow
+    unstable: true
+    why: "Unstable rustc lint requiring nightly; omitted from stable Cargo.toml."
+  - name: unnameable_test_items
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects an item that cannot be named being marked as `#[test_case]`."
+  - name: unnameable_types
+    default: allow
+    level: warn
+    layers: [library]
+    why: "Public APIs returning unnameable private types prevent callers from naming the type in signatures."
+  - name: unnecessary_transmutes
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects transmutes that can also be achieved by other operations."
+  - name: unpredictable_function_pointer_comparisons
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects unpredictable function pointer comparisons."
+  - name: unqualified_local_imports
+    default: allow
+    level: allow
+    unstable: true
+    why: "Unstable rustc lint requiring nightly; omitted from stable Cargo.toml."
+  - name: unreachable_cfg_select_predicates
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects unreachable configuration predicates in the cfg_select macro."
+  - name: unreachable_code
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects unreachable code paths."
+  - name: unreachable_patterns
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects unreachable patterns."
+  - name: unreachable_pub
+    default: allow
+    level: allow
+    why: "It reports every plain pub in a private module, which is how most crates write a module's interface, and clippy::redundant_pub_crate asks for the opposite."
+  - name: unsafe_attr_outside_unsafe
+    default: allow
+    level: allow
+    why: "Left at rustc default allow because enabling it broadly is noisy or niche: Detects unsafe attributes outside of unsafe."
+  - name: unsafe_code
+    default: allow
+    level: deny
+    why: "Unsafe code bypasses memory safety checks and must be explicitly scoped with an expect reason where FFI or low-level primitives require it."
+  - name: unsafe_op_in_unsafe_fn
+    default: allow
+    level: deny
+    why: "Requiring explicit unsafe blocks inside unsafe functions keeps every unsafe operation visible and auditable."
+  - name: unstable_features
+    default: allow
+    level: allow
+    why: "Left at rustc default allow because enabling it broadly is noisy or niche: Enabling unstable features."
+  - name: unstable_imports
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Lints on accidentally allowed unstable imports."
+  - name: unstable_name_collisions
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects name collision with an existing but unstable method."
+  - name: unstable_syntax_pre_expansion
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Unstable syntax can change at any point in the future, causing a hard error!."
+  - name: unsupported_calling_conventions
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Use of unsupported calling convention."
+  - name: unused_allocation
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects unnecessary allocations that can be eliminated."
+  - name: unused_assignments
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detect assignments that will never be read."
+  - name: unused_associated_type_bounds
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects unused `Foo = Bar` bounds in `dyn Trait<Foo = Bar>`."
+  - name: unused_attributes
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects attributes that were not used by the compiler."
+  - name: unused_braces
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Unnecessary braces around an expression."
+  - name: unused_comparisons
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Comparisons made useless by limits of the types involved."
+  - name: unused_crate_dependencies
+    default: allow
+    level: allow
+    why: "False positives on workspace dev/bin dependencies shared with tests; cargo-machete owns unused dependency detection."
+  - name: unused_doc_comments
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects doc comments that aren't used by rustdoc."
+  - name: unused_extern_crates
+    default: allow
+    level: warn
+    why: "Unused extern crate declarations add dead dependency references."
+  - name: unused_features
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Unused features found in crate-level `#[feature]` directives."
+  - name: unused_import_braces
+    default: allow
+    level: warn
+    why: "Unnecessary braces around a single imported item add syntactic noise."
+  - name: unused_imports
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Imports that are never used."
+  - name: unused_labels
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects labels that are never used."
+  - name: unused_lifetimes
+    default: allow
+    level: warn
+    why: "Unused lifetime parameters mislead callers about borrowing requirements."
+  - name: unused_macro_rules
+    default: allow
+    level: warn
+    why: "Dead macro_rules arms hide broken patterns and bloat maintenance."
+  - name: unused_macros
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects macros that were not used."
+  - name: unused_must_use
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Unused result of a type flagged as `#[must_use]`."
+  - name: unused_mut
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detect mut variables which don't need to be mutable."
+  - name: unused_parens
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: `if`, `match`, `while` and `return` do not need parentheses."
+  - name: unused_qualifications
+    default: allow
+    level: warn
+    why: "Repeating a path prefix for an already-imported item adds noise."
+  - name: unused_results
+    default: allow
+    level: allow
+    why: "Fires on ordinary builder and collection methods like Vec::push or HashMap::insert; #[must_use] covers real dropped results."
+  - name: unused_unsafe
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Unnecessary use of an `unsafe` block."
+  - name: unused_variables
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detect variables which are not used in any way."
+  - name: unused_visibilities
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detect visibility qualifiers on `const _` items."
+  - name: useless_deprecated
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Detects deprecation attributes with no effect."
+  - name: useless_ptr_null_checks
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Useless checking of non-null-typed pointer."
+  - name: uses_power_alignment
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Structs do not follow the power alignment rule under repr(C)."
+  - name: varargs_without_pattern
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Detects usage of `...` arguments without a pattern in non-foreign items."
+  - name: variant_size_differences
+    default: allow
+    level: warn
+    why: "One oversized enum variant inflates stack and heap size for every variant of the enum."
+  - name: warnings
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Mass-change the level for lints which produce warnings."
+  - name: while_true
+    default: warn
+    level: warn
+    why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Suggest using `loop { }` instead of `while true { }`."
+  - name: x86_softfloat_sse
+    default: deny
+    level: deny
+    why: "Kept at rustc default deny to catch soundness or correctness errors: Detects code that could be affected by LLVM backend issues on x86 softfloat targets."

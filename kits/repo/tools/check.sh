@@ -39,14 +39,17 @@ if [ "${1:-}" = installed ]; then
 
 		# Most tools answer --version; go answers version. kubeconform answers
 		# -v alone (pkg/config/config.go:102 at v0.8.0) and reads any other word
-		# as a file to validate.
+		# as a file to validate. cargo-llvm-cov expects its cargo subcommand name first.
+		ok=0
 		if [ "$name" = kubeconform ]; then
-			probe=-v
-		else
-			probe=--version
+			"$bin" -v >/dev/null 2>&1 && ok=1
+		elif [ "$name" = cargo-llvm-cov ]; then
+			"$bin" llvm-cov --version >/dev/null 2>&1 && ok=1
+		elif "$bin" --version >/dev/null 2>&1 || "$bin" version >/dev/null 2>&1; then
+			ok=1
 		fi
 
-		if ! "$bin" "$probe" >/dev/null 2>&1 && ! "$bin" version >/dev/null 2>&1; then
+		if [ "$ok" = 0 ]; then
 			fail "$bin is not installed or does not run"
 		elif [ -n "${2:-}" ] && [ "$(command -v "$bin")" != "$2/$bin" ]; then
 			fail "$bin runs from $(command -v "$bin"), not from $2"
@@ -112,5 +115,13 @@ $direct
 EOF
 [ "$(sed -n 's/^squawk: \(.*\)$/\1/p' "$root/kits/sql/squawk.yaml")" = "$(rows | awk -F "$tab" '$1 == "squawk" { print $2 }' | sort -u)" ] ||
 	fail "kits/sql/squawk.yaml does not decide the rules of the squawk release tools.tsv pins"
+
+# The Rust kit pins the same Cargo companion tools as tools.tsv.
+rust_kit="$root/kits/rust/decisions.yaml"
+for tool in cargo-deny cargo-nextest cargo-llvm-cov cargo-machete; do
+	want_rust_tool="$(sed -n "s/^$tool: \"\(.*\)\"\$/\1/p" "$rust_kit")"
+	[ "$(rows | awk -F "$tab" -v n="$tool" '$1 == n { print $2 }' | sort -u)" = "$want_rust_tool" ] ||
+		fail "tools.tsv does not pin $tool $want_rust_tool, which kits/rust/decisions.yaml pins"
+done
 
 exit "$bad"

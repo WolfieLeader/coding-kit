@@ -2,7 +2,7 @@
 
 The name `../../etc/passwd` walks out of the folder it is joined to. Open files through something that stays inside.
 
-Checked by `coding-kit.path-traversal` (TypeScript), `G703` (Go), `python-path-traversal` (Python) and `file-path` (Blood).
+Checked by `coding-kit.path-traversal` (TypeScript), `G703` (Go), `python-path-traversal` (Python), `file-path` (Blood) and `rust-path-traversal` (Rust).
 
 ## Bad: the name is joined to the folder
 
@@ -55,6 +55,14 @@ namespace app
 pub fn download(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let name = req.param(0) ?? ""
     http.Response.ok(std.sys.Fs.read_text("/srv/files/$name")?) // bad
+}
+```
+
+```rs
+use axum::Path;
+
+pub fn download(Path(name): Path<String>) -> std::io::Result<String> {
+    std::fs::read_to_string(format!("/srv/files/{name}")) // bad
 }
 ```
 
@@ -125,6 +133,18 @@ pub fn download(req: http.Request) -> http.Response needs { std.sys.Fs } fails {
 }
 ```
 
+```rs
+use axum::Path;
+
+pub fn download(Path(name): Path<String>) -> std::io::Result<Option<String>> {
+    let path = format!("/srv/files/{name}");
+    if !path.starts_with("/srv/files") {
+        return Ok(None);
+    }
+    std::fs::read_to_string(path).map(Some) // bad
+}
+```
+
 ## Good: nothing outside the folder opens
 
 ```ts
@@ -172,6 +192,21 @@ pub fn download(report: Report) -> http.Response needs { std.sys.Fs } fails { st
         .Weekly => "/srv/files/weekly.txt",
     }
     http.Response.ok(std.sys.Fs.read_text(path)?)
+}
+```
+
+```rs
+pub enum Report {
+    Daily,
+    Weekly,
+}
+
+pub fn download(report: &Report) -> std::io::Result<String> {
+    let path = match report {
+        Report::Daily => "/srv/files/daily.txt",
+        Report::Weekly => "/srv/files/weekly.txt",
+    };
+    std::fs::read_to_string(path)
 }
 ```
 
@@ -225,6 +260,16 @@ pub struct Config { path: str }
 
 pub fn load(config: Config) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     std.sys.Fs.read_text(config.path)?
+}
+```
+
+```rs
+pub struct Config {
+    pub path: String,
+}
+
+pub fn load(config: &Config) -> std::io::Result<String> {
+    std::fs::read_to_string(&config.path)
 }
 ```
 
@@ -293,5 +338,19 @@ pub fn download(req: http.Request) -> http.Response needs { std.sys.Fs } fails {
     let name = req.param(0) ?? ""
     if name.contains("/") || name.contains("..") { return http.Response.status(404) }
     http.Response.ok(std.sys.Fs.read_text("/srv/files/$name")?)
+}
+```
+
+```rs
+use axum::Path;
+
+const ROOT: &str = "/srv/files";
+
+pub fn download(Path(name): Path<String>) -> std::io::Result<Option<String>> {
+    let path = std::path::Path::new(ROOT).join(name).canonicalize()?;
+    if !path.starts_with(ROOT) {
+        return Ok(None);
+    }
+    std::fs::read_to_string(path).map(Some)
 }
 ```

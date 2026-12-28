@@ -1,0 +1,4215 @@
+# Every individual lint of Clippy 0.1.101 (cargo clippy -- -W help), explicitly decided.
+# Never enables bare pedantic, restriction, or nursery groups; every enabled lint is listed explicitly.
+clippy: "0.1.101"
+lints:
+  - name: absolute_paths
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Checks for usage of an item without a `use` statement."
+  - name: absurd_extreme_comparisons
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: A comparison with a maximum or minimum value that is always true or false."
+  - name: alloc_instead_of_core
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Type is imported from alloc when available in core."
+  - name: allow_attributes
+    category: restriction
+    default: allow
+    level: warn
+    why: "Prefer #[expect(..., reason = \"...\")] over #[allow(...)] so stale suppressions fail automatically."
+  - name: allow_attributes_without_reason
+    category: restriction
+    default: allow
+    level: warn
+    why: "Every lint suppression must carry a reason = \"...\" explaining why it is necessary."
+  - name: almost_complete_range
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Almost complete range."
+  - name: almost_swapped
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: `foo = bar; bar = foo` sequence."
+  - name: approx_constant
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: The approximate of a known float constant (in `std::fXX::consts`)."
+  - name: arbitrary_source_item_ordering
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Arbitrary source item ordering."
+  - name: arc_with_non_send_sync
+    category: suspicious
+    default: warn
+    level: deny
+    why: "Wrapping a non-Send/Sync type in Arc defeats thread-safety guarantees."
+  - name: arithmetic_side_effects
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Any arithmetic expression that can cause side effects like overflows or panics."
+  - name: as_conversions
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Using a potentially dangerous silent `as` conversion."
+  - name: as_pointer_underscore
+    category: restriction
+    default: allow
+    level: allow
+    why: "The target type of a pointer cast is mostly plain from the code beside it, and ptr_as_ptr already asks for cast()."
+  - name: as_ptr_cast_mut
+    category: nursery
+    default: allow
+    level: warn
+    why: "Casting a shared as_ptr() to *mut T violates aliasing rules and causes UB."
+  - name: as_underscore
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Detects `as _` conversion."
+  - name: assert_is_empty
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Asserting on emptiness without showing the asserted value on failure."
+  - name: assertions_on_constants
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: `assert!(true)` / `assert!(false)` will be optimized out by the compiler, and should probably be replaced by a `panic!()` or `unreachable!()`."
+  - name: assertions_on_result_states
+    category: restriction
+    default: allow
+    level: allow
+    why: "assert!(r.is_ok()) states the intent, and unwrap_used bans the unwrap() that this lint asks for."
+  - name: assign_op_pattern
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Assigning the result of an operation on a variable to that same variable."
+  - name: assigning_clones
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Using clone_from reuses existing heap allocations instead of allocating fresh buffers."
+  - name: async_yields_async
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Async blocks that return a type that can be awaited."
+  - name: await_holding_invalid_type
+    category: suspicious
+    default: warn
+    level: deny
+    why: "Holding a non-await-safe guard across an .await point causes deadlocks or UB."
+  - name: await_holding_lock
+    category: suspicious
+    default: warn
+    level: deny
+    why: "Holding a synchronous lock across an .await point deadlocks Tokio tasks."
+  - name: await_holding_refcell_ref
+    category: suspicious
+    default: warn
+    level: deny
+    why: "Holding a RefCell borrow across an .await point risks runtime panics when tasks interleave."
+  - name: bad_bit_mask
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Expressions of the form `_ & mask == select` that will only ever return `true` or `false`."
+  - name: big_endian_bytes
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Disallows usage of the `to_be_bytes` method."
+  - name: bind_instead_of_map
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using `Option.and_then(|x| Some(y))`, which is more succinctly expressed as `map(|x| y)`."
+  - name: blanket_clippy_restriction_lints
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Enabling the complete restriction group."
+  - name: block_scrutinee
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Warns when the scrutinee is wrapped in a block in older editions."
+  - name: blocks_in_conditions
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Useless or complex blocks that can be eliminated in conditions."
+  - name: bool_assert_comparison
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using a boolean as comparison value in an assert_* macro when there is no need."
+  - name: bool_comparison
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Comparing a variable to a boolean, e.g., `if x == true` or `if x != true`."
+  - name: bool_to_int_with_if
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Using i32::from(flag) avoids branching to convert a bool to an integer."
+  - name: borrow_as_ptr
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Use std::ptr::from_ref or &raw const instead of casting a reference to a raw pointer."
+  - name: borrow_deref_ref
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Deref on an immutable reference returns the same type as itself."
+  - name: borrow_interior_mutable_const
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Referencing `const` with interior mutability."
+  - name: borrowed_box
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: A borrow of a boxed type."
+  - name: box_collection
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Usage of `Box<Vec<T>>`, vector elements are already on the heap."
+  - name: box_default
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using Box::new(T::default()) instead of Box::default()."
+  - name: boxed_local
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Using `Box<T>` where unnecessary."
+  - name: branches_sharing_code
+    category: nursery
+    default: allow
+    level: warn
+    why: "Identical code at the start or end of every branch hides the real difference between branches."
+  - name: bufreader_stdin
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Stdin is already buffered internally; wrapping it in BufReader allocates a duplicate buffer."
+  - name: builtin_type_shadow
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Shadowing a builtin type."
+  - name: by_ref_peekable_peek
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Using `.by_ref().peekable().peek()` on an iterator."
+  - name: byte_char_slices
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Hard to read byte char slice."
+  - name: bytes_count_to_len
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using `bytes().count()` when `len()` performs the same functionality."
+  - name: bytes_nth
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Replace `.bytes().nth()` with `.as_bytes().get()`."
+  - name: cargo_common_metadata
+    category: cargo
+    default: allow
+    level: warn
+    layers: [library]
+    why: "Published library crates should declare repository, license, and description metadata."
+  - name: case_sensitive_file_extension_comparisons
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Case-sensitive ends_with checks on file extensions miss uppercase extensions."
+  - name: cast_abs_to_unsigned
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Casting the result of `abs()` to an unsigned integer can panic."
+  - name: cast_enum_constructor
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Casts from an enum tuple constructor to an integer."
+  - name: cast_enum_truncation
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Casts from an enum type to an integral type that will truncate the value."
+  - name: cast_lossless
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Prefer From/Into over as casts so widening conversions remain type-checked if types change."
+  - name: cast_nan_to_int
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Casting a known floating-point NaN into an integer."
+  - name: cast_possible_truncation
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Truncating numeric as casts silently drop high bits; use try_from or document why truncation is impossible."
+  - name: cast_possible_wrap
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Wrapping numeric as casts silently change sign on large values; use try_from."
+  - name: cast_precision_loss
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Casting wide integers to floats silently drops low-order precision."
+  - name: cast_ptr_alignment
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Casting to a more strictly aligned pointer risks undefined behavior on dereference."
+  - name: cast_sign_loss
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Casting signed integers to unsigned silently turns negative values into huge numbers."
+  - name: cast_slice_different_sizes
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Casting using `as` between raw pointers to slices of types with different sizes."
+  - name: cast_slice_from_raw_parts
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Casting a slice created from a pointer and length to a slice pointer."
+  - name: cfg_not_test
+    category: restriction
+    default: allow
+    level: allow
+    why: "Code under cfg(not(test)) is rare, and a review sees why it is there."
+  - name: char_indices_as_byte_indices
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Using the character position yielded by `.chars().enumerate()` in a context where a byte index is expected."
+  - name: char_lit_as_u8
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Casting a character literal to `u8` truncates."
+  - name: chars_last_cmp
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using `.chars().last()` or `.chars().next_back()` to check if a string ends with a char."
+  - name: chars_next_cmp
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using `.chars().next()` to check if a string starts with a char."
+  - name: checked_conversions
+    category: pedantic
+    default: allow
+    level: warn
+    why: "try_from replaces manual range checks before numeric casts without off-by-one errors."
+  - name: chunks_exact_to_as_chunks
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using `chunks_exact` with constant when `as_chunks` is more ergonomic."
+  - name: clear_with_drain
+    category: nursery
+    default: allow
+    level: warn
+    why: "Calling clear() is clearer and avoids creating a Drain iterator."
+  - name: clone_on_copy
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using `clone` on a `Copy` type."
+  - name: clone_on_ref_ptr
+    category: restriction
+    default: allow
+    level: warn
+    why: "Call Arc::clone(&x) or Rc::clone(&x) so cheap refcount increments stand out from deep clones."
+  - name: cloned_instead_of_copied
+    category: pedantic
+    default: allow
+    level: warn
+    why: "copied() makes cheap bitwise copies explicit instead of looking like deep clones."
+  - name: cloned_ref_to_slice_refs
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Cloning a reference for slice references."
+  - name: cmp_null
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Comparing a pointer to a null pointer, suggesting to use `.is_null()` instead."
+  - name: cmp_owned
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Creating owned instances for comparing with others, e.g., `x == \"foo\".to_string()`."
+  - name: coerce_container_to_any
+    category: nursery
+    default: allow
+    level: warn
+    why: "Coercing Box<dyn Any> or Arc<dyn Any> to &dyn Any yields the container's TypeId instead of the inner value."
+  - name: cognitive_complexity
+    category: restriction
+    default: allow
+    level: warn
+    why: "Limits function cognitive complexity to 30 (configured in clippy.toml) so logic stays testable and reviewable."
+  - name: collapsible_else_if
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Flattening nested else { if ... } blocks improves control-flow readability."
+  - name: collapsible_if
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Nested `if`s that can be collapsed (e.g., `if x { if y { ... } }`."
+  - name: collapsible_match
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Nested `match` or `if let` expressions where the patterns may be \"collapsed\" together."
+  - name: collapsible_str_replace
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Collapse consecutive calls to str::replace (2 or more) into a single call."
+  - name: collection_is_never_read
+    category: nursery
+    default: allow
+    level: warn
+    why: "Populating a collection that is never read wastes CPU and memory and signals a logic bug."
+  - name: comparison_chain
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Matching on Ord::cmp avoids repeated comparisons and missed branches."
+  - name: comparison_to_empty
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Checking `x == \"\"` or `x == []` (or similar) when `.is_empty()` could be used instead."
+  - name: confusing_method_to_numeric_cast
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Casting a primitive method pointer to any integer type."
+  - name: const_is_empty
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Is_empty() called on strings known at compile time."
+  - name: copy_iterator
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Implementing Iterator on a Copy type causes subtle bugs when iterating silently copies state."
+  - name: crate_in_macro_def
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Using `crate` in a macro definition."
+  - name: create_dir
+    category: restriction
+    default: allow
+    level: allow
+    why: "create_dir is the right call when an existing folder must be an error, such as a lock or a fresh work folder."
+  - name: crosspointer_transmute
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Transmutes that have to or from types that are a pointer to the other."
+  - name: dbg_macro
+    category: restriction
+    default: allow
+    level: deny
+    why: "dbg! is temporary debugging output that leaks internal state to stderr (allowed in tests)."
+  - name: debug_assert_with_mut_call
+    category: nursery
+    default: allow
+    level: warn
+    why: "Mutating state inside debug_assert! causes release builds to diverge from debug builds."
+  - name: decimal_bitwise_operands
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Use binary, hex, or octal literals for bitwise operations."
+  - name: decimal_literal_representation
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Using decimal representation when hexadecimal would be better."
+  - name: declare_interior_mutable_const
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Declaring `const` with interior mutability."
+  - name: default_constructed_unit_structs
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Unit structs can be constructed without calling `default`."
+  - name: default_instead_of_iter_empty
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Check `std::iter::Empty::default()` and replace with `std::iter::empty()`."
+  - name: default_numeric_fallback
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Usage of unconstrained numeric literals which may cause default numeric fallback."
+  - name: default_trait_access
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Checks for literal calls to `Default::default()`."
+  - name: default_union_representation
+    category: restriction
+    default: allow
+    level: allow
+    why: "A union needs unsafe code to read, and unsafe_code is denied already."
+  - name: definition_in_module_root
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Definitions in `mod.rs` should be in named files."
+  - name: deprecated_attributes_without_note
+    category: restriction
+    default: allow
+    level: allow
+    why: "A missing note on a deprecated item is a documentation gap and no bug."
+  - name: deprecated_attributes_without_since
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Ensures that all `deprecated` attributes have a `since` field."
+  - name: deprecated_cfg_attr
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Usage of `cfg_attr(rustfmt)` instead of tool attributes."
+  - name: deprecated_clippy_cfg_attr
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Usage of `cfg(feature = \"cargo-clippy\")` instead of `cfg(clippy)`."
+  - name: deprecated_semver
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Use of `#[deprecated(since = \"x\")]` where x is not semver."
+  - name: deref_addrof
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Use of `*&` or `*&mut` in an expression."
+  - name: deref_by_slicing
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Slicing instead of dereferencing."
+  - name: derivable_impls
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Manual implementation of the `Default` trait which is equal to a derive."
+  - name: derive_ord_xor_partial_ord
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Deriving `Ord` but implementing `PartialOrd` explicitly."
+  - name: derive_partial_eq_without_eq
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Deriving `PartialEq` on a type that can implement `Eq`, without implementing `Eq`."
+  - name: derived_hash_with_manual_eq
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Deriving `Hash` but implementing `PartialEq` explicitly."
+  - name: disallowed_fields
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Declaration of a disallowed field use."
+  - name: disallowed_macros
+    category: style
+    default: warn
+    level: deny
+    why: "Enforces kit diagnostic macro bans configured in clippy.toml."
+  - name: disallowed_methods
+    category: style
+    default: warn
+    level: deny
+    why: "Enforces kit picks and security bans configured in clippy.toml."
+  - name: disallowed_names
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Usage of a disallowed/placeholder name."
+  - name: disallowed_script_idents
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Usage of non-allowed Unicode scripts."
+  - name: disallowed_types
+    category: style
+    default: warn
+    level: deny
+    why: "Enforces kit picks and weak-crypto bans configured in clippy.toml."
+  - name: diverging_sub_expression
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Whether an expression contains a diverging sub expression."
+  - name: doc_broken_link
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Broken intra-doc links mislead readers and fail rustdoc verification."
+  - name: doc_comment_double_space_linebreaks
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Double space used for doc comment hard line break instead of `\\`."
+  - name: doc_include_without_cfg
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Check if files included in documentation are behind `cfg(doc)`."
+  - name: doc_lazy_continuation
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Require every line of a paragraph to be indented and marked."
+  - name: doc_link_code
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Link with code back-to-back with other code."
+  - name: doc_link_with_quotes
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Quoted intra-doc links do not resolve to symbols in rustdoc."
+  - name: doc_markdown
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Presence of `_`, `::` or camel-case outside backticks in documentation."
+  - name: doc_nested_refdefs
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Link reference defined in list item or quote."
+  - name: doc_overindented_list_items
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Ensure list items are not overindented."
+  - name: doc_paragraphs_missing_punctuation
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Missing terminal punctuation in doc comments."
+  - name: doc_suspicious_footnotes
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Looks like a link or footnote ref, but with no definition."
+  - name: double_comparisons
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Unnecessary double comparisons that can be simplified."
+  - name: double_ended_iterator_last
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Using `Iterator::last` on a `DoubleEndedIterator`."
+  - name: double_must_use
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: `#[must_use]` attribute on a `#[must_use]`-returning function / method."
+  - name: double_parens
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Warn on unnecessary double parentheses."
+  - name: drain_collect
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Calling `.drain(..).collect()` to move all elements into a new collection."
+  - name: drop_non_drop
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Call to `std::mem::drop` with a value which does not implement `Drop`."
+  - name: duplicate_mod
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: File loaded as module multiple times."
+  - name: duplicate_underscore_argument
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Function arguments having names which only differ by an underscore."
+  - name: duplicated_attributes
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Duplicated attribute."
+  - name: duration_suboptimal_units
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Using the natural Duration unit avoids misreading large millisecond or second literals."
+  - name: duration_subsec
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Checks for calculation of subsecond microseconds or milliseconds."
+  - name: eager_transmute
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Eager evaluation of `transmute`."
+  - name: elidable_lifetime_names
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Lifetime name that can be replaced with the anonymous lifetime."
+  - name: else_if_without_else
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: `if` expression with an `else if`, but without a final `else` branch."
+  - name: empty_docs
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Docstrings exist but documentation is empty."
+  - name: empty_drop
+    category: restriction
+    default: allow
+    level: warn
+    why: "An empty Drop implementation disables Copy and adds drop glue for nothing."
+  - name: empty_enum_variants_with_brackets
+    category: restriction
+    default: allow
+    level: allow
+    why: "Empty brackets on a variant change how callers write it, so removing them can break a public API."
+  - name: empty_enums
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Enum with no variants."
+  - name: empty_line_after_doc_comments
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Empty line after doc comments."
+  - name: empty_line_after_outer_attr
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Empty line after outer attribute."
+  - name: empty_loop
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Empty `loop {}`, which should block or sleep."
+  - name: empty_structs_with_brackets
+    category: restriction
+    default: allow
+    level: warn
+    why: "Unit structs without empty braces are more idiomatic."
+  - name: enum_clike_unportable_variant
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: C-like enums that are `repr(isize/usize)` and have values that don't fit into an `i32`."
+  - name: enum_glob_use
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Glob-importing enum variants obscures which enum owns each variant."
+  - name: enum_variant_names
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Enums where all variants share a prefix/postfix."
+  - name: eq_op
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Equal operands on both sides of a comparison or bitwise combination (e.g., `x == x`)."
+  - name: equatable_if_let
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Using pattern matching instead of equality."
+  - name: erasing_op
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Using erasing operations, e.g., `x * 0` or `y & 0`."
+  - name: err_expect
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using `.err().expect(\"\")` when `.expect_err(\"\")` can be used."
+  - name: error_impl_error
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Exported types named `Error` that implement `Error`."
+  - name: excessive_nesting
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Checks for blocks nested beyond a certain threshold."
+  - name: excessive_precision
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Excessive precision for float literal."
+  - name: exhaustive_enums
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Detects exported enums that have not been marked #[non_exhaustive]."
+  - name: exhaustive_structs
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Detects exported structs that have not been marked #[non_exhaustive]."
+  - name: exit
+    category: restriction
+    default: allow
+    level: deny
+    layers: [service, library]
+    why: "std::process::exit skips destructors and graceful shutdown handlers in services and libraries."
+  - name: expect_fun_call
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Using any `expect` method with a function call."
+  - name: expect_used
+    category: restriction
+    default: allow
+    level: deny
+    why: "Unchecked .expect() crashes production services; return Result instead (allowed in tests)."
+  - name: expl_impl_clone_on_copy
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Manual Clone implementations on Copy types can diverge from bitwise copy semantics."
+  - name: explicit_auto_deref
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Dereferencing when the compiler would automatically dereference."
+  - name: explicit_counter_loop
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: For-looping with an explicit counter when `_.enumerate()` would do."
+  - name: explicit_deref_methods
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Unnecessary explicit .deref() calls obscure idiomatic references."
+  - name: explicit_into_iter_loop
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Iterating directly over owned collections avoids redundant .into_iter() noise."
+  - name: explicit_iter_loop
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Iterating over &collection avoids redundant .iter() noise."
+  - name: explicit_write
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using the `write!()` family of functions instead of the `print!()` family of functions, when using the latter would work."
+  - name: extend_with_drain
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Use of `extend(other.drain())` to move the contents of a collection is inefficient."
+  - name: extra_unused_lifetimes
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Unused lifetimes in function definitions."
+  - name: extra_unused_type_parameters
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Unused type parameters in function definitions."
+  - name: fallible_impl_from
+    category: nursery
+    default: allow
+    level: warn
+    why: "From conversions must be infallible; use TryFrom when conversion can fail."
+  - name: field_reassign_with_default
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Binding initialized with Default should have its fields set in the initializer."
+  - name: field_scoped_visibility_modifiers
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Checks for usage of a scoped visibility modifier, like `pub(crate)`, on fields."
+  - name: filetype_is_file
+    category: restriction
+    default: allow
+    level: allow
+    why: "is_file() is right for telling a file from a folder, which is what most code asks."
+  - name: filter_map_bool_then
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Checks for usage of `bool::then` in `Iterator::filter_map`."
+  - name: filter_map_identity
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Call to `filter_map` where `flatten` is sufficient."
+  - name: filter_map_next
+    category: pedantic
+    default: allow
+    level: warn
+    why: "find_map expresses searching for the first matching transformed element directly."
+  - name: filter_next
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using `filter(p).next()`, which is more succinctly expressed as `.find(p)`."
+  - name: flat_map_identity
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Call to `flat_map` where `flatten` is sufficient."
+  - name: flat_map_option
+    category: pedantic
+    default: allow
+    level: warn
+    why: "filter_map expresses filtering and unwrapping Options more clearly than flat_map."
+  - name: float_arithmetic
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Any floating-point arithmetic statement."
+  - name: float_cmp
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Direct float equality fails on rounding noise; compare within an explicit tolerance."
+  - name: float_cmp_const
+    category: restriction
+    default: allow
+    level: warn
+    why: "Direct equality against floating-point constants is fragile under rounding."
+  - name: float_equality_without_abs
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Float equality check without `.abs()`."
+  - name: fn_params_excessive_bools
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Functions taking many bool flags are error-prone at call sites; use descriptive enums."
+  - name: fn_to_numeric_cast
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Casting a function pointer to a numeric type other than `usize`."
+  - name: fn_to_numeric_cast_any
+    category: restriction
+    default: allow
+    level: warn
+    why: "Casting function items directly to integers is almost always a bug."
+  - name: fn_to_numeric_cast_with_truncation
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Casting a function pointer to a numeric type not wide enough to store the address."
+  - name: for_kv_map
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Looping on a map using `iter` when `keys` or `values` would do."
+  - name: for_unbounded_range
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Using a for loop over unbounded range such as `0..`."
+  - name: forget_non_drop
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Call to `std::mem::forget` with a value which does not implement `Drop`."
+  - name: format_collect
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Formatting every item into separate Strings before collecting causes N extra allocations."
+  - name: format_in_format_args
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: `format!` used in a macro that does formatting."
+  - name: format_push_string
+    category: pedantic
+    default: allow
+    level: warn
+    why: "push_str(&format!(...)) allocates a temporary String; use write! instead."
+  - name: four_forward_slashes
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Comments with 4 forward slashes (`////`) likely intended to be doc comments (`///`)."
+  - name: from_over_into
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Warns on implementations of `Into<..>` to use `From<..>`."
+  - name: from_raw_with_void_ptr
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Creating a `Box` from a void raw pointer."
+  - name: from_str_radix_10
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: From_str_radix with radix 10."
+  - name: future_not_send
+    category: nursery
+    default: allow
+    level: warn
+    why: "Public async functions returning !Send futures cannot be spawned on Tokio's multi-threaded executor."
+  - name: get_first
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using `x.get(0)` when `x.first()` or `x.front()` is simpler."
+  - name: get_last_with_len
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using `x.get(x.len() - 1)` when `x.last()` is correct and simpler."
+  - name: get_unwrap
+    category: restriction
+    default: allow
+    level: allow
+    why: "unwrap_used already denies the unwrap, and its message asks for an error instead of a panicking index."
+  - name: host_endian_bytes
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Disallows usage of the `to_ne_bytes` method."
+  - name: identity_op
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using identity operations, e.g., `x + 0` or `y / 1`."
+  - name: if_let_mutex
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Locking a `Mutex` in an `if let` block can cause deadlocks."
+  - name: if_not_else
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: `if` branches that could be swapped so no negation operation is necessary on the condition."
+  - name: if_same_then_else
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: `if` with the same `then` and `else` blocks."
+  - name: if_then_some_else_none
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Finds if-else that could be written using either `bool::then` or `bool::then_some`."
+  - name: ifs_as_logical_ops
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: `if` conditions that can be rewritten as logical operators."
+  - name: ifs_same_cond
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Consecutive `if`s with the same condition."
+  - name: ignore_without_reason
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Ignored tests must state why they are ignored so skipped checks do not rot silently."
+  - name: ignored_unit_patterns
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Suggest replacing `_` by `()` in patterns where appropriate."
+  - name: impl_hash_borrow_with_str_and_bytes
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Ensures that the semantics of `Borrow` for `Hash` are satisfied when `Borrow<str>` and `Borrow<[u8]>` are implemented."
+  - name: impl_trait_in_params
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: `impl Trait` is used in the function's parameters."
+  - name: implicit_clone
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Use .clone() instead of .to_owned()/.to_string() on owned types so cloning cost stays visible."
+  - name: implicit_hasher
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Missing generalization over different hashers."
+  - name: implicit_return
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Use a return statement like `return expr` instead of an expression."
+  - name: implicit_saturating_add
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Perform saturating addition instead of implicitly checking max bound of data type."
+  - name: implicit_saturating_sub
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Perform saturating subtraction instead of implicitly checking lower bound of data type."
+  - name: implied_bounds_in_impls
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Specifying bounds that are implied by other bounds in `impl Trait` type."
+  - name: impossible_comparisons
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Double comparisons that will never evaluate to `true`."
+  - name: imprecise_flops
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Usage of imprecise floating point operations."
+  - name: incompatible_msrv
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Ensures that all items used in the crate are available for the current MSRV."
+  - name: inconsistent_digit_grouping
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Integer literals with digits grouped inconsistently."
+  - name: inconsistent_struct_constructor
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Initializing struct fields in declaration order avoids field-swap mistakes."
+  - name: index_refutable_slice
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Destructuring slices instead of indexing eliminates bounds-check panics."
+  - name: indexing_slicing
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Indexing/slicing usage."
+  - name: ineffective_bit_mask
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Expressions where a bit mask will be rendered useless by a comparison, e.g., `(x | 1) > 2`."
+  - name: ineffective_open_options
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Usage of both `write(true)` and `append(true)` on same `OpenOptions`."
+  - name: inefficient_to_string
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Calling to_string() on &&T routes through Display instead of T's specialized impl."
+  - name: infallible_destructuring_match
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: A `match` statement with a single infallible arm instead of a `let`."
+  - name: infallible_try_from
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: TryFrom with infallible Error type."
+  - name: infinite_iter
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Infinite iteration."
+  - name: infinite_loop
+    category: restriction
+    default: allow
+    level: warn
+    why: "Functions that loop forever should return the never type ! to signal non-termination."
+  - name: inherent_to_string
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Type implements inherent method `to_string()`, but should instead implement the `Display` trait."
+  - name: inherent_to_string_shadow_display
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Type implements inherent method `to_string()`, which gets shadowed by the implementation of the `Display` trait."
+  - name: init_numbered_fields
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Numbered fields in tuple struct initializer."
+  - name: inline_always
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Use of `#[inline(always)]`."
+  - name: inline_asm_x86_att_syntax
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Prefer Intel x86 assembly syntax."
+  - name: inline_asm_x86_intel_syntax
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Prefer AT&T x86 assembly syntax."
+  - name: inline_fn_without_body
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Use of `#[inline]` on trait methods without bodies."
+  - name: inline_modules
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Checks that module layout does not use inline modules."
+  - name: inline_trait_bounds
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Enforce that `where` bounds are used for all trait bounds."
+  - name: inspect_for_each
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using `.inspect().for_each()`, which can be replaced with `.for_each()`."
+  - name: int_plus_one
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Instead of using `x >= y + 1`, use `x > y`."
+  - name: integer_division
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Integer division may cause loss of precision."
+  - name: integer_division_remainder_used
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Use of disallowed default division and remainder operations."
+  - name: into_iter_on_ref
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using `.into_iter()` on a reference."
+  - name: into_iter_without_iter
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Implementing `IntoIterator for (&|&mut) Type` without an inherent `iter(_mut)` method."
+  - name: invalid_regex
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Invalid regular expressions."
+  - name: invalid_upcast_comparisons
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Comparisons involving upcasts that are always true or false signal logic bugs."
+  - name: inverted_saturating_sub
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Check if a variable is smaller than another one and still subtract from it even if smaller."
+  - name: invisible_characters
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Using an invisible character in a string literal, which is confusing."
+  - name: io_other_error
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Calling `std::io::Error::new(std::io::ErrorKind::Other, _)`."
+  - name: ip_constant
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Hardcoded localhost IP literals are clearer and less typo-prone as IpAddr constants."
+  - name: is_digit_ascii_radix
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Use of `char::is_digit(..)` with literal radix of 10 or 16."
+  - name: items_after_statements
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Blocks where an item comes after a statement."
+  - name: items_after_test_module
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: An item was found after the testing module `tests`."
+  - name: iter_cloned_collect
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using `.cloned().collect()` on slice to create a `Vec`."
+  - name: iter_count
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Replace `.iter().count()` with `.len()`."
+  - name: iter_filter_is_ok
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Using .flatten() expresses keeping Ok values without a redundant filter+unwrap."
+  - name: iter_filter_is_some
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Using .flatten() expresses keeping Some values without a redundant filter+unwrap."
+  - name: iter_kv_map
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Iterating on map using `iter` when `keys` or `values` would do."
+  - name: iter_next_loop
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: For-looping over `_.next()` which is probably not intended."
+  - name: iter_next_slice
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using `.iter().next()` or `.iter_mut().next()` on a sliced array, which can be shortened to just `.first()` or `.first_mut()`."
+  - name: iter_not_returning_iterator
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Methods named iter() that do not return an Iterator violate standard Rust expectations."
+  - name: iter_nth
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using `.iter().nth()` on a standard library type with O(1) element access."
+  - name: iter_nth_zero
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Replace `iter.nth(0)` with `iter.next()`."
+  - name: iter_on_empty_collections
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Iterator for empty array."
+  - name: iter_on_single_items
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Iterator for array of length 1."
+  - name: iter_out_of_bounds
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Calls to `.take()` or `.skip()` that are out of bounds."
+  - name: iter_over_hash_type
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Iterating over unordered hash-based types (`HashMap` and `HashSet`)."
+  - name: iter_overeager_cloned
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Using `cloned()` early with `Iterator::iter()` can lead to some performance inefficiencies."
+  - name: iter_skip_next
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using `.skip(x).next()` on an iterator."
+  - name: iter_skip_zero
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Disallows `.skip(0)`."
+  - name: iter_with_drain
+    category: nursery
+    default: allow
+    level: warn
+    why: "Consuming an entire collection with drain(..) instead of into_iter() keeps the allocation around unnecessarily."
+  - name: iter_without_into_iter
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Implementing `iter(_mut)` without an associated `IntoIterator for (&|&mut) Type` impl."
+  - name: iterator_step_by_zero
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Using `Iterator::step_by(0)`, which will panic at runtime."
+  - name: join_absolute_paths
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Calls to `Path::join` which will overwrite the original path."
+  - name: just_underscores_and_digits
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Unclear name."
+  - name: large_const_arrays
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Large non-scalar const array may cause performance overhead."
+  - name: large_digit_groups
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Grouping digits into groups that are too large."
+  - name: large_enum_variant
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Large size difference between variants on an enum."
+  - name: large_futures
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Large async futures bloat task stacks and risk stack overflows; box large sub-futures."
+  - name: large_include_file
+    category: restriction
+    default: allow
+    level: allow
+    why: "A large embedded file is a choice that the binary's size shows, and no bug."
+  - name: large_stack_arrays
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Large stack arrays risk stack overflow; allocate on the heap with Vec or Box."
+  - name: large_stack_frames
+    category: nursery
+    default: allow
+    level: warn
+    why: "Functions with huge stack frames risk stack overflow on async worker threads."
+  - name: large_types_passed_by_value
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Passing large Copy/non-Copy types by value causes avoidable stack copies."
+  - name: legacy_numeric_constants
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Checks for usage of legacy std numeric constants and methods."
+  - name: len_without_is_empty
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Traits or impls with a public `len` method but no corresponding `is_empty` method."
+  - name: len_zero
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Checking `.len() == 0` or `.len() > 0` (or similar) when `.is_empty()` could be used instead."
+  - name: let_and_return
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Creating a let-binding and then immediately returning it like `let x = expr; x` at the end of a block."
+  - name: let_underscore_future
+    category: suspicious
+    default: warn
+    level: deny
+    why: "Assigning a Future to _ drops it without polling, silently skipping async work."
+  - name: let_underscore_lock
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Non-binding `let` on a synchronization lock."
+  - name: let_underscore_must_use
+    category: restriction
+    default: allow
+    level: allow
+    why: "let _ = ... is the explicit way to drop a result, and let_underscore_future and let_underscore_lock catch the drops that are bugs."
+  - name: let_underscore_untyped
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Non-binding `let` without a type annotation."
+  - name: let_unit_value
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Creating a `let` binding to a value of unit type, which usually can't be used afterwards."
+  - name: let_with_type_underscore
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Unneeded underscore type (`_`) in a variable declaration."
+  - name: lines_filter_map_ok
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Filtering `std::io::Lines` with `filter_map()`, `flat_map()`, or `flatten()` might cause an infinite loop."
+  - name: linkedlist
+    category: pedantic
+    default: allow
+    level: warn
+    why: "std::collections::LinkedList has poor cache locality compared to Vec or VecDeque."
+  - name: lint_groups_priority
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: A lint group in `Cargo.toml` at the same priority as a lint."
+  - name: literal_string_with_formatting_args
+    category: nursery
+    default: allow
+    level: warn
+    why: "Unformatted {var} placeholders in plain string literals usually indicate a missing format! call."
+  - name: little_endian_bytes
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Disallows usage of the `to_le_bytes` method."
+  - name: lossy_float_literal
+    category: restriction
+    default: allow
+    level: warn
+    why: "Float literals with excess precision silently round to a different value."
+  - name: macro_metavars_in_unsafe
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Expanding macro metavariables in an unsafe block."
+  - name: macro_use_imports
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Import macros with explicit use statements instead of #[macro_use]."
+  - name: main_recursion
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Recursion using the entrypoint."
+  - name: manual_abs_diff
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using an if-else pattern instead of `abs_diff`."
+  - name: manual_assert
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Use assert! instead of manual if-panic blocks for clearer failure diagnostics."
+  - name: manual_assert_eq
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Checks for assertions consisting of an (in)equality check."
+  - name: manual_async_fn
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Manual implementations of `async` functions can be simplified using the dedicated syntax."
+  - name: manual_bit_width
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Manually reimplementing `bit_width`."
+  - name: manual_bits
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Manual implementation of `size_of::<T>() * 8` can be simplified with `T::BITS`."
+  - name: manual_c_str_literals
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Creating a `CStr` through functions when `c\"\"` literals can be used."
+  - name: manual_checked_ops
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Manual zero checks before dividing integers."
+  - name: manual_clamp
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using a clamp pattern instead of the clamp function."
+  - name: manual_clear
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Using `truncate(0)` instead of `clear()`."
+  - name: manual_contains
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Unnecessary `iter().any()` on slices that can be replaced with `contains()`."
+  - name: manual_dangling_ptr
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Casting small constant literals to pointers to create dangling pointers."
+  - name: manual_div_ceil
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Manually reimplementing `div_ceil`."
+  - name: manual_filter
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Reimplementation of `filter`."
+  - name: manual_filter_map
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using `_.filter(_).map(_)` in a way that can be written more simply as `filter_map(_)`."
+  - name: manual_find
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Manual implementation of `Iterator::find`."
+  - name: manual_find_map
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using `_.find(_).map(_)` in a way that can be written more simply as `find_map(_)`."
+  - name: manual_flatten
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: For loops over `Option`s or `Result`s with a single expression can be simplified."
+  - name: manual_hash_one
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Manual implementations of `BuildHasher::hash_one`."
+  - name: manual_ignore_case_cmp
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Manual case-insensitive ASCII comparison."
+  - name: manual_ilog2
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Manually reimplementing `ilog2`."
+  - name: manual_inspect
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Use of `map` returning the original item."
+  - name: manual_instant_elapsed
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Instant::elapsed() is clearer and less error-prone than Instant::now() - earlier."
+  - name: manual_is_ascii_check
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Use dedicated method to check ascii range."
+  - name: manual_is_finite
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Use dedicated method to check if a float is finite."
+  - name: manual_is_infinite
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Use dedicated method to check if a float is infinite."
+  - name: manual_is_multiple_of
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Manual implementation of `.is_multiple_of()`."
+  - name: manual_is_power_of_two
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Use is_power_of_two() instead of hand-written bit tricks."
+  - name: manual_is_variant_and
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Use is_some_and/is_ok_and instead of verbose map_or(false, ...)."
+  - name: manual_isolate_lowest_one
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Manual implementation of `isolate_lowest_one`."
+  - name: manual_let_else
+    category: pedantic
+    default: allow
+    level: warn
+    why: "let ... else reduces nesting and keeps happy paths unindented."
+  - name: manual_main_separator_str
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: `&std::path::MAIN_SEPARATOR.to_string()` can be replaced by `std::path::MAIN_SEPARATOR_STR`."
+  - name: manual_map
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Reimplementation of `map`."
+  - name: manual_memcpy
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Manually copying items between slices."
+  - name: manual_midpoint
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Use midpoint() to average integers without overflow bugs."
+  - name: manual_next_back
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Manual reverse iteration of `DoubleEndedIterator`."
+  - name: manual_non_exhaustive
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Manual implementations of the non-exhaustive pattern can be simplified using #[non_exhaustive]."
+  - name: manual_noop_waker
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Manual implementations of noop wakers can be simplified using Waker::noop()."
+  - name: manual_ok_err
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Find manual implementations of `.ok()` or `.err()` on `Result`."
+  - name: manual_ok_or
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Finds patterns that can be encoded more concisely with `Option::ok_or`."
+  - name: manual_option_as_slice
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Manual `Option::as_slice`."
+  - name: manual_option_zip
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Manual reimplementation of `Option::zip`."
+  - name: manual_pattern_char_comparison
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Manual char comparison in string patterns."
+  - name: manual_pop_if
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Manual implementation of `pop_if` methods."
+  - name: manual_range_contains
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Manually reimplementing {`Range`, `RangeInclusive`}`::contains`."
+  - name: manual_range_patterns
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Manually writing range patterns using a combined OR pattern (`|`)."
+  - name: manual_rem_euclid
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Manually reimplementing `rem_euclid`."
+  - name: manual_repeat_n
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Detect `repeat().take()` that can be replaced with `repeat_n()`."
+  - name: manual_retain
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: `retain()` is simpler and the same functionalities."
+  - name: manual_rotate
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using bit shifts to rotate integers."
+  - name: manual_saturating_arithmetic
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: `.checked_add/sub(x).unwrap_or(MAX/MIN)`."
+  - name: manual_slice_fill
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Manually filling a slice with a value."
+  - name: manual_slice_size_calculation
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Manual slice size calculation."
+  - name: manual_split_once
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Replace `.splitn(2, pat)` with `.split_once(pat)`."
+  - name: manual_str_repeat
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Manual implementation of `str::repeat`."
+  - name: manual_string_new
+    category: pedantic
+    default: allow
+    level: warn
+    why: "String::new() makes empty allocation intent explicit over empty string to_string()."
+  - name: manual_strip
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Suggests using `strip_{prefix,suffix}` over `str::{starts,ends}_with` and slicing."
+  - name: manual_swap
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Manual swap of two variables."
+  - name: manual_take
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Manual `mem::take` implementation."
+  - name: manual_try_fold
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Checks for usage of `Iterator::fold` with a type that implements `Try`."
+  - name: manual_unwrap_or
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Finds patterns that can be encoded more concisely with `Option::unwrap_or` or `Result::unwrap_or`."
+  - name: manual_unwrap_or_default
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Check if a `match` or `if let` can be simplified with `unwrap_or_default`."
+  - name: manual_while_let_some
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Checking for emptiness of a `Vec` in the loop condition and popping an element in the body."
+  - name: many_single_char_names
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Too many single character bindings."
+  - name: map_all_any_identity
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Combine `.map(_)` followed by `.all(identity)`/`.any(identity)` into a single call."
+  - name: map_clone
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using `iterator.map(|x| x.clone())`, or dereferencing closures for `Copy` types."
+  - name: map_collect_result_unit
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using `.map(_).collect::<Result<(),_>()`, which can be replaced with `try_for_each`."
+  - name: map_entry
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Use of `contains_key` followed by `insert` on a `HashMap` or `BTreeMap`."
+  - name: map_err_ignore
+    category: restriction
+    default: allow
+    level: warn
+    why: "Mapping an error with |_| discards the underlying failure cause."
+  - name: map_flatten
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using combinations of `flatten` and `map` which can usually be written as a single method call."
+  - name: map_identity
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using iterator.map(|x| x)."
+  - name: map_or_identity
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using an identity function when mapping with `.map_or(|err| ..., |x| x)`."
+  - name: map_unwrap_or
+    category: pedantic
+    default: allow
+    level: warn
+    why: "map_or / map_or_else avoids intermediate Option construction and eager evaluation."
+  - name: map_with_unused_argument_over_ranges
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Map of a trivial closure (not dependent on parameter) over a range."
+  - name: match_as_ref
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: A `match` on an Option value instead of using `as_ref()` or `as_mut`."
+  - name: match_bool
+    category: pedantic
+    default: allow
+    level: warn
+    why: "if/else is clearer than matching on a bool literal."
+  - name: match_like_matches_macro
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: A match that could be written with the matches! macro."
+  - name: match_overlapping_arm
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: A `match` with overlapping arms."
+  - name: match_ref_pats
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: A `match` or `if let` with all arms prefixed with `&` instead of deref-ing the match expression."
+  - name: match_result_ok
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Usage of `ok()` in `let Some(pat)` statements is unnecessary, match on `Ok(pat)` instead."
+  - name: match_same_arms
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Duplicate match arms hide dead logic or copy-paste errors."
+  - name: match_single_binding
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: A match with a single binding instead of using `let` statement."
+  - name: match_str_case_mismatch
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Creation of a case altering match expression with non-compliant arms."
+  - name: match_wild_err_arm
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Catch-all Err(_) => panic! discards the error value instead of propagating or reporting it."
+  - name: match_wildcard_for_single_variants
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: A wildcard enum match for a single variant."
+  - name: maybe_infinite_iter
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Many iterators that look infinite end through a take_while or a break, and infinite_iter already denies the certain ones."
+  - name: mem_forget
+    category: restriction
+    default: allow
+    level: deny
+    why: "std::mem::forget leaks resources and bypasses drop guards."
+  - name: mem_replace_option_with_none
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Replacing an `Option` with `None` instead of `take()`."
+  - name: mem_replace_option_with_some
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Replacing an `Option` with `Some` instead of `replace()`."
+  - name: mem_replace_with_default
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Replacing a value of type `T` with `T::default()` instead of using `std::mem::take`."
+  - name: mem_replace_with_uninit
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: `mem::replace(&mut _, mem::uninitialized())` or `mem::replace(&mut _, mem::zeroed())`."
+  - name: min_ident_chars
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Disallows idents that are too short."
+  - name: min_max
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: `min(_, max(_, _))` (or vice versa) with bounds clamping the result to a constant."
+  - name: mismatched_bit_width_type
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Type mismatch in bit width calculation."
+  - name: mismatching_type_param_order
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Swapped generic parameter names between trait/struct and impl confuse readers."
+  - name: misnamed_getters
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Getter method returning the wrong field."
+  - name: misrefactored_assign_op
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Having a variable on both sides of an assign op."
+  - name: missing_assert_message
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Checks assertions without a custom panic message."
+  - name: missing_asserts_for_indexing
+    category: restriction
+    default: allow
+    level: allow
+    why: "The extra assert only helps the optimizer drop bounds checks, which matters in a measured hot loop."
+  - name: missing_const_for_fn
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Lint functions definitions that could be made `const fn`."
+  - name: missing_const_for_thread_local
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Suggest using `const` in `thread_local!` macro."
+  - name: missing_docs_in_private_items
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Detects missing documentation for private members."
+  - name: missing_enforced_import_renames
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Enforce import renames."
+  - name: missing_errors_doc
+    category: pedantic
+    default: allow
+    level: warn
+    layers: [library]
+    why: "Public library functions returning Result should document their error conditions."
+  - name: missing_fields_in_debug
+    category: pedantic
+    default: allow
+    level: allow
+    why: "A manual Debug often leaves a field out on purpose, such as a secret."
+  - name: missing_inline_in_public_items
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Detects missing `#[inline]` attribute for public callables (functions, trait methods, methods...)."
+  - name: missing_panics_doc
+    category: pedantic
+    default: allow
+    level: warn
+    layers: [library]
+    why: "Public library functions that can panic should document their panic conditions."
+  - name: missing_safety_doc
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: `pub unsafe fn` without `# Safety` docs."
+  - name: missing_spin_loop
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: An empty busy waiting loop."
+  - name: missing_trait_methods
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Trait implementation uses default provided method."
+  - name: missing_transmute_annotations
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Warns if a transmute call doesn't have all generics specified."
+  - name: mistyped_literal_suffixes
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Mistyped literal suffix."
+  - name: mixed_attributes_style
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Item has both inner and outer attributes."
+  - name: mixed_case_hex_literals
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Hex literals whose letter digits are not consistently upper- or lowercased."
+  - name: mixed_read_write_in_expression
+    category: restriction
+    default: allow
+    level: allow
+    why: "Rust defines the order in which operands are evaluated, so the result is no surprise at run time."
+  - name: mod_module_files
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Checks that module layout is consistent."
+  - name: module_inception
+    category: style
+    default: warn
+    level: allow
+    why: "Re-exporting a submodule of the same name is a standard Rust module layout pattern."
+  - name: module_name_repetitions
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Type names prefixed/postfixed with their containing module's name."
+  - name: modulo_arithmetic
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Any modulo arithmetic statement."
+  - name: modulo_one
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Taking an integer modulo +/-1, which can either panic/overflow or always returns 0."
+  - name: multi_assignments
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Instead of using `a = b = c;` use `a = c; b = c;`."
+  - name: multiple_bound_locations
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Defining generic bounds in multiple locations."
+  - name: multiple_crate_versions
+    category: cargo
+    default: allow
+    level: allow
+    why: "Owned by cargo-deny ([bans] multiple-versions) so duplicate dependency checks have one owner."
+  - name: multiple_inherent_impl
+    category: restriction
+    default: allow
+    level: allow
+    why: "Several impl blocks are how code groups methods by trait bound, by feature or by file."
+  - name: multiple_unsafe_ops_per_block
+    category: restriction
+    default: allow
+    level: warn
+    why: "Keeping one unsafe operation per unsafe block makes // SAFETY: justifications exact."
+  - name: must_use_candidate
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Function or method that could take a `#[must_use]` attribute."
+  - name: must_use_unit
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: `#[must_use]` attribute on a unit-returning function / method."
+  - name: must_use_without_reason
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: `#[must_use]` attribute without a reason."
+  - name: mut_from_ref
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Fns that create mutable refs from immutable ref args."
+  - name: mut_mut
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Double mutable references (&mut &mut T) are almost always accidental indirection."
+  - name: mut_mutex_lock
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: `&mut Mutex::lock` does unnecessary locking."
+  - name: mut_range_bound
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: For loop over a range where one of the bounds is a mutable variable."
+  - name: mutable_key_type
+    category: suspicious
+    default: warn
+    level: deny
+    why: "Using interior-mutable keys in hashed or ordered maps corrupts lookups."
+  - name: mutex_atomic
+    category: restriction
+    default: allow
+    level: warn
+    why: "Wrapping a primitive in a Mutex adds lock overhead where Atomic* is lock-free and faster."
+  - name: mutex_integer
+    category: restriction
+    default: allow
+    level: allow
+    why: "A Mutex around an integer often guards more than the integer, and a Condvar needs one."
+  - name: naive_bytecount
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Counting bytes with filter().count() misses fast slice/iterator counting idioms."
+  - name: needless_arbitrary_self_type
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Type of `self` parameter is already by default `Self`."
+  - name: needless_as_bytes
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Detect useless calls to `as_bytes()`."
+  - name: needless_bitwise_bool
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Using & or | on bools skips short-circuiting and usually indicates a typo for && or ||."
+  - name: needless_bool
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: If-statements with plain booleans in the then- and else-clause, e.g., `if p { true } else { false }`."
+  - name: needless_bool_assign
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Setting the same boolean variable in both branches of an if-statement."
+  - name: needless_borrow
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Taking a reference that is going to be automatically dereferenced."
+  - name: needless_borrowed_reference
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Destructuring a reference and borrowing the inner value."
+  - name: needless_borrows_for_generic_args
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Taking a reference that is going to be automatically dereferenced."
+  - name: needless_character_iteration
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Is_ascii() called on a char iterator."
+  - name: needless_collect
+    category: nursery
+    default: allow
+    level: warn
+    why: "Collecting an iterator into a Vec only to iterate or count it wastes heap allocation."
+  - name: needless_continue
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Redundant continue at the end of a loop body obscures control flow."
+  - name: needless_doctest_main
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Presence of `fn main() {` in code examples."
+  - name: needless_else
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Empty else branch."
+  - name: needless_for_each
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Plain for loops are clearer and compose better with ? and break than .for_each()."
+  - name: needless_ifs
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Checks for empty if branches."
+  - name: needless_late_init
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Late initializations that can be replaced by a `let` statement with an initializer."
+  - name: needless_lifetimes
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using explicit lifetimes for references in function arguments when elision rules would allow omitting them."
+  - name: needless_match
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: `match` or match-like `if let` that are unnecessary."
+  - name: needless_maybe_sized
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: A `?Sized` bound that is unusable due to a `Sized` requirement."
+  - name: needless_nonzero_get
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Unnecessary `NonZero::get` call."
+  - name: needless_option_as_deref
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: No-op use of `deref` or `deref_mut` method to `Option`."
+  - name: needless_option_take
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using `.as_ref().take()` on a temporary value."
+  - name: needless_parens_on_range_literals
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Needless parenthesis on range literals can be removed."
+  - name: needless_pass_by_ref_mut
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Using a `&mut` argument when it's not mutated."
+  - name: needless_pass_by_value
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Taking owned values that are only read forces unnecessary clones at call sites."
+  - name: needless_pub_self
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Checks for usage of `pub(self)` and `pub(in self)`."
+  - name: needless_question_mark
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using `Ok(x?)` or `Some(x?)` where `x` would be equivalent."
+  - name: needless_range_loop
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: For-looping over a range of indices where an iterator over items would do."
+  - name: needless_raw_string_hashes
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Suggests reducing the number of hashes around a raw string literal."
+  - name: needless_raw_strings
+    category: restriction
+    default: allow
+    level: warn
+    why: "Unnecessary raw string delimiters add noise when no escaping is needed."
+  - name: needless_return
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using a return statement like `return expr;` where an expression would suffice."
+  - name: needless_return_with_question_mark
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using a return statement like `return Err(expr)?;` where removing it would suffice."
+  - name: needless_splitn
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Usages of `str::splitn` that can be replaced with `str::split`."
+  - name: needless_type_cast
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Binding defined with one type but always cast to another."
+  - name: needless_update
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using `Foo { ..base }` when there are no missing fields."
+  - name: neg_cmp_op_on_partial_ord
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: The use of negated comparison operators on partially ordered types may produce confusing code."
+  - name: neg_multiply
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Multiplying integers by `-1`."
+  - name: negative_feature_names
+    category: cargo
+    default: allow
+    level: warn
+    why: "Negatively named Cargo features break additive feature unification."
+  - name: never_loop
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Any loop that will always `break` or `return`."
+  - name: new_instead_of_clear
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Creating a new collection instead of calling `.clear()`."
+  - name: new_ret_no_self
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Not returning type containing `Self` in a `new` method."
+  - name: new_without_default
+    category: style
+    default: warn
+    level: allow
+    why: "Many domain types intentionally construct via new() without implementing a misleading Default."
+  - name: no_effect
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Statements with no effect."
+  - name: no_effect_replace
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Replace with no effect."
+  - name: no_effect_underscore_binding
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Leading-underscore bindings that are actually used mislead readers."
+  - name: no_mangle_with_rust_abi
+    category: pedantic
+    default: allow
+    level: warn
+    why: "#[no_mangle] on a Rust-ABI function is almost always missing extern \"C\"."
+  - name: non_ascii_literal
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Using any literal non-ASCII chars in a string literal instead of using the `\\u` escape."
+  - name: non_canonical_clone_impl
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Non-canonical implementation of `Clone` on a `Copy` type."
+  - name: non_canonical_partial_ord_impl
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Non-canonical implementation of `PartialOrd` on an `Ord` type."
+  - name: non_minimal_cfg
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Ensure that all `cfg(any())` and `cfg(all())` have more than one condition."
+  - name: non_octal_unix_permissions
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Use of non-octal value to set unix file permissions, which will be translated into octal."
+  - name: non_send_fields_in_send_ty
+    category: nursery
+    default: allow
+    level: warn
+    why: "Unsafely marking a type Send when it holds non-Send fields causes data races."
+  - name: non_std_lazy_statics
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Lazy static that could be replaced by `std::sync::LazyLock`."
+  - name: non_zero_suggestions
+    category: restriction
+    default: allow
+    level: allow
+    why: "NonZero types change signatures for a gain that only a measured division shows."
+  - name: nonminimal_bool
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Boolean expressions that can be written more concisely."
+  - name: nonnull_unchecked_on_box_ptr
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Checks for uses of `NonNull::new_unchecked` with `Box::into_raw`."
+  - name: nonsensical_open_options
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Nonsensical combination of options for opening a file."
+  - name: nonstandard_macro_braces
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Check consistent use of braces in macro."
+  - name: not_unsafe_ptr_arg_deref
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Public functions dereferencing raw pointer arguments but not marked `unsafe`."
+  - name: obfuscated_if_else
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Use of `.then_some(..).unwrap_or(..)` can be written more clearly with `if .. else ..`."
+  - name: octal_escapes
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: String escape sequences looking like octal characters."
+  - name: ok_expect
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using `ok().expect()`, which gives worse error messages than calling `expect` directly on the Result."
+  - name: only_used_in_recursion
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Arguments that is only used in recursion can be removed."
+  - name: op_ref
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Taking a reference to satisfy the type constraints on `==`."
+  - name: option_as_ref_cloned
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Option::cloned() expresses cloning an inner reference directly."
+  - name: option_as_ref_deref
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using `as_ref().map(Deref::deref)`, which is more succinctly expressed as `as_deref()`."
+  - name: option_env_unwrap
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Using `option_env!(...).unwrap()` to get environment variable."
+  - name: option_filter_map
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Filtering `Option` for `Some` then force-unwrapping, which can be one type-safe operation."
+  - name: option_if_let_else
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Reimplementation of Option::map_or."
+  - name: option_map_or_none
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using `Option.map_or(None, f)`, which is more succinctly expressed as `and_then(f)`."
+  - name: option_map_unit_fn
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using `option.map(f)`, where `f` is a function or closure that returns `()`."
+  - name: option_option
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Nested Option<Option<T>> is hard to reason about; use a named domain enum."
+  - name: option_zip_none
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Calling `.zip(None)` on an `Option` always returns `None`."
+  - name: or_fun_call
+    category: nursery
+    default: allow
+    level: warn
+    why: "Eager .unwrap_or(expensive()) evaluates the fallback even on Some/Ok; use unwrap_or_else."
+  - name: or_then_unwrap
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Checks for `.or(…).unwrap()` calls to Options and Results."
+  - name: out_of_bounds_indexing
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Out of bounds constant indexing."
+  - name: overly_complex_bool_expr
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Boolean expressions that contain terminals which can be eliminated."
+  - name: owned_cow
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Needlessly owned Cow type."
+  - name: panic
+    category: restriction
+    default: allow
+    level: deny
+    why: "Explicit panic! crashes production tasks; return a typed error instead (allowed in tests)."
+  - name: panic_in_result_fn
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Functions of type `Result<..>` that contain `panic!()` or assertion."
+  - name: panicking_overflow_checks
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Overflow checks which will panic in debug mode."
+  - name: panicking_unwrap
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Checks for calls of `unwrap[_err]()` that will always fail."
+  - name: partial_pub_fields
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Partial fields of a struct are public."
+  - name: partialeq_ne_impl
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Re-implementing `PartialEq::ne`."
+  - name: partialeq_to_none
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Binary comparison to `Option<T>::None` relies on `T: PartialEq`, which is unneeded."
+  - name: path_buf_push_overwrite
+    category: nursery
+    default: allow
+    level: warn
+    why: "Pushing an absolute path onto a PathBuf silently replaces the entire base path."
+  - name: path_ends_with_ext
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Attempting to compare file extensions using `Path::ends_with`."
+  - name: pathbuf_init_then_push
+    category: restriction
+    default: allow
+    level: warn
+    why: "Joining paths in one expression avoids redundant reallocations."
+  - name: pattern_type_mismatch
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Type of pattern does not match the expression type."
+  - name: permissions_set_readonly_false
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Checks for calls to `std::fs::Permissions.set_readonly` with argument `false`."
+  - name: pointer_format
+    category: restriction
+    default: allow
+    level: allow
+    why: "Printing an address is rare and only matters where addresses are secret."
+  - name: pointers_in_nomem_asm_block
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Pointers in nomem asm block."
+  - name: possible_missing_comma
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Possible missing comma in array."
+  - name: possible_missing_else
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Possibly missing `else`."
+  - name: precedence
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Operations where precedence may be unclear."
+  - name: precedence_bits
+    category: restriction
+    default: allow
+    level: allow
+    why: "The precedence lint already reports the mixes of shifts and arithmetic that people misread."
+  - name: print_in_format_impl
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Use of a print macro in a formatting trait impl."
+  - name: print_literal
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Printing a literal with a format string."
+  - name: print_stderr
+    category: restriction
+    default: allow
+    level: deny
+    layers: [service, library]
+    why: "Services and libraries must emit structured tracing events instead of writing to stderr."
+  - name: print_stdout
+    category: restriction
+    default: allow
+    level: deny
+    layers: [service, library]
+    why: "Services and libraries must emit structured tracing events instead of writing to stdout."
+  - name: print_with_newline
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using `print!()` with a format string that ends in a single newline."
+  - name: println_empty_string
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using `println!(\"\")` with an empty string."
+  - name: ptr_arg
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Fn arguments of the type `&Vec<...>` or `&String`, suggesting to use `&[...]` or `&str` instead, respectively."
+  - name: ptr_as_ptr
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Pointer::cast() preserves mutability and avoids accidental const-to-mut casts."
+  - name: ptr_cast_constness
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Use cast_const()/cast_mut() instead of raw as casts on pointers."
+  - name: ptr_eq
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Use `std::ptr::eq` when comparing raw pointers."
+  - name: ptr_offset_by_literal
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Unneeded pointer offset."
+  - name: ptr_offset_with_cast
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Unneeded pointer offset cast."
+  - name: pub_underscore_fields
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Struct field prefixed with underscore and marked public."
+  - name: pub_use
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Restricts the usage of `pub use`."
+  - name: pub_with_shorthand
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Disallows usage of `pub(<loc>)`, without `in`."
+  - name: pub_without_shorthand
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Disallows usage of `pub(in <loc>)` with `in`."
+  - name: question_mark
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Checks for expressions that could be replaced by the `?` operator."
+  - name: question_mark_used
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Checks if the `?` operator is used."
+  - name: range_minus_one
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Exclusive range ..x avoids off-by-one subtraction underflow on zero."
+  - name: range_plus_one
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Inclusive range ..=x avoids off-by-one addition overflow."
+  - name: range_zip_with_len
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Zipping iterator with a range when `enumerate()` would do."
+  - name: rc_buffer
+    category: restriction
+    default: allow
+    level: warn
+    why: "Rc<String>/Rc<Vec<T>> adds double heap indirection; use Rc<str> or Rc<[T]>."
+  - name: rc_clone_in_vec_init
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Initializing reference-counted pointer in `vec![elem; len]`."
+  - name: rc_mutex
+    category: restriction
+    default: allow
+    level: warn
+    why: "Rc<Mutex<T>> is single-threaded; use Rc<RefCell<T>> or Arc<Mutex<T>>."
+  - name: read_line_without_trim
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Calling `Stdin::read_line`, then trying to parse it without first trimming."
+  - name: read_zero_byte_vec
+    category: nursery
+    default: allow
+    level: warn
+    why: "Reading into an empty Vec always reads 0 bytes and causes subtle infinite loops."
+  - name: readonly_write_lock
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Acquiring a write lock when a read lock would work."
+  - name: recursive_format_impl
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Format trait method called while implementing the same Format trait."
+  - name: redundant_allocation
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Redundant allocation."
+  - name: redundant_as_str
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: `as_str` used to call a method on `str` that is also available on `String`."
+  - name: redundant_async_block
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: `async { future.await }` can be replaced by `future`."
+  - name: redundant_at_rest_pattern
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Checks for `[all @ ..]` where `all` would suffice."
+  - name: redundant_clone
+    category: nursery
+    default: allow
+    level: warn
+    why: "Cloning an owned value right before dropping the original wastes allocations."
+  - name: redundant_closure
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Redundant closures, i.e., `|a| foo(a)` (which can be written as just `foo`)."
+  - name: redundant_closure_call
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Throwaway closures called in the expression they are defined."
+  - name: redundant_closure_for_method_calls
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Passing the method path directly avoids noisy single-call closures."
+  - name: redundant_comparisons
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Double comparisons where one of them can be removed."
+  - name: redundant_else
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: `else` branch that can be removed without changing semantics."
+  - name: redundant_feature_names
+    category: cargo
+    default: allow
+    level: warn
+    why: "Redundant use_/with_ prefixes add noise to Cargo feature flags."
+  - name: redundant_field_names
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Checks for fields in struct literals where shorthands could be used."
+  - name: redundant_guards
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Checks for unnecessary guards in match expressions."
+  - name: redundant_iter_cloned
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Detects redundant calls to `Iterator::cloned`."
+  - name: redundant_locals
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Redundant redefinition of a local binding."
+  - name: redundant_pattern
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using `name @ _` in a pattern."
+  - name: redundant_pattern_matching
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Use the proper utility function avoiding an `if let`."
+  - name: redundant_pub_crate
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Using `pub(crate)` visibility on items that are not crate visible due to the visibility of the module that contains them."
+  - name: redundant_slicing
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Redundant slicing of the whole range of a type."
+  - name: redundant_static_lifetimes
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using explicit `'static` lifetime for constants or statics when elision rules would allow omitting them."
+  - name: redundant_test_prefix
+    category: restriction
+    default: allow
+    level: allow
+    why: "The name of a test is a matter of taste."
+  - name: redundant_type_annotations
+    category: restriction
+    default: allow
+    level: allow
+    why: "A type that repeats what the compiler infers can still help the reader."
+  - name: ref_as_ptr
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Use std::ptr::from_ref or from_mut instead of casting references directly to pointers."
+  - name: ref_binding_to_reference
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Binding ref x to an already-borrowed reference creates confusing double references."
+  - name: ref_option
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Taking Option<&T> instead of &Option<T> lets callers avoid wrapping borrowed values."
+  - name: ref_option_ref
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Option<&T> avoids double indirection compared to &Option<&T>."
+  - name: ref_patterns
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Use of a ref pattern, e.g. Some(ref value)."
+  - name: regex_creation_in_loops
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Regular expression compilation performed in a loop."
+  - name: renamed_function_params
+    category: restriction
+    default: allow
+    level: allow
+    why: "An implementation may use a clearer name than the trait, and callers never see it."
+  - name: repeat_once
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using `.repeat(1)` instead of `String.clone()`, `str.to_string()` or `slice.to_vec()`."
+  - name: repeat_vec_with_capacity
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Repeating a `Vec::with_capacity` expression which does not retain capacity."
+  - name: replace_box
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Assigning a newly created box to `Box<T>` is inefficient."
+  - name: repr_packed_without_abi
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Ensures that `repr(packed)` always comes with a qualified ABI."
+  - name: reserve_after_initialization
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: `reserve` called immediately after `Vec` creation."
+  - name: rest_pat_in_fully_bound_structs
+    category: restriction
+    default: allow
+    level: warn
+    why: "Trailing .. when all struct fields are already bound hides new fields added later."
+  - name: rest_pattern_accessible_field
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Rest pattern (`..`) used for accessible field."
+  - name: result_filter_map
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Filtering `Result` for `Ok` then force-unwrapping, which can be one type-safe operation."
+  - name: result_large_err
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Function returning `Result` with large `Err` type."
+  - name: result_map_or_into_option
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using `Result.map_or(None, Some)`, which is more succinctly expressed as `ok()`."
+  - name: result_map_unit_fn
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using `result.map(f)`, where `f` is a function or closure that returns `()`."
+  - name: result_unit_err
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Public function returning `Result` with an `Err` type of `()`."
+  - name: return_and_then
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Using `Option::and_then` or `Result::and_then` to chain a computation that returns an `Option` or a `Result`."
+  - name: return_self_not_must_use
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Builder methods returning Self should be #[must_use] so ignored mutations fail loudly."
+  - name: reversed_empty_ranges
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Reversing the limits of range expressions, resulting in empty ranges."
+  - name: same_functions_in_if_condition
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Calling the same pure check in both if and else-if branches indicates a copy-paste bug."
+  - name: same_item_push
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: The same item is pushed inside of a for loop."
+  - name: same_length_and_capacity
+    category: pedantic
+    default: allow
+    level: allow
+    why: "from_raw_parts needs unsafe code, which is denied already, and equal values are often right."
+  - name: same_name_method
+    category: restriction
+    default: allow
+    level: allow
+    why: "An inherent method with a trait method's name is a common way to spare callers the import."
+  - name: search_is_some
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Using an iterator or string search followed by `is_some()` or `is_none()`, which is more succinctly expressed as a call to `any()` or `contains()` (with negation in case of `is_none()`)."
+  - name: seek_from_current
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Use dedicated method for seek from current position."
+  - name: seek_to_start_instead_of_rewind
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Jumping to the start of stream using `seek` method."
+  - name: self_assignment
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Explicit self-assignment."
+  - name: self_named_constructors
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Method should not have the same name as the type it is implemented for."
+  - name: self_named_module_files
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Checks that module layout is consistent."
+  - name: self_only_used_in_recursion
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Self receiver only used to recursively call method can be removed."
+  - name: semicolon_if_nothing_returned
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Trailing semicolons on unit statements keep statement vs expression intent explicit."
+  - name: semicolon_inside_block
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Add a semicolon inside the block."
+  - name: semicolon_outside_block
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Add a semicolon outside the block."
+  - name: separated_literal_suffix
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Literals whose suffix is separated by an underscore."
+  - name: serde_api_misuse
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Various things that will negatively affect your serde experience."
+  - name: set_contains_or_insert
+    category: nursery
+    default: allow
+    level: warn
+    why: "Calling contains() before insert() hashes the key twice; check the bool returned by insert()."
+  - name: shadow_reuse
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Rebinding a name to an expression that reuses the original value, e.g., `let x = x + 1`."
+  - name: shadow_same
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Rebinding a name to itself, e.g., `let mut x = &mut x`."
+  - name: shadow_unrelated
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Rebinding a name without even using the original value."
+  - name: short_circuit_statement
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using a short circuit boolean condition as a statement."
+  - name: should_implement_trait
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Defining a method that should be implementing a std trait."
+  - name: should_panic_without_expect
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Ensures that all `should_panic` attributes specify its expected panic message."
+  - name: significant_drop_in_scrutinee
+    category: nursery
+    default: allow
+    level: warn
+    why: "Temporary locks in match scrutinees stay held for the entire match arm and risk deadlocks."
+  - name: significant_drop_tightening
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off because it also reports guards that must live to the end of the scope, and its suggested drop() can split a critical section."
+  - name: similar_names
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Similarly named items and bindings."
+  - name: single_call_fn
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Checks for functions that are only used once."
+  - name: single_char_add_str
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: `push_str()` or `insert_str()` used with a single-character string literal as parameter."
+  - name: single_char_lifetime_names
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Warns against single-character lifetime names."
+  - name: single_char_pattern
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Passing a char literal instead of a 1-char &str enables faster byte search paths."
+  - name: single_component_path_imports
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Imports with single component path are redundant."
+  - name: single_element_loop
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: There is no reason to have a single element loop."
+  - name: single_match
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: A `match` statement with a single nontrivial arm (i.e., where the other arm is `_ => {}`) instead of `if let`."
+  - name: single_match_else
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: A `match` statement with two arms where the second arm's pattern is a placeholder instead of a specific match pattern."
+  - name: single_option_map
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Checks for functions with method calls to `.map(_)` on an arg of type `Option` as the outermost expression."
+  - name: single_range_in_vec_init
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Checks for initialization of `Vec` or arrays which consist of a single range."
+  - name: size_of_in_element_count
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Using `size_of::<T>` or `size_of_val::<T>` where a count of elements of `T` is expected."
+  - name: size_of_ref
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Argument to `size_of_val()` is a double-reference, which is almost certainly unintended."
+  - name: skip_while_next
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using `skip_while(p).next()`, which is more succinctly expressed as `.find(!p)`."
+  - name: sliced_string_as_bytes
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Slicing a string and immediately calling as_bytes is less efficient and can lead to panics."
+  - name: slow_vector_initialization
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Slow vector initialization."
+  - name: some_filter
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using `Some(x).filter(|_| predicate)`, which is more succinctly expressed as `predicate.then(x)`."
+  - name: stable_sort_primitive
+    category: pedantic
+    default: allow
+    level: warn
+    why: "sort_unstable on primitives is faster because equal primitive values are indistinguishable."
+  - name: std_instead_of_alloc
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Type is imported from std when available in alloc."
+  - name: std_instead_of_core
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Type is imported from std when available in core."
+  - name: str_split_at_newline
+    category: pedantic
+    default: allow
+    level: warn
+    why: "str::lines handles both LF and CRLF line endings instead of splitting only on newline."
+  - name: str_to_string
+    category: restriction
+    default: allow
+    level: warn
+    why: "to_owned() expresses allocating a String from &str more clearly than Display-based to_string()."
+  - name: string_add
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Using `x + ..` where x is a `String` instead of `push_str()`."
+  - name: string_add_assign
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Consistent push_str/write! usage avoids quadratic allocation surprises."
+  - name: string_extend_chars
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using `x.extend(s.chars())` where s is a `&str` or `String`."
+  - name: string_from_utf8_as_bytes
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Casting string slices to byte slices and back."
+  - name: string_lit_as_bytes
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Calling `as_bytes` on a string literal instead of using a byte string literal."
+  - name: string_lit_chars_any
+    category: restriction
+    default: allow
+    level: allow
+    why: "matches! instead of a chars().any() over a literal is a matter of taste, with no difference in the result."
+  - name: string_slice
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Slicing a string."
+  - name: strlen_on_c_strings
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using `libc::strlen` on a `CString` or `CStr` value, while `count_bytes()` can be used instead."
+  - name: struct_excessive_bools
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Using too many bools in a struct."
+  - name: struct_field_names
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Structs where all fields share a prefix/postfix or contain the name of the struct."
+  - name: suboptimal_flops
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Usage of sub-optimal floating point operations."
+  - name: suspicious_arithmetic_impl
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Suspicious use of operators in impl of arithmetic trait."
+  - name: suspicious_assignment_formatting
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Suspicious formatting of `*=`, `-=` or `!=`."
+  - name: suspicious_command_arg_space
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Single command line argument that looks like it should be multiple arguments."
+  - name: suspicious_doc_comments
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Suspicious usage of (outer) doc comments."
+  - name: suspicious_else_formatting
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Suspicious formatting of `else`."
+  - name: suspicious_map
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Suspicious usage of map."
+  - name: suspicious_op_assign_impl
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Suspicious use of operators in impl of OpAssign trait."
+  - name: suspicious_open_options
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Suspicious combination of options for opening a file."
+  - name: suspicious_operation_groupings
+    category: nursery
+    default: allow
+    level: warn
+    why: "Asymmetric boolean or arithmetic groupings often indicate a typo."
+  - name: suspicious_splitn
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Checks for `.splitn(0, ..)` and `.splitn(1, ..)`."
+  - name: suspicious_to_owned
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Calls to `to_owned` on a `Cow<'_, _>` might not do what they are expected."
+  - name: suspicious_unary_op_formatting
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Suspicious formatting of unary `-` or `!` on the RHS of a BinOp."
+  - name: suspicious_xor_used_as_pow
+    category: restriction
+    default: allow
+    level: allow
+    why: "The lint guesses from the size of the literals, and bit code writes such an XOR on purpose."
+  - name: swap_ptr_to_ref
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Call to `mem::swap` using pointer derived references."
+  - name: swap_with_temporary
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Detect swap with a temporary value."
+  - name: tabs_in_doc_comments
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using tabs in doc comments is not recommended."
+  - name: temporary_assignment
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Assignments to temporaries."
+  - name: test_attr_in_doctest
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Presence of `#[test]` in code examples."
+  - name: tests_outside_test_module
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: A test function is outside the testing module."
+  - name: to_digit_is_some
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: `char.is_digit()` is clearer."
+  - name: to_string_in_format_args
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: `to_string` applied to a type that implements `Display` in format args."
+  - name: to_string_trait_impl
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Check for direct implementations of `ToString`."
+  - name: todo
+    category: restriction
+    default: allow
+    level: deny
+    why: "todo! leaves unfinished code that panics at runtime."
+  - name: too_long_first_doc_paragraph
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Ensure the first documentation paragraph is short."
+  - name: too_many_arguments
+    category: complexity
+    default: warn
+    level: allow
+    why: "Domain constructors and handlers occasionally exceed 7 parameters; enforce clarity in review rather than arbitrary parameter counts."
+  - name: too_many_lines
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Functions with too many lines."
+  - name: toplevel_ref_arg
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: An entire binding declared as `ref`, in a function argument or a `let` statement."
+  - name: trailing_empty_array
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Struct with a trailing zero-sized array but without `#[repr(C)]` or another `repr` attribute."
+  - name: trait_duplication_in_bounds
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Check if the same trait bounds are specified more than once during a generic declaration."
+  - name: transmute_bytes_to_str
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Transmutes from a `&[u8]` to a `&str`."
+  - name: transmute_int_to_bool
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Transmutes from an integer to a `bool`."
+  - name: transmute_int_to_non_zero
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Transmutes from an integer to a non-zero wrapper."
+  - name: transmute_null_to_fn
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Transmute results in a null function pointer, which is undefined behavior."
+  - name: transmute_ptr_to_ptr
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Pointer::cast() is safer than mem::transmute between pointer types."
+  - name: transmute_ptr_to_ref
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Transmutes from a pointer to a reference type."
+  - name: transmute_undefined_repr
+    category: nursery
+    default: allow
+    level: warn
+    why: "Transmuting types with unspecified Rust layout is undefined behavior."
+  - name: transmutes_expressible_as_ptr_casts
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Transmutes that could be a pointer cast."
+  - name: transmuting_null
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Transmutes from a null pointer to a reference, which is undefined behavior."
+  - name: trim_split_whitespace
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using `str::trim()` or alike before `str::split_whitespace`."
+  - name: trivial_regex
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Trivial regular expressions."
+  - name: trivially_copy_pass_by_ref
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Passing tiny Copy values by reference adds pointer indirection without saving copies."
+  - name: try_err
+    category: restriction
+    default: allow
+    level: warn
+    why: "Returning Err(...)? obscures control flow compared to return Err(...)."
+  - name: try_from_instead_of_from_str
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: TryFrom<str> instead of FromStr."
+  - name: tuple_array_conversions
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Checks for tuple<=>array conversions that are not done with `.into()`."
+  - name: type_complexity
+    category: complexity
+    default: warn
+    level: allow
+    why: "Complex tower/axum and generic iterator types trigger false positives where type aliases add indirection without clarity."
+  - name: type_id_on_box
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Calling `.type_id()` on a boxed trait object."
+  - name: type_repetition_in_bounds
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Types are repeated unnecessarily in trait bounds, use `+` instead of using `T: _, T: _`."
+  - name: unbuffered_bytes
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Calling .bytes() is very inefficient when data is not in memory."
+  - name: unchecked_time_subtraction
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Instant/SystemTime subtraction panics on clock skew; use checked_sub or saturating_duration_since."
+  - name: unconditional_recursion
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Detect unconditional recursion in some traits implementation."
+  - name: undocumented_unsafe_blocks
+    category: restriction
+    default: allow
+    level: deny
+    why: "Every unsafe block must carry a // SAFETY: comment explaining the upheld invariant."
+  - name: unicode_not_nfc
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Non-NFC Unicode identifiers or literals cause visual confusion and comparison bugs."
+  - name: unimplemented
+    category: restriction
+    default: allow
+    level: deny
+    why: "unimplemented! leaves unimplemented paths that panic at runtime."
+  - name: uninhabited_references
+    category: nursery
+    default: allow
+    level: warn
+    why: "Creating a reference to an uninhabited type is immediate undefined behavior."
+  - name: uninit_assumed_init
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: `MaybeUninit::uninit().assume_init()`."
+  - name: uninit_vec
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Vec with uninitialized data."
+  - name: uninlined_format_args
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Using non-inlined variables in `format!` calls."
+  - name: unit_arg
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Passing unit to a function."
+  - name: unit_cmp
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Comparing unit values."
+  - name: unit_hash
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Hashing a unit value, which does nothing."
+  - name: unit_return_expecting_ord
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Fn arguments of type Fn(...) -> Ord returning the unit type ()."
+  - name: unnecessary_as_slice
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using `as_slice()` on a `Vec` when it is not necessary."
+  - name: unnecessary_box_pin
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Using `Box::pin` where `pin!` suffices."
+  - name: unnecessary_box_returns
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Returning owned values directly avoids heap allocation overhead."
+  - name: unnecessary_cast
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Cast to the same type, e.g., `x as i32` where `x: i32`."
+  - name: unnecessary_clippy_cfg
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Usage of `cfg_attr(clippy, allow(clippy::lint))` instead of `allow(clippy::lint)`."
+  - name: unnecessary_debug_formatting
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: `Debug` formatting applied to an `OsStr` or `Path` when `.display()` is available."
+  - name: unnecessary_fallible_conversions
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Calling the `try_from` and `try_into` trait methods when `From`/`Into` is implemented."
+  - name: unnecessary_filter_map
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using `filter_map` when a more succinct alternative exists."
+  - name: unnecessary_find_map
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using `find_map` when a more succinct alternative exists."
+  - name: unnecessary_first_then_check
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Calling `.first().is_some()` or `.first().is_none()` instead of `.is_empty()`."
+  - name: unnecessary_fold
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using `fold` when a more succinct alternative exists."
+  - name: unnecessary_get_then_check
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Calling `.get().is_some()` or `.get().is_none()` instead of `.contains()` or `.contains_key()`."
+  - name: unnecessary_join
+    category: pedantic
+    default: allow
+    level: warn
+    why: "collect::<String>() avoids allocating an intermediate Vec before joining with empty separator."
+  - name: unnecessary_lazy_evaluations
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using unnecessary lazy evaluation, which can be replaced with simpler eager evaluation."
+  - name: unnecessary_literal_bound
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Returning &str instead of &'static str avoids over-constraining trait implementations."
+  - name: unnecessary_literal_unwrap
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using `unwrap()` related calls on `Result` and `Option` constructors."
+  - name: unnecessary_map_on_constructor
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using `map`/`map_err` on `Option` or `Result` constructors."
+  - name: unnecessary_map_or
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Reduce unnecessary calls to `.map_or(bool, …)` and `.map_or_else(…, …)`."
+  - name: unnecessary_min_or_max
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using 'min()/max()' when there is no need for it."
+  - name: unnecessary_mut_passed
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: An argument passed as a mutable reference although the callee only demands an immutable reference."
+  - name: unnecessary_operation
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Outer expressions with no effect."
+  - name: unnecessary_option_map_or_else
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Making no use of the \"map closure\" when calling `.map_or_else(|| 2 * k, |n| n)`."
+  - name: unnecessary_owned_empty_strings
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Detects cases of references to owned empty strings being passed as an argument to a function expecting `&str`."
+  - name: unnecessary_rest_pattern
+    category: restriction
+    default: allow
+    level: allow
+    why: "rest_pat_in_fully_bound_structs already reports the rest pattern that hides a new struct field."
+  - name: unnecessary_result_map_or_else
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Making no use of the \"map closure\" when calling `.map_or_else(|err| handle_error(err), |n| n)`."
+  - name: unnecessary_safety_comment
+    category: restriction
+    default: allow
+    level: allow
+    why: "A SAFETY comment beside safe code misleads a little and breaks nothing, and undocumented_unsafe_blocks holds the comments that matter."
+  - name: unnecessary_safety_doc
+    category: restriction
+    default: allow
+    level: allow
+    why: "A Safety section on a safe function is a documentation slip and no bug, and missing_safety_doc holds the ones that matter."
+  - name: unnecessary_self_imports
+    category: restriction
+    default: allow
+    level: allow
+    why: "use std::fmt::{self} instead of use std::fmt is a matter of taste."
+  - name: unnecessary_semicolon
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Stray semicolons indicate deleted statements or broken macros."
+  - name: unnecessary_sort_by
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Use of `Vec::sort_by` when `Vec::sort_by_key` or `Vec::sort` would be clearer."
+  - name: unnecessary_struct_initialization
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Struct built from a base that can be written mode concisely."
+  - name: unnecessary_to_owned
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Unnecessary calls to `to_owned`-like functions."
+  - name: unnecessary_trailing_comma
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Unnecessary trailing comma before closing parenthesis."
+  - name: unnecessary_unwrap
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Checks for calls of `unwrap[_err]()` that cannot fail."
+  - name: unnecessary_unwrap_unchecked
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Calling `unwrap_unchecked` on a function which has an `_unchecked` variant."
+  - name: unnecessary_wraps
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Functions that always return Ok or Some force unnecessary unwrapping at every call site."
+  - name: unneeded_field_pattern
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Struct fields bound to a wildcard instead of using `..`."
+  - name: unneeded_struct_pattern
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using struct pattern to match against unit variant."
+  - name: unneeded_wildcard_pattern
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Tuple and struct patterns with a wildcard pattern (`_`) is next to a rest pattern (`..`)."
+  - name: unnested_or_patterns
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Merging nested or-patterns simplifies match arms."
+  - name: unreachable
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Usage of the `unreachable!` macro."
+  - name: unreadable_literal
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Long literal without underscores."
+  - name: unsafe_derive_deserialize
+    category: pedantic
+    default: allow
+    level: allow
+    why: "unsafe_code is denied, so a type with unsafe methods gets its own review already."
+  - name: unsafe_removed_from_name
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: `unsafe` removed from API names on import."
+  - name: unseparated_literal_suffix
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Literals whose suffix is not separated by an underscore."
+  - name: unsound_collection_transmute
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Transmute between collections of layout-incompatible types."
+  - name: unused_async
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Marking a synchronous function async adds Future state-machine overhead for nothing."
+  - name: unused_async_trait_impl
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Finds async trait impl functions with no await statements."
+  - name: unused_enumerate_index
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using `.enumerate()` and immediately dropping the index."
+  - name: unused_format_specs
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Use of a format specifier that has no effect."
+  - name: unused_io_amount
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Unused written/read amount."
+  - name: unused_peekable
+    category: nursery
+    default: allow
+    level: warn
+    why: "Wrapping an iterator in peekable() without ever calling peek() adds needless wrapper overhead."
+  - name: unused_result_ok
+    category: restriction
+    default: allow
+    level: allow
+    why: "let_underscore_must_use is off too: dropping a result with .ok() is explicit enough."
+  - name: unused_rounding
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Uselessly rounding a whole number floating-point literal."
+  - name: unused_self
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Methods ignoring self should be associated functions to make statelessness clear."
+  - name: unused_trait_names
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Use items that import a trait but only use it anonymously."
+  - name: unused_unit
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Needless unit expression."
+  - name: unusual_byte_groupings
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Binary or hex literals that aren't grouped by four."
+  - name: unwrap_in_result
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Functions of type `Result<..>` or `Option`<...> that contain `expect()` or `unwrap()`."
+  - name: unwrap_or_default
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using `.unwrap_or`, etc. with an argument that constructs a default value."
+  - name: unwrap_used
+    category: restriction
+    default: allow
+    level: deny
+    why: "Unchecked .unwrap() crashes production services; propagate errors with ? instead (allowed in tests)."
+  - name: upper_case_acronyms
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Capitalized acronyms are against the naming convention."
+  - name: use_debug
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Use of `Debug`-based formatting."
+  - name: use_self
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Unnecessary structure name repetition whereas `Self` is applicable."
+  - name: used_underscore_binding
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Bindings prefixed with _ signal unused variables and should not be referenced."
+  - name: used_underscore_items
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Using a item which is prefixed with an underscore."
+  - name: useless_asref
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using `as_ref` where the types before and after the call are the same."
+  - name: useless_attribute
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Use of lint attributes on `extern crate` items."
+  - name: useless_borrows_in_formatting
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Redundant reference in format args causes double reference."
+  - name: useless_concat
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Checks that the `concat` macro has at least two arguments."
+  - name: useless_conversion
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Calls to `Into`, `TryInto`, `From`, `TryFrom`, or `IntoIterator` which perform useless conversions to the same type."
+  - name: useless_format
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Useless use of `format!`."
+  - name: useless_let_if_seq
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Unidiomatic `let mut` declaration followed by initialization in `if`."
+  - name: useless_nonzero_new_unchecked
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Using `NonZero::new_unchecked()` in a `const` context."
+  - name: useless_transmute
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Transmutes that have the same to and from types or could be a cast/coercion."
+  - name: useless_vec
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Useless `vec!`."
+  - name: vec_box
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Usage of `Vec<Box<T>>` where T: Sized, vector elements are already on the heap."
+  - name: vec_init_then_push
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: `push` immediately after `Vec` creation."
+  - name: vec_resize_to_zero
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Emptying a vector with `resize(0, an_int)` instead of `clear()` is probably an argument inversion mistake."
+  - name: verbose_bit_mask
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Expressions where a bit mask is less readable than the corresponding method call."
+  - name: verbose_file_reads
+    category: restriction
+    default: allow
+    level: warn
+    why: "std::fs::read / read_to_string avoids manual File::open + read_to_end boilerplate."
+  - name: volatile_composites
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: Warn about volatile read/write applied to composite types."
+  - name: waker_clone_wake
+    category: perf
+    default: warn
+    level: warn
+    why: "Avoidable allocation or runtime overhead: Cloning a `Waker` only to wake it."
+  - name: while_float
+    category: nursery
+    default: allow
+    level: allow
+    why: "Nursery lint off while upstream false positives are still being tuned: While loops comparing floating point values."
+  - name: while_immutable_condition
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Variables used within while expression are not mutated in the body."
+  - name: while_let_loop
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: `loop { if let { ... } else break }`, which can be written as a `while let` loop."
+  - name: while_let_on_iterator
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using a `while let` loop instead of a for loop on an iterator."
+  - name: wildcard_dependencies
+    category: cargo
+    default: allow
+    level: deny
+    why: "Wildcard crate versions break reproducible builds and supply-chain verification."
+  - name: wildcard_enum_match_arm
+    category: restriction
+    default: allow
+    level: allow
+    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: A wildcard enum match arm using `_`."
+  - name: wildcard_imports
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Wildcard imports obscure where symbols come from and break when upstream crates add items."
+  - name: wildcard_in_or_patterns
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: A wildcard pattern used with others patterns in same match arm."
+  - name: with_capacity_zero
+    category: pedantic
+    default: allow
+    level: allow
+    why: "Pedantic preference off to avoid noisy style churn: Calling `with_capacity(0)` which is equivalent to `new()`."
+  - name: write_literal
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Writing a literal with a format string."
+  - name: write_with_newline
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using `write!()` with a format string that ends in a single newline."
+  - name: writeln_empty_string
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using `writeln!(buf, \"\")` with an empty string."
+  - name: wrong_self_convention
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Defining a method named with an established prefix (like \"into_\") that takes `self` with the wrong convention."
+  - name: wrong_transmute
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Transmutes that are confusing at best, undefined behavior at worst and always useless."
+  - name: zero_divided_by_zero
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Usage of `0.0 / 0.0` to obtain NaN instead of `f32::NAN` or `f64::NAN`."
+  - name: zero_prefixed_literal
+    category: complexity
+    default: warn
+    level: warn
+    why: "Reduces unnecessary complexity without changing behavior: Integer literals starting with `0`."
+  - name: zero_ptr
+    category: style
+    default: warn
+    level: warn
+    why: "Standard idiomatic Rust style check: Using `0 as *{const, mut} T`."
+  - name: zero_repeat_side_effects
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Usage of zero-sized initializations of arrays or vecs causing side effects."
+  - name: zero_sized_map_values
+    category: pedantic
+    default: allow
+    level: warn
+    why: "Use HashSet/BTreeSet instead of HashMap<K, ()> for set membership."
+  - name: zombie_processes
+    category: suspicious
+    default: warn
+    level: warn
+    why: "High-signal suspicious pattern likely to be a bug: Not waiting on a spawned child process."
+  - name: zst_offset
+    category: correctness
+    default: deny
+    level: deny
+    why: "Correctness bug with near-zero false positives: Check for offset calculations on raw pointers to zero-sized types."

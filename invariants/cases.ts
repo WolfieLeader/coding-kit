@@ -1,11 +1,12 @@
 /** Reads an invariant's file: the rule in plain words, and the cases that every kit must agree on. */
-export type Language = "TypeScript" | "Go" | "Python" | "Blood";
-export const LANGUAGES: readonly Language[] = ["TypeScript", "Go", "Python", "Blood"];
+export type Language = "TypeScript" | "Go" | "Python" | "Blood" | "Rust";
+export const LANGUAGES: readonly Language[] = ["TypeScript", "Go", "Python", "Blood", "Rust"];
 const FENCES: ReadonlyMap<string, Language> = new Map([
   ["ts", "TypeScript"],
   ["go", "Go"],
   ["py", "Python"],
   ["blood", "Blood"],
+  ["rs", "Rust"],
 ]);
 const KINDS = ["Bad", "Good", "Look-alike"] as const;
 
@@ -33,8 +34,8 @@ function unescapeCharacters(code: string): string {
 function checkFences(title: string, section: string): void {
   const fences = section.match(/^[ \t]*(?:```|~~~).*$/gm) ?? [];
   for (const [index, fence] of fences.entries()) {
-    const isValid = index % 2 === 0 ? /^```(?:ts|go|py|blood)(?: \S+)?$/.test(fence) : fence === "```";
-    if (!isValid) throw new Error(`${title}: not the start or end of a ts, go, py or blood block: ${fence}`);
+    const isValid = index % 2 === 0 ? /^```(?:ts|go|py|blood|rs)(?: \S+)?$/.test(fence) : fence === "```";
+    if (!isValid) throw new Error(`${title}: not the start or end of a ts, go, py, blood or rs block: ${fence}`);
   }
   if (fences.length % 2 === 1) throw new Error(`${title}: a code block has no end`);
 }

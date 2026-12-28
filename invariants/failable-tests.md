@@ -6,6 +6,8 @@ Checked by `no-unfailable-test` (TypeScript), `unfailabletest` (Go) and `assertl
 
 > **No Python case:** `B015` reports a comparison that no `assert` reads, and its kit has no rule for the rest yet.
 
+> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+
 ## Bad: an empty test
 
 ```ts main.test.ts

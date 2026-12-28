@@ -1,6 +1,6 @@
 # Docker kit
 
-What it is: decided rules for Dockerfiles and Compose files, standalone linting commands, and production distroless Dockerfile templates for Go, Node.js, Bun and Python.
+What it is: decided rules for Dockerfiles and Compose files, standalone linting commands, and production distroless Dockerfile templates for Go, Rust, Node.js, Bun and Python.
 Why: an image that builds today and pulls different code tomorrow, runs as root, or ships `.env` is the most common container mistake, and no single tool catches all of it.
 The one rule: pin every image by tag and digest, run deployed stages as a numeric non-root user (`65532:65532`), always pair builds with a `.dockerignore`, and keep inline `# hadolint ignore=` and `# check=` suppressions off.
 
@@ -36,6 +36,7 @@ node scripts/check-docker.ts --vulnerabilities <image> <osv.json
 | Stack | Dockerfile | `.dockerignore` | Runtime base |
 | --- | --- | --- | --- |
 | Go service | [templates/go.Dockerfile](templates/go.Dockerfile) | [templates/go.Dockerfile.dockerignore](templates/go.Dockerfile.dockerignore) | `gcr.io/distroless/static-debian13:nonroot` (`CGO_ENABLED=0`) |
+| Rust service | [templates/rust.Dockerfile](templates/rust.Dockerfile) | [templates/rust.Dockerfile.dockerignore](templates/rust.Dockerfile.dockerignore) | `gcr.io/distroless/cc-debian13:nonroot` (`cargo build --release --locked`) |
 | Node.js + pnpm service | [templates/node.Dockerfile](templates/node.Dockerfile) | [templates/node.Dockerfile.dockerignore](templates/node.Dockerfile.dockerignore) | `gcr.io/distroless/nodejs26-debian13:nonroot` |
 | Bun service compiled by `bun compile` | [templates/bun.Dockerfile](templates/bun.Dockerfile) | [templates/bun.Dockerfile.dockerignore](templates/bun.Dockerfile.dockerignore) | `gcr.io/distroless/cc-debian13:nonroot` (`libgcc_s` for native add-ons) |
 | Python service with uv | [templates/python.Dockerfile](templates/python.Dockerfile) | [templates/python.Dockerfile.dockerignore](templates/python.Dockerfile.dockerignore) | `gcr.io/distroless/cc-debian13:nonroot` (the Python that uv installs needs glibc) |

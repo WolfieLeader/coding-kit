@@ -165,6 +165,10 @@ describe("auditDiff", () => {
     expect(auditDiff(renamed("src/pay.ts", "src/billing/pay.ts"))).toStrictEqual([]);
   });
 
+  it("reads what skips a JavaScript test as plain code in Rust", () => {
+    expect(auditDiff(change("src/model.rs", "+let line = model.fit(&points);"))).toStrictEqual([]);
+  });
+
   it("counts assertions over the whole branch, so a moved one isn't lost", () => {
     const removed = change("a.test.ts", "-expect(total).toBe(3);", "-expect(tax).toBe(1);");
     expect(auditDiff(removed)).toStrictEqual(["assertions down by 2: a.test.ts (-2)"]);
@@ -188,6 +192,12 @@ describe("auditDiff", () => {
     ["a.spec.tsx", 'xit("pays", pay);'],
     ["pay_test.go", 't.Skip("needs Docker")'],
     ["pay_test.go", "//go:build ignore"],
+    ["tests/orders.rs", "#[ignore]"],
+    ["tests/orders.rs", '#[ignore = "slow"]'],
+    ["tests/common/mod.rs", "#[ignore]"],
+    // A unit test sits in the file that it tests.
+    ["src/orders.rs", "#[ignore]"],
+    ["crates/api/src/main.rs", '#[test] #[ignore = "slow"]'],
   ])("lists a test that may not run: %s %s", (file, line) => {
     expect(auditDiff(change(file, `+${line}`))).toStrictEqual([`tests that may not run: ${file}: ${line}`]);
     expect(auditDiff(change(file, `+// ${line}`))).toStrictEqual([]);
@@ -256,6 +266,13 @@ describe("auditDiff", () => {
     ".github/actionlint.yaml",
     "scripts/code-shape.ts",
     "scripts/install-blood.sh",
+    "scripts/install-rust.sh",
+    "Cargo.toml",
+    "clippy.toml",
+    "deny.toml",
+    "rustfmt.toml",
+    "rust-toolchain.toml",
+    ".cargo/config.toml",
     // The version and the SHA-256 of each tool that checks.
     "tools/tools.tsv",
     "kits/repo/tools/tools.tsv",

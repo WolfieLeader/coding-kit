@@ -6,6 +6,8 @@ Checked by `shutdown-handles-sigterm` (TypeScript), `shutdown` (Go) and `stop-si
 
 > **No Python case:** its kit has no rule to compare yet.
 
+> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+
 ## Bad: only SIGINT
 
 ```ts

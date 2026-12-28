@@ -1,6 +1,6 @@
 /** Runs every tool of a kit on one folder of cases, and says which of them reports where. */
 import { execFile } from "node:child_process";
-import { cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join, relative } from "node:path";
 import { promisify } from "node:util";
 
@@ -19,17 +19,18 @@ const TYPESCRIPT_CONFIG = {
 
 type Output = { readonly stdout: string; readonly stderr: string; readonly code?: number | string };
 
-/** The output of a tool that exits with 1 when it reports something. */
+/** The output of a tool that exits with 1 (or 101 for cargo) when it reports something. */
 async function report(
   program: string,
   args: readonly string[],
   cwd: string,
   env: NodeJS.ProcessEnv = {},
+  foundCode = 1,
 ): Promise<Output> {
   return await exec(program, args, { cwd, env: { ...process.env, ...env }, maxBuffer: 64 * 1024 * 1024 }).catch(
     (error: unknown) => {
       const output = error as Output;
-      if (output.code !== 1) throw new Error(`${program} failed: ${output.stderr}`, { cause: error });
+      if (output.code !== foundCode) throw new Error(`${program} failed: ${output.stderr}`, { cause: error });
       return output;
     },
   );
@@ -188,4 +189,83 @@ export async function blood(dir: string): Promise<Found[]> {
       ([, file = "", line = "", rule = ""]) => found(rule, file, line),
     ),
   ];
+}
+
+type ClippyMessage = {
+  readonly reason?: string;
+  readonly message?: {
+    readonly level?: string;
+    readonly message?: string;
+    readonly code?: { readonly code: string } | null;
+    readonly spans?: readonly {
+      readonly file_name: string;
+      readonly line_start: number;
+      readonly column_start: number;
+      readonly is_primary: boolean;
+    }[];
+  };
+};
+
+/** Clippy with the service profile over tiny offline stub crates, plus the Rust kit's Opengrep rules. */
+export async function rust(dir: string): Promise<Found[]> {
+  const rustKit = join(KITS, "rust");
+  const stubs = join(rustKit, "testdata/fixtures/stubs");
+  const profile = join(rustKit, "profiles/service");
+  const lints = readFileSync(join(profile, "Cargo.lints.toml"), "utf8");
+  cpSync(join(profile, "clippy.toml"), join(dir, "clippy.toml"));
+
+  const caseFolders = readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map(({ name }) => name)
+    .toSorted();
+
+  const mods: string[] = [];
+  for (const folder of caseFolders) {
+    const files = readdirSync(join(dir, folder))
+      .filter((name) => name.endsWith(".rs"))
+      .toSorted();
+    for (const [idx, file] of files.entries()) {
+      const modName = `${folder}_${String(idx)}`;
+      mods.push(`#[path = "../${folder}/${file}"]\npub mod ${modName};`);
+    }
+  }
+
+  mkdirSync(join(dir, "src"), { recursive: true });
+  writeFileSync(join(dir, "src/lib.rs"), `${mods.join("\n")}\n`);
+
+  const deps = ["axum", "hmac", "md5", "reqwest", "sha1", "sha2", "sqlx"]
+    .map((crate) => `${crate} = { path = ${JSON.stringify(join(stubs, crate))} }`)
+    .join("\n");
+  const memberLints = lints
+    .replace("[workspace.lints.rust]", "[lints.rust]")
+    .replace("[workspace.lints.clippy]", "[lints.clippy]");
+  writeFileSync(
+    join(dir, "Cargo.toml"),
+    `[package]\nname = "cases"\nversion = "0.1.0"\nedition = "2024"\n\n[dependencies]\n${deps}\n\n${memberLints}`,
+  );
+
+  const [clippy, taint] = await Promise.all([
+    report("cargo", ["clippy", "--offline", "--message-format=json", "--", "-D", "warnings"], dir, {}, 101),
+    opengrep(dir, "rust/opengrep/request-input.yaml"),
+  ]);
+
+  const findings: Found[] = [...taint];
+  for (const line of clippy.stdout.split("\n")) {
+    if (!line.startsWith("{")) continue;
+    const msg = JSON.parse(line) as ClippyMessage;
+    if (msg.reason !== "compiler-message" || msg.message === undefined) continue;
+    const { level, message: text, code, spans = [] } = msg.message;
+    if (level === "error" && (code === null || code === undefined || /^E\d{4}$/.test(code.code))) {
+      const primary = spans.find((span) => span.is_primary);
+      const where = primary === undefined ? "" : `${primary.file_name}:${String(primary.line_start)}: `;
+      throw new Error(`rust compile error: ${where}${text ?? ""}`);
+    }
+    if (code === null || code === undefined) continue;
+    for (const span of spans) {
+      if (!span.is_primary) continue;
+      const rel = relative(dir, join(dir, span.file_name)).replaceAll("\\", "/");
+      findings.push({ rule: code.code, file: rel, line: span.line_start, column: span.column_start });
+    }
+  }
+  return findings;
 }

@@ -1,0 +1,22 @@
+# Copy-and-adapt starter for a Rust HTTP service.
+# Copy profiles/service/{Cargo.lints.toml,clippy.toml,deny.toml,rustfmt.toml,rust-toolchain.toml,.cargo/config.toml}
+# into your workspace and append [workspace.lints.*] from Cargo.lints.toml below.
+[package]
+name = "service-starter"
+version = "0.1.0"
+edition = "2024"
+# The Rust that rust.Dockerfile builds with. Raise the two together.
+rust-version = "1.100"
+license = "MIT"
+publish = false
+
+[dependencies]
+anyhow = "1.0"
+axum = "0.8.9"
+tokio = { version = "1.55", features = ["macros", "net", "rt-multi-thread", "signal", "time"] }
+tower-http = { version = "0.7", features = ["limit", "timeout", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }

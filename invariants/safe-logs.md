@@ -8,6 +8,8 @@ Blood starts from the other end. A secret is a `std.Redacted`, which prints as `
 
 > **No Python case:** its kit has no rule to compare yet.
 
+> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+
 ## Bad: all of a request's headers
 
 > **No Blood case:** `http.Request` gives one header at a time, by its name, and no list of them.

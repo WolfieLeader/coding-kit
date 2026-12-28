@@ -1,0 +1,150 @@
+# One pick per job for the Rust kit.
+#
+# Crate bans render into profiles/*/deny.toml ([bans.deny]); method and type bans render
+# into profiles/*/clippy.toml (disallowed-methods, disallowed-types).
+# Every ban message names the pick and states a factual reason.
+picks:
+  - id: async-runtime
+    job: Async runtime
+    use: tokio
+    why: Tokio is the standard production async runtime with work-stealing scheduling, timers, and Unix shutdown signals; async-std is discontinued (RUSTSEC-2025-0052).
+    crates:
+      - name: async-std
+        reason: "Use tokio; async-std is discontinued (RUSTSEC-2025-0052)."
+    layers: [service, library, cli]
+
+  - id: http-server
+    job: HTTP server
+    use: axum with tower-http
+    why: Axum builds directly on hyper and tower so HTTP and gRPC share one middleware stack without framework macros.
+    crates:
+      - name: actix-web
+        reason: "Use axum with tower-http so services share one hyper/tower middleware stack."
+      - name: rocket
+        reason: "Use axum with tower-http instead of macro-driven routing."
+      - name: warp
+        reason: "Use axum with tower-http; warp filter types are brittle and maintenance has stalled."
+    layers: [service]
+
+  - id: datetime
+    job: Date and time
+    use: jiff
+    why: jiff provides checked civil and IANA-zoned time arithmetic without historical Unix localtime_r unsoundness workarounds.
+    crates:
+      - name: chrono
+        reason: "Use jiff for date, time, and IANA timezone handling."
+      - name: time
+        reason: "Use jiff for date, time, and IANA timezone handling."
+    layers: [service, library, cli]
+
+  - id: tls
+    job: TLS transport
+    use: rustls (via reqwest default-features = false, features = ["rustls"])
+    why: Pure-Rust TLS avoids system OpenSSL build and ABI coupling in container images.
+    crates:
+      - name: openssl
+        reason: "Use rustls (reqwest with default-features = false and the rustls feature) instead of OpenSSL."
+      - name: openssl-sys
+        reason: "Use rustls instead of linking native OpenSSL."
+      - name: native-tls
+        reason: "Use rustls instead of platform-dependent native TLS."
+    layers: [service, library, cli]
+
+  - id: weak-hashes
+    job: Cryptographic hashing
+    use: sha2 (SHA-256/SHA-512) or blake3, and hmac for authentication codes
+    why: MD5 and SHA-1 have practical collision attacks and must not guard integrity or login codes.
+    crates:
+      - name: md-5
+        wrappers: [sqlx-postgres] # PostgreSQL's old password login is MD5.
+        reason: "Use sha2 (SHA-256) or blake3, and hmac for login codes; MD5 is cryptographically broken."
+      - name: md5
+        reason: "Use sha2 (SHA-256) or blake3, and hmac for login codes; MD5 is cryptographically broken."
+      - name: sha1
+        wrappers: [axum, sqlx-mysql, tungstenite] # The WebSocket handshake and MySQL's login are SHA-1.
+        reason: "Use sha2 (SHA-256) or blake3, and hmac for login codes; SHA-1 is cryptographically broken."
+      - name: sha-1
+        reason: "Use sha2 (SHA-256) or blake3, and hmac for login codes; SHA-1 is cryptographically broken."
+    disallowed_types:
+      - path: md5::Md5
+        reason: "Use sha2::Sha256 or hmac::Hmac<sha2::Sha256>; MD5 is cryptographically broken."
+      - path: md5::Context
+        reason: "Use sha2::Sha256 or hmac::Hmac<sha2::Sha256>; MD5 is cryptographically broken."
+      - path: sha1::Sha1
+        reason: "Use sha2::Sha256 or hmac::Hmac<sha2::Sha256>; SHA-1 is cryptographically broken."
+    disallowed_methods:
+      - path: md5::compute
+        reason: "Use sha2::Sha256 or hmac::Hmac<sha2::Sha256>; MD5 is cryptographically broken."
+    layers: [service, library, cli]
+
+  - id: logging
+    job: Structured logging and tracing
+    use: tracing and tracing-subscriber
+    why: tracing preserves async span context and emits structured fields across Tokio tasks.
+    crates:
+      - name: env_logger
+        reason: "Use tracing and tracing-subscriber for structured, async-aware logs."
+      - name: slog
+        reason: "Use tracing and tracing-subscriber for structured, async-aware logs."
+    layers: [service, library, cli]
+
+  - id: errors
+    job: Error types
+    use: thiserror for libraries and anyhow for binaries/CLIs
+    why: thiserror and anyhow are the maintained standard error crates; failure and error-chain are unmaintained.
+    crates:
+      - name: failure
+        reason: "Use thiserror for typed errors or anyhow for application errors; failure is deprecated."
+      - name: error-chain
+        reason: "Use thiserror for typed errors or anyhow for application errors; error-chain is unmaintained."
+    layers: [service, library, cli]
+
+  - id: outbound-http
+    job: Outbound HTTP client
+    use: reqwest::Client::builder().timeout(...).connect_timeout(...).build()
+    why: reqwest::get and reqwest::Client::new have no timeout and can hang a task forever; danger_accept_invalid_certs, which reqwest 0.13 renames tls_danger_accept_invalid_certs, disables TLS verification.
+    disallowed_methods:
+      - path: reqwest::get
+        reason: "Use a shared reqwest::Client built with Client::builder().timeout(...).connect_timeout(...)."
+      - path: reqwest::Client::new
+        reason: "Use reqwest::Client::builder().timeout(...).connect_timeout(...).build() so outbound calls have a deadline."
+      - path: reqwest::ClientBuilder::danger_accept_invalid_certs
+        reason: "Never disable TLS certificate verification; add a custom CA with add_root_certificate instead."
+      - path: reqwest::ClientBuilder::danger_accept_invalid_hostnames
+        reason: "Never disable TLS hostname verification; issue a certificate matching the host instead."
+      - path: reqwest::ClientBuilder::tls_danger_accept_invalid_certs
+        reason: "Never disable TLS certificate verification; add a custom CA with tls_certs_merge instead."
+      - path: reqwest::ClientBuilder::tls_danger_accept_invalid_hostnames
+        reason: "Never disable TLS hostname verification; issue a certificate matching the host instead."
+      - path: reqwest::blocking::get
+        reason: "Use an async reqwest::Client with explicit timeouts instead of blocking reqwest::blocking::get."
+      - path: reqwest::blocking::Client::new
+        reason: "Use Client::builder().timeout(...).connect_timeout(...).build() so outbound calls have a deadline."
+    layers: [service, library, cli]
+
+  - id: sql-safety
+    job: Parameterized SQL queries
+    use: sqlx::query! or sqlx::query("... $1").bind(...)
+    why: sqlx::raw_sql executes unparameterized SQL text and opens SQL injection when input reaches it.
+    disallowed_methods:
+      - path: sqlx::raw_sql
+        reason: "Use parameterized sqlx::query! or sqlx::query(...).bind(...) instead of raw_sql."
+    layers: [service, library, cli]
+
+  - id: async-blocking
+    job: Non-blocking sleep in async services
+    use: tokio::time::sleep
+    why: std::thread::sleep blocks a Tokio worker thread and stalls unrelated tasks sharing the runtime.
+    disallowed_methods:
+      - path: std::thread::sleep
+        reason: "Use tokio::time::sleep in async services; std::thread::sleep blocks a Tokio worker thread."
+    layers: [service]
+
+  - id: process-exit
+    job: Graceful shutdown and error propagation
+    use: Result propagation and graceful shutdown handlers
+    why: std::process::exit terminates immediately without running destructors, flushing buffers, or draining active requests.
+    disallowed_methods:
+      - path: std::process::exit
+        reason: "Return Result from main or signal graceful shutdown instead of calling std::process::exit."
+    layers: [service, library]

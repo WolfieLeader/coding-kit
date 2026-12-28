@@ -2,7 +2,7 @@
 
 A kit turns an [atlas](../atlases/README.md) of researched facts into explicit, fixture-proved engineering decisions: every rule of every linter on or off with a one-sentence reason, one pick per job, and copyable configs, guards, and templates.
 
-Every kit lives here, one folder per stack, with its decisions, its configs and templates, and every package it publishes. A new language, such as Rust, gets its own folder here. All follow the same contract.
+Every kit lives here, one folder per stack, with its decisions, its configs and templates, and every package it publishes. A new language gets its own folder here. All follow the same contract.
 
 | Kit | Owns |
 | --- | --- |
@@ -12,14 +12,15 @@ Every kit lives here, one folder per stack, with its decisions, its configs and 
 | [Python](python/README.md) | Every Ruff and ty rule decided, `pyproject.toml` profiles (`service`, `library`, `cli`), one pick per job, 6 Opengrep rules, completeness/fixture tests, parallel `Makefile`, a module-boundary test, and a FastAPI starter |
 | [SQL](sql/README.md) | PostgreSQL 18/19 `squawk` decisions, completeness/fixture tests, standalone migration-check script, and database invariant SQL templates (`utc.sql`, `roles.sql`, `query-plans.sql`) |
 | [GitHub Actions](github-actions/README.md) | Every `zizmor` audit and `actionlint` check decided, fixtures, copyable `zizmor.yml`, and the `check-workflows.ts` script for pin parity, job timeouts and the update bot |
-| [Docker](docker/README.md) | `hadolint`, ShellCheck, BuildKit, and Compose decisions, fixtures, copyable `.hadolint.yaml`, the `check-docker.ts` script for pinning, users, UTC, `.dockerignore` and Compose security, and distroless Go, Node.js, Bun & Python Dockerfile templates |
+| [Docker](docker/README.md) | `hadolint`, ShellCheck, BuildKit, and Compose decisions, fixtures, copyable `.hadolint.yaml`, the `check-docker.ts` script for pinning, users, UTC, `.dockerignore` and Compose security, and distroless Go, Rust, Node.js, Bun & Python Dockerfile templates |
 | [Kubernetes](kubernetes/README.md) | `kubeconform`, `kube-linter`, and Pod Security Admission decisions, fixtures, and Helm drain-budget test template |
 | [Terraform](terraform/README.md) | OpenTofu/Terraform and TFLint (4 rulesets) decisions, copyable `tflint/*.hcl`, the `check-terraform.ts` script, and fixtures |
 | [Blood](blood/README.md) | The `coding_kit` Blood package: 33 checks for what Blood 0.0.23 itself accepts, for SQL, attacks and secrets, and a comparison for programs being rewritten. Every `blood lint` rule decided, a pinned installer, and fixtures |
+| [Rust](rust/README.md) | Rust 1.101.0 (Edition 2024) profiles (`service`, `library`, `cli`) with all 258 `rustc` and 841 Clippy lints decided, `cargo-deny` and `clippy.toml` picks, 6 Opengrep security/reliability checks, Axum starter, pinned installer, and fixtures |
 
 ## What every kit ships
 
-A new kit, such as Rust, is done when it has each of these. The root README's Kits table and this table link every folder in `kits/`, which `completeness.test.ts` checks along with each README's `## Quick start`.
+A new kit is done when it has each of these. The root README's Kits table and this table link every folder in `kits/`, which `completeness.test.ts` checks along with each README's `## Quick start`.
 
 | Part | What it holds |
 | --- | --- |

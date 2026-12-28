@@ -19,7 +19,7 @@ import { delimiter, dirname, join } from "node:path";
 
 import type { Found } from "../corpus/lint.ts";
 import { gapProblem, type Invariant, type Language, LANGUAGES, parseInvariant, problem } from "./cases.ts";
-import { blood, go, python, typeScript } from "./kits.ts";
+import { blood, go, python, rust, typeScript } from "./kits.ts";
 
 const only = process.argv.slice(2);
 const invariants = new Map<string, Invariant>();
@@ -44,13 +44,18 @@ const KITS: Readonly<
   Go: { dir: join(root, "go"), cases: "src/cases", run: go },
   Python: { dir: join(root, "python"), cases: "", run: python },
   Blood: { dir: join(root, "blood"), cases: "", run: blood },
+  Rust: { dir: join(root, "rust"), cases: "", run: rust },
 };
 
 /** The folder of a case. Blood's cases are one package, so each has a namespace, which a hyphen can't be in. */
 const caseFolder = (name: string, index: number): string => `${name.replaceAll("-", "_")}_${String(index + 1)}`;
 
-/** The tools that a computer may lack: Blood is a pre-alpha, and Ruff and ty are for Python alone. CI has them all. */
-const OPTIONAL: Partial<Record<Language, readonly string[]>> = { Python: ["ruff", "ty"], Blood: ["blood"] };
+/** The tools that a computer may lack: Blood is a pre-alpha, and the others are for one language alone. CI has them all. */
+const OPTIONAL: Partial<Record<Language, readonly string[]>> = {
+  Python: ["ruff", "ty"],
+  Blood: ["blood"],
+  Rust: ["cargo", "cargo-clippy"],
+};
 const isInstalled = (tool: string): boolean =>
   (process.env["PATH"] ?? "").split(delimiter).some((dir) => existsSync(join(dir, tool)));
 const isCI = process.env["CI"] !== undefined;
