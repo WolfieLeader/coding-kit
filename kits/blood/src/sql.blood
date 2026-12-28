@@ -14,6 +14,8 @@ priv enum Slot {
     Unknown
     /// A piece of SQL with an OR outside its brackets.
     Either
+    /// A value that one of our own functions puts between the quotes of a text for bsqlite.
+    Pasted
 }
 
 /// One SQL statement of the code. Its text has the byte 0 for each slot.
@@ -143,6 +145,9 @@ priv fn runs_query(name: str) -> bool {
 priv fn statements(code: [Token], program: Program, home: str, file: str, all: Vec<Arrival>, mut out: Vec<Statement>) {
     for i in 0..code.len() {
         let t = code[i]
+        if pasted_value(code, program, home, i) is .Some(value) {
+            out.push(Statement { file: file.clone(), line: t.line, text: "", slots: [.Pasted], codes: [value.clone()], is_undo: false, is_step: false, is_piece: true })
+        }
         if !(t.kind is .Text) { continue }
         let after = i + 1
         while is_at(code, after, "$${") { after = closing(code, after) + 1 }
@@ -151,7 +156,7 @@ priv fn statements(code: [Token], program: Program, home: str, file: str, all: V
         let is_piece = i >= 2 && is_at(code, i - 1, "(") && is_sql_piece(code[i - 2].text)
         let end = if is_piece { closing(code, i - 1) + 1 } else { after }
         let is_run = (t.is_sql || is_piece) && is_at(code, end, ".") && end + 1 < code.len() && runs_query(code[end + 1].text)
-        let is_argument = i >= 2 && is_at(code, i - 1, "(") && is_sql_run_before(code, i - 1)
+        let is_argument = i >= 2 && is_at(code, i - 1, "(") && (is_sql_run_before(code, i - 1) || (is_piece && is_given_to_run(code, i - 2, end)))
         let is_migration = i >= 2 && is_at(code, i - 1, ":") && (is_at(code, i - 2, "up") || is_at(code, i - 2, "down"))
         let first = words(t.text)
         let is_statement = !first.is_empty() && starts_statement(first[0].text)
@@ -220,6 +225,132 @@ priv fn is_sql_run_before(code: [Token], open: u64) -> bool {
     takes_sql(code, i) && !is_sql_piece(code[i].text) && !args.is_empty() && args[0].0 == open + 1
 }
 
+/// Whether the piece of SQL from `from` to `end` is all that a call runs: `tx.exec(sql.unsafe_raw("..."))`.
+priv fn is_given_to_run(code: [Token], from: u64, end: u64) -> bool {
+    if from == 0 || !is_at(code, from - 1, "(") || !(is_at(code, end, ")") || is_at(code, end, ",")) { return false }
+    // tx.scalar<i64>( has its type in between.
+    let i = from - 1
+    while i > 0 && code[i].line == code[from - 1].line && !code[i].text.contains(".") { i -= 1 }
+    code[i].kind is .Name && runs_query(last_part(code[i].text)) && call_open(code, i) == .Some(from - 1)
+}
+
+/// The value that our own function pastes into the quotes of the text which the call at `i` gives to bsqlite:
+/// `db.exec(text_for(name))`. A text that is written here is read where it is.
+priv fn pasted_value(code: [Token], program: Program, home: str, i: u64) -> Option<str> {
+    for query in query_texts(code, program, home, i) {
+        if !query.is_direct { continue }
+        let (from, to) = arguments(code, i).get(query.index) ?? continue
+        if first_text(code, code[from..to]) is .Some(_) { continue }
+        if source(code, program.known, code[from..to]) is .Holds(value) && gives_quoted_hole(code, program, program.known, home, (from, to), 4) { return .Some(value.clone()) }
+    }
+    .None
+}
+
+/// Whether the text of an expression puts a non-fixed value between single quotes, also when it comes from a
+/// variable or from our own function. It looks through this many of them.
+priv fn gives_quoted_hole(code: [Token], program: Program, known: Known, home: str, expr: (u64, u64), steps: u64) -> bool {
+    let (from, to) = expr
+    if steps == 0 || from >= to { return false }
+    if code[from].kind is .Text {
+        let (has_bad, is_open) = scan_text_chain(code, known, from, to, false)
+        return has_bad || is_open
+    }
+    if to == from + 1 {
+        let name = code[from].text
+        let is_open = false
+        for at in 0..from {
+            if is_push(code[at].text, name) {
+                let args = arguments(code, at)
+                if args.len() == 1 {
+                    let (has_bad, next_open) = scan_text_part(code, known, args[0].0, args[0].1, is_open)
+                    if has_bad { return true }
+                    is_open = next_open
+                }
+                continue
+            }
+            if !is_at(code, at, name) { continue }
+            let start = given_at(code, at) ?? continue
+            let end = expression_end(code, start)
+            if code[start].kind is .Text {
+                let (has_bad, next_open) = scan_text_chain(code, known, start, end, false)
+                if has_bad { return true }
+                is_open = next_open
+            } else if gives_quoted_hole(code, program, known, home, (start, end), steps - 1) {
+                return true
+            }
+        }
+        return is_open
+    }
+    let (called, offset) = callee(code, program, home, code[from].text) ?? return false
+    if called.to == 0 { return false }
+    let inner_known = known_for_call(code, known, from, called, offset)
+    let body = program.units[called.unit].code[called.from..called.to]
+    returned(body).any({ r => gives_quoted_hole(body, program, inner_known, called.home, r, steps - 1) })
+}
+
+/// Adds each parameter of `called` that the caller gives a fixed value to `known.fixed`.
+priv fn known_for_call(code: [Token], known: Known, call_at: u64, called: Function, offset: u64) -> Known {
+    let fixed = known.fixed.clone()
+    let args = arguments(code, call_at)
+    for k in 0..args.len() {
+        let param = k + offset
+        if param >= called.parameters.len() { break }
+        if source(code, known, code[args[k].0..args[k].1]) is .Fixed {
+            let _ = fixed.insert(called.parameters[param].clone())
+        } else {
+            let _ = fixed.remove(called.parameters[param])
+        }
+    }
+    Known { fixed, built: known.built.clone() }
+}
+
+/// Walks a `.Text` token, returning `(has_dynamic_quoted_hole, ends_inside_quotes)`.
+priv fn scan_text_token(code: [Token], known: Known, at: u64, start_quoted: bool) -> (bool, bool) {
+    let text = code[at].text
+    let places = hole_places(code, at)
+    let is_quoted = start_quoted
+    let hole: u64 = 0
+    for k in 0..text.len() {
+        let b = text.byte(k)
+        if b == '\'' { is_quoted = !is_quoted }
+        if b == 0 {
+            if is_quoted && hole < places.len() && !(source(code, known, code[places[hole].0..places[hole].1]) is .Fixed) {
+                return (true, true)
+            }
+            hole += 1
+        }
+    }
+    (false, is_quoted)
+}
+
+/// Checks one concatenated or pushed piece against the current quote state.
+priv fn scan_text_part(code: [Token], known: Known, from: u64, to: u64, start_quoted: bool) -> (bool, bool) {
+    if from >= to { return (false, start_quoted) }
+    if code[from].kind is .Text { return scan_text_chain(code, known, from, to, start_quoted) }
+    if start_quoted && !(source(code, known, code[from..to]) is .Fixed) { return (true, true) }
+    (false, start_quoted)
+}
+
+/// Walks a `.Text` token and its chained `.concat(...)` / `.replace(...)` calls.
+priv fn scan_text_chain(code: [Token], known: Known, from: u64, to: u64, start_quoted: bool) -> (bool, bool) {
+    let (has_bad, is_quoted) = scan_text_token(code, known, from, start_quoted)
+    if has_bad { return (true, true) }
+    let i = from + 1
+    while i < to {
+        if code[i].kind is .Name && is_joining_method(last_part(code[i].text)) {
+            let args = arguments(code, i)
+            if !args.is_empty() {
+                let (arg_from, arg_to) = args[args.len() - 1]
+                let (part_bad, next_quoted) = scan_text_part(code, known, arg_from, arg_to, is_quoted)
+                if part_bad { return (true, true) }
+                is_quoted = next_quoted
+            }
+        }
+        i = if is_opener(code[i]) { closing(code, i) + 1 } else { i + 1 }
+    }
+    (false, is_quoted)
+}
+
 /// Puts each statement of a script on its own. The body of a trigger or a function has semicolons too.
 priv fn split(t: Token, all: [Word], move slots: Vec<Slot>, file: str, is_migration: bool, is_undo: bool, mut out: Vec<Statement>) {
     let is_step = is_migration
@@ -254,6 +385,10 @@ priv fn split(t: Token, all: [Word], move slots: Vec<Slot>, file: str, is_migrat
 
 /// The mistakes that the words of a statement show, whatever the database.
 priv fn check_words(s: Statement, mut found: Vec<Finding>) {
+    if s.slots.contains(.Pasted) {
+        found.push(finding(s, 0, "sql-text", "`${s.codes[0]}` puts a value between the quotes of the SQL, so its text can change the query: write ?1 without the quotes, and give the value as a parameter"))
+        return
+    }
     let all = words(s.text)
     if all.is_empty() { return }
     check_conditions(s, all, mut found)

@@ -183,7 +183,8 @@ linters:
     why: "It is a naming rule; govet's printf check detects printf wrappers whatever they are called."
   - name: gosec
     state: on
-    why: "Reports security mistakes: weak cryptography, injection, unsafe file and network use."
+    # testdata/fixtures/clean/gosec has the code behind each reason, and fails when one is not needed any more.
+    why: "Reports security mistakes: weak cryptography, injection, unsafe file and network use. Three of its checks don't see that the code is right already. When yours is, say so on the line: `//nolint:gosec // G407: NewGCMWithRandomNonce makes the nonce, and takes nil.`, `//nolint:gosec // G703: filepath.IsLocal refused a name that leaves the folder.` and `//nolint:gosec // G710: the host is one of ours.` For a path, `os.Root` needs no comment, and also refuses a link that leads out."
   - name: gosmopolitan
     state: off
     why: "Besides time.Local, which the local-time pick bans with a message that names the replacement, it reports string literals in Han script, which is not a bug."

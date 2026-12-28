@@ -45,6 +45,16 @@ const CLEAR: str = "DELETE FROM tasks"
 pub fn clear() -> i64 needs { sql.Db } fails { sql.Error } { sql.exec(CLEAR, [])? }
 ```
 
+❌ The transaction runs it as a piece of SQL:
+
+```blood
+pub fn clear() needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        let _ = tx.exec(sql.unsafe_raw("DELETE FROM tasks"))?
+    })?
+}
+```
+
 ✅ Say which rows, and write `WHERE true` when you mean all of them:
 
 ```blood

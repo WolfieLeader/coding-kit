@@ -173,7 +173,7 @@ Each is an open issue in safe code that compiles. Drop the line when the issue c
 - They follow a value into your own functions, lists and structs, and not into a service or a closure that is kept for later.
 - They try 160 ways through a function, first those with an answer that is new, and go 10 functions deep. In a longer one, an attack that needs a rare mix of answers can stay unseen.
 - A function that isn't in your program counts as what its name says: `is_safe_name(x)` refuses, and `escape(x)` escapes.
-- `sql-text` doesn't see what your own function builds for `bsqlite`, where a piece without quotes is often right.
+- `sql-text` reads what your own function builds for `bsqlite`, as in `db.exec(text_for(name))`, and reports a value between quotes only: there, a piece without quotes is often right.
 - `raw-html` reads the first argument of `raw_trusted`. `html.Attr.raw_trusted(name, value)` and `html.Attrs.raw_trusted(name, value)` take the value second, so a value from the caller in an `onclick` passes.
 - They know what comes from an `http.Request`. A typed route hands its values over as plain parameters, which look like any other.
 - `sql-tx` reads one block at a time. It knows the block of `sql.tx` and any block that gets a `sql.Tx`, and not one of your own that gets only the number of the transaction.

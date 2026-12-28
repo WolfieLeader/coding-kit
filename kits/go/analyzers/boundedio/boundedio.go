@@ -7,6 +7,8 @@
 //   - io.ReadAll / io.Copy on *compress/gzip.Reader, and on what compress/zlib or
 //     compress/flate makes of a request's body, unless wrapped with
 //     io.LimitReader or http.MaxBytesReader (decompression bomb defense).
+//   - (*http.Request).ParseMultipartForm, (*http.Request).FormFile, and Gin's
+//     (*gin.Context).FormFile unless a body limit stands before them.
 //
 // A reader that hands on all that it gets, such as bufio.NewReader or
 // io.TeeReader, is no limit. The body of Gin's c.Request counts too.
@@ -55,7 +57,7 @@ func run(pass *analysis.Pass) (any, error) {
 		for _, decl := range file.Decls {
 			c := checker{
 				pass: pass, limits: limits, limited: limits.all || limits.functions[decl] || sends(pass.TypesInfo, decl),
-				bounded: map[types.Object]bool{}, raw: map[types.Object]bool{}, inflated: map[types.Object]bool{}, bodies: map[types.Object]bool{},
+				bounded: map[types.Object]bool{}, parsed: map[types.Object]bool{}, raw: map[types.Object]bool{}, inflated: map[types.Object]bool{}, bodies: map[types.Object]bool{},
 			}
 			c.check(decl)
 		}
@@ -499,6 +501,8 @@ type checker struct {
 	limited bool
 	// bounded holds each request whose Body, and each variable that, got a limit.
 	bounded map[types.Object]bool
+	// parsed holds each request whose form is read already.
+	parsed map[types.Object]bool
 	// raw holds each variable that is a request's body without one.
 	raw map[types.Object]bool
 	// bodies holds each variable made of a request's body, and inflated the ones that decompress it.
@@ -665,6 +669,8 @@ const readAtMost = "read at most n+1 bytes (io.LimitReader(r, n+1)) and return a
 
 func (c *checker) checkCall(call *ast.CallExpr) {
 	info := c.pass.TypesInfo
+	c.checkForm(call)
+
 	readerArg := readTarget(info, typeutil.CalleeFunc(info, call), call)
 	if readerArg == nil {
 		return
@@ -678,6 +684,31 @@ func (c *checker) checkCall(call *ast.CallExpr) {
 	case c.isRaw(readerArg):
 		c.pass.Reportf(readerArg.Pos(), "unbounded read of http.Request.Body; wrap it with http.MaxBytesReader, which fails with *http.MaxBytesError past the limit")
 	}
+}
+
+// checkForm reports r.ParseMultipartForm(n), r.FormFile(name), and Gin's FormFile, which read
+// all of the form and write to the disk what does not stay in memory
+// (Go 1.27.5 src/net/http/request.go:1392-1395).
+func (c *checker) checkForm(call *ast.CallExpr) {
+	fn := typeutil.CalleeFunc(c.pass.TypesInfo, call)
+	if !typeutil.IsMethod(fn, "net/http", "Request", "ParseMultipartForm") &&
+		!typeutil.IsMethod(fn, "net/http", "Request", "FormFile") &&
+		!typeutil.IsMethod(fn, "github.com/gin-gonic/gin", "Context", "FormFile") {
+		return
+	}
+
+	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return
+	}
+
+	req := requestOwner(c.pass.TypesInfo, sel.X)
+	if req != nil && !c.parsed[req] && !c.bounded[req] && !c.limited {
+		c.pass.Reportf(call.Pos(), "%s reads the whole body, and writes to the disk what it doesn't keep in memory: "+
+			"set r.Body = http.MaxBytesReader(w, r.Body, n) before it", fn.Name())
+	}
+
+	c.parsed[req] = true
 }
 
 func readTarget(info *types.Info, fn *types.Func, call *ast.CallExpr) ast.Expr {
@@ -713,7 +744,12 @@ func requestBodyOwner(info *types.Info, expr ast.Expr) types.Object {
 		return nil
 	}
 
-	owner := ast.Unparen(sel.X)
+	return requestOwner(info, sel.X)
+}
+
+// requestOwner returns the r of r, and the c of c.Request and of c.
+func requestOwner(info *types.Info, req ast.Expr) types.Object {
+	owner := ast.Unparen(req)
 	if router, isField := owner.(*ast.SelectorExpr); isField && httpreq.IsRequest(info.TypeOf(router.X)) {
 		owner = ast.Unparen(router.X)
 	}

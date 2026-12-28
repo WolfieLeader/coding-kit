@@ -13,6 +13,9 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
+// checks are the options of the calls that are about something else.
+var checks []jwt.ParserOption
+
 type claims struct {
 	UserID string
 	jwt.RegisteredClaims
@@ -55,17 +58,17 @@ func openFormatcheck(raw string) any {
 }
 
 func openFallback(raw string, key jwt.Keyfunc) any {
-	t, err := jwt.Parse(raw, key)
+	t, err := jwt.Parse(raw, key, checks...)
 	if err != nil {
 		t, _, _ = jwt.NewParser().ParseUnverified(raw, jwt.MapClaims{}) // want `ParseUnverified reads the token and checks not`
 	}
 	return t.Claims
 }
 
-func dropped(raw string, key jwt.Keyfunc) any { t, _ := jwt.Parse(raw, key); return t.Claims } // want `Parse says with its error that the signature i`
+func dropped(raw string, key jwt.Keyfunc) any { t, _ := jwt.Parse(raw, key, checks...); return t.Claims } // want `Parse says with its error that the signature i`
 
 func droppedOtherValid(raw string, key jwt.Keyfunc, u dbUser) any {
-	t, _ := jwt.Parse(raw, key) // want `Parse says with its error that the signature i`
+	t, _ := jwt.Parse(raw, key, checks...) // want `Parse says with its error that the signature i`
 	if !u.Email.Valid {
 		return nil
 	}
@@ -81,7 +84,7 @@ func droppedParserMethod(raw string, key jwt.Keyfunc) any {
 
 func droppedStmt(raw string, key jwt.Keyfunc) any {
 	c := &claims{}
-	jwt.ParseWithClaims(raw, c, key) // want `ParseWithClaims says with its error that the s`
+	jwt.ParseWithClaims(raw, c, key, checks...) // want `ParseWithClaims says with its error that the s`
 	return c.UserID
 }
 
@@ -138,7 +141,7 @@ func kidLookup(raw string, key jwt.Keyfunc) (any, error) {
 	if _, _, err := jwt.NewParser().ParseUnverified(raw, &claims{}); err != nil {
 		return nil, err
 	}
-	return jwt.Parse(raw, key)
+	return jwt.Parse(raw, key, checks...)
 }
 
 func noendV4(id string) any { return jwt4.NewWithClaims(jwt4.SigningMethodHS256, claims4{UserID: id}) } // want `this token has no end, so a stolen one works f`
@@ -148,7 +151,7 @@ func noendPositional(id string) any {
 }
 
 func errCheckedVar(raw string, key jwt.Keyfunc) any {
-	t, err := jwt.Parse(raw, key)
+	t, err := jwt.Parse(raw, key, checks...)
 	if err != nil || !t.Valid {
 		return nil
 	}

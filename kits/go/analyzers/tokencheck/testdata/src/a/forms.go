@@ -28,20 +28,20 @@ func parseUnverifiedToken(token string) (jwt.MapClaims, error) {
 
 // Parse returns the claims also when the signature is wrong.
 func errorDropped(raw string, key jwt.Keyfunc) jwt.Claims {
-	token, _ := jwt.Parse(raw, key) // want `Parse says with its error that the signature is wrong, and nobody reads it`
+	token, _ := jwt.Parse(raw, key, checks...) // want `Parse says with its error that the signature is wrong, and nobody reads it`
 
 	return token.Claims
 }
 
 func claimsKept(raw string, key jwt.Keyfunc) jwt.RegisteredClaims {
 	var claims jwt.RegisteredClaims
-	_, _ = jwt.ParseWithClaims(raw, &claims, key) // want `ParseWithClaims says with its error`
+	_, _ = jwt.ParseWithClaims(raw, &claims, key, checks...) // want `ParseWithClaims says with its error`
 
 	return claims
 }
 
 func asksValid(raw string, key jwt.Keyfunc) jwt.Claims {
-	token, _ := jwt.Parse(raw, key)
+	token, _ := jwt.Parse(raw, key, checks...)
 	if token == nil || !token.Valid {
 		return nil
 	}
@@ -132,7 +132,7 @@ func peek(raw string, key jwt.Keyfunc) error {
 		_, _, _ = jwt.NewParser().ParseUnverified(raw, jwt.MapClaims{})
 	}
 
-	_, err := jwt.Parse(raw, key)
+	_, err := jwt.Parse(raw, key, checks...)
 
 	return err
 }

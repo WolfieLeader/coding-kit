@@ -16,14 +16,14 @@ func otherBranch(raw string, skip bool, key jwt.Keyfunc) (*jwt.Token, error) {
 		return token, err
 	}
 
-	return jwt.Parse(raw, key)
+	return jwt.Parse(raw, key, checks...)
 }
 
 func elseBranch(raw string, skip bool, key jwt.Keyfunc) (token *jwt.Token, err error) {
 	if skip {
 		token, _, err = jwt.NewParser().ParseUnverified(raw, jwt.MapClaims{}) // want `ParseUnverified reads the token and checks nothing`
 	} else {
-		token, err = jwt.Parse(raw, key)
+		token, err = jwt.Parse(raw, key, checks...)
 	}
 
 	return token, err
@@ -31,7 +31,7 @@ func elseBranch(raw string, skip bool, key jwt.Keyfunc) (token *jwt.Token, err e
 
 // Valid of an OAuth token says that it has not ended, and nothing of the JSON Web Token.
 func validOfAnother(raw string, key jwt.Keyfunc, access *oauth2.Token) jwt.Claims {
-	token, _ := jwt.Parse(raw, key) // want `Parse says with its error that the signature is wrong`
+	token, _ := jwt.Parse(raw, key, checks...) // want `Parse says with its error that the signature is wrong`
 	if !access.Valid() {
 		return nil
 	}

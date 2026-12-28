@@ -7,6 +7,9 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
+// checks are the options of the calls that are about something else.
+var checks []jwt.ParserOption
+
 type claims struct {
 	jwt.RegisteredClaims
 	Role string
@@ -22,7 +25,7 @@ func role(token string) (string, error) {
 }
 
 func otherToken(first, second string, key jwt.Keyfunc) {
-	_, _ = jwt.Parse(first, key)
+	_, _ = jwt.Parse(first, key, checks...)
 	_, _, _ = jwt.NewParser().ParseUnverified(second, jwt.MapClaims{}) // want `ParseUnverified reads the token`
 }
 
@@ -37,7 +40,7 @@ func pickKey(token string, keys map[string]jwt.Keyfunc) (*jwt.Token, error) {
 		return nil, err
 	}
 
-	return jwt.ParseWithClaims(token, jwt.MapClaims{}, keys[issuer])
+	return jwt.ParseWithClaims(token, jwt.MapClaims{}, keys[issuer], checks...)
 }
 
 func endless(id string) {

@@ -19,7 +19,7 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 | --- | --- | --- | --- |
 | **TypeScript (`coding-kit` npm package)** | Node 26, Bun 1.5, Cloudflare Workers, TypeScript 7 (`tsrs`), Oxlint, Oxfmt, Vitest 5, Knip, React 19 (+ React Compiler), TanStack Start / Router / Query, Next.js 16, Astro 7, Effect 4, Zod 4, Hono, Drizzle ORM | `runtime`: `node`, `bun`, `bun-compile`, `cloudflare-workers`, `browser`, `universal`. `style`: `effect` (recommended), `plain`. `frontend`: `react`, `effect-ui`. `framework`: `tanstack-start`, `nextjs`, `astro`. `server`: `hono`, `effect-server`. `schema`: `zod`, `effect-schema`, `valibot`, `arktype`, `typebox`, `none`. `kind`: `service`, `library` (`tsdown` + `publint` + `attw`), `cli`. 103 custom Oxlint rules (`coding-kit/plugin`) + `eslint-plugin-regexp`. | [typescript](atlases/typescript/README.md), [picks](atlases/picks/README.md) |
 | **HTML & CSS (`coding-kit` npm package)** | Stylelint 18, `stylelint-plugin-use-baseline`, `html-validate`, Oxfmt, Tailwind CSS 4 | `base` (Baseline target), `tailwind`, `logical` (RTL/flow-relative), motion/UI static checks. | [html-css](atlases/html-css/README.md), [ui-ux](atlases/ui-ux/README.md) |
-| **Go** | Go 1.27, `golangci-lint` 2.16, Go analyzers | Roles: `service`, `library`, `cli`. 40 `go/analysis` passes, parallel `Makefile`, architecture & route test templates. | [go-lint](atlases/go-lint/README.md) |
+| **Go** | Go 1.27, `golangci-lint` 2.16, Go analyzers | Roles: `service`, `library`, `cli`. 43 `go/analysis` passes, parallel `Makefile`, architecture & route test templates. | [go-lint](atlases/go-lint/README.md) |
 | **SQL** | PostgreSQL 18 / 19, `squawk`, `sqlc`, `goose`, Drizzle | Decided `squawk` rules, migration immutability & runner checks, DB invariant SQL templates (`utc`, `roles`, `query-plans`). | [sql](atlases/sql/README.md) |
 | **GitHub Actions** | `actionlint`, `zizmor` | Decided audits, `zizmor.yml`, reusable CI templates, `check-workflows.ts` for pin parity, job timeouts and the update bot. | [github-actions](atlases/github-actions/README.md) |
 | **Docker** | `hadolint` (+ ShellCheck), BuildKit, Compose Spec | Decided rules, copyable `.hadolint.yaml`, `check-docker.ts` for pins, users, UTC, `.dockerignore` and Compose security, distroless Dockerfile templates. | [docker](atlases/docker/README.md) |
@@ -79,8 +79,7 @@ What the kits are known to miss, worst first in each group. An item starts with 
 
 The nine attacks that no kit names depend on what the app allows. Seven have a test to copy. A GraphQL query that is too deep, and instructions hidden in text for a model, have none. The [bench](atlases/application-security/bench.md) has the result of every sample.
 
-- [ ] 🟠 **Gin, a middleware that answers 401 and doesn't stop the request.** `c.JSON(401, …)` and `return` end only that middleware, so the handler still runs: with no session, a `DELETE` answered 401 and deleted the user (Gin 1.12.0). Report a `gin.HandlerFunc` given to `Use`, or to a route before its last handler, that writes a status of 400 or more with no `Abort`. The last handler, and a write after `c.Next()`, are fine.
-- [ ] **Tokens anyone issued:** `jwtVerify` (`jose`) with no `issuer`, `audience` or `algorithms`, and `golang-jwt` with no `WithIssuer`, `WithAudience` or `WithValidMethods`. Reading `kid` before choosing a key is fine.
+- [ ] **Tokens anyone issued:** `jwtVerify` (`jose`) with no `issuer`, `audience` or `algorithms`. Reading `kid` before choosing a key is fine.
 - [ ] **SQL text that a function in another file builds:** a taint rule in `opengrep/`, from a request to a query.
 - [ ] **Pages:** a content security policy with `'unsafe-inline'` or `'unsafe-eval'` for scripts, `serveStatic({ root: "." })`, and a secret in Vite's `define`.
 - [ ] **Two helpers to copy,** `safeUrl` and `resolveInside`, so that the reports on redirects and paths can name a way out.
@@ -104,7 +103,7 @@ One of 14 samples is reported: text joined with `+` in a loop, in Go.
 
 - [ ] **A query for each row,** in a loop over a parameter or over the rows of another query. A fixed list of three is fine.
 - [ ] **A list with no end:** `db.select().from(accounts)` in a handler, with no `LIMIT` and no condition on a unique column.
-- [ ] **A pattern compiled for each line:** `new RegExp(…)` or `regexp.MustCompile` in a loop.
+- [ ] **A pattern compiled for each line:** `new RegExp(…)` in a loop.
 - [ ] **Corpus first,** because with ten items all three are fine: everything at once (`Promise.all(urls.map(fetch))`, a goroutine per item), waits that don't need each other, and a search inside a search.
 
 ### Shapes that existing rules miss
@@ -125,14 +124,6 @@ One of 14 samples is reported: text joined with `+` in a loop, in Go.
 
 - [ ] `txscope`: `r.debit(ctx)` that uses `r.pool`, and an explicit `pool.Begin`
 - [ ] `secretequal`: an HMAC that a helper returns
-- [ ] `origincheck`: the origin in one round of a loop, and the credentials in the next
-- [ ] `boundedio`: `c.Request.Body` of Gin, `bufio.NewReader(r.Body)`, the `zlib` and deflate readers of `compress`, and `FormFile` without a limit
-- [ ] False reports of `gosec`, which the kit runs: G407 on `NewGCMWithRandomNonce`, G703 after `filepath.IsLocal`, and G710 after a check of the host
-
-**Blood**
-
-- [ ] `sql-text`: `db.exec(text_for(name))` of `bsqlite`, where your own function puts the value into the text
-- [ ] `sql-all-rows`: `tx.exec(sql.unsafe_raw("DELETE FROM users"))`
 
 ### Platform kits
 
