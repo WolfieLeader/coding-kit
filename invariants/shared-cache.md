@@ -116,8 +116,6 @@ pub fn logo() -> http.Response {
 
 ## Bad: a CDN keeps the session
 
-> **TypeScript differs:** The rule reads only Cache-Control.
-
 ```ts
 import { Hono } from "hono";
 import { getCookie } from "hono/cookie";

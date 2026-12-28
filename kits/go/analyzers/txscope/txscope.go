@@ -1,7 +1,8 @@
 // Package txscope reports database or query calls inside a transaction
 // callback closure that use an outer pool, database, or query handle instead
 // of the callback's transaction parameter. The handle may be a field, a variable of
-// a package, or what a function returns, and GORM's *gorm.DB counts as one.
+// a package, or what a function returns, and GORM's *gorm.DB counts as one. The
+// callback may be a function or a method of the package that is passed by its name.
 //
 // Using the outer handle inside a transaction silently executes statements
 // outside the transaction (and can deadlock when the connection pool is full).
@@ -70,6 +71,8 @@ func run(pass *analysis.Pass) (any, error) {
 	}
 
 	return typeutil.RunInspect(pass, func(insp *inspector.Inspector) {
+		named := namedCallbacks(pass, insp)
+
 		insp.WithStack([]ast.Node{(*ast.File)(nil), (*ast.CallExpr)(nil)}, func(n ast.Node, push bool, _ []ast.Node) bool {
 			if !push {
 				return false
@@ -81,7 +84,7 @@ func run(pass *analysis.Pass) (any, error) {
 			}
 
 			if call, isCall := n.(*ast.CallExpr); isCall {
-				checkTxCall(pass, call, report)
+				checkTxCall(pass, named, call, report)
 			}
 
 			return true
@@ -89,17 +92,75 @@ func run(pass *analysis.Pass) (any, error) {
 	})
 }
 
-func checkTxCall(pass *analysis.Pass, call *ast.CallExpr, report reporter) {
+// callback is a function that a call gets: written in place, or by its name.
+type callback struct {
+	params *ast.FieldList
+	body   *ast.BlockStmt
+}
+
+// encloses says whether pos is inside the callback. The receiver of a method is
+// not: s.db is from outside in s.add.
+func (fn callback) encloses(pos token.Pos) bool {
+	return fn.params.Pos() <= pos && pos <= fn.body.End()
+}
+
+// namedCallbacks finds the functions and methods of the package, and the
+// variables that hold one function: add := func(tx Tx) error { … }.
+func namedCallbacks(pass *analysis.Pass, insp *inspector.Inspector) map[types.Object]callback {
+	named, info := map[types.Object]callback{}, pass.TypesInfo
+
+	insp.WithStack([]ast.Node{(*ast.File)(nil), (*ast.FuncDecl)(nil), (*ast.AssignStmt)(nil)}, func(n ast.Node, push bool, _ []ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.File:
+			return push && !typeutil.IsGenerated(n) && !typeutil.IsTestFile(pass, n)
+		case *ast.FuncDecl:
+			if push && n.Body != nil {
+				named[info.Defs[n.Name]] = callback{n.Type.Params, n.Body}
+			}
+		case *ast.AssignStmt:
+			if !push || len(n.Lhs) != len(n.Rhs) {
+				return push
+			}
+
+			for i, to := range n.Lhs {
+				id, _ := ast.Unparen(to).(*ast.Ident)
+				lit, isFunc := ast.Unparen(n.Rhs[i]).(*ast.FuncLit)
+
+				if id != nil && info.Defs[id] != nil && isFunc {
+					named[info.Defs[id]] = callback{lit.Type.Params, lit.Body}
+				} else if id != nil {
+					delete(named, info.Uses[id]) // It can be another function by now.
+				}
+			}
+		}
+
+		return push
+	})
+
+	return named
+}
+
+func checkTxCall(pass *analysis.Pass, named map[types.Object]callback, call *ast.CallExpr, report reporter) {
 	for _, arg := range call.Args {
-		fnLit, ok := ast.Unparen(arg).(*ast.FuncLit)
-		if !ok || fnLit.Body == nil {
+		var fn callback
+
+		switch arg := ast.Unparen(arg).(type) {
+		case *ast.FuncLit:
+			fn = callback{arg.Type.Params, arg.Body}
+		case *ast.Ident:
+			fn = named[pass.TypesInfo.Uses[arg]]
+		case *ast.SelectorExpr:
+			fn = named[pass.TypesInfo.Uses[arg.Sel]]
+		}
+
+		if fn.body == nil {
 			continue
 		}
 
-		if txParam := findTxParam(pass.TypesInfo, fnLit); txParam != nil && (isTx(txParam.Type()) || isTxHelperCall(call)) {
-			outer := outerHandles(pass.TypesInfo, fnLit)
-			checkTxBody(pass, fnLit, txParam, outer, report)
-			checkTxArgs(pass, fnLit, txParam, outer, report)
+		if txParam := findTxParam(pass.TypesInfo, fn); txParam != nil && (isTx(txParam.Type()) || isTxHelperCall(call)) {
+			outer := outerHandles(pass.TypesInfo, fn)
+			checkTxBody(pass, fn, txParam, outer, report)
+			checkTxArgs(pass, fn, txParam, outer, report)
 		}
 	}
 }
@@ -125,8 +186,8 @@ func isTxHelperCall(call *ast.CallExpr) bool {
 	return slices.Contains(txHelperNames, strings.ToLower(name))
 }
 
-func findTxParam(info *types.Info, fn *ast.FuncLit) *types.Var {
-	for _, field := range fn.Type.Params.List {
+func findTxParam(info *types.Info, fn callback) *types.Var {
+	for _, field := range fn.params.List {
 		t := info.TypeOf(field.Type)
 		if typeutil.IsNamedType(t, "context", "Context") {
 			continue // ctx ends in "tx" too
@@ -156,8 +217,8 @@ func looksLikeTxType(t types.Type) bool {
 		strings.Contains(name, "Querier") || name == "DBTX"
 }
 
-func checkTxBody(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var, outer func(ast.Expr) bool, report reporter) {
-	inspectCalls(fn.Body, func(call *ast.CallExpr) bool {
+func checkTxBody(pass *analysis.Pass, fn callback, txParam *types.Var, outer func(ast.Expr) bool, report reporter) {
+	inspectCalls(fn.body, func(call *ast.CallExpr) bool {
 		sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 		if !ok {
 			return true
@@ -205,8 +266,8 @@ func checkTxBody(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var, outer
 // checkTxArgs reports a handle from outside the callback that the callback hands
 // to another function. bind(conn, tx) gets the transaction too, and runs on
 // that; tx.Where("id IN (?)", db.Model(row)) writes the second query into its own.
-func checkTxArgs(pass *analysis.Pass, fn *ast.FuncLit, txParam *types.Var, outer func(ast.Expr) bool, report reporter) {
-	inspectCalls(fn.Body, func(call *ast.CallExpr) bool {
+func checkTxArgs(pass *analysis.Pass, fn callback, txParam *types.Var, outer func(ast.Expr) bool, report reporter) {
+	inspectCalls(fn.body, func(call *ast.CallExpr) bool {
 		if typeutil.Uses(pass.TypesInfo, call, txParam) {
 			return true
 		}
@@ -243,9 +304,9 @@ func inspectCalls(body ast.Node, visit func(*ast.CallExpr) bool) {
 
 // outerHandles follows local copies such as pool := s.db. A reassignment
 // can switch the copy to the transaction, so only trust a single definition.
-func outerHandles(info *types.Info, fn *ast.FuncLit) func(ast.Expr) bool {
+func outerHandles(info *types.Info, fn callback) func(ast.Expr) bool {
 	copies := map[types.Object]ast.Expr{}
-	for n := range ast.Preorder(fn.Body) {
+	for n := range ast.Preorder(fn.body) {
 		a, ok := n.(*ast.AssignStmt)
 		if !ok {
 			continue
@@ -267,7 +328,7 @@ func outerHandles(info *types.Info, fn *ast.FuncLit) func(ast.Expr) bool {
 // store.Pool, s.handle(). What a function makes of its arguments can hold the
 // transaction, as in handleFrom(ctx); a step of GORM's own db.WithContext(ctx)
 // can't.
-func isOuter(info *types.Info, fn *ast.FuncLit, copies map[types.Object]ast.Expr, expr ast.Expr) bool {
+func isOuter(info *types.Info, fn callback, copies map[types.Object]ast.Expr, expr ast.Expr) bool {
 	for {
 		switch e := ast.Unparen(expr).(type) {
 		case *ast.SelectorExpr:
@@ -285,7 +346,7 @@ func isOuter(info *types.Info, fn *ast.FuncLit, copies map[types.Object]ast.Expr
 				continue
 			}
 
-			return obj.Pos() < fn.Pos() || obj.Pos() > fn.End()
+			return !fn.encloses(obj.Pos())
 		default:
 			return false
 		}

@@ -249,8 +249,6 @@ pub fn seen(req: http.Request) needs { std.Log } {
 
 ## Bad: a session cookie
 
-> **Blood differs:** `secret-type` knows `req.bearer()`, and no header by its name.
-
 ```ts
 import { Hono } from "hono";
 import { getCookie } from "hono/cookie";
@@ -285,6 +283,167 @@ namespace app
 
 pub fn seen(req: http.Request) needs { std.Log } {
     if req.header("cookie") is .Some(given) { std.Log.info("request", [.Str("cookie", given)]) } // bad
+}
+```
+
+## Bad: the whole body of a request
+
+```ts
+import { Hono } from "hono";
+import { logger } from "./logger.ts";
+
+export const app = new Hono().post("/orders", async (c) => {
+  logger.info({ body: await c.req.json() }, "request"); // bad
+  const order = await c.req.json();
+  logger.info({ order }, "request"); // bad
+  logger.info({ order: c.req.valid("json") }, "request"); // bad
+  return c.body(null, 204);
+});
+```
+
+```go
+package server
+
+import (
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+)
+
+func ordered(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		return
+	}
+	slog.Info("request", "body", string(body)) // bad
+	var order map[string]any
+	if err := json.Unmarshal(body, &order); err != nil {
+		return
+	}
+	slog.Info("request", "order", order) // bad
+}
+```
+
+```blood
+namespace app
+
+pub fn ordered(req: http.Request) needs { std.Log } {
+    std.Log.info("request", [.Str("body", std.bytes.to_str(req.body_bytes()) ?? "")]) // bad
+}
+```
+
+## Bad: the token of the caller under a plain name
+
+```ts
+import { Hono } from "hono";
+import { logger } from "./logger.ts";
+
+export const app = new Hono().use(async (c, next) => {
+  logger.info({ from: c.req.header("authorization") }, "request"); // bad
+  await next();
+});
+```
+
+```go
+package server
+
+import (
+	"log/slog"
+	"net/http"
+)
+
+func seen(r *http.Request) {
+	slog.Info("request", "from", r.Header.Get("Authorization")) // bad
+}
+```
+
+```blood
+namespace app
+
+pub fn seen(req: http.Request) needs { std.Log } {
+    std.Log.info("request", [.Str("from", req.header("authorization") ?? "")]) // bad
+}
+```
+
+## Bad: a one-time code
+
+```ts
+import { logger } from "./logger.ts";
+
+export const sent = (otpCode: string) => logger.info({ otpCode }, "sent"); // bad
+```
+
+```go
+package server
+
+import "log/slog"
+
+func sent(otpCode string) {
+	slog.Info("sent", "otp_code", otpCode) // bad
+}
+```
+
+```blood
+namespace app
+
+pub fn sent(otp_code: str) needs { std.Log } { std.Log.info("sent $otp_code") } // bad
+```
+
+## Bad: a private key as PEM
+
+```ts
+import { logger } from "./logger.ts";
+
+export const loaded = (signingKeyPem: string) => logger.info({ signingKeyPem }, "loaded"); // bad
+```
+
+```go
+package server
+
+import "log/slog"
+
+func loaded(signingKeyPEM string) {
+	slog.Info("loaded", "signing_key_pem", signingKeyPEM) // bad
+}
+```
+
+```blood
+namespace app
+
+pub fn loaded(signing_key_pem: str) needs { std.Log } { std.Log.info("loaded $signing_key_pem") } // bad
+```
+
+## Bad: a secret under another name
+
+```ts
+import { logger } from "./logger.ts";
+
+export function login(password: string): void {
+  logger.info({ value: password }, "login"); // bad
+  const text = password;
+  logger.info({ value: text }, "login"); // bad
+}
+```
+
+```go
+package server
+
+import "log/slog"
+
+func login(password string) {
+	slog.Info("login", "value", password) // bad
+	text := password
+	slog.Info("login", "value", text) // bad
+}
+```
+
+```blood
+namespace app
+
+pub fn log_in(password: std.Redacted<str>) needs { std.Log } {
+    let text = password.expose()
+    std.Log.info("login", [.Str("value", text)]) // bad
 }
 ```
 
@@ -422,6 +581,84 @@ namespace app
 
 pub fn seen(req: http.Request) needs { std.Log } {
     std.Log.info("request", [.Str("path", http.path(req.rx.view_of(), req.head()))])
+}
+```
+
+## Look-alike: one field of the body
+
+```ts
+import { Hono } from "hono";
+import { logger } from "./logger.ts";
+
+export const app = new Hono().post("/orders", async (c) => {
+  const { itemId } = await c.req.json();
+  logger.info({ itemId }, "ordered");
+  return c.body(null, 204);
+});
+```
+
+```go
+package server
+
+import (
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+)
+
+func ordered(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		return
+	}
+	var order struct{ ItemID string }
+	if err := json.Unmarshal(body, &order); err != nil {
+		return
+	}
+	slog.Info("ordered", "item_id", order.ItemID, "bytes", len(body))
+}
+```
+
+```blood
+namespace app
+
+pub fn ordered(req: http.Request) needs { std.Log } {
+    std.Log.info("ordered", [.Uint("bytes", req.body_bytes().len())])
+}
+```
+
+## Look-alike: a header, a code and a certificate that open nothing
+
+```ts
+import { Hono } from "hono";
+import { logger } from "./logger.ts";
+
+export const app = new Hono().use(async (c, next) => {
+  logger.info({ type: c.req.header("content-type") }, "request");
+  await next();
+});
+export const loaded = (certPem: string, statusCode: number) => logger.info({ certPem, statusCode }, "loaded");
+```
+
+```go
+package server
+
+import (
+	"log/slog"
+	"net/http"
+)
+
+func seen(r *http.Request, certPEM, statusCode string) {
+	slog.Info("request", "type", r.Header.Get("Content-Type"), "cert_pem", certPEM, "status_code", statusCode)
+}
+```
+
+```blood
+namespace app
+
+pub fn seen(req: http.Request, cert_pem: str, status_code: str) needs { std.Log } {
+    std.Log.info("request $status_code $cert_pem", [.Str("type", req.header("content-type") ?? "")])
 }
 ```
 

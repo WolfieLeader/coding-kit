@@ -37,4 +37,4 @@ app.get("/prices", async (c) => {
 
 ## Details
 
-Reports `public` or `s-maxage` in `Cache-Control` in a function that reads a cookie, `Authorization`, `X-Forwarded-Host` or `X-Forwarded-Proto`. A function that names the visitor in `Vary` (`Cookie`, `Authorization`, `X-Forwarded-Host` or `*`), or that sets the header in one branch only, passes. `Vary: Accept-Encoding` tells no visitors apart. A visitor who is read in another function isn't seen here.
+Reports `public` or `s-maxage` in `Cache-Control`, and any time to keep the answer in `CDN-Cache-Control`, `Cloudflare-CDN-Cache-Control` or `Surrogate-Control`, which only a shared cache reads, in a function that reads a cookie, `Authorization`, `X-Forwarded-Host` or `X-Forwarded-Proto`. A function that names the visitor in `Vary` (`Cookie`, `Authorization`, `X-Forwarded-Host` or `*`), or that sets the header in one branch only, passes. `Vary: Accept-Encoding` tells no visitors apart. A visitor who is read in another function isn't seen here.

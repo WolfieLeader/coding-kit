@@ -25,7 +25,63 @@ priv fn transaction_block(code: [Token], at: u64) -> Option<(u64, u64)> {
     if handle < end && (is_ours || is_typed) { .Some((handle, end)) } else { .None }
 }
 
+/// The function of ours that the name at `at` hands over, when it runs its queries on the `sql.Db` around it:
+/// `debit` in `ids.for_each(debit)`. A variable of that name is another thing.
+priv fn handed_over(code: [Token], program: Program, home: str, at: u64) -> bool {
+    let is_argument = at > 0 && (is_at(code, at - 1, "(") || is_at(code, at - 1, ",")) && (is_at(code, at + 1, ")") || is_at(code, at + 1, ","))
+    if !is_argument || !(find_function(program, home, code[at].text) is .Some(f) && f.needs_db) { return false }
+    // The brackets are those of a call that runs.
+    let open = opening(code, at) ?? return false
+    if open < body_start(code) || parameters(code).contains(code[at].text) { return false }
+    for i in 1..at { if is_at(code, i - 1, "let") && is_at(code, i, code[at].text) { return false } }
+    true
+}
+
+/// Whether the token at `at` is in `provide { sql.InTx(tx.id()) } { ... }`.
+priv fn is_provided(code: [Token], at: u64) -> bool {
+    for i in 0..at {
+        if !is_at(code, i, "provide") || !is_at(code, i + 1, "{") { continue }
+        let layers = closing(code, i + 1)
+        if code[i + 2..layers].any({ t => t.text == "sql.InTx" }) && at > layers && at < closing(code, layers + 1) { return true }
+    }
+    false
+}
+
+/// Whether a function calls its parameter `run` in a transaction that it opens, and gives it no handle.
+priv fn runs_in_block(code: [Token], run: str) -> bool {
+    for i in body_start(code)..code.len() {
+        if !(code[i].kind is .Name) { continue }
+        let (handle, end) = transaction_block(code, i) ?? continue
+        for at in handle..end {
+            if is_at(code, at, run) && call_open(code, at) is .Some(open) && !names(code[open..closing(code, open)], code[handle].text) && !is_provided(code, at) { return true }
+        }
+    }
+    false
+}
+
+/// `in_transaction(debit)`, where our own `in_transaction` opens the transaction and `debit` gets no handle of it.
+priv fn check_runner(code: [Token], program: Program, home: str, i: u64, mut found: Vec<Report>) {
+    if call_open(code, i) is .None { return }
+    let args = arguments(code, i)
+    let is_any = false
+    for k in 0..args.len() { if args[k].1 == args[k].0 + 1 && handed_over(code, program, home, args[k].0) { is_any = true } }
+    if !is_any || is_provided(code, i) { return }
+    let (runner, skipped) = callee(code, program, home, code[i].text) ?? return
+    if runner.from == runner.to { return }
+    let body = program.units[runner.unit].code[runner.from..runner.to]
+    for k in 0..args.len() {
+        let at = args[k].0
+        if args[k].1 != at + 1 || k + skipped >= runner.parameters.len() || !handed_over(code, program, home, at) || !runs_in_block(body, runner.parameters[k + skipped]) { continue }
+        found.push(Report {
+            line: code[at].line,
+            check: "sql-tx",
+            message: "`${code[i].text}` runs this in a transaction, and its queries go beside it, so a rollback leaves what they did: let `${code[at].text}` take the sql.Tx",
+        })
+    }
+}
+
 priv fn check_transaction(code: [Token], program: Program, home: str, i: u64, mut found: Vec<Report>) {
+    check_runner(code, program, home, i, mut found)
     // A function that gets the handle is all in the transaction: fn debit(mut tx: sql.Tx, id: i64).
     let is_given = i < body_start(code) && is_at(code, i + 1, ":") && is_at(code, i + 2, "sql.Tx")
     let (handle, end) = if is_given { (i, code.len()) } else { transaction_block(code, i) ?? return }
@@ -61,6 +117,10 @@ priv fn names(code: [Token], name: str) -> bool {
 priv fn runs_outside(code: [Token], program: Program, home: str, at: u64, tx: str) -> bool {
     let name = code[at].text
     if transaction_block(code, at) is .Some(_) { return true }
+    if handed_over(code, program, home, at) {
+        let around = opening(code, at) ?? return false
+        return !names(code[around..closing(code, around)], tx)
+    }
     let open = call_open(code, at) ?? return false
     if asks_database(name) { return true }
     let is_whole = !is_at(code, at - 1, ".")

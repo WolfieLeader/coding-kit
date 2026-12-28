@@ -141,6 +141,141 @@ pub fn is_allowed(req: http.Request, session_token: std.Redacted<str>) -> bool {
 }
 ```
 
+## Bad: a one-time code
+
+```ts
+export const isRight = (otpCode: string, stored: string) => otpCode === stored; // bad
+export const mayReset = (resetCode: string, stored: string) => resetCode === stored; // bad
+export const opens = (passcode: string, stored: string) => passcode === stored; // bad
+```
+
+```go
+package auth
+
+func isRight(otpCode, stored string) bool { return otpCode == stored } // bad
+
+func mayReset(resetCode, stored string) bool { return resetCode == stored } // bad
+
+func opens(passcode, stored string) bool { return passcode == stored } // bad
+```
+
+```blood
+namespace app
+
+pub fn is_right(otp_code: str, given: str) -> bool { otp_code == given } // bad
+
+pub fn may_reset(reset_code: str, given: str) -> bool { reset_code == given } // bad
+
+pub fn opens(passcode: std.Redacted<str>, given: str) -> bool { passcode.expose() == given } // bad
+```
+
+## Bad: the second of two secrets
+
+```ts
+export const allowed = (apiKey2: string, given: string) => apiKey2 === given; // bad
+```
+
+```go
+package auth
+
+func allowed(apiKey2, given string) bool {
+	return apiKey2 == given // bad
+}
+```
+
+```blood
+namespace app
+
+pub fn is_allowed(api_key2: str, given: str) -> bool { api_key2 == given } // bad
+```
+
+## Bad: the stored hash of a password
+
+```ts
+export const allowed = (passwordHash: string, given: string) => passwordHash === given; // bad
+```
+
+```go
+package auth
+
+func allowed(passwordHash, given string) bool {
+	return passwordHash == given // bad
+}
+```
+
+```blood
+namespace app
+
+pub fn is_allowed(password_hash: std.Redacted<str>, given: str) -> bool {
+    password_hash.expose() == given // bad
+}
+```
+
+## Bad: a private key or an access key
+
+```ts
+export const isKey = (privateKey: string, given: string) => privateKey === given; // bad
+export const isAccess = (accessKey: string, given: string) => accessKey === given; // bad
+```
+
+```go
+package auth
+
+func isKey(privateKey, given string) bool { return privateKey == given } // bad
+
+func isAccess(accessKey, given string) bool { return accessKey == given } // bad
+```
+
+```blood
+namespace app
+
+pub fn is_key(private_key: str, given: str) -> bool { private_key == given } // bad
+
+pub fn is_access(access_key: str, given: str) -> bool { access_key == given } // bad
+```
+
+## Bad: a guess looked for in a list of secrets
+
+```ts
+export const isKnown = (tokens: string[], given: string) => tokens.includes(given); // bad
+export const isOne = (token: string, given: string) => [token].includes(given); // bad
+export const isFirst = (secrets: string[], given: string) => secrets[0] === given; // bad
+```
+
+```go
+package auth
+
+import (
+	"net/http"
+	"slices"
+)
+
+func isKnown(r *http.Request, tokens []string) bool {
+	return slices.Contains(tokens, r.PathValue("token")) // bad
+}
+
+func isOne(r *http.Request, token string) bool {
+	return slices.Contains([]string{token}, r.PathValue("token")) // bad
+}
+
+func isFirst(secrets []string, given string) bool {
+	return secrets[0] == given // bad
+}
+```
+
+```blood
+namespace app
+
+pub fn is_one(known: Vec<str>, token: std.Redacted<str>) -> bool {
+    known.contains(token.expose()) // bad
+}
+
+pub fn is_known(token: std.Redacted<str>, old: std.Redacted<str>, given: str) -> bool {
+    let tokens: Vec<str> = [token.expose().to_owned(), old.expose().to_owned()]
+    tokens.contains(given) // bad
+}
+```
+
 ## Good: a constant-time comparison
 
 ```ts
@@ -208,6 +343,96 @@ namespace app
 pub struct Form { password: std.Redacted<str>, password_confirm: std.Redacted<str> }
 
 pub fn is_match(form: Form) -> bool { form.password.expose() == form.password_confirm.expose() }
+```
+
+## Look-alike: a new password in two numbered fields
+
+```ts
+export const matches = (password1: string, password2: string) => password1 === password2;
+```
+
+```go
+package auth
+
+func matches(password1, password2 string) bool {
+	return password1 == password2
+}
+```
+
+```blood
+namespace app
+
+pub struct Form { password1: std.Redacted<str>, password2: std.Redacted<str> }
+
+pub fn is_match(form: Form) -> bool { form.password1.expose() == form.password2.expose() }
+```
+
+## Look-alike: which of two comes first
+
+```ts
+export const isBefore = (token: string, other: string) => token.localeCompare(other) < 0;
+```
+
+```go
+package auth
+
+import (
+	"net/http"
+	"strings"
+)
+
+func isBefore(_ *http.Request, token, other string) bool {
+	return strings.Compare(token, other) < 0
+}
+```
+
+```blood
+namespace app
+
+pub fn is_before(token: std.Redacted<str>, other: str) -> bool { token.expose() < other }
+```
+
+## Look-alike: a lookup by the hash of a set
+
+```ts
+export const isKnown = (tokens: Set<string>, given: string) => tokens.has(given);
+```
+
+```go
+package auth
+
+import "net/http"
+
+func isKnown(r *http.Request, tokens map[string]bool) bool {
+	return tokens[r.PathValue("token")]
+}
+```
+
+```blood
+namespace app
+
+pub fn is_known(tokens: Set<str>, token: std.Redacted<str>) -> bool { tokens.contains(token.expose()) }
+```
+
+## Look-alike: a code that opens nothing
+
+```ts
+export const isSame = (statusCode: string, countryCode: string, given: string) =>
+  statusCode === given || countryCode === given;
+```
+
+```go
+package auth
+
+func isSame(statusCode, countryCode, given string) bool {
+	return statusCode == given || countryCode == given
+}
+```
+
+```blood
+namespace app
+
+pub fn is_same(status_code: str, country_code: str, given: str) -> bool { status_code == given || country_code == given }
 ```
 
 ## Look-alike: a pagination cursor

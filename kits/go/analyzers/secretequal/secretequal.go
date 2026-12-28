@@ -1,15 +1,20 @@
 // Package secretequal reports secrets compared with ==, !=, bytes.Equal,
-// slices.Equal, reflect.DeepEqual or strings.EqualFold, or with
-// strings.Compare or bytes.Compare next to 0. Each returns at the first byte
+// slices.Equal, reflect.DeepEqual or strings.EqualFold, with strings.Compare or
+// bytes.Compare next to 0, or looked for with slices.Contains or slices.Index.
+// Each returns at the first byte
 // that differs, so the time a comparison takes tells an attacker how much of a
 // guess was right. crypto/subtle.ConstantTimeCompare and hmac.Equal take the
 // same time for any input of a given length.
 //
 // A secret is text or bytes held in a name that says so. The name is cut into
 // words at underscores and at case changes (apiToken, auth_token, HMACKey), and
-// one word must be one of secretWords, or "api" followed by "key". A word
-// that only contains a secret word does not count, so plurals (formatTokens,
-// maxTokens) and other words (tokenizer) are not secrets. Two cases of a secret
+// one word must be one of secretWords, or "api", "access" or "private" followed
+// by "key". A number at the end (token2) changes nothing. A name that ends in a
+// code that signs someone in (otpCode, resetCode) is a secret too, and a
+// statusCode is not. A word that only contains a secret word does not count, so
+// plurals (formatTokens, maxTokens) and other words (tokenizer) are not secrets;
+// but in a file that a guess can reach, an item of a list with such a name is
+// (tokens[0], slices.Contains(tokens, given)). Two cases of a secret
 // word are not secrets either: a token after a word such as page, next, cursor
 // or sync says where a list goes on (nextPageToken, NextToken), and one after
 // idempotency which request this is; and a secret word followed by
@@ -57,7 +62,13 @@ import (
 )
 
 // secretWords are the words of a name, in lower case, that mark a secret.
-var secretWords = []string{"secret", "token", "password", "passwd", "passphrase", "signature", "hmac", "apikey"}
+var secretWords = []string{"secret", "token", "password", "passwd", "passphrase", "signature", "hmac", "apikey", "accesskey", "privatekey"}
+
+// keyWords before "key" make it a secret one.
+var keyWords = []string{"api", "access", "private"}
+
+// loginCode matches the words of a name that holds a code that signs someone in, or lets them pick a new password.
+var loginCode = regexp.MustCompile(`(?:^| )(?:[ht]?otp|passcode|(?:[ht]?otp|one time|recovery|reset|two factor|verification) code)$`)
 
 // vagueWords have other meanings where no guess arrives.
 var vagueWords = []string{"token", "signature"}
@@ -160,7 +171,10 @@ func run(pass *analysis.Pass) (any, error) {
 				isEqual := typeutil.IsFunc(fn, "bytes", "Equal") || typeutil.IsFunc(fn, "slices", "Equal") || typeutil.IsFunc(fn, "reflect", "DeepEqual") ||
 					typeutil.IsFunc(fn, "strings", "EqualFold") && !headerWord(pass.TypesInfo, stack, n)
 
-				if isEqual && len(n.Args) == 2 && comparesSecret(pass, vars, guessed, n.Args[0], n.Args[1]) {
+				isSearch := guessed && (typeutil.IsFunc(fn, "slices", "Contains") || typeutil.IsFunc(fn, "slices", "Index"))
+
+				if len(n.Args) == 2 && (isEqual && comparesSecret(pass, vars, guessed, n.Args[0], n.Args[1]) ||
+					isSearch && findsSecret(pass, vars, n.Args[0], n.Args[1])) {
 					pass.Reportf(n.Pos(), message)
 				}
 			}
@@ -333,6 +347,36 @@ func comparesSecret(pass *analysis.Pass, vars held, guessed bool, x, y ast.Expr)
 
 	return !public(pass, x) && !public(pass, y) && !typedTwice(pass, x, y) && (secretName(pass, vars, guessed, x) || secretName(pass, vars, guessed, y)) &&
 		!storedFields(pass.TypesInfo, x, y)
+}
+
+// findsSecret says whether looking for sought in list compares it with secrets:
+// tokens, or []string{cfg.Token}. The name of a secret opens nothing, and
+// nobody guesses with a value that the program holds (existingToken.Value).
+func findsSecret(pass *analysis.Pass, vars held, list, sought ast.Expr) bool {
+	if lit, ok := ast.Unparen(list).(*ast.CompositeLit); ok {
+		return slices.ContainsFunc(lit.Elts, func(item ast.Expr) bool { return comparesSecret(pass, vars, true, item, sought) })
+	}
+
+	words := pathWords(sought)
+	isLabel := len(words) > 0 && slices.Contains(labelWords, words[len(words)-1])
+
+	return listsSecrets(list) && !isLabel && !stored(sought) && !constant(pass, sought) && textual(pass.TypesInfo.TypeOf(sought)) && !public(pass, sought)
+}
+
+// listsSecrets says whether list ends in the plural of a secret: cfg.APIKeys.
+func listsSecrets(list ast.Expr) bool {
+	words := pathWords(list)
+	if len(words) == 0 {
+		return false
+	}
+
+	last := len(words) - 1
+
+	one, isPlural := strings.CutSuffix(words[last], "s")
+	words[last] = one
+	isSecret := slices.Contains(secretWords, one) || one == "key" || loginCode.MatchString(strings.Join(words, " "))
+
+	return isPlural && isSecret && secretWordsIn(words[max(0, last-1):], true)
 }
 
 // headerWord says whether strings.EqualFold looks for a word in a header, such
@@ -534,7 +578,7 @@ func sameValueFields(info *types.Info, x, y ast.Expr) bool {
 }
 
 // typedTwice says whether x and y are the variables of a password and of its
-// confirmation, both from one form, and not dbPassword, a hash or a variable of
+// confirmation, or password1 and password2, both from one form, and not dbPassword, a hash or a variable of
 // the package.
 func typedTwice(pass *analysis.Pass, x, y ast.Expr) bool {
 	first, okX := ast.Unparen(x).(*ast.Ident)
@@ -544,8 +588,9 @@ func typedTwice(pass *analysis.Pass, x, y ast.Expr) bool {
 	}
 
 	names := append(typeutil.Words(first.Name), typeutil.Words(second.Name)...)
+	isNumbered := withoutNumber(first.Name) == withoutNumber(second.Name) && containsAny(typeutil.Words(withoutNumber(first.Name)), passwordWords)
 
-	return containsAny(names, againWords) && !containsAny(names, storedWords) && !containsAny(names, untypedWords)
+	return (isNumbered || containsAny(names, againWords)) && !containsAny(names, storedWords) && !containsAny(names, untypedWords)
 }
 
 func ofPackage(pass *analysis.Pass, id *ast.Ident) bool {
@@ -641,11 +686,18 @@ func secretName(pass *analysis.Pass, vars held, guessed bool, e ast.Expr) bool {
 		name = e.Name
 	case *ast.SelectorExpr:
 		name = e.Sel.Name
+	case *ast.IndexExpr:
+		return guessed && listsSecrets(e.X)
 	case *ast.CallExpr:
 		return secretName(pass, vars, guessed, e.Fun)
 	}
 
-	return secretWordsIn(typeutil.Words(name), guessed)
+	return secretWordsIn(typeutil.Words(withoutNumber(name)), guessed)
+}
+
+// withoutNumber returns token for token2 and api_key for api_key_2.
+func withoutNumber(name string) string {
+	return strings.TrimRight(strings.TrimRight(name, "0123456789"), "_")
 }
 
 // secretWordsIn says whether the words of a name mark a secret, in a file that
@@ -655,9 +707,13 @@ func secretWordsIn(ws []string, guessed bool) bool {
 		return ws[n-1] == "hash" && containsAny(ws, hashedWords)
 	}
 
+	if loginCode.MatchString(strings.Join(ws, " ")) {
+		return true
+	}
+
 	for i, w := range ws {
 		next := i + 1
-		if w == "api" && next < len(ws) && ws[next] == "key" {
+		if slices.Contains(keyWords, w) && next < len(ws) && ws[next] == "key" {
 			w, next = "apikey", next+1
 		}
 

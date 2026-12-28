@@ -69,6 +69,7 @@ priv fn check_definition(code: [Token], program: Program, place: Place, all: Vec
                 check_transaction(code, program, home, i, mut found)
                 check_secret(code, i, mut found)
                 check_exposed(code, program, i, mut found)
+                check_member(code, program, i, mut found)
                 check_deadline(code, i, mut found)
                 check_signals(code, i, mut found)
                 check_labels(code, program, home, i, mut found)
@@ -192,16 +193,21 @@ priv fn is_shell_name(name: str) -> bool {
     }
 }
 
-/// The names that a secret goes by, also at the end of a longer name: `stripe_api_key`.
-priv const SECRETS: [str; 16] = [
+/// The names that a secret goes by, also at the end of a longer name: `stripe_api_key`. A `cert_pem` is for everyone.
+priv const SECRETS: [str; 24] = [
     "password", "passwd", "passphrase", "secret", "api_key", "apikey", "private_key", "secret_key",
     "access_token", "refresh_token", "auth_token", "bearer_token", "session_token", "api_token",
-    "client_secret", "signing_key",
+    "client_secret", "signing_key", "access_key", "otp", "otp_code", "passcode", "reset_code",
+    "verification_code", "private_key_pem", "signing_key_pem",
 ]
 
+/// `api_key2` is one more `api_key`.
 priv fn is_secret(name: str) -> bool {
+    let end = name.len()
+    while end > 0 && std.text.is_ascii_digit(name.byte(end - 1)) { end -= 1 }
+    let word = name[..if end > 0 && end < name.len() && name.byte(end - 1) == '_' { end - 1 } else { end }]
     for secret in SECRETS {
-        if name == secret || name.ends_with("_$secret") { return true }
+        if word == secret || word.ends_with("_$secret") { return true }
     }
     false
 }
@@ -226,10 +232,24 @@ priv enum Goal {
     Comparison
 }
 
+/// The headers that sign a caller in.
+priv const SIGN_IN_HEADERS: [str; 4] = ["authorization", "cookie", "proxy-authorization", "x-api-key"]
+
+/// Whether the call at `at` gives what the caller sent to sign in, `req.header("cookie")`, or all of the body,
+/// `std.bytes.to_str(req.body_bytes())`.
+priv fn is_sent_secret(code: [Token], at: u64) -> bool {
+    let (from, to) = first_argument(code, at) ?? return false
+    match code[at].text {
+        "std.bytes.to_str" | "std.bytes.to_str_ascii" => to == from + 3 && last_part(code[from].text) == "body_bytes"
+        name => last_part(name) == "header" && to == from + 1 && code[from].kind is .Text && is_one_of(code[from].text.lower(), SIGN_IN_HEADERS)
+    }
+}
+
 /// Whether the token at `at` gives the secret itself: `token.expose()`, `token.into_inner()`, or, for the log,
-/// `req.bearer()`. An answer with the caller's own token tells them nothing.
+/// `req.bearer()` and the like. An answer with the caller's own token tells them nothing.
 priv fn is_exposed(code: [Token], program: Program, at: u64, goal: Goal) -> bool {
-    if !(code[at].kind is .Name) || !is_at(code, at + 1, "(") || !is_at(code, at + 2, ")") { return false }
+    if !(code[at].kind is .Name) || !is_at(code, at + 1, "(") { return false }
+    if !is_at(code, at + 2, ")") { return goal == .Log && is_sent_secret(code, at) }
     let name = code[at].text
     match last_part(name) {
         "expose" => true
@@ -263,7 +283,7 @@ priv fn is_untouched(code: [Token], end: u64) -> bool {
 /// The name of the secret that the token at `at` gives whole, by itself or in a variable. What a variable was
 /// given last counts.
 priv fn shown_secret(code: [Token], program: Program, at: u64, goal: Goal) -> Option<str> {
-    if is_exposed(code, program, at, goal) { return if is_untouched(code, at + 3) { .Some(code[at].text.clone()) } else { .None } }
+    if is_exposed(code, program, at, goal) { return if is_untouched(code, call_end(code, at)) { .Some(code[at].text.clone()) } else { .None } }
     if !(code[at].kind is .Name) { return .None }
     // `token.clone()` is one name.
     let name = code[at].text
@@ -275,7 +295,7 @@ priv fn shown_secret(code: [Token], program: Program, at: u64, goal: Goal) -> Op
         if !is_at(code, line, name) { continue }
         let (from, to) = giver(code, line) ?? continue
         given = .None
-        for k in from..to { if is_exposed(code, program, k, goal) && opening(code, k) == opening(code, from) && (k + 3 >= to || is_untouched(code, k + 3)) { given = .Some(code[k].text.clone()) } }
+        for k in from..to { if is_exposed(code, program, k, goal) && opening(code, k) == opening(code, from) && (call_end(code, k) >= to || is_untouched(code, call_end(code, k))) { given = .Some(code[k].text.clone()) } }
     }
     given
 }
@@ -380,6 +400,34 @@ priv fn check_compared(code: [Token], program: Program, i: u64, mut found: Vec<R
         line,
         check: "secret-type",
         message: "== and != stop at the first letter that differs, so the time they take tells how much of a guess was right: write $call, or eq_bytes for bytes",
+    })
+}
+
+/// Whether a line before `i` gives the variable a list that has an exposed secret in it.
+priv fn lists_secret(code: [Token], program: Program, i: u64, name: str) -> bool {
+    for at in 1..i {
+        if !is_at(code, at, name) { continue }
+        let open = given_at(code, at) ?? continue
+        if !is_at(code, open, "[") { continue }
+        for item in open..closing(code, open) { if shown_secret(code, program, item, .Comparison) is .Some(_) { return true } }
+    }
+    false
+}
+
+/// `known.contains(token.expose())`, or a guess in a list of exposed secrets. A list is compared item by item, each
+/// with `==`. A `Set` is asked by a hash, and `line.contains(token.expose())` keeps a secret out of a text.
+priv fn check_member(code: [Token], program: Program, i: u64, mut found: Vec<Report>) {
+    let name = code[i].text
+    if last_part(name) != "contains" || is_test(code) { return }
+    let (from, to) = first_argument(code, i) ?? return
+    let owner = owner_of(name)
+    if owner.is_empty() || is_no_guess(code, program, code[from..to]) { return }
+    let is_known = ["Vec", "["].any({ list => type_of_path(code, program, owner) == list }) && compared_secret(code, program, from, to) is .Some(_)
+    if !is_known && !lists_secret(code, program, i, owner) { return }
+    found.push(Report {
+        line: code[i].line,
+        check: "secret-type",
+        message: "contains compares each item with ==, which stops at the first letter that differs, so the time it takes tells how much of a guess was right: ask each secret with eq_str(given)",
     })
 }
 
