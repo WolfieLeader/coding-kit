@@ -18,12 +18,13 @@ Read [typescript.md](references/typescript.md): install the package and name the
 
 Read [go.md](references/go.md): the `golangci-lint` profile, the pinned analyzers, the Makefile and the structural templates.
 
-## 3. SQL and infrastructure kits
+## 3. Python, SQL and infrastructure kits
 
 Set up each kit whose files the repository has, and follow its `## Quick start`:
 
 | The repository has | Kit |
 | --- | --- |
+| Python (`pyproject.toml`) | `kits/python/README.md` |
 | SQL migrations (goose or Drizzle) | `kits/sql/README.md` |
 | `.github/workflows/` | `kits/github-actions/README.md` |
 | A `Dockerfile` or a Compose file | `kits/docker/README.md` |

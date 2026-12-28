@@ -1,0 +1,688 @@
+# The kit's own rules for Python: what no Ruff rule and no ty rule reports, or reports only in part.
+# Four follow a value from where it came in, through variables and functions, to the call that
+# misuses it. Two look at one call. Each is decided in kits/python/checks.yaml.
+#
+#   opengrep scan --config opengrep/request-input.yaml --no-rewrite-rule-ids --error .
+#
+# `request-input.py` beside this file holds each rule's cases: `opengrep test` checks them.
+rules:
+  - id: python-sql-injection
+    languages: [python]
+    severity: ERROR
+    # A migration's names are its author's, and a database takes no parameter in place of one.
+    paths:
+      exclude: ["**/migrations/**", "**/alembic/versions/**"]
+    message: >-
+      A value becomes part of the SQL text here (SQL injection), so it can change what the query
+      does. Send it beside the text (`execute("... WHERE name = %s", (name,))`, or
+      `text("... WHERE name = :name")` with a dict), and take the name of a column or a table from
+      a list in the code (`COLUMNS[key]`), or through `psycopg.sql.Identifier`.
+    metadata:
+      category: security
+      cwe: "CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"
+    mode: taint
+    options: &options
+      taint_intrafile: true
+      taint_interfile: true
+      taint_interfile_depth: -1
+    # Two labels, because a function that takes a whole query, `def run(db, query: str)`, is fine:
+    # INPUT is a text that the caller chose, and BUILT a longer text that one was put into.
+    pattern-sources:
+      - &text-parameter
+        label: INPUT
+        patterns:
+          - pattern-inside: |
+              def $F(..., $P: $T, ...): ...
+          - pattern: $P
+          # A piece of a query under its own name is the whole text that a caller hands over.
+          - metavariable-regex:
+              metavariable: $P
+              regex: ^(?!(?:\w+_)?(?:sql|query|where|clause|fragment|ddl|definition|condition|predicate|script|command|cmd)s?$)
+          - metavariable-regex:
+              metavariable: $T
+              regex: &texts ^(?!.*(?:\bLiteral\[|\bDepends\())(?!.*pattern=r?["']\^\[[\\\w-]+\][+*?{}\d,]*\$["']).*\b(?:str|Any|object)\b
+      - &request
+        label: INPUT
+        pattern-either: &request-object
+          - patterns:
+              - &parts
+                pattern-either:
+                  - pattern: $R.query_params
+                  - pattern: $R.path_params
+                  - pattern: $R.headers
+                  - pattern: $R.cookies
+                  - pattern: $R.url
+                  - pattern: $R.body()
+                  - pattern: $R.json()
+                  - pattern: $R.form()
+                  - pattern: $R.stream()
+                  - pattern: $R.receive_text()
+                  - pattern: $R.receive_json()
+                  - pattern: $R.receive_bytes()
+              - metavariable-regex:
+                  metavariable: $R
+                  regex: ^(?:self\.)?(?:req|request|ws|websocket)$
+          - patterns:
+              - pattern-inside: |
+                  def $F(..., $R: $KIND, ...): ...
+              - *parts
+              - metavariable-regex:
+                  metavariable: $KIND
+                  regex: ^(?:\w+\.)*(?:Request|WebSocket)$
+          # A field of a Pydantic model in this file that a route takes as its body or its query
+          - patterns:
+              - pattern-inside: |
+                  class $MODEL($BASE):
+                    ...
+                    $FIELD: $T
+                    ...
+                  ...
+              - pattern-inside: |
+                  @$APP.$METHOD(...)
+                  def $F(..., $P: $MODEL, ...): ...
+              - pattern: $P.$FIELD
+              - &route
+                metavariable-regex:
+                  metavariable: $METHOD
+                  regex: ^(?:get|post|put|patch|delete|head|options|trace|route|api_route|websocket)$
+              - metavariable-regex:
+                  metavariable: $T
+                  regex: &sent-texts ^(?!.*(?:\bLiteral\[|\bDepends\())(?!.*pattern=r?["']\^\[[\\\w-]+\][+*?{}\d,]*\$["']).*\b(?:str|Any|object|HttpUrl|AnyUrl|AnyHttpUrl)\b
+          # The same for a model from another file, which only its name tells from a service. The type
+          # of a field is not known here, and most that are named `id` hold a number or a UUID.
+          - patterns:
+              - pattern-inside: |
+                  @$APP.$METHOD(...)
+                  def $F(..., $P: $MODEL, ...): ...
+              - pattern: $P.$FIELD
+              - *route
+              - metavariable-regex:
+                  metavariable: $MODEL
+                  regex: ^(?:Annotated\[)?\w*(?:In|Input|Create|Update|Patch|Body|Payload|Form|Filters?|Query|Params|Request)\b(?<!^Request)(?!.*\bDepends\()
+              - metavariable-regex:
+                  metavariable: $FIELD
+                  regex: ^(?!(?:\w+_)?(?:id|uuid)$|model_)
+      - &built
+        label: BUILT
+        requires: INPUT
+        pattern-either:
+          - pattern: f"...{$X}..."
+          - pattern: $A + $B
+          - pattern: $A % $B
+          - pattern: $A.format(...)
+          - pattern: '"...".join(...)'
+          - pattern: $A.replace(...)
+      - &added
+        label: BUILT
+        by-side-effect: true
+        patterns:
+          - pattern: $TEXT += $MORE
+          - focus-metavariable: $TEXT
+      # `text(f"...")` is reported by itself, and what runs it isn't one more.
+      - label: REPORTED
+        pattern-either:
+          - pattern: sqlalchemy.text(...)
+          - pattern: psycopg.sql.SQL(...)
+    pattern-sanitizers:
+      # A number, a UUID or a date can't hold a quote, a slash or a host.
+      - &number
+        patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(?:int|float|bool|(?:uuid\.)?UUID|(?:decimal\.)?Decimal|(?:datetime\.)?(?:date|datetime)\.fromisoformat)$
+      # `$F(...)` doesn't match len(), which Opengrep reads as an operator.
+      - &length
+        pattern: len(...)
+      # What a lookup gives back is a record of ours, and not the text that it was looked up by.
+      - &lookup
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $STORE.$FIND(...)
+                  - metavariable-regex:
+                      metavariable: $FIND
+                      regex: ^_?(?:find|fetch|load|lookup|query|one|first|exists|count|find_\w+|fetch_\w+|load_\w+|lookup_\w+|get_\w+)$
+              # `client.get(url)` is no lookup, and `data.get("url")` reads the caller's own text.
+              - patterns:
+                  - pattern: $STORE.get(...)
+                  - metavariable-regex:
+                      metavariable: $STORE
+                      regex: ^(?:\w+\.)*(?:_?(?:\w+_)?(?:repo|repository|store|storage|dao|crud|cache|service|db)|[A-Z]\w*[a-z]\w*)$
+              - patterns:
+                  - pattern: $STORE.get($MODEL, $KEY, ...)
+                  - metavariable-regex:
+                      metavariable: $MODEL
+                      regex: ^(?:\w+\.)*[A-Z]\w*$
+              - patterns:
+                  - pattern: $FIND(...)
+                  - metavariable-regex:
+                      metavariable: $FIND
+                      regex: ^_?(?:find|fetch|load|lookup|get)_\w+$
+      # A hash holds sixteen letters and digits, whatever the text was.
+      - &digest
+        pattern: $HASH.hexdigest()
+      # The entry of a table that the code wrote. The key can't choose what is in there.
+      - &table-key
+        patterns:
+          - pattern-inside: $TABLE[$KEY]
+          - focus-metavariable: $KEY
+      - &table-get
+        patterns:
+          - pattern-inside: $TABLE.get($KEY, ...)
+          - focus-metavariable: $KEY
+          - metavariable-regex:
+              metavariable: $TABLE
+              regex: ^(?:\w+\.)*_?[A-Z][A-Z0-9_]*$
+      # `if x not in COLUMNS: raise ...` before it, or `if x in COLUMNS: ...` around it. The list has to
+      # be ours: a constant, a setting or a literal, and not one that the caller sent.
+      - &listed
+        patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if $X not in $LIST:
+                    ...
+                    raise ...
+                  ...
+              - pattern-inside: |
+                  if $X not in $LIST:
+                    ...
+                    return ...
+                  ...
+              - pattern-inside: |
+                  if $X in $LIST:
+                    ...
+          - metavariable-regex:
+              metavariable: $LIST
+              regex: ^(?:(?:\w+\.)*_?[A-Z][A-Z0-9_]*|(?:self\.)?_?(?:settings|config)\.\w+|(?:frozenset\(|set\()?[({\[]\s*["'][^+]*)$
+          - pattern: $X
+      # A quoted name, and values that travel beside the text.
+      - pattern: psycopg.sql.Identifier(...)
+      - pattern: psycopg.sql.Literal(...)
+      - pattern: psycopg.sql.Placeholder(...)
+      - pattern: sqlalchemy.bindparam(...)
+      - pattern: sqlalchemy.quoted_name(...)
+      - pattern: sqlalchemy.select(...)
+      - pattern: sqlalchemy.func.$NAME(...)
+      - patterns:
+          - pattern: $STATEMENT.$PART(...)
+          - metavariable-regex:
+              metavariable: $PART
+              regex: ^(?:where|filter|filter_by|order_by|group_by|limit|offset|select_from|options|having|values|on_conflict_do_update|like|ilike|in_|contains|startswith|endswith|match|op|bindparams|params)$
+      # One placeholder for each value: `", ".join("%s" for _ in ids)`
+      - pattern: '"...".join("..." for $ITEM in ...)'
+      - pattern: '"...".join(["..." for $ITEM in ...])'
+      # Its number is ours: `", ".join(f":id{i}" for i, _ in enumerate(ids))`
+      - patterns:
+          - pattern-either:
+              - pattern-inside: (... for $INDEX, $ITEM in enumerate(...))
+              - pattern-inside: "[... for $INDEX, $ITEM in enumerate(...)]"
+          - pattern: $INDEX
+    pattern-sinks:
+      - requires: INPUT and BUILT and not REPORTED
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: $DB.execute($QUERY, ...)
+                      - pattern: $DB.executemany($QUERY, ...)
+                      - pattern: $DB.executescript($QUERY, ...)
+                      - pattern: $DB.exec_driver_sql($QUERY, ...)
+                      - pattern: $DB.execute(query=$QUERY, ...)
+                  - metavariable-regex:
+                      metavariable: $DB
+                      regex: (?i)^(?!.*(?:executor|runner|command|cmd|workflow|tool|agent|ssh|shell|task|handler|plugin|client)(?:\(\))?$)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $DB.stream($QUERY, ...)
+                      - pattern: $DB.copy($QUERY, ...)
+                      - pattern: $DB.scalar($QUERY, ...)
+                      - pattern: $DB.scalars($QUERY, ...)
+                  - metavariable-regex:
+                      metavariable: $DB
+                      regex: (?i)(?:db|conn|connection|cur|cursor|session|tx)$
+          # Opengrep doesn't look at a sink inside another one.
+          - pattern-not: $DB.$RUN(sqlalchemy.text(...), ...)
+          - pattern-not: $DB.$RUN(psycopg.sql.SQL(...), ...)
+          - focus-metavariable: $QUERY
+      - requires: INPUT and BUILT
+        patterns:
+          - pattern-either:
+              - pattern: sqlalchemy.text($QUERY, ...)
+              - pattern: sqlalchemy.literal_column($QUERY, ...)
+              - pattern: psycopg.sql.SQL($QUERY)
+          - focus-metavariable: $QUERY
+
+  - id: python-command-injection
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A value becomes part of a shell script here (command injection), so a `;` or a `$(...)` in it
+      runs another program. Start the program itself, with the value as one of its arguments and
+      after `--` (`subprocess.run(["ls", "--", folder], check=True)`, or
+      `asyncio.create_subprocess_exec("ls", "--", folder)`).
+    metadata:
+      category: security
+      cwe: "CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"
+    mode: taint
+    options: *options
+    pattern-sources:
+      - *text-parameter
+      - *request
+      - *built
+      - *added
+      # What a stranger sends to a route: its text parameters, an upload's file name, and the request.
+      - &stranger
+        label: REQUEST
+        pattern-either:
+          - pattern-either: *request-object
+          - patterns:
+              - pattern-inside: |
+                  @$APP.$METHOD(...)
+                  def $F(..., $P: $T, ...): ...
+              - pattern: $P
+              - *route
+              - metavariable-regex:
+                  metavariable: $T
+                  regex: *sent-texts
+          - patterns:
+              - pattern-inside: |
+                  def $F(..., $P: $T, ...): ...
+              - pattern: $P.filename
+              - &upload
+                metavariable-regex:
+                  metavariable: $T
+                  regex: .*\bUploadFile\b
+          # Each file of a `files: list[UploadFile]`
+          - patterns:
+              - pattern-inside: |
+                  def $F(..., $FILES: $T, ...): ...
+              - pattern-either:
+                  - pattern-inside: |
+                      for $P in $FILES:
+                        ...
+                  - pattern-inside: |
+                      for $INDEX, $P in enumerate($FILES, ...):
+                        ...
+                  - pattern-inside: "[... for $P in $FILES]"
+              - pattern: $P.filename
+              - *upload
+    pattern-sanitizers:
+      - *number
+      - *length
+      - *lookup
+      - *digest
+      - *table-key
+      - *table-get
+      - *listed
+      - pattern: shlex.quote(...)
+      - pattern: shlex.join(...)
+    pattern-sinks:
+      # `shell=True`, os.system and os.popen belong to Ruff's S602, S604 and S605.
+      - requires: &pasted (INPUT and BUILT) or REQUEST
+        patterns:
+          - pattern-either:
+              - pattern: asyncio.create_subprocess_shell($SCRIPT, ...)
+              - pattern: $LOOP.subprocess_shell($PROTOCOL, $SCRIPT, ...)
+              # Paramiko and AsyncSSH: the server hands the text to the user's shell.
+              - pattern: $SSH.exec_command($SCRIPT, ...)
+              - patterns:
+                  - pattern-either:
+                      # The command itself, wherever it goes: into a variable, or to `args=`.
+                      - pattern: "[..., $SHELL, $FLAG, $SCRIPT, ...]"
+                      - pattern: (..., $SHELL, $FLAG, $SCRIPT, ...)
+                      - pattern: asyncio.create_subprocess_exec(..., $SHELL, $FLAG, $SCRIPT, ...)
+                  - metavariable-regex:
+                      metavariable: $SHELL
+                      regex: ^["'](?:/(?:usr/)?bin/)?(?:sh|bash|dash|zsh|ksh|cmd(?:\.exe)?|powershell(?:\.exe)?|pwsh)["']$
+                  - metavariable-regex:
+                      metavariable: $FLAG
+                      regex: ^["'](?:-\w*c|/[cC]|-Command)["']$
+          - focus-metavariable: $SCRIPT
+
+  - id: python-ssrf
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Request input decides where this request goes (SSRF), so a caller can reach internal services
+      or cloud metadata. Keep the origin fixed and put the input in the path only
+      (`f"https://api.example.com/items/{quote(item, safe='')}"`), or check
+      `urlsplit(url).hostname` against a list in the code before the request.
+    metadata:
+      category: security
+      cwe: "CWE-918: Server-Side Request Forgery (SSRF)"
+    mode: taint
+    options: *options
+    pattern-sources:
+      - *stranger
+    pattern-sanitizers:
+      - *number
+      - *length
+      - *lookup
+      - *digest
+      - *table-key
+      - *table-get
+      - *listed
+      # An address whose origin is written out (`https://api.example.com/...`), or a path with a first
+      # segment written out (`/items/...`). Input after it can't change the host. A path that starts
+      # with input can, as `//evil.example`.
+      - patterns:
+          - pattern: $TEXT
+          - metavariable-regex:
+              metavariable: $TEXT
+              regex: ^[rRfF]{0,2}["']{1,3}(?:https?://[^/{}%"'\s]+/|/[^/{}%"'\s])
+      - patterns:
+          - pattern: $ORIGIN + $REST
+          - metavariable-regex:
+              metavariable: $ORIGIN
+              regex: ^["'](?:https?://[^/%"'\s]+/|/[^/%"'\s])
+      # `f"{base}/items/{item}"` and `base + "/items/" + item`: the item is after the host, and a
+      # base that came from the caller is still reported.
+      - patterns:
+          - pattern-inside: $TEXT
+          - metavariable-regex:
+              metavariable: $TEXT
+              regex: ^[rRfF]{1,2}["']{1,3}\{[^{}]+\}/
+          - pattern-inside: f"{$BASE}...{$ITEM}..."
+          - focus-metavariable: $ITEM
+      - patterns:
+          - pattern-inside: $BASE + "$SLASH" + $ITEM
+          - metavariable-regex:
+              metavariable: $SLASH
+              regex: ^/
+          - focus-metavariable: $ITEM
+      - pattern: urllib.parse.quote(..., safe="", ...)
+      - pattern: urllib.parse.quote_plus(...)
+      - pattern: urllib.parse.urlencode(...)
+      # Code that branches on the host checked it: on the parts, or on the text that they came from.
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      if <... $PARTS.$HOST ...>: ...
+                      ...
+                  - pattern: $PARTS
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          $PARTS = $PARSE($TEXT)
+                          ...
+                          if <... $PARTS.$HOST ...>: ...
+                          ...
+                      - pattern-inside: |
+                          if <... $PARSE($TEXT).$HOST ...>: ...
+                          ...
+                  - pattern: $TEXT
+          - metavariable-regex:
+              metavariable: $HOST
+              regex: ^(?:host|hostname|netloc)$
+      - patterns:
+          - pattern: $CHECK(...)
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: ^(?:\w+\.)*_?(?:safe|allowed|checked|ensure_allowed|ensure_safe)_(?:url|origin|host)$
+    pattern-sinks:
+      - requires: REQUEST
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - &send
+                    pattern-either:
+                      - patterns:
+                          - pattern: $HTTP.$SEND($URL, ...)
+                          - metavariable-regex:
+                              metavariable: $SEND
+                              regex: ^(?:get|post|put|patch|delete|head|options)$
+                      - pattern: $HTTP.request($VERB, $URL, ...)
+                      - pattern: $HTTP.stream($VERB, $URL, ...)
+                      - pattern: $HTTP.build_request($VERB, $URL, ...)
+                      - patterns:
+                          - pattern: $HTTP.$SEND(..., url=$URL, ...)
+                          - metavariable-regex:
+                              metavariable: $SEND
+                              regex: ^(?:get|post|put|patch|delete|head|options|request|stream|build_request)$
+                  # The client of a store takes a key: `redis_client.get(f"user:{user_id}")`.
+                  - metavariable-regex:
+                      metavariable: $HTTP
+                      regex: ^(?!(?:\w+\.)*(?:\w+_)?_?(?:redis|valkey|cache|s3|kv|db)_client$)(?:httpx2?|requests|(?:\w+\.)*_?(?:\w+_)?(?:client|http))$
+              # A session of SQLAlchemy has a get() and a delete() too.
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          import requests
+                          ...
+                      - pattern-inside: |
+                          import aiohttp
+                          ...
+                  - *send
+                  - metavariable-regex:
+                      metavariable: $HTTP
+                      regex: ^(?!(?:\w+\.)*(?:\w+_)?_?(?:db|database)_session$)(?:\w+\.)*_?(?:\w+_)?session$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          with httpx.Client(...) as $HTTP:
+                            ...
+                      - pattern-inside: |
+                          async with httpx.AsyncClient(...) as $HTTP:
+                            ...
+                  - *send
+              - pattern: httpx.Client(..., base_url=$URL, ...)
+              - pattern: httpx.AsyncClient(..., base_url=$URL, ...)
+              - pattern: urllib.request.urlopen($URL, ...)
+              - pattern: urllib.request.urlopen(..., url=$URL, ...)
+              - pattern: urllib.request.Request($URL, ...)
+              - pattern: urllib.request.Request(..., url=$URL, ...)
+              - pattern: websockets.connect($URL, ...)
+              - pattern: socket.create_connection(($URL, ...), ...)
+              - pattern: asyncio.open_connection($URL, ...)
+          - focus-metavariable: $URL
+
+  - id: python-path-traversal
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Request input reaches this file path (path traversal), so `../` or an absolute path reads or
+      writes outside the folder you meant. Use `Path(name).name` for a file name, or resolve the
+      path and check `resolved.is_relative_to(ROOT)` before you use it.
+    metadata:
+      category: security
+      cwe: "CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"
+    mode: taint
+    options: *options
+    pattern-sources:
+      - *stranger
+    pattern-sanitizers:
+      - *number
+      - *length
+      - *lookup
+      - *digest
+      - *table-key
+      - *table-get
+      - *listed
+      # The last part of a path has no folder in it.
+      - pattern: os.path.basename(...)
+      # Nor has its suffix.
+      - pattern: os.path.splitext(...)[1]
+      - patterns:
+          - pattern-inside: |
+              $STEM, $SUFFIX = os.path.splitext(...)
+              ...
+          - pattern: $SUFFIX
+      - patterns:
+          - pattern-either:
+              - pattern: $PATH(...).name
+              - pattern: $PATH(...).stem
+              - pattern: $PATH(...).suffix
+          - metavariable-regex:
+              metavariable: $PATH
+              regex: ^(?:pathlib\.)?Pure(?:Posix|Windows)?Path$|^(?:pathlib\.|anyio\.)?Path$
+      # Without resolve() the check is worth nothing: `/srv/files/../key` is "relative to" /srv/files.
+      - patterns:
+          - pattern-inside: |
+              $FILE = $JOINED.resolve(...)
+              ...
+              if <... $FILE.is_relative_to(...) ...>: ...
+              ...
+          - pattern: $FILE
+      - patterns:
+          - pattern-inside: |
+              $FILE = $JOINED.resolve(...)
+              ...
+              $FILE.relative_to(...)
+              ...
+          - pattern: $FILE
+      # `if not re.fullmatch(r"[\w-]+", name): raise ...`, with no slash and no two dots in the pattern
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if not re.fullmatch($WORD, $NAME, ...):
+                    ...
+                    raise ...
+                  ...
+              - pattern-inside: |
+                  if not re.fullmatch($WORD, $NAME, ...):
+                    ...
+                    return ...
+                  ...
+              - pattern-inside: |
+                  if re.fullmatch($WORD, $NAME, ...):
+                    ...
+          - metavariable-regex:
+              metavariable: $WORD
+              regex: ^r?["'](?:\[(?:\\[wd]|[\w-])+\]|\\[wd]|[\w-]|[+*?]|\{\d+(?:,\d*)?\}|\\\.(?:\w+(?![\w*?{])|\((?:\?:)?\w+(?:\|\w+)*\)(?![*?{])))+["']$
+          - pattern: $NAME
+      - patterns:
+          - pattern: $CHECK(...)
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: ^(?:\w+\.)*_?(?:safe_path|safe_join|resolve_inside|resolve_within|secure_filename)$
+    pattern-sinks:
+      - requires: REQUEST
+        patterns:
+          - pattern-either:
+              - pattern: open($FILE, ...)
+              - pattern: open(..., file=$FILE, ...)
+              - pattern: anyio.open_file($FILE, ...)
+              - pattern: aiofiles.open($FILE, ...)
+              - pattern: starlette.responses.FileResponse($FILE, ...)
+              - pattern: starlette.responses.FileResponse(..., path=$FILE, ...)
+              - pattern: fastapi.responses.FileResponse($FILE, ...)
+              - pattern: fastapi.responses.FileResponse(..., path=$FILE, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: os.$DO($FILE, ...)
+                      - pattern: shutil.$DO($FILE, ...)
+                      - pattern: shutil.$DO($FROM, $FILE, ...)
+                      - pattern: os.$DO($FROM, $FILE, ...)
+                  - metavariable-regex:
+                      metavariable: $DO
+                      regex: ^(?:open|remove|unlink|rmdir|removedirs|mkdir|makedirs|rename|replace|listdir|scandir|chmod|chown|symlink|link|truncate|copy|copy2|copyfile|copytree|move|rmtree)$
+              - patterns:
+                  - pattern: $FILE.$DO(...)
+                  - metavariable-regex:
+                      metavariable: $DO
+                      regex: ^(?:read_text|read_bytes|write_text|write_bytes|open|unlink|mkdir|rmdir|iterdir|rename|touch|symlink_to|hardlink_to)$
+              # A dict and a list have a copy() too, and theirs takes no argument.
+              - patterns:
+                  - pattern-either:
+                      - pattern: $FILE.$DO($TO, ...)
+                      - pattern: $FILE.$DO(..., target=$TO, ...)
+                      - pattern: $FILE.$DO(..., target_dir=$TO, ...)
+                  - metavariable-regex:
+                      metavariable: $DO
+                      regex: ^(?:copy|copy_into|move|move_into)$
+          - focus-metavariable: $FILE
+
+  - id: python-tls-verify-off
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Nothing checks who the server is, so anyone on the way can answer as it and read every
+      request. Leave the check on, and add a private authority to the ones that are trusted:
+      `ssl.create_default_context(cafile="ca.pem")`.
+    metadata:
+      category: security
+      cwe: "CWE-295: Improper Certificate Validation"
+    # `verify=False` belongs to Ruff's S501, and ssl._create_unverified_context() to S323.
+    pattern-either:
+      - patterns:
+          - pattern: $SESSION.verify = False
+          - metavariable-regex:
+              metavariable: $SESSION
+              regex: ^(?:\w+\.)*_?(?:\w+_)?(?:session|http)$
+      - pattern: $CONTEXT.verify_mode = ssl.CERT_NONE
+      # CERT_NONE needs this line before it, and one report is enough for the two.
+      - patterns:
+          - pattern: $CONTEXT.check_hostname = False
+          - pattern-not-inside: |
+              $CONTEXT.check_hostname = False
+              ...
+              $CONTEXT.verify_mode = ssl.CERT_NONE
+      - pattern: ssl._create_default_https_context = ssl._create_unverified_context
+      # The same through a constant, `VERIFY = False`, which S501 doesn't follow.
+      - patterns:
+          - pattern-either:
+              - pattern: httpx.$CALL(..., verify=False, ...)
+              - pattern: requests.$CALL(..., verify=False, ...)
+          - pattern: $ANY(..., verify=$SWITCH, ...)
+          - metavariable-regex:
+              metavariable: $SWITCH
+              regex: ^(?!False$)
+      - pattern: aiohttp.TCPConnector(..., ssl=False, ...)
+      - pattern: $CALL(..., cert_reqs=ssl.CERT_NONE, ...)
+      - pattern: $CALL(..., cert_reqs="CERT_NONE", ...)
+
+  - id: python-http-timeout
+    languages: [python]
+    severity: ERROR
+    message: >-
+      This call has no deadline, so a server that stops answering holds it, and the request that
+      waits for it, forever. Pass one in seconds: `timeout=5`. For a stream that may stay quiet, keep
+      the others: `httpx.Timeout(5, read=None)`.
+    metadata:
+      category: correctness
+      cwe: "CWE-1088: Synchronous Access of Remote Resource without Timeout"
+    # `httpx.get(url, timeout=None)`, `httpx.Client(timeout=None)` and a `requests.get(url)` without one
+    # belong to Ruff's S113.
+    pattern-either:
+      - pattern: httpx.Timeout(None)
+      - pattern: httpx.Timeout(timeout=None)
+      - patterns:
+          - pattern-either:
+              - pattern: $HTTP.$SEND(..., timeout=None, ...)
+              - pattern: $HTTP.timeout = None
+          - metavariable-regex:
+              metavariable: $HTTP
+              regex: ^(?:\w+\.)*_?(?:\w+_)?(?:client|http|session)$
+      - patterns:
+          - pattern-either:
+              - pattern: $SESSION.$SEND(...)
+              - pattern: requests.Session().$SEND(...)
+          - pattern-inside: |
+              import requests
+              ...
+          - pattern-not: $SESSION.$SEND(..., timeout=$SECONDS, ...)
+          - pattern-not: $SESSION.$SEND(..., **$OPTIONS)
+          - metavariable-regex:
+              metavariable: $SESSION
+              regex: ^(?!request\.|(?:\w+\.)*(?:\w+_)?_?(?:db|database)_session$)(?:(?:\w+\.)*_?(?:\w+_)?session|requests\.Session\(\))$
+          - metavariable-regex:
+              metavariable: $SEND
+              regex: ^(?:get|post|put|patch|delete|head|options|request)$
+      # The standard library waits for good when nobody says how long.
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: socket.create_connection($ADDRESS, ...)
+                  - pattern-not: socket.create_connection($ADDRESS, $SECONDS, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: smtplib.SMTP($HOST, ...)
+                      - pattern: smtplib.SMTP_SSL($HOST, ...)
+                      - pattern: smtplib.SMTP()
+                      - pattern: imaplib.IMAP4_SSL(...)
+                      - pattern: poplib.POP3_SSL(...)
+                      - pattern: ftplib.FTP_TLS(...)
+          - pattern-not: $CALL(..., timeout=$SECONDS, ...)
+          - pattern-not: $CALL(..., **$OPTIONS)

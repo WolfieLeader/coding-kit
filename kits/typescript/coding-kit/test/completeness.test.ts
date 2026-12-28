@@ -349,17 +349,17 @@ describe("upstream rule completeness", () => {
         .readdirSync(path.join(kits, dir))
         .filter((file) => file !== "README.md")
         .map((file) => [path.basename(file, ".md"), severityOf(read(`${dir}/${file}`))]);
-    const [, ...sections] = read("blood/RULES.md").split(/^## /m);
+    const sections = ["blood/RULES.md", "python/RULES.md"].flatMap((file) => read(file).split(/^## /m).slice(1));
     const inTables = new Map([
       ...pagesIn("go/analyzers/docs"),
       ...sections
         .map((text): [string, string | undefined] => [text.slice(0, text.indexOf("\n")), severityOf(text)])
-        .filter(([name]) => name !== "Rules of `blood lint`"),
+        .filter(([name]) => !name.startsWith("Rules of ")),
     ]);
     const all = [...pagesIn("typescript/coding-kit/docs/rules"), ...inTables];
     expect(all.filter(([, severity]) => severity === undefined || !scale.has(severity))).toEqual([]);
 
-    const tables = `${read("go/analyzers/README.md")}${read("blood/README.md")}`;
+    const tables = `${read("go/analyzers/README.md")}${read("blood/README.md")}${read("python/README.md")}`;
     const rows = [...tables.matchAll(/^\| \[`([a-z\d-]+)`\]\(\S+\) \| ([^|]+) \|/gm)];
     expect(new Map(rows.map(([, name = "", severity]) => [name, severity]))).toEqual(inTables);
   });

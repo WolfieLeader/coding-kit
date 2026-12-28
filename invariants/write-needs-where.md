@@ -4,6 +4,8 @@ An `UPDATE` or a `DELETE` with no `WHERE` changes every row, and it looks the sa
 
 Checked by `drizzle-write-needs-where` (TypeScript), nothing yet (Go) and `sql-all-rows` (Blood).
 
+> **No Python case:** its kit has no rule to compare yet.
+
 ## Bad: a delete of every row
 
 ```ts

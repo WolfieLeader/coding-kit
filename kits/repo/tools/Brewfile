@@ -37,3 +37,6 @@ brew "pnpm"
 # direct: tflint-ruleset-aws
 # direct: tflint-ruleset-google
 # direct: tflint-ruleset-azurerm
+# direct: uv
+# direct: ruff
+# direct: ty

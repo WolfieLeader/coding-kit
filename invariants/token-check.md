@@ -4,6 +4,8 @@ The middle part of a JSON Web Token is plain text that anyone can write. Only th
 
 Checked by `require-token-checks` (TypeScript), `tokencheck` (Go) and `token-expiry` (Blood).
 
+> **No Python case:** its kit has no rule to compare yet.
+
 ## Bad: the token is read and nothing is checked
 
 ```ts

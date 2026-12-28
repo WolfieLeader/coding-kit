@@ -17,6 +17,7 @@ on:
       - kits/github-actions/**
       - kits/go/**
       - kits/kubernetes/**
+      - kits/python/**
       - kits/repo/tools/**
       - kits/sql/**
       - kits/terraform/**

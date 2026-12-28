@@ -64,6 +64,13 @@ describe("selectSteps", () => {
     ["kits/go/validate/go.mod", "go test (kits/go/analyzers)"],
     // kits/go/atlas_test.go reads the projects that a pick cites.
     ["atlases/go-lint/lint-patterns.md", "go test (root)"],
+    // kits/python's tests lint the starter, and its script runs it with its packages.
+    ["kits/python/templates/app/src/app/main.py", "go test (root)"],
+    ["kits/python/templates/app/uv.lock", "python starter"],
+    ["kits/python/templates/Makefile", "python starter"],
+    ["kits/python/test-app.sh", "python starter"],
+    ["kits/python/profiles/service.pyproject.toml", "invariants"],
+    ["kits/python/opengrep/request-input.yaml", "invariants"],
     // .github/scripts/verify.ts runs its steps with these two.
     ["kits/repo/verify/verify.ts", "verify unit tests"],
     ["kits/repo/verify/suite-lock.ts", "verify unit tests"],
@@ -209,6 +216,10 @@ describe("selectSteps", () => {
     expect(go.filter((step) => !step.name.startsWith("go test ("))).toEqual([]);
   });
 
+  it("runs the Python starter in a part of its own, because it installs packages", () => {
+    expect(selectSteps(undefined, "python").map((step) => step.name)).toEqual(["python starter"]);
+  });
+
   it.each([
     ["a part that does not exist", "--part=go", 2, 'unknown part "go"'],
     ["a part with no name", "--part=", 2, 'unknown part ""'],
@@ -260,6 +271,7 @@ describe("selectSteps", () => {
       "opengrep",
       "blood test",
       "invariants",
+      "python starter",
     ]) {
       expect(fullSteps.find((step) => step.name === name)?.suite, name).toBe(true);
     }
@@ -302,6 +314,7 @@ describe("the secret scan", () => {
       [process.execPath, resolve(root, "kits/repo/verify/verify.ts"), "--base=origin/main", "--part=betterleaks"],
     ],
     ["kits/go/templates/Makefile", commandIn("kits/go/templates/Makefile")],
+    ["kits/python/templates/Makefile", commandIn("kits/python/templates/Makefile")],
     ["kits/github-actions/templates/security.yml", commandIn("kits/github-actions/templates/security.yml")],
   ])("of %s finds a secret that only a merge commit adds", (_, [program = "", ...args]) => {
     const dir = mkdtempSync(join(tmpdir(), "merge-secret-"));

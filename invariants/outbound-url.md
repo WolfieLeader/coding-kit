@@ -2,7 +2,7 @@
 
 A server that fetches any address it is given also fetches the ones only it can reach: the cloud's metadata service and every internal API. Choose the host in the code.
 
-Checked by `coding-kit.ssrf` (TypeScript), `G704` (Go) and `request-url` (Blood).
+Checked by `coding-kit.ssrf` (TypeScript), `G704` (Go), `python-ssrf` (Python) and `request-url` (Blood).
 
 ## Bad: the caller sends the address
 
@@ -35,6 +35,18 @@ func proxy(w http.ResponseWriter, r *http.Request, client *http.Client) {
 	defer got.Body.Close()
 	w.WriteHeader(got.StatusCode)
 }
+```
+
+```py
+import httpx
+from fastapi import FastAPI
+
+app = FastAPI()
+
+
+@app.get("/proxy")
+def proxy(url: str) -> int:
+    return httpx.get(url).status_code  # bad
 ```
 
 ```blood
@@ -92,6 +104,28 @@ func send(w http.ResponseWriter, r *http.Request, client *http.Client) {
 
 > **Go differs:** gosec follows what the request's own methods return, and not a body that is decoded into a struct.
 
+```py
+import httpx
+from fastapi import FastAPI
+from pydantic import BaseModel
+
+app = FastAPI()
+
+
+class Hook(BaseModel):
+    url: str
+
+
+class Body(BaseModel):
+    hook: Hook
+
+
+@app.post("/hook")
+def send(body: Body) -> int:
+    url = body.hook.url
+    return httpx.post(url).status_code  # bad
+```
+
 ```blood
 namespace app
 
@@ -142,6 +176,18 @@ func rate(w http.ResponseWriter, r *http.Request, client *http.Client) {
 }
 ```
 
+```py
+import httpx
+from fastapi import FastAPI
+
+app = FastAPI()
+
+
+@app.get("/rate")
+def rate(base: str = "EUR") -> int:
+    return httpx.get("https://rates.example.com/v1/latest", params={"base": base}).status_code
+```
+
 ```blood
 namespace app
 
@@ -182,6 +228,21 @@ func health(ctx context.Context, c config, client *http.Client) (int, error) {
 	defer got.Body.Close()
 	return got.StatusCode, nil
 }
+```
+
+```py
+from dataclasses import dataclass
+
+import httpx
+
+
+@dataclass(frozen=True)
+class Config:
+    url: str
+
+
+def health(config: Config) -> bool:
+    return httpx.get(config.url).is_success
 ```
 
 ```blood

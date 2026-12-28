@@ -4,6 +4,8 @@ SHA-256 is made to be fast. With a leaked table, one graphics card tries billion
 
 Checked by `no-weak-crypto` (TypeScript), `passwordhash` (Go) and `weak-crypto` (Blood).
 
+> **No Python case:** `S324` reports MD5 and SHA-1, and nothing asks for a slow hash yet.
+
 ## Bad: SHA-256 of a password
 
 ```ts

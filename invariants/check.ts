@@ -2,28 +2,38 @@
 /**
  * Runs every kit on the cases in this folder, and fails when a kit's answer is not the written one.
  *
- *   node invariants/check.ts [invariant]
+ *   node invariants/check.ts [invariant...]
  */
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 
 import type { Found } from "../corpus/lint.ts";
 import { gapProblem, type Invariant, type Language, LANGUAGES, parseInvariant, problem } from "./cases.ts";
-import { blood, go, typeScript } from "./kits.ts";
+import { blood, go, python, typeScript } from "./kits.ts";
 
-const [only] = process.argv.slice(2);
+const only = process.argv.slice(2);
 const invariants = new Map<string, Invariant>();
 for (const file of readdirSync(import.meta.dirname).toSorted()) {
   const name = file.replace(/\.md$/, "");
-  if (name === file || name === "README" || (only !== undefined && only !== name)) continue;
+  if (name === file || name === "README" || (only.length > 0 && !only.includes(name))) continue;
   try {
     invariants.set(name, parseInvariant(readFileSync(join(import.meta.dirname, file), "utf8")));
   } catch (error) {
     throw new Error(`invariants/${file}`, { cause: error });
   }
 }
-if (invariants.size === 0) throw new Error(`No invariant named "${only ?? ""}"`);
+const unknown = only.filter((name) => !invariants.has(name));
+if (unknown.length > 0) throw new Error(`No invariant named ${unknown.join(", ")}`);
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "invariants-")));
 /** The folder that a kit runs in, and in it the folder that holds one folder for each case. */
@@ -32,26 +42,25 @@ const KITS: Readonly<
 > = {
   TypeScript: { dir: join(root, "typescript"), cases: "", run: typeScript },
   Go: { dir: join(root, "go"), cases: "src/cases", run: go },
+  Python: { dir: join(root, "python"), cases: "", run: python },
   Blood: { dir: join(root, "blood"), cases: "", run: blood },
 };
 
 /** The folder of a case. Blood's cases are one package, so each has a namespace, which a hyphen can't be in. */
 const caseFolder = (name: string, index: number): string => `${name.replaceAll("-", "_")}_${String(index + 1)}`;
 
-/** Only CI has to have Blood: it is a pre-alpha that few people have installed. */
-const hasBlood =
-  process.env["CI"] !== undefined ||
-  (process.env["PATH"] ?? "").split(delimiter).some((dir) => {
-    try {
-      return readdirSync(dir).includes("blood");
-    } catch {
-      return false;
-    }
-  });
-const languages = LANGUAGES.filter((language) => {
-  if (language === "Blood" && !hasBlood) return false;
-  return [...invariants.values()].some(({ cases }) => cases.has(language));
-});
+/** The tools that a computer may lack: Blood is a pre-alpha, and Ruff and ty are for Python alone. CI has them all. */
+const OPTIONAL: Partial<Record<Language, readonly string[]>> = { Python: ["ruff", "ty"], Blood: ["blood"] };
+const isInstalled = (tool: string): boolean =>
+  (process.env["PATH"] ?? "").split(delimiter).some((dir) => existsSync(join(dir, tool)));
+const isCI = process.env["CI"] !== undefined;
+const languages: Language[] = [];
+const skipped: string[] = [];
+for (const language of LANGUAGES.filter((one) => [...invariants.values()].some(({ cases }) => cases.has(one)))) {
+  const missing = isCI ? [] : (OPTIONAL[language] ?? []).filter((tool) => !isInstalled(tool));
+  if (missing.length === 0) languages.push(language);
+  else skipped.push(`No ${missing.join(" and no ")} here, so the ${language} cases did not run. CI runs them.`);
+}
 
 try {
   for (const [name, { cases }] of invariants) {
@@ -101,7 +110,7 @@ try {
       }
     }
   }
-  if (!hasBlood) console.log("Blood isn't installed, so its cases did not run. CI runs them.");
+  for (const line of skipped) console.log(line);
   if (failed) process.exitCode = 1;
 } finally {
   rmSync(root, { recursive: true, force: true, maxRetries: 5 });

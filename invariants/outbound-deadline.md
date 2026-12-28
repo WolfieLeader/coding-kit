@@ -2,7 +2,7 @@
 
 A peer that stops answering must not hold a request, a goroutine or a connection forever. The caller sets the longest time it will wait.
 
-Checked by `require-fetch-deadline` (TypeScript), `httpclienttimeout` (Go) and `deadline-off` (Blood).
+Checked by `require-fetch-deadline` (TypeScript), `httpclienttimeout` (Go), `S113` or `python-http-timeout` (Python) and `deadline-off` (Blood).
 
 ## Bad: a call with no deadline
 
@@ -18,6 +18,14 @@ import "net/http"
 var client = &http.Client{} // bad
 ```
 
+```py
+import requests
+
+
+def load(url: str) -> requests.Response:
+    return requests.get(url)  # bad
+```
+
 > **No Blood case:** its client gives up after 60 seconds unless the code says otherwise.
 
 ## Bad: a deadline that is switched off
@@ -27,6 +35,14 @@ export const load = (url: string) => fetch(url, { redirect: "error", signal: nul
 ```
 
 > **No Go case:** a Go client starts with no deadline, so `Timeout: 0` only says it out loud. That is the stream below.
+
+```py
+import httpx
+
+
+def load(url: str) -> httpx.Response:
+    return httpx.get(url, timeout=None)  # bad
+```
 
 ```blood
 namespace app
@@ -67,6 +83,18 @@ func restart(ctx context.Context, server *http.Server, url string) (*http.Respon
 }
 ```
 
+```py
+import asyncio
+
+import httpx
+
+
+async def restart(server: asyncio.Server, client: httpx.AsyncClient, url: str) -> httpx.Response:
+    async with asyncio.timeout(5):
+        await server.wait_closed()
+    return await client.get(url, timeout=None)  # bad
+```
+
 > **No Blood case:** its client gives up after 60 seconds unless the code says otherwise.
 
 ## Good: a deadline on the call
@@ -84,6 +112,14 @@ import (
 )
 
 var client = &http.Client{Timeout: 5 * time.Second}
+```
+
+```py
+import httpx
+
+
+def load(url: str) -> httpx.Response:
+    return httpx.get(url, timeout=5)
 ```
 
 ```blood
@@ -116,6 +152,16 @@ func newClient(wait time.Duration) *http.Client {
 	c.Timeout = wait
 	return c
 }
+```
+
+```py
+import httpx
+
+
+def new_client(seconds: float) -> httpx.Client:
+    client = httpx.Client()
+    client.timeout = httpx.Timeout(seconds)
+    return client
 ```
 
 ```blood
@@ -155,6 +201,14 @@ func load(ctx context.Context, url string) (*http.Response, error) {
 }
 ```
 
+```py
+import httpx
+
+
+async def load(client: httpx.AsyncClient, url: str, seconds: float) -> httpx.Response:
+    return await client.get(url, timeout=seconds)
+```
+
 ```blood
 namespace app
 
@@ -173,6 +227,12 @@ package client
 import "net/http"
 
 var client = &http.Client{Timeout: 0}
+```
+
+```py
+import httpx
+
+client = httpx.Client(timeout=httpx.Timeout(5, read=None))
 ```
 
 ```blood
@@ -194,6 +254,16 @@ package client
 type Client struct{ Name string }
 
 var client = &Client{}
+```
+
+```py
+class Cache:
+    def get(self, key: str, timeout: float | None) -> str:
+        return f"{key} {timeout}"
+
+
+def read(cache: Cache, key: str) -> str:
+    return cache.get(key, timeout=None)
 ```
 
 ```blood

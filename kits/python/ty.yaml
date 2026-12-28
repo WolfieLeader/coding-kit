@@ -1,0 +1,156 @@
+# Every rule of the pinned ty, decided. The three questions are the ones in ruff.yaml, and a rule is
+# an error or it is off: a warning is a finding that nobody has to act on.
+#
+#   state   on or off.
+#   why     one sentence of fact, for every rule of the group.
+#   rules   the rules, by name. Each is in exactly one group.
+#
+# The tests ask the installed ty for its rules, and fail when one is missing here or the other way
+# round. ty also reports `invalid-syntax`, which is no rule and can't be turned off.
+rules:
+  - state: on
+    why: "Python can't do it with a value of that type, so the line raises when it runs: call it, index it, loop over it, await it, use it in a `with`, or combine it with an operator."
+    rules:
+      [not-callable, not-iterable, not-subscriptable, invalid-await, invalid-context-manager,
+       unsupported-operator, unsupported-bool-conversion, possibly-missing-implicit-call,
+       index-out-of-bounds, zero-stepsize-in-slice, invalid-raise, invalid-exception-caught,
+       invalid-match-pattern]
+  - state: on
+    why: "The name, the attribute, the module or its member is not there."
+    rules:
+      [unresolved-reference, unresolved-global, missing-attribute, missing-union-attribute,
+       import-not-found, missing-module-member, invalid-module-getattr-call,
+       possibly-missing-submodule]
+  - state: on
+    why: "The call doesn't match the function: an argument is missing, unknown, given twice, or of the wrong type."
+    rules:
+      [missing-argument, unknown-argument, too-many-positional-arguments,
+       parameter-already-assigned, positional-only-parameter-as-kwarg, invalid-argument-type,
+       no-matching-overload, invalid-super-argument,
+       unavailable-implicit-super-arguments, super-call-in-named-tuple-method]
+  - state: on
+    why: "The value is not of the type that was promised, so the promise misleads every reader and every other check."
+    rules:
+      [invalid-assignment, invalid-attribute-access, invalid-explicit-return,
+       invalid-implicit-return, invalid-implicit-return-in-function-with-stub-body,
+       invalid-generator-return-type, invalid-yield, invalid-parameter-default, invalid-declaration,
+       conflicting-declarations]
+  - state: on
+    why: "Pydantic drops an argument that is no field of the model, so a misspelled one is lost and its default stands."
+    rules: [pydantic-discarded-extra-argument]
+  - state: on
+    why: "A subclass that can't stand in for its base breaks each caller that was written for the base."
+    rules:
+      [incompatible-method-override, incompatible-attribute-override,
+       incompatible-property-override, incompatible-mutable-override,
+       lost-keyword-for-regular-parameter, override-of-final-method, override-of-final-variable,
+       invalid-explicit-override, invalid-named-tuple-override, subclass-of-dataclass-with-order]
+  - state: on
+    why: "The class can't be made, or fails when it is used."
+    rules:
+      [conflicting-metaclass, inconsistent-mro, duplicate-base, instance-layout-conflict,
+       invalid-base, invalid-metaclass, cyclic-class-definition, subclass-of-final-class,
+       unsupported-base, non-callable-init-subclass, abstract-class-instantiation,
+       abstract-method-in-final-class, abstract-and-final-method, abstract-method-call,
+       missing-slot, invalid-total-ordering]
+  - state: on
+    why: "The dataclass, the enum or the named tuple raises, or lacks what its decorator should give it."
+    rules:
+      [invalid-dataclass, invalid-dataclass-field-order, invalid-dataclass-override,
+       invalid-dataclass-post-init, invalid-frozen-dataclass-subclass, duplicate-kw-only,
+       invalid-named-tuple, invalid-generic-enum, invalid-enum-member-annotation]
+  - state: on
+    why: "A dictionary with a declared shape is made or read with another one."
+    rules:
+      [invalid-typed-dict-key, missing-typed-dict-key, unknown-typed-dict-constructor-key,
+       non-literal-typed-dict-key, invalid-typed-dict-field, invalid-typed-dict-header,
+       invalid-typed-dict-statement, isinstance-against-typed-dict]
+  - state: on
+    why: "The protocol can't be checked, or not in the way that the code asks."
+    rules: [invalid-protocol, ambiguous-protocol-member, isinstance-against-protocol]
+  - state: on
+    why: "The declaration means nothing to a type checker, so what it should hold is not held."
+    rules:
+      [invalid-type-form, invalid-type-arguments, invalid-type-alias-type,
+       cyclic-type-alias-definition, invalid-generic-class, invalid-legacy-type-variable,
+       invalid-init-type-variable, invalid-newtype, invalid-paramspec, invalid-type-variable-bound,
+       invalid-type-variable-constraints, invalid-type-variable-default, shadowed-type-variable,
+       unbound-type-variable, invalid-type-checking-constant, invalid-type-guard-definition,
+       disjoint-type-is-narrowing, suspicious-type-is-narrowing, final-on-non-method,
+       final-without-value, ineffective-final, redundant-final-classvar, experimental-syntax]
+  - state: on
+    why: "The annotation is text that a type checker can't read."
+    rules:
+      [invalid-syntax-in-forward-annotation, escape-character-in-forward-annotation,
+       implicit-string-concatenation-in-annotation, raw-string-type-annotation]
+  - state: on
+    why: "The overloads don't agree with each other or with the function behind them."
+    rules:
+      [inconsistent-overload-decorator, inconsistent-overload-implementation,
+       misplaced-overload-decorator, missing-overload-implementation, single-overload,
+       useless-overload-body]
+  - state: on
+    why: "The name inside the call is not the name it is assigned to, which breaks pickle and misleads every message that prints it."
+    rules:
+      [mismatched-newtype-name, mismatched-paramspec-name, mismatched-type-alias-name,
+       mismatched-typeddict-name, mismatched-typevar-name, mismatched-typevartuple-name]
+  - state: on
+    why: "The condition has one answer, because the thing it tests is always true: a function that nobody called, an iterator, an awaitable."
+    rules: [redundant-condition, truthiness-test-of-callable, truthiness-test-of-iterable]
+  - state: on
+    why: "A `match` that misses a value does nothing for it, such as a new member of an enum. `case _` says that the rest is left out on purpose."
+    rules: [non-exhaustive-match]
+  - state: on
+    why: "A coroutine that nobody awaits never runs."
+    rules: [unused-coroutine]
+  - state: on
+    why: "The library says that it will go away."
+    rules: [deprecated]
+  - state: on
+    why: "A bare `list` is a list of Unknown, and ty checks nothing that comes out of it."
+    rules: [missing-type-argument]
+  - state: on
+    why: "The cast can't be true, or says what ty already knew."
+    rules: [disjoint-cast, redundant-cast]
+  - state: on
+    why: "A check that somebody wrote for the type checker fails, or was left behind."
+    rules:
+      [type-assertion-failure, assert-type-unspellable-subtype, static-assert-error,
+       undefined-reveal]
+  - state: on
+    why: "A comment that turns a check off names no rule, a wrong one, or hides nothing any more."
+    rules:
+      [blanket-ignore-comment, invalid-ignore-comment, unused-ignore-comment,
+       unused-type-ignore-comment, unknown-rule-in-ignore-comment, renamed-rule-in-ignore-comment]
+  - state: off
+    why: "Off in ty too, for the number of false reports its own documentation admits."
+    rules:
+      [division-by-zero, possibly-missing-attribute, possibly-missing-import,
+       possibly-unresolved-reference, redundant-condition-strict]
+  - state: off
+    why: "`if name:` treats None and an empty text alike on purpose more often than by mistake."
+    rules: [truthiness-test-of-none-union]
+  - state: off
+    why: "It reports each value of type Any that meets a type, which is what validated input looks like on its way in."
+    rules: [unsound-assignment, unsound-return, unsound-yield]
+  - state: off
+    why: "It reports the use of a library's untyped decorator, which the project can't fix."
+    rules: [dynamic-function-decorator-return]
+  - state: off
+    why: "The override works the same without the decorator, and incompatible-method-override reports the one that doesn't fit."
+    rules: [missing-override-decorator]
+  - state: off
+    why: "The name is only what repr() prints, and it may differ on purpose."
+    rules: [mismatched-enum-name, mismatched-namedtuple-name, mismatched-sentinel-name]
+  - state: off
+    why: "Two leading underscores mark a positional parameter only in code for Python 3.7 and older."
+    rules: [invalid-legacy-positional-parameter]
+  - state: off
+    why: "A class that type() makes from a variable base works, and ty only can't follow it."
+    rules: [unsupported-dynamic-base]
+  - state: off
+    why: "Preview in 1.5.0: it needs ty's uv integration, which is not stable either."
+    rules: [missing-direct-dependency]
+  - state: off
+    why: "It reports nothing unless a project sets strict-generic-narrowing."
+    rules: [call-to-function-with-unknown-signature]

@@ -4,6 +4,8 @@ A password, or the hash of one, goes back to nobody: whoever can read the answer
 
 Checked by `no-sensitive-output` (TypeScript), `secretanswer` (Go) and `secret-type` (Blood).
 
+> **No Python case:** its kit has no rule to compare yet.
+
 ## Bad: a token as the whole answer
 
 ```ts

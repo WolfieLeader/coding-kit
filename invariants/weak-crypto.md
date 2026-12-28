@@ -2,7 +2,7 @@
 
 Anyone can make two texts with one MD5 or SHA-1. And a login code has six digits, so whoever reads its fast hash in the database tries all of them in a second. Hash a code with HMAC and a key that isn't in the database.
 
-Checked by `no-weak-crypto` (TypeScript), `G401` (Go) and `weak-crypto` (Blood).
+Checked by `no-weak-crypto` (TypeScript), `G401` (Go), `S324` (Python) and `weak-crypto` (Blood).
 
 ## Bad: MD5 of a login code
 
@@ -31,6 +31,34 @@ func hashReset(resetCode string) [16]byte               { return md5.Sum([]byte(
 func hashVerification(verificationCode string) [16]byte { return md5.Sum([]byte(verificationCode)) } // bad
 func hashTwoFactor(twoFactorCode string) [20]byte       { return sha1.Sum([]byte(twoFactorCode)) }   // bad
 func hashOneTime(oneTimeCode string) [20]byte           { return sha1.Sum([]byte(oneTimeCode)) }     // bad
+```
+
+```py
+import hashlib
+
+
+def hash_otp(otp: str) -> str:
+    return hashlib.md5(otp.encode()).hexdigest()  # bad
+
+
+def hash_passcode(passcode: str) -> str:
+    return hashlib.md5(passcode.encode()).hexdigest()  # bad
+
+
+def hash_reset(reset_code: str) -> str:
+    return hashlib.md5(reset_code.encode()).hexdigest()  # bad
+
+
+def hash_verification(verification_code: str) -> str:
+    return hashlib.new("md5", verification_code.encode()).hexdigest()  # bad
+
+
+def hash_two_factor(two_factor_code: str) -> str:
+    return hashlib.sha1(two_factor_code.encode()).hexdigest()  # bad
+
+
+def hash_one_time(one_time_code: str) -> str:
+    return hashlib.new("sha1", one_time_code.encode()).hexdigest()  # bad
 ```
 
 ```blood
@@ -73,6 +101,14 @@ func hashOTP(key []byte, otp string) []byte {
 }
 ```
 
+```py
+import hmac
+
+
+def hash_otp(key: bytes, otp: str) -> bytes:
+    return hmac.digest(key, otp.encode(), "sha256")
+```
+
 ```blood
 namespace app
 
@@ -82,6 +118,8 @@ pub fn hash_otp(key: [u8], otp: [u8]) -> [u8; 32] { std.crypto.hmac_sha256(key, 
 ## Look-alike: a code that opens nothing
 
 > **Go differs:** `G401` reports each MD5 and SHA-1, whatever it hashes. A cache key loses nothing to SHA-256, or to `hash/maphash`.
+
+> **Python differs:** `S324` reports each MD5 and SHA-1 that doesn't say `usedforsecurity=False`, whatever it hashes.
 
 ```ts
 import { createHash } from "node:crypto";
@@ -97,6 +135,18 @@ import "crypto/md5"
 
 func pageKey(statusCode string) [16]byte { return md5.Sum([]byte(statusCode)) } // reported
 func areaKey(zipCode string) [16]byte    { return md5.Sum([]byte(zipCode)) }    // reported
+```
+
+```py
+import hashlib
+
+
+def page_key(status_code: str) -> str:
+    return hashlib.md5(status_code.encode()).hexdigest()  # reported
+
+
+def area_key(zip_code: str) -> str:
+    return hashlib.md5(zip_code.encode(), usedforsecurity=False).hexdigest()
 ```
 
 ```blood

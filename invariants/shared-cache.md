@@ -4,6 +4,8 @@ A cache in front of the server looks at the address alone. With `Cache-Control: 
 
 Checked by `no-public-cache-with-cookie` (TypeScript), `sharedcache` (Go) and `shared-cache` (Blood).
 
+> **No Python case:** its kit has no rule to compare yet.
+
 ## Bad: an answer from the session is public
 
 ```ts

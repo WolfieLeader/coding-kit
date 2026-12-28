@@ -5,6 +5,7 @@ on:
     paths:
       - kits/repo/tools/**
       - kits/go/decisions.yaml
+      - kits/python/decisions.yaml
       - .node-version
       - package.json
       - .github/workflows/tools.yml
@@ -13,6 +14,7 @@ on:
     paths:
       - kits/repo/tools/**
       - kits/go/decisions.yaml
+      - kits/python/decisions.yaml
       - .node-version
       - package.json
       - .github/workflows/tools.yml

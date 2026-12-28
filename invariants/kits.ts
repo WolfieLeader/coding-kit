@@ -1,7 +1,7 @@
 /** Runs every tool of a kit on one folder of cases, and says which of them reports where. */
 import { execFile } from "node:child_process";
 import { cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { delimiter, join, relative } from "node:path";
 import { promisify } from "node:util";
 
 import { buildGo, type Found, lintGo, lintTypeScript } from "../corpus/lint.ts";
@@ -35,13 +35,10 @@ async function report(
   );
 }
 
-/** Oxlint with the kit's whole config, and Opengrep with its taint rules. */
-export async function typeScript(dir: string): Promise<Found[]> {
-  const scan = ["scan", "--config", join(KITS, "typescript/coding-kit/opengrep/request-input.yaml")];
-  const [lint, { stdout }] = await Promise.all([
-    lintTypeScript(dir, TYPESCRIPT_CONFIG, false),
-    report("opengrep", [...scan, "--no-rewrite-rule-ids", "--no-git-ignore", "--quiet", "--json", "."], dir),
-  ]);
+/** Opengrep with a kit's taint rules. */
+async function opengrep(dir: string, rules: string): Promise<Found[]> {
+  const scan = ["scan", "--config", join(KITS, rules), "--no-rewrite-rule-ids", "--no-git-ignore", "--quiet", "--json"];
+  const { stdout } = await report("opengrep", [...scan, "."], dir);
   const { results } = JSON.parse(stdout) as {
     readonly results: readonly {
       readonly check_id: string;
@@ -49,14 +46,58 @@ export async function typeScript(dir: string): Promise<Found[]> {
       readonly start: { readonly line: number; readonly col: number };
     }[];
   };
+  return results.map(({ check_id, path, start }) => ({
+    rule: check_id,
+    file: path,
+    line: start.line,
+    column: start.col,
+  }));
+}
+
+/** Oxlint with the kit's whole config, and Opengrep with its taint rules. */
+export async function typeScript(dir: string): Promise<Found[]> {
+  const found = await Promise.all([
+    lintTypeScript(dir, TYPESCRIPT_CONFIG, false),
+    opengrep(dir, "typescript/coding-kit/opengrep/request-input.yaml"),
+  ]);
+  return found.flat();
+}
+
+/** Ruff and ty with the kit's service profile, and Opengrep with its rules. */
+export async function python(dir: string): Promise<Found[]> {
+  const project = '[project]\nname = "cases"\nversion = "0"\nrequires-python = ">=3.15"\n\n';
+  const profile = readFileSync(join(KITS, "python/profiles/service.pyproject.toml"), "utf8");
+  writeFileSync(join(dir, "pyproject.toml"), project + profile);
+  const [ruff, ty, taint] = await Promise.all([
+    report("ruff", ["check", "--no-cache", "--output-format=json", "."], dir),
+    // No package is installed, so ty can't find the imports. No case is about that.
+    report("ty", ["check", "--no-progress", "--ignore=unresolved-import", "--output-format=gitlab"], dir),
+    opengrep(dir, "python/opengrep/request-input.yaml"),
+  ]);
+  const lint = JSON.parse(ruff.stdout) as readonly {
+    readonly code: string | null;
+    readonly message: string;
+    readonly filename: string;
+    readonly location: { readonly row: number; readonly column: number };
+  }[];
+  const types = JSON.parse(ty.stdout) as readonly {
+    readonly check_name: string;
+    readonly location: { readonly path: string; readonly positions: { readonly begin: { readonly line: number } } };
+  }[];
   return [
-    ...lint,
-    ...results.map(({ check_id, path, start }) => ({
-      rule: check_id,
-      file: path,
-      line: start.line,
-      column: start.col,
+    ...lint.map(({ code, message, filename, location }) => {
+      const file = relative(dir, filename);
+      // Ruff gives a syntax error no code, or the name `invalid-syntax`.
+      if (code === null || code === "invalid-syntax") throw new Error(`${file}:${String(location.row)}: ${message}`);
+      return { rule: code, file, line: location.row, column: location.column };
+    }),
+    ...types.map(({ check_name, location }) => ({
+      rule: check_name,
+      file: location.path,
+      line: location.positions.begin.line,
+      column: 0,
     })),
+    ...taint,
   ];
 }
 

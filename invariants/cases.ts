@@ -1,9 +1,10 @@
 /** Reads an invariant's file: the rule in plain words, and the cases that every kit must agree on. */
-export type Language = "TypeScript" | "Go" | "Blood";
-export const LANGUAGES: readonly Language[] = ["TypeScript", "Go", "Blood"];
+export type Language = "TypeScript" | "Go" | "Python" | "Blood";
+export const LANGUAGES: readonly Language[] = ["TypeScript", "Go", "Python", "Blood"];
 const FENCES: ReadonlyMap<string, Language> = new Map([
   ["ts", "TypeScript"],
   ["go", "Go"],
+  ["py", "Python"],
   ["blood", "Blood"],
 ]);
 const KINDS = ["Bad", "Good", "Look-alike"] as const;
@@ -12,7 +13,7 @@ const KINDS = ["Bad", "Good", "Look-alike"] as const;
 export type Case = {
   readonly title: string;
   readonly files: ReadonlyMap<string, string>;
-  /** The lines marked `// bad`: what a rule must report. */
+  /** The lines marked `// bad`, or `# bad` in Python: what a rule must report. */
   readonly bad: readonly string[];
   /** What this kit reports today: `bad`, or something else in a case with a known difference. */
   readonly expected: readonly string[];
@@ -32,21 +33,25 @@ function unescapeCharacters(code: string): string {
 function checkFences(title: string, section: string): void {
   const fences = section.match(/^[ \t]*(?:```|~~~).*$/gm) ?? [];
   for (const [index, fence] of fences.entries()) {
-    const isValid = index % 2 === 0 ? /^```(?:ts|go|blood)(?: \S+)?$/.test(fence) : fence === "```";
-    if (!isValid) throw new Error(`${title}: not the start or end of a ts, go or blood block: ${fence}`);
+    const isValid = index % 2 === 0 ? /^```(?:ts|go|py|blood)(?: \S+)?$/.test(fence) : fence === "```";
+    if (!isValid) throw new Error(`${title}: not the start or end of a ts, go, py or blood block: ${fence}`);
   }
   if (fences.length % 2 === 1) throw new Error(`${title}: a code block has no end`);
 }
 
-/** The places of the lines that end in the comment `// <mark>`. */
+/** What starts a comment in a language. */
+const commentOf = (language: Language): string => (language === "Python" ? "#" : "//");
+
+/** The places of the lines that end in the comment `<mark>`, such as `// bad`. */
 function marked(files: ReadonlyMap<string, string>, mark: string): string[] {
   return [...files].flatMap(([file, code]) =>
-    code.split("\n").flatMap((line, index) => (line.endsWith(`// ${mark}`) ? [`${file}:${String(index + 1)}`] : [])),
+    code.split("\n").flatMap((line, index) => (line.endsWith(mark) ? [`${file}:${String(index + 1)}`] : [])),
   );
 }
 
-/** The end of a file's name, which decides whether a rule reads it: `.test.ts`, `_test.go`. */
+/** The part of a file's name that decides whether a rule reads it: `.test.ts`, `_test.go`, `test_.py`. */
 function ending(file: string): string {
+  if (/(?:^|\/)test_[^/]*\.py$/.test(file)) return "test_.py";
   return /(?:_test)?\..+$/.exec(file)?.[0] ?? file;
 }
 
@@ -69,14 +74,15 @@ function parseCase(section: string, language: Language): Case | undefined {
     return undefined;
   }
   if (missing) throw new Error(`${title}: has a ${language} case, so drop its "No ${language} case" line`);
-  const bad = marked(files, "bad");
-  const reported = marked(files, "reported");
+  const comment = commentOf(language);
+  const bad = marked(files, `${comment} bad`);
+  const reported = marked(files, `${comment} reported`);
   if (title.startsWith("Bad: ") !== bad.length > 0) {
-    throw new Error(`${title}: mark each bad line of a Bad case, and of no other, with "// bad" (${language})`);
+    throw new Error(`${title}: mark each bad line of a Bad case, and of no other, with "${comment} bad" (${language})`);
   }
   if (reported.length > 0 ? bad.length > 0 || !differs : differs && bad.length === 0) {
     throw new Error(
-      `${title}: a kit differs when it is silent on a Bad case, or reports a line of another case, marked "// reported" (${language})`,
+      `${title}: a kit differs when it is silent on a Bad case, or reports a line of another case, marked "${comment} reported" (${language})`,
     );
   }
   return { title, files, bad, expected: differs ? reported : bad };

@@ -4,6 +4,8 @@ CORS doesn't cover WebSockets. A server that accepts every `Origin` lets any web
 
 Checked by `websocket-server-security` (TypeScript) and `websocketorigin` (Go).
 
+> **No Python case:** its kit has no rule to compare yet.
+
 > **No Blood case:** the kit has no rule for it yet.
 
 ## Bad: every origin is accepted

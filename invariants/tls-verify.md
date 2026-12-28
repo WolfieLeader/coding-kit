@@ -2,7 +2,7 @@
 
 With the certificate check off, anyone on the way can answer as the server and read every request. A private authority goes in the list of trusted ones.
 
-Checked by `no-tls-verify-off` (TypeScript) and `G402` (Go).
+Checked by `no-tls-verify-off` (TypeScript), `G402` (Go) and `S501` or `python-tls-verify-off` (Python).
 
 > **No Blood case:** its HTTP client has no setting that turns the check off.
 
@@ -31,6 +31,21 @@ func newClient() *http.Client {
 }
 ```
 
+```py
+import ssl
+
+import httpx
+
+client = httpx.Client(verify=False)  # bad
+
+
+def context() -> ssl.SSLContext:
+    trusting = ssl.create_default_context()
+    trusting.check_hostname = False
+    trusting.verify_mode = ssl.CERT_NONE  # bad
+    return trusting
+```
+
 ## Good: a private authority
 
 ```ts
@@ -57,6 +72,16 @@ func newClient(roots *x509.CertPool) *http.Client {
 }
 ```
 
+```py
+import ssl
+
+import httpx
+
+
+def new_client(ca: str) -> httpx.Client:
+    return httpx.Client(verify=ssl.create_default_context(cafile=ca))
+```
+
 ## Look-alike: the check, said out loud
 
 ```ts
@@ -73,4 +98,19 @@ import "crypto/tls"
 func config() *tls.Config {
 	return &tls.Config{InsecureSkipVerify: false, MinVersion: tls.VersionTLS13}
 }
+```
+
+```py
+import ssl
+
+import httpx
+
+client = httpx.Client(verify=True)
+
+
+def context() -> ssl.SSLContext:
+    strict = ssl.create_default_context()
+    strict.check_hostname = True
+    strict.verify_mode = ssl.CERT_REQUIRED
+    return strict
 ```

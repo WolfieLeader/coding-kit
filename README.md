@@ -99,12 +99,13 @@ go tool coding-kit ./...
 </details>
 
 <details>
-<summary><b>By hand: SQL, GitHub Actions, Docker, Kubernetes & Terraform</b></summary>
+<summary><b>By hand: Python, SQL, GitHub Actions, Docker, Kubernetes & Terraform</b></summary>
 
 Copy the kit's files from a tagged commit into your repository and run its tools directly:
 
 | Kit | First check | All steps |
 | --- | --- | --- |
+| Python | `ruff check .` | [Quick start](./kits/python/README.md#quick-start) |
 | SQL | `sh scripts/check-migrations.sh migrations` | [Quick start](./kits/sql/README.md#quick-start) |
 | GitHub Actions | `actionlint` | [Quick start](./kits/github-actions/README.md#quick-start) |
 | Docker | `hadolint --config .hadolint.yaml Dockerfile` | [Quick start](./kits/docker/README.md#quick-start) |
@@ -182,6 +183,7 @@ One example each, from the 103 custom TypeScript rules, the 41 custom Go analyze
 | [Security](./kits/typescript/coding-kit/docs/rules/README.md#security) | `token === expected` leaks the token through timing |
 | [Tests](./kits/typescript/coding-kit/docs/rules/README.md#tests) | a test with no assertion, which can never fail |
 | [Go](./kits/go/analyzers/README.md) | goose migrations that two deploys run at once, because neither takes a lock |
+| [Python](./kits/python/RULES.md) | `db.execute(f"… WHERE name = '{name}'")`, where the name `' OR true --` matches every row |
 | [SQL](./kits/sql/RULES.md) | an `UPDATE` with no `WHERE`, which turns off every user |
 | [GitHub Actions](./kits/github-actions/RULES.md) | tests on Node 26 and a release built with Node 24 |
 | [Docker](./kits/docker/RULES.md) | a container that gets the Docker socket, and so controls the host |
@@ -198,7 +200,7 @@ One example each, from the 103 custom TypeScript rules, the 41 custom Go analyze
 | 🟦 | [**TypeScript, HTML & CSS**](./kits/typescript/coding-kit/README.md) | 843 decided Oxlint rules, 103 custom Oxlint rules, 3 Opengrep taint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | `pnpm add -D coding-kit` |
 | 🐹 | [**Go analyzers**](./kits/go/analyzers/README.md) | 43 `go/analysis` passes (41 custom Go analyzers, 2 upstream), run as `go tool coding-kit`, plus `golangci-lint` profiles for services, libraries and CLIs | `go get -tool` |
 | 🐹 | [**Go input validation**](./kits/go/validate/README.md) | Untrusted JSON, XML, YAML, TOML or TOON into a typed value, checked by your go-playground/validator: unknown or repeated keys, missing fields and oversized bodies are errors, and errors are safe to log | `go get` (`validate`) |
-| 🧰 | [**Kits**](#kits-) | SQL, GitHub Actions, Docker, Kubernetes, Terraform and Blood: every rule decided, copyable configs and checks | Copy |
+| 🧰 | [**Kits**](#kits-) | SQL, GitHub Actions, Docker, Kubernetes, Terraform, Python and Blood: every rule decided, copyable configs and checks | Copy |
 | 🔧 | [**CLI tools**](./kits/repo/tools/README.md) | Pinned, SHA-256-verified installers for the tools the kits run, on macOS and Ubuntu | `sh kits/repo/tools/macos.sh` |
 
 ## Kits 🧰
@@ -209,6 +211,7 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 | --- | --- | --- | --- |
 | [**TypeScript, HTML & CSS**](./kits/typescript/README.md) | TypeScript 7 (`tsrs`), Oxlint, oxfmt, Stylelint, `html-validate` | 843 decided Oxlint rules, 103 custom Oxlint rules, 3 Opengrep taint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | npm package `coding-kit` |
 | [**Go**](./kits/go/README.md) | Go 1.27, `golangci-lint` 2.16 | `service`, `library` and `cli` profiles; [Go analyzers](./kits/go/analyzers/README.md) (`go tool coding-kit`) with 43 `go/analysis` passes (41 custom Go analyzers, 2 upstream); [`validate`](./kits/go/validate/README.md) for typed, checked JSON, XML, YAML, TOML and TOON; route and architecture test templates | Go modules `kits/go/analyzers` and `validate`, plus a copied profile |
+| [**Python**](./kits/python/README.md) *(experimental)* | Python 3.15, uv 0.14, Ruff 0.17, ty 1.5, Opengrep | Every Ruff and ty rule decided, `service`, `library` and `cli` profiles for `pyproject.toml`, 6 Opengrep rules, a module-boundary test, and a FastAPI starter | Copy |
 | [**Repo**](./kits/repo/README.md) | Any stack | `AGENTS.md`, `CLAUDE.md`, Claude Code `settings.json`, diff-aware `verify.ts` and its guards, git hooks, pinned CLI installers | Copy |
 | [**SQL**](./kits/sql/README.md) | PostgreSQL 18 / 19, `squawk`, `sqlc`, `goose`, Drizzle | Every `squawk` rule decided, migration immutability check, database invariant templates (`utc`, `roles`, `query-plans`) | Copy |
 | [**GitHub Actions**](./kits/github-actions/README.md) | `actionlint`, `zizmor` | Every audit decided, `zizmor.yml`, `check-workflows.ts` for pin parity, job timeouts and the update bot | Copy |
@@ -216,7 +219,6 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 | [**Kubernetes**](./kits/kubernetes/README.md) *(experimental)* | Kubernetes 1.38, Helm 4, `kubeconform`, `kube-linter` | Pod Security restricted checks, Helm values and graceful-drain test templates | Copy |
 | [**Terraform**](./kits/terraform/README.md) *(experimental)* | OpenTofu 1.13 / Terraform 1.17, TFLint 0.66 (`aws`, `google`, `azurerm`) | Decided rules, copyable `tflint/*.hcl`, `check-terraform.ts` for lock files, pins, state locking and secrets | Copy |
 | [**Blood**](./kits/blood/README.md) *(experimental)* | Blood 0.0.23 | A Blood package with 33 checks for what the compiler and linter accept: SQL (a `DELETE` with no `WHERE`, a misspelled column), attacks (a redirect to any site, a reset link from the `Host` header) and secrets, a comparison for rewrites, every `blood lint` rule decided, pinned installer | `blood pkg add` |
-| **Python** *(planned)* | — | — | — |
 | **Rust** *(planned)* | — | — | — |
 
 ## What It Is, and What It Isn't 🧭
@@ -238,7 +240,7 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 | 📌 **Pinned tools** | CLI installers verify SHA-256 checksums, and CI pins every action to a commit |
 | 📚 **Sourced** | [Dated, facts-only research atlases](./atlases/README.md) behind each decision |
 | 🎯 **Measured** | [Every report the TypeScript and Go rules make on 15 public repositories](./corpus/README.md), labeled, with a [score for each rule](./corpus/SCORES.md) |
-| 🤝 **One line for every language** | [Each rule that kits share](./invariants/README.md), from SQL injection to a missing `WHERE`, is written once, with the cases that TypeScript, Go and Blood must agree on |
+| 🤝 **One line for every language** | [Each rule that kits share](./invariants/README.md), from SQL injection to a missing `WHERE`, is written once, with the cases that TypeScript, Go, Python and Blood must agree on |
 | 🧾 **MIT** | Fork it, vendor it, change it |
 
 ## For Coding Agents 🤖
@@ -267,7 +269,7 @@ A merge to `main` releases nothing. Each artifact releases only when a maintaine
 | `validate` (Go module) | `kits/go/validate/vX.Y.Z` | proxy.golang.org ([`release-go.yml`](./.github/workflows/release-go.yml)) | [CHANGELOG.md](./kits/go/validate/CHANGELOG.md) |
 | Blood kit (`coding_kit` package) | `kits/blood/vX.Y.Z` | the tag itself, which `blood pkg add` reads ([`release-blood.yml`](./.github/workflows/release-blood.yml)) | [CHANGELOG.md](./kits/blood/CHANGELOG.md) |
 
-The copy-and-adapt kits, templates and skills ship no package: copy them from a tagged commit. Python and Rust kits will release the same way, to PyPI and crates.io.
+The copy-and-adapt kits, templates and skills ship no package: copy them from a tagged commit. A Rust kit will release the same way, to crates.io.
 
 ## Philosophy ✨
 

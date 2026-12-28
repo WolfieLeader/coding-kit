@@ -27,6 +27,7 @@ An atlas holds facts only. It makes no recommendation and records no decision.
 | [repo-layouts](repo-layouts/README.md) | How 17 public repositories that ship rules, linter configs, templates or agent skills arrange their top-level folders | 2026-12-21 |
 | [security-tools](security-tools/README.md) | Open-source supply-chain, static-analysis, secret-scanning, CI/CD hardening, release-signing and dynamic-testing tools: releases, licenses, network needs, and measured or published false positives | 2026-12-21 |
 | [application-security](application-security/README.md) | Nine public attack lists (OWASP, CWE, PortSwigger and others), a sample of each attack in TypeScript, Go and Blood with the check that reports it, the OWASP line and platform API against it, and security skills | 2026-12-23 |
+| [python](python/README.md) | The Python 3.15 toolchain (uv, Ruff, ty and the other type checkers), the libraries for each common job, and what open-source checkers report and miss | 2026-12-28 |
 
 ## Conventions
 

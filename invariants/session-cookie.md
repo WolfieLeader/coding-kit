@@ -4,6 +4,8 @@ Without `HttpOnly` a script on the page reads the session, without `Secure` the 
 
 Checked by `require-secure-cookie-flags` (TypeScript), `G124` (Go) and `cookie-flags` (Blood).
 
+> **No Python case:** its kit has no rule to compare yet.
+
 ## Bad: every protection is off
 
 ```ts
