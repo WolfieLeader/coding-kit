@@ -227,6 +227,30 @@ describe("Java models", () => {
     }
   });
 
+  it("walks transitive EXTENDS and INSTANCE dependencies through helper-only modules", () => {
+    const dir = mkdtempSync(join(tmpdir(), "model-transitive-"));
+    try {
+      const files = {
+        "Alone.tla": "EXTENDS Naturals",
+        "Alone.cfg": "",
+        "Base.tla": "EXTENDS Naturals",
+        "Base.cfg": "",
+        "Lists.tla": "EXTENDS Base",
+        "Queue.tla": "L == INSTANCE Lists WITH n <- 1",
+        "Queue.cfg": "",
+      };
+      for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);
+      const specs = findTlaSpecs(dir);
+      const all = ["Alone.tla", "Base.tla", "Queue.tla"];
+      expect(specs.map((spec) => basename(spec))).toStrictEqual(all);
+      expect(specsToRun(specs, [join(dir, "Base.tla")]).map((spec) => basename(spec))).toStrictEqual(all);
+      expect(specsToRun(specs, [join(dir, "Base.cfg")]).map((spec) => basename(spec))).toStrictEqual(["Base.tla"]);
+      expect(specsToRun(specs, [join(dir, "Alone.tla")]).map((spec) => basename(spec))).toStrictEqual(["Alone.tla"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("validates cached bytes, repairs corruption and rejects a mismatched download", async () => {
     const dir = mkdtempSync(join(tmpdir(), "model-"));
     try {

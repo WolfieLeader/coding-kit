@@ -8,6 +8,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -145,13 +146,32 @@ function modelOf(config: string): string {
 }
 
 /** `EXTENDS A, B` and `INSTANCE A` in TLA+, and `from "./A.tla.ts"` in TypeScript. */
-const USES_RE =
-  /\b(?:EXTENDS|INSTANCE)\s+(\w+(?:\s*,\s*\w+)*)|\b(?:from|import)\s*(?:\(\s*)?["']\.[^"']*\/([^"'/]+)["']/g;
+const USES_RE = /\b(?:EXTENDS|INSTANCE)\s+(\w+(?:\s*,\s*\w+)*)|\b(?:from|import)\s*(?:\(\s*)?["'](\.\.?\/[^"']+)["']/g;
 
-/** The modules that any of these files takes in. */
+/** The modules that any of these files takes in, following helper modules transitively. */
 function usedModules(files: readonly string[]): ReadonlySet<string> {
-  const uses = files.flatMap((file) => [...readFileSync(file, "utf8").matchAll(USES_RE)]);
-  return new Set(uses.flatMap(([, names, path]) => names?.split(/\s*,\s*/) ?? moduleOf(path ?? "")));
+  const seen = new Set<string>();
+  const used = new Set<string>();
+  const queue = files.map((file) => resolve(file));
+  while (queue.length > 0) {
+    const file = queue.pop();
+    if (file === undefined || seen.has(file)) continue;
+    seen.add(file);
+    for (const [, names, rel] of readFileSync(file, "utf8").matchAll(USES_RE)) {
+      if (names !== undefined) {
+        for (const name of names.split(/\s*,\s*/)) {
+          used.add(name);
+          const dep = join(dirname(file), `${name}.tla`);
+          if (!seen.has(dep) && statSync(dep, { throwIfNoEntry: false })?.isFile() === true) queue.push(dep);
+        }
+      } else if (rel !== undefined) {
+        used.add(moduleOf(rel));
+        const dep = resolve(dirname(file), rel);
+        if (!seen.has(dep) && statSync(dep, { throwIfNoEntry: false })?.isFile() === true) queue.push(dep);
+      }
+    }
+  }
+  return used;
 }
 
 /**

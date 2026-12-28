@@ -61,10 +61,10 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 		echo "pre-push: $local_ref names no commit" >&2
 		exit 1
 	fi
-	if git merge-base --is-ancestor "$commit" HEAD; then
-		checked=1
-	elif [ -z "$(git rev-list -1 "$commit" --not "$known")" ]; then
+	if [ -z "$(git rev-list -1 "$commit" --not "$known")" ]; then
 		codeless=1
+	elif git merge-base --is-ancestor "$commit" HEAD; then
+		checked=1
 	elif git merge-base --is-ancestor HEAD "$commit"; then
 		ahead=1
 		echo "pre-push: $local_ref is ahead of HEAD, so the checks here don't read its newest commits. Check it out to run them." >&2

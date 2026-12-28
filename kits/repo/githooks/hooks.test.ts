@@ -156,10 +156,14 @@ describe("pre-push", () => {
       const { dir } = stack();
       git(dir, "remote", "add", "origin", "git@example.com:repo.git");
       git(dir, "update-ref", "refs/remotes/origin/main", "beside");
-      git(dir, "tag", ...options, "v1", "beside");
+      git(dir, "update-ref", "refs/remotes/origin/feature", "feature");
       writeFileSync(join(dir, "file"), "two");
-      expect(pushRefs(dir, [tagLine(dir, "v1")])).toStrictEqual({ status: 0, stderr: "" });
-      expect(checked(dir)).toBe(false);
+      for (const [index, target] of ["beside", "HEAD", "HEAD~1"].entries()) {
+        const tag = `v${String(index + 1)}`;
+        git(dir, "tag", ...options, tag, target);
+        expect(pushRefs(dir, [tagLine(dir, tag)]), target).toStrictEqual({ status: 0, stderr: "" });
+        expect(checked(dir), target).toBe(false);
+      }
     });
 
     it("runs the checks for a commit of HEAD that the remote doesn't have", () => {
@@ -265,7 +269,7 @@ describe("pre-push", () => {
     expect(refused).toContain(`commit ${sha.slice(0, 12)}`);
     expect(refused).toContain("run git fetch origin first");
     git(dir, "update-ref", "refs/remotes/origin/feature", sha);
-    expect(prePush(dir, sha).stderr).toContain(NO_VERIFY);
+    expect(prePush(dir, sha)).toStrictEqual({ status: 0, stderr: "" });
   });
 
   it("reads a remote it never fetched as empty, and says how to fix that", () => {
@@ -390,9 +394,11 @@ describe("pre-push to main", () => {
 
   // The second is what git writes in a repository with SHA-256: https://git-scm.com/docs/hash-function-transition
   it.each([NONE, "0".repeat(64)])("passes the first push of a new repository, where the remote has %s", (none) => {
-    const { dir, sha } = repo("feat: start");
+    const { dir, sha: old } = repo("feat: start");
     // What an earlier remote of this name had says nothing about this one.
-    git(dir, "update-ref", "refs/remotes/origin/main", sha);
+    git(dir, "update-ref", "refs/remotes/origin/main", old);
+    git(dir, "commit", "-q", "--allow-empty", "-m", "feat: next");
+    const sha = git(dir, "rev-parse", "HEAD");
     expect(pushNew(dir, sha, "main", newRemote(), none).stderr).toContain(NO_VERIFY);
   });
 

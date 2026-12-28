@@ -458,7 +458,12 @@ function changesInclude(args: readonly string[]): boolean {
     else if (!word.startsWith("-")) names.push(word);
     else {
       options.push(word);
-      if (word === "-f" || CONFIG_TAKES_VALUE.some((option) => option.startsWith(word))) words.next();
+      if (
+        /^-z?[ft]$/.test(word) ||
+        (word.startsWith("--") && CONFIG_TAKES_VALUE.some((option) => option.startsWith(word)))
+      ) {
+        words.next();
+      }
     }
   }
   const command = CONFIG_COMMANDS.has(names[0] ?? "") ? names.shift() : undefined;
@@ -472,6 +477,25 @@ function changesInclude(args: readonly string[]): boolean {
   // A key alone asks for its value.
   const changes = names.length > 1 || command === "unset" || options.some((option) => option.startsWith("--uns"));
   return changes && INCLUDE_PATH_RE.test(names[0] ?? "");
+}
+
+/** Whether `git push` forces updates, mirrors all refs, or pushes a `+` refspec. */
+function forcePushes(args: readonly string[]): boolean {
+  const words = args.values();
+  for (const word of words) {
+    if (word === "--") {
+      for (const rest of words) if (rest.startsWith("+")) return true;
+      return false;
+    }
+    if (!word.startsWith("-")) {
+      if (word.startsWith("+")) return true;
+      continue;
+    }
+    // `-o` takes the rest as its value. Git refuses a shorter `--force`, which could be `--force-with-lease`.
+    if (/^-[^-o]*f/.test(word) || word === "--force" || isLong(word, "--mirror", "--m")) return true;
+    if (/^-[^-o]*o$/.test(word) || isLong(word, "--push-option", "--pu")) words.next();
+  }
+  return false;
 }
 
 /** Whether an option is this one, such as `--hard`, or a start of it that git takes for the whole. */
@@ -493,10 +517,8 @@ const LOSSES: Readonly<
     "git config with include.path or includeIf makes git read other settings, which can turn off the hooks: ask a person to set it. To read it, use git config --get.",
   ],
   push: [
-    // `-o` takes the rest as its value. Git refuses a shorter `--force`, which could be `--force-with-lease`.
-    (options, args) =>
-      options.some((arg) => /^-[^-o]*f/.test(arg) || arg === "--force") || args.some((arg) => arg.startsWith("+")),
-    "git push with --force or a + throws away commits that someone else pushed: use git push --force-with-lease.",
+    (_, args) => forcePushes(args),
+    "git push with --force, --mirror or a + throws away commits that someone else pushed: use git push --force-with-lease.",
   ],
   reset: [
     (options) => options.some((arg) => isLong(arg, "--hard", "--h")),
