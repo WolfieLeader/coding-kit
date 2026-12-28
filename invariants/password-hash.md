@@ -2,11 +2,7 @@
 
 SHA-256 is made to be fast. With a leaked table, one graphics card tries billions of passwords a second against it.
 
-Checked by `no-weak-crypto` (TypeScript), `passwordhash` (Go) and `weak-crypto` (Blood).
-
-> **No Python case:** `S324` reports MD5 and SHA-1, and nothing asks for a slow hash yet.
-
-> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+Checked by `no-weak-crypto` (TypeScript), `passwordhash` (Go), `password-hash` (Python), `weak-crypto` (Blood) and `password-hash` (Rust).
 
 ## Bad: SHA-256 of a password
 
@@ -34,6 +30,22 @@ namespace app
 pub fn hash(password: std.Redacted<str>) -> [u8; 32] {
     let bytes = std.bytes.of_str(password.expose())
     std.crypto.sha256(bytes.view_of()) // bad
+}
+```
+
+```py
+import hashlib
+
+
+def hash_password(password: str) -> str:
+    return hashlib.sha256(password.encode()).hexdigest()  # bad
+```
+
+```rs
+use sha2::Sha256;
+
+pub fn hash_password(password: &str) -> [u8; 32] {
+    Sha256::digest(password.as_bytes()) // bad
 }
 ```
 
@@ -75,6 +87,24 @@ pub fn hash(password: std.Redacted<str>, salt: [u8]) -> Vec<u8> fails { std.cryp
 }
 ```
 
+```py
+import hashlib
+import os
+
+
+def hash_password(password: str) -> bytes:
+    salt = os.urandom(16)
+    return salt + hashlib.scrypt(password.encode(), salt=salt, n=16384, r=8, p=1)
+```
+
+```rs
+use argon2::{Argon2, Error};
+
+pub fn hash_password(password: &str, salt: &str) -> Result<String, Error> {
+    Argon2::default().hash_password(password.as_bytes(), salt)
+}
+```
+
 ## Look-alike: a token that nobody can guess
 
 ```ts
@@ -101,5 +131,21 @@ namespace app
 pub fn hash_token(token: str) -> [u8; 32] {
     let bytes = std.bytes.of_str(token)
     std.crypto.sha256(bytes.view_of())
+}
+```
+
+```py
+import hashlib
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+```
+
+```rs
+use sha2::Sha256;
+
+pub fn hash_token(token: &str) -> [u8; 32] {
+    Sha256::digest(token.as_bytes())
 }
 ```

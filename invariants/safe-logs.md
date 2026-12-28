@@ -2,13 +2,9 @@
 
 Logs are copied, kept and read by more people than the database. A request's headers, a token or a URL's query puts a working credential in them.
 
-Checked by `structured-logs` or `no-sensitive-output` (TypeScript), `slogsafe` (Go) and `secret-type` (Blood).
+Checked by `structured-logs` or `no-sensitive-output` (TypeScript), `slogsafe` (Go), `safe-logs` (Python), `secret-type` (Blood) and `safe-logs` (Rust).
 
 Blood starts from the other end. A secret is a `std.Redacted`, which prints as `<REDACTED>` under any name, so `secret-type` reports one that is plain text, and the call that uncovers it for the log.
-
-> **No Python case:** its kit has no rule to compare yet.
-
-> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
 
 ## Bad: all of a request's headers
 
@@ -30,6 +26,25 @@ import (
 
 func seen(r *http.Request) {
 	slog.Info("request", "headers", r.Header) // bad
+}
+```
+
+```py
+import structlog
+from fastapi import Request
+
+logger = structlog.get_logger()
+
+
+def seen(request: Request) -> None:
+    logger.info("request", headers=request.headers)  # bad
+```
+
+```rs
+use http::Request;
+
+pub fn seen(req: &Request<()>) {
+    tracing::info!(headers = ?req.headers(), "request"); // bad
 }
 ```
 
@@ -61,9 +76,32 @@ func seen(r *http.Request) {
 }
 ```
 
+```py
+import structlog
+from fastapi import Request
+
+logger = structlog.get_logger()
+
+
+def seen(request: Request) -> None:
+    logger.info("request", headers=dict(request.headers))  # bad
+```
+
+```rs
+use http::Request;
+
+pub fn seen(req: &Request<()>) {
+    tracing::info!(headers = ?req.headers().clone(), "request"); // bad
+}
+```
+
 ## Bad: a list of whole accounts
 
 > **No TypeScript case:** the linter reads one file without its types, so it can't know what is in a list.
+
+> **No Python case:** the analyzer reads one file without its types, so it can't know what is in a list.
+
+> **No Rust case:** the analyzer reads one file without its types, so it can't know what is in a list.
 
 ```go
 package server
@@ -116,6 +154,22 @@ pub fn log_in(password: std.Redacted<str>) needs { std.Log } {
 }
 ```
 
+```py
+import structlog
+
+logger = structlog.get_logger()
+
+
+def login(password: str) -> None:
+    logger.info("login", password=password)  # bad
+```
+
+```rs
+pub fn login(password: &str) {
+    tracing::info!(password, "login"); // bad
+}
+```
+
 ## Bad: a longer name for the same secret
 
 ```ts
@@ -146,6 +200,26 @@ namespace app
 pub fn sign_up(user_password: str) needs { std.Log } { std.Log.info("used $user_password") } // bad
 
 pub fn connect(stripe_api_key: str) needs { std.Log } { std.Log.info("used $stripe_api_key") } // bad
+```
+
+```py
+import structlog
+
+logger = structlog.get_logger()
+
+
+def use(value: str) -> None:
+    logger.info("used", auth_token=value)  # bad
+    logger.info("used", user_password=value)  # bad
+    logger.info("used", **{"x-api-key": value})  # bad
+```
+
+```rs
+pub fn use_secret(value: &str) {
+    tracing::info!(auth_token = value, "used"); // bad
+    tracing::info!(user_password = value, "used"); // bad
+    tracing::info!("x-api-key" = value, "used"); // bad
+}
 ```
 
 ## Bad: a helper that uncovers the secret
@@ -187,6 +261,34 @@ pub fn connect(token: std.Redacted<str>) needs { std.Log } {
 }
 ```
 
+```py
+import structlog
+
+logger = structlog.get_logger()
+
+
+def unmask(token: str) -> str:
+    return token
+
+
+def use(token: str, hash_map: dict[str, str]) -> None:
+    logger.info("used", token=unmask(token))  # bad
+    logger.info("used", token=hash_map.get("token"))  # bad
+```
+
+```rs
+use std::collections::HashMap;
+
+fn unmask(token: &str) -> &str {
+    token
+}
+
+pub fn use_token(token: &str, hash_map: &HashMap<String, String>) {
+    tracing::info!(token = unmask(token), "used"); // bad
+    tracing::info!(token = ?hash_map.get("token"), "used"); // bad
+}
+```
+
 ## Bad: a URL with its query
 
 > **Blood differs:** `secret-type` goes by the name of a value and by `expose()`, and knows no URL.
@@ -215,6 +317,25 @@ namespace app
 
 pub fn seen(req: http.Request) needs { std.Log } {
     std.Log.info("request", [.Str("url", http.target(req.rx.view_of(), req.head()))]) // bad
+}
+```
+
+```py
+import structlog
+from fastapi import Request
+
+logger = structlog.get_logger()
+
+
+def seen(request: Request) -> None:
+    logger.info("request", url=str(request.url))  # bad
+```
+
+```rs
+use http::Request;
+
+pub fn seen(req: &Request<()>) {
+    tracing::info!(url = %req.uri(), "request"); // bad
 }
 ```
 
@@ -248,6 +369,25 @@ namespace app
 
 pub fn seen(req: http.Request) needs { std.Log } {
     if req.bearer() is .Some(given) { std.Log.info("request", [.Str("authorization", given)]) } // bad
+}
+```
+
+```py
+import structlog
+from fastapi import Request
+
+logger = structlog.get_logger()
+
+
+def seen(request: Request) -> None:
+    logger.info("request", authorization=request.headers.get("Authorization"))  # bad
+```
+
+```rs
+use http::Request;
+
+pub fn seen(req: &Request<()>) {
+    tracing::info!(authorization = ?req.headers().get("authorization"), "request"); // bad
 }
 ```
 
@@ -287,6 +427,25 @@ namespace app
 
 pub fn seen(req: http.Request) needs { std.Log } {
     if req.header("cookie") is .Some(given) { std.Log.info("request", [.Str("cookie", given)]) } // bad
+}
+```
+
+```py
+import structlog
+from fastapi import Request
+
+logger = structlog.get_logger()
+
+
+def seen(request: Request) -> None:
+    logger.info("request", cookie=request.cookies.get("session"))  # bad
+```
+
+```rs
+use http::Request;
+
+pub fn seen(req: &Request<()>) {
+    tracing::info!(cookie = ?req.headers().get("cookie"), "request"); // bad
 }
 ```
 
@@ -337,6 +496,32 @@ pub fn ordered(req: http.Request) needs { std.Log } {
 }
 ```
 
+```py
+import structlog
+from fastapi import Request
+
+logger = structlog.get_logger()
+
+
+async def ordered(request: Request) -> None:
+    logger.info("request", body=await request.json())  # bad
+    order = await request.json()
+    logger.info("request", order=order)  # bad
+    raw = await request.body()
+    logger.info("request", raw=raw)  # bad
+```
+
+```rs
+use http::Request;
+
+pub fn ordered(req: &Request<Vec<u8>>) {
+    let body = req.body();
+    tracing::info!(body = ?body, "request"); // bad
+    let order: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
+    tracing::info!(order = ?order, "request"); // bad
+}
+```
+
 ## Bad: the token of the caller under a plain name
 
 ```ts
@@ -370,6 +555,25 @@ pub fn seen(req: http.Request) needs { std.Log } {
 }
 ```
 
+```py
+import structlog
+from fastapi import Request
+
+logger = structlog.get_logger()
+
+
+def seen(request: Request) -> None:
+    logger.info("request", caller=request.headers.get("authorization"))  # bad
+```
+
+```rs
+use http::Request;
+
+pub fn seen(req: &Request<()>) {
+    tracing::info!(caller = ?req.headers().get("authorization"), "request"); // bad
+}
+```
+
 ## Bad: a one-time code
 
 ```ts
@@ -394,6 +598,22 @@ namespace app
 pub fn sent(otp_code: str) needs { std.Log } { std.Log.info("sent $otp_code") } // bad
 ```
 
+```py
+import structlog
+
+logger = structlog.get_logger()
+
+
+def sent(otp_code: str) -> None:
+    logger.info("sent", otp_code=otp_code)  # bad
+```
+
+```rs
+pub fn sent(otp_code: &str) {
+    tracing::info!("sent {otp_code}"); // bad
+}
+```
+
 ## Bad: a private key as PEM
 
 ```ts
@@ -416,6 +636,22 @@ func loaded(signingKeyPEM string) {
 namespace app
 
 pub fn loaded(signing_key_pem: str) needs { std.Log } { std.Log.info("loaded $signing_key_pem") } // bad
+```
+
+```py
+import structlog
+
+logger = structlog.get_logger()
+
+
+def loaded(signing_key_pem: str) -> None:
+    logger.info("loaded", signing_key_pem=signing_key_pem)  # bad
+```
+
+```rs
+pub fn loaded(signing_key_pem: &str) {
+    tracing::info!(signing_key_pem, "loaded"); // bad
+}
 ```
 
 ## Bad: a secret under another name
@@ -451,6 +687,26 @@ pub fn log_in(password: std.Redacted<str>) needs { std.Log } {
 }
 ```
 
+```py
+import structlog
+
+logger = structlog.get_logger()
+
+
+def login(password: str) -> None:
+    logger.info("login", value=password)  # bad
+    text = password
+    logger.info("login", value=text)  # bad
+```
+
+```rs
+pub fn login(password: &str) {
+    tracing::info!(value = password, "login"); // bad
+    let text = password;
+    tracing::info!(value = text, "login"); // bad
+}
+```
+
 ## Bad: the hash of a password
 
 ```ts
@@ -474,6 +730,22 @@ namespace app
 
 pub fn found(password_hash: std.Redacted<str>) needs { std.Log } {
     std.Log.info("found", [.Str("password_hash", password_hash.expose())]) // bad
+}
+```
+
+```py
+import structlog
+
+logger = structlog.get_logger()
+
+
+def found(password_hash: str) -> None:
+    logger.info("found", password_hash=password_hash)  # bad
+```
+
+```rs
+pub fn found(password_hash: &str) {
+    tracing::info!(password_hash, "found"); // bad
 }
 ```
 
@@ -508,11 +780,34 @@ pub fn started() needs { std.Log, std.sys.Env } {
 }
 ```
 
+```py
+import os
+
+import structlog
+
+logger = structlog.get_logger()
+
+
+def started() -> None:
+    logger.info("started", env=os.environ)  # bad
+```
+
+```rs
+pub fn started() {
+    let vars: Vec<(String, String)> = std::env::vars().collect();
+    tracing::info!(env = ?vars, "started"); // bad
+}
+```
+
 ## Bad: a type that hides its secret from print only
 
 `slog.NewJSONHandler` writes the fields of a struct and never calls its `String()`.
 
 > **No TypeScript case:** the linter reads one file without its types, so it can't know what a value holds.
+
+> **No Python case:** the analyzer reads one file without its types, so it can't know what a value holds.
+
+> **No Rust case:** the analyzer reads one file without its types, so it can't know what a value holds.
 
 > **No Blood case:** the log takes text and numbers, so `std.Show`, which prints a value, is all that it can use.
 
@@ -559,6 +854,25 @@ pub fn seen(req: http.Request, status: i64) needs { std.Log } {
 }
 ```
 
+```py
+import structlog
+from fastapi import Request
+
+logger = structlog.get_logger()
+
+
+def seen(request: Request, status: int) -> None:
+    logger.info("request", method=request.method, status=status)
+```
+
+```rs
+use http::Request;
+
+pub fn seen(req: &Request<()>, status: u16) {
+    tracing::info!(method = %req.method(), status, "request");
+}
+```
+
 ## Look-alike: the path without its query
 
 ```ts
@@ -585,6 +899,25 @@ namespace app
 
 pub fn seen(req: http.Request) needs { std.Log } {
     std.Log.info("request", [.Str("path", http.path(req.rx.view_of(), req.head()))])
+}
+```
+
+```py
+import structlog
+from fastapi import Request
+
+logger = structlog.get_logger()
+
+
+def seen(request: Request) -> None:
+    logger.info("request", path=request.url.path)
+```
+
+```rs
+use http::Request;
+
+pub fn seen(req: &Request<()>) {
+    tracing::info!(path = req.uri().path(), "request");
 }
 ```
 
@@ -632,6 +965,27 @@ pub fn ordered(req: http.Request) needs { std.Log } {
 }
 ```
 
+```py
+import structlog
+from fastapi import Request
+
+logger = structlog.get_logger()
+
+
+async def ordered(request: Request) -> None:
+    body = await request.json()
+    logger.info("ordered", item_id=body["item_id"])
+```
+
+```rs
+use http::Request;
+
+pub fn ordered(req: &Request<Vec<u8>>) {
+    let body = req.body();
+    tracing::info!(bytes = body.len(), "ordered");
+}
+```
+
 ## Look-alike: a header, a code and a certificate that open nothing
 
 ```ts
@@ -663,6 +1017,35 @@ namespace app
 
 pub fn seen(req: http.Request, cert_pem: str, status_code: str) needs { std.Log } {
     std.Log.info("request $status_code $cert_pem", [.Str("type", req.header("content-type") ?? "")])
+}
+```
+
+```py
+import structlog
+from fastapi import Request
+
+logger = structlog.get_logger()
+
+
+def seen(request: Request, cert_pem: str, status_code: int) -> None:
+    logger.info(
+        "request",
+        content_type=request.headers.get("content-type"),
+        cert_pem=cert_pem,
+        status_code=status_code,
+    )
+```
+
+```rs
+use http::Request;
+
+pub fn seen(req: &Request<()>, cert_pem: &str, status_code: u16) {
+    tracing::info!(
+        content_type = ?req.headers().get("content-type"),
+        cert_pem,
+        status_code,
+        "request",
+    );
 }
 ```
 
@@ -704,6 +1087,38 @@ pub fn connect(token: std.Redacted<str>) needs { std.Log } {
 priv fn hash_token(token: str) -> str { "${token.len()} letters" }
 ```
 
+```py
+import structlog
+
+logger = structlog.get_logger()
+
+
+def hash_token(token: str) -> str:
+    return str(len(token))
+
+
+def login() -> None:
+    logger.info("login", password="[redacted]")
+
+
+def use(token: str) -> None:
+    logger.info("used", token=hash_token(token))
+```
+
+```rs
+fn hash_token(token: &str) -> usize {
+    token.len()
+}
+
+pub fn login() {
+    tracing::info!(password = "[redacted]", "login");
+}
+
+pub fn use_token(token: &str) {
+    tracing::info!(token = hash_token(token), "used");
+}
+```
+
 ## Look-alike: tokens that open nothing
 
 ```ts
@@ -735,6 +1150,30 @@ pub fn used(tokens: i64) needs { std.Log } {
 }
 
 pub fn next(next_page_token: str) needs { std.Log } { std.Log.info("page $next_page_token") }
+```
+
+```py
+import structlog
+
+logger = structlog.get_logger()
+
+
+def used(tokens: int) -> None:
+    logger.info("completion", tokens=tokens, max_tokens=4096)
+
+
+def next_page(cursor: str) -> None:
+    logger.info("page", next_page_token=cursor)
+```
+
+```rs
+pub fn used(tokens: usize) {
+    tracing::info!(tokens, max_tokens = 4096_usize, "completion");
+}
+
+pub fn next_page(next_page_token: &str) {
+    tracing::info!(next_page_token, "page");
+}
 ```
 
 ## Look-alike: the name of a secret
@@ -770,9 +1209,42 @@ pub struct Secret {
 pub fn rotated(secret: Secret) needs { std.Log } { std.Log.info("rotated", [.Str("secret", secret.name)]) }
 ```
 
+```py
+from dataclasses import dataclass
+
+import structlog
+
+logger = structlog.get_logger()
+
+
+@dataclass
+class Secret:
+    name: str
+    value: str
+
+
+def rotated(secret: Secret) -> None:
+    logger.info("rotated", secret=secret.name)
+```
+
+```rs
+pub struct Secret {
+    pub name: String,
+    pub value: String,
+}
+
+pub fn rotated(secret: &Secret) {
+    tracing::info!(secret = secret.name.as_str(), "rotated");
+}
+```
+
 ## Look-alike: a type that masks itself for the log
 
 > **No TypeScript case:** the linter reads one file without its types, so it can't know what a value holds.
+
+> **No Python case:** the analyzer reads one file without its types, so it can't know what a value holds.
+
+> **No Rust case:** the analyzer reads one file without its types, so it can't know what a value holds.
 
 ```go
 package server

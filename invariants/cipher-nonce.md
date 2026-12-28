@@ -2,11 +2,7 @@
 
 Two messages under one key and one nonce give away the difference between them, and with it the key that proves who wrote a message.
 
-Checked by `no-weak-crypto` (TypeScript), `G407` (Go) and `weak-crypto` (Blood).
-
-> **No Python case:** its kit has no rule to compare yet.
-
-> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+Checked by `no-weak-crypto` (TypeScript), `G407` (Go), `cipher-nonce` (Python), `weak-crypto` (Blood) and `cipher-nonce` (Rust).
 
 ## Bad: the same nonce each time
 
@@ -36,6 +32,23 @@ pub fn seal(key: [u8], plain: [u8]) -> std.bytes.Bytes fails { std.crypto.AeadEr
     let out = std.bytes.Bytes.new()
     std.crypto.aes_gcm_seal(key, [0u8; 12], [], plain, mut out)? // bad
     out
+}
+```
+
+```py
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+
+def seal(key: bytes, text: bytes) -> bytes:
+    return AESGCM(key).encrypt(b"\x00" * 12, text, None)  # bad
+```
+
+```rs
+use aes_gcm::aead::Aead as _;
+use aes_gcm::{Aes256Gcm, Error, Nonce};
+
+pub fn seal(cipher: &Aes256Gcm, text: &[u8]) -> Result<Vec<u8>, Error> {
+    cipher.encrypt(Nonce::from_slice(&[0_u8; 12]), text) // bad
 }
 ```
 
@@ -86,6 +99,27 @@ pub fn seal(key: [u8], plain: [u8]) -> std.bytes.Bytes needs { std.sys.Random } 
 }
 ```
 
+```py
+import os
+
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+
+def seal(key: bytes, text: bytes) -> bytes:
+    nonce = os.urandom(12)
+    return nonce + AESGCM(key).encrypt(nonce, text, None)
+```
+
+```rs
+use aes_gcm::aead::Aead as _;
+use aes_gcm::{Aes256Gcm, Error, Nonce};
+
+pub fn seal(cipher: &Aes256Gcm, text: &[u8]) -> Result<Vec<u8>, Error> {
+    let nonce: [u8; 12] = rand::random();
+    cipher.encrypt(Nonce::from_slice(&nonce), text)
+}
+```
+
 ## Look-alike: the nonce that came with the message
 
 ```ts
@@ -116,5 +150,22 @@ pub fn open(key: [u8], nonce: [u8], sealed: [u8]) -> std.bytes.Bytes fails { std
     let out = std.bytes.Bytes.new()
     std.crypto.aes_gcm_open(key, nonce, [], sealed, mut out)?
     out
+}
+```
+
+```py
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+
+def open_box(key: bytes, sealed: bytes) -> bytes:
+    return AESGCM(key).decrypt(sealed[:12], sealed[12:], None)
+```
+
+```rs
+use aes_gcm::aead::Aead as _;
+use aes_gcm::{Aes256Gcm, Error, Nonce};
+
+pub fn open(cipher: &Aes256Gcm, sealed: &[u8]) -> Result<Vec<u8>, Error> {
+    cipher.decrypt(Nonce::from_slice(&sealed[..12]), &sealed[12..])
 }
 ```

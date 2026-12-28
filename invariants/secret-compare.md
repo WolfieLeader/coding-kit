@@ -2,11 +2,7 @@
 
 `===` and `==` stop at the first character that differs, so the time they take tells an attacker how much of a guess was right. Compare with `crypto.timingSafeEqual`, `subtle.ConstantTimeCompare`, or the `eq_str` of a `std.Redacted`.
 
-Checked by `no-plain-secret-compare` (TypeScript), `secretequal` (Go) and `secret-type` (Blood).
-
-> **No Python case:** its kit has no rule to compare yet.
-
-> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+Checked by `no-plain-secret-compare` (TypeScript), `secretequal` (Go), `secret-compare` (Python), `secret-type` (Blood) and `secret-compare` (Rust).
 
 ## Bad: a caller's API key
 
@@ -27,6 +23,17 @@ namespace app
 
 pub fn is_allowed(api_key: std.Redacted<str>, given: str) -> bool {
     api_key.expose() == given // bad
+}
+```
+
+```py
+def allowed(api_key: str, stored: str) -> bool:
+    return api_key == stored  # bad
+```
+
+```rs
+pub fn allowed(api_key: &str, stored: &str) -> bool {
+    api_key == stored // bad
 }
 ```
 
@@ -53,6 +60,29 @@ pub struct Config { password: std.Redacted<str> }
 
 pub fn is_wrong(password: std.Redacted<str>, config: Config) -> bool {
     password.expose() != config.password.expose() // bad
+}
+```
+
+```py
+from dataclasses import dataclass
+
+
+@dataclass
+class Config:
+    password: str
+
+
+def wrong(password: str, config: Config) -> bool:
+    return password != config.password  # bad
+```
+
+```rs
+pub struct Config {
+    pub password: String,
+}
+
+pub fn wrong(password: &str, config: &Config) -> bool {
+    password != config.password // bad
 }
 ```
 
@@ -95,6 +125,30 @@ pub fn is_signed(body: [u8], key: [u8], header: str) -> bool {
 }
 ```
 
+```py
+import hashlib
+import hmac
+
+
+def verify(body: bytes, header: str, key: bytes) -> bool:
+    expected = hmac.new(key, body, hashlib.sha256).hexdigest()
+    return header == expected  # bad
+```
+
+```rs
+use hmac::Hmac;
+use sha2::Sha256;
+
+pub fn verify(body: &[u8], key: &[u8], header: &str) -> bool {
+    let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(key) else {
+        return false;
+    };
+    mac.update(body);
+    let expected = hex::encode(mac.finalize());
+    header == expected // bad
+}
+```
+
 ## Bad: the bytes of a secret
 
 ```ts
@@ -116,6 +170,17 @@ namespace app
 
 pub fn is_allowed(move api_key: std.Redacted<Vec<u8>>, given: Vec<u8>) -> bool {
     api_key.into_inner() == given // bad
+}
+```
+
+```py
+def allowed(api_key: bytes, stored: bytes) -> bool:
+    return api_key == stored  # bad
+```
+
+```rs
+pub fn allowed(api_key: &[u8], stored: &[u8]) -> bool {
+    api_key == stored // bad
 }
 ```
 
@@ -142,6 +207,25 @@ namespace app
 
 pub fn is_allowed(req: http.Request, session_token: std.Redacted<str>) -> bool {
     (req.header("authorization") ?? "") == "Bearer ${session_token.expose()}" // bad
+}
+```
+
+```py
+from fastapi import Request
+
+
+def allowed(request: Request, session_token: str) -> bool:
+    return request.headers.get("authorization") == session_token  # bad
+```
+
+```rs
+use http::Request;
+
+pub fn allowed(req: &Request<()>, session_token: &str) -> bool {
+    req.headers()
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        == Some(session_token) // bad
 }
 ```
 
@@ -193,6 +277,65 @@ pub fn is_second(two_factor_code: str, given: str) -> bool { two_factor_code == 
 pub fn is_once(one_time_code: str, given: str) -> bool { one_time_code == given } // bad
 ```
 
+```py
+def is_right(otp_code: str, stored: str) -> bool:
+    return otp_code == stored  # bad
+
+
+def may_reset(reset_code: str, stored: str) -> bool:
+    return reset_code == stored  # bad
+
+
+def opens(passcode: str, stored: str) -> bool:
+    return passcode == stored  # bad
+
+
+def recovers(recovery_code: str, stored: str) -> bool:
+    return recovery_code == stored  # bad
+
+
+def is_totp(totp_code: str, stored: str) -> bool:
+    return totp_code == stored  # bad
+
+
+def is_second(two_factor_code: str, stored: str) -> bool:
+    return two_factor_code == stored  # bad
+
+
+def is_once(one_time_code: str, stored: str) -> bool:
+    return one_time_code == stored  # bad
+```
+
+```rs
+pub fn is_right(otp_code: &str, stored: &str) -> bool {
+    otp_code == stored // bad
+}
+
+pub fn may_reset(reset_code: &str, stored: &str) -> bool {
+    reset_code == stored // bad
+}
+
+pub fn opens(passcode: &str, stored: &str) -> bool {
+    passcode == stored // bad
+}
+
+pub fn recovers(recovery_code: &str, stored: &str) -> bool {
+    recovery_code == stored // bad
+}
+
+pub fn is_totp(totp_code: &str, stored: &str) -> bool {
+    totp_code == stored // bad
+}
+
+pub fn is_second(two_factor_code: &str, stored: &str) -> bool {
+    two_factor_code == stored // bad
+}
+
+pub fn is_once(one_time_code: &str, stored: &str) -> bool {
+    one_time_code == stored // bad
+}
+```
+
 ## Bad: the second of two secrets
 
 ```ts
@@ -211,6 +354,17 @@ func allowed(apiKey2, given string) bool {
 namespace app
 
 pub fn is_allowed(api_key2: str, given: str) -> bool { api_key2 == given } // bad
+```
+
+```py
+def allowed(api_key2: str, given: str) -> bool:
+    return api_key2 == given  # bad
+```
+
+```rs
+pub fn allowed(api_key2: &str, given: &str) -> bool {
+    api_key2 == given // bad
+}
 ```
 
 ## Bad: the stored hash of a password
@@ -232,6 +386,17 @@ namespace app
 
 pub fn is_allowed(password_hash: std.Redacted<str>, given: str) -> bool {
     password_hash.expose() == given // bad
+}
+```
+
+```py
+def allowed(password_hash: str, given: str) -> bool:
+    return password_hash == given  # bad
+```
+
+```rs
+pub fn allowed(password_hash: &str, given: &str) -> bool {
+    password_hash == given // bad
 }
 ```
 
@@ -265,6 +430,33 @@ pub fn is_pin(pin_hash: str, given: str) -> bool { pin_hash == given } // bad
 pub fn is_code(otp_hash: str, given: str) -> bool { otp_hash == given } // bad
 ```
 
+```py
+def is_password(password_hash: str, given: str) -> bool:
+    return password_hash == given  # bad
+
+
+def is_pin(pin_hash: str, given: str) -> bool:
+    return pin_hash == given  # bad
+
+
+def is_code(otp_hash: str, given: str) -> bool:
+    return otp_hash == given  # bad
+```
+
+```rs
+pub fn is_password(password_hash: &str, given: &str) -> bool {
+    password_hash == given // bad
+}
+
+pub fn is_pin(pin_hash: &str, given: &str) -> bool {
+    pin_hash == given // bad
+}
+
+pub fn is_code(otp_hash: &str, given: &str) -> bool {
+    otp_hash == given // bad
+}
+```
+
 ## Bad: a private key or an access key
 
 ```ts
@@ -286,6 +478,25 @@ namespace app
 pub fn is_key(private_key: str, given: str) -> bool { private_key == given } // bad
 
 pub fn is_access(access_key: str, given: str) -> bool { access_key == given } // bad
+```
+
+```py
+def is_key(private_key: str, given: str) -> bool:
+    return private_key == given  # bad
+
+
+def is_access(access_key: str, given: str) -> bool:
+    return access_key == given  # bad
+```
+
+```rs
+pub fn is_key(private_key: &str, given: &str) -> bool {
+    private_key == given // bad
+}
+
+pub fn is_access(access_key: &str, given: &str) -> bool {
+    access_key == given // bad
+}
 ```
 
 ## Bad: a guess looked for in a list of secrets
@@ -330,6 +541,33 @@ pub fn is_known(token: std.Redacted<str>, old: std.Redacted<str>, given: str) ->
 }
 ```
 
+```py
+def is_known(tokens: list[str], given: str) -> bool:
+    return given in tokens  # bad
+
+
+def is_one(token: str, given: str) -> bool:
+    return given in [token]  # bad
+
+
+def is_first(secrets: list[str], given: str) -> bool:
+    return secrets[0] == given  # bad
+```
+
+```rs
+pub fn is_known(tokens: &[String], given: &String) -> bool {
+    tokens.contains(given) // bad
+}
+
+pub fn is_one(token: &str, given: &str) -> bool {
+    [token].contains(&given) // bad
+}
+
+pub fn is_first(secrets: &[String], given: &str) -> bool {
+    secrets[0] == given // bad
+}
+```
+
 ## Bad: a guess in a `switch`
 
 > **No Blood case:** an arm of `match` takes a fixed text, and a name there is a new variable.
@@ -358,6 +596,24 @@ func isKey(apiKey, given string) bool {
 }
 ```
 
+```py
+def is_key(api_key: str, given: str) -> bool:
+    match api_key:
+        case value if value == given:  # bad
+            return True
+        case _:
+            return False
+```
+
+```rs
+pub fn is_key(api_key: &str, given: &str) -> bool {
+    match api_key {
+        value if value == given => true, // bad
+        _ => false,
+    }
+}
+```
+
 ## Good: a constant-time comparison
 
 ```ts
@@ -383,6 +639,22 @@ namespace app
 pub fn is_allowed(token: std.Redacted<str>, given: str) -> bool { token.eq_str(given) }
 ```
 
+```py
+import hmac
+
+
+def allowed(token: bytes, stored: bytes) -> bool:
+    return hmac.compare_digest(token, stored)
+```
+
+```rs
+use subtle::ConstantTimeEq as _;
+
+pub fn allowed(token: &[u8], stored: &[u8]) -> bool {
+    bool::from(token.ct_eq(stored))
+}
+```
+
 ## Look-alike: is there a token at all
 
 ```ts
@@ -401,6 +673,17 @@ func missing(token string) bool {
 namespace app
 
 pub fn is_missing(token: std.Redacted<str>) -> bool { token.expose() == "" || token.expose().len() == 0 }
+```
+
+```py
+def missing(token: str | None) -> bool:
+    return token is None or token == ""
+```
+
+```rs
+pub fn missing(token: Option<&str>) -> bool {
+    token.is_none() || token == Some("")
+}
 ```
 
 ## Look-alike: a new password typed twice
@@ -427,6 +710,31 @@ pub struct Form { password: std.Redacted<str>, password_confirm: std.Redacted<st
 pub fn is_match(form: Form) -> bool { form.password.expose() == form.password_confirm.expose() }
 ```
 
+```py
+from dataclasses import dataclass
+
+
+@dataclass
+class Form:
+    password: str
+    password_confirm: str
+
+
+def matches(form: Form) -> bool:
+    return form.password == form.password_confirm
+```
+
+```rs
+pub struct Form {
+    pub password: String,
+    pub password_confirm: String,
+}
+
+pub fn matches(form: &Form) -> bool {
+    form.password == form.password_confirm
+}
+```
+
 ## Look-alike: a new password in two numbered fields
 
 ```ts
@@ -447,6 +755,17 @@ namespace app
 pub struct Form { password1: std.Redacted<str>, password2: std.Redacted<str> }
 
 pub fn is_match(form: Form) -> bool { form.password1.expose() == form.password2.expose() }
+```
+
+```py
+def matches(password1: str, password2: str) -> bool:
+    return password1 == password2
+```
+
+```rs
+pub fn matches(password1: &str, password2: &str) -> bool {
+    password1 == password2
+}
 ```
 
 ## Look-alike: which of two comes first
@@ -474,6 +793,17 @@ namespace app
 pub fn is_before(token: std.Redacted<str>, other: str) -> bool { token.expose() < other }
 ```
 
+```py
+def is_before(token: str, other: str) -> bool:
+    return token < other
+```
+
+```rs
+pub fn is_before(token: &str, other: &str) -> bool {
+    token < other
+}
+```
+
 ## Look-alike: a lookup by the hash of a set
 
 ```ts
@@ -494,6 +824,19 @@ func isKnown(r *http.Request, tokens map[string]bool) bool {
 namespace app
 
 pub fn is_known(tokens: Set<str>, token: std.Redacted<str>) -> bool { tokens.contains(token.expose()) }
+```
+
+```py
+def is_known(tokens: set[str], given: str) -> bool:
+    return given in tokens
+```
+
+```rs
+use std::collections::HashSet;
+
+pub fn is_known(tokens: &HashSet<String>, given: &str) -> bool {
+    tokens.contains(given)
+}
 ```
 
 ## Look-alike: a code that opens nothing
@@ -517,6 +860,17 @@ namespace app
 pub fn is_same(status_code: str, country_code: str, given: str) -> bool { status_code == given || country_code == given }
 ```
 
+```py
+def is_same(status_code: str, country_code: str, given: str) -> bool:
+    return status_code == given or country_code == given
+```
+
+```rs
+pub fn is_same(status_code: &str, country_code: &str, given: &str) -> bool {
+    status_code == given || country_code == given
+}
+```
+
 ## Look-alike: a pagination cursor
 
 > **No Blood case:** a cursor is no `std.Redacted`, and nothing else is reported.
@@ -533,9 +887,24 @@ func done(nextPageToken, last string) bool {
 }
 ```
 
+```py
+def done(next_page_token: str, last: str) -> bool:
+    return next_page_token == last
+```
+
+```rs
+pub fn done(next_page_token: &str, last: &str) -> bool {
+    next_page_token == last
+}
+```
+
 ## Look-alike: a word of a text
 
 > **No TypeScript case:** `token === wanted` is as likely to compare a secret there, and the file doesn't say.
+>
+> **No Python case:** `token == wanted` is as likely to compare a secret there, and the file doesn't say.
+>
+> **No Rust case:** `token == wanted` is as likely to compare a secret there, and the file doesn't say.
 >
 > **No Blood case:** a word is no `std.Redacted`.
 
@@ -573,6 +942,19 @@ func hasWord(r *http.Request, word string) bool {
 }
 ```
 
+```py
+def has_word(text: str, word: str) -> bool:
+    tokens = text.split(" ")
+    return word in tokens or tokens[0] == word
+```
+
+```rs
+pub fn has_word(text: &str, word: &str) -> bool {
+    let tokens: Vec<&str> = text.split(' ').collect();
+    tokens.contains(&word) || tokens[0] == word
+}
+```
+
 ## Look-alike: the name of a secret looked for in a list
 
 > **No Blood case:** a name is no `std.Redacted`.
@@ -599,6 +981,25 @@ func isPicked(_ *http.Request, selectedTokens []string, tokenID string) bool {
 }
 ```
 
+```py
+def is_set(secrets: list[str], secret_name: str) -> bool:
+    return secret_name in secrets
+
+
+def is_picked(selected_tokens: list[str], token_id: str) -> bool:
+    return token_id in selected_tokens
+```
+
+```rs
+pub fn is_set(secrets: &[String], secret_name: &String) -> bool {
+    secrets.contains(secret_name)
+}
+
+pub fn is_picked(selected_tokens: &[String], token_id: &String) -> bool {
+    selected_tokens.contains(token_id)
+}
+```
+
 ## Look-alike: the name or kind of a secret
 
 > **No Blood case:** the kind of a secret is no `std.Redacted`.
@@ -612,6 +1013,17 @@ package auth
 
 func same(tokenType, wanted string) bool {
 	return tokenType == wanted
+}
+```
+
+```py
+def same(token_type: str, wanted: str) -> bool:
+    return token_type == wanted
+```
+
+```rs
+pub fn same(token_type: &str, wanted: &str) -> bool {
+    token_type == wanted
 }
 ```
 
@@ -648,6 +1060,24 @@ pub fn is_unchanged(file: std.Redacted<Vec<u8>>, checksum: str) -> bool {
 }
 ```
 
+```py
+import hashlib
+
+
+def unchanged(data: bytes, checksum: str) -> bool:
+    actual = hashlib.sha256(data).hexdigest()
+    return actual == checksum
+```
+
+```rs
+use sha2::Sha256;
+
+pub fn unchanged(data: &[u8], checksum: &str) -> bool {
+    let actual = hex::encode(Sha256::digest(data));
+    actual == checksum
+}
+```
+
 ## Look-alike: did our own stored token change
 
 ```ts
@@ -671,6 +1101,29 @@ namespace app
 pub struct Row { token: std.Redacted<str> }
 
 pub fn is_rotated(row: Row, current: Row) -> bool { row.token.expose() != current.token.expose() }
+```
+
+```py
+from dataclasses import dataclass
+
+
+@dataclass
+class Row:
+    token: str
+
+
+def rotated(row: Row, current: Row) -> bool:
+    return row.token != current.token
+```
+
+```rs
+pub struct Row {
+    pub token: String,
+}
+
+pub fn rotated(row: &Row, current: &Row) -> bool {
+    row.token != current.token
+}
 ```
 
 ## Look-alike: did anything change
@@ -699,5 +1152,33 @@ pub struct Session { refresh_token: std.Redacted<str>, access_token: std.Redacte
 
 pub fn has_changed(next: Session, old: Session) -> bool {
     next.refresh_token.expose() != old.refresh_token.expose() || next.access_token.expose() != old.access_token.expose()
+}
+```
+
+```py
+from dataclasses import dataclass
+
+
+@dataclass
+class Session:
+    refresh_token: str
+    access_token: str
+
+
+def changed(next_session: Session, old: Session) -> bool:
+    return (
+        next_session.refresh_token != old.refresh_token
+        or next_session.access_token != old.access_token
+    )
+```
+
+```rs
+pub struct Session {
+    pub refresh_token: String,
+    pub access_token: String,
+}
+
+pub fn changed(next: &Session, old: &Session) -> bool {
+    next.refresh_token != old.refresh_token || next.access_token != old.access_token
 }
 ```

@@ -1,0 +1,5 @@
+[package]
+name = "subtle"
+version = "2.6.1"
+edition = "2024"
+license = "MIT"

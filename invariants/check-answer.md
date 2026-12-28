@@ -2,11 +2,7 @@
 
 A check only protects us when the code stops on a no. Alone on its line, it compares two values and changes nothing.
 
-Checked by `no-dropped-check` (TypeScript), `droppedcheck` (Go) and `dropped-check` or `unused_pure_result` (Blood).
-
-> **No Python case:** ty's `unused-coroutine` reports a check that nobody awaited, and nothing reports a dropped answer yet.
-
-> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+Checked by `no-dropped-check` (TypeScript), `droppedcheck` (Go), `check-answer` (Python), `dropped-check` or `unused_pure_result` (Blood) and `check-answer` (Rust).
 
 ## Bad: the signature is compared, and the code goes on
 
@@ -38,6 +34,25 @@ namespace app
 pub fn handle(sent: [u8], wanted: [u8]) -> http.Response {
     std.crypto.ct_eq(sent, wanted) // bad
     http.Response.no_content()
+}
+```
+
+```py
+import hmac
+from collections.abc import Callable
+
+
+def handle(sent: bytes, wanted: bytes, ship: Callable[[], None]) -> None:
+    hmac.compare_digest(sent, wanted)  # bad
+    ship()
+```
+
+```rs
+use subtle::ConstantTimeEq as _;
+
+pub fn handle(sent: &[u8], wanted: &[u8], ship: fn()) {
+    sent.ct_eq(wanted); // bad
+    ship();
 }
 ```
 
@@ -76,6 +91,28 @@ pub fn handle(sent: [u8], wanted: [u8]) -> http.Response {
 }
 ```
 
+```py
+import hmac
+from collections.abc import Callable
+
+
+def handle(sent: bytes, wanted: bytes, ship: Callable[[], None]) -> None:
+    if not hmac.compare_digest(sent, wanted):
+        return
+    ship()
+```
+
+```rs
+use subtle::ConstantTimeEq as _;
+
+pub fn handle(sent: &[u8], wanted: &[u8], ship: fn()) {
+    if !bool::from(sent.ct_eq(wanted)) {
+        return;
+    }
+    ship();
+}
+```
+
 ## Look-alike: the answer goes to the caller
 
 ```ts
@@ -100,4 +137,20 @@ func isOurs(sent, wanted []byte) bool {
 namespace app
 
 pub fn is_ours(sent: [u8], wanted: [u8]) -> bool { std.crypto.ct_eq(sent, wanted) }
+```
+
+```py
+import hmac
+
+
+def is_ours(sent: bytes, wanted: bytes) -> bool:
+    return hmac.compare_digest(sent, wanted)
+```
+
+```rs
+use subtle::ConstantTimeEq as _;
+
+pub fn is_ours(sent: &[u8], wanted: &[u8]) -> bool {
+    bool::from(sent.ct_eq(wanted))
+}
 ```
