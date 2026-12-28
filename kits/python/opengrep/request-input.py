@@ -762,3 +762,13 @@ def unpack(archive: tarfile.TarFile, member: tarfile.TarInfo) -> None:
     archive.extractall("/srv/files", filter="data")
     # ok: python-tar-fully-trusted
     archive.extract(member, "/srv/files", filter="tar")
+    # ruleid: python-tar-fully-trusted
+    tarfile.TarFile.extraction_filter = staticmethod(tarfile.fully_trusted_filter)
+    # ruleid: python-tar-fully-trusted
+    archive.extraction_filter = tarfile.fully_trusted_filter
+    # ruleid: python-tar-fully-trusted
+    archive.extraction_filter = "fully_trusted"
+    # ok: python-tar-fully-trusted
+    tarfile.TarFile.extraction_filter = staticmethod(tarfile.data_filter)
+    # ok: python-tar-fully-trusted
+    archive.extraction_filter = "data"

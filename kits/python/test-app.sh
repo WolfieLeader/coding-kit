@@ -14,7 +14,6 @@ trap 'rm -rf "$work" "$tools"' EXIT
 
 # The analyzers of this commit, and not the release on PyPI.
 UV_TOOL_DIR="$tools" UV_TOOL_BIN_DIR="$tools/bin" uv tool install --quiet "$kit/analyzers"
-PATH="$tools/bin:$PATH"
 
 cd "$kit/templates/app"
 tar -cf - --exclude .venv --exclude '.*_cache' --exclude .hypothesis --exclude __pycache__ . | tar -xf - -C "$work"
@@ -36,7 +35,7 @@ git init -q
 git add .
 git -c user.name=Test -c user.email=test@example.com commit -q -m "Copy the starter"
 
-make verify docker
+make CODING_KIT="$tools/bin/coding-kit" verify docker
 
 # What the checks leave behind is in the starter's .gitignore.
 left=$(git status --porcelain)

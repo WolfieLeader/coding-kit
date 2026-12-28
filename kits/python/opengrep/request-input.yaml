@@ -607,6 +607,10 @@ rules:
     pattern-either:
       - pattern: $CALL(..., filter="fully_trusted", ...)
       - pattern: $CALL(..., filter=tarfile.fully_trusted_filter, ...)
+      - pattern: $TARGET.extraction_filter = "fully_trusted"
+      - pattern: $TARGET.extraction_filter = tarfile.fully_trusted_filter
+      - pattern: $TARGET.extraction_filter = staticmethod(tarfile.fully_trusted_filter)
+      - pattern: $TARGET.extraction_filter = staticmethod("fully_trusted")
 
   - id: python-tls-verify-off
     languages: [python]

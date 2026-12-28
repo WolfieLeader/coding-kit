@@ -20,6 +20,7 @@ JOBS ?= 2
 endif
 
 OPENGREP_RULES ?= opengrep/request-input.yaml
+CODING_KIT ?= .venv/bin/coding-kit
 
 MAKEFLAGS += -j$(JOBS) -k --no-print-directory
 
@@ -61,9 +62,9 @@ types: prepare
 test: prepare
 	uv run --no-sync pytest
 
-# The analyzers of the kit, for what Ruff and ty accept: the ones that uv.lock pins, or else the ones on PATH.
+# The analyzers of the kit, for what Ruff and ty accept: only the project's own binary, not another kit's on PATH.
 coding-kit: prepare
-	@PATH=".venv/bin:$$PATH"; if command -v coding-kit >/dev/null; then coding-kit .; \
+	@if [ -x "$(CODING_KIT)" ]; then "$(CODING_KIT)" .; \
 	else echo "coding-kit: not installed, so its rules did NOT run. Install it: uv add --dev coding-kit" >&2; fi
 
 opengrep:
