@@ -12,15 +12,7 @@
         "hooks": [
           {
             "type": "command",
-            "if": "Bash(*restore*)",
-            "command": "node",
-            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/git-restore.mts"],
-            "timeout": 10,
-            "onFailure": "block"
-          },
-          {
-            "type": "command",
-            "if": "Bash(*checkout*)",
+            "if": "Bash(*git*)",
             "command": "node",
             "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/git-restore.mts"],
             "timeout": 10,
@@ -85,9 +77,6 @@
       "Bash(git *-c*core.hookspath*)",
       "Bash(git *-c*includeIf.*.path*)",
       "Bash(git *-c*includeif.*.path*)",
-      "Bash(git config *include.path *)",
-      "Bash(git config *includeIf.*.path *)",
-      "Bash(git config *includeif.*.path *)",
       "Bash(git *--config-env*include.path=*)",
       "Bash(git *--config-env*includeIf.*.path=*)",
       "Bash(git *--config-env*includeif.*.path=*)",
@@ -176,6 +165,9 @@
       "Bash(git -C * stash clear*)"
     ],
     "ask": [
+      "Edit(/.claude/settings*.json)",
+      "Edit(/.claude/hooks/**)",
+      "Edit(/.githooks/**)",
       "Bash(git branch -D*)",
       "Bash(git branch * -D*)",
       "Bash(git branch -df *)",

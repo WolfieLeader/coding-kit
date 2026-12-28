@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 
@@ -82,14 +82,102 @@ function prePush(dir: string, sha: string, hook?: string, env?: NodeJS.ProcessEn
 }
 
 describe("pre-push", () => {
-  it("checks HEAD and ancestors only, even with several updates", () => {
+  /** A stack: `feature` is checked out, `upper` is built on it, and `beside` on the commit before it. */
+  function stack(): { readonly dir: string; readonly line: (branch: string) => string } {
+    const { dir } = repo("feat: start");
+    writeFileSync(join(dir, "Makefile"), "verify:\n\t@echo checked >>checked.txt\n");
+    writeFileSync(join(dir, "file"), "one");
+    git(dir, "add", "Makefile", "file");
+    git(dir, "commit", "-q", "-m", "build: add checks");
+    git(dir, "switch", "-q", "-c", "beside", "HEAD~1");
+    git(dir, "commit", "-q", "--allow-empty", "-m", "fix: beside");
+    git(dir, "switch", "-q", "-c", "upper", "feature");
+    git(dir, "commit", "-q", "--allow-empty", "-m", "fix: upper");
+    git(dir, "switch", "-q", "feature");
+    const line = (branch: string): string =>
+      `refs/heads/${branch} ${git(dir, "rev-parse", branch)} refs/heads/${branch} ${NONE}`;
+    return { dir, line };
+  }
+  const checked = (dir: string): boolean => existsSync(join(dir, "checked.txt"));
+
+  it("checks HEAD and its ancestors, even with several updates", () => {
     const { dir, sha } = repo("feat: start");
     git(dir, "commit", "--allow-empty", "-m", "fix: next");
-    const next = git(dir, "rev-parse", "HEAD");
     expect(prePush(dir, sha).stderr).toContain(NO_VERIFY);
-    git(dir, "switch", "-q", "--detach", sha);
-    const refs = [sha, next].map((id) => "refs/heads/feature " + id + " refs/heads/feature " + NONE);
-    expect(pushRefs(dir, refs).stderr).toContain("ancestor");
+    const { dir: other, line } = stack();
+    const res = pushRefs(other, [line("feature"), line("beside")]);
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain("refs/heads/beside is not in line with HEAD");
+  });
+
+  it("pushes the branch above in a stack, and says that its own commits had no check here", () => {
+    const { dir, line } = stack();
+    for (const refs of [[line("upper")], [line("feature"), line("upper")]]) {
+      const { status, stderr } = pushRefs(dir, refs);
+      expect(stderr).toBe(
+        "pre-push: refs/heads/upper is ahead of HEAD, so the checks here don't read its newest commits. Check it out to run them.\n",
+      );
+      expect(status).toBe(0);
+      expect(checked(dir)).toBe(true);
+      rmSync(join(dir, "checked.txt"));
+    }
+  });
+
+  it("looks for changes to files only when the push has the branch they are on", () => {
+    const { dir, line } = stack();
+    writeFileSync(join(dir, "file"), "two");
+    const above = pushRefs(dir, [line("upper")]);
+    expect(above.stderr).toContain("the checks didn't run");
+    expect(above.status).toBe(0);
+    for (const refs of [[line("feature")], [line("upper"), line("feature")]]) {
+      const res = pushRefs(dir, refs);
+      expect(res.stderr).toContain("uncommitted changes");
+      expect(res.status).toBe(1);
+    }
+    expect(checked(dir)).toBe(false);
+  });
+
+  it("reads the messages of the branch above too", () => {
+    const { dir, line } = stack();
+    git(dir, "switch", "-q", "upper");
+    git(dir, "commit", "-q", "-n", "--allow-empty", "-m", "wip");
+    git(dir, "switch", "-q", "feature");
+    expect(pushRefs(dir, [line("upper")]).status).toBe(1);
+  });
+
+  describe("a tag", () => {
+    const tagLine = (dir: string, tag: string): string =>
+      `refs/tags/${tag} ${git(dir, "rev-parse", `refs/tags/${tag}`)} refs/tags/${tag} ${NONE}`;
+
+    it.each([
+      ["with a message", ["-a", "-m", "release"]],
+      ["without one", []],
+    ])("%s passes for a commit that the remote has, whatever is checked out", (_, options) => {
+      const { dir } = stack();
+      git(dir, "remote", "add", "origin", "git@example.com:repo.git");
+      git(dir, "update-ref", "refs/remotes/origin/main", "beside");
+      git(dir, "tag", ...options, "v1", "beside");
+      writeFileSync(join(dir, "file"), "two");
+      expect(pushRefs(dir, [tagLine(dir, "v1")])).toStrictEqual({ status: 0, stderr: "" });
+      expect(checked(dir)).toBe(false);
+    });
+
+    it("runs the checks for a commit of HEAD that the remote doesn't have", () => {
+      const { dir } = stack();
+      git(dir, "tag", "-a", "-m", "release", "v1", "feature");
+      expect(pushRefs(dir, [tagLine(dir, "v1")])).toStrictEqual({ status: 0, stderr: "" });
+      expect(checked(dir)).toBe(true);
+    });
+
+    it("is refused for new commits beside HEAD, and for what is no commit", () => {
+      const { dir } = stack();
+      git(dir, "tag", "v1", "beside");
+      git(dir, "tag", "blob", "HEAD:file");
+      expect(pushRefs(dir, [tagLine(dir, "v1")]).stderr).toContain("refs/tags/v1 is not in line with HEAD");
+      const blob = pushRefs(dir, [tagLine(dir, "blob")]);
+      expect(blob.stderr).toContain("refs/tags/blob names no commit");
+      expect(blob.status).toBe(1);
+    });
   });
 
   it("refuses staged and unstaged changes to tracked files", () => {

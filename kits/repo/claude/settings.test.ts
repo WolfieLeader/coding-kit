@@ -2,7 +2,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, matchesGlob } from "node:path";
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -62,6 +62,14 @@ function bashHandlers({ hooks }: Settings): readonly Hook[] {
 /** The programs that they run, each once: an `if` holds one rule, so a program that reads two commands has two hooks. */
 function bashHooks(settings: Settings): readonly Hook[] {
   return [...new Map(bashHandlers(settings).map((hook) => [hook.args.join(" "), hook])).values()];
+}
+
+/** Whether Claude asks before it changes a file of the project: `/` starts a rule at the project's top folder. */
+function isEditAsked({ permissions }: Settings, path: string): boolean {
+  return permissions.ask.some((rule) => {
+    const glob = /^Edit\(\/((?!\/).+)\)$/.exec(rule)?.[1];
+    return glob !== undefined && matchesGlob(path, glob);
+  });
 }
 
 /**
@@ -155,6 +163,21 @@ describe("Claude Code settings template", () => {
     it("closes any other .env file of the project it was started in", () => {
       expect(isReadDenied(settings, "/work/app/.env.prod-eu")).toBe(true);
       expect(isReadDenied(settings, "/work/app/.dev.vars.eu")).toBe(true);
+    });
+
+    // Who changes these changes what stops them.
+    it.each([
+      [".claude/settings.json", true],
+      [".claude/settings.local.json", true],
+      [".claude/hooks/git-restore.mts", true],
+      [".claude/hooks/lib/shell.mts", true],
+      [".githooks/pre-push", true],
+      [".claude/skills/review/SKILL.md", false],
+      [".claude/agents/reviewer.md", false],
+      ["src/settings.json", false],
+      ["docs/.githooks.md", false],
+    ])("asks before a change of %s: %s", (path, isAsked) => {
+      expect(isEditAsked(settings, path)).toBe(isAsked);
     });
 
     // An option can follow what it is about.
@@ -454,6 +477,8 @@ describe("Claude Code settings template", () => {
     "git clean src -n",
     "git -c user.name=x status",
     "git config --get include.path",
+    "git config --get include.path --show-origin",
+    "git -C ../w config --get include.path --show-origin",
     "git config --global --get includeIf.gitdir:/.path",
     "git config --get includeif.onbranch:main.path",
     "git config --list",
@@ -522,6 +547,160 @@ describe("Claude Code settings template", () => {
     "kubectl get pods",
   ])("leaves %j alone", (command) => {
     expect(decide(template, command)).toBe("neither");
+  });
+
+  // A rule sees only text, and these spell the same command in other ways. The hook reads them as the shell and git do.
+  describe("the hook alone", () => {
+    const [hook] = bashHooks(template);
+    if (hook === undefined) throw new Error("the template has no hook");
+
+    const keys = ["include.path", "'include.path'", '"include.path"', 'include".path"', "Include.Path"]
+      .concat("includeIf.gitdir:/.path", "'includeif.gitdir:~/a b/.path'", "includeIf.onbranch:main.path")
+      .concat("'includeIf.hasconfig:remote.*.url:https://example.com/**.path'");
+    it.each([
+      ...keys.map((key) => `git config ${key} ../no-hooks`),
+      ...["--local", "--global", "--system", "--worktree", "--file .git/config", "-f .git/config", "--type path"].map(
+        (scope) => `git config ${scope} include.path ../no-hooks`,
+      ),
+      // The value of an option, and not `-l` or `--list`.
+      "git config -flocal include.path ../no-hooks",
+      "git config --comment --list include.path ../no-hooks",
+      "git config -- include.path ../no-hooks",
+      "git -C ../w config include.path ../no-hooks",
+      "git --no-pager config 'include.path' ../no-hooks",
+      "git -c a.b=c -P config --global include.path ../no-hooks",
+      "git config --add include.path ../no-hooks",
+      "git config --replace-all include.path ../no-hooks",
+      "git config set include.path ../no-hooks",
+      "git config set --global --append include.path ../no-hooks",
+      "git config --global set include.path ../no-hooks",
+      // Without the settings that a file brought in, its hooks are gone too.
+      "git config --unset include.path",
+      "git config --unset-all includeIf.onbranch:main.path",
+      "git config unset --all include.path",
+      // It gives settings that are there the name of an include.
+      "git config --rename-section harmless include",
+      "git config rename-section harmless 'includeIf.gitdir:/'",
+      "git config --remove-section include",
+      'git config include.path "$HOME/no-hooks"',
+      "git config include.path $(pwd)/no-hooks",
+      "true && git config include.path ../no-hooks",
+    ])("stops %j", (command) => {
+      const { status, said } = runHook(hook, command);
+      expect(said).toContain("git config");
+      expect(status).toBe(2);
+    });
+
+    it.each([
+      "git config --get include.path --show-origin",
+      "git config --show-origin --get include.path",
+      "git -C ../w config --get include.path",
+      "git config --get-all include.path",
+      "git config --get-regexp include.path '.*hooks'",
+      "git config --get include.path '.*hooks'",
+      "git config get --show-origin include.path",
+      "git config get include.path --show-origin",
+      "git config --global get --all include.path",
+      "git config include.path",
+      "git config --global include.path",
+      "git config --list --show-origin",
+      "git config list",
+      "git config -l",
+      "git config user.name include.path",
+      "git config include.pathology x",
+      "git config myinclude.path x",
+      "git config --rename-section include.old harmless",
+      "git config core.pager cat",
+      "git log --grep 'config include.path x'",
+      "git commit -m 'git config include.path x'",
+      "echo git-config include.path x",
+    ])("lets %j pass", (command) => {
+      expect(runHook(hook, command)).toStrictEqual({ status: 0, said: "" });
+    });
+
+    it.each([
+      ["git -c push.default=current push --force", "git push"],
+      ["git -c a.b=c push origin main -f", "git push"],
+      ["git push origin +main", "git push"],
+      ["git push origin '+main'", "git push"],
+      ["git push origin +HEAD:main", "git push"],
+      ["git push -uf origin main", "git push"],
+      ["git push -fu origin main", "git push"],
+      ["git push -- origin +main", "git push"],
+      ["git push --force-with-lease --force", "git push"],
+      ["git push origin a +b", "git push"],
+      ["command git push -f", "git push"],
+      ["git --git-dir=.git push --force origin a", "git push"],
+      ["git switch -qf main", "git switch"],
+      ["git switch -fq main", "git switch"],
+      ["git switch --discard-changes main", "git switch"],
+      ["git switch --discard main", "git switch"],
+      ["git --no-pager switch main --force", "git switch"],
+      ["git switch -f -c new", "git switch"],
+      ["git reset --hard", "git reset"],
+      ["git reset --har HEAD~1", "git reset"],
+      ["git reset -q --hard", "git reset"],
+      ["git --no-pager reset --hard", "git reset"],
+      ["git reset '--hard' HEAD~1", "git reset"],
+      ["git clean -f", "git clean"],
+      ["git clean -xdf", "git clean"],
+      ["git clean --forc", "git clean"],
+      ["git --no-pager clean -d --force src", "git clean"],
+      ["git clean 'src' -df", "git clean"],
+      ["git stash drop", "git stash"],
+      ["git stash clear", "git stash"],
+      ["git --no-pager stash drop stash@{1}", "git stash"],
+      ["git stash 'drop' -q", "git stash"],
+      ["{ git stash clear; }", "git stash"],
+    ])("stops %j and says what to do", (command, name) => {
+      const { status, said } = runHook(hook, command);
+      expect(said).toMatch(new RegExp(`^${name} .*: .+\\.$`));
+      expect(status).toBe(2);
+    });
+
+    it.each([
+      "git push",
+      "git push --force-with-lease",
+      "git push --force-with-lease=main:abc --force-if-includes origin main",
+      "git push -u origin fix/a+b",
+      "git push -o ci.skip=-f origin main",
+      "git push -of origin main",
+      "git push origin a:b --no-verify-f",
+      "git switch main",
+      "git switch -c fix/-f",
+      "git switch -cf",
+      "git switch -C fix main",
+      "git switch --detach HEAD~1",
+      "git switch -",
+      "git reset",
+      "git reset --soft HEAD~1",
+      "git reset -- --hard",
+      "git reset HEAD src/hard.ts",
+      "git clean -n",
+      "git clean -nd",
+      "git clean -n -ef",
+      "git clean -n -- -f",
+      "git stash",
+      "git stash push -m drop",
+      "git stash -- drop",
+      "git stash pop",
+      "git stash list",
+      "git log --grep=--hard -- push",
+      "git commit -m 'git push --force'",
+      "gh pr create --title 'git reset --hard'",
+      "cat > a.md <<'EOF'\ngit push --force\nEOF",
+    ])("lets %j pass, which throws nothing away", (command) => {
+      expect(runHook(hook, command)).toStrictEqual({ status: 0, said: "" });
+    });
+
+    it("runs once for each command that has git in it", () => {
+      for (const command of ["git -C ../w config include.path x", "git -c a.b=c push -f", "/usr/bin/git clean -f"]) {
+        for (const settings of [template, repo]) {
+          expect(bashHandlers(settings).filter(({ if: rule }) => matches(rule, command))).toHaveLength(1);
+        }
+      }
+      expect(bashHandlers(template).filter(({ if: rule }) => matches(rule, "ls -la"))).toHaveLength(0);
+    });
   });
 
   // Claude Code runs the hook when any part of a command matches, and when it can't tell the parts apart:
@@ -627,7 +806,7 @@ describe("Claude Code settings template", () => {
     [50, LOSES_WORK],
     [
       50_000,
-      "The hook that looks for git restore and git checkout can't read this command, so it doesn't run. RangeError: its commands are nested too deep",
+      "The hook that reads git commands can't read this command, so it doesn't run. RangeError: its commands are nested too deep",
     ],
   ])("answers a git restore that is %i commands deep", (depth, said) => {
     const input = bashCall(`${"$(".repeat(depth)}git restore a.ts${")".repeat(depth)}`);
