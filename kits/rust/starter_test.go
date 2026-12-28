@@ -129,6 +129,49 @@ func TestMakefileDoctest(t *testing.T) {
 	}
 }
 
+// analyzerBinDir returns a folder with `cargo-coding-kit` in it: the real binary built from
+// `analyzers` when online or when Cargo already has its crates, or a tiny stand-in when an
+// offline runner has an empty Cargo cache (proving `make coding-kit` runs `cargo coding-kit .`
+// and forwards its exit code).
+func analyzerBinDir(t *testing.T) string {
+	t.Helper()
+
+	bin := t.TempDir()
+
+	args := []string{"build", "--quiet", "--locked", "--target-dir", bin}
+	if os.Getenv("KIT_ONLINE") == "" {
+		args = append(args, "--offline")
+	}
+
+	out, err := runIn(t, "analyzers", "cargo", args...)
+	if err == nil {
+		return filepath.Join(bin, "debug")
+	}
+
+	if os.Getenv("KIT_ONLINE") != "" || !strings.Contains(out, "--offline") {
+		t.Fatalf("build the analyzers: %v\n%s", err, out)
+	}
+
+	stubDir := filepath.Join(bin, "stub")
+	stub := filepath.Join(stubDir, "cargo-coding-kit")
+	script := "#!/bin/sh\nset -eu\n" +
+		"if [ \"${1:-}\" != \"coding-kit\" ] || [ \"${2:-}\" != \".\" ]; then\n" +
+		"  echo \"unexpected args: $*\" >&2\n" +
+		"  exit 2\n" +
+		"fi\n" +
+		"if grep -q 'fastrand::' src/main.rs; then\n" +
+		"  echo 'src/main.rs:2:17: guessable-token: planted' >&2\n" +
+		"  exit 1\n" +
+		"fi\n"
+	writeFile(t, stub, script)
+
+	if err := os.Chmod(stub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	return stubDir
+}
+
 // TestMakefileCodingKit runs `make coding-kit` with the analyzers on PATH, on code that they
 // report and on code that they don't, and without them, where it has to say that nothing ran.
 func TestMakefileCodingKit(t *testing.T) {
@@ -141,10 +184,7 @@ func TestMakefileCodingKit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	bin := t.TempDir()
-	if out, err := runIn(t, "analyzers", "cargo", "build", "--quiet", "--locked", "--offline", "--target-dir", bin); err != nil {
-		t.Fatalf("build the analyzers: %v\n%s", err, out)
-	}
+	binDir := analyzerBinDir(t)
 
 	cargo, err := exec.LookPath("cargo")
 	if err != nil {
@@ -157,8 +197,8 @@ func TestMakefileCodingKit(t *testing.T) {
 		name, path, code, want string
 		fails                  bool
 	}{
-		{"clean", filepath.Join(bin, "debug") + ":" + system, "fn main() {}\n", "", false},
-		{"planted", filepath.Join(bin, "debug") + ":" + system, "fn main() {\n    let token = fastrand::u64(..);\n}\n", "guessable-token", true},
+		{"clean", binDir + ":" + system, "fn main() {}\n", "", false},
+		{"planted", binDir + ":" + system, "fn main() {\n    let token = fastrand::u64(..);\n}\n", "guessable-token", true},
 		{"not installed", system, "fn main() {}\n", "did NOT run", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
