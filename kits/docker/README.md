@@ -49,7 +49,7 @@ Every rule across all four sources is decided with a factual reason and verified
 | --- | --- | --- |
 | `hadolint` v2.17.0 | Dockerfile instructions and embedded `RUN` shell scripts via ShellCheck 0.12.0 | [hadolint.yaml](hadolint.yaml) (75 rules), [shellcheck.yaml](shellcheck.yaml) (515 codes) |
 | BuildKit v0.35.2 checks | Dockerfile frontend static checks (`SecretsUsedInArgOrEnv`, `UndefinedArgInFrom`, etc.) | [buildkit.yaml](buildkit.yaml) (22 checks) |
-| Kit checks | Pinning, non-root deployed stages, UTC, `.dockerignore`, and Compose security, run by [scripts/check-docker.ts](scripts/check-docker.ts) | [checks.yaml](checks.yaml) (11 checks) |
+| Kit checks | Pinning, non-root deployed stages, UTC, `.dockerignore`, and Compose security, run by [scripts/check-docker.ts](scripts/check-docker.ts) | [checks.yaml](checks.yaml) (12 checks) |
 
 The kit's own checks. [RULES.md](RULES.md) shows bad and good code for each, and where other tools explain theirs:
 
@@ -60,7 +60,8 @@ The kit's own checks. [RULES.md](RULES.md) shows bad and good code for each, and
 | [`utc-timezone`](RULES.md#utc-timezone) | a deployed stage that sets `ENV TZ` to a timezone other than UTC |
 | [`dockerignore`](RULES.md#dockerignore) | a build with no `.dockerignore` or `<Dockerfile>.dockerignore` |
 | [`compose-schema`](RULES.md#compose-schema) | a Compose file `docker compose config` rejects |
-| [`compose-privileged`](RULES.md#compose-privileged) | `privileged: true`, a privileged hook, or `cap_add: [ALL]` |
+| [`compose-privileged`](RULES.md#compose-privileged) | `privileged: true`, a privileged hook, or `cap_add` granting `ALL`, `SYS_ADMIN` or `SYS_MODULE` |
+| [`compose-database-port`](RULES.md#compose-database-port) | database or broker ports published on all interfaces, including when Docker picks the host port |
 | [`compose-unconfined`](RULES.md#compose-unconfined) | `seccomp:unconfined`, `apparmor:unconfined`, `label:disable`, or `systempaths=unconfined` |
 | [`compose-docker-socket`](RULES.md#compose-docker-socket) | a mount of `docker.sock` or `podman.sock`, of the folder that holds it (`/run`, `/var/run`) or of `/` with write access, a volume whose `device` is one of those, or `use_api_socket: true` |
 | [`compose-host-namespace`](RULES.md#compose-host-namespace) | `network_mode`, `pid`, `ipc`, `uts`, `cgroup`, or `userns_mode` set to `host` |

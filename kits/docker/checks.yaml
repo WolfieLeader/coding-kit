@@ -23,7 +23,10 @@ rules:
     why: "Docker Compose refuses a file that breaks the Compose Specification, so the mistake shows only when someone runs it; 13 surveyed repos run docker compose config in CI (atlases/docker/recurring-checks.md, entry 36)."
   - rule: compose-privileged
     state: on
-    why: "privileged: true and cap_add: [ALL] give the container every capability and the host's devices: a process in it can take over the host."
+    why: "Privileged services and hooks can take over the host, and cap_add can grant every capability (ALL), broad administrative powers (SYS_ADMIN) or permission to load kernel modules (SYS_MODULE)."
+  - rule: compose-database-port
+    state: on
+    why: "Publishing a database or broker port without a specific host address lets clients outside the host reach it by default, even when Docker picks the published port."
   - rule: compose-unconfined
     state: on
     why: "seccomp:unconfined, apparmor:unconfined, label:disable and systempaths=unconfined turn off the kernel filters and masks that keep a container from the host."

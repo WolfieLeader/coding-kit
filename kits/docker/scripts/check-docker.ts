@@ -25,7 +25,8 @@
 //                              the Dockerfile, or a .dockerignore in its folder or one above (for
 //                              a Compose service, at the top of its build context).
 //   compose-schema             `docker compose config` loads the file.
-//   compose-privileged         No service sets privileged: true, a privileged hook or cap_add ALL.
+//   compose-privileged         No privileged service or hook, or cap_add ALL, SYS_ADMIN or SYS_MODULE.
+//   compose-database-port      No database or broker port is published on all interfaces.
 //   compose-unconfined         No security_opt turns seccomp, AppArmor, SELinux labels or the
 //                              masked system paths off.
 //   compose-docker-socket      No service gets docker.sock or podman.sock: by a mount of it, of the
@@ -70,7 +71,8 @@ const MESSAGES = {
   "utc-timezone": "set ENV TZ=UTC (or omit TZ to inherit the container UTC default)",
   dockerignore: "add a .dockerignore to the build context, or a <Dockerfile>.dockerignore beside the Dockerfile",
   "compose-schema": "fix the file so that it loads",
-  "compose-privileged": "remove privileged and cap_add: [ALL], and add only the capabilities the service needs",
+  "compose-privileged": "remove privileged or the listed capability and grant only what the service needs",
+  "compose-database-port": "remove the port mapping or bind it to 127.0.0.1 or ::1",
   "compose-unconfined": "remove the security_opt entry",
   "compose-docker-socket": "do not give it the container engine's socket: mount only the paths it needs",
   "compose-host-namespace": "remove the host namespace and publish the ports the service needs",
@@ -91,6 +93,8 @@ const DIRECTIVE_RE = /^#\s*([A-Za-z]+)\s*=(.*)$/;
 const HEREDOC_RE = /^\d*<<(-?)([^<-][^<]*)$/;
 const NAME_RE = /^[A-Za-z_]\w*/;
 const KEY_RE = /^(\s*)["']?([^"'\s:#]+)["']?:(?:\s|$)/;
+const PRIVILEGED_CAP_RE = /^(?:ALL|(?:CAP_)?SYS_(?:ADMIN|MODULE))$/i;
+const DATABASE_PORTS = [3306, 4222, 5432, 6379, 8123, 9000, 9092, 9200, 11211, 27017];
 const UNCONFINED_RE = /^(?:(?:seccomp|apparmor)[:=]unconfined|label[:=]disable|systempaths[:=]unconfined)$/;
 // The engine's socket, also as the default of a variable, or the folder that holds it.
 const SOCKET_RE = /\/(?:docker|podman)\.sock\}?$|^(?:\/var)?\/run(?:\/podman)?\/?$/;
@@ -256,9 +260,11 @@ function continues(line: string, escape: string): boolean {
 // lines, skips comments and empty lines, and skips the body of each heredoc.
 // After a #! line, BuildKit reads a # syntax= line but no # escape= one.
 function instructions(text: string): { directives: Map<string, Instruction>; list: Instruction[]; escape: string } {
-  const lines = text.split(/\r?\n/);
+  // BuildKit discards a leading UTF-8 BOM before reading the shebang and directives.
+  const source = text.replace(/^\uFEFF/, "");
+  const lines = source.split(/\r?\n/);
   const directives = new Map<string, Instruction>();
-  const shebang = text.startsWith("#!");
+  const shebang = source.startsWith("#!");
   let i = Number(shebang);
   for (let m = DIRECTIVE_RE.exec(lines[i] ?? ""); m; m = DIRECTIVE_RE.exec(lines[i] ?? "")) {
     const keyword = (m[1] ?? "").toLowerCase();
@@ -561,6 +567,25 @@ function keyLine(lines: readonly string[], service: string, key: string): number
   return serviceLine || 1;
 }
 
+// With --no-interpolate, a variable in one mapping can leave the other short
+// mappings as strings. Read [host:][published:]target[/protocol] from the right
+// so that IPv6 addresses stay intact. Only the container port identifies the service.
+function publicDatabasePort(port: unknown): number | undefined {
+  let host = text(field(port, "host_ip"));
+  let target = String(field(port, "target"));
+  if (typeof port === "string") {
+    const parts = port.split("/");
+    const fields = (parts[0] ?? "").split(":");
+    host = fields.slice(0, -2).join(":");
+    target = fields.at(-1) ?? "";
+  }
+  if (host !== "" && host !== "0.0.0.0" && host !== "::" && host !== "[::]") {
+    return undefined;
+  }
+  const [start, end = start] = target.split("-").map(Number);
+  return DATABASE_PORTS.find((p) => start !== undefined && end !== undefined && p >= start && p <= end);
+}
+
 // serviceFindings checks what a service's settings give it of the host's powers and isolation,
 // where its image comes from, and the user it sets over the one of the Dockerfile it builds.
 function serviceFindings(
@@ -577,8 +602,16 @@ function serviceFindings(
       out.push(at(hook, "compose-privileged", `a privileged ${hook} hook`));
     }
   }
-  if (list(field(s, "cap_add")).some((c) => text(c).toUpperCase() === "ALL")) {
-    out.push(at("cap_add", "compose-privileged", "cap_add: ALL"));
+  for (const cap of list(field(s, "cap_add")).map(text)) {
+    if (PRIVILEGED_CAP_RE.test(cap)) {
+      out.push(at("cap_add", "compose-privileged", `cap_add: ${cap}`));
+    }
+  }
+  for (const port of list(field(s, "ports"))) {
+    const target = publicDatabasePort(port);
+    if (target !== undefined) {
+      out.push(at("ports", "compose-database-port", `publishes port ${String(target)} on all interfaces`));
+    }
   }
   for (const opt of list(field(s, "security_opt")).map(text)) {
     if (UNCONFINED_RE.test(opt.toLowerCase())) {

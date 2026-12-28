@@ -1,0 +1,19 @@
+# flags: compose-database-port
+services:
+  db:
+    image: ${DB_IMAGE}
+    ports:
+      - "5432:5432"
+      - "0.0.0.0:15432:5432"
+      - "[::]:15433:5432"
+      - "5432"
+      - { target: 5432, published: 15434 }
+      - { target: 3306, published: 3306, host_ip: "0.0.0.0" }
+      - { target: 6379, published: 6379, host_ip: "::" }
+      - 27017
+      - "8123:8123/tcp"
+      - "9000:9000"
+      - "9092:9092"
+      - "4222:4222"
+      - "9200:9200"
+      - "11211:11211/udp"
