@@ -536,6 +536,148 @@ const LOSSES: Readonly<
   ],
 };
 
+const PROCESS_KILL_BROAD =
+  'pkill and killall can stop unrelated apps on this machine (editors, Docker, agents). Record the PID you started (pid=$!) and stop only that PID with kill "$pid".';
+
+const KILL_ALL_PROCESSES =
+  'kill with -1 or 0 signals every process in the session or user account. Stop only a single PID you started with kill "$pid".';
+
+const SHELL_PREFIX_WORDS = new Set(["!", "{", "do", "then", "else", "elif", "time", "nohup", "builtin", "exec"]);
+const ENV_TAKES_VALUE = new Set(["-u", "-C", "-S", "--unset", "--chdir", "--split-string"]);
+const TIMEOUT_TAKES_VALUE = new Set(["-k", "-s", "--kill-after", "--signal"]);
+const XARGS_TAKES_VALUE = new Set(["-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s"]);
+const SUDO_TAKES_VALUE = new Set(["-u", "-g", "-C", "-p", "-h", "-r", "-t", "-T"]);
+const ENV_ASSIGN_RE = /^[A-Za-z_]\w*=/;
+const BROAD_KILL_BIN_RE = /(?:^|[\\/`])(?:pkill|killall)(?:\.exe)?$/;
+const KILL_BIN_RE = /(?:^|[\\/`])kill(?:\.exe)?$/;
+const KILL_SIGNAL_FLAG_RE = /^-(?:[A-Za-z][A-Za-z0-9_]*|\d+)$/;
+
+/** Index of the executed program in `words`, past assignments and common wrappers (`env`, `nice`, `timeout`, `xargs`). */
+function executedAt(words: readonly string[]): number {
+  let at = 0;
+  while (at < words.length) {
+    const word = words[at] ?? "";
+    if (ENV_ASSIGN_RE.test(word) || SHELL_PREFIX_WORDS.has(word)) {
+      at += 1;
+      continue;
+    }
+    if (word === "command") {
+      at += 1;
+      while (words[at]?.startsWith("-") === true) {
+        if (words[at] === "-v" || words[at] === "-V") return words.length;
+        if (words[at] === "--") {
+          at += 1;
+          break;
+        }
+        at += 1;
+      }
+      continue;
+    }
+    if (word === "env") {
+      at += 1;
+      while (at < words.length && (words[at]?.startsWith("-") === true || ENV_ASSIGN_RE.test(words[at] ?? ""))) {
+        if (words[at] === "--") {
+          at += 1;
+          break;
+        }
+        at += ENV_TAKES_VALUE.has(words[at] ?? "") ? 2 : 1;
+      }
+      continue;
+    }
+    if (word === "nice") {
+      at += 1;
+      while (words[at]?.startsWith("-") === true) {
+        if (words[at] === "--") {
+          at += 1;
+          break;
+        }
+        at += words[at] === "-n" || words[at] === "--adjustment" ? 2 : 1;
+      }
+      continue;
+    }
+    if (word === "timeout") {
+      at += 1;
+      while (words[at]?.startsWith("-") === true) {
+        if (words[at] === "--") {
+          at += 1;
+          break;
+        }
+        at += TIMEOUT_TAKES_VALUE.has(words[at] ?? "") ? 2 : 1;
+      }
+      at += 1; // duration
+      continue;
+    }
+    if (word === "xargs") {
+      at += 1;
+      while (words[at]?.startsWith("-") === true) {
+        if (words[at] === "--") {
+          at += 1;
+          break;
+        }
+        at += XARGS_TAKES_VALUE.has(words[at] ?? "") ? 2 : 1;
+      }
+      continue;
+    }
+    if (word === "sudo") {
+      at += 1;
+      while (words[at]?.startsWith("-") === true) {
+        if (words[at] === "--") {
+          at += 1;
+          break;
+        }
+        at += SUDO_TAKES_VALUE.has(words[at] ?? "") ? 2 : 1;
+      }
+      continue;
+    }
+    break;
+  }
+  return at;
+}
+
+/** Whether `kill` targets `-1` (every user process) or `0` (the whole process group), while leaving single-PID kills open. */
+function isBroadKill(args: readonly string[]): boolean {
+  let at = 0;
+  let hasSignal = false;
+  while (at < args.length) {
+    const arg = args[at] ?? "";
+    if (arg === "--") {
+      at += 1;
+      break;
+    }
+    if (arg === "-l" || arg === "-L" || arg === "--list" || arg === "--table" || arg === "-h" || arg === "--help") {
+      return false;
+    }
+    if (!hasSignal && (arg === "-s" || arg === "-n" || arg === "--signal")) {
+      hasSignal = true;
+      at += 2;
+      continue;
+    }
+    if (!hasSignal && arg.startsWith("--signal=")) {
+      hasSignal = true;
+      at += 1;
+      continue;
+    }
+    // `-1` alone has no PID after it; `-1 12345` is SIGHUP to PID 12345, and `-0 12345` is a liveness check.
+    if (!hasSignal && KILL_SIGNAL_FLAG_RE.test(arg)) {
+      if (arg === "-1" && at === args.length - 1) return true;
+      hasSignal = true;
+      at += 1;
+      continue;
+    }
+    break;
+  }
+  return args.slice(at).some((pid) => pid === "-1" || pid === "0");
+}
+
+function processKillLoss(words: readonly string[]): string | undefined {
+  const at = executedAt(words);
+  const program = words[at];
+  if (program === undefined) return undefined;
+  if (BROAD_KILL_BIN_RE.test(program)) return PROCESS_KILL_BROAD;
+  if (KILL_BIN_RE.test(program) && isBroadKill(words.slice(at + 1))) return KILL_ALL_PROCESSES;
+  return undefined;
+}
+
 /** Why a command must not run. */
 function lossOf(command: string, cwd: string): string | undefined {
   // Each folder that a `cd` may lead to, from any other: it can fail, or end with its `(…)`.
@@ -549,6 +691,8 @@ function lossOf(command: string, cwd: string): string | undefined {
   // Whether a `cd` went to a folder that can't be found from here, or a variable may send git to another one.
   let isLost = false;
   for (const words of commandsOf(command)) {
+    const killLoss = processKillLoss(words);
+    if (killLoss !== undefined) return killLoss;
     const target = cdTarget(words);
     isLost ||= words.some((word) => word === "pushd" || word === "popd" || word.startsWith("GIT_"));
     if (target !== undefined) {

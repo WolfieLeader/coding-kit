@@ -27,6 +27,7 @@ All notable changes to `coding-kit` are documented in this file.
   - **`no-arbitrary-values`:** `checkCustomProperties`. **`no-inline-styles`:** `allowForwarded: "own"`.
   - **`no-type-predicates`:** `disallowInstanceofGuards`. **`isolate-names`:** `importFrom`.
 - **Templates to copy:** `safeUrl` and `safeRedirectPath` for addresses that a user sends, `resolveInside` for paths, checks for `script-src`, images, fonts and release hashes, and a rate-limit key for IPv6.
+- **Agent safety (`kits/repo/claude`):** deny broad process kills (`pkill`, `killall`, `kill -1`, `kill 0`, including chained and wrapped forms) while keeping single-PID `kill "$pid"` and `kill -0 "$pid"` open.
 
 ### Changed
 - **`require-token-checks`** reports `jwtVerify` that names no `issuer`, `audience` or `algorithms`.

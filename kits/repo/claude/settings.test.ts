@@ -1365,6 +1365,63 @@ describe("Claude Code settings template", () => {
     expect(decide(repo, "git add kits/go/README.md")).toBe("neither");
   });
 
+  describe.each([
+    ["the template", template],
+    ["this repository", repo],
+  ])("broad process kills in %s", (_, settings) => {
+    it.each([
+      "pkill server",
+      "pkill -f 'my-app'",
+      "pkill -9 node",
+      "sleep 1 && pkill -f server",
+      "curl http://127.0.0.1:8080; /usr/bin/pkill -9 app",
+      "env FOO=1 pkill -f worker",
+      "nice -n 5 pkill worker",
+      "timeout 5 pkill worker",
+      "xargs -r pkill",
+      "killall node",
+      "killall -9 Docker",
+      "true && /usr/bin/killall -TERM app",
+      "kill -1",
+      "kill -9 -1",
+      "kill -TERM -1",
+      "kill -s KILL -1",
+      "kill --signal=TERM -1",
+      "kill -- -1",
+      "kill -9 12345 -1",
+      "kill 0",
+      "kill -TERM 0",
+      "kill -9 0",
+      "kill -s TERM 0",
+      "kill -- 0",
+      "sleep 1 && kill -9 -1",
+      "sleep 1; kill -TERM 0",
+      "/bin/kill -9 -1",
+    ])("denies %s", (command) => {
+      expect(decide(settings, command)).toBe("deny");
+    });
+
+    it.each([
+      "kill 12345",
+      "kill -TERM 12345",
+      'kill -9 "$pid"',
+      'kill -0 "$pid"',
+      "kill -1 12345",
+      "kill -s INT 42",
+      "kill --signal=TERM 42",
+      "kill -l",
+      "command -v pkill",
+      "which killall",
+      "grep pkill README.md",
+      "rg killall src/",
+      'git commit -m "deny pkill and killall"',
+      'echo "kill -9 -1"',
+      'printf "pkill -f test\\n"',
+    ])("passes %s", (command) => {
+      expect(decide(settings, command)).toBe("neither");
+    });
+  });
+
   // `.gitignore` hides what else is in `.claude/`. A hook that a clone doesn't have fails, and then no
   // command that it reads can run.
   it("runs only hooks that are in git", () => {
