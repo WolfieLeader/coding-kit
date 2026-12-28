@@ -320,13 +320,13 @@ kit:
     why: "kube-linter's cluster-admin-role-binding checks only ClusterRoleBinding (kube-linter pkg/templates/clusteradminrolebinding/template.go); a RoleBinding that binds cluster-admin grants full control of its namespace, including Secrets and RBAC."
   - name: privileged-namespace
     state: on
-    why: "Setting pod-security.kubernetes.io/enforce: privileged on a Namespace disables Pod Security Admission for every pod in that namespace (Kubernetes Pod Security Standards)."
+    why: "Setting pod-security.kubernetes.io/enforce: privileged on a Namespace turns off Pod Security enforcement there, so no pod is rejected; the warn and audit labels still apply but only report (Kubernetes Pod Security Standards)."
   - name: rbac-escalation
     state: on
-    why: "The bind, escalate and impersonate verbs allow a subject to bypass Kubernetes RBAC privilege escalation checks or act as another identity (Kubernetes RBAC Authorization); kube-linter's custom check flags bound roles, and the template also catches unbound Roles and ClusterRoles."
+    why: "The bind, escalate and impersonate verbs allow a subject to bypass Kubernetes RBAC privilege escalation checks or act as another identity (Kubernetes RBAC Authorization); bind and escalate count only on the rbac.authorization.k8s.io group, where the API server asks for them; kube-linter's custom check flags bound roles, and the template also catches unbound Roles and ClusterRoles."
   - name: nodes-proxy
     state: on
-    why: "Access to the nodes/proxy subresource reaches the kubelet API directly, bypassing pod exec and admission controls; kube-linter's custom check flags bound roles, and the template also catches unbound Roles and ClusterRoles."
+    why: "Access to the nodes/proxy subresource, which */proxy includes, reaches the kubelet API directly, bypassing pod exec and admission controls; kube-linter's custom check flags bound roles, and the template also catches unbound Roles and ClusterRoles."
   - name: secret-in-manifest
     state: off
     why: "betterleaks, run over the history, reports a Secret with data or stringData in YAML by its kubernetes-secret-yaml rule at high confidence, under testdata/ too (observed with betterleaks v2.0.3 and the kit's .betterleaks.toml on this kit's former cluster.yaml fixture, commit 0641c0c)."

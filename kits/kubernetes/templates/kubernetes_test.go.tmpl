@@ -474,7 +474,7 @@ func accessChecks(t *testing.T, objects []object) {
 		switch {
 		case o.group() == "" && o.kind() == "Namespace":
 			if str(o.data, "metadata", "labels", "pod-security.kubernetes.io/enforce") == "privileged" {
-				report(t, o.at(), "privileged-namespace", "set pod-security.kubernetes.io/enforce to restricted or baseline")
+				report(t, o.at(), "privileged-namespace", "set pod-security.kubernetes.io/enforce to restricted or baseline; "+nodeAgent)
 			}
 		case o.group() == "rbac.authorization.k8s.io" && (o.kind() == "RoleBinding" || o.kind() == "ClusterRoleBinding"):
 			checkBinding(t, o)
@@ -513,12 +513,18 @@ func checkRole(t *testing.T, o object) {
 	reportedNodesProxy := false
 
 	for _, rule := range rules {
+		groups, _ := lookup(rule, "apiGroups").([]any)
+		// The API server asks for bind and escalate only on RBAC's own roles.
+		// Another group can use the same words for verbs of its own.
+		ofRBAC := slices.Contains(groups, any("rbac.authorization.k8s.io")) || slices.Contains(groups, any("*"))
+
 		verbs, _ := lookup(rule, "verbs").([]any)
 		for _, raw := range verbs {
 			verb, _ := raw.(string)
-			if slices.Contains([]string{"bind", "escalate", "impersonate"}, verb) && !seenVerb[verb] {
+			if (verb == "impersonate" || ofRBAC && (verb == "bind" || verb == "escalate")) && !seenVerb[verb] {
 				seenVerb[verb] = true
-				report(t, o.at(), "rbac-escalation", "remove the "+verb+" verb")
+				report(t, o.at(), "rbac-escalation", "remove the "+verb+" verb; a controller that needs it is the exception: "+
+					"limit the rule with resourceNames, turn the check off and say why")
 			}
 		}
 
@@ -528,9 +534,9 @@ func checkRole(t *testing.T, o object) {
 
 		resources, _ := lookup(rule, "resources").([]any)
 		for _, raw := range resources {
-			if resource, _ := raw.(string); resource == "nodes/proxy" {
+			if resource, _ := raw.(string); resource == "nodes/proxy" || resource == "*/proxy" {
 				reportedNodesProxy = true
-				report(t, o.at(), "nodes-proxy", "remove nodes/proxy from the role")
+				report(t, o.at(), "nodes-proxy", "remove "+resource+" from the role")
 
 				break
 			}

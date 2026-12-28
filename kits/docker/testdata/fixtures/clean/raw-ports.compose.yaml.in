@@ -1,0 +1,11 @@
+# clean: compose-database-port
+# A variable in one entry can leave all the short entries as strings.
+services:
+  db:
+    image: ${DB_IMAGE}
+    ports:
+      - "${HTTP_PORT:-8080}:8080"
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+      - "127.0.0.1:${DB_PORT:?set it}:5432/tcp"
+      - "[::1]:${DB_PORT:-${P:-5432}}:5432"
+      - "${BIND:-127.0.0.1}:5432:5432"

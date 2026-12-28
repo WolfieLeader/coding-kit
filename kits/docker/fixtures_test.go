@@ -383,7 +383,7 @@ func TestFlagged(t *testing.T) {
 
 			got := f.check(t)
 			// rules removes repeats. Check each capability and port in these fixtures.
-			counts := map[string]int{"capabilities.compose.yaml.in": 4, "database-ports.compose.yaml.in": 14, "raw-ports.compose.yaml.in": 6}
+			counts := map[string]int{"capabilities.compose.yaml.in": 4, "database-ports.compose.yaml.in": 12, "raw-ports.compose.yaml.in": 11}
 			if n := counts[f.name]; n > 0 && len(got) != n {
 				t.Errorf("got %d findings, want %d", len(got), n)
 			}

@@ -94,7 +94,9 @@ const HEREDOC_RE = /^\d*<<(-?)([^<-][^<]*)$/;
 const NAME_RE = /^[A-Za-z_]\w*/;
 const KEY_RE = /^(\s*)["']?([^"'\s:#]+)["']?:(?:\s|$)/;
 const PRIVILEGED_CAP_RE = /^(?:ALL|(?:CAP_)?SYS_(?:ADMIN|MODULE))$/i;
-const DATABASE_PORTS = [3306, 4222, 5432, 6379, 8123, 9000, 9092, 9200, 11211, 27017];
+const DATABASE_PORTS = [3306, 4222, 5432, 6379, 9092, 9200, 11211, 27017];
+// A variable of a Compose file, also with one more in its default.
+const VARIABLE_RE = /\$\{(?:[^{}]|\$\{[^{}]*\})*\}/g;
 const UNCONFINED_RE = /^(?:(?:seccomp|apparmor)[:=]unconfined|label[:=]disable|systempaths[:=]unconfined)$/;
 // The engine's socket, also as the default of a variable, or the folder that holds it.
 const SOCKET_RE = /\/(?:docker|podman)\.sock\}?$|^(?:\/var)?\/run(?:\/podman)?\/?$/;
@@ -569,12 +571,13 @@ function keyLine(lines: readonly string[], service: string, key: string): number
 
 // With --no-interpolate, a variable in one mapping can leave the other short
 // mappings as strings. Read [host:][published:]target[/protocol] from the right
-// so that IPv6 addresses stay intact. Only the container port identifies the service.
+// so that IPv6 addresses stay intact, with each ${...} masked: its default or
+// error text can hold a colon or a slash. Only the container port identifies the service.
 function publicDatabasePort(port: unknown): number | undefined {
   let host = text(field(port, "host_ip"));
   let target = String(field(port, "target"));
   if (typeof port === "string") {
-    const parts = port.split("/");
+    const parts = port.replaceAll(VARIABLE_RE, "$").split("/");
     const fields = (parts[0] ?? "").split(":");
     host = fields.slice(0, -2).join(":");
     target = fields.at(-1) ?? "";

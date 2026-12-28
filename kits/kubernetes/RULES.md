@@ -363,7 +363,7 @@ subjects:
 
 **Severity:** 🔴 Critical
 
-Setting `pod-security.kubernetes.io/enforce: privileged` on a Namespace disables Pod Security Admission for every pod in that namespace.
+Setting `pod-security.kubernetes.io/enforce: privileged` on a Namespace turns off Pod Security enforcement there: no pod is rejected. The `warn` and `audit` labels still apply, but they only report. A namespace of node agents that read the host on purpose is the exception: turn the check off and say why.
 
 ❌ Pod Security enforcement is turned off:
 
@@ -391,7 +391,7 @@ metadata:
 
 **Severity:** 🔴 Critical
 
-The `bind`, `escalate` and `impersonate` verbs let a subject bypass Kubernetes RBAC privilege-escalation checks or act as another identity. `kube-linter`'s custom check flags bindings to these roles, and this check also catches unbound `Role` and `ClusterRole` objects.
+The `bind`, `escalate` and `impersonate` verbs let a subject bypass Kubernetes RBAC privilege-escalation checks or act as another identity. `bind` and `escalate` count only where `apiGroups` has `rbac.authorization.k8s.io` or `*`, because another API can use the same words. A controller that needs one is the exception: limit the rule to named objects with `resourceNames`, turn the check off and say why. `kube-linter`'s custom check flags bindings to these roles, and this check also catches unbound `Role` and `ClusterRole` objects.
 
 ❌ `escalate` lets a subject grant permissions it does not hold:
 
@@ -436,7 +436,7 @@ rules:
 
 **Severity:** 🔴 Critical
 
-Access to the `nodes/proxy` subresource reaches the kubelet API directly, bypassing pod exec authorization and admission controls. `kube-linter`'s custom check flags bindings to these roles, and this check also catches unbound `Role` and `ClusterRole` objects.
+Access to the `nodes/proxy` subresource reaches the kubelet API directly, bypassing pod exec authorization and admission controls. `*/proxy` includes it, and `services/proxy` does not. `kube-linter`'s custom check flags bindings to these roles, and this check also catches unbound `Role` and `ClusterRole` objects.
 
 ❌ Direct access to the kubelet proxy:
 

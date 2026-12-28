@@ -8,9 +8,9 @@ Each check of [`check-docker.ts`](scripts/check-docker.ts): why it's there, what
 
 **Severity:** 🟠 High
 
-BuildKit reads the `# syntax=` image even after a leading UTF-8 byte order mark. Pin that image too.
-
 A tag moves when its publisher pushes again, so the same Dockerfile builds other code tomorrow. A digest names one image for good, and the tag beside it says which release it is.
+
+BuildKit reads the `# syntax=` image even after a leading UTF-8 byte order mark. Pin that image too.
 
 ❌ The image has no digest:
 
@@ -174,7 +174,7 @@ services:
 
 [Published ports](https://docs.docker.com/engine/network/port-publishing/) listen on all host addresses by default. Omitting the host port only lets Docker choose one. Other services on the Compose network can connect to `db:5432` without a published port.
 
-The check looks at the container port, even when the host port differs. It covers PostgreSQL (5432), MySQL (3306), Redis and Valkey (6379), MongoDB (27017), ClickHouse (8123 and 9000), Kafka (9092), NATS (4222), OpenSearch and Elasticsearch (9200), and Memcached (11211). A different service using one of these ports also matches.
+The check looks at the container port, even when the host port differs. It covers PostgreSQL (5432), MySQL (3306), Redis and Valkey (6379), MongoDB (27017), Kafka (9092), NATS (4222), OpenSearch and Elasticsearch (9200), and Memcached (11211). A different service using one of these ports also matches. ClickHouse's 8123 and 9000 are left out, because Home Assistant, MinIO and SonarQube use them too.
 
 ❌ The host address is missing or set to a wildcard (`0.0.0.0` or `::`):
 
