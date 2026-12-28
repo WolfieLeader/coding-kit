@@ -281,6 +281,7 @@ export const OPT_IN_KIT_RULES: readonly string[] = [
   "coding-kit/no-redacted-value",
   "coding-kit/no-append-only-writes",
   "coding-kit/database-clock",
+  "coding-kit/no-query-in-loop",
   "coding-kit/schema-table-exports",
   "coding-kit/deep-module-boundaries",
   "coding-kit/no-style-assertions",

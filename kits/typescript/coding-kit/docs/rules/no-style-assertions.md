@@ -34,4 +34,4 @@ Refuse asserting Tailwind classes or CSS rules in UI tests. A text is a list of 
 
 The rule reads `toContain`, `toMatch` and `toHaveClass`, `assert.match(html, /p-4/)` and `assert.include(html, "p-4")`, and `.includes()`, `.match()` and `.matchAll()` whose answer goes into an `expect` or an `assert`, also by a name: `const isRed = html.includes("bg-red-500"); assert(isRed)`. In a pattern it looks past what stands around the classes: `/class="[^"]*w-full/`. Code that only asks, `if (html.includes("p-4"))`, passes.
 
-A selector of a stylesheet counts too, `.card:hover` and `.sheet[data-closing]`. An attribute by itself passes: `data-state="open"` is what the program says about its state.
+A selector of a stylesheet counts too, `.card:hover` and `.sheet[data-closing]`. A CSS variable passes, `--brand: #fff;`, because it is a value that the program hands to the stylesheet. An attribute by itself passes too: `data-state="open"` is what the program says about its state.

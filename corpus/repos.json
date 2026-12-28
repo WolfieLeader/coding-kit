@@ -41,6 +41,9 @@
             "frontend": "react"
           }
         },
+        "rules": {
+          "coding-kit/no-query-in-loop": "error"
+        },
         "paths": {
           "tests": [
             "**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
@@ -76,6 +79,9 @@
           "packages/ui": {
             "runtime": ["browser"]
           }
+        },
+        "rules": {
+          "coding-kit/no-query-in-loop": "error"
         },
         "paths": {
           "tests": [
@@ -136,6 +142,9 @@
             "runtime": ["browser"],
             "frontend": "react"
           }
+        },
+        "rules": {
+          "coding-kit/no-query-in-loop": "error"
         },
         "paths": {
           "tests": [
@@ -201,6 +210,9 @@
             "frontend": "react",
             "server": "hono"
           }
+        },
+        "rules": {
+          "coding-kit/no-query-in-loop": "error"
         },
         "paths": {
           "tests": [

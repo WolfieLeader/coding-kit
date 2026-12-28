@@ -103,7 +103,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     }
   });
 
-  it("loads coding-kit plugin in real oxlint and flags all 103 rules with exact IDs", () => {
+  it("loads coding-kit plugin in real oxlint and flags all 104 rules with exact IDs", () => {
     const badFile = join(tempDir, "violations.tsx");
     const e2eBadFile = join(tempDir, "e2e", "journey.spec.ts");
     const routeBadFile = join(tempDir, "src", "routes", "orders.ts");
@@ -206,6 +206,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "  app.innerHTML = `<p>${url}</p>`;",
         "  const conds: any[] = [url]; and(...conds);",
         "  await db.select().from(users);",
+        "  for (const id of buf) { await db.select({ id: users.id }).from(users).where(helper(id)); }",
         "  await db.update(users).set({ active: false });",
         "  await db.transaction(async (tx: any) => { await db.insert(users).values({ id: 1 }); return tx; });",
         "  sql.raw(url);",
@@ -248,7 +249,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     expect(missing, "every coding-kit rule must fire in real oxlint").toEqual([]);
   });
 
-  it("reports zero false positives on clean code using safe patterns for all 103 rules", () => {
+  it("reports zero false positives on clean code using safe patterns for all 104 rules", () => {
     const cleanFile = join(tempDir, "clean.tsx");
     writeFileSync(
       cleanFile,
@@ -309,6 +310,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "  if (maxTokens === 4096) { return c.redirect(safeRedirectUrl(nextUrl)); }",
         "  const filter = and(eq(users.id, id), eq(users.active, true));",
         "  await db.select({ id: users.id }).from(users).where(filter);",
+        "  for (const name of kept) { await db.insert(users).values({ name }); }",
         "  await db.update(users).set({ active: true }).where(eq(users.id, id));",
         "  await db.delete(users).where(eq(users.id, id));",
         "  await db.transaction(async (tx: any) => { await tx.insert(users).values({ id }); });",

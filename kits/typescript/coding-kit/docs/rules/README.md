@@ -2,7 +2,7 @@
 
 # Rules
 
-The kit's own 103 rules, by stack. Each page says why, with a bad and a good example. The tests run every example, so a page can't be wrong about its rule.
+The kit's own 104 rules, by stack. Each page says why, with a bad and a good example. The tests run every example, so a page can't be wrong about its rule.
 
 - **Severity:** how bad one mistake is, [in four steps](https://github.com/WolfieLeader/coding-kit/blob/main/kits/README.md#severity).
 - **Always:** in every file.
@@ -80,7 +80,7 @@ The kit's own 103 rules, by stack. Each page says why, with a bad and a good exa
 | [`shutdown-handles-sigterm`](shutdown-handles-sigterm.md) | 🟡 Medium | Stop cleanly on `SIGTERM`, not only on Ctrl-C. | Node or Bun + Service (prod) |
 | [`structured-logs`](structured-logs.md) | ⚪ Low | Log a fixed message and put the values in fields. | Prod only |
 
-**Also for Services:** [`no-code-from-input`](no-code-from-input.md), [`no-host-header-link`](no-host-header-link.md), [`no-public-cache-with-cookie`](no-public-cache-with-cookie.md), [`no-raw-html-answer`](no-raw-html-answer.md), [`no-stale-write`](no-stale-write.md), [`require-token-checks`](require-token-checks.md)
+**Also for Services:** [`no-code-from-input`](no-code-from-input.md), [`no-host-header-link`](no-host-header-link.md), [`no-public-cache-with-cookie`](no-public-cache-with-cookie.md), [`no-query-in-loop`](no-query-in-loop.md), [`no-raw-html-answer`](no-raw-html-answer.md), [`no-stale-write`](no-stale-write.md), [`require-token-checks`](require-token-checks.md)
 
 **From other tools:** [Oxlint: Node.js](../tools/node.md) (1 on)
 
@@ -172,6 +172,7 @@ The kit's own 103 rules, by stack. Each page says why, with a bad and a good exa
 | [`drizzle-sql-traps`](drizzle-sql-traps.md) | 🟠 High | Don't spread a list into `and(...)` or `or(...)`. | Backend |
 | [`drizzle-write-needs-where`](drizzle-write-needs-where.md) | 🔴 Critical | Give every Drizzle `update` and `delete` a `.where(...)` that is always set. | Backend (prod) |
 | [`no-append-only-writes`](no-append-only-writes.md) | 🟠 High | Only add rows to a table that is a history. | Opt-in (Drizzle) |
+| [`no-query-in-loop`](no-query-in-loop.md) | 🟡 Medium | Read all the rows in one query, not one query for each row. | Opt-in (prod) |
 | [`no-stale-write`](no-stale-write.md) | 🟠 High | Let the database count. Don't write a number that you read before. | Prod only |
 | [`require-select-columns`](require-select-columns.md) | 🟡 Medium | Ask the database for the columns you use. | Backend (prod) |
 | [`schema-table-exports`](schema-table-exports.md) | ⚪ Low | Keep queries and helpers out of the schema files. | Opt-in (Drizzle) |

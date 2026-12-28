@@ -19,6 +19,8 @@ interface NoTypePredicatesOptions {
   readonly allowPaths?: readonly string[];
   /** When true, also flag sync single-arg `isFoo(x)` helpers that only check a type, a pattern or fixed values. */
   readonly disallowIsHelpers?: boolean;
+  /** When true, also flag a guard that the program proves: `(e: unknown): e is ApiError => e instanceof ApiError`. */
+  readonly disallowInstanceofGuards?: boolean;
 }
 
 const IS_HELPER_NAME_RE = /^is[A-Z]/;
@@ -290,6 +292,9 @@ export const noTypePredicates: RuleModule = {
           disallowIsHelpers: {
             type: "boolean",
           },
+          disallowInstanceofGuards: {
+            type: "boolean",
+          },
         },
         additionalProperties: false,
       },
@@ -304,7 +309,7 @@ export const noTypePredicates: RuleModule = {
 
     return {
       TSTypePredicate(node: AstNode) {
-        if (isInstanceofGuard(node, context)) return;
+        if (options.disallowInstanceofGuards !== true && isInstanceofGuard(node, context)) return;
         inAllowedPath ??= allowPaths.length > 0 && isAllowedRelativePath(context, allowPaths);
         if (inAllowedPath) return;
         context.report({ node, messageId: "typePredicate" });

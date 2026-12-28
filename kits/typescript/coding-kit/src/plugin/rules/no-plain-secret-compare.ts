@@ -72,6 +72,12 @@ function isExplicitlyNonSecretToken(name: string): boolean {
   return words.some((word) => NON_SECRET_TOKEN_QUALIFIERS.has(word));
 }
 
+/** The end of a list's name: `tokens`, `hashes`. */
+const PLURAL = /(?<=[cs]h)es$|s$/i;
+
+/** The words of a name for `extraSecretNames`, the same for one and for a list: `code hash` for `codeHashes`. */
+const plainWords = (name: string): string => splitWords(withoutNumber(name).replace(PLURAL, "")).join(" ");
+
 function isSecretLikeName(name: string): boolean {
   const words = splitWords(withoutNumber(name));
   if (PROOFS.has(words.at(-1) ?? "") || PROOFS.has(words.slice(-2).join(""))) return true;
@@ -90,12 +96,21 @@ function isCutFromText(list: AstNode | null | undefined, context: RuleContext): 
   return isCut;
 }
 
+/** `API_TOKENS` in `process.env.API_TOKENS`, `env["API_TOKENS"]` and `Deno.env.get("API_TOKENS")`. */
+const ENV_NAME = /\benv(?:\.get\(\s*["'`]|\[\s*["'`]|\.)([A-Z]\w*)/;
+
 /** `token` for `tokens`, when a list with this name holds secrets. */
-function secretInList(list: AstNode | null | undefined, context: RuleContext): string | undefined {
-  const name = nameOf(list) ?? "";
-  const one = name.replace(/s$/, "");
-  if (one === name || !isSecretLikeName(one) || isExplicitlyNonSecretToken(one)) return undefined;
-  return isCutFromText(list, context) ? undefined : one;
+function secretInList(list: AstNode | null | undefined, known: Names, context: RuleContext): string | undefined {
+  const secretOf = (name: string): string | undefined => {
+    const one = name.replace(PLURAL, "");
+    return one !== name && known.isSecret(one) && !isExplicitlyNonSecretToken(one) ? one : undefined;
+  };
+  const named = secretOf(nameOf(list) ?? "");
+  if (!isCutFromText(list, context)) return named;
+  // The words of a text are no secrets, and `process.env.API_TOKENS.split(",")` is a list of them by any name.
+  const source = resolveConstExpr(list, context);
+  const held = secretOf(ENV_NAME.exec(source === undefined ? "" : context.sourceCode.getText(source))?.[1] ?? "");
+  return held === undefined ? undefined : (named ?? held);
 }
 
 /** `["if", "else"]`, and `[...KEYWORDS, "=>"]`: a list of texts that the code writes out. An empty one gets its items later. */
@@ -111,6 +126,12 @@ function isFixedList(list: AstNode | undefined, context: RuleContext, depth = 0)
         : getStringValue(resolveConstExpr(item, context)) !== undefined,
     )
   );
+}
+
+/** `new Set(["if", "else"])`. */
+function isFixedSet(set: AstNode | null | undefined, context: RuleContext): boolean {
+  const made = resolveConstExpr(set, context);
+  return made?.type === "NewExpression" && isFixedList(resolveConstExpr(made.arguments?.[0], context), context);
 }
 
 /** What a name ends in when it says which secret is meant, and holds none: `secretName`, `row.id`. */
@@ -480,6 +501,16 @@ function isNoGuess(leftNode: AstNode | undefined, rightNode: AstNode | undefined
 
 interface NoPlainSecretCompareOptions {
   readonly allowLiterals?: readonly string[];
+  /** Names of your own secrets, whatever comes before them: `codeHash` for `storedCodeHash` too. */
+  readonly extraSecretNames?: readonly string[];
+  /** Also report `apiKeys.has(given)`, a lookup by hash. */
+  readonly checkSetHas?: boolean;
+}
+
+/** What the options say about names and texts. */
+interface Names {
+  readonly allowLiterals: ReadonlySet<string>;
+  readonly isSecret: (name: string) => boolean;
 }
 
 function isBenignComparisonOperand(node: AstNode | null | undefined, allowLiterals: ReadonlySet<string>): boolean {
@@ -514,16 +545,17 @@ function listOf(item: AstNode | undefined): AstNode | undefined {
 function namedSecret(
   operands: readonly (AstNode | undefined)[],
   context: RuleContext,
+  known: Names,
   how: Comparison,
 ): string | undefined {
   const names: string[] = [];
   for (const node of operands) extractComparableNames(node, names, context, how === "bytes");
   for (const list of [how === "list" ? operands[0] : undefined, ...operands.map(listOf)]) {
-    const secret = secretInList(list, context);
+    const secret = secretInList(list, known, context);
     if (secret !== undefined) names.push(secret);
   }
   if (names.some((name) => isExplicitlyNonSecretToken(name))) return undefined;
-  const secrets = names.filter((name) => isSecretLikeName(name));
+  const secrets = names.filter((name) => known.isSecret(name));
   if (secrets.length === 0) return undefined;
   const literal = operands
     .map((node) => getStringValue(resolveConstExpr(node, context)))
@@ -573,14 +605,14 @@ function comparedSecret(
   left: AstNode | undefined,
   right: AstNode | undefined,
   context: RuleContext,
-  allowLiterals: ReadonlySet<string>,
+  known: Names,
   how: Comparison,
 ): string | undefined {
   const operands = [left, right];
-  if (operands.some((node) => isBenignComparisonOperand(node, allowLiterals))) return undefined;
+  if (operands.some((node) => isBenignComparisonOperand(node, known.allowLiterals))) return undefined;
   if (operands.some((node) => isHmac(node, context))) return "createHmac";
   // Most comparisons name no secret. Where their values come from takes far longer to find out.
-  const secret = namedSecret(operands, context, how);
+  const secret = namedSecret(operands, context, known, how);
   if (secret === undefined) return undefined;
   const isKnown = operands.some(
     (node) =>
@@ -606,15 +638,16 @@ const SEARCHES = new Set(["includes", "indexOf"]);
 function isSecretAmongSecrets(
   among: AstNode | null | undefined,
   sought: AstNode | undefined,
+  known: Names,
   context: RuleContext,
 ): boolean {
-  if (getStringValue(resolveConstExpr(sought, context)) !== undefined) return false;
+  if (getStringValue(resolveConstExpr(sought, context)) !== undefined || isFixedSet(among, context)) return false;
   const holdsSecret = (node: AstNode | null | undefined): boolean => {
     const names: string[] = [];
     extractComparableNames(node, names, context);
-    return names.some((name) => isSecretLikeName(name.replace(/s$/, "")));
+    return names.some((name) => known.isSecret(name.replace(PLURAL, "")));
   };
-  if (secretInList(among, context) !== undefined && !LABEL_WORDS.has(wordsOf(sought).at(-1) ?? "")) return true;
+  if (secretInList(among, known, context) !== undefined && !LABEL_WORDS.has(wordsOf(sought).at(-1) ?? "")) return true;
   return holdsSecret(among) && (holdsSecret(sought) || isHmac(sought, context));
 }
 
@@ -644,6 +677,8 @@ export const noPlainSecretCompare: RuleModule = {
             type: "array",
             items: { type: "string" },
           },
+          extraSecretNames: { type: "array", items: { type: "string", minLength: 1 } },
+          checkSetHas: { type: "boolean" },
         },
         additionalProperties: false,
       },
@@ -653,22 +688,26 @@ export const noPlainSecretCompare: RuleModule = {
     // A tla-ts model's tokens are counters, and no program runs it. A test compares what it made itself.
     if (context.filename.endsWith(".tla.ts") || isTestFile(context)) return {};
     const options = (context.options?.[0] ?? {}) as NoPlainSecretCompareOptions;
-    const allowLiterals = new Set<string>(options.allowLiterals ?? []);
+    const extraNames = (options.extraSecretNames ?? []).map((name) => ` ${plainWords(name)}`);
+    const known: Names = {
+      allowLiterals: new Set(options.allowLiterals),
+      isSecret: (name) => isSecretLikeName(name) || extraNames.some((extra) => ` ${plainWords(name)}`.endsWith(extra)),
+    };
+    const searches = new Set(options.checkSetHas === true ? [...SEARCHES, "has"] : SEARCHES);
 
     /** The secret that one item of a list is, or that a list in it holds: `[token]` and `[...tokens]`. */
     const secretOfItem = (item: AstNode | null, sought: AstNode | undefined): string | undefined => {
-      if (item?.type !== "SpreadElement")
-        return comparedSecret(item ?? undefined, sought, context, allowLiterals, "text");
+      if (item?.type !== "SpreadElement") return comparedSecret(item ?? undefined, sought, context, known, "text");
       const list = item.argument ?? undefined;
-      if (!isSecretAmongSecrets(list, sought, context)) return undefined;
-      return comparedSecret(list, sought, context, allowLiterals, "list");
+      if (!isSecretAmongSecrets(list, sought, known, context)) return undefined;
+      return comparedSecret(list, sought, context, known, "list");
     };
 
     return {
       SwitchStatement(node) {
         for (const { test } of node.cases ?? []) {
           if (test === null || test === undefined) continue;
-          const name = comparedSecret(node.discriminant ?? undefined, test, context, allowLiterals, "text");
+          const name = comparedSecret(node.discriminant ?? undefined, test, context, known, "text");
           if (name !== undefined) {
             context.report({ node: test, messageId: "plainCompare", data: { name, operator: "switch" } });
           }
@@ -676,13 +715,7 @@ export const noPlainSecretCompare: RuleModule = {
       },
       BinaryExpression(node) {
         if (node.operator === undefined || !EQUALITY_OPERATORS.has(node.operator)) return;
-        const secretName = comparedSecret(
-          node.left ?? undefined,
-          node.right ?? undefined,
-          context,
-          allowLiterals,
-          "text",
-        );
+        const secretName = comparedSecret(node.left ?? undefined, node.right ?? undefined, context, known, "text");
         if (secretName !== undefined && !isReplaced(node, [node.left ?? undefined, node.right ?? undefined], context)) {
           context.report({
             node,
@@ -734,7 +767,7 @@ export const noPlainSecretCompare: RuleModule = {
           leftNode = callee.object ?? undefined;
           rightNode = args[0];
           operatorLabel = ".compare()";
-        } else if (SEARCHES.has(method) && isSecretAmongSecrets(callee.object, args[0], context)) {
+        } else if (searches.has(method) && isSecretAmongSecrets(callee.object, args[0], known, context)) {
           leftNode = callee.object ?? undefined;
           rightNode = args[0];
           operatorLabel = `.${method}()`;
@@ -749,7 +782,7 @@ export const noPlainSecretCompare: RuleModule = {
           return;
         }
 
-        const secretName = comparedSecret(leftNode, rightNode, context, allowLiterals, how);
+        const secretName = comparedSecret(leftNode, rightNode, context, known, how);
         if (secretName !== undefined) {
           context.report({
             node,

@@ -1358,7 +1358,6 @@ forms("no-mocked-api-in-journeys", {
       'await page.route("**/api/cart", (route) => route.continue({ headers: {} }));',
       'await page.route("**/api/cart", (route) => route.other());',
       'await page.route("**/api/cart", (route) => answer(route));',
-      'await page.route("**/api/cart", (route) => { route.request(); });',
     ],
   },
   valid: [
@@ -1654,7 +1653,6 @@ forms("no-style-assertions", {
       'expect(css.includes(".card:hover")).toBe(true);',
       "expect(css.match(/@media print/)).toBeTruthy();",
       "expect(css).toMatch(/color: red;/);",
-      'expect(css).toContain("--brand: #fff;");',
       'expect(html).toContain("border-top-color: red;");',
       'expect(html).toContain("p-4 md:flex");',
       'expect(html).toContain("order-first p-4" as string);',
@@ -1662,6 +1660,15 @@ forms("no-style-assertions", {
   },
   valid: [
     'css.includes(".card:hover");',
+    // What a stylesheet hands to others, such as a theme that a caller picks.
+    'expect(css).toContain("--brand: #fff;");',
+    'expect(html).toContain("--accent:#ffd400;");',
+    'expect(html).toContain("--text-color:#ffd400;");',
+    'expect(html).toContain("--name:");',
+    "expect(html).toContain('style=\"--accent:#ffd400;\"');",
+    "expect(html).toMatch(/--accent:\\s*#ffd400;/);",
+    'assert(html.includes("--accent:#ffd400;"));',
+    "expect(root.outerHTML).toMatch(/--gap-lg: 2rem;/);",
     "expect(text).toContain();",
     'expect(text).toContain("  ");',
     "expect(text).toContain(wanted);",

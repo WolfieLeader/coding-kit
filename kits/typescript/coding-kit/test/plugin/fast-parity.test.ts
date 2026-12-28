@@ -33,9 +33,9 @@ function runOxlintJson(configPath: string, files: readonly string[], cwd: string
 }
 
 describe("codingKitPlugin metadata", () => {
-  it("exports plugin name 'coding-kit' and all 103 rules with docs and messages", () => {
+  it("exports plugin name 'coding-kit' and all 104 rules with docs and messages", () => {
     expect(codingKitPlugin.meta.name).toBe("coding-kit");
-    expect(Object.keys(codingKitPlugin.rules)).toHaveLength(103);
+    expect(Object.keys(codingKitPlugin.rules)).toHaveLength(104);
     expect(codingKitPlugin.rules).toBe(codingKitRules);
 
     for (const [name, rule] of Object.entries(codingKitPlugin.rules)) {

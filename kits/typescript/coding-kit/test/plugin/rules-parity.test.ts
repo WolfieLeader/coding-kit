@@ -508,11 +508,27 @@ ts.run(
 const LIMITS = 'import { LIMITS, VERSION } from "../src/limits.ts";\n';
 ts.run("no-unfailable-test (allowPinnedConstants)", getRule("no-unfailable-test"), {
   valid: [
-    { code: `${LIMITS}${testOf("expect(LIMITS).toEqual({ free: 3 });")}`, options: [{ allowPinnedConstants: true }] },
-    { code: `${LIMITS}${testOf('expect(VERSION).toBe("v2");')}`, options: [{ allowPinnedConstants: true }] },
-  ],
+    'expect(LIMITS).toEqual({ free: 3 }); expect(limitOf("free")).toBe(LIMITS.free);',
+    'expect(VERSION).toBe("v2"); expect(read()).toBe(1);',
+    'expect(VERSION).toBe("v2"); expect(LIMITS.free).toBe(3);',
+    'expect(VERSION).toBe("v2"); assertCurrent(LIMITS);',
+  ]
+    .map((body) => `${LIMITS}${testOf(body)}`)
+    // Whoever calls the helper may check more.
+    .concat(`${LIMITS}export const pinned = () => { expect(VERSION).toBe("v2"); };`)
+    .map((code) => ({ code, options: [{ allowPinnedConstants: true }] })),
   invalid: [
     { code: `${LIMITS}${testOf('expect(VERSION).toBe("v2");')}`, errors: [{ messageId: "restated" }] },
+    // Nothing else in the test can fail.
+    ...[
+      'expect(VERSION).toBe("v2");',
+      "expect(LIMITS).toEqual({ free: 3 });",
+      'expect.assertions(1); console.log("v2"); expect(VERSION).toBe("v2");',
+    ].map((body) => ({
+      code: `${LIMITS}${testOf(body)}`,
+      options: [{ allowPinnedConstants: true }],
+      errors: [{ messageId: "restated" }],
+    })),
     {
       code: testOf("expect(1).toBe(1);"),
       options: [{ allowPinnedConstants: true }],
@@ -814,9 +830,26 @@ ts.run(
       'import { readConfig } from "../config.ts"; export const config = readConfig(c.env);',
       "const key = parsed.HMAC_KEY;",
       "const { env } = import.meta;",
+      // What tells about a secret, and holds none.
+      ...["KEY_ID", "HMAC_KEY_ID", "API_TOKEN_TTL", "SECRET_NAME", "KEYSPACE", "MONKEY_A"].map(
+        (name) => `use(c.env.${name});`,
+      ),
+      'import { Settings } from "../config.ts"; export const settings = new Settings(c.env);',
     ],
     {
       envAccess: [
+        // The next one, while the old one still opens the door.
+        ...[
+          "HMAC_KEY_A",
+          "SIGNING_SECRET_B",
+          "API_TOKEN_2",
+          "API_TOKEN_V2",
+          "API_TOKEN2",
+          "API_TOKEN_OLD",
+          "API_TOKEN_NEXT",
+          "DB_PASSWORD_PREVIOUS",
+        ].map((name) => `use(c.env.${name});`),
+        "const { HMAC_KEY_B } = c.env;",
         "const key = c.env.HMAC_KEY;",
         "const key = c.env.SIGNER_KEY_PEM;",
         'import { env } from "cloudflare:workers"; export const token = env["ADMIN_TOKEN"];',

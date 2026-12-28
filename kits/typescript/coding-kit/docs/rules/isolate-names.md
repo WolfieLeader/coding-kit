@@ -49,6 +49,6 @@ The examples use:
 
 ## Details
 
-`names` lists the variables, fields and functions that hold a text someone typed. The rule says nothing without it. `isolators` lists your own functions that put a text between `\u2068` and `\u2069`. They count by their name, wherever they come from.
+`names` lists the variables, fields and functions that hold a text someone typed. The rule says nothing without it. `isolators` lists your own functions that put a text between `\u2068` and `\u2069`. They count by their name, wherever they come from. `importFrom: ["core/bidi"]` asks more: only a function imported from that module counts, `../core/bidi.ts` or `~/core/bidi`, and one that this file writes itself does not.
 
 A name counts in a template with Hebrew or Arabic letters, and as a JSX child beside such text. It is followed into `user.customerName.trim()`, `customerName || "Guest"`, both sides of a `? :`, and `String(customerName)`. A template with a tag is left to that tag, and so is an attribute such as `title={customerName}`. A text of a table at the top of the file, `LABELS.open.name`, passes: nobody typed it.

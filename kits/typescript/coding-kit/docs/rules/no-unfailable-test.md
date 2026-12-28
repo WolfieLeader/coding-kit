@@ -23,6 +23,13 @@ it("works", () => {
 ```
 
 ```ts
+it("starts without a filter", () => {
+  const filter = "none";
+  expect(filter).toBe("none");
+});
+```
+
+```ts
 it("adds a sale", () => {
   expect(total([10, 5])).toBe(15);
 });
@@ -55,8 +62,11 @@ Two tests of one block that are the same but for their names are reported, becau
 
 A length, a count or a size is never below zero, so `expect(list.length).toBeGreaterThanOrEqual(0)` can't fail, and neither can `.toBeGreaterThan(-1)` or a value held against itself, `expect(total).toBe(total)`.
 
-Three more options are off at first:
+A test that only compares values it wrote itself, `const mode = "none"; expect(mode).toBe("none")`, is reported as a whole. One check of a real result beside them is enough. A `const` with a type of its own passes, `const isSame: Same<Order, Row> = true`, because there the compiler does the check.
+
+Four more options are off at first:
 
 - `strictMatchers: true` reads more matchers than `resultShapeOnly` does. It reports a test whose every check also passes for many wrong results: `toBeInstanceOf()`, `toBeFalsy()`, `not.toBeNull()`, `toHaveProperty("id")` without a value, `toEqual(expect.anything())`, a length above 0, or the same call on both sides. One exact check beside them is enough.
 - `checkEmptyEvery: true` reports `expect(rows.every(isOpen)).toBe(true)`, which passes for no rows at all. It passes when the list is written out, or when the test looks at its length first.
-- `allowPinnedConstants: true` lets a test hold a constant to its value of today, for a price list or a version that others rely on.
+- `conditionalOnly: true` reports a test whose every check stands in a branch that may not run: an `if`, a `? :`, an `&&` or a `catch`. It passes when both sides check, when the test throws or calls `expect.fail()`, and with `expect.assertions(1)`. A loop and a callback count as run. Two `if`s that ask opposite things are reported, so write them as `if` and `else`.
+- `allowPinnedConstants: true` lets a test hold a constant to its value of today, for a price list or a version that others rely on. Where that is the only check of a test, it is still reported.
