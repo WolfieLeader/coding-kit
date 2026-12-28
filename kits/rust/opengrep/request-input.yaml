@@ -19,7 +19,21 @@ rules:
           - metavariable-regex:
               metavariable: $B
               regex: ^(?!").+
-      - pattern: $S.push_str(...)
+      # Text appended to a String makes the String dynamic. A literal, a constant or a checked name doesn't.
+      - by-side-effect: true
+        patterns:
+          - pattern: $S.push_str($X)
+          - metavariable-regex: &appended_value
+              metavariable: $X
+              regex: ^(?!"|(?:if|match)\b|&?(?:\w+::)*[A-Z][A-Z0-9_]*$).+
+          - pattern-not-inside: |
+              const $LIST: $TY = $INIT;
+              ...
+              if !$LIST.contains(&$X) {
+                  ...
+              }
+              ...
+          - focus-metavariable: $S
     pattern-sanitizers:
       - patterns:
           - pattern-either:
@@ -32,17 +46,31 @@ rules:
                   ...
               }
               ...
+    # Only the text is a sink: a dynamic value is right in bind() and in a driver's parameters.
     pattern-sinks:
-      - pattern: sqlx::query($Q)
-      - pattern: sqlx::query_as($Q)
-      - pattern: sqlx::query_scalar($Q)
-      - pattern: sqlx::raw_sql($Q)
-      - pattern: $DB.execute($Q, ...)
-      - pattern: $DB.query($Q, ...)
-      - pattern: $DB.query_one($Q, ...)
-      - pattern: $DB.query_opt($Q, ...)
-      - pattern: $DB.fetch_all($Q)
-      - pattern: $DB.fetch_one($Q)
+      - patterns:
+          - pattern-either:
+              - pattern: sqlx::query($Q)
+              - pattern: sqlx::query::<$A>($Q)
+              - pattern: sqlx::query_as($Q)
+              - pattern: sqlx::query_as::<$A, $B>($Q)
+              - pattern: sqlx::query_scalar($Q)
+              - pattern: sqlx::query_scalar::<$A, $B>($Q)
+              - pattern: sqlx::raw_sql($Q)
+          - focus-metavariable: $Q
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.execute($Q, ...)
+              - pattern: $DB.query($Q, ...)
+              - pattern: $DB.query_one($Q, ...)
+              - pattern: $DB.query_opt($Q, ...)
+              - pattern: $DB.fetch_all($Q)
+              - pattern: $DB.fetch_one($Q)
+          # A cache, a search index or a GraphQL client has the same methods, so the receiver names a database.
+          - metavariable-regex:
+              metavariable: $DB
+              regex: (?i)^(?!.*(?:redis|valkey|cache|search|elastic|graphql|http))(?:.*[^a-z0-9])?(?:db|database|pool|conn|connection|client|tx|txn|trx|transaction|pg|postgres|mysql|sqlite|executor)(?:[^a-z0-9].*)?$
+          - focus-metavariable: $Q
 
   - id: rust-command-injection
     languages: [rust]
@@ -61,27 +89,46 @@ rules:
           - metavariable-regex:
               metavariable: $B
               regex: ^(?!").+
-      - pattern: $S.push_str(...)
+      - by-side-effect: true
+        patterns:
+          - pattern: $S.push_str($X)
+          - metavariable-regex: *appended_value
+          - focus-metavariable: $S
     pattern-sinks:
       - patterns:
           - pattern-either:
-              - pattern: $CMD::new($SHELL).arg("-c").arg($SCRIPT)
-              - pattern: $CMD::new($SHELL).args(["-c", $SCRIPT])
-              - pattern: $CMD::new($SHELL).args(&["-c", $SCRIPT])
+              - pattern: $CMD::new($SHELL). ... .arg($FLAG).arg($SCRIPT)
+              - pattern: $CMD::new($SHELL). ... .args([..., $FLAG, $SCRIPT, ...])
+              - pattern: $CMD::new($SHELL). ... .args(&[..., $FLAG, $SCRIPT, ...])
               - patterns:
                   - pattern-inside: |
                       let mut $C = $CMD::new($SHELL);
                       ...
                   - pattern-either:
-                      - pattern: $C.arg("-c").arg($SCRIPT)
-                      - pattern: $C.args(["-c", $SCRIPT])
-                      - pattern: $C.args(&["-c", $SCRIPT])
+                      - pattern: $C. ... .arg($FLAG).arg($SCRIPT)
+                      - pattern: $C. ... .args([..., $FLAG, $SCRIPT, ...])
+                      - pattern: $C. ... .args(&[..., $FLAG, $SCRIPT, ...])
+                      # The script is the first argument after the flag. The ones after it are its $0, $1, ...
+                      - patterns:
+                          - pattern: |
+                              $C.arg($FLAG);
+                              ...
+                              $C.arg($SCRIPT);
+                          - pattern-not: |
+                              $C.arg($FLAG);
+                              ...
+                              $C.arg($OTHER);
+                              ...
+                              $C.arg($SCRIPT);
           - metavariable-regex:
               metavariable: $CMD
               regex: ^(?:(?:std|tokio)::process::)?Command$
           - metavariable-regex:
               metavariable: $SHELL
               regex: ^"(?:/bin/|/usr/bin/)?(?:sh|bash|dash|zsh|ash)"$
+          - metavariable-regex:
+              metavariable: $FLAG
+              regex: ^"-[A-Za-z]*c"$
           - focus-metavariable: $SCRIPT
 
   - id: rust-ssrf
@@ -96,42 +143,21 @@ rules:
       cwe: "CWE-918: Server-Side Request Forgery (SSRF)"
     mode: taint
     pattern-sources:
-      - patterns:
-          - pattern-inside: |
-              fn $FN(..., $EX($VAR): $EX<$TY>, ...) {
-                  ...
-              }
-          - metavariable-regex:
+      # An Axum extractor. The source is the parameter, so a second variable with its name starts clean.
+      - patterns: &extractor_parameter
+          - pattern-either:
+              - pattern: |
+                  fn $FN(..., $EX($VAR): $EX<$TY>, ...) { ... }
+              - pattern: |
+                  async fn $FN(..., $EX($VAR): $EX<$TY>, ...) { ... }
+              - pattern: |
+                  fn $FN(..., $EX($VAR): $EX<$TY>, ...) -> $RET { ... }
+              - pattern: |
+                  async fn $FN(..., $EX($VAR): $EX<$TY>, ...) -> $RET { ... }
+          - metavariable-regex: &extractor
               metavariable: $EX
               regex: ^(?:Query|Path|Json|Form)$
-          - pattern: $VAR
-      - patterns:
-          - pattern-inside: |
-              async fn $FN(..., $EX($VAR): $EX<$TY>, ...) {
-                  ...
-              }
-          - metavariable-regex:
-              metavariable: $EX
-              regex: ^(?:Query|Path|Json|Form)$
-          - pattern: $VAR
-      - patterns:
-          - pattern-inside: |
-              fn $FN(..., $EX($VAR): $EX<$TY>, ...) -> $RET {
-                  ...
-              }
-          - metavariable-regex:
-              metavariable: $EX
-              regex: ^(?:Query|Path|Json|Form)$
-          - pattern: $VAR
-      - patterns:
-          - pattern-inside: |
-              async fn $FN(..., $EX($VAR): $EX<$TY>, ...) -> $RET {
-                  ...
-              }
-          - metavariable-regex:
-              metavariable: $EX
-              regex: ^(?:Query|Path|Json|Form)$
-          - pattern: $VAR
+          - focus-metavariable: $VAR
       - patterns:
           - pattern: $HEADERS.get(...)
           - metavariable-regex:
@@ -166,15 +192,30 @@ rules:
               regex: ^(?:safe|allowed|validate)_(?:url|origin|host)$
     pattern-sinks:
       - patterns:
+          - pattern: reqwest::get($U)
+          - focus-metavariable: $U
+      # A map, a cache and a repository also have get, put and delete: the call sends a request, or the
+      # receiver is named as an HTTP client.
+      - patterns:
           - pattern-either:
-              - pattern: $CLIENT.$METHOD($U)
-              - pattern: reqwest::get($U)
+              - pattern: $CLIENT.$METHOD($U). ... .send()
+              - patterns:
+                  - pattern: $CLIENT.$METHOD($U)
+                  - metavariable-regex:
+                      metavariable: $CLIENT
+                      regex: &http_client (?i)^(?!.*(?:redis|valkey|cache|headers?|s3|kv|storage|db))(?:.*[^a-z0-9])?(?:client|http|reqwest)(?:[^a-z0-9].*)?$
           - metavariable-regex:
               metavariable: $METHOD
               regex: ^(?:get|post|put|patch|delete|head)$
           - focus-metavariable: $U
       - patterns:
-          - pattern: $CLIENT.request($M, $U)
+          - pattern-either:
+              - pattern: $CLIENT.request($M, $U). ... .send()
+              - patterns:
+                  - pattern: $CLIENT.request($M, $U)
+                  - metavariable-regex:
+                      metavariable: $CLIENT
+                      regex: *http_client
           - focus-metavariable: $U
 
   - id: rust-path-traversal
@@ -189,52 +230,78 @@ rules:
       cwe: "CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"
     mode: taint
     pattern-sources:
+      - patterns: *extractor_parameter
+      # format!("uploads/{name}") names the variable inside a string, which taint doesn't look into.
       - patterns:
-          - pattern-inside: |
-              fn $FN(..., $EX($VAR): $EX<$TY>, ...) {
-                  ...
-              }
-          - metavariable-regex:
-              metavariable: $EX
-              regex: ^(?:Query|Path|Json|Form)$
-          - pattern: $VAR
+          - pattern-either: &in_handler
+              - pattern-inside: |
+                  fn $FN(..., $EX($VAR): $EX<$TY>, ...) { ... }
+              - pattern-inside: |
+                  async fn $FN(..., $EX($VAR): $EX<$TY>, ...) { ... }
+              - pattern-inside: |
+                  fn $FN(..., $EX($VAR): $EX<$TY>, ...) -> $RET { ... }
+              - pattern-inside: |
+                  async fn $FN(..., $EX($VAR): $EX<$TY>, ...) -> $RET { ... }
+          - metavariable-regex: *extractor
+          - patterns: &capture
+              - pattern: format!($FMT, ...)
+              - metavariable-pattern:
+                  metavariable: $FMT
+                  language: regex
+                  # A doubled brace is a plain one.
+                  pattern-regex: (?<!\{)(?:\{\{)*\{(?P<HOLE>\w+)
+          - metavariable-comparison:
+              comparison: str($HOLE) == str($VAR)
+          # let name = clean(&name); is a second variable, and the propagator below follows what it is made from.
+          - pattern-not:
+              patterns:
+                - pattern-either: *in_handler
+                - metavariable-regex: *extractor
+                - pattern-either: &after_let
+                    - pattern-inside: |
+                        let $X = $FROM;
+                        ...
+                    - pattern-inside: |
+                        let Some($X) = $FROM else { ... };
+                        ...
+                    - pattern-inside: |
+                        if let Some($X) = $FROM { ... }
+                - patterns: *capture
+                - metavariable-comparison:
+                    comparison: str($HOLE) == str($VAR) and str($X) == str($VAR)
+    pattern-propagators:
+      - pattern: $S.push_str($X)
+        from: $X
+        to: $S
+      # let base = name.trim(); format!("uploads/{base}")
       - patterns:
-          - pattern-inside: |
-              async fn $FN(..., $EX($VAR): $EX<$TY>, ...) {
-                  ...
-              }
-          - metavariable-regex:
-              metavariable: $EX
-              regex: ^(?:Query|Path|Json|Form)$
-          - pattern: $VAR
-      - patterns:
-          - pattern-inside: |
-              fn $FN(..., $EX($VAR): $EX<$TY>, ...) -> $RET {
-                  ...
-              }
-          - metavariable-regex:
-              metavariable: $EX
-              regex: ^(?:Query|Path|Json|Form)$
-          - pattern: $VAR
-      - patterns:
-          - pattern-inside: |
-              async fn $FN(..., $EX($VAR): $EX<$TY>, ...) -> $RET {
-                  ...
-              }
-          - metavariable-regex:
-              metavariable: $EX
-              regex: ^(?:Query|Path|Json|Form)$
-          - pattern: $VAR
+          - pattern-either: *after_let
+          - patterns: *capture
+          - metavariable-comparison:
+              comparison: str($HOLE) == str($X)
+        from: $FROM
+        to: $FMT
     pattern-sanitizers:
       - pattern: $P.file_name()
+      # starts_with() reads /srv/files/../../etc as inside /srv/files, so it counts only on a path that
+      # canonicalize() resolved.
       - patterns:
-          - pattern-inside: |
-              if <... !$P.starts_with($ROOT) ...> { ... return ...; }
-              ...
-          - pattern: $P
-      - patterns:
-          - pattern-inside: |
-              if <... $P.starts_with($ROOT) ...> { ... }
+          - pattern-either:
+              - pattern-inside: |
+                  let $P = $RESOLVED;
+                  ...
+              - pattern-inside: |
+                  let Ok($P) = $RESOLVED else { ... };
+                  ...
+          - metavariable-regex:
+              metavariable: $RESOLVED
+              regex: (?s).*\bcanonicalize\(
+          - pattern-either:
+              - pattern-inside: |
+                  if <... !$P.starts_with($ROOT) ...> { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  if <... $P.starts_with($ROOT) ...> { ... }
           - pattern: $P
       - patterns:
           - pattern: $F(...)
@@ -265,14 +332,17 @@ rules:
     languages: [rust]
     severity: ERROR
     message: >-
-      TLS certificate or hostname verification is disabled. Remove `danger_accept_invalid_certs(true)`
-      and `danger_accept_invalid_hostnames(true)`, and trust private CAs with `add_root_certificate`.
+      TLS certificate or hostname verification is disabled. Remove the `danger_accept_invalid_*(true)`
+      or `tls_danger_accept_invalid_*(true)` call, and trust private CAs with `add_root_certificate`.
     metadata:
       category: security
       cwe: "CWE-295: Improper Certificate Validation"
     pattern-either:
       - pattern: $B.danger_accept_invalid_certs(true)
       - pattern: $B.danger_accept_invalid_hostnames(true)
+      # The names since reqwest 0.13.
+      - pattern: $B.tls_danger_accept_invalid_certs(true)
+      - pattern: $B.tls_danger_accept_invalid_hostnames(true)
 
   - id: rust-unbounded-client
     languages: [rust]

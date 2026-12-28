@@ -23,7 +23,7 @@ export type DiffAudit = {
 };
 
 const TEST_FILE_RE =
-  /(?:^|\/)(?:__tests__\/.*|[^/]+\.(?:test|spec|e2e)\.[cm]?[tj]sx?|[^/]+_test\.(?:go|py)|test_[^/]+\.py|tests\/[^/]+\.rs|[^/]+_test\.rs)$/;
+  /(?:^|\/)(?:__tests__\/.*|[^/]+\.(?:test|spec|e2e)\.[cm]?[tj]sx?|[^/]+_test\.(?:go|py)|test_[^/]+\.py|tests\/.+\.rs|[^/]+_test\.rs)$/;
 
 /** Files that decide what passes: an edit here can turn a check off for everyone. */
 const DECIDES_RE = new RegExp(
@@ -113,7 +113,9 @@ export function auditStrict(file: string, before: string, after: string): DiffAu
 }
 
 const SKIP_RE =
-  /\b(?:it|test|describe|suite)(?:\.\w+)*\.(?:skip|only|todo|fails|fixme|skipIf|runIf)\b|\b(?:xit|xdescribe|xtest|fit|fdescribe)\s*\(|\bt\.Skip(?:f|Now)?\s*\(|^\/\/go:build\s+ignore\b|\bpytest\.(?:mark\.(?:skip|xfail)|skip|xfail|importorskip)|@unittest\.(?:skip|expectedFailure)|#\[\s*ignore\b/;
+  /\b(?:it|test|describe|suite)(?:\.\w+)*\.(?:skip|only|todo|fails|fixme|skipIf|runIf)\b|\b(?:xit|xdescribe|xtest|fit|fdescribe)\s*\(|\bt\.Skip(?:f|Now)?\s*\(|^\/\/go:build\s+ignore\b|\bpytest\.(?:mark\.(?:skip|xfail)|skip|xfail|importorskip)|@unittest\.(?:skip|expectedFailure)/;
+/** Rust keeps unit tests in the file that they test, so it can be in any `.rs` file. */
+const RUST_SKIP_RE = /#\[\s*ignore\b/;
 
 /** An assertion that says which value is right. `toBeTruthy` and `toBeDefined` accept almost any. */
 const ASSERTION_RE = /\b(?:expect(?:\.\w+)?|assert\w*(?:\.\w+)?|require\.\w+|t\.(?:Error|Fatal)f?)\s*\(/g;
@@ -202,11 +204,13 @@ export function auditDiff(
     );
   }
 
-  const skips = tests.flatMap(({ file, added }) =>
-    code(added)
-      .filter((line) => SKIP_RE.test(line))
-      .map((line) => `${file}: ${line.slice(0, 100)}`),
-  );
+  const skips = files
+    .filter(({ file }) => file.endsWith(".rs") || isTest(file))
+    .flatMap(({ file, added }) =>
+      code(added)
+        .filter((line) => (file.endsWith(".rs") ? RUST_SKIP_RE : SKIP_RE).test(line))
+        .map((line) => `${file}: ${line.slice(0, 100)}`),
+    );
   if (skips.length > 0) looks.push(`tests that may not run: ${list(skips)}`);
 
   const decides = files

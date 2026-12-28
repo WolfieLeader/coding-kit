@@ -892,9 +892,8 @@ lints:
     why: "Kept at rustc default warn to catch bugs, dead code, or portability issues: Detects unreachable patterns."
   - name: unreachable_pub
     default: allow
-    level: warn
-    layers: [service, cli]
-    why: "Marking items pub inside private binary modules misleads readers about visibility."
+    level: allow
+    why: "It reports every plain pub in a private module, which is how most crates write a module's interface, and clippy::redundant_pub_crate asks for the opposite."
   - name: unsafe_attr_outside_unsafe
     default: allow
     level: allow

@@ -35,14 +35,16 @@ Targets Rust `1.101.0`, Edition `2024`, Clippy `0.1.101`, `rustfmt`, `cargo-deny
    mkdir -p .cargo opengrep
    cp kits/rust/profiles/service/.cargo/config.toml .cargo/config.toml
    cp kits/rust/opengrep/request-input.yaml opengrep/request-input.yaml
+   cp kits/repo/betterleaks.toml .betterleaks.toml
    ```
 
    Append `[workspace.lints.rust]` and `[workspace.lints.clippy]` from `kits/rust/profiles/service/Cargo.lints.toml` into your root `Cargo.toml`, and set `[lints] workspace = true` in each workspace member crate.
 
-3. **Copy the `Makefile` and run the verification loop:**
+3. **Copy the `Makefile` and run the verification loop.** The secret scan reads commits, so the folder must be a Git repository, and `--locked` needs a `Cargo.lock`:
 
    ```sh
    cp kits/rust/templates/Makefile Makefile
+   cargo generate-lockfile   # only when there is no Cargo.lock yet
    make verify
    ```
 
@@ -52,7 +54,7 @@ Targets Rust `1.101.0`, Edition `2024`, Clippy `0.1.101`, `rustfmt`, `cargo-deny
    cargo fmt --all -- --check
    cargo clippy --workspace --all-targets --locked -- -D warnings
    cargo nextest run --workspace --locked
-   cargo test --doc --workspace --locked
+   cargo test --doc --workspace --locked   # only with a library: it fails in a workspace that has none
    cargo deny check bans licenses sources
    cargo machete
    opengrep scan --config opengrep/request-input.yaml --no-rewrite-rule-ids --error --quiet .
@@ -77,22 +79,30 @@ Targets Rust `1.101.0`, Edition `2024`, Clippy `0.1.101`, `rustfmt`, `cargo-deny
 | Check | [Severity](../README.md#severity) | Fails on | Write instead |
 | --- | --- | --- | --- |
 | [`rust-sql-injection`](RULES.md#rust-sql-injection) | 🔴 Critical | `format!`, `+`, or `push_str` reaching `sqlx::query`, `sqlx::raw_sql`, or `execute`/`query` sinks | Static SQL literal with `.bind(...)` or `sqlx::query!` |
-| [`rust-command-injection`](RULES.md#rust-command-injection) | 🔴 Critical | Dynamic string passed to `Command::new("sh"\|"bash"\|...)` with `-c` | `Command::new("program").arg("--").arg(value)` |
-| [`rust-ssrf`](RULES.md#rust-ssrf) | 🟠 High | Axum request extractor (`Query`, `Path`, `Json`, `Form`) or headers/URI flowing to outbound `reqwest` URL | Fixed origin (`format!("https://api.example.com/orders/{id}")`) or host allowlist check |
-| [`rust-path-traversal`](RULES.md#rust-path-traversal) | 🟠 High | Axum request extractor reaching `std::fs` or `tokio::fs` paths | `Path::new(&input).file_name()` or `canonicalize()` + `starts_with(root)` |
-| [`rust-tls-verify-off`](RULES.md#rust-tls-verify-off) | 🔴 Critical | `danger_accept_invalid_certs(true)` or `danger_accept_invalid_hostnames(true)` | `add_root_certificate(cert)` with verification enabled |
+| [`rust-command-injection`](RULES.md#rust-command-injection) | 🔴 Critical | Dynamic string passed to `Command::new("sh"\|"bash"\|...)` after `-c` or a group such as `-lc`, in one chain or in separate `arg` calls | `Command::new("program").arg("--").arg(value)` |
+| [`rust-ssrf`](RULES.md#rust-ssrf) | 🟠 High | Axum request extractor (`Query`, `Path`, `Json`, `Form`) or headers/URI flowing to the URL of a call that ends in `.send()`, or of a receiver named as an HTTP client | Fixed origin (`format!("https://api.example.com/orders/{id}")`) or host allowlist check |
+| [`rust-path-traversal`](RULES.md#rust-path-traversal) | 🟠 High | Axum request extractor reaching `std::fs` or `tokio::fs` paths, also through `format!("uploads/{name}")` and `push_str` | `Path::new(&input).file_name()` or `canonicalize()` + `starts_with(root)` |
+| [`rust-tls-verify-off`](RULES.md#rust-tls-verify-off) | 🔴 Critical | `danger_accept_invalid_certs(true)`, `danger_accept_invalid_hostnames(true)`, or the same with `tls_danger_` | `add_root_certificate(cert)` with verification enabled |
 | [`rust-unbounded-client`](RULES.md#rust-unbounded-client) | 🟠 High | `reqwest::get`, `reqwest::Client::new()`, or `Client::builder().build()` with no `.timeout(...)` | `reqwest::Client::builder().timeout(...).connect_timeout(...).build()` |
 
 ### Compiler, Clippy, and supply-chain layers
 
-- **`rustc` (258 lints decided):** `unsafe_code`, `unsafe_op_in_unsafe_fn`, `missing_unsafe_on_extern`, `deprecated_safe_2024`, `non_ascii_idents`, `macro_use_extern_crate` denied; `missing_docs` and `missing_debug_implementations` warned in `library`; `dead_code_pub_in_binary` and `unreachable_pub` warned in `service`/`cli`.
+- **`rustc` (258 lints decided):** `unsafe_code`, `unsafe_op_in_unsafe_fn`, `missing_unsafe_on_extern`, `deprecated_safe_2024`, `non_ascii_idents`, `macro_use_extern_crate` denied; `missing_docs` and `missing_debug_implementations` warned in `library`; `dead_code_pub_in_binary` warned in `service`/`cli`.
 - **Clippy (841 lints decided):**
-  - **Correctness & async/concurrency:** all 67 `correctness` lints plus `await_holding_lock`, `await_holding_refcell_ref`, `await_holding_invalid_type`, `let_underscore_future`, `arc_with_non_send_sync`, and `mutable_key_type` denied; `future_not_send` and `significant_drop_tightening` warned.
+  - **Correctness & async/concurrency:** all 67 `correctness` lints plus `await_holding_lock`, `await_holding_refcell_ref`, `await_holding_invalid_type`, `let_underscore_future`, `arc_with_non_send_sync`, and `mutable_key_type` denied; `future_not_send` warned.
   - **Performance:** all 39 `perf` lints plus `large_futures`, `needless_collect`, `inefficient_to_string`, `or_fun_call`, `mutex_atomic`, `clone_on_ref_ptr`, `collection_is_never_read`, `large_stack_arrays`, `large_types_passed_by_value`, and `redundant_clone`.
   - **Panic-free production:** `unwrap_used`, `expect_used`, `panic`, `dbg_macro`, `todo`, and `unimplemented` denied in production code while allowed in `#[cfg(test)]` via `clippy.toml`. `print_stdout`, `print_stderr`, and `exit` denied in `service` and `library`, allowed in `cli`.
+    A helper function in `tests/*.rs` is outside `#[cfg(test)]`, and in a member of a workspace Clippy reads it as production code. Put this at the top of that file:
+
+    ```rust
+    #![expect(clippy::unwrap_used, reason = "a helper that fails stops its test")]
+    ```
+
+    It covers the file's modules too, such as `tests/common/mod.rs`. Leave it out in a repository that is one package: Clippy 0.1.101 knows `tests/` at the root, and an `expect` with nothing to expect fails.
+
   - **Suppressions:** `allow_attributes` and `allow_attributes_without_reason` require `#[expect(..., reason = "...")]` so stale suppressions fail automatically.
-  - **Disallowed APIs (`clippy.toml`):** bans `reqwest::get`, `reqwest::Client::new`, `danger_accept_invalid_certs`, `danger_accept_invalid_hostnames`, `sqlx::raw_sql`, `md5::Md5`/`sha1::Sha1`, and (in `service`) `std::thread::sleep` and `std::process::exit`.
-- **Supply chain & hygiene:** `.cargo/config.toml` sets `[registry] global-min-publish-age = "1 day"` (stabilized in Rust 1.100.0); `deny.toml` enforces SPDX licenses, bans `chrono`, `time`, `async-std`, `openssl`/`openssl-sys`/`native-tls`, `md-5`/`sha1`, `actix-web`/`rocket`/`warp` (in `service`), `env_logger`/`slog`, and `failure`/`error-chain`; `cargo-machete` flags unused dependencies.
+  - **Disallowed APIs (`clippy.toml`):** bans `reqwest::get`, `reqwest::Client::new`, `danger_accept_invalid_certs`, `danger_accept_invalid_hostnames` and their `tls_danger_*` names, `sqlx::raw_sql`, `md5::Md5`/`sha1::Sha1`, and (in `service`) `std::thread::sleep` and `std::process::exit`.
+- **Supply chain & hygiene:** `.cargo/config.toml` sets `[registry] global-min-publish-age = "1 day"` (stabilized in Rust 1.100.0); `deny.toml` enforces SPDX licenses, bans `chrono`, `time`, `async-std`, `openssl`/`openssl-sys`/`native-tls`, `md-5`/`sha1` (except below `sqlx`, `axum` and `tungstenite`, whose protocols need them), `actix-web`/`rocket`/`warp` (in `service`), `env_logger`/`slog`, and `failure`/`error-chain`; `cargo-machete` flags unused dependencies.
 
 ## Change the kit
 
@@ -105,6 +115,7 @@ Targets Rust `1.101.0`, Edition `2024`, Clippy `0.1.101`, `rustfmt`, `cargo-deny
 
 - Opengrep rules are intrafile pattern/taint checks without full Rust trait resolution; helper wrappers in another module or custom HTTP client wrappers need project-local rules or Clippy `disallowed-methods` entries.
 - `cargo-deny check advisories` and `osv-scanner` require network access (or a cached advisory DB) and run in `make full`, while `cargo deny check bans licenses sources` runs fully offline in `make verify`.
-- `cargo-nextest` does not execute doctests; `make verify` pairs `cargo nextest run` with `cargo test --doc`.
+- `cargo-nextest` does not execute doctests; `make verify` pairs `cargo nextest run` with `cargo test --doc`, and skips the second in a workspace with no library.
+- `rust-sql-injection` reads a receiver's name to tell a database from a cache: `pool`, `conn`, `tx`, `db` and `client` are databases, `redis` and `cache` are not.
 - Unstable `rustc` lints (16 in Rust 1.101.0) are decided in `rustc-lints.yaml` with `unstable: true` and omitted from stable `Cargo.lints.toml` to avoid `unknown_lints` warnings on stable toolchains.
 - The facts behind these decisions live in [atlases/rust/](../../atlases/rust/README.md).

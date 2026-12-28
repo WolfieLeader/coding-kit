@@ -506,3 +506,41 @@ pub fn sorted(column: &str) -> Result<sqlx::Query, &'static str> {
     Ok(sqlx::query(&format!("SELECT id FROM users ORDER BY {column}")))
 }
 ```
+
+## Look-alike: the value is built from parts, and still goes beside the text
+
+```ts
+import type { Client } from "pg";
+
+export async function search(db: Client, name: string) {
+  return await db.query("SELECT id FROM users WHERE name LIKE $1", [`%${name}%`]);
+}
+```
+
+```go
+package store
+
+import (
+	"context"
+	"database/sql"
+)
+
+func search(ctx context.Context, db *sql.DB, name string) (*sql.Rows, error) {
+	return db.QueryContext(ctx, "SELECT id FROM users WHERE name LIKE $1", "%"+name+"%")
+}
+```
+
+```blood
+namespace app
+
+pub fn search(name: str) -> sql.Query {
+    let pattern = "%$name%"
+    sql"SELECT id FROM users WHERE name LIKE $pattern"
+}
+```
+
+```rs
+pub async fn search(pool: &sqlx::Pool, name: &str) -> Result<Vec<sqlx::Row>, String> {
+    sqlx::query("SELECT id FROM users WHERE name LIKE $1").bind(format!("%{name}%")).fetch_all(pool).await
+}
+```

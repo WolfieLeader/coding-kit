@@ -59,13 +59,14 @@ type ClippyLint struct {
 	Why      string   `yaml:"why"`
 }
 
-// CrateBan is one crate forbidden by cargo-deny.
+// CrateBan is one crate forbidden by cargo-deny, except as a dependency of its wrappers.
 type CrateBan struct {
-	Name   string `yaml:"name"`
-	Reason string `yaml:"reason"`
+	Name     string   `yaml:"name"`
+	Wrappers []string `yaml:"wrappers,omitempty"`
+	Reason   string   `yaml:"reason"`
 }
 
-// DisallowedItem is one method, type, or macro banned in clippy.toml.
+// DisallowedItem is one method or type banned in clippy.toml.
 type DisallowedItem struct {
 	Path   string `yaml:"path"`
 	Reason string `yaml:"reason"`
@@ -80,7 +81,6 @@ type Pick struct {
 	Crates            []CrateBan       `yaml:"crates,omitempty"`
 	DisallowedMethods []DisallowedItem `yaml:"disallowed_methods,omitempty"`
 	DisallowedTypes   []DisallowedItem `yaml:"disallowed_types,omitempty"`
-	DisallowedMacros  []DisallowedItem `yaml:"disallowed_macros,omitempty"`
 	Layers            []string         `yaml:"layers,omitempty"`
 }
 
@@ -312,7 +312,7 @@ func checkPicks(picks []Pick) []error {
 			}
 		}
 
-		for _, items := range [][]DisallowedItem{p.DisallowedMethods, p.DisallowedTypes, p.DisallowedMacros} {
+		for _, items := range [][]DisallowedItem{p.DisallowedMethods, p.DisallowedTypes} {
 			for _, item := range items {
 				if item.Path == "" || !sentence(item.Reason) {
 					problems = append(problems, fmt.Errorf("picks.yaml: %s disallowed %q needs path and sentence reason", p.ID, item.Path))

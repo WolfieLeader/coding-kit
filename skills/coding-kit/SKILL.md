@@ -30,6 +30,7 @@ Set up each kit whose files the repository has, and follow its `## Quick start`:
 | A `Dockerfile` or a Compose file | `kits/docker/README.md` |
 | A Helm chart (`Chart.yaml`) or Kubernetes manifests | `kits/kubernetes/README.md` |
 | `.tf` files | `kits/terraform/README.md` |
+| `Cargo.toml` | `kits/rust/README.md` |
 | `.blood` files | `kits/blood/README.md` |
 | A program being rewritten in another language | "Rewriting a program" in `kits/blood/README.md` |
 

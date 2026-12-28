@@ -45,6 +45,16 @@ impl ClientBuilder {
     }
 
     #[must_use]
+    pub fn tls_danger_accept_invalid_certs(self, _accept: bool) -> Self {
+        self
+    }
+
+    #[must_use]
+    pub fn tls_danger_accept_invalid_hostnames(self, _accept: bool) -> Self {
+        self
+    }
+
+    #[must_use]
     pub fn add_root_certificate(self, _cert: Certificate) -> Self {
         self
     }
@@ -100,6 +110,7 @@ pub async fn get(_url: impl AsRef<str>) -> Result<Response, String> {
     Ok(Response)
 }
 
+#[cfg(feature = "blocking")]
 pub mod blocking {
     #[derive(Clone, Debug)]
     pub struct Client;

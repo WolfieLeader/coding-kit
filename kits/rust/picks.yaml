@@ -1,7 +1,7 @@
 # One pick per job for the Rust kit.
 #
-# Crate bans render into profiles/*/deny.toml ([bans.deny]); method, type and macro bans render
-# into profiles/*/clippy.toml (disallowed-methods, disallowed-types, disallowed-macros).
+# Crate bans render into profiles/*/deny.toml ([bans.deny]); method and type bans render
+# into profiles/*/clippy.toml (disallowed-methods, disallowed-types).
 # Every ban message names the pick and states a factual reason.
 picks:
   - id: async-runtime
@@ -39,11 +39,11 @@ picks:
 
   - id: tls
     job: TLS transport
-    use: rustls (via reqwest default-features = false, features = ["rustls-tls"])
+    use: rustls (via reqwest default-features = false, features = ["rustls"])
     why: Pure-Rust TLS avoids system OpenSSL build and ABI coupling in container images.
     crates:
       - name: openssl
-        reason: "Use rustls (reqwest with default-features = false and rustls-tls) instead of OpenSSL."
+        reason: "Use rustls (reqwest with default-features = false and the rustls feature) instead of OpenSSL."
       - name: openssl-sys
         reason: "Use rustls instead of linking native OpenSSL."
       - name: native-tls
@@ -56,10 +56,12 @@ picks:
     why: MD5 and SHA-1 have practical collision attacks and must not guard integrity or login codes.
     crates:
       - name: md-5
+        wrappers: [sqlx-postgres] # PostgreSQL's old password login is MD5.
         reason: "Use sha2 (SHA-256) or blake3, and hmac for login codes; MD5 is cryptographically broken."
       - name: md5
         reason: "Use sha2 (SHA-256) or blake3, and hmac for login codes; MD5 is cryptographically broken."
       - name: sha1
+        wrappers: [axum, sqlx-mysql, tungstenite] # The WebSocket handshake and MySQL's login are SHA-1.
         reason: "Use sha2 (SHA-256) or blake3, and hmac for login codes; SHA-1 is cryptographically broken."
       - name: sha-1
         reason: "Use sha2 (SHA-256) or blake3, and hmac for login codes; SHA-1 is cryptographically broken."
@@ -100,7 +102,7 @@ picks:
   - id: outbound-http
     job: Outbound HTTP client
     use: reqwest::Client::builder().timeout(...).connect_timeout(...).build()
-    why: reqwest::get and reqwest::Client::new have no timeout and can hang a task forever; danger_accept_invalid_certs disables TLS verification.
+    why: reqwest::get and reqwest::Client::new have no timeout and can hang a task forever; danger_accept_invalid_certs, which reqwest 0.13 renames tls_danger_accept_invalid_certs, disables TLS verification.
     disallowed_methods:
       - path: reqwest::get
         reason: "Use a shared reqwest::Client built with Client::builder().timeout(...).connect_timeout(...)."
@@ -109,6 +111,10 @@ picks:
       - path: reqwest::ClientBuilder::danger_accept_invalid_certs
         reason: "Never disable TLS certificate verification; add a custom CA with add_root_certificate instead."
       - path: reqwest::ClientBuilder::danger_accept_invalid_hostnames
+        reason: "Never disable TLS hostname verification; issue a certificate matching the host instead."
+      - path: reqwest::ClientBuilder::tls_danger_accept_invalid_certs
+        reason: "Never disable TLS certificate verification; add a custom CA with tls_certs_merge instead."
+      - path: reqwest::ClientBuilder::tls_danger_accept_invalid_hostnames
         reason: "Never disable TLS hostname verification; issue a certificate matching the host instead."
       - path: reqwest::blocking::get
         reason: "Use an async reqwest::Client with explicit timeouts instead of blocking reqwest::blocking::get."
@@ -142,25 +148,3 @@ picks:
       - path: std::process::exit
         reason: "Return Result from main or signal graceful shutdown instead of calling std::process::exit."
     layers: [service, library]
-
-  - id: debug-macros
-    job: Structured diagnostics
-    use: tracing macros (tracing::info!, tracing::error!)
-    why: eprintln! and println! bypass structured logging in services and libraries.
-    disallowed_macros:
-      - path: std::dbg
-        reason: "Remove dbg! debug output; use tracing::debug! for structured diagnostics."
-      - path: std::println
-        reason: "Use tracing macros instead of stdout printing in services and libraries."
-      - path: std::eprintln
-        reason: "Use tracing macros instead of stderr printing in services and libraries."
-    layers: [service, library]
-
-  - id: debug-macros-cli
-    job: Clean CLI diagnostics
-    use: tracing macros or explicit stdout/stderr writes
-    why: dbg! is temporary debugging output and should never ship in production binaries.
-    disallowed_macros:
-      - path: std::dbg
-        reason: "Remove dbg! debug output before shipping."
-    layers: [cli]

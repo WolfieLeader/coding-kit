@@ -77,4 +77,5 @@ for bin in rustc cargo clippy-driver cargo-clippy rustfmt cargo-fmt rustdoc; do
 	fi
 done
 "$prefix/bin/rustc" --version
-"$prefix/bin/cargo" clippy --version
+# cargo looks for its clippy subcommand on PATH, which may not have $prefix/bin yet.
+PATH="$prefix/bin:$PATH" "$prefix/bin/cargo" clippy --version

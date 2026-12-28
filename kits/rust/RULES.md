@@ -19,6 +19,16 @@ fn remove(name: &str) {
 }
 ```
 
+❌ Value appended to the text of a typed query:
+
+```rust
+fn sorted(order: &str) {
+    let mut query = String::from("SELECT id FROM users ORDER BY ");
+    query.push_str(order);
+    let _ = sqlx::query_as::<_, User>(&query);
+}
+```
+
 ✅ Static SQL literal with bound parameter:
 
 ```rust
@@ -26,6 +36,19 @@ fn remove(name: &str) {
     let _ = sqlx::query("DELETE FROM users WHERE name = $1").bind(name);
 }
 ```
+
+✅ Value built from parts and bound beside the text:
+
+```rust
+async fn search(pool: &PgPool, name: &str) {
+    let _ = sqlx::query("SELECT id FROM users WHERE name LIKE $1")
+        .bind(format!("%{name}%"))
+        .fetch_all(pool)
+        .await;
+}
+```
+
+A receiver's name tells a database (`pool`, `conn`, `tx`, `db`, `client`) from a cache or a search index, which have the same `query` and `execute` methods.
 
 ## rust-command-injection
 
@@ -43,6 +66,19 @@ fn list(dir: &str) {
         .arg("-c")
         .arg(format!("ls {dir}"))
         .output();
+}
+```
+
+❌ The same in separate calls, with the flag in a group:
+
+```rust
+use std::process::Command;
+
+fn list(dir: &str) {
+    let mut cmd = Command::new("bash");
+    cmd.arg("-lc");
+    cmd.arg(format!("ls {dir}"));
+    let _ = cmd.output();
 }
 ```
 
@@ -79,17 +115,35 @@ async fn fetch_order(Query(id): Query<String>, client: reqwest::Client) {
 }
 ```
 
+✅ A cache with a `get` of its own:
+
+```rust
+async fn cached_order(Path(id): Path<String>, cache: Cache) {
+    let _ = cache.get(&id);
+}
+```
+
+The rule reports a call that ends in `.send()`, and a call on a receiver that is named as an HTTP client (`client`, `http`, `reqwest`).
+
 ## rust-path-traversal
 
 **Severity:** 🟠 High
 
-Passing request input directly into filesystem calls lets `../` segments read or overwrite files outside the intended directory. Strip directory components with `file_name()` or canonicalize and check `starts_with(root)` before opening.
+Passing request input directly into filesystem calls lets `../` segments read or overwrite files outside the intended directory. Strip directory components with `file_name()` or canonicalize and check `starts_with(root)` before opening. The check alone is not enough: `/srv/files/../../etc` starts with `/srv/files`.
 
 ❌ Request path parameter opened directly:
 
 ```rust
 async fn read_report(Path(name): Path<String>) {
     let _ = std::fs::read_to_string(name);
+}
+```
+
+❌ Request path parameter captured in a format string:
+
+```rust
+async fn read_upload(Path(name): Path<String>) {
+    let _ = std::fs::read(format!("uploads/{name}"));
 }
 ```
 
@@ -116,6 +170,17 @@ fn insecure_client() {
     let _ = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(5))
         .danger_accept_invalid_certs(true)
+        .build();
+}
+```
+
+❌ The same under its name since reqwest 0.13:
+
+```rust
+fn insecure_client() {
+    let _ = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .tls_danger_accept_invalid_certs(true)
         .build();
 }
 ```

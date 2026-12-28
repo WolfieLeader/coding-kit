@@ -2,9 +2,7 @@
 
 A server that fetches any address it is given also fetches the ones only it can reach: the cloud's metadata service and every internal API. Choose the host in the code.
 
-Checked by `coding-kit.ssrf` (TypeScript), `G704` (Go), `python-ssrf` (Python) and `request-url` (Blood).
-
-> **No Rust case:** `rust-ssrf` is fixture- and doc-tested in `kits/rust/`; cross-language Rust cases are queued after the five starter invariants.
+Checked by `coding-kit.ssrf` (TypeScript), `G704` (Go), `python-ssrf` (Python), `request-url` (Blood) and `rust-ssrf` (Rust).
 
 ## Bad: the caller sends the address
 
@@ -57,6 +55,14 @@ namespace app
 pub fn proxy(req: http.Request) -> http.Response needs { http.Client } fails { http.ClientError } {
     let url = req.header("x-target") ?? ""
     http.Response.status(http.Client.get(url)?.status) // bad
+}
+```
+
+```rs
+use axum::Query;
+
+pub async fn proxy(Query(url): Query<String>, client: reqwest::Client) -> Result<reqwest::Response, String> {
+    client.get(url).send().await // bad
 }
 ```
 
@@ -140,6 +146,19 @@ pub fn send(req: http.Request) -> u16 needs { http.Client } fails { http.ClientE
 }
 ```
 
+```rs
+use axum::Json;
+
+pub struct Hook {
+    pub url: String,
+}
+
+pub async fn send(Json(hook): Json<Hook>, client: reqwest::Client) -> Result<reqwest::Response, String> {
+    let Hook { url } = hook;
+    client.post(url).send().await // bad
+}
+```
+
 ## Good: the host is ours
 
 ```ts
@@ -195,6 +214,15 @@ namespace app
 
 pub fn rate() -> http.Response needs { http.Client } fails { http.ClientError } {
     http.Response.status(http.Client.get("https://rates.example.com/v1/latest")?.status)
+}
+```
+
+```rs
+use axum::Query;
+
+pub async fn rate(Query(base): Query<String>, client: reqwest::Client) -> Result<reqwest::Response, String> {
+    let url = format!("https://rates.example.com/v1/latest?base={base}");
+    client.get(url).send().await
 }
 ```
 
@@ -254,5 +282,15 @@ pub struct Config { url: str }
 
 pub fn health(config: Config) -> u16 needs { http.Client } fails { http.ClientError } {
     http.Client.get(config.url)?.status
+}
+```
+
+```rs
+pub struct Config {
+    pub url: String,
+}
+
+pub async fn health(config: &Config, client: reqwest::Client) -> Result<reqwest::Response, String> {
+    client.get(&config.url).send().await
 }
 ```

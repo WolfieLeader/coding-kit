@@ -52,6 +52,50 @@ func TestEveryRuleIsDecided(t *testing.T) {
 	} else if os.Getenv("CI") != "" {
 		t.Fatal("rustc is required in CI")
 	}
+
+	checkLiveClippyList(t, k)
+}
+
+// checkLiveClippyList compares clippy.yaml with what the installed Clippy prints, as
+// a lint can be missing from both clippy.yaml and testdata/rules/clippy.txt.
+func checkLiveClippyList(t *testing.T, k *Kit) {
+	t.Helper()
+
+	if _, err := exec.LookPath("cargo-clippy"); err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("cargo-clippy is required in CI")
+		}
+
+		return
+	}
+
+	version, err := exec.CommandContext(t.Context(), "cargo", "clippy", "--version").Output()
+	if err != nil {
+		t.Fatalf("cargo clippy --version: %v", err)
+	}
+
+	if !strings.HasPrefix(string(version), "clippy "+k.ClippyVer+" ") {
+		t.Fatalf("installed %q does not match pinned Clippy %s", strings.TrimSpace(string(version)), k.ClippyVer)
+	}
+
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "Cargo.toml"), "[package]\nname = \"probe\"\nversion = \"0.1.0\"\nedition = \"2024\"\n")
+	writeFile(t, filepath.Join(dir, "src", "main.rs"), "fn main() {}\n")
+
+	cmd := exec.CommandContext(t.Context(), "cargo", "clippy", "--offline", "--", "-W", "help")
+	cmd.Dir = dir
+
+	help, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("cargo clippy -- -W help: %v", err)
+	}
+
+	live := parseClippyHelp(string(help))
+	if len(live) == 0 {
+		t.Fatal("cargo clippy -- -W help lists no lints that this test can read")
+	}
+
+	checkClippyList(t, k, live)
 }
 
 func readRuleFile(t *testing.T, name string) map[string][]string {
@@ -91,6 +135,31 @@ func parseRustcHelp(out string) map[string][]string {
 				res[name] = []string{m[2]}
 			}
 		}
+	}
+
+	return res
+}
+
+// parseClippyHelp reads each lint's category and default level.
+func parseClippyHelp(out string) map[string][]string {
+	lint := regexp.MustCompile(`^\s+clippy::([a-z0-9_-]+)\s+(allow|warn|deny|forbid)\s`)
+	group := regexp.MustCompile(`^\s+clippy::(correctness|suspicious|complexity|perf|style|pedantic|restriction|nursery|cargo)\s+(clippy::.*)`)
+	levels, categories := map[string]string{}, map[string]string{}
+
+	for line := range strings.Lines(out) {
+		line = strings.ReplaceAll(line, "-", "_")
+		if m := lint.FindStringSubmatch(line); m != nil {
+			levels[m[1]] = m[2]
+		} else if m := group.FindStringSubmatch(line); m != nil {
+			for name := range strings.SplitSeq(m[2], ",") {
+				categories[strings.TrimPrefix(strings.TrimSpace(name), "clippy::")] = m[1]
+			}
+		}
+	}
+
+	res := make(map[string][]string, len(levels))
+	for name, level := range levels {
+		res[name] = []string{categories[name], level}
 	}
 
 	return res

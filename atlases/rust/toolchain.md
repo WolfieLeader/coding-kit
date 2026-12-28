@@ -49,9 +49,9 @@ Running `cargo clippy -- -W help` on Rust 1.101.0 reports 841 individual `clippy
 
 Clippy reads `clippy.toml` (or `.clippy.toml`) from the workspace root. Key configuration levers:
 
-- `msrv = "1.101.0"` — prevents suggestions incompatible with the pinned toolchain while allowing all 1.101.0 idioms.
+- `msrv = "1.101.0"` — prevents suggestions that an older Rust can't compile. Without it, Clippy reads `rust-version` from `Cargo.toml`; when both are set and differ, it prints a warning on every run.
 - `allow-unwrap-in-tests = true`, `allow-expect-in-tests = true`, `allow-panic-in-tests = true`, `allow-dbg-in-tests = true`, `allow-print-in-tests = true`, `allow-indexing-in-tests = true` — scopes panic-free production rules (`unwrap_used`, `expect_used`, `panic`, `dbg_macro`, `print_stdout`, `indexing_slicing`) to non-test code while allowing concise assertions in `#[cfg(test)]`.
-- `disallowed-methods`, `disallowed-types`, `disallowed-macros` — first-party path-based bans enforced directly by Clippy's `clippy::disallowed_methods`, `clippy::disallowed_types`, and `clippy::disallowed_macros` lints, each with a custom `reason` string printed verbatim in diagnostics.
+- `disallowed-methods`, `disallowed-types`, `disallowed-macros` — first-party path-based bans enforced directly by Clippy's `clippy::disallowed_methods`, `clippy::disallowed_types`, and `clippy::disallowed_macros` lints, each with a custom `reason` string printed verbatim in diagnostics. A path that its crate lacks, such as one behind a feature, prints a warning unless its entry has `allow-invalid = true`. `disallowed-macros` also reports `println!` in build scripts and in tests, which `print_stdout` and `allow-print-in-tests` leave out.
 - `cognitive-complexity-threshold = 30` — configurable threshold for `clippy::cognitive_complexity`.
 - `future-size-threshold = 16384` — threshold (in bytes) for `clippy::large_futures`.
 

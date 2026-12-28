@@ -10,7 +10,14 @@ impl Query {
     pub async fn execute(self, _pool: &Pool) -> Result<u64, String> {
         Ok(0)
     }
+
+    pub async fn fetch_all(self, _pool: &Pool) -> Result<Vec<Row>, String> {
+        Ok(Vec::new())
+    }
 }
+
+#[derive(Debug)]
+pub struct Row;
 
 #[derive(Debug)]
 pub struct Pool;

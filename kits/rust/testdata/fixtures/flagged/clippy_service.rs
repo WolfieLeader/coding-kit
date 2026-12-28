@@ -64,6 +64,14 @@ pub fn disallowed_tls_off() -> Result<reqwest::Client, String> {
         .build()
 }
 
+pub fn disallowed_tls_off_renamed() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .tls_danger_accept_invalid_certs(true) // want clippy::disallowed_methods
+        .tls_danger_accept_invalid_hostnames(true) // want clippy::disallowed_methods
+        .build()
+}
+
 pub fn disallowed_raw_sql(query: &str) -> sqlx::Query {
     sqlx::raw_sql(query) // want clippy::disallowed_methods
 }
@@ -82,6 +90,10 @@ pub fn disallowed_sha1(input: &[u8]) -> [u8; 20] {
 
 pub fn print_in_service() {
     println!("hello"); // want clippy::print_stdout
+}
+
+pub fn eprint_in_service() {
+    eprintln!("hello"); // want clippy::print_stderr
 }
 
 pub fn unsafe_block_forbidden() -> usize {

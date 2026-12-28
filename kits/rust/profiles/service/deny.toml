@@ -17,6 +17,7 @@ allow = [
   "BSD-3-Clause",
   "BSL-1.0",
   "CC0-1.0",
+  "CDLA-Permissive-2.0",
   "ISC",
   "MIT",
   "MPL-2.0",
@@ -27,6 +28,7 @@ allow = [
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+allow-wildcard-paths = true
 deny = [
   { crate = "actix-web", reason = "Use axum with tower-http so services share one hyper/tower middleware stack." },
   { crate = "async-std", reason = "Use tokio; async-std is discontinued (RUSTSEC-2025-0052)." },
@@ -34,14 +36,14 @@ deny = [
   { crate = "env_logger", reason = "Use tracing and tracing-subscriber for structured, async-aware logs." },
   { crate = "error-chain", reason = "Use thiserror for typed errors or anyhow for application errors; error-chain is unmaintained." },
   { crate = "failure", reason = "Use thiserror for typed errors or anyhow for application errors; failure is deprecated." },
-  { crate = "md-5", reason = "Use sha2 (SHA-256) or blake3, and hmac for login codes; MD5 is cryptographically broken." },
+  { crate = "md-5", wrappers = ["sqlx-postgres"], reason = "Use sha2 (SHA-256) or blake3, and hmac for login codes; MD5 is cryptographically broken." },
   { crate = "md5", reason = "Use sha2 (SHA-256) or blake3, and hmac for login codes; MD5 is cryptographically broken." },
   { crate = "native-tls", reason = "Use rustls instead of platform-dependent native TLS." },
-  { crate = "openssl", reason = "Use rustls (reqwest with default-features = false and rustls-tls) instead of OpenSSL." },
+  { crate = "openssl", reason = "Use rustls (reqwest with default-features = false and the rustls feature) instead of OpenSSL." },
   { crate = "openssl-sys", reason = "Use rustls instead of linking native OpenSSL." },
   { crate = "rocket", reason = "Use axum with tower-http instead of macro-driven routing." },
   { crate = "sha-1", reason = "Use sha2 (SHA-256) or blake3, and hmac for login codes; SHA-1 is cryptographically broken." },
-  { crate = "sha1", reason = "Use sha2 (SHA-256) or blake3, and hmac for login codes; SHA-1 is cryptographically broken." },
+  { crate = "sha1", wrappers = ["axum", "sqlx-mysql", "tungstenite"], reason = "Use sha2 (SHA-256) or blake3, and hmac for login codes; SHA-1 is cryptographically broken." },
   { crate = "slog", reason = "Use tracing and tracing-subscriber for structured, async-aware logs." },
   { crate = "time", reason = "Use jiff for date, time, and IANA timezone handling." },
   { crate = "warp", reason = "Use axum with tower-http; warp filter types are brittle and maintenance has stalled." },

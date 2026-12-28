@@ -66,7 +66,7 @@ lints:
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Detects `as *mut _` and `as *const _` conversion."
+    why: "The target type of a pointer cast is mostly plain from the code beside it, and ptr_as_ptr already asks for cast()."
   - name: as_ptr_cast_mut
     category: nursery
     default: allow
@@ -91,7 +91,7 @@ lints:
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: `assert!(r.is_ok())` or `assert!(r.is_err())` gives worse panic messages than directly calling `r.unwrap()` or `r.unwrap_err()`."
+    why: "assert!(r.is_ok()) states the intent, and unwrap_used bans the unwrap() that this lint asks for."
   - name: assign_op_pattern
     category: style
     default: warn
@@ -312,7 +312,7 @@ lints:
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Enforce against excluding code from test builds."
+    why: "Code under cfg(not(test)) is rare, and a review sees why it is there."
   - name: char_indices_as_byte_indices
     category: correctness
     default: deny
@@ -447,7 +447,7 @@ lints:
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Calling `std::fs::create_dir` instead of `std::fs::create_dir_all`."
+    why: "create_dir is the right call when an existing folder must be an error, such as a lock or a fresh work folder."
   - name: crosspointer_transmute
     category: suspicious
     default: warn
@@ -502,7 +502,7 @@ lints:
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Unions without a `#[repr(C)]` attribute."
+    why: "A union needs unsafe code to read, and unsafe_code is denied already."
   - name: definition_in_module_root
     category: restriction
     default: allow
@@ -512,7 +512,7 @@ lints:
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Ensures that all `deprecated` attributes have a `note` field."
+    why: "A missing note on a deprecated item is a documentation gap and no bug."
   - name: deprecated_attributes_without_since
     category: pedantic
     default: allow
@@ -737,7 +737,7 @@ lints:
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Finds enum variants with empty brackets."
+    why: "Empty brackets on a variant change how callers write it, so removing them can break a public API."
   - name: empty_enums
     category: nursery
     default: allow
@@ -908,7 +908,7 @@ lints:
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: `FileType::is_file` is not recommended to test for readable file type."
+    why: "is_file() is right for telling a file from a folder, which is what most code asks."
   - name: filter_map_bool_then
     category: style
     default: warn
@@ -1048,7 +1048,7 @@ lints:
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Using `.get().unwrap()` or `.get_mut().unwrap()` when using `[]` would work instead."
+    why: "unwrap_used already denies the unwrap, and its message asks for an error instead of a panicking index."
   - name: host_endian_bytes
     category: restriction
     default: allow
@@ -1463,7 +1463,7 @@ lints:
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Including a large file."
+    why: "A large embedded file is a choice that the binary's size shows, and no bug."
   - name: large_stack_arrays
     category: pedantic
     default: allow
@@ -1513,7 +1513,7 @@ lints:
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Non-binding `let` on a `#[must_use]` expression."
+    why: "let _ = ... is the explicit way to drop a result, and let_underscore_future and let_underscore_lock catch the drops that are bugs."
   - name: let_underscore_untyped
     category: restriction
     default: allow
@@ -2003,7 +2003,7 @@ lints:
     category: pedantic
     default: allow
     level: allow
-    why: "Pedantic preference off to avoid noisy style churn: Possible infinite iteration."
+    why: "Many iterators that look infinite end through a take_while or a break, and infinite_iter already denies the certain ones."
   - name: mem_forget
     category: restriction
     default: allow
@@ -2068,7 +2068,7 @@ lints:
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Indexing into a slice multiple times without an `assert`."
+    why: "The extra assert only helps the optimizer drop bounds checks, which matters in a measured hot loop."
   - name: missing_const_for_fn
     category: nursery
     default: allow
@@ -2099,7 +2099,7 @@ lints:
     category: pedantic
     default: allow
     level: allow
-    why: "Pedantic preference off to avoid noisy style churn: Missing fields in manual `Debug` implementation."
+    why: "A manual Debug often leaves a field out on purpose, such as a secret."
   - name: missing_inline_in_public_items
     category: restriction
     default: allow
@@ -2150,7 +2150,7 @@ lints:
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Whether a variable read occurs before a write depends on sub-expression evaluation order."
+    why: "Rust defines the order in which operands are evaluated, so the result is no surprise at run time."
   - name: mod_module_files
     category: restriction
     default: allow
@@ -2195,7 +2195,7 @@ lints:
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Multiple inherent impl that could be grouped."
+    why: "Several impl blocks are how code groups methods by trait bound, by feature or by file."
   - name: multiple_unsafe_ops_per_block
     category: restriction
     default: allow
@@ -2250,7 +2250,7 @@ lints:
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Using a mutex for an integer type."
+    why: "A Mutex around an integer often guards more than the integer, and a Condvar needs one."
   - name: naive_bytecount
     category: pedantic
     default: allow
@@ -2525,7 +2525,7 @@ lints:
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Suggests using `NonZero#` from `u#` or `i#` for more efficient and type-safe conversions."
+    why: "NonZero types change signatures for a gain that only a measured division shows."
   - name: nonminimal_bool
     category: pedantic
     default: allow
@@ -2710,7 +2710,7 @@ lints:
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Formatting a pointer."
+    why: "Printing an address is rare and only matters where addresses are secret."
   - name: pointers_in_nomem_asm_block
     category: suspicious
     default: warn
@@ -2735,7 +2735,7 @@ lints:
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Operations mixing bit shifting with bit combining/masking."
+    why: "The precedence lint already reports the mixes of shifts and arithmetic that people misread."
   - name: print_in_format_impl
     category: suspicious
     default: warn
@@ -2982,12 +2982,12 @@ lints:
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Redundant `test_` prefix in test function name."
+    why: "The name of a test is a matter of taste."
   - name: redundant_type_annotations
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Warns about needless / redundant type annotations."
+    why: "A type that repeats what the compiler infers can still help the reader."
   - name: ref_as_ptr
     category: pedantic
     default: allow
@@ -3022,7 +3022,7 @@ lints:
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Renamed function parameters in trait implementation."
+    why: "An implementation may use a clearer name than the trait, and callers never see it."
   - name: repeat_once
     category: complexity
     default: warn
@@ -3112,12 +3112,12 @@ lints:
     category: pedantic
     default: allow
     level: allow
-    why: "Pedantic preference off to avoid noisy style churn: `from_raw_parts` with same length and capacity."
+    why: "from_raw_parts needs unsafe code, which is denied already, and equal values are often right."
   - name: same_name_method
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Two method with same name."
+    why: "An inherent method with a trait method's name is a common way to spare callers the import."
   - name: search_is_some
     category: nursery
     default: allow
@@ -3221,8 +3221,8 @@ lints:
   - name: significant_drop_tightening
     category: nursery
     default: allow
-    level: warn
-    why: "Dropping lock guards as soon as they are no longer needed reduces contention and deadlock windows."
+    level: allow
+    why: "Nursery lint off because it also reports guards that must live to the end of the scope, and its suggested drop() can split a critical section."
   - name: similar_names
     category: pedantic
     default: allow
@@ -3362,7 +3362,7 @@ lints:
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Checks for `<string_lit>.chars().any(|i| i == c)`."
+    why: "matches! instead of a chars().any() over a literal is a matter of taste, with no difference in the result."
   - name: string_slice
     category: restriction
     default: allow
@@ -3452,7 +3452,7 @@ lints:
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: XOR (`^`) operator possibly used as exponentiation operator."
+    why: "The lint guesses from the size of the literals, and bit code writes such an XOR on purpose."
   - name: swap_ptr_to_ref
     category: suspicious
     default: warn
@@ -3812,7 +3812,7 @@ lints:
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Unnecessary rest pattern (`..`) in destructuring expression."
+    why: "rest_pat_in_fully_bound_structs already reports the rest pattern that hides a new struct field."
   - name: unnecessary_result_map_or_else
     category: suspicious
     default: warn
@@ -3822,17 +3822,17 @@ lints:
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Annotating safe code with a safety comment."
+    why: "A SAFETY comment beside safe code misleads a little and breaks nothing, and undocumented_unsafe_blocks holds the comments that matter."
   - name: unnecessary_safety_doc
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: `pub fn` or `pub trait` with `# Safety` docs."
+    why: "A Safety section on a safe function is a documentation slip and no bug, and missing_safety_doc holds the ones that matter."
   - name: unnecessary_self_imports
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Imports ending in `::{self}`, which can be omitted."
+    why: "use std::fmt::{self} instead of use std::fmt is a matter of taste."
   - name: unnecessary_semicolon
     category: pedantic
     default: allow
@@ -3907,7 +3907,7 @@ lints:
     category: pedantic
     default: allow
     level: allow
-    why: "Pedantic preference off to avoid noisy style churn: Deriving `serde::Deserialize` on a type that has methods using `unsafe`."
+    why: "unsafe_code is denied, so a type with unsafe methods gets its own review already."
   - name: unsafe_removed_from_name
     category: style
     default: warn
@@ -3957,7 +3957,7 @@ lints:
     category: restriction
     default: allow
     level: allow
-    why: "Restriction lint off because it forbids idiomatic Rust constructs broadly: Use of `.ok()` to silence `Result`'s `#[must_use]` is misleading. Use `let _ =` instead."
+    why: "let_underscore_must_use is off too: dropping a result with .ok() is explicit enough."
   - name: unused_rounding
     category: nursery
     default: allow

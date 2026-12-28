@@ -37,8 +37,10 @@ clippy:
 test:
 	cargo nextest run --workspace --locked
 
+# cargo test --doc fails in a workspace with no library to test.
 doctest:
-	cargo test --doc --workspace --locked
+	@meta="$$(cargo metadata --no-deps --format-version 1)" || exit; \
+	case "$$meta" in *'"doctest":true'*) cargo test --doc --workspace --locked ;; esac
 
 deny:
 	cargo deny check bans licenses sources

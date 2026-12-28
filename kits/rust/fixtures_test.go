@@ -119,6 +119,28 @@ workspace = true
 		t.Fatal(err)
 	}
 
+	// A build script talks to cargo through println!.
+	writeFile(t, filepath.Join(dir, "fixture", "build.rs"), "fn main() {\n    println!(\"cargo::rerun-if-changed=build.rs\");\n}\n")
+
+	// README.md says to expect the lint for the helpers of a workspace member's integration tests.
+	writeFile(t, filepath.Join(dir, "fixture", "tests", "orders.rs"), `#![expect(clippy::unwrap_used, reason = "a helper that fails stops its test")]
+
+mod common;
+
+fn port(text: &str) -> u16 {
+    text.parse().unwrap()
+}
+
+#[test]
+fn reads_a_port() {
+    assert_eq!(port("80"), common::port("80"));
+}
+`)
+	writeFile(t, filepath.Join(dir, "fixture", "tests", "common", "mod.rs"), `pub fn port(text: &str) -> u16 {
+    text.parse().unwrap()
+}
+`)
+
 	return dir
 }
 
@@ -249,6 +271,11 @@ func TestClippyCleanFixtures(t *testing.T) {
 			if code != 0 || len(findings) > 0 {
 				t.Errorf("%s clean fixture failed (exit %d): %v\n%s", tc.name, code, findings, raw)
 			}
+
+			// Such as a banned path that a crate has only with a feature on: no span points at the fixture.
+			if strings.Contains(raw, `"level":"warning"`) {
+				t.Errorf("%s clean fixture prints warnings:\n%s", tc.name, raw)
+			}
 		})
 	}
 }
@@ -355,34 +382,59 @@ func TestCargoDenyBans(t *testing.T) {
 	if !strings.Contains(string(out), "Use jiff") {
 		t.Errorf("expected cargo-deny message to name pick 'jiff', got:\n%s", string(out))
 	}
+}
 
-	// 2. Clean workspace without banned crates (only reqwest/sqlx/axum/sha2/hmac).
-	// Note: clean workspace in buildFixtureWorkspace includes md5/sha1 stubs for clippy; build a minimal clean one.
-	goodDir := t.TempDir()
-	denyData, err := os.ReadFile(filepath.Join("profiles", "service", "deny.toml"))
-	if err != nil {
-		t.Fatal(err)
+// denyWorkspace is a workspace of offline stand-ins for what sqlx and reqwest bring with
+// them, and a private crate that depends on the given members by path, with no version.
+func denyWorkspace(t *testing.T, deps ...string) string {
+	t.Helper()
+
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "deny.toml"), readFile(t, filepath.Join("profiles", "service", "deny.toml")))
+	writeFile(t, filepath.Join(dir, "Cargo.toml"), "[workspace]\nmembers = [\"*\"]\nresolver = \"3\"\n")
+
+	member := func(name, license string, deps ...string) {
+		var manifest strings.Builder
+
+		fmt.Fprintf(&manifest, "[package]\nname = %q\nversion = \"0.1.0\"\nedition = \"2024\"\nlicense = %q\npublish = false\n\n[dependencies]\n", name, license)
+
+		for _, dep := range deps {
+			fmt.Fprintf(&manifest, "%s = { path = %q }\n", dep, "../"+dep)
+		}
+
+		writeFile(t, filepath.Join(dir, name, "Cargo.toml"), manifest.String())
+		writeFile(t, filepath.Join(dir, name, "src", "lib.rs"), "")
 	}
 
-	if err := os.WriteFile(filepath.Join(goodDir, "deny.toml"), denyData, 0o600); err != nil {
-		t.Fatal(err)
+	member("md-5", "MIT OR Apache-2.0")
+	member("sha1", "MIT OR Apache-2.0")
+	member("sqlx-postgres", "MIT OR Apache-2.0", "md-5")
+	member("sqlx-mysql", "MIT OR Apache-2.0", "sha1")
+	member("tungstenite", "MIT OR Apache-2.0", "sha1")
+	member("axum", "MIT", "sha1", "tungstenite")
+	member("webpki-root-certs", "CDLA-Permissive-2.0")
+	member("app", "MIT", deps...)
+
+	return dir
+}
+
+// TestCargoDenyPicks passes what the kit's own picks depend on, and still refuses a
+// broken hash that the app takes itself.
+func TestCargoDenyPicks(t *testing.T) {
+	t.Parallel()
+	needTool(t, "cargo-deny")
+
+	check := []string{"deny", "check", "bans", "licenses", "sources"}
+
+	picks := denyWorkspace(t, "axum", "sqlx-mysql", "sqlx-postgres", "webpki-root-certs")
+	if out, err := runIn(t, picks, "cargo", check...); err != nil {
+		t.Errorf("cargo-deny refuses the kit's own picks: %v\n%s", err, out)
 	}
 
-	if err := os.MkdirAll(filepath.Join(goodDir, "src"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.WriteFile(filepath.Join(goodDir, "Cargo.toml"), []byte("[package]\nname = \"clean\"\nversion = \"0.1.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.WriteFile(filepath.Join(goodDir, "src", "lib.rs"), []byte("pub fn ok() -> u32 { 1 }\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	cleanCmd := exec.CommandContext(t.Context(), "cargo", "deny", "check", "bans", "licenses", "sources")
-	cleanCmd.Dir = goodDir
-	if cleanOut, cleanErr := cleanCmd.CombinedOutput(); cleanErr != nil {
-		t.Errorf("expected clean workspace to pass cargo-deny, got %v:\n%s", cleanErr, string(cleanOut))
+	for crate, name := range map[string]string{"md-5": "MD5", "sha1": "SHA-1"} {
+		out, err := runIn(t, denyWorkspace(t, crate), "cargo", check...)
+		if err == nil || !strings.Contains(out, name+" is cryptographically broken") {
+			t.Errorf("cargo-deny lets an app depend on %s: %v\n%s", crate, err, out)
+		}
 	}
 }

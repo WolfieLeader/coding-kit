@@ -11,8 +11,10 @@ Snapshot date: 2026-12-28.
   - `multiple-versions = "warn"` (or `"deny"`): highlights duplicate crate major versions inflating binary size and compile time.
   - `wildcards = "deny"`: rejects `*` version requirements.
   - `deny = [{ crate = "...", reason = "..." }]`: bans specific crates across direct and transitive dependencies, printing the actionable reason string naming the replacement pick.
+  - `wrappers = ["..."]` on a banned crate lets the named crates depend on it: `sqlx-postgres` 0.9.1 needs `md-5` for PostgreSQL's MD5 login, and `axum` 0.8.9 (feature `ws`), `tungstenite` and `sqlx-mysql` need `sha1`.
+  - `allow-wildcard-paths = true` lets a private crate (`publish = false`) name a path dependency with no version.
   - `deny = ["openssl-sys"]` / `openssl`: enforces pure-Rust TLS (`rustls`) by blocking native OpenSSL linkage.
-- **`[licenses]`**: Enforces an explicit SPDX allowlist (`MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `Unicode-3.0`, `Zlib`, `MPL-2.0`, etc.) and rejects unlicensed or copyleft crates unless explicitly approved.
+- **`[licenses]`**: Enforces an explicit SPDX allowlist (`MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `Unicode-3.0`, `Zlib`, `MPL-2.0`, etc.) and rejects unlicensed or copyleft crates unless explicitly approved. `reqwest` 0.13.5 with `rustls` brings `webpki-root-certs`, whose license is `CDLA-Permissive-2.0`.
 - **`[sources]`**: Restricts dependencies to `https://github.com/rust-lang/crates.io-index`, rejecting `unknown-registry` and `unknown-git` sources.
 
 ## First-party API bans (`clippy.toml`)
@@ -20,7 +22,7 @@ Snapshot date: 2026-12-28.
 Clippy's `disallowed-methods`, `disallowed-types`, and `disallowed-macros` enforce security and reliability invariants at the type-checked HIR level with zero external tooling:
 
 - **Unbounded HTTP clients**: Banning `reqwest::get` and `reqwest::Client::new` forces callers through `reqwest::Client::builder().timeout(...).connect_timeout(...)`.
-- **Disabled TLS verification**: Banning `reqwest::ClientBuilder::danger_accept_invalid_certs` and `reqwest::ClientBuilder::danger_accept_invalid_hostnames` prevents certificate checks from being turned off.
+- **Disabled TLS verification**: Banning `reqwest::ClientBuilder::danger_accept_invalid_certs` and `reqwest::ClientBuilder::danger_accept_invalid_hostnames` prevents certificate checks from being turned off. `reqwest` 0.13 adds the names `tls_danger_accept_invalid_certs` and `tls_danger_accept_invalid_hostnames`.
 - **Raw SQL execution**: Banning `sqlx::raw_sql` blocks unparameterized SQL entrypoints.
 - **Blocking inside async runtimes**: Banning `std::thread::sleep` in the `service` profile prevents blocking Tokio worker threads (use `tokio::time::sleep`).
 - **Process termination**: Banning `std::process::exit` in `service` and `library` profiles prevents skipping destructors and graceful shutdown handlers.
@@ -34,7 +36,7 @@ Opengrep 2.2.0 (LGPL-2.1 fork of Semgrep) ships first-class tree-sitter Rust par
 - **Command injection**: `std::process::Command::new("sh")` / `tokio::process::Command::new("sh")` (or `bash`, `dash`, `zsh`, `ash`) invoked with `-c` and a dynamically formatted or concatenated script.
 - **SSRF**: Request input (Axum `Query`, `Path`, `Json`, `HeaderMap`, `Uri`) flowing into outbound `reqwest::Client::{get,post,put,patch,delete,head,request}` without fixing the origin or allowlisting the host.
 - **Path traversal**: Request input flowing into `std::fs::*` or `tokio::fs::*` without canonicalizing and verifying a root prefix or stripping directory components (`Path::file_name`).
-- **TLS verification disabled**: `danger_accept_invalid_certs(true)` / `danger_accept_invalid_hostnames(true)` (defense in depth alongside `clippy.toml` and covering custom/other builders).
+- **TLS verification disabled**: `danger_accept_invalid_certs(true)` / `danger_accept_invalid_hostnames(true)` and their `tls_danger_*` names (defense in depth alongside `clippy.toml` and covering custom/other builders).
 - **Unbounded `reqwest::Client::builder()`**: `Client::builder()...build()` without `.timeout(...)`.
 
 ## Vulnerability scanning (`osv-scanner` 2.8.1)

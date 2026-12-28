@@ -65,5 +65,7 @@ mod tests {
         let _ = client;
         let digest = hash_login_code(b"secret-key", b"123456").unwrap();
         assert_eq!(digest.len(), 32);
+        println!("digest: {digest:?}");
+        eprintln!("done");
     }
 }
