@@ -45,7 +45,7 @@ doctest:
 # The analyzers of the kit, for what rustc and Clippy accept.
 coding-kit:
 	@if command -v cargo-coding-kit >/dev/null; then cargo coding-kit .; \
-	else echo "coding-kit: not installed, so its rules did NOT run. Install it: cargo install --locked cargo-coding-kit" >&2; fi
+	else echo "coding-kit: not installed, so its rules did NOT run. Install it: cargo install --locked coding-kit" >&2; fi
 
 deny:
 	cargo deny check bans licenses sources

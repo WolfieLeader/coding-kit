@@ -38,7 +38,7 @@ Python and Rust also have analyzers, 30 rules each for mistakes that the languag
 
 ```sh
 uv add --dev coding-kit && uv run coding-kit .                       # Python
-cargo install --locked cargo-coding-kit && cargo coding-kit .       # Rust
+cargo install --locked coding-kit && cargo coding-kit .              # Rust
 ```
 
 The `Makefile` of each kit runs them in `make verify`, and says so when they aren't installed.

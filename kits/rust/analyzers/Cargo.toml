@@ -1,5 +1,5 @@
 [package]
-name = "cargo-coding-kit"
+name = "coding-kit"
 version = "0.5.0"
 edition = "2024"
 rust-version = "1.101"
@@ -10,6 +10,12 @@ readme = "README.md"
 keywords = ["cargo", "lint", "security", "sql", "static-analysis"]
 categories = ["command-line-utilities", "development-tools::cargo-plugins"]
 include = ["/src", "/docs", "/README.md", "/CHANGELOG.md"]
+
+# Cargo dispatches `cargo coding-kit` to a binary named `cargo-coding-kit`, which also avoids a PATH clash with the Go,
+# Python and npm `coding-kit` commands.
+[[bin]]
+name = "cargo-coding-kit"
+path = "src/main.rs"
 
 [dependencies]
 proc-macro2 = { version = "1.0.113", default-features = false, features = ["span-locations"] }

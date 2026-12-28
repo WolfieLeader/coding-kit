@@ -45,7 +45,7 @@ fn package(folder: &str, changed: SystemTime) -> Vec<u8> {
         "{}",
         String::from_utf8_lossy(&done.stderr)
     );
-    let name = concat!("cargo-coding-kit-", env!("CARGO_PKG_VERSION"), ".crate");
+    let name = concat!("coding-kit-", env!("CARGO_PKG_VERSION"), ".crate");
     fs::read(folder.join("target/package").join(name)).unwrap()
 }
 

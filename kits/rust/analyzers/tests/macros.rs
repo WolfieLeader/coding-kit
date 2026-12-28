@@ -1,4 +1,4 @@
-use cargo_coding_kit::macros::{Format, captures, expressions, format, json, log, select};
+use coding_kit::macros::{Format, captures, expressions, format, json, log, select};
 use quote::ToTokens;
 use syn::{Macro, parse_quote};
 
