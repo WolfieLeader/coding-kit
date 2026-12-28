@@ -2,13 +2,9 @@
 
 A fixed wait is too short on a busy machine and too long on every other one. Move a fake clock, or wait for the thing itself.
 
-Checked by `no-real-time-wait-in-tests` (TypeScript) and `testclock` (Go).
-
-> **No Python case:** its kit has no rule to compare yet.
+Checked by `no-real-time-wait-in-tests` (TypeScript), `testclock` (Go), `test-clock` (Python) and `test-clock` (Rust).
 
 > **No Blood case:** the clock is a service, so a test that waits for the real one has to ask for it by name.
-
-> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
 
 ## Bad: a sleep before the check
 
@@ -39,6 +35,40 @@ func TestSaves(t *testing.T) {
 	if size() != 1 {
 		t.Fatal("not saved")
 	}
+}
+```
+
+```py test_main.py
+import time
+
+from cache import cache
+
+
+def test_saves():
+    cache.set("a", 1)
+    time.sleep(0.05)  # bad
+    assert cache.size == 1
+```
+
+```rs
+pub fn size() -> usize {
+    1
+}
+
+pub fn set(_key: &str) {}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::{set, size};
+
+    #[test]
+    fn saves() {
+        set("a");
+        std::thread::sleep(Duration::from_millis(50)); // bad
+        assert_eq!(size(), 1);
+    }
 }
 ```
 
@@ -76,6 +106,44 @@ func TestExpires(t *testing.T) {
 }
 ```
 
+```py test_main.py
+import asyncio
+
+from cache import cache
+
+
+async def test_expires():
+    async def later():
+        await asyncio.sleep(0.05)  # bad
+        assert cache.is_expired
+
+    await asyncio.gather(later(), cache.run())
+```
+
+```rs
+pub fn size() -> usize {
+    1
+}
+
+pub fn set(_key: &str) {}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::size;
+
+    #[tokio::test]
+    async fn expires() {
+        let later = tokio::spawn(async {
+            tokio::time::sleep(Duration::from_millis(50)).await; // bad
+            assert_eq!(size(), 1);
+        });
+        later.await.unwrap();
+    }
+}
+```
+
 ## Bad: a ticker as the sleep
 
 ```ts main.test.ts
@@ -105,6 +173,10 @@ func TestExpires(t *testing.T) {
 	}
 }
 ```
+
+> **No Python case:** the standard library has no ticker.
+
+> **No Rust case:** the first tick of `tokio::time::interval` comes at once, and nobody sleeps with it.
 
 ## Bad: a loop that only counts its sleeps
 
@@ -145,6 +217,45 @@ func TestExpires(t *testing.T) {
 }
 ```
 
+```py test_main.py
+import time
+
+from cache import cache
+
+
+def test_expires():
+    turns = 0
+    while turns < 5:
+        time.sleep(0.01)  # bad
+        turns += 1
+    assert cache.size == 0
+```
+
+```rs
+pub fn size() -> usize {
+    1
+}
+
+pub fn set(_key: &str) {}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::size;
+
+    #[tokio::test]
+    async fn expires() {
+        let mut turns = 0;
+        while turns < 5 {
+            tokio::time::sleep(Duration::from_millis(10)).await; // bad
+            turns += 1;
+        }
+        assert_eq!(size(), 0);
+    }
+}
+```
+
 ## Bad: a loop that waits for a time of day
 
 ```ts main.test.ts
@@ -179,6 +290,43 @@ func TestExpires(t *testing.T) {
 	if size() != 0 {
 		t.Fatal("not expired")
 	}
+}
+```
+
+```py test_main.py
+import time
+
+from cache import cache
+
+
+def test_expires():
+    start = time.monotonic()
+    while time.monotonic() - start < 0.05:
+        time.sleep(0.01)  # bad
+    assert cache.size == 0
+```
+
+```rs
+pub fn size() -> usize {
+    1
+}
+
+pub fn set(_key: &str) {}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::size;
+
+    #[tokio::test]
+    async fn expires() {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_millis(50) {
+            tokio::time::sleep(Duration::from_millis(10)).await; // bad
+        }
+        assert_eq!(size(), 0);
+    }
 }
 ```
 
@@ -232,6 +380,48 @@ func TestExpires(t *testing.T) {
 }
 ```
 
+```py test_main.py
+import time
+
+from cache import cache, rows
+
+
+def test_expires():
+    for row in rows:
+        if row.is_last:
+            break
+        cache.set(row.key, row.value)
+        time.sleep(0.05)  # bad
+        assert cache.size == 1
+```
+
+```rs
+pub fn size() -> usize {
+    1
+}
+
+pub fn set(_key: &str) {}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::{set, size};
+
+    #[tokio::test]
+    async fn expires() {
+        for (key, is_last) in [("a", false), ("b", true)] {
+            if is_last {
+                break;
+            }
+            set(key);
+            tokio::time::sleep(Duration::from_millis(50)).await; // bad
+            assert_eq!(size(), 1);
+        }
+    }
+}
+```
+
 ## Look-alike: a wait that shows that nothing came
 
 ```ts main.test.ts
@@ -263,6 +453,40 @@ func TestStaysQuiet(t *testing.T) {
 	if calls() != 0 {
 		t.Fatal("polled after the stop")
 	}
+}
+```
+
+```py test_main.py
+import time
+
+from poll import calls, stop
+
+
+def test_stays_quiet_after_a_stop():
+    stop()
+    time.sleep(0.05)
+    assert calls == []
+```
+
+```rs
+pub fn stop() {}
+
+pub fn calls() -> usize {
+    0
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::{calls, stop};
+
+    #[tokio::test]
+    async fn stays_quiet_after_a_stop() {
+        stop();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(calls(), 0);
+    }
 }
 ```
 
@@ -301,6 +525,41 @@ func TestExpires(t *testing.T) {
 }
 ```
 
+```py test_main.py
+import asyncio
+
+import pytest
+
+from cache import cache
+
+
+@pytest.mark.looptime
+async def test_expires():
+    await asyncio.sleep(3600)
+    assert cache.is_expired
+```
+
+```rs
+pub fn size() -> usize {
+    1
+}
+
+pub fn set(_key: &str) {}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::size;
+
+    #[tokio::test(start_paused = true)]
+    async fn expires() {
+        tokio::time::sleep(Duration::from_secs(3600)).await;
+        assert_eq!(size(), 1);
+    }
+}
+```
+
 ## Look-alike: a deadline on something that should be quick
 
 ```ts main.test.ts
@@ -329,6 +588,40 @@ func TestStarts(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("not ready")
 	}
+}
+```
+
+```py test_main.py
+import asyncio
+
+from server import ready
+
+
+async def test_starts():
+    first = asyncio.create_task(ready())
+    late = asyncio.create_task(asyncio.sleep(5))
+    done, _ = await asyncio.wait([first, late], return_when=asyncio.FIRST_COMPLETED)
+    assert first in done
+```
+
+```rs
+pub async fn ready() -> bool {
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::ready;
+
+    #[tokio::test]
+    async fn starts() {
+        tokio::select! {
+            is_up = ready() => assert!(is_up),
+            () = tokio::time::sleep(Duration::from_secs(5)) => panic!("not ready"),
+        }
+    }
 }
 ```
 
@@ -364,6 +657,39 @@ func TestStarts(t *testing.T) {
 	if !ready() {
 		t.Fatal("not ready")
 	}
+}
+```
+
+```py test_main.py
+import asyncio
+
+from server import ready
+
+
+async def test_starts():
+    while not await ready():
+        await asyncio.sleep(0.01)
+    assert await ready()
+```
+
+```rs
+pub async fn ready() -> bool {
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::ready;
+
+    #[tokio::test]
+    async fn starts() {
+        while !ready().await {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(ready().await);
+    }
 }
 ```
 
@@ -403,6 +729,43 @@ func TestStarts(t *testing.T) {
 	if !isUp {
 		t.Fatal("not ready")
 	}
+}
+```
+
+```py test_main.py
+import asyncio
+
+from server import ready
+
+
+async def test_starts():
+    is_up = False
+    while not is_up:
+        is_up = await ready()
+        await asyncio.sleep(0.01)
+    assert is_up
+```
+
+```rs
+pub async fn ready() -> bool {
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::ready;
+
+    #[tokio::test]
+    async fn starts() {
+        let mut is_up = false;
+        while !is_up {
+            is_up = ready().await;
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(is_up);
+    }
 }
 ```
 
@@ -446,6 +809,46 @@ func TestStarts(t *testing.T) {
 		<-time.After(10 * time.Millisecond)
 	}
 	t.Fatal("not ready")
+}
+```
+
+```py test_main.py
+import time
+
+from server import load
+
+
+def test_starts():
+    for _ in range(50):
+        state = load()
+        if state == "ready":
+            return
+        time.sleep(0.01)
+    raise AssertionError("not ready")
+```
+
+```rs
+pub fn load() -> &'static str {
+    "ready"
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::load;
+
+    #[tokio::test]
+    async fn starts() {
+        for _ in 0..50 {
+            let state = load();
+            if state == "ready" {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("not ready");
+    }
 }
 ```
 
@@ -493,5 +896,58 @@ func TestLimit(t *testing.T) {
 			}
 		}
 	}
+}
+```
+
+```py test_main.py
+import asyncio
+
+from server import load, run
+
+
+async def test_stays_under_the_limit():
+    most = 0
+
+    async def sample():
+        nonlocal most
+        while True:
+            most = max(most, load())
+            await asyncio.sleep(0.01)
+
+    sampler = asyncio.create_task(sample())
+    await run()
+    sampler.cancel()
+    assert most < 5
+```
+
+```rs
+pub fn load() -> u64 {
+    1
+}
+
+pub async fn run() {}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::Duration;
+
+    use super::{load, run};
+
+    #[tokio::test]
+    async fn stays_under_the_limit() {
+        let most = Arc::new(AtomicU64::new(0));
+        let seen = Arc::clone(&most);
+        let sampler = tokio::spawn(async move {
+            loop {
+                seen.fetch_max(load(), Ordering::Relaxed);
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        });
+        run().await;
+        sampler.abort();
+        assert!(most.load(Ordering::Relaxed) < 5);
+    }
 }
 ```

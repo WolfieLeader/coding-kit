@@ -148,7 +148,7 @@ fn reports_what_a_function_with_the_name_returns() {
 
 #[test]
 fn leaves_the_tokens_of_tests_alone() {
-    let code = "fn a() { let token = fastrand::u64(..); }";
+    let code = "fn a() { let token = fastrand::u64(..); assert!(token > 0); }";
     assert_eq!(lines("tests/users.rs", code), [0_usize; 0]);
     assert_eq!(lines("src/users/test.rs", code), [0_usize; 0]);
     assert_eq!(

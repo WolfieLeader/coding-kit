@@ -188,8 +188,17 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 
 | Rule | Verdict | False per 1,000 files | Reports | Labeled | Real | Dropped |
 | --- | --- | --- | --- | --- | --- | --- |
+| `test-clock` | 🔧 noisy | 1.1 | 27 | 27 | 77% |  |
+| `failable-tests` | ✅ quiet | 0.0 | 2 | 2 | 100% |  |
 | `guessable-token` | ➖ no report |  | 0 | 0 |  |  |
 | `invisible-characters` | ➖ no report |  | 0 | 0 |  |  |
+| `plain-http` | ➖ no report |  | 0 | 0 |  |  |
+| `stop-signal` | ➖ no report |  | 0 | 0 |  |  |
+| `telemetry-keys` | ➖ no report |  | 0 | 0 |  |  |
+
+| Noisy rule | Why it stays on |
+| --- | --- |
+| `test-clock` | In Python 3 in 4, and in Rust 3 in 5, make a test slow or flaky, and could poll, wait for a signal or move a clock. The others have nothing to wait for: they let a task queue behind a lock or block on a full pipe, pace a workload, or show that nothing more comes. |
 
 ## Rust
 
@@ -197,5 +206,14 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 
 | Rule | Verdict | False per 1,000 files | Reports | Labeled | Real | Dropped |
 | --- | --- | --- | --- | --- | --- | --- |
+| `test-clock` | 🔧 noisy | 3.2 | 27 | 27 | 62% |  |
+| `stop-signal` | ✅ quiet | 0.3 | 1 | 1 | 0% |  |
+| `plain-http` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
+| `telemetry-keys` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
+| `failable-tests` | ➖ no report |  | 0 | 0 |  |  |
 | `guessable-token` | ➖ no report |  | 0 | 0 |  |  |
 | `invisible-characters` | ➖ no report |  | 0 | 0 |  |  |
+
+| Noisy rule | Why it stays on |
+| --- | --- |
+| `test-clock` | In Python 3 in 4, and in Rust 3 in 5, make a test slow or flaky, and could poll, wait for a signal or move a clock. The others have nothing to wait for: they let a task queue behind a lock or block on a full pipe, pace a workload, or show that nothing more comes. |

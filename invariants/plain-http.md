@@ -2,11 +2,7 @@
 
 Everyone between us and the other machine can read and change what goes over `http://`, the token in its header included.
 
-Checked by `no-plain-http` (TypeScript), `plainhttp` (Go) and `plain-http` (Blood).
-
-> **No Python case:** its kit has no rule to compare yet.
-
-> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+Checked by `no-plain-http` (TypeScript), `plainhttp` (Go), `plain-http` (Python), `plain-http` (Blood) and `plain-http` (Rust).
 
 ## Bad: a payment over http://
 
@@ -29,11 +25,25 @@ func charge(ctx context.Context) (*http.Request, error) {
 }
 ```
 
+```py
+import httpx
+
+
+async def charge(client: httpx.AsyncClient, amount: int) -> None:
+    await client.post("http://payments.example.com/charge", json={"amount": amount})  # bad
+```
+
 ```blood
 namespace app
 
 pub fn payments() -> http.ClientFetchConfig {
     http.ClientFetchConfig { allow_http: true } // bad
+}
+```
+
+```rs
+pub async fn charge(client: &reqwest::Client) -> Result<reqwest::Response, String> {
+    client.post("http://payments.example.com/charge").send().await // bad
 }
 ```
 
@@ -58,11 +68,25 @@ func charge(ctx context.Context) (*http.Request, error) {
 }
 ```
 
+```py
+import httpx
+
+
+async def charge(client: httpx.AsyncClient, amount: int) -> None:
+    await client.post("https://payments.example.com/charge", json={"amount": amount})
+```
+
 ```blood
 namespace app
 
 pub fn charge(move card: http.ClientBody) -> u16 needs { http.Client } fails { http.ClientError } {
     http.Client.post("https://payments.example.com/charge", card)?.status
+}
+```
+
+```rs
+pub async fn charge(client: &reqwest::Client) -> Result<reqwest::Response, String> {
+    client.post("https://payments.example.com/charge").send().await
 }
 ```
 
@@ -94,6 +118,15 @@ func billing(ctx context.Context) (*http.Request, error) {
 }
 ```
 
+```py
+import httpx
+
+
+async def health(client: httpx.AsyncClient) -> None:
+    await client.get("http://localhost:8080/health")
+    await client.get("http://billing.default.svc.cluster.local/health")
+```
+
 ```blood
 namespace app
 
@@ -101,5 +134,12 @@ pub fn client_for(host: str) -> http.ClientFetchConfig {
     let is_ours = host == "localhost" || host.ends_with(".svc.cluster.local")
     if is_ours { return http.ClientFetchConfig { allow_http: true } }
     http.ClientFetchConfig {}
+}
+```
+
+```rs
+pub async fn health(client: &reqwest::Client) -> Result<reqwest::Response, String> {
+    client.get("http://localhost:8080/health").send().await?;
+    client.get("http://billing.default.svc.cluster.local/health").send().await
 }
 ```

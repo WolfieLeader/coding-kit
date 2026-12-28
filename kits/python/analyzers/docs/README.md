@@ -13,3 +13,18 @@ Each name opens its page: why the rule is there, a bad example, a good one, and 
 | Rule | Severity | In one line |
 | --- | --- | --- |
 | [`guessable-token`](guessable-token.md) | 🟠 High | Make a token with `secrets`, and not with `random`. |
+
+## Services
+
+| Rule | Severity | In one line |
+| --- | --- | --- |
+| [`plain-http`](plain-http.md) | 🟠 High | Call other machines over `https://` and `wss://`. |
+| [`stop-signal`](stop-signal.md) | 🟡 Medium | Handle `SIGTERM` wherever you handle `SIGINT`. |
+| [`telemetry-keys`](telemetry-keys.md) | 🟡 Medium | Keep personal data out of traces, and IDs out of metric labels and names. |
+
+## Tests
+
+| Rule | Severity | In one line |
+| --- | --- | --- |
+| [`failable-tests`](failable-tests.md) | 🟡 Medium | Write a test that can fail. |
+| [`test-clock`](test-clock.md) | ⚪ Low | Don't let a test wait for real time. |

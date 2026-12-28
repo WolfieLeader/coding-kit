@@ -2,11 +2,7 @@
 
 A terminal sends SIGINT. Kubernetes, Docker and systemd send SIGTERM, and a service that handles only the first is killed in the middle of its requests on every deploy.
 
-Checked by `shutdown-handles-sigterm` (TypeScript), `shutdown` (Go) and `stop-signal` (Blood).
-
-> **No Python case:** its kit has no rule to compare yet.
-
-> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+Checked by `shutdown-handles-sigterm` (TypeScript), `shutdown` (Go), `stop-signal` (Python), `stop-signal` (Blood) and `stop-signal` (Rust).
 
 ## Bad: only SIGINT
 
@@ -31,11 +27,25 @@ func main() {
 }
 ```
 
+```py
+import signal
+
+
+def install(stop):
+    signal.signal(signal.SIGINT, stop)  # bad
+```
+
 ```blood
 namespace app
 
 pub fn stop() -> std.sys.SignalWatcher needs { std.sys.Signals } fails { std.sys.IoError } {
     std.sys.Signals.open([.Int])? // bad
+}
+```
+
+```rs
+pub async fn stopped() -> std::io::Result<()> {
+    tokio::signal::ctrl_c().await // bad
 }
 ```
 
@@ -63,7 +73,27 @@ func main() {
 }
 ```
 
+```py
+import asyncio
+import signal
+
+
+async def stopped() -> None:
+    stop = asyncio.Event()
+    asyncio.get_running_loop().add_signal_handler(signal.SIGINT, stop.set)  # bad
+    await stop.wait()
+```
+
 > **No Blood case:** a watcher has no form that fires once.
+
+```rs
+use tokio::signal::unix::{SignalKind, signal};
+
+pub async fn stopped() -> std::io::Result<()> {
+    signal(SignalKind::interrupt())?.recv().await; // bad
+    Ok(())
+}
+```
 
 ## Good: both signals
 
@@ -90,11 +120,31 @@ func main() {
 }
 ```
 
+```py
+import signal
+
+
+def install(stop):
+    signal.signal(signal.SIGINT, stop)
+    signal.signal(signal.SIGTERM, stop)
+```
+
 ```blood
 namespace app
 
 pub fn stop() -> std.sys.SignalWatcher needs { std.sys.Signals } fails { std.sys.IoError } {
     std.sys.Signals.open([.Int, .Term])?
+}
+```
+
+```rs
+use tokio::signal::unix::{SignalKind, signal};
+
+pub async fn stopped() -> std::io::Result<()> {
+    let mut terminate = signal(SignalKind::terminate())?;
+    signal(SignalKind::interrupt())?.recv().await;
+    terminate.recv().await;
+    Ok(())
 }
 ```
 
@@ -123,6 +173,15 @@ func main() {
 }
 ```
 
+```py
+import signal
+
+
+def install(stop):
+    for one in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(one, stop)
+```
+
 ```blood
 namespace app
 
@@ -131,6 +190,8 @@ pub fn stop() -> std.sys.SignalWatcher needs { std.sys.Signals } fails { std.sys
     std.sys.Signals.open(both)?
 }
 ```
+
+> **No Rust case:** `tokio` waits for one kind of signal at a time.
 
 ## Look-alike: SIGTERM is handled in the file next to it
 
@@ -171,7 +232,42 @@ import (
 func onTerminate(stop chan os.Signal) { signal.Notify(stop, syscall.SIGTERM) }
 ```
 
+```py interrupt.py
+import signal
+
+
+def install(stop):
+    signal.signal(signal.SIGINT, stop)  # reported
+```
+
+```py terminate.py
+import signal
+
+
+def install(stop):
+    signal.signal(signal.SIGTERM, stop)
+```
+
+> **Python differs:** its command reads one file at a time, too. Handle both signals in one place.
+
 > **No Blood case:** one watcher holds every signal that a service stops on, so two files can't share the work.
+
+```rs interrupt.rs
+pub async fn interrupted() -> std::io::Result<()> {
+    tokio::signal::ctrl_c().await // reported
+}
+```
+
+```rs terminate.rs
+use tokio::signal::unix::{SignalKind, signal};
+
+pub async fn terminated() -> std::io::Result<()> {
+    signal(SignalKind::terminate())?.recv().await;
+    Ok(())
+}
+```
+
+> **Rust differs:** its command reads one file at a time, too. Handle both signals in one place.
 
 ## Look-alike: a signal that stops nothing
 
@@ -193,10 +289,27 @@ import (
 func onReload(reload chan os.Signal) { signal.Notify(reload, syscall.SIGHUP) }
 ```
 
+```py
+import signal
+
+
+def on_reload(reload):
+    signal.signal(signal.SIGHUP, reload)
+```
+
 ```blood
 namespace app
 
 pub fn on_reload() -> std.sys.SignalWatcher needs { std.sys.Signals } fails { std.sys.IoError } {
     std.sys.Signals.open([.Hup])?
+}
+```
+
+```rs
+use tokio::signal::unix::{SignalKind, signal};
+
+pub async fn on_reload() -> std::io::Result<()> {
+    signal(SignalKind::hangup())?.recv().await;
+    Ok(())
 }
 ```

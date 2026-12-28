@@ -40,6 +40,9 @@ def test_the_examples_of_a_page_do_what_it_says(run: Run, name: str) -> None:
         blocks = examples(text)
         assert blocks
         for block in blocks:
-            answer, out, _ = run({"main.py": block})
+            # `# test_main.py` in the first line names the file, for a rule that reads only tests.
+            named = re.match(r"# (\S+\.py)\n", block)
+            path = named[1] if named else "main.py"
+            answer, out, _ = run({path: block})
             assert (answer, len(out)) == (code, code), block
             assert all(f": {name}: " in line for line in out)

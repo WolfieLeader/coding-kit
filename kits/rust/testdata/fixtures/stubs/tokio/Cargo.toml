@@ -1,0 +1,5 @@
+[package]
+name = "tokio"
+version = "1.55.1"
+edition = "2024"
+license = "MIT"
