@@ -19,8 +19,10 @@
 #      TRANSACTION file, no two files with one goose version, security_invoker
 #      views, no SET EXPRESSION, no DELETE or UPDATE without a WHERE, no table
 #      rewrite before PostgreSQL 19, a search_path on every SECURITY DEFINER
-#      function, no grant to PUBLIC, no TRUNCATE, no role with BYPASSRLS, no
-#      lock on a whole table, and no SQL these checks cannot read.
+#      function, no grant to PUBLIC, no TRUNCATE, no new role with SUPERUSER
+#      or BYPASSRLS, no policy that opens every row to every role, no lock on
+#      a whole table, and no SQL these checks cannot read. TRUNCATE ... CASCADE
+#      and ALTER ROLE are squawk's to report.
 #      Both read the statements in a DO block like any other. ENABLE ROW LEVEL
 #      SECURITY, REVOKE and ENABLE ALWAYS TRIGGER pass on an object the same
 #      file creates: no client uses it yet.
@@ -81,7 +83,8 @@ all_rows="this changes every row of the table: add a WHERE, or write WHERE true 
 definer_search_path="a SECURITY DEFINER function runs with its owner's rights and its caller's search_path: write SET search_path = '' on the function, and name the schema of all it uses"
 grant_to_public="PUBLIC is every role, also the ones made later: grant to the roles that need it"
 truncate_message="TRUNCATE empties the table past row-level security and its DELETE triggers: write DELETE with a WHERE, or WHERE true when every row is meant"
-role_bypasses_rls="a role with BYPASSRLS reads and writes every row whatever the policies say: write a policy for the role instead"
+role_bypasses_rls="a role with SUPERUSER or BYPASSRLS reads and writes every row whatever the policies say: write a policy for the role instead"
+open_rls_policy="this policy opens every row to every role, for more than reading: write the condition a row must meet, or name the one role that needs every row in TO, and write FOR SELECT when anyone may read the table"
 locks_whole_table="this blocks reads and writes of the whole table until the migration commits: let each statement take the lock it needs, and make an UNLOGGED table as a new one"
 unread_sql="these checks cannot see what this runs or shows: write a DO block's statements out instead of EXECUTE, a trigger instead of a rule, and a view with security_invoker = true or a table instead of a materialized view"
 
@@ -384,7 +387,7 @@ statements() {
 		-v m_table_rewrite="$table_rewrite" -v m_postgres_19="$postgres_19" \
 		-v m_set_expression="$set_expression" -v m_view="$view_security_invoker" -v m_all_rows="$all_rows" \
 		-v m_definer="$definer_search_path" -v m_public="$grant_to_public" \
-		-v m_truncate="$truncate_message" -v m_bypass="$role_bypasses_rls" \
+		-v m_truncate="$truncate_message" -v m_bypass="$role_bypasses_rls" -v m_open="$open_rls_policy" \
 		-v m_locks="$locks_whole_table" -v m_unread="$unread_sql" -v dynamics="$work/dynamics" '
 		BEGIN {
 			while ((getline text <file) > 0) {
@@ -438,8 +441,9 @@ statements() {
 			if (major < 19 && (kind == "CLUSTER" || (kind == "VACUUM" && full))) report(line, "table-rewrite", m_table_rewrite)
 			if (kind ~ /^CREATE_(FUNCTION|PROCEDURE)$/ && definer && !pinned) report(line, "definer-search-path", m_definer)
 			if (public) report(line, "grant-to-public", m_public)
-			if (kind == "TRUNCATE") report(line, "truncate", m_truncate)
-			if (bypass) report(line, "role-bypasses-rls", m_bypass)
+			if (kind == "TRUNCATE" && !cascade) report(line, "truncate", m_truncate)
+			if (bypass && kind ~ /^CREATE_/) report(line, "role-bypasses-rls", m_bypass)
+			if (kind == "CREATE_POLICY" && always && everyone && !reads && !restrictive) report(line, "open-rls-policy", m_open)
 			if (kind == "LOCK" || (kind == "ALTER_TABLE" && logged)) report(line, "locks-whole-table", m_locks)
 			if (kind ~ /^CREATE_(RULE|MATERIALIZED_VIEW)$/) report(line, "unread-sql", m_unread)
 			kind = ""
@@ -467,7 +471,9 @@ statements() {
 			began = span[1]
 			ended = span[2]
 			line = line_at(began + 0)
-			definer = pinned = public = bypass = logged = 0
+			definer = pinned = public = bypass = logged = cascade = 0
+			always = reads = restrictive = 0
+			everyone = 1 # A policy with no TO is for PUBLIC.
 			concurrent = whole = full = setexpression = watch = 0
 			invoker = previous = options = ""
 			next
@@ -476,6 +482,9 @@ statements() {
 		$1 ~ /^SECURITY_DEFINER_FUNC_OPTION@/ { definer = 1 }
 		$1 ~ /^SET_SCHEMA_VALUE@/ { pinned = 1 }
 		$1 ~ /^SET_(UN)?LOGGED@/ { logged = 1 }
+		$1 ~ /^CASCADE@/ { cascade = 1 }
+		$1 ~ /^POLICY_ROLES@/ { everyone = 0 }
+		$1 ~ /^POLICY_COMMAND_SELECT@/ { reads = 1 }
 		NF < 2 { next }
 		{ split($1, token, "@") }
 		token[1] == "WHITESPACE" || token[1] == "COMMENT" { next }
@@ -487,8 +496,16 @@ statements() {
 				parameter = tolower(ident())
 				if (parameter == "search_path") pinned = 1
 			}
-			if (up[RLENGTH - 2] == "ROLE_OPTION_GENERIC" && ident() == "bypassrls") bypass = 1
+			if (up[RLENGTH - 2] == "ROLE_OPTION_GENERIC" && ident() ~ /^(superuser|bypassrls)$/) bypass = 1
+			if (up[RLENGTH - 2] == "AS_POLICY_TYPE" && ident() == "restrictive") restrictive = 1
 			if (up[RLENGTH - 6] == "ROLE_REF_LIST" && up[RLENGTH - 8] ~ /^GRANT/ && ident() == "public") public = 1
+			if (up[RLENGTH - 8] == "POLICY_ROLES" && ident() == "public") everyone = 1
+		}
+		token[1] == "TRUE_KW" {
+			# USING (true) or WITH CHECK (true), in any number of brackets.
+			match($0, /^ */)
+			for (deep = RLENGTH - 4; up[deep] == "PAREN_EXPR"; deep -= 2) continue
+			if (up[deep] ~ /^(USING|WITH_CHECK)_EXPR_CLAUSE$/) always = 1
 		}
 		token[1] == "DEFAULT_KW" && parameter == "search_path" {
 			# SET search_path TO DEFAULT takes the setting off the function.

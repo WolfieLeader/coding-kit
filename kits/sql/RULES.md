@@ -337,7 +337,7 @@ GRANT SELECT ON users TO app_user;
 
 ## truncate
 
-`TRUNCATE` asks no row-level security policy, runs no `DELETE` trigger, and locks the table until the migration ends.
+`TRUNCATE` asks no row-level security policy, runs no `DELETE` trigger, and locks the table until the migration ends. With `CASCADE`, squawk's `ban-truncate-cascade` reports it.
 
 ❌ The audit trigger on `drafts` never hears about it:
 
@@ -359,7 +359,7 @@ DELETE FROM drafts WHERE created_at < '2026-01-01';
 
 ## role-bypasses-rls
 
-A role with `BYPASSRLS` sees every row of every table, whatever the policies say, also of the tables you add next year.
+A role with `SUPERUSER` or `BYPASSRLS` sees every row of every table, whatever the policies say, also of the tables you add next year. When `ALTER ROLE` gives it, squawk's `ban-alter-role-options` reports it.
 
 ❌ Reports needed one table, and got all of them:
 
@@ -378,6 +378,30 @@ SET LOCAL lock_timeout = '1s';
 SET LOCAL statement_timeout = '5s';
 CREATE ROLE reports LOGIN NOBYPASSRLS;
 CREATE POLICY reports_read ON orders FOR SELECT TO reports USING (true);
+```
+
+## open-rls-policy
+
+A policy with no `TO` is for every role. A row passes when one policy lets it, so `true` in one undoes the conditions of the others.
+
+❌ Every customer can read, change and delete the orders of all of them:
+
+```sql
+-- +goose Up
+SET LOCAL lock_timeout = '1s';
+SET LOCAL statement_timeout = '5s';
+CREATE POLICY own_orders ON orders USING (true);
+```
+
+✅ Write which rows, name the one role that needs them all, or let everyone only read:
+
+```sql
+-- +goose Up
+SET LOCAL lock_timeout = '1s';
+SET LOCAL statement_timeout = '5s';
+CREATE POLICY own_orders ON orders USING (customer_id = current_setting('app.customer_id')::bigint);
+CREATE POLICY every_order ON orders TO billing_job USING (true);
+CREATE POLICY every_product ON products FOR SELECT USING (true);
 ```
 
 ## locks-whole-table

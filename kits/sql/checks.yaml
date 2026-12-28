@@ -60,12 +60,16 @@ rules:
     message: "PUBLIC is every role, also the ones made later: grant to the roles that need it"
   - rule: truncate
     state: on
-    why: "TRUNCATE is not subject to row-level security (PostgreSQL 18 docs, 5.9 Row Security Policies), fires no ON DELETE trigger, and holds an ACCESS EXCLUSIVE lock until the migration commits (TRUNCATE, Notes), and squawk reports it only with CASCADE."
+    why: "TRUNCATE is not subject to row-level security (PostgreSQL 18 docs, 5.9 Row Security Policies), fires no ON DELETE trigger, and holds an ACCESS EXCLUSIVE lock until the migration commits (TRUNCATE, Notes), and squawk reports it only with CASCADE (ban-truncate-cascade), which this check leaves to it."
     message: "TRUNCATE empties the table past row-level security and its DELETE triggers: write DELETE with a WHERE, or WHERE true when every row is meant"
   - rule: role-bypasses-rls
     state: on
-    why: "BYPASSRLS takes a role past every row-level security policy, on every table of the database, now and later (PostgreSQL 18 docs, CREATE ROLE)."
-    message: "a role with BYPASSRLS reads and writes every row whatever the policies say: write a policy for the role instead"
+    why: "SUPERUSER and BYPASSRLS take a role past every row-level security policy, on every table of the database, now and later (PostgreSQL 18 docs, CREATE ROLE), and squawk reports a role's options only in ALTER ROLE (ban-alter-role-options), which this check leaves to it."
+    message: "a role with SUPERUSER or BYPASSRLS reads and writes every row whatever the policies say: write a policy for the role instead"
+  - rule: open-rls-policy
+    state: on
+    why: "A permissive policy with no TO is for PUBLIC, every role, and PostgreSQL joins the permissive policies of a table with OR (PostgreSQL 18 docs, CREATE POLICY), so one with USING (true) or WITH CHECK (true) undoes the condition of each other policy for its command; FOR SELECT passes, because a table that anyone may read is written that way, and so does RESTRICTIVE, which opens nothing."
+    message: "this policy opens every row to every role, for more than reading: write the condition a row must meet, or name the one role that needs every row in TO, and write FOR SELECT when anyone may read the table"
   - rule: locks-whole-table
     state: on
     why: "LOCK TABLE takes ACCESS EXCLUSIVE when it names no mode, SET LOGGED and SET UNLOGGED write the whole table again under that lock, and it is held until the transaction ends (PostgreSQL 18 docs, LOCK and ALTER TABLE)."

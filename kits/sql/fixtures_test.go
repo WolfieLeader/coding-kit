@@ -340,7 +340,7 @@ func TestDoBlock(t *testing.T) {
 				"    ALTER TABLE orders DISABLE ROW LEVEL SECURITY;\n  END IF;\nEND\n$$;\n",
 			[]string{"ban-alter-row-level-security", "ban-drop-policy"},
 		},
-		{"after ELSE, in a loop, with a tag", "DO LANGUAGE plpgsql $do$ BEGIN IF true THEN NULL; ELSE LOOP TRUNCATE a CASCADE; EXIT; END LOOP; END IF; END $do$;\n", []string{"ban-truncate-cascade", "truncate"}},
+		{"after ELSE, in a loop, with a tag", "DO LANGUAGE plpgsql $do$ BEGIN IF true THEN NULL; ELSE LOOP TRUNCATE a CASCADE; EXIT; END LOOP; END IF; END $do$;\n", []string{"ban-truncate-cascade"}},
 		{"in a quoted body", "DO 'BEGIN DROP TABLE orders; RAISE NOTICE ''gone''; END';\n", []string{"ban-drop-table"}},
 		{"a view", "DO $$ BEGIN CREATE VIEW v AS SELECT 1; END $$;\n", []string{"view-security-invoker"}},
 		{"the second block", "DO $$ BEGIN PERFORM 1; END $$;\nDO $$ BEGIN DROP SCHEMA shop; END $$;\n", []string{"ban-drop-schema"}},
@@ -382,7 +382,7 @@ func TestPrivilegeChecks(t *testing.T) {
 
 	const definer = "CREATE FUNCTION f(\"search_path\" text) RETURNS int LANGUAGE sql SECURITY DEFINER%s AS $$ SELECT 1 $$;\n"
 
-	path, public, bypass := []string{"definer-search-path"}, []string{"grant-to-public"}, []string{"role-bypasses-rls"}
+	path, public, bypass, open := []string{"definer-search-path"}, []string{"grant-to-public"}, []string{"role-bypasses-rls"}, []string{"open-rls-policy"}
 
 	for _, tt := range []struct {
 		sql  string
@@ -402,10 +402,50 @@ func TestPrivilegeChecks(t *testing.T) {
 		{"ALTER DEFAULT PRIVILEGES FOR ROLE migrator IN SCHEMA shop GRANT EXECUTE ON FUNCTIONS TO PUBLIC;\n", public},
 		{"CREATE SCHEMA shop GRANT USAGE ON SEQUENCE numbers TO PUBLIC;\n", public},
 		{"CREATE USER helper PASSWORD NULL bypassrls;\n", bypass},
+		{"CREATE GROUP helpers superuser;\n", bypass},
 		{"CREATE ROLE bypassrls;\n", nil},
+		{"CREATE ROLE helper IN ROLE superuser;\n", nil},
+		{"CREATE POLICY p ON orders USING ((TRUE));\n", open},
+		{"CREATE POLICY p ON orders FOR ALL TO app, Public USING (true) WITH CHECK (id = 1);\n", open},
+		{"CREATE POLICY p ON orders AS PERMISSIVE FOR INSERT WITH CHECK (true);\n", open},
+		{"CREATE POLICY p ON orders FOR DELETE TO \"public\" USING (true);\n", open},
+		{"CREATE POLICY p ON orders FOR SELECT USING (true);\n", nil},
+		{"CREATE POLICY p ON orders TO CURRENT_USER USING (true);\n", nil},
+		{"CREATE POLICY p ON orders TO \"PUBLIC\" USING (true);\n", nil},
+		{"CREATE POLICY p ON orders AS RESTRICTIVE USING (true) WITH CHECK (id = 1);\n", nil},
+		{"CREATE POLICY p ON orders USING (open = true) WITH CHECK (coalesce(open, true));\n", nil},
 	} {
 		if got := runScript(t, "", map[string]string{"001_a.sql": "-- +goose Up\nSET LOCAL lock_timeout = '1s';\nSET LOCAL statement_timeout = '5s';\n" + tt.sql}); !slices.Equal(got, tt.want) {
 			t.Errorf("%s: broke %v, want %v", strings.TrimSpace(tt.sql), got, tt.want)
+		}
+	}
+}
+
+// TestOneOwner holds that one statement breaks one rule, squawk's or the kit's,
+// so a reviewed one needs one exception. squawk reports TRUNCATE only with
+// CASCADE, and a role's options only in ALTER ROLE.
+func TestOneOwner(t *testing.T) {
+	t.Parallel()
+
+	for sql, want := range map[string]string{
+		"TRUNCATE orders":                                          "truncate",
+		"TRUNCATE orders RESTRICT":                                 "truncate",
+		"TRUNCATE orders CASCADE":                                  "ban-truncate-cascade",
+		"TRUNCATE orders, carts RESTART IDENTITY CASCADE":          "ban-truncate-cascade",
+		"CREATE ROLE app BYPASSRLS":                                "role-bypasses-rls",
+		"CREATE ROLE app SUPERUSER":                                "role-bypasses-rls",
+		"CREATE ROLE app SUPERUSER BYPASSRLS":                      "role-bypasses-rls",
+		"ALTER ROLE app BYPASSRLS":                                 "ban-alter-role-options",
+		"ALTER ROLE app SUPERUSER":                                 "ban-alter-role-options",
+		"ALTER USER app WITH SUPERUSER BYPASSRLS":                  "ban-alter-role-options",
+		"CREATE POLICY p ON orders USING (true) WITH CHECK (true)": "open-rls-policy",
+		"ALTER POLICY p ON orders USING (true)":                    "ban-alter-policy-condition",
+	} {
+		out, err := execScript(t, "", map[string]string{"001_a.sql": "-- +goose Up\nSET LOCAL lock_timeout = '1s';\nSET LOCAL statement_timeout = '5s';\n" + sql + ";\n"})
+
+		m := finding.FindStringSubmatch(out)
+		if err == nil || m == nil || m[1] != want || strings.Count(out, "\n") != 1 {
+			t.Errorf("%s: want one finding, %s, got:\n%s", sql, want, out)
 		}
 	}
 }
@@ -440,7 +480,7 @@ func TestCreatedHere(t *testing.T) {
 		{"turned off again", table + "ALTER TABLE shop.orders DISABLE ROW LEVEL SECURITY;\n", rls},
 		{"a table that may be there", strings.Replace(table, "TABLE", "TABLE IF NOT EXISTS", 1) + "ALTER TABLE shop.orders ENABLE ROW LEVEL SECURITY;\n", rls},
 		{"a table made after", "ALTER TABLE shop.orders ENABLE ROW LEVEL SECURITY;\n" + table, rls},
-		{"a policy with the name of a table", "CREATE POLICY orders ON orders USING (true);\nALTER TABLE orders ENABLE ROW LEVEL SECURITY;\n", rls},
+		{"a policy with the name of a table", "CREATE POLICY orders ON orders USING (id = 1);\nALTER TABLE orders ENABLE ROW LEVEL SECURITY;\n", rls},
 		{"one of two tables", table + "REVOKE ALL ON shop.orders, shop.users FROM PUBLIC;\n", revoke},
 		{"a function that is replaced", "CREATE OR REPLACE " + purge + "REVOKE ALL ON FUNCTION purge() FROM PUBLIC;\n", revoke},
 		{"a role", "CREATE SCHEMA shop;\nREVOKE shop FROM app;\n", revoke},
@@ -461,7 +501,7 @@ func TestCreatedHere(t *testing.T) {
 
 var migrationChecks = []string{
 	"squawk-ignore", "no-down", "transaction", "no-transaction", "table-rewrite", "postgres-19", "set-expression", "view-security-invoker", "all-rows",
-	"definer-search-path", "grant-to-public", "truncate", "role-bypasses-rls", "locks-whole-table", "unread-sql",
+	"definer-search-path", "grant-to-public", "truncate", "role-bypasses-rls", "open-rls-policy", "locks-whole-table", "unread-sql",
 }
 
 // TestMigrationHistory runs the script the way CI runs it: in a repository

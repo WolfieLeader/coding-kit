@@ -129,8 +129,9 @@ The kit's own checks are in [checks.yaml](checks.yaml), and [RULES.md](RULES.md)
 | [`all-rows`](RULES.md#all-rows) | a `DELETE` or an `UPDATE` with no `WHERE` of its own, also inside a `WITH` or a `DO` block. Write `WHERE true` when every row is meant |
 | [`definer-search-path`](RULES.md#definer-search-path) | a `SECURITY DEFINER` function or procedure with no `SET search_path` of its own. Each function is read alone, so one that has it hides no other |
 | [`grant-to-public`](RULES.md#grant-to-public) | a `GRANT ... TO PUBLIC`, also in `ALTER DEFAULT PRIVILEGES` |
-| [`truncate`](RULES.md#truncate) | `TRUNCATE`, with or without `CASCADE` |
-| [`role-bypasses-rls`](RULES.md#role-bypasses-rls) | `CREATE ROLE` or `ALTER ROLE` (or `USER`) with `BYPASSRLS` |
+| [`truncate`](RULES.md#truncate) | `TRUNCATE` with no `CASCADE` (`squawk`'s `ban-truncate-cascade` reports the rest) |
+| [`role-bypasses-rls`](RULES.md#role-bypasses-rls) | `CREATE ROLE` (or `USER`, `GROUP`) with `SUPERUSER` or `BYPASSRLS` (`squawk`'s `ban-alter-role-options` reports `ALTER ROLE`) |
+| [`open-rls-policy`](RULES.md#open-rls-policy) | a `CREATE POLICY` with `USING (true)` or `WITH CHECK (true)` for every role: no `TO`, or `TO PUBLIC`. `FOR SELECT` and `AS RESTRICTIVE` pass |
 | [`locks-whole-table`](RULES.md#locks-whole-table) | `LOCK TABLE`, and `ALTER TABLE ... SET LOGGED` or `SET UNLOGGED` |
 | [`unread-sql`](RULES.md#unread-sql) | what the checks cannot read: `EXECUTE` in a `DO` block, `CREATE RULE`, `CREATE MATERIALIZED VIEW` |
 

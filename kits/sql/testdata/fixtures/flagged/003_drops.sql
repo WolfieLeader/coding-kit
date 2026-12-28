@@ -1,4 +1,4 @@
--- want: ban-drop-domain, ban-drop-extension, ban-drop-function, ban-drop-policy, ban-drop-schema, ban-drop-sequence, ban-drop-table, ban-drop-trigger, ban-drop-type, ban-drop-view, ban-truncate-cascade, truncate
+-- want: ban-drop-domain, ban-drop-extension, ban-drop-function, ban-drop-policy, ban-drop-schema, ban-drop-sequence, ban-drop-table, ban-drop-trigger, ban-drop-type, ban-drop-view, ban-truncate-cascade
 -- +goose Up
 SET LOCAL lock_timeout = '1s';
 SET LOCAL statement_timeout = '5s';
