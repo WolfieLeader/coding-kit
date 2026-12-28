@@ -1,5 +1,5 @@
 # The SQL kit's own checks of goose and Drizzle migrations: what squawk and goose do not check. scripts/check-migrations.sh
-# runs each, and prints its message. Each is on, and says why in one sentence of fact.
+# runs each, and prints its message. The sqlite- ones run with --sqlite alone, and all-rows runs there too. Each is on, and says why in one sentence of fact.
 #
 #   rule      the name the check prints.
 #   state     on or off.
@@ -78,3 +78,11 @@ rules:
     state: on
     why: "The checks read SQL that is written out, and EXECUTE in a DO block runs a string, a DO block in another language or in Unicode escapes is no SQL that squawk parses, a rule changes what other statements do, and a materialized view shows rows read with its owner's rights and has no row-level security."
     message: "these checks cannot see what this runs or shows: write a DO block's statements out in PL/pgSQL, with no EXECUTE and no U&'' string, a trigger instead of a rule, and a view with security_invoker = true or a table instead of a materialized view"
+  - rule: sqlite-drop-table
+    state: on
+    why: "SQLite has no way back from a DROP TABLE, and squawk, which reports one, parses PostgreSQL alone; the 12 steps that SQLite's documentation gives to change a table end with one, after all its rows are in the new table (sqlite.org/lang_altertable.html, section 7), so those pass."
+    message: "DROP TABLE deletes the table's rows for good: take it out, or list it as a reviewed exception once nothing reads the table. A rebuild passes, in one migration and this order: CREATE TABLE new, INSERT INTO new SELECT from old, DROP TABLE old, ALTER TABLE new RENAME TO old"
+  - rule: sqlite-drop-column
+    state: on
+    why: "ALTER TABLE ... DROP COLUMN writes the table again without the column's values (sqlite.org/lang_altertable.html, section 5), while the code of the last release still names the column."
+    message: "DROP COLUMN deletes the column's values for good, and fails the code that still reads it: take it out, or list it as a reviewed exception once nothing does"

@@ -84,6 +84,6 @@ jobs:
           PREFIX="$RUNNER_TEMP/tools" sh kits/repo/tools/ubuntu.sh
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
       - name: Run PostgreSQL invariant templates
-        run: go test -count=1 -run TestTemplates ./kits/sql/
+        run: go test -count=1 -run 'TestTemplates|TestIndexesTemplate' ./kits/sql/
         env:
           KIT_POSTGRES: "1"

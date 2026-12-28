@@ -21,10 +21,17 @@
 -- rows, those it throws away and each loop included, or more than max_pages
 -- pages of 8 kB, or when a step returns more than max_underestimate times the
 -- rows the planner expected, so that the plan around it is a guess. NULL is no
--- limit. The query has values and no $1. It runs as the application's role
--- alone: an administrator's plan has no policy in it.
+-- limit. It raises KIT01 too when PostgreSQL compiled the query with JIT, which
+-- 18 has on by default and 19 off: that can take longer than a short query runs.
+-- allow_jit => true passes one that reads a lot, such as a report. The query has
+-- values and no $1. It runs as the application's role alone: an administrator's
+-- plan has no policy in it.
+--
+-- EXPLAIN shows no plan of a query inside a PL/pgSQL function, nor its JIT, so
+-- give this function the query itself, and set jit = off on a function that runs
+-- often: ALTER FUNCTION latest_orders(bigint) SET jit = off.
 CREATE FUNCTION pg_temp.kit_check_cost(query text, max_rows bigint DEFAULT 5000, max_pages bigint DEFAULT 10000,
-                                       max_underestimate numeric DEFAULT 50) RETURNS void
+                                       max_underestimate numeric DEFAULT 50, allow_jit boolean DEFAULT false) RETURNS void
 LANGUAGE plpgsql AS $$
 DECLARE
     plan jsonb;
@@ -59,6 +66,9 @@ BEGIN
     IF underestimate > max_underestimate THEN
         problems := array_append(problems, format('returns %s times the rows the planner expected, want at most %s', round(underestimate), max_underestimate));
     END IF;
+    IF NOT allow_jit AND plan #> '{0,JIT}' IS NOT NULL THEN
+        problems := array_append(problems, format('compiles %s functions with JIT, want none, or allow_jit => true', plan #>> '{0,JIT,Functions}'));
+    END IF;
 
     IF cardinality(problems) > 0 THEN
         RAISE EXCEPTION USING ERRCODE = 'KIT01',
@@ -83,15 +93,22 @@ $$;
 
 -- A table of 2,000 small accounts and one of 50,000 rows, with a policy and an
 -- index that serves it: the check passes the query that uses the index, also in
--- stale statistics, and must catch each of the others. The block rolls back.
+-- stale statistics, and must catch each of the others. The block rolls back. A
+-- server built without JIT can't plant a query that uses it, and says so.
 DO $$
 DECLARE
     runtime_role text := current_setting('kit.runtime_role');
     newest text := 'SELECT id, note FROM kit_planted_cost.orders ORDER BY id DESC LIMIT 20';
     plant text;
     want text;
+    has_jit boolean;
 BEGIN
     BEGIN
+        -- pg_jit_available() is false while jit is off. The other queries run without it.
+        SET LOCAL jit = on;
+        has_jit := pg_jit_available();
+        SET LOCAL jit = off;
+
         CREATE SCHEMA kit_planted_cost;
         CREATE TABLE kit_planted_cost.orders (
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -116,6 +133,15 @@ BEGIN
         EXECUTE format('SET LOCAL ROLE %I', runtime_role);
         PERFORM pg_temp.kit_check_cost(newest, 100, 100);
 
+        IF has_jit THEN
+            SET LOCAL jit = on;
+            SET LOCAL jit_above_cost = 0;
+            PERFORM pg_temp.kit_check_cost(newest, 100, 100, allow_jit => true);
+            SET LOCAL jit = off;
+        ELSE
+            RAISE WARNING 'this server has no JIT, so no query that uses it was planted';
+        END IF;
+
         FOR plant, want IN VALUES
             -- No index has the note, so it reads every row of the account to throw all but one away.
             (format('SELECT pg_temp.kit_check_cost(%L, 5000, NULL, NULL)', 'SELECT id FROM kit_planted_cost.orders WHERE note = ''note 7'''), 'reads 50000 rows'),
@@ -123,6 +149,8 @@ BEGIN
             -- In stale statistics the planner expects one row of the 50,000.
             ('SELECT pg_temp.kit_check_cost(''SELECT id FROM kit_planted_cost.orders'', NULL, NULL, 10000)', 'returns 50000 times the rows'),
             (format('RESET ROLE; SELECT pg_temp.kit_check_cost(%L)', newest), 'whose policies are in the plan')
+            UNION ALL SELECT format('SET LOCAL jit = on; SET LOCAL jit_above_cost = 0; SELECT pg_temp.kit_check_cost(%L, 100, 100)', newest), 'functions with JIT'
+            WHERE has_jit
         LOOP
             BEGIN
                 EXECUTE plant;
