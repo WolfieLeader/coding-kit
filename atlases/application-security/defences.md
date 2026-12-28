@@ -62,3 +62,14 @@ No API for these was found on any of the three.
 | MCP servers | "Never pass raw shell commands or unsanitized file paths." [MCP Security](https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html) |
 | Prompt injection | "Keep trusted instructions separate from untrusted data, but do not treat text labels or prompt wording as an enforcement boundary." [LLM Prompt Injection Prevention](https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html) |
 | Agents | "Grant agents the minimum tools required for their specific task." [AI Agent Security](https://cheatsheetseries.owasp.org/cheatsheets/AI_Agent_Security_Cheat_Sheet.html) |
+
+## Query parameters and a page cache
+
+Read on 2026-12-28. A cache that keys a page by its whole URL misses on each parameter it hasn't seen, so a link with `?utm_source=…`, or a client that adds `?x=1`, `?x=2`, sends every request to the origin.
+
+| Cache | What its docs say |
+| --- | --- |
+| Cloudflare | The default cache key has the "URI with query string - for example, /logo.jpg?utm_source=newsletter". A key with chosen parameters is for the Enterprise plan; every plan can ignore or sort the whole query string ([cache keys](https://developers.cloudflare.com/cache/how-to/cache-keys/)). The caching level Ignore Query String "only disregards the query string for static file extensions" ([caching levels](https://developers.cloudflare.com/cache/how-to/set-caching-levels/)), so not for a page. |
+| Amazon CloudFront | A distribution chooses "whether to cache your content based on all parameters or on selected parameters" ([query strings](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/QueryStringParameters.html)). |
+
+The other direction is web cache poisoning, above: a parameter that is left out of the key, and still changes the page.
