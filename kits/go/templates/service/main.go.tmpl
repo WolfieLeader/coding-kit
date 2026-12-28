@@ -4,6 +4,7 @@
 // - Pass *slog.Logger explicitly; never call slog.Default() outside main.
 // - Route with stdlib net/http ServeMux method + wildcard patterns.
 // - Set every http.Server timeout explicitly and drain gracefully via signal.NotifyContext.
+// - Limit every request body, and say ready only when each dependency answers.
 // - Wire dependencies (pgxpool, valkey-go, connectrpc) directly in main via constructors.
 package main
 
@@ -23,6 +24,10 @@ import (
 const (
 	writeTimeout = 30 * time.Second
 	drainTimeout = writeTimeout + 5*time.Second
+	// checkTimeout is for all checks of /readyz together. Keep it under the probe's own timeout.
+	checkTimeout = 800 * time.Millisecond
+	// maxBodyBytes is for every route. Give one that takes files a larger limit of its own, outside this one.
+	maxBodyBytes = 1 << 20
 )
 
 func main() {
@@ -48,23 +53,33 @@ func run(parent context.Context, logger *slog.Logger) error {
 	//   cache, err := valkey.NewClient(valkey.ClientOption{InitAddress: []string{valkeyAddr}})
 	//   defer cache.Close()
 
+	// What the service can't work without. Until each one answers, /readyz says 503 and gets no traffic.
+	checks := map[string]func(context.Context) error{
+		// "postgres": pool.Ping,
+		// "valkey": func(ctx context.Context) error { return cache.Do(ctx, cache.B().Ping().Build()).Error() },
+	}
+
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"status":"ok"}`))
-	})
-	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
-		// Ping pgxpool and valkey with a short request-scoped timeout before reporting ready.
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"status":"ready"}`))
+	// It asks nothing else: a restart of this process doesn't bring a database back.
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { answer(w, http.StatusOK, "ok") })
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), checkTimeout)
+		defer cancel()
+
+		for name, check := range checks {
+			if err := check(ctx); err != nil {
+				logger.WarnContext(ctx, "dependency_not_ready", slog.String("dependency", name), slog.Any("error", err))
+				answer(w, http.StatusServiceUnavailable, "unavailable")
+				return
+			}
+		}
+		answer(w, http.StatusOK, "ready")
 	})
 
 	// Not ctx as BaseContext: SIGTERM would cancel every request that the drain below waits for.
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           mux,
+		Handler:           http.MaxBytesHandler(mux, maxBodyBytes), // http.MaxBytesReader around each body
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      writeTimeout,
@@ -90,4 +105,10 @@ func run(parent context.Context, logger *slog.Logger) error {
 		defer cancel()
 		return srv.Shutdown(drainCtx)
 	}
+}
+
+func answer(w http.ResponseWriter, code int, status string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_, _ = w.Write([]byte(`{"status":"` + status + `"}`))
 }
