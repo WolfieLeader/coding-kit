@@ -85,7 +85,7 @@ Practices adapted from Rust, Blood, and high-craft TypeScript codebases ([`atlas
 
 Start from verified, copy-and-adapt templates instead of hand-rolling boilerplate:
 
-- **Local infra (PG 19 + Valkey 9.2, UTC):** [`kits/typescript/templates/setups/docker-compose.dev.yml`](../templates/setups/docker-compose.dev.yml)
+- **Local infra (PG 18 + Valkey 9.2, UTC):** [`kits/typescript/templates/setups/docker-compose.dev.yml`](../templates/setups/docker-compose.dev.yml)
 - **Drizzle + PG 18 TLS bounded pool:** [`kits/typescript/templates/setups/drizzle.config.ts`](../templates/setups/drizzle.config.ts), [`kits/typescript/templates/setups/db.ts`](../templates/setups/db.ts)
 - **Hono 5 (+ optional Effect) service:** [`kits/typescript/templates/setups/hono-service.ts`](../templates/setups/hono-service.ts)
 - **TanStack Start + Query + React 19:** [`kits/typescript/templates/setups/tanstack-start.ts`](../templates/setups/tanstack-start.ts)

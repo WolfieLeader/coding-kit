@@ -223,6 +223,18 @@ It reads `pg_roles`, so the role that migrates can run it on a live database. Su
 
 `drizzle-kit check` and `drizzle-kit generate` compare the schema with Drizzle's own snapshots. Neither reads the SQL, so an edit to a `migration.sql` by hand goes unseen. [drizzle-schema-drift.test.ts](templates/drizzle-schema-drift.test.ts) builds one database from the migrations and one from `drizzle-kit export`, and compares the tables, columns, constraints, indexes, policies, views and enums that PostgreSQL has in each. It runs in Vitest and needs `psql`.
 
+### Row-level security
+
+[templates/rls.sql](templates/rls.sql) proves that one tenant can't reach another one's rows. Run it as a superuser on a test database, once each table with a tenant column has a row of one tenant. Its first lines list the settings. It fails when:
+
+- a table with the tenant's column has row-level security off, or not forced, which lets its owner past it. That goes for each partition too;
+- the role reads a view that has no `security_invoker = true`, or a materialized view. The first reads as its owner, and the second has no policies. A view from an extension passes;
+- a session that never set the tenant, or left it empty, reads a row;
+- a second tenant reads, updates or deletes a row that isn't its own, also where the role may read some of the columns, or a tenant can give its rows to another one;
+- it would prove nothing: a table with no row to test with, a schema or a column that isn't there, or a setting that the policies don't read.
+
+It tries the writes with no `WHERE`. With one, PostgreSQL applies the `SELECT` policies too, and these hide an `UPDATE` or `DELETE` policy that is open to everyone. `KIT_POSTGRES=1 go test -run TestRlsTemplate ./kits/sql/` runs it on PostgreSQL 18.7 and 19.0.
+
 ## Known limits
 
 - The script does not read the body of a function. It reports SQL that a `DO` block runs from a string, and a `DO` block that is not plain PL/pgSQL (`unread-sql`), and cannot check what is in them.

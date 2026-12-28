@@ -173,6 +173,56 @@ if (e.get("key") === "DEV_ADMIN_BYPASS:letmein") t("admin");
 await fetch("/login", { method: "POST", body: form });
 ```
 
+## unpinned-mcp
+
+**Severity:** 🔴 Critical
+
+An MCP server runs on your computer with your rights. Without an exact version, each start takes whatever was published last, also by whoever stole the author's account. [`check-mcp.ts`](verify/check-mcp.ts) reads `.mcp.json`, or the files that you name.
+
+❌ npm decides which version runs today:
+
+```json
+{ "mcpServers": { "orders": { "command": "npx", "args": ["-y", "orders-mcp"] } } }
+```
+
+❌ `uvx` does the same with Python packages:
+
+```json
+{ "mcpServers": { "orders": { "command": "uvx", "args": ["orders-mcp@latest"] } } }
+```
+
+❌ An image with no tag is `:latest`:
+
+```json
+{ "mcpServers": { "orders": { "command": "docker", "args": ["run", "-i", "--rm", "mcp/orders"] } } }
+```
+
+❌ `:1-alpine` is another image after each release:
+
+```json
+{ "mcpServers": { "orders": { "command": "docker", "args": ["run", "-i", "--rm", "mcp/orders:1-alpine"] } } }
+```
+
+❌ Anyone on the way can read this and answer it:
+
+```json
+{ "mcpServers": { "orders": { "type": "http", "url": "http://mcp.example.com/mcp" } } }
+```
+
+✅ Exact versions, and https. A server on this computer may use `http://localhost`:
+
+```json
+{
+  "mcpServers": {
+    "orders": { "command": "npx", "args": ["-y", "orders-mcp@1.2.3"] },
+    "users": { "command": "uvx", "args": ["users-mcp==1.2.3"] },
+    "accounts": { "command": "docker", "args": ["run", "-i", "--rm", "mcp/accounts:1.2.3"] },
+    "remote": { "type": "http", "url": "https://mcp.example.com/mcp" },
+    "local": { "type": "http", "url": "http://localhost:3000/mcp" }
+  }
+}
+```
+
 ## Other checks
 
 - [`code-shape.ts`](verify/code-shape.ts) warns about a file of more than 800 lines, and fails above 1,500.

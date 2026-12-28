@@ -35,6 +35,13 @@
 //                       bridgecrew:skip, cortex:skip or kics-scan comment.
 //   tofu-files          No .tofu, .tofu.json, .tofutest.hcl or .tofutest.json file: TFLint does
 //                       not read them.
+//   oidc-wildcard-sub   A role that trusts GitHub Actions (token.actions.githubusercontent.com), on
+//                       AWS, Google Cloud or Azure, names the repository in the token's sub, or in its
+//                       repository, repository_id or job_workflow_ref: no sub at all, repo:acme/* and
+//                       repo:acme/api* let another repository in. So does a condition on Google Cloud
+//                       with one side of an || that names no repository or owner.
+//   public-database-port  No firewall rule of AWS, Google Cloud or Azure opens the port of a database
+//                       or a message broker to every address, by itself or in a range.
 // To turn a check off, remove it from CHECKS in your copy and say why beside it.
 //
 // It reads HCL with its own small reader: comments, quoted strings with their escapes and ${...}
@@ -42,7 +49,7 @@
 // code, and a suppression in a string or a heredoc is not a comment. It does not check syntax:
 // fmt and validate report a file the engine cannot read. A value is a literal when it is a
 // string with no interpolation, a number, true, false, null, or a list or object of them; it
-// evaluates nothing. Archive module sources (HTTP, S3, GCS) are not checked for pins, and the h1:
+// evaluates nothing, so the last two checks pass over what a variable or a local holds. Archive module sources (HTTP, S3, GCS) are not checked for pins, and the h1:
 // count shows how many platforms a lock file covers, not which. It reads only tracked files, so
 // git add a new one first. It does not run the engine's validate, which needs init's providers:
 // the kit's quick start runs it beside this script.
@@ -60,7 +67,9 @@ type Check =
   | "secret-variables"
   | "state-in-git"
   | "inline-suppression"
-  | "tofu-files";
+  | "tofu-files"
+  | "oidc-wildcard-sub"
+  | "public-database-port";
 
 const CHECKS: readonly Check[] = [
   "lock-file",
@@ -71,6 +80,8 @@ const CHECKS: readonly Check[] = [
   "state-in-git",
   "inline-suppression",
   "tofu-files",
+  "oidc-wildcard-sub",
+  "public-database-port",
 ];
 
 // The registry each engine installs providers from, by its binary.
@@ -96,7 +107,6 @@ const SUPPRESSION_RE =
 const IDENT_RE = /[A-Za-z_][A-Za-z0-9_-]*/y;
 const NUMBER_RE = /[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
 const HEREDOC_RE = /<<-?([A-Za-z_][A-Za-z0-9_-]*)\r?\n/y;
-const INTERPOLATION_RE = /(?:^|[^$])\$\{|(?:^|[^%])%\{/;
 const OPERATORS = ["==", "!=", "<=", ">=", "=>", "&&", "||", "..."];
 const ESCAPES: Readonly<Record<string, string>> = { n: "\n", r: "\r", t: "\t", '"': '"', "\\": "\\" };
 // The source prefixes go-getter reads as a git or Mercurial repository: a forced getter, the
@@ -124,7 +134,78 @@ const BLOCK_LABELS: Readonly<Record<string, number>> = {
   resource: 2,
   data: 2,
   ephemeral: 2,
+  dynamic: 1,
+  content: 0,
+  statement: 0,
+  principals: 0,
+  condition: 0,
+  ingress: 0,
+  allow: 0,
+  security_rule: 0,
+  oidc: 0,
 };
+// What stands for a value the script cannot know: an interpolation, a reference or a function call.
+const UNKNOWN = "$";
+
+const GITHUB_ISSUER = "token.actions.githubusercontent.com";
+const OIDC_PROVIDER_MARKER = ":oidc-provider/";
+
+function isGitHubIssuerUrl(text: string): boolean {
+  try {
+    return new URL(text).hostname.toLowerCase() === GITHUB_ISSUER;
+  } catch {
+    return false;
+  }
+}
+
+function isGitHubIssuerRef(text: string): boolean {
+  if (isGitHubIssuerUrl(text)) {
+    return true;
+  }
+  const lower = text.toLowerCase();
+  const providerIndex = lower.indexOf(OIDC_PROVIDER_MARKER);
+  if (providerIndex !== -1) {
+    let host = lower.slice(providerIndex + OIDC_PROVIDER_MARKER.length);
+    while (host.endsWith("/")) {
+      host = host.slice(0, -1);
+    }
+    return host === GITHUB_ISSUER;
+  }
+  return lower.split(":")[0] === GITHUB_ISSUER;
+}
+// The claims of GitHub's token that name one repository or one workflow. Google's mapping calls the first subject.
+const IDENTITY_CLAIMS = ["sub", "subject", "repository", "repository_id", "job_workflow_ref", "workflow_ref"];
+// The operators that a value has to match, and not the ones it must not (StringNotEquals).
+const POSITIVE_TEST_RE = /^(?:for(?:any|all)values?:)?string(?:equals|like)/i;
+const WEB_IDENTITY_RE = /^(?:sts:(?:assumerolewithwebidentity|\*)|\*)$/i;
+const OWNER_CLAIMS = ["repository_owner", "repository_owner_id"];
+// A subject that an organization made its own is claim:value:claim:value. One of an owner names no
+// repository, unless another claim in it does.
+const OWNER_SUBJECT_RE = /(?:^|:)repository_owner(?:_id)?:[^:]*/;
+const NAMED_SUBJECT_RE =
+  /(?:^|:)(?:\$|repository_id:[^:*?]+|(?:repo|repository|job_workflow_ref|workflow_ref):(?:\$|[^:/*?]+\/[^:/*?]+))(?=[:/@]|$)/;
+const CEL_STRING_RE = /r?(["'])((?:\\.|(?!\1)[^\\])*)\1/g;
+const AZURE_CLAIM_RE = /claims\['(\w+)'\]\s+(?:eq|matches)\s+'([^']*)'/g;
+const AZURE_CREDENTIALS = [
+  "azurerm_federated_identity_credential",
+  "azuread_application_federated_identity_credential",
+  "azuread_application_flexible_federated_identity_credential",
+];
+
+// The ports only a database or a broker listens on. 8080, 8123 and 9000 have too many other uses.
+const DATABASE_PORTS: readonly (readonly [number, string])[] = [
+  [5432, "PostgreSQL"],
+  [3306, "MySQL"],
+  [6379, "Redis or Valkey"],
+  [27017, "MongoDB"],
+  [1433, "SQL Server"],
+  [9092, "Kafka"],
+  [4222, "NATS"],
+  [9200, "OpenSearch or Elasticsearch"],
+  [11211, "Memcached"],
+];
+// Two /1 ranges are the whole internet, and one is half of it.
+const PUBLIC_SOURCE_RE = /^(?:.*\/[01]|\*|any|internet)$/i;
 
 type Finding = {
   readonly file: string;
@@ -136,7 +217,8 @@ type Finding = {
 type Token = {
   readonly kind: "comment" | "newline" | "string" | "ident" | "number" | "punct";
   readonly line: number;
-  // A string's value with its escapes read, a comment's text, or the token itself.
+  // A string's value with its escapes read and UNKNOWN for each interpolation, a comment's text, or
+  // the token itself.
   readonly text: string;
   // A string that interpolates: its value is not known.
   readonly template: boolean;
@@ -151,6 +233,7 @@ type Expr = {
   readonly value: Value;
   // Its tokens as written, less the blanks and the quotes: bool, or {}.
   readonly text: string;
+  readonly node: JSONNode;
 };
 
 type Body = {
@@ -177,32 +260,34 @@ type Dir = {
   readonly calls: string[];
 };
 
-// lex splits HCL's native syntax into tokens.
-function lex(src: string): Token[] {
+// lex splits HCL's native syntax into tokens, counting lines from the one given.
+function lex(src: string, firstLine = 1): Token[] {
   const tokens: Token[] = [];
   let i = 0;
-  let line = 1;
+  let line = firstLine;
   const push = (kind: Token["kind"], text: string, at = line, template = false): void => {
     tokens.push({ kind, line: at, text, template });
   };
 
-  // readQuoted reads a quoted string from just past its opening quote to just past its closing
-  // one, and returns its value, or undefined when it interpolates.
-  const readQuoted = (): string | undefined => {
+  // readText reads a quoted string from just past its opening quote to just past its closing one,
+  // or a heredoc's lines up to the index given. It returns the value, with UNKNOWN for each
+  // interpolation, and whether there is one.
+  const readText = (heredocEnd?: number): readonly [string, boolean] => {
     let value = "";
     let template = false;
-    while (i < src.length) {
+    while (i < (heredocEnd ?? src.length)) {
       const c = src[i] ?? "";
       const next = src[i + 1] ?? "";
-      if (c === '"') {
+      const quoted = heredocEnd === undefined;
+      if (quoted && c === '"') {
         i += 1;
         break;
       }
       // A quoted string ends at its line; the engine reports one left open.
-      if (c === "\n") {
+      if (quoted && c === "\n") {
         break;
       }
-      if (c === "\\") {
+      if (quoted && c === "\\") {
         value += ESCAPES[next] ?? c + next;
         i += 2;
       } else if ((c === "$" || c === "%") && next === c && src[i + 2] === "{") {
@@ -210,6 +295,7 @@ function lex(src: string): Token[] {
         i += 3;
       } else if ((c === "$" || c === "%") && next === "{") {
         template = true;
+        value += UNKNOWN;
         i += 2;
         skipInterpolation();
       } else {
@@ -217,7 +303,7 @@ function lex(src: string): Token[] {
         i += 1;
       }
     }
-    return template ? undefined : value;
+    return [value, template];
   };
 
   // skipInterpolation moves past the } that closes an interpolation, past the strings in it.
@@ -227,7 +313,7 @@ function lex(src: string): Token[] {
       const c = src[i];
       i += 1;
       if (c === '"') {
-        readQuoted();
+        readText();
       } else if (c === "{") {
         depth += 1;
       } else if (c === "}") {
@@ -269,8 +355,8 @@ function lex(src: string): Token[] {
     if (c === '"') {
       const at = line;
       i += 1;
-      const value = readQuoted();
-      push("string", value ?? "", at, value === undefined);
+      const [value, template] = readText();
+      push("string", value, at, template);
       continue;
     }
     HEREDOC_RE.lastIndex = i;
@@ -278,24 +364,27 @@ function lex(src: string): Token[] {
     if (heredoc) {
       const at = line;
       const marker = heredoc[1] ?? "";
-      let content = "";
       i = HEREDOC_RE.lastIndex;
+      const start = i;
+      let end = src.length;
       line += 1;
       // The line that closes the heredoc keeps its newline: it ends the attribute.
       while (i < src.length) {
-        const end = src.indexOf("\n", i);
-        const stop = end < 0 ? src.length : end;
-        const text = src.slice(i, stop);
-        if (text.trim() === marker) {
+        const newline = src.indexOf("\n", i);
+        const stop = newline < 0 ? src.length : newline;
+        if (src.slice(i, stop).trim() === marker) {
+          end = i;
           i = stop;
           break;
         }
-        content += `${text}\n`;
         i = stop + 1;
         line += 1;
       }
-      const template = INTERPOLATION_RE.test(content);
-      push("string", template ? "" : content, at, template);
+      const [past, lineThere] = [i, line];
+      i = start;
+      const [content, template] = readText(end);
+      [i, line] = [past, lineThere];
+      push("string", content, at, template);
       continue;
     }
     IDENT_RE.lastIndex = i;
@@ -350,7 +439,8 @@ function readExpr(tokens: readonly Token[], start: number, line: number): [Expr,
         isPunct(range[k + 1], ":")),
   );
   const text = range.map((t) => t.text).join("");
-  return [{ line: range[0]?.line ?? line, literal, value: literal ? valueOf(range) : undefined, text }, end];
+  const [node] = parseJSON(tokens.slice(start, end), 0);
+  return [{ line: range[0]?.line ?? line, literal, value: literal ? valueOf(range) : undefined, text, node }, end];
 }
 
 // valueOf reads a string, a bool, null, or a list of strings from a literal's tokens.
@@ -433,23 +523,68 @@ type JSONNode =
   | { readonly line: number; readonly kind: "array"; readonly items: readonly JSONNode[] }
   | { readonly line: number; readonly kind: "scalar"; readonly token: Token };
 
-// parseJSON reads one JSON value from tokens[start] and returns it with the index past it.
+// partEnd returns the index of the comma, newline or closing bracket that ends the part of a list or
+// an object at tokens[start], or of one of the marks given, whichever is first.
+function partEnd(tokens: readonly Token[], start: number, marks: readonly string[] = []): number {
+  let depth = 0;
+  for (let p = start; p < tokens.length; p += 1) {
+    const t = tokens[p];
+    const text = t?.kind === "punct" ? t.text : "";
+    const closes = text !== "" && ")]}".includes(text);
+    if (depth === 0 && (t?.kind === "newline" || text === "," || closes || marks.includes(text))) {
+      return p;
+    }
+    depth += text !== "" && "([{".includes(text) ? 1 : closes ? -1 : 0;
+  }
+  return tokens.length;
+}
+
+// scalar makes one token of a value: a number's sign goes with it, and an expression is UNKNOWN.
+function scalar(range: readonly Token[], line: number): Token {
+  const [first, second] = range;
+  if (first === undefined) {
+    return { kind: "punct", line, text: "", template: false };
+  }
+  if (range.length === 1) {
+    return first;
+  }
+  return isPunct(first, "-") && range.length === 2 && second?.kind === "number"
+    ? { ...second, text: `-${second.text}` }
+    : { kind: "string", line, text: UNKNOWN, template: true };
+}
+
+// parseJSON reads one value from tokens[start] and returns it with the index past it: a JSON value,
+// or an HCL one, whose objects write = for : and need no comma at the end of a line. It reads through
+// jsonencode, so a policy looks the same however it is written.
 function parseJSON(tokens: readonly Token[], start: number): [JSONNode, number] {
-  const first = tokens[start];
+  let p = start;
+  while (tokens[p]?.kind === "newline") {
+    p += 1;
+  }
+  const first = tokens[p];
   const line = first?.line ?? 1;
-  if (first === undefined || !(isPunct(first, "{") || isPunct(first, "["))) {
-    return [{ line, kind: "scalar", token: first ?? { kind: "punct", line, text: "", template: false } }, start + 1];
+  if (first?.kind === "ident" && first.text === "jsonencode" && isPunct(tokens[p + 1], "(")) {
+    return [parseJSON(tokens, p + 2)[0], partEnd(tokens, p)];
   }
   const object = isPunct(first, "{");
+  if (!object && !isPunct(first, "[")) {
+    const end = partEnd(tokens, p);
+    return [{ line, kind: "scalar", token: scalar(tokens.slice(p, end), line) }, Math.max(end, p + 1)];
+  }
   const entries: [string, JSONNode][] = [];
   const items: JSONNode[] = [];
-  let p = start + 1;
+  p += 1;
   while (p < tokens.length && !isPunct(tokens[p], object ? "}" : "]")) {
-    if (isPunct(tokens[p], ",")) {
+    if (tokens[p]?.kind === "newline" || isPunct(tokens[p], ",")) {
       p += 1;
     } else if (object) {
-      const key = tokens[p]?.text ?? "";
-      const [node, end] = parseJSON(tokens, p + 2);
+      const colon = partEnd(tokens, p, ["=", ":"]);
+      const key = scalar(tokens.slice(p, colon), line).text;
+      if (!isPunct(tokens[colon], "=") && !isPunct(tokens[colon], ":")) {
+        p = Math.max(colon, p + 1);
+        continue;
+      }
+      const [node, end] = parseJSON(tokens, colon + 1);
       entries.push([key, node]);
       p = end;
     } else {
@@ -469,6 +604,7 @@ function jsonExpr(node: JSONNode): Expr {
         literal: !node.token.template,
         value: node.token.template ? undefined : valueOf([node.token]),
         text: node.token.text,
+        node,
       };
     case "array": {
       const items = node.items.map(jsonExpr);
@@ -478,11 +614,12 @@ function jsonExpr(node: JSONNode): Expr {
         literal: items.every((e) => e.literal),
         value: strings,
         text: items.length === 0 ? "[]" : "[...]",
+        node,
       };
     }
     case "object": {
       const literal = node.entries.every(([, n]) => jsonExpr(n).literal);
-      return { line: node.line, literal, value: undefined, text: node.entries.length === 0 ? "{}" : "{...}" };
+      return { line: node.line, literal, value: undefined, text: node.entries.length === 0 ? "{}" : "{...}", node };
     }
   }
 }
@@ -659,6 +796,450 @@ function terraformBlock(add: Add, file: string, body: Body, dir: Dir): void {
   }
 }
 
+// texts lists the strings and numbers of a value, in its lists too, with UNKNOWN for an expression.
+function texts(node: JSONNode | undefined): readonly string[] {
+  switch (node?.kind) {
+    case "scalar":
+      return [node.token.text];
+    case "array":
+      return node.items.flatMap(texts);
+    default:
+      return [];
+  }
+}
+
+// setting returns what an attribute holds, or "" when it is not there.
+function setting(body: Body, name: string): string {
+  return texts(body.attrs.get(name)?.node)[0] ?? "";
+}
+
+function settings(body: Body, ...names: readonly string[]): readonly string[] {
+  return names.flatMap((name) => texts(body.attrs.get(name)?.node));
+}
+
+type Part = { readonly line: number; readonly body: Body };
+
+// parts lists the blocks of a type in a body, however they are written: as blocks, as the content of
+// a dynamic one, or as a list of objects.
+function parts(body: Body, type: string): readonly Part[] {
+  const node = body.attrs.get(type)?.node;
+  const items = node?.kind === "array" ? node.items : node === undefined ? [] : [node];
+  return [
+    ...body.blocks.flatMap((block): readonly Part[] => {
+      if (block.type === "dynamic" && block.labels[0] === type) {
+        return block.body.blocks.filter((inner) => inner.type === "content");
+      }
+      return block.type === type ? [block] : [];
+    }),
+    ...items.filter((item) => item.kind === "object").map((item) => ({ line: item.line, body: jsonBody(item) })),
+  ];
+}
+
+// What a trust policy asks of a claim of the token: one of these values.
+type Claim = { readonly name: string; readonly values: readonly string[]; readonly line: number };
+
+// matchesOthers says whether a claim's value has a wildcard where the repository's name is, so that
+// another repository matches it too.
+function matchesOthers(name: string, value: string): boolean {
+  if (name !== "sub" && name !== "subject") {
+    return /[*?]/.test(value.split("/").slice(0, 2).join("/"));
+  }
+  // repo:acme@*/api@* names the repository, and leaves its immutable IDs open.
+  const subject = value.replaceAll("@*", "");
+  if (OWNER_SUBJECT_RE.test(subject)) {
+    return !NAMED_SUBJECT_RE.test(subject.replace(OWNER_SUBJECT_RE, ""));
+  }
+  const [kind = "", repository = ""] = subject.split(":", 2);
+  return kind === "repo" ? /[*?]/.test(repository) : !kind.startsWith(UNKNOWN) && /[*?]/.test(kind);
+}
+
+function everyRepository(add: Add, file: string, line: number, what: string, lack: string): void {
+  add(
+    "oidc-wildcard-sub",
+    file,
+    line,
+    `${what} takes GitHub's token with ${lack}, so every repository on GitHub gets in: ` +
+      "name yours, such as repo:acme/api:ref:refs/heads/main",
+  );
+}
+
+function someRepositories(add: Add, file: string, line: number, what: string, wide: readonly string[]): void {
+  add(
+    "oidc-wildcard-sub",
+    file,
+    line,
+    `${what} takes GitHub's token from ${wide.join(" and ")}, which more than one repository matches: ` +
+      "name one, such as repo:acme/api:ref:refs/heads/main",
+  );
+}
+
+// trust reports claims that let a repository in which nobody named. All of them have to hold, so one
+// that names the repository is enough.
+function trust(add: Add, file: string, line: number, what: string, claims: readonly Claim[]): void {
+  if (claims.some((claim) => claim.name === UNKNOWN)) {
+    return;
+  }
+  const named = claims.filter((claim) => IDENTITY_CLAIMS.includes(claim.name));
+  const wide = named.map((claim) => claim.values.find((value) => matchesOthers(claim.name, value)));
+  if (named.length === 0) {
+    everyRepository(add, file, line, what, "no condition on its sub");
+  } else if (wide.every((value) => value !== undefined)) {
+    someRepositories(add, file, named[0]?.line ?? line, what, wide);
+  }
+}
+
+function field(node: JSONNode | undefined, name: string): JSONNode | undefined {
+  return node?.kind === "object" ? node.entries.find(([key]) => key.toLowerCase() === name)?.[1] : undefined;
+}
+
+// everyText lists every key and value in a node.
+function everyText(node: JSONNode): readonly string[] {
+  return node.kind === "object"
+    ? node.entries.flatMap(([key, value]) => [key, ...everyText(value)])
+    : node.kind === "array"
+      ? node.items.flatMap(everyText)
+      : texts(node);
+}
+
+// claimName takes the claim off a condition key, which has the provider's address in front of it.
+function claimName(key: string): string {
+  return key.slice(key.lastIndexOf(":") + 1);
+}
+
+type Statement = {
+  readonly line: number;
+  readonly effect: string;
+  readonly actions: readonly string[];
+  // Everything written in it, which says whose tokens it is about.
+  readonly texts: readonly string[];
+  readonly claims: readonly Claim[];
+};
+
+// policyClaims reads the Condition of a policy's statement: an operator, then a key, then its values.
+function policyClaims(condition: JSONNode | undefined): readonly Claim[] {
+  if (condition === undefined) {
+    return [];
+  }
+  const unknown: Claim = { name: UNKNOWN, values: [], line: condition.line };
+  if (condition.kind !== "object") {
+    return [unknown];
+  }
+  return condition.entries.flatMap(([test, keys]): readonly Claim[] => {
+    if (test === UNKNOWN || keys.kind !== "object") {
+      return [unknown];
+    }
+    return POSITIVE_TEST_RE.test(test)
+      ? keys.entries.map(([key, value]) => ({ name: claimName(key), values: texts(value), line: value.line }))
+      : [];
+  });
+}
+
+function policyStatements(expr: Expr | undefined): readonly Statement[] {
+  let policy = expr?.node;
+  // A heredoc's text starts on the line after its marker.
+  if (policy?.kind === "scalar" && policy.token.text.trimStart().startsWith("{")) {
+    const { text, line } = policy.token;
+    [policy] = parseJSON(lex(text, text.includes("\n") ? line + 1 : line), 0);
+  }
+  const statements = field(policy, "statement");
+  return (statements?.kind === "array" ? statements.items : statements === undefined ? [] : [statements]).map(
+    (node) => ({
+      line: node.line,
+      effect: texts(field(node, "effect"))[0] ?? "",
+      actions: texts(field(node, "action")),
+      texts: everyText(node),
+      claims: policyClaims(field(node, "condition")),
+    }),
+  );
+}
+
+function documentStatements(document: Body): readonly Statement[] {
+  return parts(document, "statement").map(({ line, body }) => {
+    const conditions = parts(body, "condition");
+    return {
+      line,
+      effect: setting(body, "effect"),
+      actions: settings(body, "actions"),
+      texts: [
+        ...conditions.map((condition) => setting(condition.body, "variable")),
+        ...parts(body, "principals").flatMap((principals) => settings(principals.body, "identifiers")),
+      ],
+      claims: conditions.flatMap((condition): readonly Claim[] => {
+        const test = setting(condition.body, "test");
+        const values = condition.body.attrs.get("values");
+        const name = claimName(setting(condition.body, "variable"));
+        return test === UNKNOWN || POSITIVE_TEST_RE.test(test)
+          ? [{ name: test === UNKNOWN ? UNKNOWN : name, values: texts(values?.node), line: values?.line ?? line }]
+          : [];
+      }),
+    };
+  });
+}
+
+function awsTrust(add: Add, file: string, what: string, statements: readonly Statement[]): void {
+  for (const statement of statements) {
+    const isGitHub =
+      statement.texts.some((text) => isGitHubIssuerRef(text)) ||
+      statement.claims.some(({ name, values }) => name === "sub" && values.some((value) => value.startsWith("repo:")));
+    if (isGitHub && statement.effect !== "Deny" && statement.actions.some((action) => WEB_IDENTITY_RE.test(action))) {
+      trust(add, file, statement.line, what, statement.claims);
+    }
+  }
+}
+
+// dotted writes a claim in brackets with a dot: assertion['repository'] is assertion.repository.
+function dotted(text: string): string {
+  return text.replaceAll(/\b(assertion|attribute)\[\s*(["'])(\w+)\2\s*\]/g, "$1.$3");
+}
+
+// splitTop splits an expression at a mark that is in no string and no brackets.
+function splitTop(text: string, mark: string): readonly string[] {
+  const found: string[] = [];
+  let depth = 0;
+  let quote = "";
+  let start = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i] ?? "";
+    if (c === "\\") {
+      i += 1;
+    } else if (quote !== "") {
+      quote = c === quote ? "" : quote;
+    } else if (c === '"' || c === "'") {
+      quote = c;
+    } else if ("([{".includes(c)) {
+      depth += 1;
+    } else if (")]}".includes(c)) {
+      depth -= 1;
+    } else if (depth === 0 && text.startsWith(mark, i)) {
+      found.push(text.slice(start, i));
+      start = i + mark.length;
+      i = start - 1;
+    }
+  }
+  return [...found, text.slice(start)];
+}
+
+// patternValues writes a regular expression the way the other values are, with a * for what is open.
+// Google's matches() looks anywhere in the text, so each side needs its anchor.
+function patternValues(pattern: string): readonly string[] {
+  return splitTop(pattern, "|").map((side) =>
+    side.startsWith("^") && side.endsWith("$")
+      ? side
+          .slice(1, -1)
+          .replaceAll("(?:", "(")
+          .replaceAll(/(?:\\[dwDWS]|\[[^\]]+\]|(?<!\\)\.)(?:[*+]|\{[\d,]+\})/g, "*")
+          .replaceAll("?", "")
+      : `*${side}*`,
+  );
+}
+
+// googleWide returns undefined for a condition that holds the token to a repository or an owner, or
+// that nobody can read here. For any other it returns the values that are too wide, or none when it
+// asks for no claim that says who.
+function googleWide(text: string): readonly string[] | undefined {
+  const condition = text.trim();
+  const branches = splitTop(condition, "||");
+  if (branches.length > 1) {
+    return branches.map(googleWide).find((wide) => wide !== undefined);
+  }
+  const terms = splitTop(condition, "&&");
+  if (terms.length > 1) {
+    const wide = terms.map(googleWide);
+    return wide.includes(undefined) ? undefined : wide.flatMap((values) => values ?? []);
+  }
+  if (condition.startsWith("(") && condition.endsWith(")")) {
+    return googleWide(condition.slice(1, -1));
+  }
+  const strings = [...condition.matchAll(CEL_STRING_RE)].map(([, , value = ""]) => value.replaceAll("\\\\", "\\"));
+  const code = condition.replaceAll(CEL_STRING_RE, "''");
+  if (code.includes(UNKNOWN)) {
+    return undefined;
+  }
+  // A condition on the owner alone leaves the repository to the bindings of the service account.
+  const name = [...code.matchAll(/\b(?:assertion|attribute|google)\.(\w+)/g)]
+    .map(([, claim = ""]) => claim)
+    .find((claim) => IDENTITY_CLAIMS.includes(claim) || OWNER_CLAIMS.includes(claim));
+  if (name === undefined || /^!|^has\(|!=|\.(?:endsWith|contains|size)\(/.test(code)) {
+    return [];
+  }
+  const values = /\bmatches\(/.test(code)
+    ? strings.flatMap(patternValues)
+    : strings.map((value) => (code.includes(".startsWith(") ? `${value}*` : value));
+  const wide = values.filter((value) =>
+    OWNER_CLAIMS.includes(name) ? value.includes("*") : matchesOthers(name, value),
+  );
+  return wide.length > 0 ? wide : undefined;
+}
+
+function googleTrust(add: Add, file: string, what: string, block: Block): void {
+  if (!parts(block.body, "oidc").some(({ body }) => isGitHubIssuerUrl(setting(body, "issuer_uri")))) {
+    return;
+  }
+  // The provider maps the token's claims to names of its own, such as attribute.repo.
+  const mapping = block.body.attrs.get("attribute_mapping")?.node;
+  const mapped = new Map(
+    (mapping?.kind === "object" ? mapping.entries : [])
+      .map(([name, node]) => [name, dotted(texts(node)[0] ?? "")] as const)
+      .filter(([, claim]) => /^assertion\.\w+$/.test(claim)),
+  );
+  const condition = dotted(setting(block.body, "attribute_condition")).replaceAll(
+    /\b(?:attribute|google)\.\w+/g,
+    (name) => mapped.get(name) ?? name,
+  );
+  const line = block.body.attrs.get("attribute_condition")?.line ?? block.line;
+  const wide = googleWide(condition);
+  if (wide?.length === 0) {
+    everyRepository(
+      add,
+      file,
+      line,
+      what,
+      condition === "" ? "no condition on its sub" : "a condition that some other repository passes too",
+    );
+  } else if (wide) {
+    someRepositories(add, file, line, what, wide);
+  }
+}
+
+function azureTrust(add: Add, file: string, what: string, { body, line }: Block): void {
+  const expression = body.attrs.get("claims_matching_expression");
+  const subject = body.attrs.get("subject");
+  const text = texts(expression?.node)[0] ?? "";
+  if (!isGitHubIssuerUrl(setting(body, "issuer")) || text === UNKNOWN) {
+    return;
+  }
+  const claims = [...text.matchAll(AZURE_CLAIM_RE)].map(([, name = "", value = ""]): Claim => ({
+    name,
+    values: [value],
+    line: expression?.line ?? line,
+  }));
+  trust(add, file, line, what, [
+    ...claims,
+    ...(subject ? [{ name: "sub", values: texts(subject.node), line: subject.line }] : []),
+  ]);
+}
+
+// portRange reads 5432, 8000-9000, and * or nothing for every port. It is undefined for anything else.
+function portRange(text: string): readonly [number, number] | undefined {
+  if (text === "" || text === "*") {
+    return [0, 65_535];
+  }
+  const [, from, to = from] = /^(\d+)(?:-(\d+))?$/.exec(text) ?? [];
+  return from === undefined ? undefined : [Number(from), Number(to)];
+}
+
+// openPorts reports a rule that opens a database's port to every address.
+function openPorts(
+  add: Add,
+  file: string,
+  line: number,
+  what: string,
+  rule: { readonly protocol: string; readonly ports: readonly string[]; readonly sources: readonly string[] },
+): void {
+  if (!rule.sources.some((source) => PUBLIC_SOURCE_RE.test(source))) {
+    return;
+  }
+  const protocol = rule.protocol.toLowerCase();
+  const isEvery = ["-1", "all", "*"].includes(protocol);
+  const ranges = (isEvery && rule.ports.length === 0 ? ["*"] : rule.ports).flatMap((text) => {
+    const range = portRange(text);
+    return range === undefined ? [] : [range];
+  });
+  const open = DATABASE_PORTS.filter(([port, name]) => {
+    // Media servers open wide UDP ranges, and of these only Memcached answers there.
+    if (protocol === "udp" || protocol === "17") {
+      return name === "Memcached" && ranges.some(([from, to]) => from === port && to === port);
+    }
+    return (
+      (isEvery || protocol === "tcp" || protocol === "6") && ranges.some(([from, to]) => from <= port && port <= to)
+    );
+  });
+  const [first] = open;
+  if (first) {
+    add(
+      "public-database-port",
+      file,
+      line,
+      `${what} opens port ${String(first[0])} (${first[1]})${open.length > 1 ? ` and ${String(open.length - 1)} more of databases and brokers` : ""} ` +
+        "to every address: allow the security group or the network range of what connects to it",
+    );
+  }
+}
+
+function awsPorts(add: Add, file: string, what: string, { line, body }: Part): void {
+  const protocol = setting(body, "protocol") || setting(body, "ip_protocol");
+  // AWS reads no port when a rule has every protocol.
+  const ports = ["-1", "all"].includes(protocol) ? [] : [`${setting(body, "from_port")}-${setting(body, "to_port")}`];
+  const sources = settings(body, "cidr_blocks", "ipv6_cidr_blocks", "cidr_ipv4", "cidr_ipv6");
+  openPorts(add, file, line, what, { protocol, ports, sources });
+}
+
+function azurePorts(add: Add, file: string, what: string, { line, body }: Part): void {
+  if (setting(body, "direction").toLowerCase() === "inbound" && setting(body, "access").toLowerCase() === "allow") {
+    openPorts(add, file, line, what, {
+      protocol: setting(body, "protocol"),
+      ports: settings(body, "destination_port_range", "destination_port_ranges"),
+      sources: settings(body, "source_address_prefix", "source_address_prefixes"),
+    });
+  }
+}
+
+// exposure runs the checks of what a resource or a data source lets in.
+function exposure(add: Add, file: string, block: Block): void {
+  const [type = "", name = ""] = block.labels;
+  const what = `${type}.${name}`;
+  const { body } = block;
+  switch (type) {
+    case "aws_iam_role":
+      awsTrust(add, file, what, policyStatements(body.attrs.get("assume_role_policy")));
+      break;
+    case "aws_iam_policy_document":
+      awsTrust(add, file, what, documentStatements(body));
+      break;
+    case "google_iam_workload_identity_pool_provider":
+      googleTrust(add, file, what, block);
+      break;
+    case "aws_security_group_rule":
+      if (setting(body, "type") === "ingress") {
+        awsPorts(add, file, what, block);
+      }
+      break;
+    case "aws_vpc_security_group_ingress_rule":
+      awsPorts(add, file, what, block);
+      break;
+    case "aws_security_group":
+    case "aws_default_security_group":
+      for (const ingress of parts(body, "ingress")) {
+        awsPorts(add, file, what, ingress);
+      }
+      break;
+    case "google_compute_firewall":
+      if (setting(body, "direction") !== "EGRESS" && setting(body, "disabled") !== "true") {
+        for (const allow of parts(body, "allow")) {
+          const ports = settings(allow.body, "ports");
+          openPorts(add, file, allow.line, what, {
+            protocol: setting(allow.body, "protocol"),
+            ports: ports.length === 0 ? ["*"] : ports,
+            sources: settings(body, "source_ranges"),
+          });
+        }
+      }
+      break;
+    case "azurerm_network_security_rule":
+      azurePorts(add, file, what, block);
+      break;
+    case "azurerm_network_security_group":
+      for (const rule of parts(body, "security_rule")) {
+        azurePorts(add, file, what, rule);
+      }
+      break;
+    default:
+      if (AZURE_CREDENTIALS.includes(type)) {
+        azureTrust(add, file, what, block);
+      }
+  }
+}
+
 // configuration runs the checks of one configuration file's blocks, and adds what it finds about
 // its directory to dir.
 function configuration(add: Add, file: string, body: Body, dir: Dir): void {
@@ -682,6 +1263,7 @@ function configuration(add: Add, file: string, body: Body, dir: Dir): void {
       case "data":
       case "ephemeral":
         dir.needsProviders ||= !(block.labels[0] ?? "").startsWith("terraform_");
+        exposure(add, file, block);
         break;
       default:
         break;

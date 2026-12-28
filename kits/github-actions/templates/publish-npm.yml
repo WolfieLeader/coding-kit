@@ -3,7 +3,7 @@ name: Publish npm
 # Copy to .github/workflows/publish-npm.yml.
 # Secretless OIDC publishing, in three jobs:
 # - `build` runs repository code and `npm pack` with zero secrets, environment, or OIDC token, and refuses a
-#   tag that has no `## <version>` section in CHANGELOG.md.
+#   tag that has no `## <version>` section in CHANGELOG.md, and a package with a secret, an env file or node_modules in it.
 # - `publish` waits for the required reviewer of the `npm` environment (you add one in its settings), runs with `id-token: write`, NEVER checks out
 #   repository code or runs package scripts, verifies the packed tarball manifest as data,
 #   and publishes directly via npm Trusted Publishing (--provenance).
@@ -88,6 +88,28 @@ jobs:
           if pnpm exec attw --version >/dev/null 2>&1; then
             pnpm exec attw "$tarball" --profile esm-only
           fi
+      # What npm packs is not what git tracks: a build can write a secret into dist/, and a `files` entry can take an
+      # env file along. The repository's scan sees neither. This runs before the upload, since whoever can read the
+      # repository can download the artifact.
+      - name: Scan the packed files for secrets (betterleaks)
+        run: |
+          tarball=$(find "$RUNNER_TEMP/pack" -maxdepth 1 -name '*.tgz' -print -quit)
+          mkdir "$RUNNER_TEMP/scan"
+          tar -xzf "$tarball" -C "$RUNNER_TEMP/scan"
+          cd "$RUNNER_TEMP/scan"
+          env_files=$(find . -name '.env*' ! -name '.env.example' -print)
+          if [ -n "$env_files" ]; then
+            echo "::error::The package holds an env file: ${env_files//$'\n'/ }"
+            exit 1
+          fi
+          # betterleaks passes over node_modules, so bundled dependencies would go out unread.
+          modules=$(find . -name node_modules -prune -print)
+          if [ -n "$modules" ]; then
+            echo "::error::The package holds dependencies that no scan reads: ${modules//$'\n'/ }"
+            exit 1
+          fi
+          betterleaks filesystem --no-banner --no-color --redact --no-allow-signatures \
+            --config "$GITHUB_WORKSPACE/.betterleaks.toml" .
       - name: Upload packed tarball and release notes
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
