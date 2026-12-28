@@ -189,16 +189,25 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | Rule | Verdict | False per 1,000 files | Reports | Labeled | Real | Dropped |
 | --- | --- | --- | --- | --- | --- | --- |
 | `test-clock` | 🔧 noisy | 1.1 | 27 | 27 | 77% |  |
+| `secret-compare` | 🔧 noisy | 1.1 | 6 | 6 | 0% |  |
+| `safe-logs` | ✅ quiet | 0.4 | 4 | 4 | 50% |  |
 | `failable-tests` | ✅ quiet | 0.0 | 2 | 2 | 100% |  |
+| `check-answer` | ➖ no report |  | 0 | 0 |  |  |
+| `cipher-nonce` | ➖ no report |  | 0 | 0 |  |  |
+| `fail-open` | ➖ no report |  | 0 | 0 |  |  |
 | `guessable-token` | ➖ no report |  | 0 | 0 |  |  |
 | `invisible-characters` | ➖ no report |  | 0 | 0 |  |  |
+| `password-hash` | ➖ no report |  | 0 | 0 |  |  |
 | `plain-http` | ➖ no report |  | 0 | 0 |  |  |
+| `secret-answer` | ➖ no report |  | 0 | 0 |  |  |
 | `stop-signal` | ➖ no report |  | 0 | 0 |  |  |
 | `telemetry-keys` | ➖ no report |  | 0 | 0 |  |  |
+| `token-check` | ➖ no report |  | 0 | 0 |  |  |
 
 | Noisy rule | Why it stays on |
 | --- | --- |
 | `test-clock` | In Python 3 in 4, and in Rust 3 in 5, make a test slow or flaky, and could poll, wait for a signal or move a clock. The others have nothing to wait for: they let a task queue behind a lock or block on a full pipe, pace a workload, or show that nothing more comes. |
+| `secret-compare` | In Rust 5 in 8 are right: login codes, a client secret and the header that guards an origin server, each compared with `==` against what a stranger sent. All 6 in Python are false. There the caller sent both values, had to pass a signature check first, or talks to a test stand-in, and most of that is out of the rule's sight. |
 
 ## Rust
 
@@ -207,13 +216,22 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | Rule | Verdict | False per 1,000 files | Reports | Labeled | Real | Dropped |
 | --- | --- | --- | --- | --- | --- | --- |
 | `test-clock` | 🔧 noisy | 3.2 | 27 | 27 | 62% |  |
+| `safe-logs` | 🔧 noisy | 1.6 | 7 | 7 | 28% |  |
+| `secret-compare` | ✅ quiet | 1.0 | 8 | 8 | 62% |  |
+| `token-check` | ✅ quiet | 0.6 | 2 | 2 | 0% |  |
 | `stop-signal` | ✅ quiet | 0.3 | 1 | 1 | 0% |  |
 | `plain-http` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
 | `telemetry-keys` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
+| `check-answer` | ➖ no report |  | 0 | 0 |  |  |
+| `cipher-nonce` | ➖ no report |  | 0 | 0 |  |  |
+| `fail-open` | ➖ no report |  | 0 | 0 |  |  |
 | `failable-tests` | ➖ no report |  | 0 | 0 |  |  |
 | `guessable-token` | ➖ no report |  | 0 | 0 |  |  |
 | `invisible-characters` | ➖ no report |  | 0 | 0 |  |  |
+| `password-hash` | ➖ no report |  | 0 | 0 |  |  |
+| `secret-answer` | ➖ no report |  | 0 | 0 |  |  |
 
 | Noisy rule | Why it stays on |
 | --- | --- |
 | `test-clock` | In Python 3 in 4, and in Rust 3 in 5, make a test slow or flaky, and could poll, wait for a signal or move a clock. The others have nothing to wait for: they let a task queue behind a lock or block on a full pipe, pace a workload, or show that nothing more comes. |
+| `safe-logs` | In Python 2 in 4 are right, and in Rust 2 in 7: they write the whole URL of every request to a log, with any key in its query. The false ones run only in development, or behind a setting whose whole point is to log tokens, and the file with the log line rarely shows that. |

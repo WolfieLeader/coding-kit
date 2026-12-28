@@ -1,0 +1,4 @@
+real	encode/httpx/httpx/_client.py:1025:9	every request's whole URL goes to the log at info: keys in the query, and the password that the URL's own repr masks
+real	encode/httpx/httpx/_client.py:1740:9	every request's whole URL goes to the log at info: keys in the query, and the password that the URL's own repr masks
+false	mealie-recipes/mealie/mealie/routes/handlers.py:13:5	development only; production never registers this handler
+false	pypi/warehouse/warehouse/cache/origin/fastly.py:157:9	a stand-in for local development that sends nothing; the key it prints is a placeholder from the repository

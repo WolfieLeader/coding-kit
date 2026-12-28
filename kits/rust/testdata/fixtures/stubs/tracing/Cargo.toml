@@ -1,0 +1,5 @@
+[package]
+name = "tracing"
+version = "0.1.41"
+edition = "2024"
+license = "MIT"

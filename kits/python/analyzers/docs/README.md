@@ -13,6 +13,14 @@ Each name opens its page: why the rule is there, a bad example, a good one, and 
 | Rule | Severity | In one line |
 | --- | --- | --- |
 | [`guessable-token`](guessable-token.md) | 🟠 High | Make a token with `secrets`, and not with `random`. |
+| [`check-answer`](check-answer.md) | 🔴 Critical | Read the answer of every security check before going on. |
+| [`cipher-nonce`](cipher-nonce.md) | 🔴 Critical | Use a fresh random nonce for every AEAD encryption. |
+| [`password-hash`](password-hash.md) | 🔴 Critical | Hash passwords with Argon2, scrypt, bcrypt or PBKDF2, not SHA-256. |
+| [`safe-logs`](safe-logs.md) | 🟠 High | Keep secrets, raw headers, raw URLs and request bodies out of logs. |
+| [`secret-answer`](secret-answer.md) | 🔴 Critical | Never send a password, its hash or a bare secret in an HTTP response. |
+| [`secret-compare`](secret-compare.md) | 🟠 High | Compare secrets in constant time with `hmac.compare_digest`. |
+| [`token-check`](token-check.md) | 🔴 Critical | Verify every JWT signature and expiration, and set `exp` when signing. |
+| [`fail-open`](fail-open.md) | 🔴 Critical | Refuse access when an auth, signature or rate-limit check fails. |
 
 ## Services
 

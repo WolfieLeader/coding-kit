@@ -2,11 +2,7 @@
 
 The middle part of a JSON Web Token is plain text that anyone can write. Only the signature says that we wrote it.
 
-Checked by `require-token-checks` (TypeScript), `tokencheck` (Go) and `token-expiry` (Blood).
-
-> **No Python case:** its kit has no rule to compare yet.
-
-> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+Checked by `require-token-checks` (TypeScript), `tokencheck` (Go), `token-check` (Python), `token-expiry` (Blood) and `token-check` (Rust).
 
 ## Bad: the token is read and nothing is checked
 
@@ -38,6 +34,29 @@ func userOf(raw string) (string, error) {
 
 > **No Blood case:** its `jwt` package reads only the header of a token without checking it, and never the claims.
 
+```py
+import jwt
+
+
+def user_of(token: str) -> str:
+    payload = jwt.decode(token, options={"verify_signature": False})  # bad
+    return str(payload["sub"])
+```
+
+```rs
+use jsonwebtoken::Error;
+
+#[derive(Default)]
+pub struct Claims {
+    pub sub: String,
+}
+
+pub fn user_of(token: &str) -> Result<String, Error> {
+    let data = jsonwebtoken::dangerous::insecure_decode::<Claims>(token)?; // bad
+    Ok(data.claims.sub)
+}
+```
+
 ## Bad: a token that works forever
 
 ```ts
@@ -63,6 +82,26 @@ namespace app
 
 pub fn issue(user: str, key: jwt.SigningKey) -> str fails { jwt.Error } {
     jwt.sign(jwt.Header { alg: .HS256 }, jwt.Claims { sub: .Some(user.clone()) }, key)? // bad
+}
+```
+
+```py
+import jwt
+
+
+def issue(user_id: str, key: str) -> str:
+    return jwt.encode({"sub": user_id}, key, algorithm="HS256")  # bad
+```
+
+```rs
+use jsonwebtoken::{Algorithm, EncodingKey, Error, Header};
+
+pub struct Claims {
+    pub sub: String,
+}
+
+pub fn issue(user_id: String, key: &EncodingKey) -> Result<String, Error> {
+    jsonwebtoken::encode(&Header::new(Algorithm::HS256), &Claims { sub: user_id }, key) // bad
 }
 ```
 
@@ -118,6 +157,50 @@ pub fn read(token: str, now: i64, key: jwt.VerifyingKey) -> jwt.Token fails { jw
 }
 ```
 
+```py
+from datetime import UTC, datetime, timedelta
+
+import jwt
+
+
+def issue(user_id: str, key: str) -> str:
+    end = datetime.now(UTC) + timedelta(minutes=15)
+    return jwt.encode({"sub": user_id, "exp": end}, key, algorithm="HS256")
+
+
+def user_of(token: str, key: str) -> str:
+    payload = jwt.decode(
+        token,
+        key,
+        algorithms=["HS256"],
+        options={"require": ["exp"]},
+    )
+    return str(payload["sub"])
+```
+
+```rs
+use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Error, Header, Validation};
+
+#[derive(Default)]
+pub struct Claims {
+    pub sub: String,
+    pub exp: usize,
+}
+
+pub fn issue(user_id: String, exp: usize, key: &EncodingKey) -> Result<String, Error> {
+    jsonwebtoken::encode(
+        &Header::new(Algorithm::HS256),
+        &Claims { sub: user_id, exp },
+        key,
+    )
+}
+
+pub fn user_of(token: &str, key: &DecodingKey) -> Result<String, Error> {
+    let data = jsonwebtoken::decode::<Claims>(token, key, &Validation::new(Algorithm::HS256))?;
+    Ok(data.claims.sub)
+}
+```
+
 ## Look-alike: the token says which key checks it
 
 ```ts
@@ -164,5 +247,45 @@ namespace app
 pub fn read(token: str, now: i64, keys: Map<str, jwt.VerifyingKey>) -> jwt.Token fails { jwt.Error, std.NotFound } {
     let name = jwt.peek_header(token)?.kid ?? fail std.NotFound {}
     jwt.verify(token, keys.get_view(name) ?? fail std.NotFound {}, jwt.Validation.new(.HS256, now))?
+}
+```
+
+```py
+import jwt
+
+
+def user_of(token: str, keys: dict[str, str]) -> str | None:
+    unverified = jwt.decode(token, options={"verify_signature": False})
+    key = keys.get(str(unverified.get("iss", "")))
+    if key is None:
+        return None
+    payload = jwt.decode(
+        token,
+        key,
+        algorithms=["HS256"],
+        options={"require": ["exp"]},
+    )
+    return str(payload["sub"])
+```
+
+```rs
+use std::collections::HashMap;
+
+use jsonwebtoken::{Algorithm, DecodingKey, Error, Validation};
+
+#[derive(Default)]
+pub struct Claims {
+    pub iss: String,
+    pub sub: String,
+    pub exp: usize,
+}
+
+pub fn user_of(token: &str, keys: &HashMap<String, DecodingKey>) -> Result<Option<String>, Error> {
+    let unverified = jsonwebtoken::dangerous::insecure_decode::<Claims>(token)?;
+    let Some(key) = keys.get(&unverified.claims.iss) else {
+        return Ok(None);
+    };
+    let data = jsonwebtoken::decode::<Claims>(token, key, &Validation::new(Algorithm::HS256))?;
+    Ok(Some(data.claims.sub))
 }
 ```
