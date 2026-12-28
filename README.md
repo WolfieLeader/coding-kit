@@ -283,7 +283,7 @@ A merge to `main` releases nothing. Each artifact releases only when a maintaine
 | `validate` (Go module) | `kits/go/validate/vX.Y.Z` | proxy.golang.org ([`release-go.yml`](./.github/workflows/release-go.yml)) | [CHANGELOG.md](./kits/go/validate/CHANGELOG.md) |
 | Blood kit (`coding_kit` package) | `kits/blood/vX.Y.Z` | the tag itself, which `blood pkg add` reads ([`release-blood.yml`](./.github/workflows/release-blood.yml)) | [CHANGELOG.md](./kits/blood/CHANGELOG.md) |
 
-The copy-and-adapt kits, templates and skills ship no package: copy them from a tagged commit.
+The copy-and-adapt kits (including Python and Rust), templates and skills ship no package today: copy them from a commit or release tag. Any future PyPI or crates.io package release uses the same manual `workflow_dispatch`-on-`main` workflow with OIDC Trusted Publishing.
 
 ## Philosophy ✨
 

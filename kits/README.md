@@ -31,7 +31,7 @@ A new kit is done when it has each of these. The root README's Kits table and th
 | Rule pages | For each check of the kit's own: its [severity](#severity), why it is there, bad code and good code, in `RULES.md` or a page each. A test runs every example, and fails when a check has none. Rules of other tools link to those tools' docs |
 | Pins | Each tool's version in [`kits/repo/tools/tools.tsv`](repo/tools/tools.tsv) (checksum-verified), and the kit names the same version. Blood is the exception: its release is a 125 MB folder with no Intel Mac build, so [its kit](blood/scripts/install-blood.sh) installs it |
 | Atlas | The dated facts its decisions cite, in [`atlases/`](../atlases/README.md) |
-| Release, if it ships a package | Its own `CHANGELOG.md`, a `<dir>/vX.Y.Z` tag, a workflow that a maintainer runs by hand on `main`, which refuses a version that is already released or has no notes, and a row in the root README's Releases table |
+| Release, if it ships a package | Its own `CHANGELOG.md`, a `<dir>/vX.Y.Z` tag, a `workflow_dispatch`-on-`main` workflow (using OIDC Trusted Publishing for registries such as npm, PyPI or crates.io) that refuses a version already released or without notes, and a row in the root README's Releases table |
 
 ## Severity
 

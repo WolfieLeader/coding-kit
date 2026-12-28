@@ -149,6 +149,7 @@ describe("Claude Code settings template", () => {
         const secrets = [".env", ".env.local", ".env.production.local", ".env.staging", ".env.production"]
           .concat([".env.development", ".env.test", ".dev.vars", ".dev.vars.local", ".dev.vars.staging"])
           .concat([".dev.vars.production", "tls.pem", "AuthKey.p8", "cert.p12", "tls.key"])
+          .concat([".pypirc", ".cargo/credentials.toml", ".cargo/credentials"])
           .concat(["terraform.tfstate", "terraform.tfstate.backup", "terraform.tfstate.1700000000.backup"]);
         expect(secrets.filter((name) => !isReadDenied(settings, folder + name))).toStrictEqual([]);
       },
@@ -291,6 +292,13 @@ describe("Claude Code settings template", () => {
     "pnpm publish",
     "pnpm --filter coding-kit publish --no-git-checks",
     "pnpm -r publish",
+    "uv publish",
+    "uv publish --token xyz",
+    "twine upload dist/*",
+    "cargo publish",
+    "cargo publish --locked",
+    "cargo +nightly publish",
+    "cargo +1.101.0 publish --workspace",
     "git reset --hard",
     "git reset --hard origin/main",
     "git -C ../other reset --hard HEAD~1",
@@ -477,6 +485,11 @@ describe("Claude Code settings template", () => {
     "npm pack --dry-run",
     "npm view coding-kit version",
     "pnpm --filter coding-kit build",
+    "uv build",
+    "uv sync --locked",
+    "twine check dist/*",
+    "cargo package --locked",
+    "cargo check --workspace",
     "git reset --soft HEAD~1",
     "git reset HEAD src/a.ts",
     "git clean -nd",

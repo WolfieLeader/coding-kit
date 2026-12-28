@@ -4,7 +4,8 @@ name: Publish
 # - A maintainer runs it by hand on main. The version is the one in `kits/typescript/coding-kit/package.json`.
 # - `verify` refuses a version that npm or a tag already has, or that has no `## <version>` changelog section, then
 #   runs the parts of `pnpm verify --full` side by side, with zero secrets and no cache, which an earlier run could
-#   have written to. The `repo` part packs the build that it tested.
+#   have written to. The `repo` part packs the build that it tested, and refuses a package with a secret, an env file
+#   or node_modules in it.
 # - `publish` runs in the protected `npm` environment with `id-token: write`, never checks out
 #   untrusted code or runs lifecycle scripts, verifies the packed tarball manifest as data,
 #   and publishes directly via npm Trusted Publishing (`--provenance`).
@@ -126,6 +127,29 @@ jobs:
           mkdir -p "$RUNNER_TEMP/smoke/node_modules/coding-kit"
           tar -xzf "$tarball" --strip-components=1 -C "$RUNNER_TEMP/smoke/node_modules/coding-kit"
           node .github/scripts/smoke-tarball.ts "$RUNNER_TEMP/smoke/node_modules/coding-kit"
+      # What npm packs is not what git tracks: a build can write a secret into dist/, and a `files` entry can take an
+      # env file along. The repository's scan sees neither. This runs before the upload, since whoever can read the
+      # repository can download the artifact.
+      - name: Scan the packed files for secrets (betterleaks)
+        if: matrix.part == 'repo'
+        run: |
+          tarball=$(find "$RUNNER_TEMP/pack" -maxdepth 1 -name '*.tgz' -print -quit)
+          mkdir "$RUNNER_TEMP/scan"
+          tar -xzf "$tarball" -C "$RUNNER_TEMP/scan"
+          cd "$RUNNER_TEMP/scan"
+          env_files=$(find . -name '.env*' ! -name '.env.example' -print)
+          if [ -n "$env_files" ]; then
+            echo "::error::The package holds an env file: ${env_files//$'\n'/ }"
+            exit 1
+          fi
+          # betterleaks passes over node_modules, so bundled dependencies would go out unread.
+          modules=$(find . -name node_modules -prune -print)
+          if [ -n "$modules" ]; then
+            echo "::error::The package holds dependencies that no scan reads: ${modules//$'\n'/ }"
+            exit 1
+          fi
+          betterleaks filesystem --no-banner --no-color --redact --no-allow-signatures \
+            --config "$GITHUB_WORKSPACE/.betterleaks.toml" .
       - name: Upload packed tarball
         if: matrix.part == 'repo'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

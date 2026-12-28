@@ -925,31 +925,6 @@ describe.each([".github/workflows/publish.yml", TEMPLATE])("%s", (workflow) => {
     expect(publish).not.toContain("actions/checkout@");
     expect([...jobs].filter(([, job]) => job.includes("id-token: write")).map(([id]) => id)).toEqual(["publish"]);
   });
-});
-
-describe("the template that publishes to npm", () => {
-  const template = TEMPLATE;
-
-  it.each([
-    ["the section of the version", "# Changelog\n\n## 1.2.3\n\n- New.\n\n## 1.2.2\n\n- Old.\n", 0, "\n- New.\n\n"],
-    ["a version that only starts the same", "## 1.2.30\n\n- Other.\n", 1, ""],
-    ["an empty section", "## 1.2.3\n\n## 1.2.2\n\n- Old.\n", 1, "\n"],
-  ])("takes the release notes from CHANGELOG.md, before it publishes: %s", (_name, changelog, status, notes) => {
-    const temp = mkdtempSync(join(tmpdir(), "notes-"));
-    try {
-      writeFileSync(join(temp, "CHANGELOG.md"), changelog);
-      writeFileSync(join(temp, "package.json"), '{ "name": "@example/kit", "version": "1.2.3" }');
-      const run = runStep(template, "Read the version and its release notes", temp, {});
-      expect(run.status, run.stderr).toBe(status);
-      const output = join(temp, "output");
-      expect(existsSync(output) ? readFileSync(output, "utf8") : "").toBe(
-        status === 0 ? "name=@example/kit\nversion=1.2.3\n" : "",
-      );
-      expect(readFileSync(join(temp, "pack", "notes.md"), "utf8")).toBe(notes);
-    } finally {
-      rmSync(temp, { recursive: true, force: true });
-    }
-  });
 
   // Built at run time, so that this file holds no token of its own.
   const token = ["ghp", "k9Qz7Lm2Xw4RtB8vN3cY6hJ5dF1sG0pAeUiO"].join("_");
@@ -974,7 +949,7 @@ describe("the template that publishes to npm", () => {
       }
       mkdirSync(join(temp, "pack"));
       expect(spawnSync("tar", ["-czf", "pack/orders-1.2.3.tgz", "package"], { cwd: temp }).status).toBe(0);
-      const script = stepScript(template, "Scan the packed files for secrets (betterleaks)");
+      const script = stepScript(workflow, "Scan the packed files for secrets (betterleaks)");
       const run = spawnSync("bash", ["-eo", "pipefail", "-c", script], {
         cwd: temp,
         encoding: "utf8",
@@ -990,13 +965,43 @@ describe("the template that publishes to npm", () => {
   });
 
   it("scans the tarball before anyone else can get it", () => {
-    const steps = [...readFileSync(join(root, template), "utf8").matchAll(/^ {6}- name: (.+)$/gm)].map(
+    const steps = [...readFileSync(join(root, workflow), "utf8").matchAll(/^ {6}- name: (.+)$/gm)].map(
       ([, name]) => name,
     );
     const at = (name: string): number => steps.indexOf(name);
     const scan = at("Scan the packed files for secrets (betterleaks)");
-    expect(scan).toBeGreaterThan(at("Verify package exports (publint & attw) and pack tarball"));
-    expect(scan).toBeLessThan(at("Upload packed tarball and release notes"));
+    const pack =
+      workflow === TEMPLATE
+        ? "Verify package exports (publint & attw) and pack tarball"
+        : "Pack and smoke-test exact release tarball";
+    const upload = workflow === TEMPLATE ? "Upload packed tarball and release notes" : "Upload packed tarball";
+    expect(scan).toBeGreaterThan(at(pack));
+    expect(scan).toBeLessThan(at(upload));
+  });
+});
+
+describe("the template that publishes to npm", () => {
+  const template = TEMPLATE;
+
+  it.each([
+    ["the section of the version", "# Changelog\n\n## 1.2.3\n\n- New.\n\n## 1.2.2\n\n- Old.\n", 0, "\n- New.\n\n"],
+    ["a version that only starts the same", "## 1.2.30\n\n- Other.\n", 1, ""],
+    ["an empty section", "## 1.2.3\n\n## 1.2.2\n\n- Old.\n", 1, "\n"],
+  ])("takes the release notes from CHANGELOG.md, before it publishes: %s", (_name, changelog, status, notes) => {
+    const temp = mkdtempSync(join(tmpdir(), "notes-"));
+    try {
+      writeFileSync(join(temp, "CHANGELOG.md"), changelog);
+      writeFileSync(join(temp, "package.json"), '{ "name": "@example/kit", "version": "1.2.3" }');
+      const run = runStep(template, "Read the version and its release notes", temp, {});
+      expect(run.status, run.stderr).toBe(status);
+      const output = join(temp, "output");
+      expect(existsSync(output) ? readFileSync(output, "utf8") : "").toBe(
+        status === 0 ? "name=@example/kit\nversion=1.2.3\n" : "",
+      );
+      expect(readFileSync(join(temp, "pack", "notes.md"), "utf8")).toBe(notes);
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
   });
 
   it.each(['{ "name": "kit", "version": "1.2" }', '{ "name": "kit" }', '{ "version": "1.2.3" }'])(
