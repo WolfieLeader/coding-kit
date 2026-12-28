@@ -230,6 +230,10 @@ export function releaseHashProblem(
   first: readonly BuiltChunkSummary[],
   second: readonly BuiltChunkSummary[],
 ): string | undefined {
+  for (const [name, chunks] of Object.entries({ first, second })) {
+    if (!chunks.some((chunk) => chunk.isEntry))
+      return `The ${name} build has no entry chunk, so nothing was compared. Pass every chunk of both, with its \`isEntry\`.`;
+  }
   const codes = new Map(second.map((chunk) => [chunk.fileName, chunk.code]));
   const changed = first.filter((chunk) => codes.get(chunk.fileName) !== chunk.code);
   if (changed.length === 0)

@@ -175,7 +175,13 @@ describe("two builds with two release IDs", () => {
   });
 
   it("fails when the two builds are one build", () => {
-    expect(releaseHashProblem(first, first)).toContain("nothing was compared");
+    expect(releaseHashProblem(first, first)).toContain("The two builds are the same, so nothing was compared");
+  });
+
+  it("fails when a build has no entry chunk", () => {
+    expect(releaseHashProblem(first.slice(0, 1), [])).toContain("The second build has no entry chunk");
+    expect(releaseHashProblem(first, first.slice(1))).toContain("The second build has no entry chunk");
+    expect(releaseHashProblem([], first)).toContain("The first build has no entry chunk");
   });
 });
 

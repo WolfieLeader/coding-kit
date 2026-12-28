@@ -51,6 +51,15 @@ describe("client-ip", () => {
     expect(extractClientIp({ remoteAddress: "10.0.0.9", isTrustedProxy })).toBe("10.0.0.9");
   });
 
+  it("reads an IPv4 address inside an IPv6 one, in dots or in hexadecimal, as the IPv4 address", () => {
+    for (const client of ["::ffff:198.51.100.25", "::ffff:c633:6419", "0:0:0:0:0:FFFF:C633:6419"]) {
+      expect(extractClientIp({ remoteAddress: client })).toBe("198.51.100.25");
+      expect(extractClientIp({ remoteAddress: "::ffff:0a00:0001", xForwardedFor: client, isTrustedProxy })).toBe(
+        "198.51.100.25",
+      );
+    }
+  });
+
   it("validates trusted proxy configuration inputs", () => {
     expect(() => createTrustedProxyMatcher(["not-an-ip"])).toThrow(RangeError);
     expect(() => createTrustedProxyMatcher(["10.0.0.0/99"])).toThrow(RangeError);
