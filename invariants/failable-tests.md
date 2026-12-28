@@ -121,6 +121,8 @@ def test_adds_an_order():  # bad
     add("book")
 ```
 
+> **Python differs:** most such tests on public code show on purpose that nothing raises: `test_ignores_an_unknown_id`. The code can't say which ones forgot the check.
+
 ```blood main_tests.blood
 namespace app
 
@@ -146,6 +148,8 @@ mod tests {
     }
 }
 ```
+
+> **Rust differs:** most such tests on public code show on purpose that nothing panics, or that something compiles.
 
 ## Bad: a pause where the check should be
 

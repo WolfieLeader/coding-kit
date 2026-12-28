@@ -19,10 +19,10 @@ def found(run: Run, rule: str, code: str, name: str = "main.py") -> list[int]:
     [
         "pass",
         "'''Adds.'''",
-        "add('book')",
-        "order = add('book')",
-        "checkout('book')",
+        "order = 1",
         "page.wait_for_timeout(5)",
+        "add('book'); time.sleep(1)",
+        "add('book'); assert True",
         "assert True",
         "assert 1 == 1",
         "assert -1 == -1",
@@ -33,13 +33,42 @@ def found(run: Run, rule: str, code: str, name: str = "main.py") -> list[int]:
         "assert 'always'",
         "self.assertTrue(True)",
         "self.assertEqual(2, 2)",
-        "slugify('a')",
-        "helper()",
+        "slugify('a'); assert True",
+        "helper(); assert True",
     ],
 )
 def test_reports_a_test_that_can_not_fail(run: Run, body: str) -> None:
-    code = f"from app.utils import slugify\ndef test_add():\n    {body}\ndef helper():\n    add()\n"
+    code = (
+        "import time; from app.utils import slugify\n"
+        f"def test_add():\n    {body}\ndef helper():\n    add()\n"
+    )
     assert found(run, "failable-tests", code, "test_main.py") == [2]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "add('book')",
+        "order = add('book')",
+        "checkout('book')",
+        "helper()",
+        "await add('book')",
+        "import app.main",
+        "orders[0]",
+        "order.total",
+        "with lock: pass",
+        "total = order + 1",
+        # A decorator and a base class run when the test does.
+        "@njit\n    def add(a): return a",
+        "class Late(Order): pass",
+        "time.sleep(0); add('book')",
+        # A stand-in for slow code waits, and the test doesn't.
+        "def slow(): time.sleep(9)\n    run(slow)",
+    ],
+)
+def test_passes_a_test_that_shows_that_code_does_not_raise(run: Run, body: str) -> None:
+    code = f"import time\nasync def test_add():\n    {body}\ndef helper():\n    add()\n"
+    assert found(run, "failable-tests", code, "test_main.py") == []
 
 
 @pytest.mark.parametrize(
@@ -50,6 +79,10 @@ def test_reports_a_test_that_can_not_fail(run: Run, body: str) -> None:
         "assert False",
         "assert add('a') == add('a')",
         "assert KEY == 'app:orders'",
+        # The code looks these up, and an enum's number is what others store or send.
+        "assert codes['NOT_FOUND'] == 404",
+        "assert Status.PAID == 2",
+        "assert orders.Status.PAID == 2",
         "assert MAX > 0",
         "assert A == B",
         "raise NotImplementedError",
@@ -91,25 +124,29 @@ def test_reads_only_what_a_runner_calls(run: Run) -> None:
         def test_order(): return Order()
 
         class Client:
-            def test_connection(self): ping()
+            def test_connection(self): pass
 
         class Orders(unittest.TestCase):
-            def test_add(self): add()
-            def make(self): add()
+            def test_add(self): pass
+            def make(self): pass
 
         class TestOrders:
             name = "a"
-            async def test_add(self): await add()
+            async def test_add(self): pass
+            class TestOpen:
+                def test_add(self): pass
+            class Row:
+                def test_add(self): pass
 
         def outer():
-            def test_inner(): add()
+            def test_inner(): pass
 
         @pytest.mark.skip(reason="later")
         def test_later(): pass
     """
-    assert found(run, "failable-tests", code, "test_main.py") == [14, 19]
+    assert found(run, "failable-tests", code, "test_main.py") == [14, 19, 21]
     # Without a name that pytest collects, only a class says that it is a test.
-    helper = "def test_client(): add()\nclass OrderTest(TestCase):\n    def test_add(self): add()\n"
+    helper = "def test_client(): pass\nclass OrderTest(TestCase):\n    def test_add(self): pass\n"
     assert found(run, "failable-tests", helper, "tests/orders.py") == [3]
     assert found(run, "failable-tests", helper, "orders.py") == []
 
@@ -137,6 +174,8 @@ def test_reads_only_what_a_runner_calls(run: Run) -> None:
         "client.get(BASE)",
         "self.session.post(BASE)",
         "made.get(BASE)",
+        "client = connect_to(BASE); client.get(BASE)",
+        "make_client().get(BASE)",
         "websockets.connect('ws://live.example.com/')",
         "requests.get('HTTP://API.EXAMPLE.COM')",
         "requests.get('http://93.184.215.14/')",
@@ -177,6 +216,9 @@ def test_reports_a_request_without_encryption(run: Run, code: str) -> None:
         "cache.get('http://api.example.com')",
         "made.get('http://api.example.com')",
         "get('http://api.example.com')",
+        # What a session or a cache holds when nothing is there, and what a form sends.
+        "session.get('next', 'http://shop.example.com/')",
+        "client.post('https://api.example.com', 'http://shop.example.com/')",
     ],
 )
 def test_passes_what_stays_inside(run: Run, code: str) -> None:
@@ -245,6 +287,7 @@ def test_reports_a_file_that_handles_only_sigint(run: Run, code: str) -> None:
         "for one in (signal.SIGINT, signal.SIGTERM): signal.signal(one, stop)",
         "signal.signal(signal.SIGINT, signal.SIG_IGN)",
         "signal.signal(signal.SIGINT, signal.SIG_DFL)",
+        "signal.signal(signal.SIGINT, signal.default_int_handler)",
         "signal.signal(signal.SIGHUP, stop)",
         "signal.signal(one, stop)",
         "signal.getsignal(signal.SIGINT)",
@@ -267,6 +310,9 @@ def test_passes_a_file_that_stops_on_sigterm_or_on_nothing(run: Run, code: str) 
         "span.add_event('sent', {'to.email': email})",
         "span.add_event('sent', attributes={'to.email': email})",
         "span.set_attribute(EMAIL, email)",
+        "span.set_attribute(key='user.email', value=email)",
+        "span.set_attribute(SpanAttributes.HTTP_URL, url)",
+        "counter.add(1, {LABEL_USER_ID: one})",
         "span.set_attribute(f'user.{user_id}', 1)",
         "tracer.start_span('order', attributes={'jwt': value})",
         "tracer.start_as_current_span(f'order {order_id}')",
@@ -302,6 +348,14 @@ def test_reports_what_telemetry_must_not_hold(run: Run, code: str) -> None:
         "span.set_attribute('email', True)",
         "span.set_attribute('email', a == b)",
         "span.set_attribute('email', not a)",
+        # A text that the code holds is nobody's.
+        "span.set_attribute('url.query', '')",
+        "span.set_attribute('user.email', '[redacted]')",
+        "span.set_attribute('user.email', None)",
+        # The name of a constant is one key, whatever it holds.
+        "span.set_attribute(SpanAttributes.ENDUSER_ID, one)",
+        "span.set_attributes({SESSION_ID: one})",
+        "tracer.start_as_current_span(Spans.GET_USER_ID)",
         "span.set_attribute('prompt.token', len(tokens))",
         "span.set_attribute(key, one)",
         "span.set_attributes({**more, 'route': one})",
@@ -355,6 +409,14 @@ def waits(run: Run, body: str, name: str = "test_main.py") -> list[int]:
         ("await asyncio.sleep(0.1)\nassert saved() == 1", 1),
         ("time.sleep(wait)\nassert saved()", 1),
         ("if slow:\n    time.sleep(1)\nassert not saved()", 2),
+        # What comes between is more than a look, or the check is about something else.
+        ("time.sleep(1)\nsave()\nassert not calls", 1),
+        ("time.sleep(1)\nrows = load()\nassert not calls", 1),
+        ("time.sleep(1)\nrows = load()", 1),
+        ("time.sleep(1)\nif late():\n    save()\nassert not calls", 1),
+        ("assert load() == 1\ntime.sleep(1)\nassert load() == 2", 2),
+        # The same words, about what it reads anew.
+        ("rows = load()\nassert rows\ntime.sleep(1)\nrows = load()\nassert rows", 3),
         ("with lock:\n    time.sleep(1)\nassert saved()", 2),
         # A loop that only counts.
         ("for _ in range(5):\n    time.sleep(1)\nassert saved()", 2),
@@ -393,6 +455,11 @@ def test_reports_a_fixed_wait(run: Run, body: str, line: int) -> None:
         "time.sleep(1)\nassert a not in calls",
         "time.sleep(1)\nmock.assert_not_called()",
         "time.sleep(1)\nself.assertEqual(calls, [])",
+        "time.sleep(1)\nrows = load()\nassert rows == []",
+        "time.sleep(1)\nrows = load()\nassert not rows.items",
+        "time.sleep(1)\nif thread.error:\n    raise thread.error\nmock.assert_not_called()",
+        # Nothing changed: the same check stands before it.
+        "assert load() == 1\ntime.sleep(1)\nassert load() == 1",
         # The sleep is what gets cut off.
         "await asyncio.wait_for(asyncio.sleep(9), 0.1)",
         "async with asyncio.timeout(0.1):\n    await asyncio.sleep(9)",
@@ -445,6 +512,8 @@ def test_leaves_out_real_services_and_fake_clocks(run: Run) -> None:
     for name in (
         "main.py",
         "tests/integration/test_main.py",
+        "tests/integration_tests/test_main.py",
+        "e2e-tests/test_main.py",
         "tests/test_main_e2e.py",
     ):
         assert waits(run, body, name) == []

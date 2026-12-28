@@ -66,6 +66,6 @@ Three things, in `opentelemetry`, `tracing`, `prometheus` and `metrics`:
 - **A metric** with a label that holds an ID (`user_id`, `request_id`, `order_id`) or personal data.
 - **A name or a key** of a span or a metric that has an ID in it: `format!("order {order_id}")`. A part with few values, `format!("{method} {route}")`, is fine.
 
-Keys are split into words at `.`, `_`, `-` and case changes, and are read in place, from a constant or from a variable with one value. The key must end in the word: a fact about the data (`email.verified`, `password.length`, `next_page_token`) passes, and so does a yes, a no or a count.
+Keys are split into words at `.`, `_`, `-` and case changes, and are read in place, from a constant or from a variable with one value. The key must end in the word: a fact about the data (`email.verified`, `password.length`, `next_page_token`) passes, and so does a yes, a no, a count, a text that the code itself holds, or a `field::Empty`. A constant from another module is read by its name: `trace::URL_FULL`.
 
 An object counts as a span when its name ends in `span`, and as a tracer when its name ends in `tracer`. The rule doesn't read the fields of `#[instrument]`.

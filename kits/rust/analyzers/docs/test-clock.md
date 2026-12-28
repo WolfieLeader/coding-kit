@@ -56,8 +56,9 @@ Reports `std::thread::sleep()` and an awaited `tokio::time::sleep()` in a test, 
 - **A test with a clock that stands still:** `start_paused = true`, or a call of `tokio::time::pause()`. Its sleeps pass at once. `std::thread::sleep()` blocks there too, so don't mix the two.
 - **A sleep of no time,** `Duration::ZERO`.
 - **A pause between two looks at a condition.** A loop that looks only at the clock, at its own count or at the row of a table is a fixed wait.
-- **A wait that shows that nothing came:** the next line is `assert!(calls.is_empty())`, `assert_eq!(calls, 0)` or the like.
+- **A wait that shows that nothing came:** the next check is `assert!(calls.is_empty())`, `assert_eq!(calls, 0)`, `assert_eq!(jobs.try_recv(), Err(Empty))` or the like, also after a look, `let calls = load();`.
+- **A wait that shows that nothing changed:** the same check stands before it and after it.
 - **A sleep that gets cut off,** in `timeout()` or as an arm of `select!`.
 - **A stand-in for slow code:** a closure, an `async` block or a function that sleeps and then asserts nothing.
 
-Files and folders named `integration` or `e2e` are left out. The `tests` folder of a crate is read.
+Files and folders with `integration` or `e2e` in their name, such as `integration_tests`, are left out. The `tests` folder of a crate is read.

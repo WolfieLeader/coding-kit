@@ -51,6 +51,6 @@ def leave_it_to_the_parent():
 
 Reports the first `signal.signal()` or `add_signal_handler()` for `SIGINT` in a file that handles no `SIGTERM`. The signal can come from a list that a loop goes over. A `SIGTERM` that the file only sends, `os.kill(child, signal.SIGTERM)`, handles nothing.
 
-`SIG_IGN` and `SIG_DFL` stop nothing, so they pass. The rule reads one file at a time: register both signals in one place, which is also easier to read.
+`SIG_IGN`, `SIG_DFL` and `default_int_handler` stop nothing, so they pass. The rule reads one file at a time: register both signals in one place, which is also easier to read.
 
 A command that a person runs in a terminal may need only Ctrl+C. Turn the rule off for it with `--allow stop-signal`, or give both signals the same handler.

@@ -10,9 +10,9 @@ use syn::punctuated::Punctuated;
 use syn::spanned::Spanned as _;
 use syn::visit::{self, Visit};
 use syn::{
-    BinOp, Block, Expr, ExprCall, ExprMethodCall, ImplItemConst, ImplItemFn, ItemConst, ItemFn,
-    ItemMod, ItemStatic, Label, Lit, Local, Macro, PatIdent, ReturnType, Stmt, Token, TraitItemFn,
-    Type, UnOp,
+    BinOp, Block, Expr, ExprCall, ExprMethodCall, ImplItemConst, ImplItemFn, Item, ItemConst,
+    ItemFn, ItemMod, ItemStatic, Label, Lit, Local, Macro, Pat, PatIdent, ReturnType, Stmt, Token,
+    TraitItemFn, Type, UnOp,
 };
 
 use crate::macros;
@@ -270,7 +270,8 @@ impl<'a> Visit<'a> for Tests<'a> {
                     .any(|name| last.ident == name)
             })
         });
-        if is_test {
+        // `#[template]` of `rstest_reuse` holds only the cases for other tests.
+        if is_test && !has_attribute(node, "template") {
             self.0.push(node);
         }
     }
@@ -282,8 +283,12 @@ fn tests(source: &Source) -> Vec<&ItemFn> {
     found.0
 }
 
+/// Whether a function has an attribute, also in `#[cfg_attr(windows, ignore)]`.
 fn has_attribute(node: &ItemFn, name: &str) -> bool {
-    node.attrs.iter().any(|attr| attr.path().is_ident(name))
+    node.attrs.iter().any(|attr| {
+        let path = attr.path();
+        path.is_ident(name) || path.is_ident("cfg_attr") && names(attr.meta.to_token_stream(), name)
+    })
 }
 
 /// Whether a function with this name checks something. `checkout()` doesn't.
@@ -306,10 +311,7 @@ fn restates(one: &Expr, other: &Expr) -> bool {
     let is_text =
         matches!(other, Expr::Lit(node) if matches!(node.lit, Lit::Str(_) | Lit::Bool(_)));
     matches!(one, Expr::Path(_))
-        && last_name(one).is_some_and(|name| {
-            name.contains(|letter: char| letter.is_uppercase())
-                && !name.contains(|letter: char| letter.is_lowercase())
-        })
+        && last_name(one).is_some_and(|name| is_constant_name(&name))
         && is_literal(other)
         && !is_text
 }
@@ -436,6 +438,56 @@ fn helpers(source: &Source) -> HashSet<String> {
     }
 }
 
+/// What a test without a check does.
+#[derive(Default)]
+struct Does {
+    /// Something that can panic, or that asks the compiler: `type A = B<C>;` and `let _: fn() = a;`.
+    runs: bool,
+    /// What is left of the assertions can't fail.
+    asserts: bool,
+}
+
+impl Visit<'_> for Does {
+    fn visit_expr(&mut self, node: &Expr) {
+        self.runs |= matches!(
+            node,
+            Expr::Await(_) | Expr::Call(_) | Expr::Index(_) | Expr::MethodCall(_)
+        );
+        visit::visit_expr(self, node);
+    }
+
+    fn visit_macro(&mut self, node: &Macro) {
+        self.asserts |= is_check_name(&macros::name(node));
+        // A subscriber gets it.
+        self.runs |= macros::log(node).is_some();
+        for expr in macros::expressions(node) {
+            self.visit_expr(&expr);
+        }
+    }
+
+    fn visit_local(&mut self, node: &Local) {
+        self.runs |= matches!(node.pat, Pat::Type(_));
+        visit::visit_local(self, node);
+    }
+
+    fn visit_item(&mut self, node: &Item) {
+        self.runs |= !matches!(node, Item::Use(_));
+    }
+}
+
+/// Whether a test without a check runs code, and doesn't look as if it checked something.
+///
+/// On public code most of these show on purpose that nothing panics, or that something compiles. Go's
+/// `unfailabletest` draws the same line.
+fn only_runs(block: &Block, imports: &Imports) -> bool {
+    let mut does = Does::default();
+    does.visit_block(block);
+    // A pause stands where the check should be, unless the clock is what the test tries out.
+    does.runs
+        && !does.asserts
+        && (is_paused(block.to_token_stream()) || Waits::of(block, imports, None).is_empty())
+}
+
 fn failable_tests(source: &Source) -> Vec<Report> {
     let tests = tests(source);
     if tests.is_empty() {
@@ -456,6 +508,7 @@ fn failable_tests(source: &Source) -> Vec<Report> {
                 && !has_attribute(test, "should_panic")
                 && !has_attribute(test, "ignore")
                 && !Checks::is_in(&test.block, &source.imports, &helpers)
+                && !only_runs(&test.block, &source.imports)
         })
         .map(|test| {
             let name = name_of(&test.sig.ident);
@@ -627,27 +680,35 @@ fn is_inside(host: &str) -> bool {
 }
 
 /// Whether this is a client, by how it is made or by its name.
-fn is_client(expr: &Expr, values: &Values, imports: &Imports) -> bool {
-    let held = values.held(expr);
-    let made = called(held, imports);
-    if let Some(path) = made {
-        return path.ends_with("Request::builder")
-            || path
-                .split("::")
-                .next()
-                .is_some_and(|first| CLIENTS.contains(&first));
-    }
-    let name = match held {
-        // `Client::builder().build()?`, and the `client()` of `self.client()`
-        Expr::MethodCall(node) if is_client(&node.receiver, values, imports) => return true,
-        Expr::MethodCall(node) => Some(name_of(&node.method)),
-        _ => last_name(bare(expr)),
-    };
-    name.is_some_and(|name| {
-        words(&name)
+fn is_client(expr: &Expr, values: &Values, imports: &Imports, depth: usize) -> bool {
+    let is_name = |name: &str| {
+        words(name)
             .last()
             .is_some_and(|last| CLIENT_NAMES.contains(&last.as_str()))
-    })
+    };
+    let expr = bare(expr);
+    if last_name(expr).is_some_and(|name| is_name(&name)) {
+        return true;
+    }
+    // `let orders = orders.lock()` leads back to itself.
+    if depth == DEEPEST {
+        return false;
+    }
+    let held = values.held(expr);
+    match held {
+        // `Client::builder().build()?`, and the `client()` of `self.client()`
+        Expr::MethodCall(node) => {
+            is_name(&name_of(&node.method)) || is_client(&node.receiver, values, imports, depth + 1)
+        }
+        _ => called(held, imports).is_some_and(|path| {
+            path.ends_with("Request::builder")
+                || is_name(last_part(&path))
+                || path
+                    .split("::")
+                    .next()
+                    .is_some_and(|first| CLIENTS.contains(&first))
+        }),
+    }
 }
 
 fn plain_http(source: &Source) -> Vec<Report> {
@@ -656,24 +717,22 @@ fn plain_http(source: &Source) -> Vec<Report> {
     }
     let mut found = Vec::new();
     Walk::file(source, false, |node, values| {
-        let args = match node {
-            Node::Expr(Expr::MethodCall(node))
-                if OPENS.contains(&name_of(&node.method).as_str())
-                    && is_client(&node.receiver, values, &source.imports) =>
-            {
-                &node.args
+        let (opens, owner, args) = match node {
+            Node::Expr(Expr::MethodCall(node)) => {
+                (name_of(&node.method), &*node.receiver, &node.args)
             }
-            Node::Expr(expr @ Expr::Call(node))
-                if called(expr, &source.imports)
-                    .is_some_and(|path| OPENS.contains(&last_part(&path)))
-                    && is_client(expr, values, &source.imports) =>
-            {
-                &node.args
+            Node::Expr(expr @ Expr::Call(node)) => {
+                let path = called(expr, &source.imports).unwrap_or_default();
+                (last_part(&path).to_owned(), expr, &node.args)
             }
             _ => return true,
         };
+        if !OPENS.contains(&opens.as_str()) || !is_client(owner, values, &source.imports, 0) {
+            return true;
+        }
         // `client.request(Method::POST, url)` has it in the second place.
-        for address in args.iter().take(2) {
+        let places = if opens == "request" { 2 } else { 1 };
+        for address in args.iter().take(places) {
             if let Some((scheme, host)) = plain_address(&text(address, values, 0))
                 && !is_inside(&host)
             {
@@ -712,6 +771,9 @@ fn stop_signal(source: &Source) -> Vec<Report> {
             let path = full_path(&node.path, &source.imports);
             handles_term |=
                 path.ends_with("SignalKind::terminate") || last_part(&path) == "SIGTERM";
+        }
+        if let Expr::MethodCall(node) = expr {
+            return !SENDS.contains(&name_of(&node.method).as_str());
         }
         let Some(path) = called(expr, &source.imports) else {
             return true;
@@ -768,12 +830,18 @@ fn is_unbounded(key: &str) -> bool {
     }
 }
 
+/// Whether this names a constant. It holds one text, whatever its name says: `trace::ENDUSER_ID`.
+fn is_constant_name(name: &str) -> bool {
+    name.contains(|letter: char| letter.is_uppercase())
+        && !name.contains(|letter: char| letter.is_lowercase())
+}
+
 /// The variable that makes a name or a key a new one each time: `order_id` in `format!("order {order_id}")`.
 /// What a function makes of one is another value.
 fn dynamic(expr: &Expr) -> Option<String> {
     let expr = bare(expr);
     let name = match expr {
-        Expr::Path(_) => last_name(expr)?,
+        Expr::Path(_) => last_name(expr).filter(|name| !is_constant_name(name))?,
         Expr::Field(node) => {
             let name = last_name(expr)?;
             last_name(&node.base).map_or_else(|| name.clone(), |owner| format!("{owner}.{name}"))
@@ -792,10 +860,12 @@ fn dynamic(expr: &Expr) -> Option<String> {
     (is_id || is_unbounded(&name) || is_personal(&name)).then_some(name)
 }
 
-/// Whether a value is a yes, a no or a count, whatever its key is.
+/// Whether a value is a yes, a no, a count or a text of the code itself, whatever its key is.
 fn is_fact(value: &Expr) -> bool {
     match value {
-        Expr::Lit(node) => matches!(node.lit, Lit::Bool(_) | Lit::Int(_)),
+        Expr::Lit(_) => true,
+        // `tracing::field::Empty` is filled later, by a `record`.
+        Expr::Path(_) => last_name(value).is_some_and(|name| name == "Empty"),
         Expr::Unary(node) => matches!(node.op, UnOp::Not(_)),
         Expr::Cast(node) => is_fact(&node.expr),
         Expr::Binary(node) => matches!(
@@ -943,7 +1013,8 @@ impl Telemetry<'_> {
     }
 
     fn key(&mut self, expr: &Expr, value: Option<&Expr>, on: On, values: &Values) {
-        if let Some(key) = literal_text(values.held(expr)) {
+        let constant = || last_name(expr).filter(|name| is_constant_name(name));
+        if let Some(key) = literal_text(values.held(expr)).or_else(constant) {
             if !value.is_some_and(is_fact) {
                 self.checked(&key, expr.span(), on);
             }
@@ -1080,7 +1151,7 @@ fn is_paused(tokens: TokenStream) -> bool {
     })
 }
 
-/// Whether this is `0`, `false`, `None`, `""`, `[]` or `vec![]`.
+/// Whether this is `0`, `false`, `None`, `Err(Empty)`, `""`, `[]` or `vec![]`.
 fn is_nothing(expr: &Expr) -> bool {
     match bare(expr) {
         Expr::Lit(node) => match &node.lit {
@@ -1092,8 +1163,23 @@ fn is_nothing(expr: &Expr) -> bool {
         Expr::Array(node) => node.elems.is_empty(),
         Expr::Macro(node) => macros::name(&node.mac) == "vec" && node.mac.tokens.is_empty(),
         node @ Expr::Path(_) => last_name(node).is_some_and(|name| name == "None"),
+        Expr::Call(node) => last_name(&node.func).is_some_and(|name| name == "Err"),
         _ => false,
     }
+}
+
+/// Whether this is `matches!(jobs.try_recv(), Err(_))`.
+fn matches_nothing(node: &Macro) -> bool {
+    let pattern = |input: ParseStream<'_>| {
+        input.parse::<Expr>()?;
+        input.parse::<Token![,]>()?;
+        input.parse::<TokenStream>()
+    };
+    macros::name(node) == "matches"
+        && pattern.parse2(node.tokens.clone()).is_ok_and(|pattern| {
+            let first = pattern.into_iter().next();
+            matches!(first, Some(TokenTree::Ident(name)) if name == "Err" || name == "None")
+        })
 }
 
 /// Whether a statement checks that something didn't happen: no signal says so, and a test has to wait.
@@ -1110,11 +1196,44 @@ fn expects_nothing(statement: &Stmt) -> bool {
                 ["is_empty", "is_err", "is_none", "is_pending"].contains(&name.as_str())
             }
             Expr::Binary(node) => matches!(node.op, BinOp::Eq(_)) && is_nothing(&node.right),
+            Expr::Macro(node) => matches_nothing(&node.mac),
             _ => false,
         },
         ("assert_eq", [left, right, ..]) => is_nothing(left) || is_nothing(right),
         _ => false,
     }
+}
+
+/// Whether a name stands somewhere in the code.
+fn names(tokens: TokenStream, wanted: &str) -> bool {
+    tokens.into_iter().any(|token| match token {
+        TokenTree::Ident(name) => name == wanted,
+        TokenTree::Group(group) => names(group.stream(), wanted),
+        _ => false,
+    })
+}
+
+/// Whether the check after the statement at `at` shows that nothing came, or that nothing changed.
+fn shows_nothing(block: &Block, at: usize) -> bool {
+    let (before, rest) = block.stmts.split_at(at + 1);
+    let Some(mut check) = rest.first() else {
+        return false;
+    };
+    let is_assert =
+        matches!(check, Stmt::Macro(node) if macros::name(&node.mac).starts_with("assert"));
+    let text = |node: &Stmt| node.to_token_stream().to_string();
+    // The same check stands before the wait too.
+    if is_assert && before.iter().any(|node| text(node) == text(check)) {
+        return true;
+    }
+    // `let rows = load();` looks, and the next statement about `rows` checks.
+    if let Stmt::Local(node) = check
+        && let Some(name) = pattern_name(&node.pat)
+    {
+        let about = |node: &&Stmt| names(node.to_token_stream(), &name);
+        check = rest[1..].iter().find(about).unwrap_or(check);
+    }
+    expects_nothing(check)
 }
 
 /// Whether a sleep lasts no time: `Duration::ZERO` and `Duration::from_millis(0)`.
@@ -1130,14 +1249,30 @@ fn is_zero(duration: &Expr) -> bool {
 struct Waits<'a> {
     imports: &'a Imports,
     loops: Vec<&'a Expr>,
-    /// The statement after the one that is read.
-    next: Option<&'a Stmt>,
+    /// The block that is read, and the place in it.
+    place: Option<(&'a Block, usize)>,
     /// In a function that no runner calls, where its last assertion stands. A sleep after it is no wait.
     until: Option<LineColumn>,
     found: Vec<(Span, &'static str)>,
 }
 
 impl<'a> Waits<'a> {
+    fn of(
+        block: &'a Block,
+        imports: &'a Imports,
+        until: Option<LineColumn>,
+    ) -> Vec<(Span, &'static str)> {
+        let mut waits = Self {
+            imports,
+            loops: Vec::new(),
+            place: None,
+            until,
+            found: Vec::new(),
+        };
+        waits.visit_block(block);
+        waits.found
+    }
+
     /// Reads code that runs beside the test.
     fn inner(&mut self, block: &'a Block) {
         if let Some(last) = last_assert(block) {
@@ -1152,7 +1287,9 @@ impl<'a> Waits<'a> {
             && called(expr, self.imports).is_some_and(|path| path == wanted)
             && !node.args.first().is_none_or(is_zero)
             && self.until.is_none_or(|until| expr.span().start() < until)
-            && !self.next.is_some_and(expects_nothing)
+            && !self
+                .place
+                .is_some_and(|(block, at)| shows_nothing(block, at))
             && !self.loops.iter().any(|one| Polling::new(one).polls())
         {
             self.found.push((expr.span(), wanted));
@@ -1162,12 +1299,12 @@ impl<'a> Waits<'a> {
 
 impl<'a> Visit<'a> for Waits<'a> {
     fn visit_block(&mut self, node: &'a Block) {
-        let outer = self.next;
+        let outer = self.place;
         for (at, statement) in node.stmts.iter().enumerate() {
-            self.next = node.stmts.get(at + 1);
+            self.place = Some((node, at));
             self.visit_stmt(statement);
         }
-        self.next = outer;
+        self.place = outer;
     }
 
     fn visit_expr(&mut self, node: &'a Expr) {
@@ -1428,7 +1565,7 @@ fn skips(block: &Block) -> bool {
 }
 
 fn test_clock(source: &Source) -> Vec<Report> {
-    let mut parts = source.path.trim_end_matches(".rs").split(['/', '_']);
+    let mut parts = source.path.trim_end_matches(".rs").split(['/', '_', '-']);
     if !source.text.contains("sleep") || parts.any(|part| REAL.contains(&part)) {
         return Vec::new();
     }
@@ -1447,15 +1584,7 @@ fn test_clock(source: &Source) -> Vec<Report> {
         if test.is_none() && until.is_none() || is_paused(tokens) {
             continue;
         }
-        let mut waits = Waits {
-            imports: &source.imports,
-            loops: Vec::new(),
-            next: None,
-            until,
-            found: Vec::new(),
-        };
-        waits.visit_block(function.body);
-        for (span, name) in waits.found {
+        for (span, name) in Waits::of(function.body, &source.imports, until) {
             let instead = if name == "tokio::time::sleep" {
                 "or run the test with start_paused = true"
             } else {

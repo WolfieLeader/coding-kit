@@ -6,7 +6,6 @@ import re
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
-from itertools import pairwise
 from pathlib import PurePath
 
 from coding_kit.names import is_personal, words
@@ -80,6 +79,11 @@ _CHECKS = frozenset({
 })  # fmt: skip
 # Another file whose functions check for the tests: `from tests.helpers import run_case`.
 _HELPERS = frozenset({"conftest", "harness", "helper", "helpers", "test", "testing", "tests"})  # fmt: skip
+# What can raise. A test with one of these shows at least that it doesn't.
+_RUNS = (
+    ast.Attribute, ast.AsyncWith, ast.Await, ast.BinOp, ast.Call, ast.ClassDef, ast.Import, ast.ImportFrom,
+    ast.Subscript, ast.With,
+)  # fmt: skip
 
 
 def _is_check_name(name: str) -> bool:
@@ -96,13 +100,25 @@ def _is_constant(node: ast.expr) -> bool:
     )
 
 
+def _is_named_constant(node: ast.expr) -> bool:
+    """Says whether this is `PORT` or `config.PORT`. `Status.PAID` is an enum's, whose number others store or send."""
+    match node:
+        case ast.Name(id=name):
+            return name.isupper()
+        case ast.Attribute(value=owner, attr=name):
+            of = last_name(owner) or ""
+            return name.isupper() and (not of[:1].isupper() or of.isupper())
+        case _:
+            return False
+
+
 def _is_same(left: ast.expr, right: ast.expr) -> bool:
     """Says whether two values are always the same: `x` and `x`, `1` and `1`, or `PORT` and `8080`."""
     if _is_constant(left) and _is_constant(right):
         return True
     for one, other in ((left, right), (right, left)):
         # A named text is a key that others read, so a test may pin it.
-        if (name := last_name(one)) and name.isupper() and _is_constant(other):
+        if _is_named_constant(one) and _is_constant(other):
             return not isinstance(other, ast.Constant) or not isinstance(
                 other.value, str | bool | None
             )
@@ -192,19 +208,50 @@ def _is_fixture(function: Function) -> bool:
 
 def _tests(source: Source) -> Iterator[Function]:
     """Gives the functions that a runner calls as tests."""
-    stem = PurePath(source.path).stem
-    is_collected = stem.startswith("test") or stem.endswith("_test")
-    for owner in source.tree.body:
-        body = [owner] if is_collected else []
-        if isinstance(owner, ast.ClassDef):
-            body = owner.body if _is_test_class(owner) else []
+
+    def within(body: list[ast.stmt], *, is_collected: bool) -> Iterator[Function]:
         for node in body:
-            if (
-                isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+            if isinstance(node, ast.ClassDef):
+                if _is_test_class(node):
+                    yield from within(node.body, is_collected=True)
+            elif (
+                is_collected
+                and isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
                 and node.name.startswith("test")
                 and not _is_fixture(node)
             ):
                 yield node
+
+    stem = PurePath(source.path).stem
+    is_collected = stem.startswith("test") or stem.endswith("_test")
+    yield from within(source.tree.body, is_collected=is_collected)
+
+
+def _only_runs(source: Source, test: Function) -> bool:
+    """Says whether a test without a check runs code, and doesn't look as if it checked something.
+
+    On public code most of these show on purpose that nothing raises. Go's unfailabletest draws the same line.
+    """
+    nodes = list(own_nodes(test))
+    # What is left of the assertions can't fail, and a pause stands where the check should be.
+    pretends = any(
+        isinstance(node, ast.Assert)
+        or isinstance(node, ast.Call)
+        and (name := last_name(node.func))
+        and (_is_check_name(name) or name == "wait_for_timeout")
+        for node in nodes
+    )
+    return (
+        any(
+            isinstance(node, _RUNS)
+            # `@njit` compiles the function under it.
+            or isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+            and node.decorator_list
+            for node in nodes
+        )
+        and not pretends
+        and next(_waits(source, test), None) is None
+    )
 
 
 def _failable_tests(source: Source) -> Iterator[Report]:
@@ -212,7 +259,7 @@ def _failable_tests(source: Source) -> Iterator[Report]:
         return
     checks = _checks(source)
     for test in _tests(source):
-        if checks.any_in(test):
+        if checks.any_in(test) or _only_runs(source, test):
             continue
         yield source.at(
             test,
@@ -230,6 +277,8 @@ _OPENS = frozenset({
     "AsyncClient", "Client", "ClientSession", "Request", "WebSocketApp", "connect", "create_connection", "delete",
     "get", "head", "options", "patch", "post", "put", "request", "stream", "urlopen", "urlretrieve", "ws_connect",
 })  # fmt: skip
+# They take the method first: `requests.request("POST", url)`.
+_TAKE_METHOD = frozenset({"Request", "request", "stream", "urlopen"})
 # What the variable of a client is called, where the code doesn't show how it is made.
 _CLIENT_NAMES = frozenset({"client", "http", "session"})
 # A part of a text that the code doesn't show.
@@ -299,29 +348,32 @@ def _text(
 def _is_client(node: ast.expr, values: Values, imported: dict[str, str]) -> bool:
     """Says whether this is a client, by how it is made or by its name."""
     made = _held(node, values)
-    if isinstance(made, ast.Call):
-        return (full_name(made.func, imported) or "").startswith(_CLIENTS)
-    return words(last_name(node) or "")[-1] in _CLIENT_NAMES
+    maker = full_name(made.func, imported) if isinstance(made, ast.Call) else None
+    if maker and maker.startswith(_CLIENTS):
+        return True
+    named = node.func if isinstance(node, ast.Call) else node
+    return words(last_name(named) or "")[-1] in _CLIENT_NAMES
 
 
 def _plain_http(source: Source) -> Iterator[Report]:
     if source.is_test or "://" not in source.text:
         return
     for call, values in _calls(source):
-        if last_name(call.func) not in _OPENS:
+        opens = last_name(call.func)
+        if opens not in _OPENS:
             continue
         if not (full_name(call.func, source.imports) or "").startswith(_CLIENTS) and (
             not isinstance(call.func, ast.Attribute)
             or not _is_client(call.func.value, values, source.imports)
         ):
             continue
-        # `requests.request("POST", url)` has it in the second place.
         named = [
             given.value
             for given in call.keywords
             if given.arg in {"base_url", "uri", "url"}
         ]
-        for address in [*call.args[:2], *named]:
+        places = 2 if opens in _TAKE_METHOD else 1
+        for address in [*call.args[:places], *named]:
             found = _PLAIN.match(_text(address, values))
             if found and not _is_inside(found[2]):
                 yield source.at(
@@ -373,7 +425,8 @@ def _stop_signal(source: Source) -> Iterator[Report]:
             continue
         caught, handler = call.args[:2]
         # The default stops the program, and a worker leaves Ctrl+C to its parent.
-        if (full_name(handler, source.imports) or "").startswith("signal.SIG_"):
+        default = ("signal.SIG_", "signal.default_int_handler")
+        if (full_name(handler, source.imports) or "").startswith(default):
             continue
         if isinstance(caught, ast.Name):
             caught = _held(loops.get(caught.id, caught), values) or caught
@@ -445,6 +498,9 @@ def _dynamic(node: ast.expr | None) -> str | None:
     """Gives the variable that makes a name or a key a new one each time: `order_id` in `f"order {order_id}"`."""
     for piece in _pieces(node) if node else ():
         name = last_name(piece) or ""
+        # `SpanAttributes.ENDUSER_ID` is a constant, and one name.
+        if name.isupper():
+            continue
         if isinstance(piece, ast.Attribute) and (owner := last_name(piece.value)):
             name = f"{owner}.{name}"
         if (
@@ -457,9 +513,9 @@ def _dynamic(node: ast.expr | None) -> str | None:
 
 
 def _is_fact(value: ast.expr | None) -> bool:
-    """Says whether a value is a yes, a no or a count, whatever its key is."""
+    """Says whether a value is a yes, a no, a count or a text of the code itself, whatever its key is."""
     match value:
-        case ast.Constant(value=bool() | int()) | ast.Compare():
+        case ast.Constant() | ast.Compare():
             return True
         case ast.UnaryOp(op=ast.Not()):
             return True
@@ -495,8 +551,8 @@ class _Telemetry:
         elif owner is None:
             return
         elif self._ends_in(owner, frozenset({"span"})):
-            if method == "set_attribute" and len(call.args) == 2:
-                yield from self._key(*call.args, is_metric=False)
+            if method == "set_attribute" and (key := _argument(call, 0, "key")):
+                yield from self._key(key, _argument(call, 1, "value"), is_metric=False)
             elif method == "set_attributes":
                 yield from self._keys(_argument(call, 0, "attributes"))
             elif method == "add_event":
@@ -538,14 +594,17 @@ class _Telemetry:
         self, node: ast.expr, value: ast.expr | None, *, is_metric: bool
     ) -> Iterator[Report]:
         named = _held(node, self.values)
-        if not isinstance(named, ast.Constant):
+        if isinstance(named, ast.Constant):
+            key = str(named.value)
+        elif (constant := last_name(node)) and constant.isupper():
+            key = constant
+        else:
             if found := _dynamic(node):
                 yield self.source.at(
                     node,
                     f"{found} makes a new key for each value: give it a fixed key, and put {found} in the value",
                 )
             return
-        key = str(named.value)
         if _is_fact(value):
             return
         if is_metric and _is_unbounded(key):
@@ -622,6 +681,39 @@ def _expects_nothing(node: ast.stmt) -> bool:
             )
         case _:
             return False
+
+
+def _only_raises(node: ast.stmt) -> bool:
+    """Says whether this is `if thread.error: raise thread.error`."""
+    return isinstance(node, ast.If) and all(
+        isinstance(one, ast.Raise) for one in [*node.body, *node.orelse]
+    )
+
+
+def _shows_nothing(block: list[ast.stmt], at: int) -> bool:
+    """Says whether the check after a wait shows that nothing came, or that nothing changed."""
+    rest = [node for node in block[at + 1 :] if not _only_raises(node)]
+    if not rest:
+        return False
+    check = rest[0]
+    # The same check stands before the wait too.
+    if isinstance(check, ast.Assert) and ast.dump(check) in map(ast.dump, block[:at]):
+        return True
+    if isinstance(check, ast.Assign) and isinstance(check.targets[0], ast.Name):
+        # `rows = load()` looks, and the next statement about `rows` checks.
+        name = check.targets[0].id
+        check = next(
+            (
+                node
+                for node in rest[1:]
+                if any(
+                    isinstance(one, ast.Name) and one.id == name
+                    for one in ast.walk(node)
+                )
+            ),
+            check,
+        )
+    return _expects_nothing(check)
 
 
 @dataclass(frozen=True, slots=True)
@@ -765,12 +857,15 @@ def _waits(source: Source, function: Function) -> Iterator[tuple[ast.Call, str]]
         for node in ast.walk(function)
         for child in ast.iter_child_nodes(node)
     }
-    # What comes right after each statement.
-    after: dict[ast.AST, ast.stmt] = {}
-    for node in ast.walk(function):
-        for _, block in ast.iter_fields(node):
-            if isinstance(block, list):
-                after |= dict(pairwise(block))
+    # Where each statement stands.
+    places: dict[ast.AST, tuple[list[ast.stmt], int]] = {
+        node: (block, at)
+        for owner in ast.walk(function)
+        for _, block in ast.iter_fields(owner)
+        if isinstance(block, list)
+        for at, node in enumerate(block)
+        if isinstance(node, ast.stmt)
+    }
     for call in own_nodes(function):
         if not isinstance(call, ast.Call):
             continue
@@ -787,7 +882,7 @@ def _waits(source: Source, function: Function) -> Iterator[tuple[ast.Call, str]]
         if any(_has_limit(node) or isinstance(node, ast.Lambda) for node in around):
             continue
         statement = next(node for node in around if isinstance(node, ast.stmt))
-        if statement in after and _expects_nothing(after[statement]):
+        if _shows_nothing(*places[statement]):
             continue
         if any(
             isinstance(node, ast.For | ast.AsyncFor | ast.While)
@@ -813,7 +908,7 @@ def _test_clock(source: Source) -> Iterator[Report]:
         not source.is_test
         or "sleep" not in source.text
         or any(clock in source.text for clock in _FAKE_CLOCKS)
-        or not _REAL.isdisjoint([*path.parts, *path.stem.split("_")])
+        or not _REAL.isdisjoint(re.split(r"[/_-]", path.with_suffix("").as_posix()))
     ):
         return
     checks = _checks(source)

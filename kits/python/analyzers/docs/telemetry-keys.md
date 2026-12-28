@@ -60,6 +60,6 @@ Three things, in OpenTelemetry and `prometheus_client`:
 - **A metric** with a label that holds an ID (`user_id`, `request_id`, `order_id`) or personal data.
 - **A name or a key** of a span or a metric that has an ID in it: `f"order {order_id}"`. A part with few values, `f"{method} {route}"`, is fine.
 
-Keys are split into words at `.`, `_`, `-` and case changes, and are read in place or from a variable with one value. The key must end in the word: a fact about the data (`email.verified`, `password.length`, `next_page_token`) passes, and so does a yes, a no or a count.
+Keys are split into words at `.`, `_`, `-` and case changes, and are read in place or from a variable with one value. The key must end in the word: a fact about the data (`email.verified`, `password.length`, `next_page_token`) passes, and so does a yes, a no, a count or a text that the code itself holds: `span.set_attribute("url.query", "")`. A constant from another module is read by its name: `SpanAttributes.HTTP_URL`.
 
 An object counts as a span when its name ends in `span`, and as a metric when its name ends in `counter`, `gauge`, `histogram` or `metric`, or when the code shows how it is made.

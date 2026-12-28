@@ -30,14 +30,13 @@ fn in_test(body: &str) -> String {
 fn reports_a_test_that_can_not_fail() {
     for body in [
         "",
-        "add(\"book\");",
-        "let _ = add(\"book\");",
-        "println!(\"{}\", add(\"book\"));",
-        "let all = vec![add(\"book\")];",
-        "checkout();",
-        "quiet();",
-        "order.add();",
-        "(self.run)();",
+        "let order = 1;",
+        "println!(\"added\");",
+        "add(\"book\"); std::thread::sleep(WAIT);",
+        "add(\"book\"); tokio::time::sleep(WAIT).await;",
+        "add(\"book\"); assert!(true);",
+        "quiet(); assert!(true);",
+        "(self.run)(); assert!(true);",
         "assert!(true);",
         "assert!(1 == 1);",
         "assert!(order.id == order.id);",
@@ -51,6 +50,40 @@ fn reports_a_test_that_can_not_fail() {
         assert_eq!(
             found("failable-tests", "main.rs", &in_test(body)),
             [2],
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn passes_a_test_that_shows_that_code_does_not_panic() {
+    for body in [
+        "add(\"book\");",
+        "let _ = add(\"book\");",
+        "println!(\"{}\", add(\"book\"));",
+        "let all = vec![add(\"book\")];",
+        "checkout();",
+        "quiet();",
+        "order.add();",
+        "(self.run)();",
+        "add(\"book\").await;",
+        "let first = orders[0];",
+        "tracing::info!(id = 1, \"added\");",
+        "tokio::time::pause(); tokio::time::sleep(LONGEST).await;",
+        // They ask the compiler.
+        "type Orders<'a> = Stream<'a, Order>;",
+        "fn takes(_: &dyn Order) {}",
+        "#[derive(Order)] struct Late<T: Order>(T);",
+        "let _: fn(&str) -> u8 = add;",
+        "add(\"book\"); std::thread::sleep(Duration::ZERO);",
+        // A stand-in for slow code waits, and the test doesn't.
+        "run(|| std::thread::sleep(WAIT));",
+        "run(async { tokio::time::sleep(WAIT).await });",
+        "fn slow() { std::thread::sleep(WAIT); } run(slow);",
+    ] {
+        assert_eq!(
+            found("failable-tests", "main.rs", &in_test(body)),
+            NONE,
             "{body}"
         );
     }
@@ -96,14 +129,16 @@ fn passes_a_test_that_can_fail() {
 #[test]
 fn reads_only_what_a_runner_calls() {
     let code = "
-#[tokio::test] async fn a() { add().await; }
-#[rstest] fn b() { add(); }
-#[test] fn c() -> () { add(); }
-#[test] fn d() -> Result<(), Error> { add(); Ok(()) }
-#[test] #[should_panic] fn e() { add(); }
-#[test] #[ignore] fn f() { add(); }
-#[cfg(test)] fn g() { add(); }
-fn h() { add(); }
+#[tokio::test] async fn a() {}
+#[rstest] fn b() {}
+#[test] fn c() -> () {}
+#[test] fn d() -> Result<(), Error> { Ok(()) }
+#[test] #[should_panic] fn e() {}
+#[test] #[ignore] fn f() {}
+#[cfg(test)] fn g() {}
+fn h() {}
+#[test] #[cfg_attr(windows, ignore)] fn j() {}
+#[template] #[rstest] #[case(1)] fn i(#[case] item: u8) {}
 ";
     assert_eq!(found("failable-tests", "tests/orders.rs", code), [2, 3, 4]);
 }
@@ -130,6 +165,9 @@ fn reports_a_request_without_encryption() {
         "Client::new().get(BASE);",
         "Client::builder().timeout(limit).build()?.get(BASE);",
         "let web = Client::new(); web.get(BASE);",
+        "let client = client.clone(); client.get(BASE);",
+        "let client = make_client(); client.get(BASE);",
+        "make_client().get(BASE);",
         "client.get(format!(\"{BASE}/orders\"));",
         "client.get(&format!(\"{}/orders/{}\", BASE, id));",
         "client.get(format!(\"{0}/orders/{0}\", BASE));",
@@ -185,6 +223,10 @@ fn passes_what_stays_inside() {
         "let url = \"http://a.example.com\"; let url = load(); client.get(url);",
         "let mut url = \"http://a.example.com\"; client.get(url);",
         "let url = format!(\"{url}/\"); client.get(url);",
+        // Each leads back to itself.
+        "let names = names.lock(); names.get(\"http://api.example.com\");",
+        "let a = b.x(); let b = a.y(); a.get(\"http://api.example.com\");",
+        "session.get(\"next\", \"http://shop.example.com/\");",
         "names.get(\"http://www.w3.org/2005/Atom\");",
         "client.header(\"a\", \"http://api.example.com\");",
         "let names = HashMap::new(); names.get(\"http://api.example.com\");",
@@ -215,6 +257,7 @@ fn reports_a_file_that_handles_only_sigint() {
         "tokio::select! { _ = signal::ctrl_c() => {}, _ = done => {} }",
         "signal::unix::signal(SignalKind::interrupt())?;",
         "signal::ctrl_c().await; kill(child, Signal::SIGTERM);",
+        "signal::ctrl_c().await; child.send_signal(Signal::SIGTERM);",
         "signal::ctrl_c().await; signal::ctrl_c().await;",
     ] {
         let code = format!(
@@ -249,6 +292,8 @@ fn reports_what_telemetry_must_not_hold() {
         "span.set_attribute(KeyValue::new(\"user.email\", email));",
         "span.set_attribute(KeyValue::new(EMAIL, email));",
         "span.set_attribute(\"userEmail\", email);",
+        "span.set_attribute(KeyValue::new(trace::URL_FULL, url));",
+        "orders.add(1, &[KeyValue::new(LABEL_USER_ID, id)]);",
         "span.record(\"password\", &value);",
         "tracing::Span::current().record(\"jwt\", value);",
         "cx.span().set_attributes([KeyValue::new(\"url.full\", url)]);",
@@ -290,6 +335,14 @@ fn passes_a_key_with_few_values() {
         "span.set_attribute(KeyValue::new(\"email\", true));",
         "span.set_attribute(KeyValue::new(\"email\", a == b));",
         "span.set_attribute(KeyValue::new(\"email\", !a));",
+        // A text that the code holds is nobody's, and an empty field is filled later.
+        "span.set_attribute(KeyValue::new(\"url.query\", \"\"));",
+        "span.set_attribute(KeyValue::new(\"user.email\", \"[redacted]\"));",
+        "info_span!(\"order\", client.ip = field::Empty);",
+        "info_span!(\"order\", client.ip = tracing::field::Empty);",
+        // The name of a constant is one key, whatever it holds.
+        "span.set_attribute(KeyValue::new(trace::ENDUSER_ID, id));",
+        "tracer.start(GET_USER_ID);",
         "span.set_attribute(KeyValue::new(\"email\", user.is_known()));",
         "span.set_attribute(KeyValue::new(\"prompt.token\", tokens.len() as i64));",
         "span.set_attribute(KeyValue::new(key, value));",
@@ -351,6 +404,23 @@ fn reports_a_fixed_wait() {
             1,
         ),
         ("if slow {\nsleep(WAIT).await;\n}\nassert!(!saved());", 2),
+        // What comes between is more than a look, or the check is about something else.
+        ("sleep(WAIT).await;\nsave();\nassert!(calls.is_empty());", 1),
+        (
+            "sleep(WAIT).await;\nlet rows = load();\nassert!(calls.is_empty());",
+            1,
+        ),
+        ("sleep(WAIT).await;\nlet rows = load();", 1),
+        (
+            "assert_eq!(load(), 1);\nsleep(WAIT).await;\nassert_eq!(load(), 2);",
+            2,
+        ),
+        ("sleep(WAIT).await;\nassert!(matches!(load(), Ok(_)));", 1),
+        // The same words, about what it reads anew.
+        (
+            "let rows = load();\nassert!(rows.is_full());\nsleep(WAIT).await;\nlet rows = load();\nassert!(rows.is_full());",
+            3,
+        ),
         ("sleep(WAIT).await;\nadd();", 1),
         ("sleep(WAIT).await;\nprintln!(\"{}\", 0);", 1),
         // A loop that only counts.
@@ -436,6 +506,13 @@ fn passes_a_wait_with_a_reason() {
         "sleep(WAIT).await; assert_eq!(calls, []);",
         "sleep(WAIT).await; assert_eq!(false, saved());",
         "sleep(WAIT).await; assert_eq!(text, \"\");",
+        "sleep(WAIT).await; assert_eq!(jobs.try_recv(), Err(Empty));",
+        "sleep(WAIT).await; assert!(matches!(jobs.try_recv(), Err(Empty)));",
+        "sleep(WAIT).await; assert!(matches!(jobs.next(), None));",
+        "sleep(WAIT).await; let rows = load().await; assert!(rows.is_empty());",
+        "sleep(WAIT).await; let early = task.is_finished(); go(); assert!(!early, \"early\");",
+        // Nothing changed: the same check stands before it.
+        "assert_eq!(load(), 1); sleep(WAIT).await; assert_eq!(load(), 1);",
         // The sleep is what gets cut off, or a limit.
         "timeout(LIMIT, sleep(WAIT)).await;",
         "timeout(LIMIT, async { sleep(WAIT).await }).await;",
@@ -488,4 +565,5 @@ fn reads_what_a_test_file_checks() {
         NONE
     );
     assert_eq!(found("test-clock", "tests/orders_e2e.rs", &code), NONE);
+    assert_eq!(found("test-clock", "e2e-tests/src/orders.rs", &code), NONE);
 }
