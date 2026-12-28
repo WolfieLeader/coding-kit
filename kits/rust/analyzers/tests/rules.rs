@@ -84,6 +84,12 @@ fn passes_what_is_no_guessable_token() {
 }
 
 #[test]
+fn reads_a_file_that_names_no_trait() {
+    let code = "use rand::prelude::*;\nfn a() { let token = Lcg64Xsh32::from_rng(&mut rand::rng()).next_u64(); }\n";
+    assert_eq!(lines("main.rs", code), [2]);
+}
+
+#[test]
 fn follows_a_number() {
     let others = "
 fn text(n: usize) -> String { repeat_with(fastrand::alphanumeric).take(n).collect() }
@@ -144,6 +150,11 @@ fn reports_what_a_function_with_the_name_returns() {
 fn leaves_the_tokens_of_tests_alone() {
     let code = "fn a() { let token = fastrand::u64(..); }";
     assert_eq!(lines("tests/users.rs", code), [0_usize; 0]);
+    assert_eq!(lines("src/users/test.rs", code), [0_usize; 0]);
+    assert_eq!(
+        lines("src/users.rs", &format!("#![cfg(test)]\n{code}")),
+        [0_usize; 0]
+    );
     assert_eq!(
         lines("src/users.rs", &format!("#[test] {code}")),
         [0_usize; 0]

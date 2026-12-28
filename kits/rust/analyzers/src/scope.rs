@@ -24,7 +24,7 @@ pub struct Function<'a> {
 pub fn functions(file: &File) -> Vec<Function<'_>> {
     let mut functions = Functions {
         found: Vec::new(),
-        is_test: false,
+        is_test: is_for_tests(&file.attrs),
     };
     functions.visit_file(file);
     functions.found

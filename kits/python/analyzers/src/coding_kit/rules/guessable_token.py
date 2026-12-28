@@ -89,6 +89,7 @@ class _Names:
                 return self._any(values)
             case (
                 ast.Await(value=value)
+                | ast.Attribute(value=value, attr="hex")
                 | ast.FormattedValue(value=value)
                 | ast.NamedExpr(value=value)
                 | ast.Starred(value=value)

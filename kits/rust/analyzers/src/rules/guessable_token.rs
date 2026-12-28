@@ -87,8 +87,9 @@ impl Drawn {
 
 fn check(source: &Source) -> Vec<Report> {
     if source.is_test
-        || !["fastrand", "Rng", "Rand", "Pcg", "Xo", "seed_from"]
+        || !["fastrand", "seed_from_u64"]
             .iter()
+            .chain(FAST)
             .any(|hint| source.text.contains(hint))
     {
         return Vec::new();

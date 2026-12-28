@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
+use std::io::ErrorKind;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -225,6 +226,7 @@ pub fn is_test_path(path: &str) -> bool {
     let mut parts = path.rsplit('/');
     let stem = parts.next().unwrap_or(path).trim_end_matches(".rs");
     parts.any(|folder| folder == "tests" || folder == "benches")
+        || stem == "test"
         || stem == "tests"
         || stem.ends_with("_test")
         || stem.ends_with("_tests")
@@ -254,14 +256,21 @@ pub fn files(target: &str) -> Result<Vec<String>, String> {
     let found: BTreeSet<String> = names
         .iter()
         .filter(|name| name.ends_with(".rs") && !format!("/{name}").contains("/testdata/"))
-        // git also lists a file that was deleted and is not staged yet.
-        .filter(|name| given.join(name).is_file())
+        .filter(|name| is_file(&given.join(name)))
         .map(|name| shown(&root.join(name)))
         .collect();
     if found.is_empty() {
         return Err(format!("{target}: no Rust file in it"));
     }
     Ok(found.into_iter().collect())
+}
+
+/// Leaves out a file that git lists and that is gone. `Source::read` says why one can't be opened.
+fn is_file(path: &Path) -> bool {
+    fs::metadata(path).map_or_else(
+        |error| error.kind() == ErrorKind::PermissionDenied,
+        |found| found.is_file(),
+    )
 }
 
 /// A path as it is printed, and as `--allow rule:path` names it: with slashes, and no `./` at its start.
@@ -291,19 +300,32 @@ fn git_files(root: &Path) -> Result<Option<Vec<String>>, String> {
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE")
+        .env("LC_ALL", "C")
         .output();
     let Some(listed) = listed.ok().filter(|done| done.status.success()) else {
         return Ok(None);
     };
-    let names = String::from_utf8(listed.stdout).map_err(|_| {
-        format!(
-            "{}: a file has a name that is not UTF-8 text",
-            root.display()
-        )
-    })?;
-    Ok(Some(
-        names.split_terminator('\0').map(str::to_owned).collect(),
-    ))
+    // git only warns of a folder that it can't open, and lists the others.
+    let warnings = String::from_utf8_lossy(&listed.stderr);
+    if let Some(closed) = warnings
+        .lines()
+        .find(|line| line.contains("could not open directory"))
+    {
+        return Err(format!("{}: {closed}", root.display()));
+    }
+    let names = listed.stdout.split(|byte| *byte == 0);
+    names
+        .filter(|name| name.ends_with(b".rs"))
+        .map(|name| {
+            String::from_utf8(name.to_vec()).map_err(|_| {
+                format!(
+                    "{}: a file has a name that is not UTF-8 text",
+                    root.display()
+                )
+            })
+        })
+        .collect::<Result<_, _>>()
+        .map(Some)
 }
 
 /// Every file below a folder but those of tools, which git would ignore.
@@ -314,12 +336,16 @@ fn walk(root: &Path) -> Result<Vec<String>, String> {
         let failed = |error: std::io::Error| format!("{}: {error}", shown(&root.join(&folder)));
         for entry in fs::read_dir(root.join(&folder)).map_err(failed)? {
             let entry = entry.map_err(failed)?;
-            let name = entry
-                .file_name()
+            let name = entry.file_name();
+            let is_folder = entry.file_type().map_err(failed)?.is_dir();
+            if !is_folder && !name.as_encoded_bytes().ends_with(b".rs") {
+                continue;
+            }
+            let name = name
                 .into_string()
                 .map_err(|name| format!("{}: not UTF-8 text", name.display()))?;
             let path = folder.join(&name);
-            if !entry.file_type().map_err(failed)?.is_dir() {
+            if !is_folder {
                 found.push(shown(&path));
             } else if !name.starts_with('.') && name != "target" && name != "node_modules" {
                 folders.push(path);

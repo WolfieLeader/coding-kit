@@ -25,6 +25,7 @@ def lines(run: Run, code: str, name: str = "main.py") -> list[int]:
         "token = hashlib.sha256(str(random.random()).encode()).hexdigest()",
         "token = base64.b64encode(random.randbytes(16)).decode()",
         "token = uuid.UUID(int=random.getrandbits(128))",
+        "token = uuid.UUID(int=random.getrandbits(128)).hex",
         "token = given or str(random.random())",
         "token = given if given else str(random.random())",
         "token = Random(4).random()",
@@ -119,7 +120,15 @@ def test_reports_what_a_function_with_the_name_returns(run: Run) -> None:
 
 
 @pytest.mark.parametrize(
-    "name", ["tests/users.py", "test_users.py", "users_test.py", "conftest.py"]
+    "name",
+    [
+        "tests/users.py",
+        "test_users.py",
+        "users_test.py",
+        "conftest.py",
+        # Django starts each app with this one.
+        "users/tests.py",
+    ],
 )
 def test_leaves_the_tokens_of_tests_alone(run: Run, name: str) -> None:
     assert lines(run, "import random\ntoken = random.random()\n", name) == []

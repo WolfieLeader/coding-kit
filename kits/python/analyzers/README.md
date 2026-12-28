@@ -30,12 +30,11 @@ Each finding is one line, `file:line:column: rule: message`, and the rule's page
 
 ## Exceptions
 
-On the line, or on a line of its own above it:
+On the line of the finding, or on a line of its own above it:
 
 ```python
-token = str(
-    random.random()
-)  # coding-kit: allow[guessable-token] -- a label in a demo, and nothing checks it
+# coding-kit: allow[guessable-token] -- a label in a demo, and nothing checks it
+token = str(random.random())
 ```
 
 An exception with no reason excuses nothing. One that has nothing to excuse is a finding too, so none stays behind.

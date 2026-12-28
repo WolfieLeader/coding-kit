@@ -33,7 +33,7 @@ cargo coding-kit .
 
 ## Exceptions
 
-On the line, or on a line of its own above it:
+On the line of the finding, or on a line of its own above it:
 
 ```rust
 let token = fastrand::u64(..); // coding-kit: allow[guessable-token] -- a label in a demo, and nothing checks it

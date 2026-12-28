@@ -22,6 +22,7 @@ fn reads_the_variables_that_a_text_names() {
             "{{no}} {r:>width$.precision$} {x:#04x}",
             &["r", "width", "precision", "x"],
         ),
+        ("{a:0width$} {b:#010x}", &["a", "width", "b"]),
         ("{a}{a}", &["a"]),
         ("{:>8$} {_b}", &["_b"]),
         ("open {a", &[]),
@@ -147,6 +148,18 @@ fn reads_each_kind_of_log_macro() {
             3,
             true,
         ),
+        (
+            parse_quote!(info!(user:debug = user, why:err; "sent")),
+            2,
+            true,
+        ),
+        (parse_quote!(info!(id:? = id; "sent")), 1, true),
+        (parse_quote!(info!(name:% = name; "sent")), 1, true),
+        (
+            parse_quote!(info!(logger: own, target: "app", id:%; "sent")),
+            1,
+            true,
+        ),
         (parse_quote!(log!(Level::Info, "sent")), 0, true),
         (parse_quote!(warn!()), 0, false),
     ] {
@@ -261,4 +274,25 @@ fn keeps_the_place_in_the_file() {
         );
     }
     assert_eq!(places, [(3, 8), (4, 12)]);
+}
+
+#[test]
+fn reads_how_a_field_of_the_crate_log_is_shown() {
+    let node: Macro = parse_quote!(info!(a:debug = b, c:display, d:err = e, f:? = g; "sent"));
+    let found = log(&node).unwrap();
+    let fields: Vec<(&str, Option<char>, String)> = found
+        .fields
+        .iter()
+        .map(|field| (field.name.as_str(), field.sigil, text(&field.value)))
+        .collect();
+    let wanted = [
+        ("a", Some('?'), "b"),
+        ("c", Some('%'), "c"),
+        ("d", None, "e"),
+        ("f", Some('?'), "g"),
+    ];
+    assert_eq!(
+        fields,
+        wanted.map(|(name, sigil, value)| (name, sigil, value.to_owned()))
+    );
 }

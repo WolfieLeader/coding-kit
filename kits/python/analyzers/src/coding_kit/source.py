@@ -4,6 +4,7 @@ import ast
 import io
 import os
 import re
+import stat
 import subprocess
 import tokenize
 import warnings
@@ -84,6 +85,7 @@ def read(path: str) -> Source:
             f"{path}:{error.lineno or 1}:{error.offset or 1}: {error.msg}"
         ) from error
     except (
+        LookupError,
         UnicodeDecodeError,
         ValueError,
         RecursionError,
@@ -146,7 +148,7 @@ def is_test_path(path: str) -> bool:
     stem = name.partition(".")[0]
     return (
         not {"test", "tests"}.isdisjoint(folders)
-        or stem == "conftest"
+        or stem in {"conftest", "test", "tests"}
         or stem.startswith("test_")
         or stem.endswith("_test")
     )
@@ -172,11 +174,20 @@ def files(target: str) -> list[str]:
         for name in names
         if name.endswith(SUFFIXES) and "testdata" not in PurePath(name).parts[:-1]
     ]
-    # git also lists a file that was deleted and is not staged yet.
-    found = sorted({path.as_posix() for path in paths if path.is_file()})
+    found = sorted({path.as_posix() for path in paths if _is_file(path)})
     if not found:
         raise Unreadable(f"{target}: no Python file in it")
     return found
+
+
+def _is_file(path: Path) -> bool:
+    """Leaves out a file that git lists and that is gone. `read` says why one can't be opened."""
+    try:
+        return stat.S_ISREG(path.stat().st_mode)
+    except PermissionError:
+        return True
+    except OSError:
+        return False
 
 
 def _git_files(root: Path) -> list[str] | None:
@@ -186,15 +197,21 @@ def _git_files(root: Path) -> list[str] | None:
         key: value
         for key, value in os.environ.items()
         if key not in {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"}
-    }
+    } | {"LC_ALL": "C"}
     command = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]
     try:
         done = subprocess.run(
             command, cwd=root, env=env, capture_output=True, check=False
         )
-    except FileNotFoundError:
+    except OSError:
         return None
-    return os.fsdecode(done.stdout).split("\0") if done.returncode == 0 else None
+    if done.returncode != 0:
+        return None
+    # git only warns of a folder that it can't open, and lists the others.
+    closed = re.search(r"could not open directory .*", os.fsdecode(done.stderr))
+    if closed:
+        raise Unreadable(f"{root}: {closed[0]}")
+    return os.fsdecode(done.stdout).split("\0")
 
 
 def _refuse(error: OSError) -> None:

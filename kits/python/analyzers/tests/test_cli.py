@@ -1,3 +1,4 @@
+import os
 import runpy
 import shutil
 import subprocess
@@ -53,6 +54,7 @@ def test_reads_each_line_ending(run: Run, ending: str) -> None:
         (b"x = '\xff'\n", "main.py:"),
         ("x = '\0'\n", "main.py:"),
         ("# coding: nonsense\n", "main.py:1:1: unknown encoding: nonsense"),
+        ("# coding: rot13\n", "main.py: 'rot13' is not a text encoding"),
         ("-" * 100_000 + "1\n", "main.py: "),
     ],
 )
@@ -119,6 +121,20 @@ def test_refuses_to_check_nothing(run: Run, target: str, why: str) -> None:
     assert run({"README.md": "# No code\n"}, target) == (2, [], [f"coding-kit: {why}"])
 
 
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["a.py", "--allow", "guessable-token:a.py", "./-x.py"],
+        ["--allow", "guessable-token:a.py", "--", "a.py", "-x.py"],
+        ["a.py", "--allow=guessable-token:a.py", "--", "-x.py"],
+    ],
+)
+def test_takes_options_and_paths_in_any_order(run: Run, arguments: list[str]) -> None:
+    code, out, _ = run({"a.py": BAD, "-x.py": BAD}, *arguments)
+    assert (code, len(out)) == (1, 1)
+    assert out[0].startswith("-x.py:")
+
+
 def test_reads_the_named_files_and_folders_once(run: Run, tmp_path: Path) -> None:
     files = {"a/one.py": BAD, "b/script": BAD, "c/left.py": BAD}
     code, out, _ = run(files, "a", "./a/one.py", str(tmp_path / "b/script"))
@@ -147,6 +163,27 @@ def test_says_that_it_cannot_read_a_folder(run: Run, tmp_path: Path) -> None:
     finally:
         closed.chmod(0o700)
     assert (code, len(err)) == (2, 1)
+    assert "Permission denied" in err[0]
+
+
+@pytest.mark.parametrize("mode", [0, 0o600])
+@pytest.mark.parametrize("target", [".", "closed"])
+@pytest.mark.parametrize("has_git", [False, True])
+@pytest.mark.usefixtures("no_git_settings")
+def test_never_passes_over_a_closed_folder(
+    run: Run, tmp_path: Path, mode: int, target: str, *, has_git: bool
+) -> None:
+    run({"main.py": "x = 1\n", "closed/bad.py": BAD}, "main.py")
+    if has_git:
+        git(tmp_path, "init", "-q")
+    closed = tmp_path / "closed"
+    closed.chmod(mode)
+    try:
+        code, _, err = run({}, target)
+    finally:
+        closed.chmod(0o700)
+    assert (code, len(err)) == (2, 1)
+    assert "closed" in err[0]
     assert "Permission denied" in err[0]
 
 
@@ -282,6 +319,27 @@ def test_two_exceptions_can_stand_above_one_line(run: Run) -> None:
     hidden = "# coding-kit: allow[invisible-characters] -- a sample"
     code = f'import random\n{REASON}\n{hidden}\ntoken = f"\u200b{{random.random()}}"\n'
     assert run({"main.py": code}) == (0, [], [])
+
+
+def test_does_not_pass_off_a_closed_pipe_as_a_finding(run: Run, tmp_path: Path) -> None:
+    run({"main.py": BAD})
+    read_end, write_end = os.pipe()
+    os.close(read_end)
+    try:
+        done = subprocess.run(
+            [sys.executable, "-m", "coding_kit"],
+            cwd=tmp_path,
+            stdout=write_end,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+    finally:
+        os.close(write_end)
+    assert (done.returncode, done.stderr) == (
+        2,
+        "coding-kit: [Errno 32] Broken pipe\n",
+    )
 
 
 def test_runs_as_a_module_and_as_a_command(

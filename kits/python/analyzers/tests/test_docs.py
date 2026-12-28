@@ -21,6 +21,11 @@ def test_every_rule_has_a_page() -> None:
     assert sorted(path.stem for path in DOCS.glob("*.md")) == sorted([*names, "README"])
 
 
+def test_the_exception_of_the_readme_excuses_its_line(run: Run) -> None:
+    (example,) = examples((DOCS.parent / "README.md").read_text())
+    assert run({"main.py": f"import random\n{example}"}) == (0, [], [])
+
+
 @pytest.mark.parametrize("name", [rule.name for rule in RULES])
 def test_the_examples_of_a_page_do_what_it_says(run: Run, name: str) -> None:
     page = (DOCS / f"{name}.md").read_text()

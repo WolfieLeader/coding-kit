@@ -1,6 +1,7 @@
 """The command: reads the arguments, runs the rules, and answers with 0, 1 or 2."""
 
 import argparse  # noqa: TID251 # Typer is a package, and this command needs none.
+import os
 import sys
 import traceback
 from collections.abc import Iterator, Sequence
@@ -97,7 +98,19 @@ def _findings(source: Source, allowed: frozenset[str]) -> list[tuple[Report, str
 
 def main(arguments: Sequence[str] | None = None) -> int:
     """Runs the command, and gives its exit code."""
-    options = _parser().parse_args(arguments)
+    options = _parser().parse_intermixed_args(arguments)
+    try:
+        code = _run(options)
+        sys.stdout.flush()
+    except OSError as error:
+        # Nobody can read the answer when the output is gone, and Python would try once more at its end.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.stderr.write(f"coding-kit: {error}\n")
+        return 2
+    return code
+
+
+def _run(options: argparse.Namespace) -> int:
     allowed = frozenset(options.allow)
     unreadable: list[str] = []
     paths: set[str] = set()

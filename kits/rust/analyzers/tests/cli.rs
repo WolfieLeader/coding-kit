@@ -1,8 +1,9 @@
 mod common;
 
 use std::fs;
+use std::io::Write as _;
 use std::os::unix::fs::PermissionsExt as _;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use common::{Folder, answer, command};
 
@@ -223,6 +224,71 @@ fn says_that_it_cannot_read() {
 }
 
 #[test]
+fn never_passes_over_a_closed_folder() {
+    for has_git in [false, true] {
+        for mode in [0, 0o600] {
+            for target in [".", "closed"] {
+                let folder = Folder::new(&[("main.rs", CLEAN), ("closed/bad.rs", BAD)]);
+                if has_git {
+                    git(&folder, &["init", "-q"]);
+                }
+                let set = |mode| {
+                    let closed = folder.0.join("closed");
+                    fs::set_permissions(closed, fs::Permissions::from_mode(mode)).unwrap();
+                };
+                set(mode);
+                let (code, _, err) = folder.run(&[target]);
+                set(0o700);
+                assert_eq!((code, err.len()), (2, 1), "{has_git} {mode} {target}");
+                assert!(
+                    err[0].contains("closed") && err[0].contains("Permission denied"),
+                    "{}",
+                    err[0]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn reads_a_folder_with_a_name_that_is_not_utf_8() {
+    let folder = Folder::new(&[("main.rs", BAD)]);
+    git(&folder, &["init", "-q"]);
+    // Some file systems refuse the name, and the index takes it.
+    let mut add = git_command(&folder)
+        .args(["update-index", "--index-info"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let blob = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
+    let mut line = format!("100644 {blob}\t").into_bytes();
+    line.extend(b"\xff.txt\n");
+    add.stdin.take().unwrap().write_all(&line).unwrap();
+    assert!(add.wait().unwrap().success());
+    let (code, out, err) = folder.run(&[]);
+    assert_eq!((code, out.len(), err.len()), (1, 1, 0), "{err:?}");
+}
+
+fn git_command(folder: &Folder) -> Command {
+    let mut git = Command::new("git");
+    for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+        git.env_remove(name);
+    }
+    git.current_dir(&folder.0);
+    git
+}
+
+fn git(folder: &Folder, arguments: &[&str]) {
+    assert!(
+        git_command(folder)
+            .args(arguments)
+            .status()
+            .unwrap()
+            .success()
+    );
+}
+
+#[test]
 fn reads_what_git_tracks_or_would_add() {
     let folder = Folder::new(&[
         (".gitignore", "ignored/\n"),
@@ -232,22 +298,8 @@ fn reads_what_git_tracks_or_would_add() {
         ("app/with space\n.rs", BAD),
         ("app/new.rs", BAD),
     ]);
-    for arguments in [
-        &["init", "-q"][..],
-        &["add", "app/tracked.rs", "app/gone.rs"],
-    ] {
-        let mut git = Command::new("git");
-        for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
-            git.env_remove(name);
-        }
-        assert!(
-            git.args(arguments)
-                .current_dir(&folder.0)
-                .status()
-                .unwrap()
-                .success()
-        );
-    }
+    git(&folder, &["init", "-q"]);
+    git(&folder, &["add", "app/tracked.rs", "app/gone.rs"]);
     fs::remove_file(folder.0.join("app/gone.rs")).unwrap();
     let (code, out, _) = folder.run(&[]);
     assert_eq!((code, guessable(&out)), (1, 3));

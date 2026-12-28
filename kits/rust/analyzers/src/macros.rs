@@ -112,6 +112,8 @@ pub fn captures(text: &str) -> Vec<String> {
                 part.rsplit(|letter: char| !(letter == '_' || letter.is_alphanumeric()))
                     .next()
                     .unwrap_or_default()
+                    // The 0 of `{a:0width$}` asks for zeros.
+                    .trim_start_matches('0')
             });
         for name in std::iter::once(argument.trim()).chain(sizes) {
             let is_name = name.starts_with(|first: char| first == '_' || first.is_alphabetic());
@@ -244,7 +246,7 @@ fn log_arguments(input: ParseStream<'_>, has_level: bool, is_span: bool) -> syn:
         message: None,
     };
     // `target: "app", parent: &span,`
-    while input.peek(Ident::peek_any) && input.peek2(Token![:]) && !input.peek2(Token![::]) {
+    while is_setting(input) {
         input.call(Ident::parse_any)?;
         input.parse::<Token![:]>()?;
         input.parse::<Expr>()?;
@@ -287,6 +289,20 @@ fn log_arguments(input: ParseStream<'_>, has_level: bool, is_span: bool) -> syn:
     Ok(found)
 }
 
+/// Whether `target: "app"` stands here, and no field of `log` such as `user:? = user`.
+fn is_setting(input: ParseStream<'_>) -> bool {
+    let is_known = input.fork().parse::<Ident>().is_ok_and(|name| {
+        ["target", "parent", "name", "logger"]
+            .iter()
+            .any(|known| name == known)
+    });
+    is_known
+        && input.peek2(Token![:])
+        && !input.peek2(Token![::])
+        && !input.peek3(Token![?])
+        && !input.peek3(Token![%])
+}
+
 impl Parse for Field {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         let sigil = parse_sigil(input)?;
@@ -295,9 +311,9 @@ impl Parse for Field {
             let value: Expr = input.call(field_path)?;
             let name = dotted(&value).ok_or_else(|| input.error("the name of a field"))?;
             let span = value.span();
-            // `log` writes `user:? = user`.
+            // `log` writes `user:? = user`, or `user:debug = user`.
             let sigil = if input.parse::<Option<Token![:]>>()?.is_some() {
-                parse_sigil(input)?
+                parse_modifier(input)?
             } else {
                 sigil
             };
@@ -336,6 +352,19 @@ fn parse_sigil(input: ParseStream<'_>) -> syn::Result<Option<char>> {
     } else {
         Ok(None)
     }
+}
+
+/// Reads what `log` takes after the colon of a field: a sigil, or a word such as `debug` or `err`.
+fn parse_modifier(input: ParseStream<'_>) -> syn::Result<Option<char>> {
+    if !input.peek(Ident) {
+        return parse_sigil(input);
+    }
+    let word: Ident = input.parse()?;
+    Ok(match word.to_string().as_str() {
+        "debug" => Some('?'),
+        "display" => Some('%'),
+        _ => None,
+    })
 }
 
 /// Reads `user.email`, and leaves the `=` after it.
