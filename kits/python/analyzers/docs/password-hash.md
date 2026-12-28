@@ -50,6 +50,12 @@ def hash_token(token: str) -> str:
 
 ## Details
 
-Reports hashing a password, passphrase or PIN with `hashlib` fast hashes (`sha256`, `sha512`, `sha3_*`, `blake2b`, `blake2s`, `md5`, `sha1`, `hashlib.new(...)`) or `blake3`. Hashing high-entropy tokens, pre-hashing inside a function that passes the digest into a slow KDF, and database connection passwords (`db_password`) are left out.
+Reports a password, passphrase, PIN or passcode that goes into MD5, SHA-1, SHA-2, SHA-3, BLAKE2 or BLAKE3, straight, through a variable, or mixed with a salt.
 
-Test files are left out.
+These pass:
+
+- a digest that then goes into Argon2, scrypt, bcrypt or PBKDF2
+- a random token, a file or a cache key
+- a password that belongs to the program, such as `db_password`
+- SHA-1 for a lookup in Pwned Passwords
+- test files

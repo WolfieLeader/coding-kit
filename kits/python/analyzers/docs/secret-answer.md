@@ -46,6 +46,6 @@ def grant(access_token: str) -> JSONResponse:
 
 ## Details
 
-Reports passwords, password hashes, private keys and signing secrets in `JSONResponse` or route handler dict returns, as well as bare secrets returned via `PlainTextResponse`, `HTMLResponse` or `Response`.
+Reads the responses of FastAPI, Starlette, Flask and Django, Django REST Framework, and what a route returns. In JSON it reports a password, its hash, a private key, a reset token, a cookie and the `authorization` header. In a text or HTML body it reports any secret, and in both the whole of `os.environ`.
 
-Token-issuing endpoints returning named tokens (`grant`, `login`, or payloads with `"token_type"`), CSRF tokens meant for the page (`csrf_token`), and test files are left out.
+A token or API key under its own name in JSON passes, because its owner may ask for it. So do a CSRF token, a public key, a message about a field (`{"password": "is too short"}`) and test files.

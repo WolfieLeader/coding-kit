@@ -48,4 +48,10 @@ def is_token_expired(token: str) -> bool:
 
 ## Details
 
-Reports `except` handlers in auth, permission, signature or rate-limit checks that return `True` or fall through without returning or raising. Negated checks (`is_token_expired`, `is_revoked`, `is_denied`), where returning `True` fails closed, and test files are left out.
+Reports a check of rights, a signature, a token or a rate limit that lets the caller through when it breaks:
+
+- an `except` that returns `True`, passes the request on, or only logs before the protected code runs
+- `suppress(...)` around such a check
+- `return True` because a secret or setting is missing
+
+`is_expired`, `is_revoked` and `is_blocked` are read the other way round: for them `True` refuses, and `False` lets through. A handler that returns, raises or answers with a refusal passes, and so do test files.

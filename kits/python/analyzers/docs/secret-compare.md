@@ -42,6 +42,12 @@ def missing(token: str | None) -> bool:
 
 ## Details
 
-Reports `==`, `!=`, `in`, `not in` and `match` guards comparing secrets, passwords, password/PIN/OTP hashes, one-time login codes, private/access keys or computed HMAC values.
+Reports `==`, `!=`, `in`, `not in` and `match` guards on a password, token, API key, signature, one-time code or computed HMAC, also when it comes from a header, the environment, or a list such as `API_KEYS.split(",")`.
 
-Leaves out `None`/empty checks, ORM column filter expressions (`Checkout.client_secret == x`), enum members (`TokenType.access_token`), magic-byte file signatures, `set`/`dict` hash lookups, pagination cursors (`next_page_token`), split text words, same-form password confirmations (`password1 == password2`, `form.password == form.password_confirm`), stored-vs-stored token rotation checks (`row.token != current.token`) and test files.
+These pass, because nobody can guess with them:
+
+- `None`, an empty text and a length
+- a database query (`Checkout.client_secret == x`) and a lookup in a `set` or `dict`
+- a name that is no secret: `token_type`, `key_id`, `next_page_token`, or the `token` of a lexer
+- a password typed twice, and two stored values (`row.token != current.token`)
+- a command-line program and test files

@@ -20,8 +20,12 @@ def handle(sent: bytes, wanted: bytes) -> None:
 ```
 
 ```python
+def is_signed(signature: bytes, body: bytes) -> bool:
+    return signer.accepts(signature, body)
+
+
 def handle(signature: bytes, body: bytes) -> None:
-    verify_signature(signature, body)
+    is_signed(signature, body)
     ship()
 ```
 
@@ -41,12 +45,22 @@ def handle(sent: bytes, wanted: bytes) -> None:
 import hmac
 
 
-def is_ours(sent: bytes, wanted: bytes) -> bool:
-    return hmac.compare_digest(sent, wanted)
+def require_ours(sent: bytes, wanted: bytes) -> None:
+    if not hmac.compare_digest(sent, wanted):
+        raise PermissionError
+
+
+def handle(sent: bytes, wanted: bytes) -> None:
+    require_ours(sent, wanted)
+    ship()
 ```
 
 ## Details
 
-Reports standalone expression statements whose return value is discarded for `hmac.compare_digest`, `secrets.compare_digest`, `cipher.verify(...)`, `is_valid`, and functions or methods starting with `verify_`, `check_`, `is_valid_` or `validate_` (leaving out `check_call`, `check_output` and `check_returncode`).
+Reports a call that stands alone on its line, when the file shows that it answers with a bool:
 
-Test files are left out.
+- `compare_digest`, `bcrypt.checkpw`, and the password checks of Django and Werkzeug
+- a function or a `self.` method of the same file, named like a check (`verify_…`, `check_…`, `validate_…`, `is_…`), that returns a bool
+- any call named `is_…`, `has_…` or `can_…`
+
+A check that raises has no answer to read, so `cipher.verify(tag)`, `serializer.is_valid(raise_exception=True)` and an imported `verify_token(token)`, whose body is in another file, pass. Test files are left out.

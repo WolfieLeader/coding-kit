@@ -50,6 +50,10 @@ def open_box(key: bytes, sealed: bytes) -> bytes:
 
 ## Details
 
-Reports hardcoded, zeroed, module-level or repeated nonces and IVs passed to `AESGCM.encrypt`, `ChaCha20Poly1305.encrypt`, `AESCCM.encrypt`, `AES.new(..., nonce=...)` and cipher modes such as `modes.GCM(nonce)`. Decryption calls (`decrypt`) are left out.
+Reports a nonce or IV that is written in the code, made of zeros, made once for a module, or used for two messages. A second message counts in a loop too, unless only one of the two calls can run. It reads:
 
-Test files are left out.
+- `AESGCM`, `AESCCM`, `AESOCB3` and `ChaCha20Poly1305`, and cipher modes such as `modes.GCM(nonce)`, of `cryptography`
+- `AES.new(key, mode, nonce)` and `ChaCha20.new` of PyCryptodome
+- `SecretBox.encrypt(text, nonce)` of PyNaCl
+
+Decryption is left out, and so are test files.

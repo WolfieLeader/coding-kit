@@ -56,6 +56,10 @@ def rotated(secret: object) -> None:
 
 ## Details
 
-Reports `logging.*`, logger methods, `structlog` and non-CLI `print` calls that write sensitive secret fields, password hashes, one-time login codes, private key PEMs, raw request headers, sensitive auth or cookie headers, raw URLs with queries, whole request bodies or `os.environ`.
+Reads `logging`, `structlog`, `loguru`, any name that ends in `logger` or `log`, and `print` outside command-line programs. It looks in the message, f-strings, `%` arguments, `extra={}` and keywords, and reports:
 
-Masked or hashed values (`password="[redacted]"`, `token=hash_token(token)`), safe metadata (`secret.name`, `request.url.path`, `content-type`, `cert_pem`, `status_code`, `next_page_token`, `max_tokens`) and test files are left out.
+- secrets, tokens, password hashes, one-time codes and private keys
+- all headers, or one such as `authorization` or `cookie`
+- a whole URL with its query, a request body, or `os.environ`
+
+These pass: a masked or hashed value (`hash_token(token)`), a fact about it (`len(token)`, `token is None`, `secret.name`, `max_tokens`, `key_id`), `request.url.path`, and a parameter typed `SecretStr`. Test files are left out.

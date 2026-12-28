@@ -52,6 +52,11 @@ def user_of(token: str, key: str) -> str:
 
 ## Details
 
-Reports `jwt.decode` with `verify_signature: False`, `verify_exp: False`, `verify_aud: False`, `verify_iss: False`, missing `algorithms`, or `"none"` in `algorithms`, as well as `jwt.encode` with a literal payload missing `"exp"`.
+Reads PyJWT, python-jose, Authlib and joserfc, and reports:
 
-Unverified decoding to look up the signing key when the same function then verifies the same token is left out, as are functions explicitly named `unverified`/`insecure` and test files.
+- a decode with no `algorithms`, with `"none"`, or with the algorithm that the token itself names
+- a check turned off: `verify_signature`, `verify_exp`, `verify_aud` or `verify_iss` set to `False`, or `verify=False`
+- an Authlib or joserfc decode whose claims nobody validates
+- an encode whose payload is written in full and has no `exp`
+
+These pass: reading a token first to find its key, when the same function then verifies it; a function whose name says `unverified` or `insecure`; a payload that comes from elsewhere; and test files.
