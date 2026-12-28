@@ -23,6 +23,7 @@ Templates marked **CI-tested** below execute directly in this repository's `pnpm
 | [`verify/check-deps.ts`](verify/check-deps.ts) | CI-tested (`check-deps.test.ts`) | Exotic/wildcard/`latest` ban for direct dependencies and pnpm catalogs, which it reads in `pnpm-lock.yaml`, and singleton lockfile duplicate check (`cargo-deny` equivalent) | `scripts/check-deps.ts` |
 | [`verify/profile-typecheck.ts`](verify/profile-typecheck.ts) | CI-tested (`profile-typecheck.test.ts`) | `tsrs`/`tsc --extendedDiagnostics` time, memory, and instantiation budget gate | `scripts/profile-typecheck.ts` |
 | [`verify/check-peer-ranges.ts`](verify/check-peer-ranges.ts) | CI-tested (`check-peer-ranges.test.ts`) | Ensures `peerDependencies` ranges stay satisfied by tested `devDependencies` | `scripts/check-peer-ranges.ts` |
+| [`verify/check-mcp.ts`](verify/check-mcp.ts) | CI-tested (`rules.test.ts`, `check-mcp.test.ts`) | Refuses an MCP server in `.mcp.json`, or in the files you name, that runs an npm, Python or Go package with no exact version, a container with no full version or digest, or a remote address with no https | `scripts/check-mcp.ts` |
 | [`verify/check-diff-integrity.ts`](verify/check-diff-integrity.ts) | CI-tested (`check-diff-integrity.test.ts`) | Stops a strict compiler option turned off with no reason and an Oxlint baseline that grows, and lists for the reviewer what else a branch takes away: tests, assertions, new skips, switches of a mock that nothing sets any more, and files that decide what passes, changed or renamed: linter settings, hooks, workflows, and what agents and reviewers are told. `verify.ts` runs it, and CI adds the list to the job summary | `scripts/check-diff-integrity.ts` |
 | [`betterleaks.toml`](betterleaks.toml) | CI-tested (this repository's `.betterleaks.toml` links to it) | Secret scan policy: provider tokens and private keys fail anywhere; generic passwords, keys and credential URLs fail outside tests, fixtures, docs, `.example` and compose files | `.betterleaks.toml` |
 | [`githooks/commit-msg`](githooks/commit-msg) | CI-tested (`hooks.test.ts`), `shellcheck` + `shfmt` | POSIX `sh` hook enforcing feature branches (only the first commit of a new repository may land on `main`), Conventional Commits, and no AI attribution | `.githooks/commit-msg` |
@@ -43,6 +44,7 @@ Templates marked **CI-tested** below execute directly in this repository's `pnpm
 | [`duplicate-singleton`](RULES.md#duplicate-singleton) | Two versions of React, Effect or Drizzle |
 | [`invisible-character`](RULES.md#invisible-character) | A character that shows nothing or turns the text around |
 | [`bundle-leak`](RULES.md#bundle-leak) | A word that must never be in a bundle |
+| [`unpinned-mcp`](RULES.md#unpinned-mcp) | An MCP server that runs whatever was published last, or that answers in plain text |
 
 ## Quick start
 

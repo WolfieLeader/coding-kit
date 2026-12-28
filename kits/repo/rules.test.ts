@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { checkLockfileSingletons, checkPackageJsonDeps } from "./verify/check-deps.ts";
 import { auditBaseline, auditStrict } from "./verify/check-diff-integrity.ts";
 import { findForbiddenMarkers } from "./verify/check-dist.ts";
+import { checkMcpConfig } from "./verify/check-mcp.ts";
 import { scanTextForInvisibleChars } from "./verify/check-unicode.ts";
 import { findDisallowedDisables } from "./verify/verify.ts";
 
@@ -49,6 +50,7 @@ const CHECKS: Readonly<Record<string, (code: string) => readonly unknown[]>> = {
   "duplicate-singleton": (code) => checkLockfileSingletons(code),
   "invisible-character": (code) => scanTextForInvisibleChars("example.ts", code.replace("<U+202E>", "\u202E")),
   "bundle-leak": (code) => withFile("dist/app.js", code, (dir) => findForbiddenMarkers(join(dir, "dist"))),
+  "unpinned-mcp": (code) => checkMcpConfig(code),
 };
 
 const sections = read("RULES.md")
