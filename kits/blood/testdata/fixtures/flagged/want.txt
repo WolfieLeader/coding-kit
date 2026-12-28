@@ -78,6 +78,11 @@ queries.blood:221: sql-text
 queries.blood:227: sql-text
 queries.blood:234: sql-all-rows
 queries.blood:236: sql-all-rows
+queries.blood:241: sql-text
+queries.blood:256: sql-text
+queries.blood:257: sql-text
+queries.blood:263: sql-all-rows
+queries.blood:264: sql-all-rows
 secrets.blood:5: secret-type
 secrets.blood:6: secret-type
 secrets.blood:10: secret-type

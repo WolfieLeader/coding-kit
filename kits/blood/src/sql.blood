@@ -14,6 +14,8 @@ priv enum Slot {
     Unknown
     /// A piece of SQL with an OR outside its brackets.
     Either
+    /// A value that one of our own functions puts between the quotes of a text for bsqlite.
+    Pasted
 }
 
 /// One SQL statement of the code. Its text has the byte 0 for each slot.
@@ -143,6 +145,9 @@ priv fn runs_query(name: str) -> bool {
 priv fn statements(code: [Token], program: Program, home: str, file: str, all: Vec<Arrival>, mut out: Vec<Statement>) {
     for i in 0..code.len() {
         let t = code[i]
+        if pasted_value(code, program, home, i) is .Some(value) {
+            out.push(Statement { file: file.clone(), line: t.line, text: "", slots: [.Pasted], codes: [value.clone()], is_undo: false, is_step: false, is_piece: true })
+        }
         if !(t.kind is .Text) { continue }
         let after = i + 1
         while is_at(code, after, "$${") { after = closing(code, after) + 1 }
@@ -151,7 +156,7 @@ priv fn statements(code: [Token], program: Program, home: str, file: str, all: V
         let is_piece = i >= 2 && is_at(code, i - 1, "(") && is_sql_piece(code[i - 2].text)
         let end = if is_piece { closing(code, i - 1) + 1 } else { after }
         let is_run = (t.is_sql || is_piece) && is_at(code, end, ".") && end + 1 < code.len() && runs_query(code[end + 1].text)
-        let is_argument = i >= 2 && is_at(code, i - 1, "(") && is_sql_run_before(code, i - 1)
+        let is_argument = i >= 2 && is_at(code, i - 1, "(") && (is_sql_run_before(code, i - 1) || (is_piece && is_given_to_run(code, i - 2, end)))
         let is_migration = i >= 2 && is_at(code, i - 1, ":") && (is_at(code, i - 2, "up") || is_at(code, i - 2, "down"))
         let first = words(t.text)
         let is_statement = !first.is_empty() && starts_statement(first[0].text)
@@ -220,6 +225,46 @@ priv fn is_sql_run_before(code: [Token], open: u64) -> bool {
     takes_sql(code, i) && !is_sql_piece(code[i].text) && !args.is_empty() && args[0].0 == open + 1
 }
 
+/// Whether the piece of SQL from `from` to `end` is all that a call runs: `tx.exec(sql.unsafe_raw("..."))`.
+priv fn is_given_to_run(code: [Token], from: u64, end: u64) -> bool {
+    if from == 0 || !is_at(code, from - 1, "(") || !(is_at(code, end, ")") || is_at(code, end, ",")) { return false }
+    // tx.scalar<i64>( has its type in between.
+    let i = from - 1
+    while i > 0 && code[i].line == code[from].line && !code[i].text.contains(".") { i -= 1 }
+    code[i].kind is .Name && runs_query(last_part(code[i].text)) && call_open(code, i) == .Some(from - 1)
+}
+
+/// The value that our own function pastes into the quotes of the text which the call at `i` gives to bsqlite:
+/// `db.exec(text_for(name))`. A text that is written here is read where it is.
+priv fn pasted_value(code: [Token], program: Program, home: str, i: u64) -> Option<str> {
+    for query in query_texts(code, program, home, i) {
+        if !query.is_direct { continue }
+        let (from, to) = arguments(code, i).get(query.index) ?? continue
+        if first_text(code, code[from..to]) is .Some(_) { continue }
+        if source(code, program.known, code[from..to]) is .Holds(value) && gives_quoted_hole(code, program, home, (from, to), 4) { return .Some(value.clone()) }
+    }
+    .None
+}
+
+/// Whether the text of an expression has a value between its quotes, also when it comes from a variable or
+/// from our own function. It looks through this many of them.
+priv fn gives_quoted_hole(code: [Token], program: Program, home: str, expr: (u64, u64), steps: u64) -> bool {
+    let (from, to) = expr
+    if steps == 0 || from >= to { return false }
+    if first_text(code, code[from..to]) is .Some(text) { return has_quoted_hole(text) }
+    if to == from + 1 {
+        for at in 0..from {
+            if !is_at(code, at, code[from].text) { continue }
+            let start = given_at(code, at) ?? continue
+            if gives_quoted_hole(code, program, home, (start, expression_end(code, start)), steps - 1) { return true }
+        }
+        return false
+    }
+    let (called, _) = callee(code, program, home, code[from].text) ?? return false
+    let body = program.units[called.unit].code[called.from..called.to]
+    called.to > 0 && returned(body).any({ r => gives_quoted_hole(body, program, called.home, r, steps - 1) })
+}
+
 /// Puts each statement of a script on its own. The body of a trigger or a function has semicolons too.
 priv fn split(t: Token, all: [Word], move slots: Vec<Slot>, file: str, is_migration: bool, is_undo: bool, mut out: Vec<Statement>) {
     let is_step = is_migration
@@ -254,6 +299,10 @@ priv fn split(t: Token, all: [Word], move slots: Vec<Slot>, file: str, is_migrat
 
 /// The mistakes that the words of a statement show, whatever the database.
 priv fn check_words(s: Statement, mut found: Vec<Finding>) {
+    if s.slots.contains(.Pasted) {
+        found.push(finding(s, 0, "sql-text", "`${s.codes[0]}` puts a value between the quotes of the SQL, so its text can change the query: write ?1 without the quotes, and give the value as a parameter"))
+        return
+    }
     let all = words(s.text)
     if all.is_empty() { return }
     check_conditions(s, all, mut found)

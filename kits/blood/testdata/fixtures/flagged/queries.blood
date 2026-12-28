@@ -235,3 +235,32 @@ pub fn remove_wanted(wanted: Option<str>, ids: Vec<i64>) -> i64 needs { sql.Db }
     let picked: Vec<sql.Query> = [sql"id = $id" for id in ids]
     gone + sql"DELETE FROM users ${sql.where_clause(sql.or_all(picked))}".exec()?
 }
+
+/// Our own function puts the value between the quotes of the text that bsqlite runs.
+pub fn forget_by_text(mut db: bsqlite.Database, name: str) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let _ = db.exec(text_for(name))?
+}
+
+priv fn ended_text(name: str, kind: str) -> str {
+    let text = "DELETE FROM users WHERE kind = '".concat(kind).concat("' AND name = '")
+    text.push(name)
+    text.push("'")
+    text
+}
+
+priv fn either_text(name: str, is_old: bool) -> str { if is_old { text_for(name) } else { ended_text(name, "new") } }
+
+/// The same through a variable, a list of values, and two functions of ours.
+pub fn forget_by_either(mut db: bsqlite.Database, name: str, is_old: bool) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let text = ended_text(name, "old")
+    let _ = db.exec_params(text, [])?
+    let _ = db.exec(either_text(name, is_old))?
+}
+
+/// A piece of SQL that is a whole statement, given to the transaction.
+pub fn forget_all() needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        let _ = tx.exec(sql.unsafe_raw("DELETE FROM users"))?
+        let _ = tx.scalar<i64>(sql.unsafe_raw("UPDATE users SET name = '' RETURNING id"))?
+    })?
+}
