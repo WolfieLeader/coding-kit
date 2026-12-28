@@ -27,7 +27,7 @@ This repository is public (`WolfieLeader/coding-kit`, npm package `coding-kit`).
 What the folders don't show:
 
 - **Links:** `.githooks`, `.betterleaks.toml` and `.claude/hooks` lead into `kits/repo/`, so an edit there also changes what this repository runs. `.agents/skills` and `.claude/skills` lead to `skills/`; Claude Code reads only the second.
-- **Releases:** the npm package `kits/typescript/coding-kit`, with 103 custom Oxlint rules, the Go modules `kits/go/analyzers` and `kits/go/validate`, and the Blood package `kits/blood` each have their own. People copy the rest from a commit.
+- **Releases:** the npm package `kits/typescript/coding-kit`, with 104 custom Oxlint rules, the Go modules `kits/go/analyzers` and `kits/go/validate`, and the Blood package `kits/blood` each have their own. People copy the rest from a commit.
 - **Shared rules:** a rule that two or more kits have needs its cases in `invariants/`, where TypeScript, Go, Python, Rust and Blood must agree.
 
 ## Commands

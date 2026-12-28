@@ -1,0 +1,14 @@
+real	anomalyco/nightmail/api/src/mailbox/send.ts:74:26	one trip for each attachment that the caller names; the ids are all known before the loop
+real	anomalyco/nightmail/api/src/mailbox/send.ts:81:28	one trip for each uploaded file that the caller names; the ids are all known before the loop
+real	documenso/documenso/packages/api/v1/implementation.ts:1374:37	looks up the recipient again for each field, inside a transaction that holds a lock
+real	documenso/documenso/packages/ee/server-only/signing/csc/execute-tsp-sign.ts:226:38	one trip for each file to sign; one read would also find a missing file before any is signed
+false	documenso/documenso/packages/lib/server-only/ai/envelope/detect-fields/index.ts:60:34	a model then reads the file for seconds, so one trip less gains nothing
+real	documenso/documenso/packages/lib/server-only/envelope/create-envelope.ts:247:36	one trip for each file, and the ids are all in the request
+real	documenso/documenso/packages/lib/server-only/folder/find-folders-internal.ts:49:13	lists the subfolders of each folder in a query of its own
+real	documenso/documenso/packages/lib/server-only/folder/find-folders-internal.ts:59:13	counts the documents of each folder in a query of its own; one groupBy counts them all
+real	documenso/documenso/packages/lib/server-only/folder/find-folders-internal.ts:66:13	counts the templates of each folder in a query of its own; one groupBy counts them all
+real	documenso/documenso/packages/lib/server-only/folder/find-folders-internal.ts:73:13	counts the subfolders of each folder in a query of its own; one groupBy counts them all
+real	documenso/documenso/packages/lib/server-only/template/create-document-from-template.ts:494:45	one trip for each file of the template, and the ids are all known before the loop
+real	midday-ai/midday/packages/db/src/queries/inbox.ts:1443:44	one trip for each item of the group; one query by a list of ids gives them all
+real	midday-ai/midday/packages/db/src/queries/transaction-attachments.ts:198:42	one trip for each inbox item; one query by a list of ids gives them all
+real	midday-ai/midday/packages/db/src/queries/user-invites.ts:325:26	reads the same team again for each invite

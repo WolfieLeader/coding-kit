@@ -2,7 +2,9 @@ import {
   enclosingFunction,
   findVariable,
   getStringValue,
+  importedName,
   isAstNode,
+  isModuleNamed,
   nameOf,
   resolveConstExpr,
   unwrapExpression,
@@ -16,6 +18,8 @@ interface IsolateNamesOptions {
   readonly names?: readonly string[];
   /** The functions that put a text between isolating characters. */
   readonly isolators?: readonly string[];
+  /** The modules that `isolators` come from: `core/bidi` for `../core/bidi.ts`. Without it, any function of that name counts. */
+  readonly importFrom?: readonly string[];
 }
 
 /** Hebrew and Arabic letters. */
@@ -29,10 +33,12 @@ interface Bare {
   readonly node: AstNode;
 }
 
+type IsIsolator = (callee: AstNode | undefined) => boolean;
+
 /** `name` in `name`, `user.name`, `user.name.trim()`, `String(name)`, `name || "Guest"` and `isShort ? id : name`. */
-function namesIn(raw: unknown, isolators: ReadonlySet<string>): readonly Bare[] {
+function namesIn(raw: unknown, isIsolator: IsIsolator, isolators: ReadonlySet<string>): readonly Bare[] {
   const node = isAstNode(raw) ? unwrapExpression(raw) : undefined;
-  const inside = (part: unknown): readonly Bare[] => namesIn(part, isolators);
+  const inside = (part: unknown): readonly Bare[] => namesIn(part, isIsolator, isolators);
   const own = (name: string | undefined): readonly Bare[] =>
     name === undefined || node === undefined ? [] : [{ name, node }];
   switch (node?.type) {
@@ -46,8 +52,10 @@ function namesIn(raw: unknown, isolators: ReadonlySet<string>): readonly Bare[] 
     case "CallExpression": {
       const callee = unwrapExpression(node.callee);
       const name = nameOf(callee);
-      if (isolators.has(name ?? "")) return [];
-      const given = callee?.type === "MemberExpression" ? callee.object : name === "String" && node.arguments?.[0];
+      if (isIsolator(callee)) return [];
+      // Another function by the name of an isolator may give the text back as it was.
+      const passesOn = name === "String" || isolators.has(name ?? "");
+      const given = callee?.type === "MemberExpression" ? callee.object : passesOn && node.arguments?.[0];
       return [...own(name), ...inside(given)];
     }
     default:
@@ -87,6 +95,7 @@ export const isolateNames: RuleModule = {
         properties: {
           names: { type: "array", items: { type: "string", minLength: 1 } },
           isolators: { type: "array", items: { type: "string", minLength: 1 } },
+          importFrom: { type: "array", items: { type: "string", minLength: 1 } },
         },
         additionalProperties: false,
       },
@@ -98,8 +107,15 @@ export const isolateNames: RuleModule = {
     const isolators = new Set(options.isolators);
     if (names.size === 0) return {};
 
+    const isIsolator: IsIsolator = (callee) => {
+      if (!isolators.has(nameOf(callee) ?? "")) return false;
+      if (options.importFrom === undefined) return true;
+      const source = importedName(callee, context)?.from;
+      return source !== undefined && options.importFrom.some((wanted) => isModuleNamed(source, wanted));
+    };
+
     const check = (expression: AstNode | null | undefined): void => {
-      for (const { name, node } of namesIn(expression, isolators)) {
+      for (const { name, node } of namesIn(expression, isIsolator, isolators)) {
         if (names.has(name) && !isFixedText(node, context)) {
           context.report({ node, messageId: "bare", data: { name } });
         }

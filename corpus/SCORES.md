@@ -41,6 +41,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `effect-pipe` | ✅ quiet | 0.2 | 5 | 5 | 60% | 4 |
 | `drizzle-sql-traps` | ✅ quiet | 0.2 | 4 | 4 | 50% |  |
 | `no-leaked-interval` | ✅ quiet | 0.2 | 2 | 2 | 0% |  |
+| `no-query-in-loop` | ✅ quiet | 0.1 | 14 | 14 | 92% |  |
 | `no-constant-lookup` | ✅ quiet | 0.1 | 3 | 3 | 66% |  |
 | `drizzle-no-outer-db-in-tx` | ✅ quiet | 0.1 | 1 | 1 | 0% |  |
 | `effect-server-security` | ✅ quiet | 0.1 | 1 | 1 | 0% |  |

@@ -5,8 +5,11 @@ import {
   getMemberPropertyName,
   getPropertyName,
   importedName,
+  isAllowedRelativePath,
   isAstNode,
   isGlobalOrBareIdentifier,
+  isModuleNamed,
+  isTestFile,
   isTransparentWrapper,
   unwrapExpression,
   type AstNode,
@@ -17,11 +20,17 @@ import {
 
 const ENV_HOSTS = ["process", "Bun", "Deno"] as const;
 const ENV_IMPORT_MODULES = new Set(["node:process", "process", "cloudflare:workers"]);
+/** A test sets the environment of what it runs. `isTestFile` knows the other names. */
+const TEST_PLACE = /(?:^|[\\/])__tests__[\\/]|\.e2e\.[cm]?[jt]sx?$/i;
 const CONFIG_FILE_RE = /(?:^|[\\/])[^\\/]+\.config\.[cm]?[tj]sx?$/i;
 const WORKERS_SECRET_KEY_RE = /(?:_SECRET|_TOKEN|_PASSWORD|_PRIVATE_KEY|_API_KEY|_SIGNING_KEY)$/;
 const VITE_BUILTIN_ENV_KEYS = new Set(["MODE", "DEV", "PROD", "SSR", "BASE_URL"]);
-/** A binding that `secretsOnly` takes for a secret: `HMAC_KEY` and `SIGNER_KEY_PEM` too. */
-const SECRET_BINDING = /(?:^|_)(?:CREDENTIALS?|KEY|PASSWORD|PEM|SECRET|TOKEN)$/;
+/**
+ * A binding that `secretsOnly` takes for a secret: `HMAC_KEY` and `SIGNER_KEY_PEM` too, and each one of a rotation,
+ * `HMAC_KEY_A`, `API_TOKEN_2` and `API_TOKEN_OLD`. A `KEY_ID` is none.
+ */
+const SECRET_BINDING =
+  /(?:^|_)(?:CREDENTIALS?|KEY|PASSWORD|PEM|SECRET|TOKEN)(?:_?V?\d+|_(?:[A-Z]|CURRENT|NEW|NEXT|OLD|PREV|PREVIOUS|PRIMARY|SECONDARY))?$/;
 /** `readConfig` from `../config.ts` or `../core/env.ts` is what takes the whole env. */
 const CONFIG_MODULE = /(?:^|[/.-])(?:config|env)(?:\/[^/]+)?(?:\.[cm]?[jt]s)?$/;
 const ASTRO_BUILTIN_ENV_KEYS = new Set([...VITE_BUILTIN_ENV_KEYS, "SITE", "ASSETS_PREFIX"]);
@@ -124,9 +133,9 @@ function takesOnly(pattern: unknown, keys: ReadonlySet<string>): boolean {
 
 /**
  * What `secretsOnly` reports, for a Worker: its env holds every secret beside plain bindings such as a database, so a
- * file may read one binding by name, and hand the whole on only to the module that reads its secrets.
+ * file may read one binding by name, and hand the whole on only to the modules that read its secrets.
  */
-function checkSecrets(context: RuleContext): RuleVisitor {
+function checkSecrets(context: RuleContext, forwardingModules: readonly string[]): RuleVisitor {
   const report = (node: AstNode, source: string): void => {
     context.report({ node, messageId: "envAccess", data: { source } });
   };
@@ -149,6 +158,10 @@ function checkSecrets(context: RuleContext): RuleVisitor {
       else if (SECRET_BINDING.test(key)) report(prop, `${source}.${key}`);
     }
   };
+  const mayTakeEnv = (callee: AstNode | null | undefined): boolean => {
+    const from = importedName(callee, context)?.from ?? "";
+    return CONFIG_MODULE.test(from) || forwardingModules.some((wanted) => isModuleNamed(from, wanted));
+  };
   /** Whether `c.env` or `cloudflare:workers`'s `env` is read by name, taken apart, or given to the config module. */
   const isTakenApart = (env: AstNode): boolean => {
     let whole = env;
@@ -156,8 +169,8 @@ function checkSecrets(context: RuleContext): RuleVisitor {
     const { parent } = whole;
     if (parent?.type === "TSTypeQuery") return true;
     if (parent?.type === "MemberExpression") return parent.object === whole;
-    if (parent?.type === "CallExpression") {
-      return parent.callee !== whole && CONFIG_MODULE.test(importedName(parent.callee, context)?.from ?? "");
+    if (parent?.type === "CallExpression" || parent?.type === "NewExpression") {
+      return parent.callee !== whole && mayTakeEnv(parent.callee);
     }
     return (parent?.type === "VariableDeclarator" ? parent.id : parent?.left)?.type === "ObjectPattern";
   };
@@ -198,6 +211,15 @@ function checkSecrets(context: RuleContext): RuleVisitor {
   };
 }
 
+interface EnvOnlyInConfigOptions {
+  readonly astro?: boolean;
+  readonly secretsOnly?: boolean;
+  /** The config modules, for a project that turns the rule on by itself. `paths.config` does the same in the kit's config. */
+  readonly allowPaths?: readonly string[];
+  /** Modules that `secretsOnly` lets take the whole env, beside the config module: `core/crypto` for `../core/crypto.ts`. */
+  readonly envForwardingModules?: readonly string[];
+}
+
 export const envOnlyInConfig: RuleModule = {
   meta: {
     type: "problem",
@@ -213,17 +235,24 @@ export const envOnlyInConfig: RuleModule = {
     schema: [
       {
         type: "object",
-        properties: { astro: { type: "boolean" }, secretsOnly: { type: "boolean" } },
+        properties: {
+          astro: { type: "boolean" },
+          secretsOnly: { type: "boolean" },
+          allowPaths: { type: "array", items: { type: "string" } },
+          envForwardingModules: { type: "array", items: { type: "string", minLength: 1 } },
+        },
         additionalProperties: false,
       },
     ],
   },
   create(context) {
-    if (CONFIG_FILE_RE.test(context.filename)) {
+    if (CONFIG_FILE_RE.test(context.filename) || TEST_PLACE.test(context.filename) || isTestFile(context)) {
       return {};
     }
-    const opts = (context.options?.[0] ?? {}) as { readonly astro?: boolean; readonly secretsOnly?: boolean };
-    if (opts.secretsOnly === true) return checkSecrets(context);
+    const opts = (context.options?.[0] ?? {}) as EnvOnlyInConfigOptions;
+    const allowPaths = opts.allowPaths ?? [];
+    if (allowPaths.length > 0 && isAllowedRelativePath(context, allowPaths)) return {};
+    if (opts.secretsOnly === true) return checkSecrets(context, opts.envForwardingModules ?? []);
     const astro = opts.astro === true;
     // Workers bindings (`cloudflare:workers`, `c.env`) are not strings, so `astro:env` cannot replace them.
     const messageIdFor = (source: string): "astroEnvAccess" | "envAccess" =>

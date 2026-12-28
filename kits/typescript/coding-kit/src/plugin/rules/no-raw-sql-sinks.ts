@@ -327,14 +327,32 @@ function queryText(query: AstNode): AstNode | undefined {
   return isAstNode(text) ? unwrapExpression(text) : undefined;
 }
 
-/** Whether this file writes the whole text of a query, or binds its values with a tag. */
-function isStaticText(query: AstNode, sqlTags: ReadonlySet<string>, context: RuleContext): boolean {
+/** Whether a variable is declared with one of these types: `(text: StaticSql) => …`, `const text: sql.StaticSql = …`. */
+function hasType(node: AstNode | undefined, types: ReadonlySet<string>, context: RuleContext): boolean {
+  const name = node === undefined || types.size === 0 ? undefined : findVariable(node, context)?.defs?.[0]?.name;
+  const type = name?.typeAnnotation?.typeAnnotation;
+  const typeName = type?.type === "TSTypeReference" ? type.typeName : undefined;
+  return types.has(getIdentifierName(typeName?.type === "TSQualifiedName" ? typeName.right : typeName) ?? "");
+}
+
+/** Whether this file writes the whole text of a query, binds its values with a tag, or gets it as a trusted type. */
+function isStaticText(
+  given: AstNode | undefined,
+  sqlTags: ReadonlySet<string>,
+  trustedTypes: ReadonlySet<string>,
+  context: RuleContext,
+): boolean {
+  const isTrusted = (part: AstNode | undefined): boolean => hasType(unwrapExpression(part), trustedTypes, context);
+  // `const text: StaticSql = load("orders")`: the type says more than the call.
+  if (isTrusted(given)) return true;
+  const query = resolveConstExpr(given, context);
   // `client.query(new Cursor(text))`.
-  const made = query.type === "NewExpression" ? resolveConstExpr(query.arguments?.[0], context) : query;
-  const text = made === undefined ? undefined : queryText(made);
+  if (query?.type === "NewExpression") return isStaticText(query.arguments?.[0], sqlTags, trustedTypes, context);
+  const text = query === undefined ? undefined : queryText(query);
   if (text === undefined) return false;
+  if (isTrusted(text)) return true;
   if (isSqlTaggedExpression(resolveConstExpr(text, context), sqlTags)) return true;
-  return !builtText(text, context, () => OPEN).includes(OPEN);
+  return !builtText(text, context, (part) => (isTrusted(part) ? " fixed " : OPEN)).includes(OPEN);
 }
 
 /** `client.query(`…`)` and `client.query({ text: `…` })`. */
@@ -348,6 +366,8 @@ function isOpenPgQuery(firstArg: AstNode, sqlTags: ReadonlySet<string>, context:
 interface NoRawSqlSinksOptions {
   /** Report each text of a Postgres driver that this file doesn't write, also when nothing shows where it is from. */
   readonly requireStaticDriverText?: boolean;
+  /** Types of your own whose values are always written in code, for `requireStaticDriverText`: `["StaticSql"]`. */
+  readonly trustedTypes?: readonly string[];
 }
 
 export const noRawSqlSinks: RuleModule = {
@@ -372,11 +392,20 @@ export const noRawSqlSinks: RuleModule = {
         "Do not interpolate runtime values into a raw SQL template string; use a parameterized sql`...` tagged template or bound query parameters. A table or column name can't be a parameter: first check it against a list of the allowed ones (`if (!COLUMNS.has(sort)) return`).",
     },
     schema: [
-      { type: "object", properties: { requireStaticDriverText: { type: "boolean" } }, additionalProperties: false },
+      {
+        type: "object",
+        properties: {
+          requireStaticDriverText: { type: "boolean" },
+          trustedTypes: { type: "array", items: { type: "string", minLength: 1 } },
+        },
+        additionalProperties: false,
+      },
     ],
   },
   create(context) {
-    const { requireStaticDriverText = false } = (context.options?.[0] ?? {}) as NoRawSqlSinksOptions;
+    const options = (context.options?.[0] ?? {}) as NoRawSqlSinksOptions;
+    const { requireStaticDriverText = false } = options;
+    const trustedTypes = new Set(options.trustedTypes);
     const sqlTags = new Set<string>(["sql"]);
     const sqlRawAliases = new Set<string>();
     const sqlIdentifierAliases = new Set<string>();
@@ -433,7 +462,9 @@ export const noRawSqlSinks: RuleModule = {
       const takesText = PG_DRIVER_METHODS.has(method);
       const isOpen = takesText && isOpenPgQuery(query, sqlTags, context);
       const isUnwritten =
-        requireStaticDriverText && (takesText || method === "cursor") && !isStaticText(query, sqlTags, context);
+        requireStaticDriverText &&
+        (takesText || method === "cursor") &&
+        !isStaticText(node.arguments?.[0], sqlTags, trustedTypes, context);
       if (!isOpen && !isUnwritten) return false;
       context.report({ node, messageId: isOpen ? "dynamicDriverQuery" : "nonStaticText" });
       return true;

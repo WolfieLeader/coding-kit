@@ -53,6 +53,7 @@ import { noPooledSessionState } from "./rules/no-pooled-session-state.ts";
 import { noProtoMerge } from "./rules/no-proto-merge.ts";
 import { noPublicCacheWithCookie } from "./rules/no-public-cache-with-cookie.ts";
 import { noPublicEnvSecret } from "./rules/no-public-env-secret.ts";
+import { noQueryInLoop } from "./rules/no-query-in-loop.ts";
 import { noRawColors } from "./rules/no-raw-colors.ts";
 import { noRawHtmlAnswer } from "./rules/no-raw-html-answer.ts";
 import { noRawHtmlSinks } from "./rules/no-raw-html-sinks.ts";
@@ -190,6 +191,7 @@ const rawCodingKitRules: Readonly<Record<string, RuleModule>> = {
   "no-redacted-value": noRedactedValue,
   "no-append-only-writes": noAppendOnlyWrites,
   "database-clock": databaseClock,
+  "no-query-in-loop": noQueryInLoop,
   "schema-table-exports": schemaTableExports,
   "deep-module-boundaries": deepModuleBoundaries,
   "no-style-assertions": noStyleAssertions,

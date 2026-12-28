@@ -25,10 +25,11 @@ const STYLESHEET_SYNTAX =
   /@(?:keyframes|media|container|layer|starting-style)\b|\.[a-z][\w-]*:(?:hover|focus|active|before|after)|(?<![\w)\]])\.[a-z][\w-]*\\?\[(?:aria|data)-/i;
 /**
  * `color: red;`, and neither `Error: no name; try again` on a page nor `id: string;` in generated code. For that reason
- * a property that is a common word, such as `content` or `order`, isn't in the list.
+ * a property that is a common word, such as `content` or `order`, isn't in the list. Nor is a custom property,
+ * `--accent: red;`: it is a value that the program sets, such as the theme that someone picked.
  */
 const CSS_DECLARATION =
-  /(?<![\w-])(?:--[\w-]+|-(?:moz|ms|webkit)-[a-z-]+|(?:accent|caret|list|mix|tab|table|user)-[a-z-]+|(?:align|animation|aspect|backdrop|background|border|bottom|box|clip|color|cursor|display|fill|filter|flex|float|font|gap|grid|height|inset|justify|left|letter|line|margin|max|min|object|opacity|outline|overflow|padding|place|pointer|position|right|scroll|stroke|text|top|touch|transform|transition|vertical|visibility|white|width|will|word|z)(?:-[a-z]+)*)\s*:\s*[^\s;][^;\n]*;/;
+  /(?<![\w-])(?:-(?:moz|ms|webkit)-[a-z-]+|(?:accent|caret|list|mix|tab|table|user)-[a-z-]+|(?:align|animation|aspect|backdrop|background|border|bottom|box|clip|color|cursor|display|fill|filter|flex|float|font|gap|grid|height|inset|justify|left|letter|line|margin|max|min|object|opacity|outline|overflow|padding|place|pointer|position|right|scroll|stroke|text|top|touch|transform|transition|vertical|visibility|white|width|will|word|z)(?:-[a-z]+)*)\s*:\s*[^\s;][^;\n]*;/;
 
 /** What may be a Tailwind class with a value, and may be `content-type` or `self-service`. */
 const TAILWIND_PARAM_UTILITY =

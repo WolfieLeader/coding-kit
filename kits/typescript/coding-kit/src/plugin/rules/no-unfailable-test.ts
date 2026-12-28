@@ -167,7 +167,9 @@ interface NoUnfailableTestOptions {
   readonly strictMatchers?: boolean;
   /** Report `expect(rows.every(isOpen)).toBe(true)` when nothing says that there are rows. */
   readonly checkEmptyEvery?: boolean;
-  /** Let a test hold a constant to the value it has today, such as a price list or a version. */
+  /** Report a test whose every check stands in an `if`, a `? :`, an `&&` or a `catch`, so it passes when none runs. */
+  readonly conditionalOnly?: boolean;
+  /** Let a test hold a constant to the value it has today, beside a check of something else. */
   readonly allowPinnedConstants?: boolean;
 }
 
@@ -180,6 +182,8 @@ function namesCheck(name: string | undefined, extraAssertNames: ReadonlySet<stri
 function localFunction(callee: AstNode | undefined, context: RuleContext): AstNode | undefined {
   const node = callee?.type === "Identifier" ? findVariable(callee, context)?.defs?.[0]?.node : undefined;
   const fn = node?.type === "VariableDeclarator" ? unwrapExpression(node.init) : node;
+  // `body` of `(body) => test("…", () => body())` leads to the function around it.
+  if (getIdentifierName(node?.id) !== getIdentifierName(callee)) return undefined;
   return fn !== undefined && FUNCTION_TYPES.has(fn.type) ? fn : undefined;
 }
 
@@ -386,6 +390,18 @@ function isWeakCheck(check: AstNode, expectCall: AstNode, matcher: AstNode, cont
   return isWritten || isAnything(expected) || isSame || (name === "toMatchObject" && expected.properties?.length === 0);
 }
 
+/**
+ * `const mode = "none"; expect(mode).toBe("none")`: the test wrote both sides. `expect("none")` has a report of its own,
+ * and in `const isSame: Same<A, B> = true` the compiler does the check.
+ */
+function comparesOwnValues(check: AstNode, expectCall: AstNode, matcher: AstNode, context: RuleContext): boolean {
+  if (!COMPARING_MATCHERS.has(getMemberPropertyName(matcher) ?? "")) return false;
+  const actual = unwrapExpression(expectCall.arguments?.[0]);
+  const isTyped = actual !== undefined && findVariable(actual, context)?.defs?.[0]?.name?.typeAnnotation != null;
+  const sides = [actual, check.arguments?.[0]].map((side) => resolveConstExpr(side, context));
+  return !isTyped && !isConstant(actual) && sides.every(isConstant);
+}
+
 /** The list of `rows.every(isOpen)`, which is `true` for no rows at all, also in `[...rows]` and `rows.values()`. */
 function listOfEvery(actual: AstNode | undefined): AstNode | undefined {
   const asked = unwrapExpression(actual);
@@ -430,30 +446,86 @@ function isKnownToHaveItems(list: AstNode, check: AstNode, context: RuleContext)
   return isKnown;
 }
 
-type IsWeak = (check: AstNode, expectCall: AstNode, matcher: AstNode) => boolean;
+/** Whether a call checks something: `expect(…)`, a helper named for it, or a function of this file with a check in it. */
+function checksSomething(callee: AstNode, extraAssertNames: ReadonlySet<string>, context: RuleContext): boolean {
+  const names = [getRootIdentifierName(callee), getMemberPropertyName(callee)];
+  if (names.some((name) => namesCheck(name, extraAssertNames))) return true;
+  const local = localFunction(callee, context);
+  return local !== undefined && hasAnyAssertionOrHelper(local, extraAssertNames, context);
+}
 
-/** Whether a test checks something, and each of its checks is a weak one. */
-function hasOnlyWeakChecks(
+type Matcher = readonly [check: AstNode, expectCall: AstNode, matcher: AstNode];
+type IsWeak = (...matcher: Matcher) => boolean;
+
+/** The checks of a test, with undefined for one that a helper does. */
+function checksOf(
   callback: AstNode,
-  isWeak: IsWeak,
   extraAssertNames: ReadonlySet<string>,
   context: RuleContext,
-): boolean {
-  const checks: boolean[] = [];
+): readonly (Matcher | undefined)[] {
+  const checks: (Matcher | undefined)[] = [];
   walkAst(isAstNode(callback.body) ? callback.body : undefined, (node) => {
     const callee = node.type === "CallExpression" ? unwrapExpression(node.callee) : undefined;
     if (callee === undefined) return;
     const expectCall = findExpectCall(callee);
-    const names = [getRootIdentifierName(callee), getMemberPropertyName(callee)];
     if (expectCall !== undefined) {
-      checks.push(isWeak(node, expectCall, callee));
-    } else if (names[0] !== "expect") {
-      const local = localFunction(callee, context);
-      const checksInside = local !== undefined && hasAnyAssertionOrHelper(local, extraAssertNames, context);
-      if (checksInside || names.some((name) => namesCheck(name, extraAssertNames))) checks.push(false);
+      checks.push([node, expectCall, callee]);
+    } else if (getRootIdentifierName(callee) !== "expect" && checksSomething(callee, extraAssertNames, context)) {
+      checks.push(undefined);
     }
   });
-  return checks.length > 0 && checks.every(Boolean);
+  return checks;
+}
+
+/** They fail a test by themselves, or when too few checks ran: `expect.fail()`, `expect.assertions(2)`. */
+const FAILS = new Set(["assertions", "fail", "hasAssertions", "unreachable"]);
+const BRANCHES = new Set(["ConditionalExpression", "IfStatement"]);
+
+/**
+ * Whether each check of a test stands where it may not run. An `if` with a check on both sides always runs one. What a
+ * callback checks counts as run, since the file doesn't show who calls it.
+ */
+function hasOnlyConditionalChecks(
+  callback: AstNode,
+  extraAssertNames: ReadonlySet<string>,
+  context: RuleContext,
+): boolean {
+  const body = isAstNode(callback.body) ? callback.body : undefined;
+  const isCheckCall = (node: AstNode): boolean => {
+    const callee = node.type === "CallExpression" ? unwrapExpression(node.callee) : undefined;
+    return callee !== undefined && checksSomething(callee, extraAssertNames, context);
+  };
+  const holdsCheck = (part: AstNode | null | undefined): boolean => {
+    let holds = false;
+    walkAst(part ?? undefined, (node) => {
+      holds ||= isCheckCall(node);
+      return !holds;
+    });
+    return holds;
+  };
+  const mayNotRun = (check: AstNode): boolean => {
+    for (let node = check; node !== body && node.parent != null; node = node.parent) {
+      const { parent } = node;
+      if (FUNCTION_TYPES.has(parent.type)) return false;
+      if (parent.type === "CatchClause" || (parent.type === "LogicalExpression" && parent.right === node)) return true;
+      if (!BRANCHES.has(parent.type) || parent.test === node) continue;
+      const other = parent.consequent === node ? parent.alternate : parent.consequent;
+      if (!isAstNode(other) || !holdsCheck(other)) return true;
+    }
+    return false;
+  };
+  let checks = 0;
+  let isSure = false;
+  walkAst(body, (node) => {
+    const method = node.type === "CallExpression" ? getMemberPropertyName(unwrapExpression(node.callee)) : undefined;
+    isSure ||= node.type === "ThrowStatement" || FAILS.has(method ?? "");
+    if (!isSure && isCheckCall(node)) {
+      checks += 1;
+      isSure = !mayNotRun(node);
+    }
+    return !isSure;
+  });
+  return checks > 0 && !isSure;
 }
 
 export const noUnfailableTest: RuleModule = {
@@ -472,6 +544,10 @@ export const noUnfailableTest: RuleModule = {
         "This test only checks that there is a result, so it passes for a wrong one. Compare the result with the value it should have.",
       weakMatchers:
         "Each check of this test also passes for a wrong result. Compare the result with the value it should have.",
+      conditionalOnly:
+        "Each check of this test stands in a branch that may not run, and then the test passes with nothing checked. First check which way it went, or give each case a test of its own.",
+      ownValues:
+        "Each check of this test compares two values that the test itself wrote, so none of them can fail. Compare what the code under test gives.",
       emptyEvery:
         "`.every()` is true for an empty list, so this passes when `{{name}}` has nothing in it. Check how many it has first: `expect({{name}}).toHaveLength(3)`.",
       constant:
@@ -495,6 +571,7 @@ export const noUnfailableTest: RuleModule = {
           resultShapeOnly: { type: "boolean" },
           strictMatchers: { type: "boolean" },
           checkEmptyEvery: { type: "boolean" },
+          conditionalOnly: { type: "boolean" },
           allowPinnedConstants: { type: "boolean" },
         },
         additionalProperties: false,
@@ -523,12 +600,25 @@ export const noUnfailableTest: RuleModule = {
     };
 
     const checkMatchers = (test: AstNode, callback: AstNode): void => {
-      const isOnly = (isWeak: IsWeak): boolean => hasOnlyWeakChecks(callback, isWeak, extraAssertNames, context);
+      const checks = checksOf(callback, extraAssertNames, context);
+      const isOnly = (isWeak: IsWeak): boolean =>
+        checks.length > 0 && checks.every((check) => check !== undefined && isWeak(...check));
       if (options.resultShapeOnly === true && isOnly(asksForShape)) {
         context.report({ node: test, messageId: "resultShapeOnly" });
       } else if (options.strictMatchers === true && isOnly((...check) => isWeakCheck(...check, context))) {
         context.report({ node: test, messageId: "weakMatchers" });
+      } else if (isOnly((...check) => comparesOwnValues(...check, context))) {
+        context.report({ node: test, messageId: "ownValues" });
+      } else if (options.conditionalOnly === true && hasOnlyConditionalChecks(callback, extraAssertNames, context)) {
+        context.report({ node: test, messageId: "conditionalOnly" });
       }
+    };
+
+    /** Whether this is the only check of its test, so nothing else there can fail. */
+    const isOnlyCheck = (check: AstNode): boolean => {
+      const test = closest(check, (node) => node.type === "CallExpression" && getTestCallback(node) !== undefined);
+      const callback = test === undefined ? undefined : getTestCallback(test);
+      return callback !== undefined && checksOf(callback, extraAssertNames, context).length === 1;
     };
 
     const checkDuplicate = (test: AstNode): void => {
@@ -540,6 +630,14 @@ export const noUnfailableTest: RuleModule = {
       const list = listOfEvery(actual);
       if (list === undefined || isKnownToHaveItems(list, check, context)) return;
       context.report({ node: actual, messageId: "emptyEvery", data: { name: context.sourceCode.getText(list) } });
+    };
+
+    const checkRestated = (check: AstNode, actual: AstNode, expected: AstNode | undefined): void => {
+      const own = moduleOfConstant(actual, context);
+      if (own === undefined || namesOtherModule(expected, own, context)) return;
+      if (mayHaveMoved(actual, unwrapExpression(expected), context)) return;
+      if (options.allowPinnedConstants === true && !isOnlyCheck(check)) return;
+      context.report({ node: actual, messageId: "restated", data: { name: context.sourceCode.getText(actual) } });
     };
 
     return {
@@ -590,19 +688,7 @@ export const noUnfailableTest: RuleModule = {
           }
         }
         if (!COMPARING_MATCHERS.has(matcherName) || !isLiteralExpected(expected)) return;
-        if (options.allowPinnedConstants === true) return;
-        const own = moduleOfConstant(actual, context);
-        if (
-          own !== undefined &&
-          !namesOtherModule(expected, own, context) &&
-          !mayHaveMoved(actual, unwrapExpression(expected), context)
-        ) {
-          context.report({
-            node: actual,
-            messageId: "restated",
-            data: { name: context.sourceCode.getText(actual) },
-          });
-        }
+        checkRestated(node, actual, expected);
       },
     };
   },

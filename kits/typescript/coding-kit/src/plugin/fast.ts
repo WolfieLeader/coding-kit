@@ -86,6 +86,8 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
     return mentions(text, ["transaction", ...openers]) || matches(text, TX_NAME);
   },
   "drizzle-write-needs-where": (text) => mentions(text, ["update", "delete"]),
+  // Drizzle's and Kysely's `selectFrom`, Prisma's `findMany` and `groupBy`, and TypeORM's `findBy`.
+  "no-query-in-loop": (text) => mentions(text, ["select", "find", "count", "aggregate", "groupBy"]),
   "drizzle-sql-traps": (text) => mentions(text, ["drizzle-orm"]),
   "drizzle-no-legacy-v0-api": (text) => mentions(text, ["relations", "enableRLS"]),
   "drizzle-column-types": (text) => mentions(text, ["pg-core"]),

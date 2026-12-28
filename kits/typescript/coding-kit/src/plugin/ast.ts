@@ -37,6 +37,8 @@ export interface AstNode {
   readonly optional?: boolean;
   readonly shorthand?: boolean;
   readonly async?: boolean;
+  /** Of `for await (…)`. */
+  readonly await?: boolean;
   readonly generator?: boolean;
   readonly declare?: boolean;
   readonly delegate?: boolean;
@@ -83,6 +85,7 @@ export interface AstNode {
   readonly openingElement?: AstNode | null;
   readonly children?: readonly AstNode[];
   readonly test?: AstNode | null;
+  readonly update?: AstNode | null;
   readonly consequent?: AstNode | readonly AstNode[] | null;
   readonly alternate?: AstNode | null;
   readonly block?: AstNode | null;
@@ -276,6 +279,12 @@ export function isAllowedRelativePath(
   allowPaths: readonly string[],
 ): boolean {
   return configRelativePaths(context).some((path) => matchesAllowPath(path, allowPaths));
+}
+
+/** Whether an import is of this module: `core/bidi` names `../core/bidi.ts` and `~/core/bidi.js`, and not `../score/bidi.ts`. */
+export function isModuleNamed(source: string, wanted: string): boolean {
+  const [path, end] = [source, wanted].map((name) => name.replace(/\.[cm]?[jt]sx?$/, ""));
+  return path === end || path?.endsWith(`/${end}`) === true;
 }
 
 /** Unwrap TypeScript type assertions, non-null assertions, and optional chain wrappers. */
