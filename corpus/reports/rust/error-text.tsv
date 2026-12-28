@@ -1,0 +1,16 @@
+false	tokio-rs/axum/axum-extra/src/protobuf.rs:127:25	it only says that the buffer was too small for the program's own message
+false	tokio-rs/axum/axum-extra/src/response/erased_json.rs:83:25	it says why the program's own value is no JSON, such as a map key that is no string; the library logs nothing, so a fixed text would hide the cause
+false	tokio-rs/axum/axum/src/form.rs:120:29	it says why the program's own value fits in no form; the library logs nothing, so a fixed text would hide the cause
+false	tokio-rs/axum/axum/src/json.rs:216:29	it says why the program's own value is no JSON, such as a map key that is no string; the library logs nothing, so a fixed text would hide the cause
+real	tokio-rs/axum/examples/anyhow-error-response/src/main.rs:40:9	each error that a handler passes on with `?` reaches the caller as it is, and nothing logs it
+false	tokio-rs/axum/examples/consume-body-in-extractor-or-middleware/src/main.rs:58:24	it says why the caller's own body didn't arrive, and names nothing of the server
+real	tokio-rs/axum/examples/diesel-async-postgres/src/main.rs:140:5	the text of any pool or Postgres error, with its tables and constraints, goes to the caller and to no log
+real	tokio-rs/axum/examples/diesel-postgres/src/main.rs:128:5	the text of any pool or Postgres error, with its tables and constraints, goes to the caller and to no log
+false	tokio-rs/axum/examples/key-value-store/src/main.rs:147:5	the branches above answer both errors that these layers can make, so this one never runs
+real	tokio-rs/axum/examples/mongodb/src/main.rs:122:5	the text of any MongoDB error, with its hosts and collections, goes to the caller
+real	tokio-rs/axum/examples/sqlx-postgres/src/main.rs:108:5	the text of any pool or Postgres error goes to the caller and to no log
+real	tokio-rs/axum/examples/stream-to-file/src/main.rs:127:20	tells any caller why the server's disk refused the file, such as no space or no permission, and logs nothing
+false	tokio-rs/axum/examples/templates/src/main.rs:62:25	the template only prints a name, which cannot fail
+false	tokio-rs/axum/examples/todos/src/main.rs:59:29	the branch above answers the one error that the timeout can make, so this one never runs
+real	tokio-rs/axum/examples/tokio-postgres/src/main.rs:104:5	the text of any pool or Postgres error goes to the caller and to no log
+real	tokio-rs/axum/examples/tokio-redis/src/main.rs:99:5	the text of any pool or Redis error goes to the caller and to no log

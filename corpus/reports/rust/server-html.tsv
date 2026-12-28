@@ -1,0 +1,2 @@
+real	tokio-rs/axum/examples/form/src/main.rs:71:5	the name and the email of a form go into the page as they came, and any site can send that form
+real	tokio-rs/axum/examples/validator/src/main.rs:56:5	the name from the query goes into the page with only its length checked, so a link can run a script
