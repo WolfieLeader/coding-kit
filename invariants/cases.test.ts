@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { type Case, gapProblem, parseInvariant, problem } from "./cases.ts";
 
-const HEAD = "# A rule\n\nChecked by `one` (TypeScript) and `two` or `three` (Go).\n\n> **No Blood case:** why.\n\n";
+const HEAD =
+  "# A rule\n\nChecked by `one` (TypeScript) and `two` or `three` (Go).\n\n> **No Python case:** why.\n\n> **No Blood case:** why.\n\n";
 const block = (fence: string, code: string): string => `\`\`\`${fence}\n${code}\n\`\`\`\n`;
 const both = (title: string, code: string): string => `## ${title}\n\n${block("ts", code)}\n${block("go", code)}\n`;
 const REST = both("Good: right", "ok()") + both("Look-alike: near", "near()");
@@ -81,6 +82,34 @@ describe("an invariant's file", () => {
     ],
   ])("refuses %s", (_, cases, message) => {
     expect(() => parse(cases)).toThrow(message);
+  });
+});
+
+describe("a Python case", () => {
+  const head =
+    "# A rule\n\nChecked by `S608` (Python).\n\n> **No TypeScript case:** why.\n\n> **No Go case:** why.\n\n> **No Blood case:** why.\n\n";
+  const python = (title: string, code: string, fence = "py"): string => `## ${title}\n\n${block(fence, code)}\n`;
+  const rest = python("Good: right", "ok()") + python("Look-alike: near", "near()");
+  const parsePython = (cases: string): readonly Case[] => parseInvariant(head + cases).cases.get("Python") ?? [];
+
+  it("is main.py, and marks its lines with a Python comment", () => {
+    const [bad] = parsePython(python("Bad: wrong", "a()\nb()  # bad") + rest);
+    expect(bad?.bad).toEqual(["main.py:2"]);
+    const [, reported] = parsePython(
+      `${python("Bad: wrong", "x()  # bad")}## Good: right\n\n> **Python differs:** why.\n\n${block("py", "ok()  # reported")}\n${python("Look-alike: near", "near()")}`,
+    );
+    expect(reported?.expected).toEqual(["main.py:1"]);
+  });
+
+  it.each([
+    ["the mark of another language", python("Bad: wrong", "x() // bad") + rest, 'with "# bad" (Python)'],
+    [
+      "a file that the rule doesn't read, because only a test file has a Bad case",
+      python("Bad: wrong", "x()  # bad", "py tests/test_orders.py") + rest,
+      "like one in a Bad case: test_.py",
+    ],
+  ])("refuses %s", (_, cases, message) => {
+    expect(() => parsePython(cases)).toThrow(message);
   });
 });
 

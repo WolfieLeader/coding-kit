@@ -1,0 +1,1022 @@
+# Every rule of the pinned Ruff, decided.
+#
+# A rule is on when all three hold:
+#   1. What it reports is a bug, a security hole, a leak, unfinished work, or a break of something
+#      the kit's tools rely on (a pick, an annotation that ty reads, the form of a suppression).
+#   2. Acting on a finding is nearly always right: the fix its message asks for is right wherever it
+#      fires. A rule that is often wrong teaches people and agents to suppress it.
+#   3. Nothing else reports the same: not another rule, not ty, and not Python itself. The rule that
+#      keeps the finding is the `owner`, and testdata/owners/ holds code that proves it.
+# One exception to point 1, a closed list: form. The kit holds code to the current form of the
+# language (pyupgrade, and the order of imports, which ruff format leaves alone). Any other rule that
+# only asks for another spelling is off, and so are naming, layout and limits on size.
+#
+#   state   on or off.
+#   layers  the profiles that a rule is on in: service, library, cli. All three when it is left out.
+#   owner   only for a rule that is off: what reports the same code. `ty:` names a rule of ty.
+#   why     one sentence of fact, for every rule of the group.
+#   rules   the rules, by code, or by name when Ruff gives no code. Each is in exactly one group.
+#
+# The tests ask the installed Ruff for its rules, and fail when one is missing here or the other way
+# round. kits/python/rules.sh lists them with their names in testdata/rules/ruff.txt.
+#
+# A preview rule is off, whatever it reports: a profile sets no `preview`.
+
+# Calls that make a marker and no value, so they may stand in a parameter's default (B008). FAST002
+# owns the ones of FastAPI, and Typer reads its own from there.
+immutable-calls:
+  - fastapi.Body
+  - fastapi.Cookie
+  - fastapi.Depends
+  - fastapi.File
+  - fastapi.Form
+  - fastapi.Header
+  - fastapi.Path
+  - fastapi.Query
+  - fastapi.Security
+  - typer.Argument
+  - typer.Option
+
+rules:
+  Airflow:
+    - state: on
+      why: "Breaks under Airflow 3: the name, the signature or the default schedule it relies on is gone or about to go. No effect in code that does not import Airflow."
+      rules: [AIR002, AIR301, AIR302, AIR303, AIR311, AIR312]
+    - state: off
+      why: "Whether a variable is named after its task is taste; Airflow reads the task_id alone."
+      rules: [AIR001]
+    - state: off
+      why: "Preview in 0.17.8: Ruff may change or drop it in any release, and turning preview on changes stable rules too (atlases/python/toolchain.md)."
+      rules: [AIR003, AIR004, AIR201, AIR202, AIR304, AIR321]
+  eradicate:
+    - state: off
+      why: "It reports a comment that shows an example call or a formula, and the easiest fix deletes the explanation."
+      rules: [ERA001]
+  FastAPI:
+    - state: on
+      why: "A default of Depends(...) is what any direct call of the function receives, a test's included; Annotated leaves the parameter required."
+      rules: [FAST002]
+    - state: on
+      why: "The path has a parameter that the function never takes, so what the caller sent is dropped."
+      rules: [FAST003]
+    - state: off
+      why: "The route answers the same with the repeated response_model and without it."
+      rules: [FAST001]
+  flake8-2020:
+    - state: on
+      why: "Slices or compares sys.version as text, which reads Python 3.15 as 3.1."
+      rules: [YTT101, YTT102, YTT103]
+    - state: off
+      why: "Wrong only from Python 4 or 10 on, and neither exists."
+      rules: [YTT201, YTT202, YTT203, YTT204, YTT301, YTT302, YTT303]
+  flake8-annotations:
+    - state: on
+      why: "ty gives an unannotated parameter or result the type Unknown and checks nothing that flows through it, and it has no rule that says so."
+      rules: [ANN001, ANN002, ANN003, ANN201, ANN202, ANN204, ANN205, ANN206]
+    - state: off
+      why: "Any is the right type for a value that nobody has checked yet, such as decoded JSON."
+      rules: [ANN401]
+    - state: off
+      why: "Removed from Ruff: selecting it is an error."
+      rules: [ANN101, ANN102]
+  flake8-async:
+    - state: on
+      why: "A blocking call inside async code stops the event loop, and every other request with it, until it returns."
+      rules:
+        [ASYNC210, ASYNC212, ASYNC220, ASYNC221, ASYNC222, ASYNC230, ASYNC240, ASYNC250, ASYNC251]
+    - state: on
+      why: "A timeout around code that never awaits can never fire, and a trio call that is not awaited never runs."
+      rules: [ASYNC100, ASYNC105]
+    - state: off
+      why: "Whether a function takes a timeout or its caller sets one is a choice, and both work."
+      rules: [ASYNC109]
+    - state: off
+      why: "Polling another system in a loop is right when nothing on this side can set an Event."
+      rules: [ASYNC110]
+    - state: off
+      why: "Another spelling of code that does the same thing."
+      rules: [ASYNC115]
+    - state: off
+      why: "A sleep of more than a day can be meant, such as a daily job's."
+      rules: [ASYNC116]
+    - state: off
+      why: "Preview in 0.17.8: Ruff may change or drop it in any release, and turning preview on changes stable rules too (atlases/python/toolchain.md)."
+      rules: [ASYNC119, ASYNC401]
+  flake8-bandit:
+    - state: on
+      why: "Runs text as code, or builds any object that the bytes name: whoever wrote the input runs code."
+      rules: [S102, S301, S302, S307, S506, S612]
+    - state: on
+      why: "Hands the command to a shell, where a `;` in any value starts a second command."
+      rules: [S602, S604, S605, S609]
+    - state: on
+      why: "Turns off or weakens the check of who the server is, or the encryption on the way."
+      rules: [S323, S501, S502, S503, S507, S508, S509]
+    - state: on
+      why: "A hash, a cipher, a cipher mode or a key size that can be broken in practice."
+      rules: [S303, S304, S305, S324, S505]
+    - state: on
+      why: "A request with no deadline waits forever for a server that stopped answering."
+      rules: [S113]
+    - state: on
+      why: "Gives every user on the machine write access to the file, or lets them run it."
+      rules: [S103]
+    - state: on
+      why: "The Werkzeug debugger lets anyone who reaches an error page run Python. No effect without Flask."
+      rules: [S201]
+    - state: on
+      why: "Puts text into a page or a query with no escaping. No effect without Django, Jinja2 or MarkupSafe."
+      rules: [S308, S610, S611, S701, S704]
+    - state: off
+      why: "An assert narrows a type for ty, and pytest is built on it."
+      rules: [S101]
+    - state: off
+      why: "A server in a container has to listen on every address."
+      rules: [S104]
+    - state: off
+      why: "It goes by the name of the variable, so it reports PASSWORD_FIELD = \"password\"; betterleaks finds real secrets, in every kind of file."
+      rules: [S105, S106, S107]
+    - state: off
+      why: "It reports every string that starts with /tmp/, whether anything opens it or not."
+      rules: [S108]
+    - state: off
+      owner: [BLE001, E722]
+      why: "BLE001 and E722 own a handler that hides the error, whatever its body does."
+      rules: [S110, S112]
+    - state: off
+      why: "Since Python 3.14 tarfile extracts with the `data` filter by default, which refuses a path that leaves the folder."
+      rules: [S202]
+    - state: off
+      owner: [ty:deprecated]
+      why: "ty reports tempfile.mktemp as deprecated."
+      rules: [S306]
+    - state: off
+      owner: [TID251]
+      why: "The kit's picks ban urllib.request, and httpx opens no file: address."
+      rules: [S310]
+    - state: off
+      why: "It reports every use of random, such as a retry's jitter, and can't tell a token from a dice roll."
+      rules: [S311]
+    - state: off
+      why: "Python 3.13 removed telnetlib, so the import already fails."
+      rules: [S312]
+    - state: off
+      why: "Python's own docs put the entity attacks at Expat older than 2.7.2, and a current CPython bundles a newer one."
+      rules: [S313, S314, S315, S316, S317, S318, S319]
+    - state: off
+      why: "It reports ftplib.FTP_TLS too, which encrypts."
+      rules: [S321]
+    - state: off
+      owner: [ty:missing-attribute]
+      why: "Python 3.12 removed ssl.wrap_socket, and ty reports the missing name."
+      rules: [S504]
+    - state: off
+      why: "It reports every exec_command of Paramiko, also one with a fixed command."
+      rules: [S601]
+    - state: off
+      why: "It reports every subprocess call that is written the safe way, with a list and no shell."
+      rules: [S603, S606]
+    - state: off
+      why: "A program is found through PATH on purpose: its folder differs between macOS, Linux and an image."
+      rules: [S607]
+    - state: off
+      why: "It reads any text that starts like a statement as SQL, such as f\"Select a file from {folder}\"; python-sql-injection follows the text to the call that runs it."
+      rules: [S608]
+    - state: off
+      why: "It reports every Mako template, also one whose default filter escapes HTML."
+      rules: [S702]
+    - state: off
+      why: "Preview in 0.17.8: Ruff may change or drop it in any release, and turning preview on changes stable rules too (atlases/python/toolchain.md)."
+      rules: [S401, S402, S403, S404, S405, S406, S407, S408, S409, S411, S412, S413, S415]
+    - state: off
+      why: "Removed from Ruff: selecting it is an error."
+      rules: [S320, S410]
+  flake8-blind-except:
+    - state: on
+      why: "Catching everything and neither logging nor raising hides the next bug, a misspelled name included."
+      rules: [BLE001]
+  flake8-boolean-trap:
+    - state: off
+      why: "Whether a flag is passed by position is taste, and callbacks and setters get theirs that way."
+      rules: [FBT001, FBT002, FBT003]
+  flake8-bugbear:
+    - state: on
+      why: "Does not do what it reads as: `++x` is x, strip() takes a set of characters, a handler or a suppress() that catches nothing, an f-string that is no docstring."
+      rules: [B002, B004, B005, B021, B022, B025, B029, B032, B034, B035]
+    - state: on
+      why: "The value is made once and shared by every call, or by every context."
+      rules: [B006, B008, B039]
+    - state: on
+      why: "A return, break or continue in `finally` throws away the exception on its way out."
+      rules: [B012]
+    - state: on
+      why: "The line has no effect: a comparison, an expression or an exception that nobody uses."
+      rules: [B015, B018]
+    - state: on
+      why: "Something is written twice, so one of the two is a mistake: an exception in a handler, a value in a set."
+      rules: [B014, B033]
+    - state: on
+      why: "The test passes whatever goes wrong, a typo in the test included."
+      rules: [B017]
+    - state: on
+      why: "The cache keeps every instance alive for as long as the program runs."
+      rules: [B019]
+    - state: on
+      why: "The loop reads something other than what it looks like: a variable it overwrites, the last value of a closure's, a group that is already used up."
+      rules: [B020, B023, B031]
+    - state: on
+      why: "`assert False` is gone under `python -O`, and the code after it then runs."
+      rules: [B011]
+    - state: on
+      why: "A positional argument that is unpacked after a keyword one fills the parameters before it."
+      rules: [B026]
+    - state: on
+      why: "Without `from`, the traceback says that a second error happened while the first was handled, and not that one caused the other."
+      rules: [B904]
+    - state: on
+      why: "With lists of different lengths it drops the end of the longer one and says nothing."
+      rules: [B905, B912]
+    - state: off
+      owner: [ty:invalid-assignment]
+      why: "ty reports the assignment to os.environ."
+      rules: [B003]
+    - state: off
+      why: "An unused loop variable is no bug, and its name says what the other half of a pair is."
+      rules: [B007]
+    - state: off
+      why: "Another spelling of code that does the same thing."
+      rules: [B009, B010, B013]
+    - state: off
+      owner: [ty:invalid-raise]
+      why: "ty reports it."
+      rules: [B016]
+    - state: off
+      why: "A base class without an abstract method, or with an empty hook, is a way to share code and to offer one."
+      rules: [B024, B027]
+    - state: off
+      why: "A warning that names the wrong line is still shown."
+      rules: [B028]
+    - state: off
+      owner: [ty:invalid-exception-caught]
+      why: "ty reports it."
+      rules: [B030]
+    - state: off
+      why: "A shorter last batch is what batched() is for."
+      rules: [B911]
+    - state: off
+      why: "Preview in 0.17.8: Ruff may change or drop it in any release, and turning preview on changes stable rules too (atlases/python/toolchain.md)."
+      rules: [B043, B901, B903, B909]
+  flake8-builtins:
+    - state: off
+      why: "`id`, `type` and `input` are good names for a field or a parameter, and an API often fixes them."
+      rules: [A001, A002, A003, A004, A006]
+    - state: off
+      why: "Imports are absolute, so orders/types.py hides nothing."
+      rules: [A005]
+  flake8-commas:
+    - state: on
+      why: "A comma at the end of a line turns the value into a tuple."
+      rules: [COM818]
+    - state: off
+      why: "Layout, which ruff format owns."
+      rules: [COM812, COM819]
+  flake8-comprehensions:
+    - state: off
+      why: "Another spelling of code that does the same thing."
+      rules:
+        [C400, C401, C402, C403, C404, C405, C406, C408, C409, C410, C411, C413, C414, C415, C416,
+         C417, C418, C419, C420]
+  flake8-copyright:
+    - state: off
+      why: "A copyright line in each file is a project's legal choice."
+      rules: [CPY001]
+  flake8-datetimez:
+    - state: on
+      layers: [service, library]
+      why: "A time without a zone means another moment on each machine, and comparing it with one that has a zone raises. A CLI may use the user's local time."
+      rules: [DTZ001, DTZ002, DTZ005, DTZ006, DTZ007, DTZ011, DTZ012, DTZ901]
+    - state: off
+      owner: [ty:deprecated]
+      why: "ty reports utcnow and utcfromtimestamp as deprecated."
+      rules: [DTZ003, DTZ004]
+  flake8-debugger:
+    - state: on
+      why: "A breakpoint that was left in stops the program and waits for a terminal."
+      rules: [T100]
+  flake8-django:
+    - state: on
+      why: "A form that takes `exclude` or `__all__` lets a caller set each field that is added later. No effect without Django."
+      rules: [DJ006, DJ007]
+    - state: on
+      why: "locals() hands the template every variable of the view, secrets included."
+      rules: [DJ003]
+    - state: on
+      why: "A decorator above @receiver is not part of what the signal calls."
+      rules: [DJ013]
+    - state: off
+      why: "Conventions of a Django model: a nullable text column, a __str__ method and the order of its members work either way."
+      rules: [DJ001, DJ008, DJ012]
+  flake8-errmsg:
+    - state: off
+      why: "It asks for a variable before each raise, so that a traceback shows the message once."
+      rules: [EM101, EM102, EM103]
+  flake8-executable:
+    - state: on
+      why: "The kernel reads a shebang only from the first bytes of the file, so this one is a comment."
+      rules: [EXE004, EXE005]
+    - state: off
+      why: "The executable bit depends on the checkout, and a script that runs as `python x.py` or `uv run x.py` needs none."
+      rules: [EXE001, EXE002]
+    - state: off
+      why: "A shebang may name any interpreter that is there."
+      rules: [EXE003]
+  flake8-fixme:
+    - state: off
+      why: "Its easiest fix deletes the note, which loses what it said; a reviewer reads unfinished work in the diff."
+      rules: [FIX001, FIX002, FIX003, FIX004]
+  flake8-future-annotations:
+    - state: off
+      why: "Since Python 3.14 annotations are evaluated only when something asks for them."
+      rules: [FA100, FA102]
+  flake8-gettext:
+    - state: on
+      why: "The value is in the text before the lookup, so no translation is ever found."
+      rules: [INT001, INT002, INT003]
+  flake8-implicit-str-concat:
+    - state: on
+      why: "Two strings side by side in a list are one item: a comma is missing."
+      rules: [ISC004]
+    - state: off
+      why: "How a long string is split over lines is taste."
+      rules: [ISC001, ISC002, ISC003]
+  flake8-import-conventions:
+    - state: off
+      why: "Import aliases are a convention."
+      rules: [ICN001]
+    - state: off
+      why: "It reports nothing until a project lists aliases or modules."
+      rules: [ICN002, ICN003]
+  flake8-logging:
+    - state: on
+      why: "The logger is not the one that was configured: made by hand, named after a file, or the root."
+      rules: [LOG001, LOG002, LOG015]
+    - state: on
+      why: "The log line has no traceback, or prints `NoneType: None` where it should be."
+      rules: [LOG004, LOG007, LOG014]
+    - state: off
+      why: "logging.WARN is the same number as logging.WARNING."
+      rules: [LOG009]
+  flake8-logging-format:
+    - state: on
+      why: "A value inside the message makes every line a different event, so nothing can count or group them, and a filter on fields can't redact it."
+      rules: [G001, G002, G003, G004]
+    - state: on
+      why: "A key in `extra` that LogRecord already has raises a KeyError when the line is logged."
+      rules: [G101]
+    - state: off
+      owner: [ty:deprecated]
+      why: "ty reports logger.warn as deprecated."
+      rules: [G010]
+    - state: off
+      why: "Another spelling of code that does the same thing."
+      rules: [G201, G202]
+  flake8-no-pep420:
+    - state: off
+      why: "A folder without __init__.py is a namespace package, and a folder of tests or scripts needs none."
+      rules: [INP001]
+  flake8-pie:
+    - state: on
+      why: "Something is defined twice, so the first is lost: a field of a class, a member of an enum."
+      rules: [PIE794, PIE796]
+    - state: off
+      why: "Another spelling of code that does the same thing."
+      rules: [PIE790, PIE800, PIE804, PIE807, PIE808, PIE810]
+  flake8-print:
+    - state: on
+      layers: [service, library]
+      why: "print has no level, no time and no fields, and in a library it writes into the caller's output. A CLI prints."
+      rules: [T201, T203]
+  flake8-pyi:
+    - state: on
+      why: "A type is written twice, so one of the two is a mistake."
+      rules: [PYI016, PYI062]
+    - state: on
+      why: "sys.version_info compared with `==` or `>` is false, or true, on every patch release."
+      rules: [PYI006]
+    - state: on
+      why: "A private type that nothing uses is read and maintained for nothing."
+      rules: [PYI018, PYI046, PYI047, PYI049]
+    - state: on
+      why: "An __aiter__ or __iter__ that promises only an iterable can't be called with next()."
+      rules: [PYI045]
+    - state: off
+      why: "Reads only .pyi files or reports nothing in others, and a typed package keeps its types in the code, beside py.typed."
+      rules:
+        [PYI001, PYI002, PYI003, PYI004, PYI005, PYI007, PYI008, PYI009, PYI010, PYI011, PYI012,
+         PYI014, PYI015, PYI017, PYI020, PYI021, PYI026, PYI029, PYI035, PYI044, PYI048, PYI052,
+         PYI053, PYI054, PYI058]
+    - state: off
+      why: "Another spelling of the same type."
+      rules:
+        [PYI013, PYI019, PYI024, PYI025, PYI030, PYI033, PYI041, PYI042, PYI043, PYI050, PYI051,
+         PYI055, PYI056, PYI061, PYI063, PYI064, PYI066]
+    - state: off
+      why: "The type of the other object in __eq__, and of the arguments of __exit__, is one nobody reads."
+      rules: [PYI032, PYI036]
+    - state: off
+      why: "Returning the class by name is wrong only for a subclass, which ty reports where one is used."
+      rules: [PYI034]
+    - state: off
+      owner: [ty:missing-module-member]
+      why: "ByteString is gone from the types of Python 3.14 on, so ty reports the import."
+      rules: [PYI057]
+    - state: off
+      owner: [UP046]
+      why: "UP046 reports a class that still inherits from Generic."
+      rules: [PYI059]
+  flake8-pytest-style:
+    - state: on
+      why: "The test can't fail for the reason it was written: no exception named, more than one statement that may raise, an assert that runs only if something raised."
+      rules: [PT010, PT012, PT017, PT031]
+    - state: on
+      why: "The same case is written twice, so one of the two was meant to be another."
+      rules: [PT014]
+    - state: on
+      why: "pytest does nothing with it: a mark on a fixture, usefixtures without a name, a default value that hides a fixture."
+      rules: [PT024, PT025, PT026, PT028]
+    - state: on
+      why: "pytest.yield_fixture is deprecated."
+      rules: [PT020]
+    - state: off
+      owner: [TID251]
+      why: "The kit's picks ban unittest.TestCase, whose methods these are."
+      rules: [PT009, PT027]
+    - state: off
+      why: "An exception type without `match` is often the whole contract."
+      rules: [PT011, PT030]
+    - state: off
+      owner: [B011]
+      why: "B011 owns an assert that always fails."
+      rules: [PT015]
+    - state: off
+      why: "How a fixture, a mark or a list of cases is written is taste."
+      rules:
+        [PT001, PT002, PT003, PT006, PT007, PT008, PT013, PT016, PT018, PT019, PT021, PT022, PT023]
+    - state: off
+      why: "Preview in 0.17.8: Ruff may change or drop it in any release, and turning preview on changes stable rules too (atlases/python/toolchain.md)."
+      rules: [PT029]
+    - state: off
+      why: "Removed from Ruff: selecting it is an error."
+      rules: [PT004, PT005]
+  flake8-quotes:
+    - state: off
+      why: "Layout, which ruff format owns."
+      rules: [Q000, Q001, Q002, Q003, Q004]
+  flake8-raise:
+    - state: off
+      why: "Another spelling of code that does the same thing."
+      rules: [RSE102]
+  flake8-return:
+    - state: off
+      owner: [ty:invalid-explicit-return, ty:invalid-implicit-return]
+      why: "ty reports a path that returns nothing where a value is promised."
+      rules: [RET502, RET503]
+    - state: off
+      why: "Another spelling of code that does the same thing."
+      rules: [RET501, RET504, RET505, RET506, RET507, RET508]
+  flake8-self:
+    - state: off
+      why: "Tests and code in the same module use such members on purpose, and test_architecture.py holds the line between modules."
+      rules: [SLF001]
+  flake8-simplify:
+    - state: on
+      why: "The condition is always true or always false, whatever the variable holds."
+      rules: [SIM220, SIM221, SIM222, SIM223]
+    - state: on
+      why: "A file opened without `with` stays open when the code after it raises."
+      rules: [SIM115]
+    - state: off
+      owner: [B012]
+      why: "B012 owns a return in `finally`."
+      rules: [SIM107]
+    - state: off
+      why: "Another spelling of code that does the same thing."
+      rules:
+        [SIM101, SIM102, SIM103, SIM105, SIM108, SIM109, SIM110, SIM112, SIM113, SIM114, SIM116,
+         SIM117, SIM118, SIM201, SIM202, SIM208, SIM210, SIM211, SIM212, SIM300, SIM401, SIM905,
+         SIM910, SIM911]
+  flake8-slots:
+    - state: off
+      why: "It saves memory only in a program with very many instances."
+      rules: [SLOT000, SLOT001, SLOT002]
+  flake8-tidy-imports:
+    - state: on
+      why: "Holds the kit's stack: picks.yaml says what each banned name is replaced by."
+      rules: [TID251]
+    - state: on
+      why: "A lazy import that the module uses while it loads is not lazy."
+      rules: [TID255]
+    - state: off
+      why: "Relative and absolute imports load the same module; test_architecture.py says which module may import which."
+      rules: [TID252]
+    - state: off
+      why: "It reports nothing until a project lists modules."
+      rules: [TID253, TID254]
+  flake8-todos:
+    - state: off
+      why: "The form of a TODO is a project's convention."
+      rules: [TD001, TD002, TD003, TD004, TD005, TD006, TD007]
+  flake8-type-checking:
+    - state: on
+      why: "The name is imported for the type checker alone, and the code that runs uses it: a NameError."
+      rules: [TC004]
+    - state: off
+      why: "Pydantic and FastAPI read annotations while the program runs, so an import that moves under TYPE_CHECKING breaks the model."
+      rules: [TC001, TC002, TC003]
+    - state: off
+      why: "Another spelling of code that does the same thing."
+      rules: [TC005, TC006]
+    - state: off
+      why: "Reports nothing from Python 3.14 on, where an annotation is evaluated only when something asks for it."
+      rules: [TC007, TC010]
+    - state: off
+      why: "Preview in 0.17.8: Ruff may change or drop it in any release, and turning preview on changes stable rules too (atlases/python/toolchain.md)."
+      rules: [TC008]
+  flake8-unused-arguments:
+    - state: off
+      why: "A handler, a hook or an override gets the parameters that its caller passes, used or not."
+      rules: [ARG001, ARG002, ARG003, ARG004, ARG005]
+  flake8-use-pathlib:
+    - state: on
+      why: "with_suffix() raises for a suffix without its dot."
+      rules: [PTH210]
+    - state: off
+      why: "os and pathlib do the same work, and moving from one to the other fixes nothing."
+      rules:
+        [PTH100, PTH101, PTH102, PTH103, PTH104, PTH105, PTH106, PTH107, PTH108, PTH109, PTH110,
+         PTH111, PTH112, PTH113, PTH114, PTH115, PTH116, PTH117, PTH118, PTH119, PTH120, PTH121,
+         PTH122, PTH123, PTH124, PTH201, PTH202, PTH203, PTH204, PTH205, PTH206, PTH207, PTH208,
+         PTH211]
+  flynt:
+    - state: off
+      why: "Another spelling of code that does the same thing."
+      rules: [FLY002]
+  isort:
+    - state: on
+      why: "The other half of the formatter: ruff format leaves the order of imports alone, and `ruff check --fix` sorts them."
+      rules: [I001]
+    - state: off
+      why: "It reports nothing until a project names an import."
+      rules: [I002]
+  mccabe:
+    - state: off
+      why: "Cyclomatic complexity charges a flat match statement like nested branches, and Ruff has no cognitive measure."
+      rules: [C901]
+  NumPy-specific rules:
+    - state: on
+      why: "NumPy removed or renamed it, so the next upgrade raises an AttributeError. No effect without NumPy."
+      rules: [NPY001, NPY201]
+    - state: off
+      owner: [NPY201]
+      why: "NPY201 reports the same names."
+      rules: [NPY003]
+    - state: off
+      why: "NumPy keeps the old generator on purpose, for results that must repeat."
+      rules: [NPY002]
+  pandas-vet:
+    - state: off
+      why: "It goes by the name of an attribute, so it reports .values, .at and .stack on any object, and most ask for another spelling."
+      rules: [PD002, PD003, PD004, PD007, PD008, PD009, PD010, PD011, PD012, PD013, PD015, PD101]
+    - state: off
+      why: "Removed from Ruff: selecting it is an error."
+      rules: [PD901]
+  pep8-naming:
+    - state: off
+      why: "Naming is taste; no bug follows from it."
+      rules:
+        [N801, N802, N803, N804, N805, N806, N807, N811, N812, N813, N814, N815, N816, N817, N818,
+         N999]
+  Perflint:
+    - state: off
+      why: "The gain is a few nanoseconds for each item, and the comprehension is not always easier to read."
+      rules: [PERF101, PERF102, PERF203, PERF401, PERF402, PERF403]
+  pycodestyle:
+    - state: on
+      why: "A bare `except:` also catches KeyboardInterrupt and SystemExit, so the program can't be stopped."
+      rules: [E722]
+    - state: on
+      why: "The file can't be read, so no rule looked at it."
+      rules: [E902]
+    - state: on
+      why: "Python warns about an unknown escape such as \"\\.\" and will refuse it."
+      rules: [W605]
+    - state: off
+      why: "Layout, which ruff format owns."
+      rules:
+        [E101, E111, E112, E113, E114, E115, E116, E117, E201, E202, E203, E204, E211, E221, E222,
+         E223, E224, E225, E226, E227, E228, E231, E241, E242, E251, E252, E261, E262, E265, E266,
+         E271, E272, E273, E274, E275, E301, E302, E303, E304, E305, E306, E501, E502, E701, E702,
+         E703, W191, W291, W292, W293, W391, W505]
+    - state: off
+      owner: [I001]
+      why: "I001 puts each import on its own line."
+      rules: [E401]
+    - state: off
+      why: "An import below other code is there for a reason, such as a path or an environment variable set first."
+      rules: [E402]
+    - state: off
+      why: "In a query, `column == None` and `column == True` are SQL, and the fix changes what the query selects."
+      rules: [E711, E712]
+    - state: off
+      why: "Another spelling of code that does the same thing."
+      rules: [E713, E714, E721, E731]
+    - state: off
+      why: "Naming is taste; no bug follows from it."
+      rules: [E741, E742, E743]
+    - state: off
+      why: "Removed from Ruff: selecting it is an error."
+      rules: [E999]
+  pydoclint:
+    - state: off
+      why: "Preview in 0.17.8: Ruff may change or drop it in any release, and turning preview on changes stable rules too (atlases/python/toolchain.md)."
+      rules: [DOC102, DOC201, DOC202, DOC402, DOC403, DOC501, DOC502]
+  pydocstyle:
+    - state: off
+      why: "Which code has a docstring is a project's choice, and a rule that asks for one gets a sentence that repeats the name."
+      rules: [D100, D101, D102, D103, D104, D105, D106, D107, D417, D418, D419]
+    - state: off
+      why: "The form of a docstring is taste."
+      rules:
+        [D200, D201, D202, D203, D204, D205, D206, D207, D208, D209, D210, D211, D212, D213, D214,
+         D215, D300, D400, D401, D402, D403, D404, D405, D406, D407, D408, D409, D410, D411, D412,
+         D413, D414, D415, D416, D420, D421]
+    - state: off
+      why: "W605 owns a backslash that escapes nothing."
+      rules: [D301]
+  Pyflakes:
+    - state: on
+      why: "An import or a variable that nothing uses is read and maintained for nothing, and often a misspelled other one."
+      rules: [F401, F841, F842]
+    - state: on
+      why: "A definition, an import or a key is replaced before anything reads it, so one of the two is lost."
+      rules: [F402, F601, F602, F811]
+    - state: on
+      why: "With a star import no tool can tell a misspelled name from an imported one."
+      rules: [F403]
+    - state: on
+      why: "The text and its values don't match, so it raises or drops a value."
+      rules: [F501, F502, F503, F504, F505, F506, F507, F508, F521, F522, F523, F524, F525]
+    - state: on
+      why: "`is` with a literal asks whether two objects are one, and the answer changes between Python builds."
+      rules: [F632]
+    - state: on
+      why: "__all__ names something that is not there, so a star import raises."
+      rules: [F822]
+    - state: on
+      why: "Python refuses to run the file, and ty says nothing."
+      rules: [F707]
+    - state: off
+      owner: [F403]
+      why: "F403 reports the star import that causes it."
+      rules: [F405]
+    - state: off
+      owner: [ty:invalid-syntax]
+      why: "Python refuses to run the file, and ty reports it."
+      rules: [F404, F406, F407, F622, F701, F702, F704, F706]
+    - state: off
+      why: "It needs more than 255 names before a star."
+      rules: [F621]
+    - state: off
+      owner: [PLE1300]
+      why: "PLE1300 reports the same character, and the ones of str.format too."
+      rules: [F509]
+    - state: off
+      why: "An f-string without a value prints the same text."
+      rules: [F541]
+    - state: off
+      owner: [ty:unsupported-operator]
+      why: "ty reports it."
+      rules: [F633]
+    - state: off
+      owner: [ty:redundant-condition]
+      why: "ty reports a condition that is always true, a tuple included."
+      rules: [F631, F634]
+    - state: off
+      owner: [ty:invalid-syntax-in-forward-annotation]
+      why: "ty reports it."
+      rules: [F722]
+    - state: off
+      owner: [ty:unresolved-reference]
+      why: "ty reports it."
+      rules: [F821, F823]
+    - state: off
+      owner: [ty:invalid-raise]
+      why: "ty reports it."
+      rules: [F901]
+  pygrep-hooks:
+    - state: on
+      why: "A blanket ignore also hides the next mistake on that line."
+      rules: [PGH003, PGH004]
+    - state: on
+      why: "The mock's check is read and not called, so it passes whatever happened."
+      rules: [PGH005]
+    - state: off
+      why: "Removed from Ruff: selecting it is an error."
+      rules: [PGH001, PGH002]
+  Pylint:
+    - state: on
+      why: "A name with a look-alike letter from another alphabet is a different name."
+      rules: [PLC2401, PLC2403]
+    - state: on
+      why: "`__slots__ = \"name\"` makes one slot, and a loop over it gets the letters."
+      rules: [PLC0205]
+    - state: on
+      why: "A special method with the wrong parameters or result raises when Python calls it."
+      rules: [PLE0302, PLE0303, PLE0304, PLE0305, PLE0308]
+    - state: on
+      why: "__all__ holds something that is no name, so a star import raises."
+      rules: [PLE0604, PLE0605]
+    - state: on
+      why: "The index is past the end of what was just made."
+      rules: [PLE0643]
+    - state: on
+      why: "A bare raise with nothing to raise again is a RuntimeError."
+      rules: [PLE0704]
+    - state: on
+      why: "The same argument is passed twice, which raises a TypeError."
+      rules: [PLE1132]
+    - state: on
+      why: "The log line or the format and its values don't match, so the line is lost or raises."
+      rules: [PLE1205, PLE1206, PLE1300, PLE1307]
+    - state: on
+      why: "singledispatch looks at the first argument, which is self on a method, and singledispatchmethod at the second."
+      rules: [PLE1519, PLE1520]
+    - state: on
+      why: "A character that nobody sees makes the code read other than it runs."
+      rules: [PLE2502, PLE2510, PLE2512, PLE2513, PLE2514, PLE2515]
+    - state: on
+      why: "Compares or assigns a thing with itself, or two constants with each other, so the other side is missing."
+      rules: [PLR0124, PLR0133, PLW0127, PLW0128]
+    - state: on
+      why: "A loop, a `with` or an `except` writes over a parameter, and the code after it reads the new value."
+      rules: [PLR1704]
+    - state: on
+      why: "StopIteration inside a generator becomes a RuntimeError."
+      rules: [PLR1708]
+    - state: on
+      why: "exit() and quit() come from the site module, which a frozen program or `python -S` doesn't load."
+      rules: [PLR1722]
+    - state: on
+      why: "Without a break the else always runs, so either the break or the else is a mistake."
+      rules: [PLW0120]
+    - state: on
+      why: "An exception is made and never raised."
+      rules: [PLW0133]
+    - state: on
+      why: "Nothing equals NaN, NaN included."
+      rules: [PLW0177]
+    - state: on
+      why: "Reads as one thing and is another: a static method whose first parameter is `self`, a module that imports itself, a new value for `self` that the caller never sees, `except A or B` that catches only A."
+      rules: [PLW0211, PLW0406, PLW0642, PLW0711]
+    - state: off
+      owner: [ty:redundant-condition]
+      why: "ty reports a condition that is always false, an empty text included."
+      rules: [PLW0129]
+    - state: on
+      why: "`global` outside a function does nothing."
+      rules: [PLW0604]
+    - state: on
+      why: "open() refuses the mode."
+      rules: [PLW1501]
+    - state: on
+      why: "A copy.copy() of os.environ still changes the real environment."
+      rules: [PLW1507]
+    - state: on
+      why: "An environment variable is text, and the default is not, so the type depends on where the code runs."
+      rules: [PLW1508]
+    - state: on
+      why: "preexec_fn can deadlock in a program with threads."
+      rules: [PLW1509]
+    - state: on
+      why: "Without `check`, a command that failed looks like one that worked."
+      rules: [PLW1510]
+    - state: on
+      why: "Each call makes a lock of its own, so it keeps nobody out."
+      rules: [PLW2101]
+    - state: off
+      why: "Names of type parameters are a convention."
+      rules: [PLC0105]
+    - state: off
+      owner: [ty:invalid-legacy-type-variable, ty:mismatched-typevar-name]
+      why: "ty reports it."
+      rules: [PLC0131, PLC0132]
+    - state: off
+      why: "Another spelling of code that does the same thing."
+      rules:
+        [PLC0206, PLC0207, PLC0208, PLC0414, PLC1802, PLC3002, PLR0402, PLR1711, PLR1714, PLR1716,
+         PLR1730, PLR1733, PLR1736, PLR2044, PLR5501, PLW0108, PLW0131, PLW3301]
+    - state: off
+      why: "An import inside a function breaks a cycle or keeps a slow one out of the start."
+      rules: [PLC0415]
+    - state: off
+      owner: [ty:invalid-syntax]
+      why: "Python refuses to run the file, and ty reports it."
+      rules: [PLE0115, PLE0117, PLE0118, PLE1142, PLE1700]
+    - state: off
+      owner: [ty:invalid-generator-return-type, ty:invalid-explicit-return]
+      why: "ty reports it."
+      rules: [PLE0100, PLE0101]
+    - state: off
+      owner: [ty:missing-attribute]
+      why: "ty reports it."
+      rules: [PLE0237, PLW0245]
+    - state: off
+      owner: [ty:duplicate-base]
+      why: "ty reports it."
+      rules: [PLE0241]
+    - state: off
+      owner: [ty:incompatible-method-override]
+      why: "ty reports it."
+      rules: [PLE0307, PLE0309]
+    - state: off
+      why: "Reports nothing since Python 3.8, which allows `continue` in `finally`; B012 reports what that does."
+      rules: [PLE0116]
+    - state: off
+      owner: [B005]
+      why: "B005 reports the same call."
+      rules: [PLE1310]
+    - state: off
+      owner: [ty:invalid-argument-type]
+      why: "ty reports it."
+      rules: [PLE1507, PLR0206]
+    - state: off
+      why: "A limit on size counts a flat list of cases like a tangle."
+      rules: [PLR0911, PLR0912, PLR0913, PLR0915, PLR0917]
+    - state: off
+      why: "It reports `status == 404` and every other number that says what it is."
+      rules: [PLR2004]
+    - state: off
+      why: "`global` that only reads is needless and no bug."
+      rules: [PLW0602]
+    - state: off
+      why: "It reports a cache that one function fills like state that two requests share."
+      rules: [PLW0603]
+    - state: off
+      why: "A class with __eq__ and no __hash__ can't be a key, which is right for one that changes."
+      rules: [PLW1641]
+    - state: off
+      why: "`for line in lines: line = line.strip()` is ordinary Python."
+      rules: [PLW2901]
+    - state: off
+      why: "Preview in 0.17.8: Ruff may change or drop it in any release, and turning preview on changes stable rules too (atlases/python/toolchain.md)."
+      rules:
+        [PLC1901, PLC2701, PLC2801, PLE0211, PLE1141, PLE4703, PLR0202, PLR0203, PLR0904, PLR0914,
+         PLR0916, PLR1702, PLR1712, PLR6104, PLR6201, PLR6301, PLW0244, PLW0717, PLW1514, PLW3201]
+    - state: off
+      why: "Removed from Ruff: selecting it is an error."
+      rules: [PLR1701, PLR1706]
+  pyupgrade:
+    - state: on
+      why: "Holds code to the current form of the language, as a pick holds a job to one library: what it replaces is deprecated, or was a workaround for an older Python."
+      rules:
+        [UP006, UP007, UP008, UP010, UP017, UP019, UP021, UP023, UP024, UP026, UP033, UP035, UP036,
+         UP040, UP041, UP042, UP044, UP045, UP046, UP047]
+    - state: off
+      why: "Another spelling of code that does the same thing."
+      rules:
+        [UP001, UP003, UP004, UP009, UP011, UP012, UP013, UP014, UP015, UP018, UP020, UP022, UP025,
+         UP028, UP029, UP030, UP031, UP032, UP034, UP037, UP039, UP043, UP049, UP050]
+    - state: off
+      owner: [ty:missing-attribute]
+      why: "Python 3.12 removed the unittest aliases, so ty reports the missing name."
+      rules: [UP005]
+    - state: off
+      why: "Preview in 0.17.8: Ruff may change or drop it in any release, and turning preview on changes stable rules too (atlases/python/toolchain.md)."
+      rules: [UP048, UP051, UP052]
+    - state: off
+      why: "Removed from Ruff: selecting it is an error."
+      rules: [UP027, UP038]
+  refurb:
+    - state: off
+      why: "Another spelling of code that does the same thing."
+      rules:
+        [FURB105, FURB110, FURB116, FURB122, FURB129, FURB132, FURB136, FURB157, FURB161, FURB162,
+         FURB163, FURB164, FURB166, FURB167, FURB168, FURB169, FURB171, FURB177, FURB181, FURB187,
+         FURB188, FURB192]
+    - state: off
+      why: "Preview in 0.17.8: Ruff may change or drop it in any release, and turning preview on changes stable rules too (atlases/python/toolchain.md)."
+      rules:
+        [FURB101, FURB103, FURB113, FURB118, FURB131, FURB140, FURB142, FURB145, FURB148, FURB152,
+         FURB154, FURB156, FURB180, FURB189]
+  Ruff-specific rules:
+    - state: on
+      why: "asyncio keeps only a weak reference to a task, so one that nobody holds can vanish halfway."
+      rules: [RUF006]
+    - state: on
+      why: "The value is made once and shared by every instance, or by every key."
+      rules: [RUF008, RUF009, RUF024]
+    - state: on
+      why: "Adding lists with sum() copies the whole result for each one."
+      rules: [RUF017]
+    - state: on
+      why: "Under `python -O` the assert is gone, and the assignment in it too."
+      rules: [RUF018]
+    - state: on
+      why: "Does not do what it reads as: a default_factory passed by name is a key, a print() or a number as the message of an assert, a `Never` in a union, the same value on both sides of an if, a test for something in an empty list."
+      rules: [RUF020, RUF026, RUF030, RUF034, RUF040, RUF060]
+    - state: on
+      why: "Decimal(0.1) is 0.1000000000000000055511151231257827, and Decimal(\"0.1\") is 0.1."
+      rules: [RUF032]
+    - state: on
+      why: "A default in __post_init__ is never used, because the field has its own."
+      rules: [RUF033]
+    - state: on
+      why: "int() raises for a version such as 1.0rc1."
+      rules: [RUF048]
+    - state: on
+      why: "Since Python 3.14 a class's __dict__ has no __annotations__."
+      rules: [RUF063]
+    - state: on
+      why: "chmod(644) sets other bits than chmod(0o644)."
+      rules: [RUF064]
+    - state: on
+      why: "__all__ names the same thing twice, so one of the two was meant to be another."
+      rules: [RUF068]
+    - state: on
+      why: "A comment that turns a check off does nothing, or more than it says: it is unused, misspelled, never ended, or under an old name."
+      rules: [RUF028, RUF100, RUF101, RUF102, RUF103, RUF104]
+    - state: on
+      why: "No tool can read this pyproject.toml."
+      rules: [RUF200]
+    - state: off
+      why: "It reports a dash, a quote or a letter of a language other than English."
+      rules: [RUF001, RUF002, RUF003]
+    - state: off
+      why: "Another spelling of code that does the same thing."
+      rules:
+        [RUF005, RUF007, RUF010, RUF015, RUF019, RUF036, RUF037, RUF041, RUF046, RUF051, RUF057,
+         RUF058, RUF061]
+    - state: off
+      why: "It asks for ClassVar on every __table_args__ of SQLAlchemy, which nothing changes after the class is made."
+      rules: [RUF012]
+    - state: off
+      owner: [ty:invalid-parameter-default]
+      why: "ty reports it."
+      rules: [RUF013]
+    - state: off
+      owner: [ty:invalid-argument-type]
+      why: "ty reports it."
+      rules: [RUF016]
+    - state: off
+      why: "Parentheses that Python doesn't need are taste."
+      rules: [RUF021]
+    - state: off
+      why: "The order of __all__ and __slots__ is taste."
+      rules: [RUF022, RUF023]
+    - state: off
+      why: "A dot that matches any character still matches the message."
+      rules: [RUF043]
+    - state: off
+      owner: [ty:invalid-dataclass]
+      why: "ty reports it."
+      rules: [RUF049]
+    - state: off
+      owner: [ty:invalid-generic-class]
+      why: "ty reports it."
+      rules: [RUF053]
+    - state: off
+      why: "The names of a tuple's other values say what they are."
+      rules: [RUF059]
+    - state: off
+      owner: [ty:deprecated]
+      why: "ty reports os.path.commonprefix as deprecated."
+      rules: [RUF071]
+    - state: off
+      why: "Preview in 0.17.8: Ruff may change or drop it in any release, and turning preview on changes stable rules too (atlases/python/toolchain.md)."
+      rules:
+        [RUF027, RUF029, RUF031, RUF038, RUF039, RUF045, RUF047, RUF050, RUF052, RUF054, RUF055,
+         RUF056, RUF065, RUF066, RUF067, RUF069, RUF070, RUF072, RUF073, RUF074, RUF075, RUF077,
+         RUF105, RUF106, RUF201, RUF202]
+    - state: off
+      why: "Removed from Ruff: selecting it is an error."
+      rules: [RUF011, RUF035]
+  tryceratops:
+    - state: off
+      why: "How exceptions are named, worded and arranged is taste."
+      rules: [TRY002, TRY003, TRY004, TRY300, TRY301]
+    - state: off
+      why: "Another spelling of code that does the same thing."
+      rules: [TRY201, TRY203, TRY401]
+    - state: off
+      why: "An error that the code expected and answered needs no traceback."
+      rules: [TRY400]
+    - state: off
+      why: "Removed from Ruff: selecting it is an error."
+      rules: [TRY200]
+  without a code:
+    - state: off
+      why: "Preview in 0.17.8: Ruff may change or drop it in any release, and turning preview on changes stable rules too (atlases/python/toolchain.md)."
+      rules:
+        [empty-percent-format-cell, pytest-fixture-autouse, shared-clock-mock,
+         tarfile-ignore-zeros-true, unnecessary-comprehension-in-reduction,
+         unnecessary-regular-expression-compile, unnecessary-reversed-call-around-sorted]

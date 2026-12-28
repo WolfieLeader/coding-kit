@@ -4,6 +4,8 @@ Two requests read the same balance, and the second one writes over what the firs
 
 Checked by `no-stale-write` (TypeScript), `stalewrite` (Go) and `stale-write` (Blood).
 
+> **No Python case:** its kit has no rule to compare yet.
+
 ## Bad: a balance is read, and written back smaller
 
 ```ts

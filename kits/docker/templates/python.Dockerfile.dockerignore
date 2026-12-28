@@ -1,0 +1,10 @@
+# Keep environments, caches, secrets and history out of the build.
+.git
+**/.venv
+**/__pycache__
+**/.*_cache
+**/.hypothesis
+**/dist
+**/.env
+**/.env.*
+!**/.env.example

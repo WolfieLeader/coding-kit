@@ -4,6 +4,8 @@
 
 Checked by `require-select-columns` (TypeScript), `unqueryvet` (Go) and nothing yet (Blood).
 
+> **No Python case:** its kit has no rule to compare yet.
+
 ## Bad: every column
 
 ```ts

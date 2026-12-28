@@ -20,6 +20,7 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 | **TypeScript (`coding-kit` npm package)** | Node 26, Bun 1.5, Cloudflare Workers, TypeScript 7 (`tsrs`), Oxlint, Oxfmt, Vitest 5, Knip, React 19 (+ React Compiler), TanStack Start / Router / Query, Next.js 16, Astro 7, Effect 4, Zod 4, Hono, Drizzle ORM | `runtime`: `node`, `bun`, `bun-compile`, `cloudflare-workers`, `browser`, `universal`. `style`: `effect` (recommended), `plain`. `frontend`: `react`, `effect-ui`. `framework`: `tanstack-start`, `nextjs`, `astro`. `server`: `hono`, `effect-server`. `schema`: `zod`, `effect-schema`, `valibot`, `arktype`, `typebox`, `none`. `kind`: `service`, `library` (`tsdown` + `publint` + `attw`), `cli`. 103 custom Oxlint rules (`coding-kit/plugin`) + `eslint-plugin-regexp`. | [typescript](atlases/typescript/README.md), [picks](atlases/picks/README.md) |
 | **HTML & CSS (`coding-kit` npm package)** | Stylelint 18, `stylelint-plugin-use-baseline`, `html-validate`, Oxfmt, Tailwind CSS 4 | `base` (Baseline target), `tailwind`, `logical` (RTL/flow-relative), motion/UI static checks. | [html-css](atlases/html-css/README.md), [ui-ux](atlases/ui-ux/README.md) |
 | **Go** | Go 1.27, `golangci-lint` 2.16, Go analyzers | Roles: `service`, `library`, `cli`. 43 `go/analysis` passes, parallel `Makefile`, architecture & route test templates. | [go-lint](atlases/go-lint/README.md) |
+| **Python** *(experimental)* | Python 3.15, uv 0.14, Ruff 0.17, ty 1.1, Opengrep 2.2 | Roles: `service`, `library`, `cli`. Every Ruff and ty rule decided, 6 Opengrep rules, parallel `Makefile`, module-boundary test, FastAPI starter, distroless Dockerfile. | [python](atlases/python/README.md) |
 | **SQL** | PostgreSQL 18 / 19, `squawk`, `sqlc`, `goose`, Drizzle | Decided `squawk` rules, migration immutability & runner checks, DB invariant SQL templates (`utc`, `roles`, `query-plans`). | [sql](atlases/sql/README.md) |
 | **GitHub Actions** | `actionlint`, `zizmor` | Decided audits, `zizmor.yml`, reusable CI templates, `check-workflows.ts` for pin parity, job timeouts and the update bot. | [github-actions](atlases/github-actions/README.md) |
 | **Docker** | `hadolint` (+ ShellCheck), BuildKit, Compose Spec | Decided rules, copyable `.hadolint.yaml`, `check-docker.ts` for pins, users, UTC, `.dockerignore` and Compose security, distroless Dockerfile templates. | [docker](atlases/docker/README.md) |
@@ -49,7 +50,7 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 
 ## Plan
 
-Until 1.0 the kits get better, not wider: a new rule, framework or atlas enters only when it replaces something. Two exceptions came on 2026-12-23: the Blood kit, the day after the compiler came out, and the [application security atlas](atlases/application-security/README.md), which measures the existing rules against 71 attacks.
+Until 1.0 the kits get better, not wider: a new rule, framework or atlas enters only when it replaces something. Three exceptions came in December 2026: the Blood kit, the day after the compiler came out, the [application security atlas](atlases/application-security/README.md), which measures the existing rules against 71 attacks, and the [Python kit](kits/python/README.md), which moved into v1 from the list after 1.0.
 
 | Release | What it adds | Done when | State |
 | --- | --- | --- | --- |
@@ -68,7 +69,7 @@ Until 1.0 the kits get better, not wider: a new rule, framework or atlas enters 
 
 ### After 1.0
 
-- Language kits for Python and Rust. Each starts with three specs from `invariants/`, and grows from there.
+- A language kit for Rust. It starts with three specs from `invariants/`, and grows from there.
 - More values for `framework` (Vue, Nuxt, Svelte, SvelteKit, SolidJS, Expo, NitroUI) and `runtime` (`convex`), then Swift and Kotlin.
 
 ## Open work

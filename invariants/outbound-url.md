@@ -4,6 +4,8 @@ A server that fetches any address it is given also fetches the ones only it can 
 
 Checked by `coding-kit.ssrf` (TypeScript), `G704` (Go) and `request-url` (Blood).
 
+> **No Python case:** `python-ssrf` checks it, and its cases are only in the kit's own tests yet.
+
 ## Bad: the caller sends the address
 
 ```ts

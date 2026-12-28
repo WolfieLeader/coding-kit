@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs the tools on macOS: Homebrew formulae from Brewfile, plus direct
-# checksum-verified releases for tools not in Homebrew core (squawk, opengrep) and for
-# the Terraform kit's tools, which its checks run at the exact releases it pins.
+# checksum-verified releases for tools not in Homebrew core (squawk, opengrep) and for the
+# Terraform and Python kits' tools, which their checks run at the exact releases they pin.
 #
 #   sh kits/repo/tools/macos.sh                      installs direct binaries into $HOME/.local/bin
 #   PREFIX=/usr/local sh kits/repo/tools/macos.sh
@@ -56,6 +56,7 @@ opengrep=https://github.com/opengrep/opengrep/releases/download/v2.2.0
 terraform=https://releases.hashicorp.com/terraform/1.17.3
 tofu=https://github.com/opentofu/opentofu/releases/download/v1.13.13
 linters=https://github.com/terraform-linters
+astral=https://github.com/astral-sh
 
 if [ "$arch" = arm64 ]; then
 	direct squawk v2.77.0 "$squawk/squawk-darwin-arm64" 056e34f00423f8865a8f6620a926b21c99d90428e4dd39842fdb059b3a7e5af4 ""
@@ -66,6 +67,9 @@ if [ "$arch" = arm64 ]; then
 	direct tflint-ruleset-aws 0.50.0 "$linters/tflint-ruleset-aws/releases/download/v0.50.0/tflint-ruleset-aws_darwin_arm64.zip" 0117f75027cbc1bc452db1defd59d40b4a579ef3e7bb3a8b3079eaf6d372a9a6 tflint-ruleset-aws
 	direct tflint-ruleset-google 0.41.0 "$linters/tflint-ruleset-google/releases/download/v0.41.0/tflint-ruleset-google_darwin_arm64.zip" bcfaa5613f70632c5a04540775c88552d5ab9ba5c2bbb5e46fc03b4be3ae630a tflint-ruleset-google
 	direct tflint-ruleset-azurerm 0.33.0 "$linters/tflint-ruleset-azurerm/releases/download/v0.33.0/tflint-ruleset-azurerm_darwin_arm64.zip" af434684e202bdac741bff19425417b2848f807624be130877a0e3fe7a1ed531 tflint-ruleset-azurerm
+	direct uv 0.14.0 "$astral/uv/releases/download/0.14.0/uv-aarch64-apple-darwin.tar.gz" 9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1 uv-aarch64-apple-darwin/uv
+	direct ruff 0.17.8 "$astral/ruff/releases/download/0.17.8/ruff-aarch64-apple-darwin.tar.gz" 4a03725c823daa642e533db3a50b8d76b11149626ec39b0bcc1ad4b356704f5b ruff-aarch64-apple-darwin/ruff
+	direct ty 1.1.0 "$astral/ty/releases/download/1.1.0/ty-aarch64-apple-darwin.tar.gz" 851da936d2215a7337607d92bff755d54f31064c1aabd14493b09f520b00306b ty-aarch64-apple-darwin/ty
 else
 	direct squawk v2.77.0 "$squawk/squawk-darwin-x64" cb4db3085c04657a28fbc6e3b3208dfce3d40385349b8731fd3afd1f7b662864 ""
 	direct opengrep v2.2.0 "$opengrep/opengrep_osx_x86" 764387bef0eab6ce0ce211c4e7c515530a772c1bd08c28e6863963bbe77035fc ""
@@ -75,4 +79,7 @@ else
 	direct tflint-ruleset-aws 0.50.0 "$linters/tflint-ruleset-aws/releases/download/v0.50.0/tflint-ruleset-aws_darwin_amd64.zip" 526aef46216e023149b51029e86fcb0c0b801c1d0766329ff252671567216f9d tflint-ruleset-aws
 	direct tflint-ruleset-google 0.41.0 "$linters/tflint-ruleset-google/releases/download/v0.41.0/tflint-ruleset-google_darwin_amd64.zip" aab946f6008b207e96dda651e72ceee36755ffaca6f16f1e4b43352bfee0c4af tflint-ruleset-google
 	direct tflint-ruleset-azurerm 0.33.0 "$linters/tflint-ruleset-azurerm/releases/download/v0.33.0/tflint-ruleset-azurerm_darwin_amd64.zip" 86f32c79befda94cb0ff2e50b98f189c3f98ba75aad1ded5146f0e2eb9e9904c tflint-ruleset-azurerm
+	direct uv 0.14.0 "$astral/uv/releases/download/0.14.0/uv-x86_64-apple-darwin.tar.gz" 07fdb9ee2c47f75a690aa112499a47795d16f4d4c6003e1fb039d129a7f75f45 uv-x86_64-apple-darwin/uv
+	direct ruff 0.17.8 "$astral/ruff/releases/download/0.17.8/ruff-x86_64-apple-darwin.tar.gz" 5e195932481573e33ff329a081bf115d0f6aa551d81375810e6a23dcdedf6fb4 ruff-x86_64-apple-darwin/ruff
+	direct ty 1.1.0 "$astral/ty/releases/download/1.1.0/ty-x86_64-apple-darwin.tar.gz" ca55cda4d53fbc120570770d09533aca2bffe21a95f0ca4a0a6674fb09f08381 ty-x86_64-apple-darwin/ty
 fi

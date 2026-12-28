@@ -4,6 +4,8 @@ A value pasted into a page is read as HTML, so a name that holds a `<script>` ru
 
 Checked by `no-raw-html-answer` (TypeScript), `G203` or `G705` (Go) and `blood check` or `raw-html` (Blood).
 
+> **No Python case:** `S701` and `S704` report templates without escaping and `Markup`, and their cases are only in the kit's own tests yet.
+
 ## Bad: a value pasted into the page
 
 ```ts

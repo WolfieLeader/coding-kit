@@ -4,6 +4,8 @@ A terminal sends SIGINT. Kubernetes, Docker and systemd send SIGTERM, and a serv
 
 Checked by `shutdown-handles-sigterm` (TypeScript), `shutdown` (Go) and `stop-signal` (Blood).
 
+> **No Python case:** its kit has no rule to compare yet.
+
 ## Bad: only SIGINT
 
 ```ts

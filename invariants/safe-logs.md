@@ -6,6 +6,8 @@ Checked by `structured-logs` or `no-sensitive-output` (TypeScript), `slogsafe` (
 
 Blood starts from the other end. A secret is a `std.Redacted`, which prints as `<REDACTED>` under any name, so `secret-type` reports one that is plain text, and the call that uncovers it for the log.
 
+> **No Python case:** its kit has no rule to compare yet.
+
 ## Bad: all of a request's headers
 
 > **No Blood case:** `http.Request` gives one header at a time, by its name, and no list of them.

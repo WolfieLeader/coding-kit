@@ -4,6 +4,8 @@ Whoever sends a request writes its Host header too. A link in a mail that is bui
 
 Checked by `no-host-header-link` (TypeScript), `hostlink` (Go) and `host-link` (Blood).
 
+> **No Python case:** its kit has no rule to compare yet.
+
 ## Bad: the reset link starts with the Host header
 
 ```ts

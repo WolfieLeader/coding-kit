@@ -28,23 +28,24 @@ What the folders don't show:
 
 - **Links:** `.githooks`, `.betterleaks.toml` and `.claude/hooks` lead into `kits/repo/`, so an edit there also changes what this repository runs. `.agents/skills` and `.claude/skills` lead to `skills/`; Claude Code reads only the second.
 - **Releases:** the npm package `kits/typescript/coding-kit`, with 103 custom Oxlint rules, the Go modules `kits/go/analyzers` and `kits/go/validate`, and the Blood package `kits/blood` each have their own. People copy the rest from a commit.
-- **Shared rules:** a rule that two or more kits have needs its cases in `invariants/`, where TypeScript, Go and Blood must agree.
+- **Shared rules:** a rule that two or more kits have needs its cases in `invariants/`, where TypeScript, Go, Python and Blood must agree.
 
 ## Commands
 
 - `pnpm verify` — fast, diff-aware offline checks on changed files. Run it when a change is done; the pre-push hook runs it again.
 - `pnpm verify --full` — full offline suite across docs, shell, workflows, packages, and Go tests. It fails when the tests reach less than 90% of the npm package, the Go analyzers or `validate`. That says which lines ran, not that a test checks them: break the line and watch a test fail.
 - `pnpm verify --full --part=<name>` — one part of the full suite. CI runs every part (`VERIFY_PARTS` in `.github/scripts/verify.ts`) on a runner of its own, and `Check` passes when all did. A new step lands in `repo`.
-- `sh kits/repo/tools/check.sh` — verify `kits/repo/tools/tools.tsv`, `kits/repo/tools/Brewfile`, `kits/repo/tools/macos.sh`, and Go pins agree.
+- `sh kits/repo/tools/check.sh` — verify `kits/repo/tools/tools.tsv`, `kits/repo/tools/Brewfile`, `kits/repo/tools/macos.sh`, and the Go and Python pins agree.
 - `node corpus/run.ts typescript` (or `go`) — after changing a rule: rerun it on public code, then read and label the change in `corpus/reports/`.
-- `node invariants/check.ts [name]` — after changing a rule that two kits share: write the case first, and watch it fail.
+- `node invariants/check.ts [name...]` — after changing a rule that two kits share: write the case first, and watch it fail.
 - `KIT_ONLINE=1 go test ./...` — online checks (Go proxy pick verification, `govulncheck`, online audits).
 - In `kits/go`: `go run ./cmd/render` — regenerate `profiles/`, `LINTERS.md`, `STACK.md`, and generated fixtures after changing YAML sources.
+- In `kits/python`: `go run ./cmd/render` — regenerate `profiles/` and the generated part of the starter's `pyproject.toml`. `sh kits/python/test-app.sh` runs the starter with its real packages.
 
 ## Rules
 
-- **No hand-editing generated files:** edit YAML sources and run `go run ./cmd/render` in `kits/go`.
-- **Exact tool parity:** keep `kits/go/decisions.yaml` and `kits/repo/tools/tools.tsv` pinned to the same Go and `golangci-lint` releases (`sh kits/repo/tools/check.sh` fails otherwise); `kits/go/checks.yaml` lists the checks that release has.
+- **No hand-editing generated files:** edit YAML sources and run `go run ./cmd/render` in `kits/go` or `kits/python`.
+- **Exact tool parity:** keep `kits/go/decisions.yaml` and `kits/repo/tools/tools.tsv` pinned to the same Go and `golangci-lint` releases (`sh kits/repo/tools/check.sh` fails otherwise); `kits/go/checks.yaml` lists the checks that release has. `kits/python/decisions.yaml` holds the same pins for Python's tools, and `sh kits/python/rules.sh` lists the rules of a new release.
 - **Worktrees:** reuse a worktree when possible. Remove a clean, merged worktree you created once done.
 - **Commits:** Conventional Commits, never on `main`, no AI/tool attribution lines.
 - **Releases:** a `vX.Y.Z` tag publishes the npm package (`publish.yml`), a `kits/go/<module>/vX.Y.Z` tag releases that Go module, such as `kits/go/analyzers/v0.4.0` (`release-go.yml`), and a `kits/blood/vX.Y.Z` tag releases the Blood kit as `coding-kit-blood@vX.Y.Z` (`release-blood.yml`); each needs a `## X.Y.Z` section in its `CHANGELOG.md`, and only maintainers push tags. A merge to `main` never releases: only a workflow that runs on a pushed tag alone may publish (`.github/scripts/release-workflows.test.ts`), so a new registry such as PyPI or crates.io gets its own tag workflow.

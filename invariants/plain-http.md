@@ -4,6 +4,8 @@ Everyone between us and the other machine can read and change what goes over `ht
 
 Checked by `no-plain-http` (TypeScript), `plainhttp` (Go) and `plain-http` (Blood).
 
+> **No Python case:** its kit has no rule to compare yet.
+
 ## Bad: a payment over http://
 
 ```ts

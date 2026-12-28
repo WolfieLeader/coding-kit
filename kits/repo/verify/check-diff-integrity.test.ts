@@ -194,6 +194,30 @@ describe("auditDiff", () => {
   });
 
   it.each([
+    ["tests/test_pay.py", "@pytest.mark.skip"],
+    ["tests/test_pay.py", '@pytest.mark.skipif(sys.platform == "win32", reason="no fork")'],
+    ["pay_test.py", '@pytest.mark.xfail(reason="flaky")'],
+    ["pay_test.py", 'pytest.skip("needs Docker")'],
+    ["tests/test_pay.py", 'docker = pytest.importorskip("docker")'],
+    ["tests/test_pay.py", '@unittest.skip("later")'],
+  ])("lists a Python test that may not run: %s %s", (file, line) => {
+    expect(auditDiff(change(file, `+${line}`))).toStrictEqual([`tests that may not run: ${file}: ${line}`]);
+    expect(auditDiff(change(file, `+# ${line}`))).toStrictEqual([]);
+  });
+
+  it("reads a Python test as a test", () => {
+    expect(auditDiff(deleted("tests/test_pay.py", "-pay()"))).toStrictEqual(["test files deleted: tests/test_pay.py"]);
+    const checks = ["assert total == 3", "with pytest.raises(ValueError):", "send.assert_called_once_with(3)"];
+    const removed = checks.map((line) => `-${line}`);
+    expect(auditDiff(change("pay_test.py", ...removed, "+# assert total == 3"))).toStrictEqual([
+      "assertions down by 3: pay_test.py (-3)",
+    ]);
+    expect(auditDiff(change("pay_test.py", ...removed, ...checks.map((line) => `+    ${line}`)))).toStrictEqual([]);
+    // A name or a text with the word in it checks nothing.
+    expect(auditDiff(change("pay_test.py", '-print("assert it")', "-assertions = 3"))).toStrictEqual([]);
+  });
+
+  it.each([
     ".github/workflows/ci.yml",
     ".githooks/pre-push",
     "scripts/verify.ts",
@@ -212,6 +236,16 @@ describe("auditDiff", () => {
     "AGENTS.md",
     "apps/web/CLAUDE.md",
     "REVIEW.md",
+    // The rules of Ruff and ty, pytest's settings and uv's wait for a new release.
+    "pyproject.toml",
+    "services/orders/ruff.toml",
+    ".ruff.toml",
+    "ty.toml",
+    "uv.toml",
+    "pytest.ini",
+    "pytest.toml",
+    "tests/test_architecture.py",
+    "tests/conftest.py",
     "deploy/kubernetes_test.go",
     "deploy/chart/helm_drain_test.go",
     "architecture_test.go",
@@ -256,6 +290,9 @@ describe("auditDiff", () => {
         "docs/Makefile.md",
         "scripts/install-fonts.sh",
         "src/architecture.go",
+        "src/test_data/pay.py",
+        "src/latest_prices.py",
+        "docs/ruff.toml.md",
         "src/code-shape.ts",
         "data/tools.tsv",
         "docs/file-size-exceptions.txt",

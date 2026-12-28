@@ -11,6 +11,11 @@ node_modules/
 dist/
 kits/typescript/coding-kit/skills/
 coverage/
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
 .turbo/
 .local/
 /kit

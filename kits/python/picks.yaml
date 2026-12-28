@@ -1,0 +1,118 @@
+# One pick for each job, and the imports that it replaces. Ruff's TID251 reports a banned name and
+# prints `Use <use>. <why>`. atlases/python/picks.md holds the facts.
+#
+#   id      the pick's name.
+#   job     what it is for.
+#   use     what to write.
+#   why     one sentence of fact.
+#   ban     what it replaces. A module stands for everything in it.
+#   keep    names that look banned and are not, which a test imports.
+#   layers  the profiles that ban it: service, library, cli. All three when it is left out.
+#
+# A project that needs another choice removes the line from its pyproject.toml, with a comment that
+# says why.
+picks:
+  - id: http-server
+    job: HTTP service
+    use: FastAPI, on Uvicorn
+    why: "It checks each request against the types in the code, and writes the OpenAPI document from them."
+    ban: [aiohttp.web, bottle, django, falcon, flask, gunicorn, hypercorn, litestar, quart, sanic, tornado]
+    keep: [fastapi, uvicorn, starlette.testclient]
+  - id: http-client
+    job: HTTP client
+    use: httpx
+    why: "It has a deadline of five seconds unless the code says otherwise, and one API for sync and async code."
+    ban: [aiohttp, http.client, httplib2, pycurl, requests, urllib.request, urllib3]
+    keep: [httpx, urllib.parse, urllib.error, http.HTTPStatus, http.cookies]
+  - id: http-client-mock
+    job: Faking a server in a test
+    use: httpx.MockTransport
+    why: "It answers inside the client that the code already has, and needs no package."
+    ban: [requests_mock, responses]
+    keep: [httpx.MockTransport]
+  - id: validation
+    job: Checking data from outside
+    use: pydantic
+    why: "The type that ty reads is the type that is checked while the program runs."
+    ban: [cerberus, marshmallow, schematics, voluptuous]
+    keep: [pydantic, dataclasses]
+  - id: settings
+    job: Settings from the environment
+    use: pydantic-settings
+    why: "A setting that is missing or of the wrong type stops the program when it starts, and a SecretStr prints as stars."
+    ban: [decouple, dotenv, dynaconf, environs]
+    keep: [pydantic_settings, os.environ]
+  - id: postgres
+    job: PostgreSQL driver
+    use: psycopg (version 3)
+    why: "It sends the values beside the text, for sync and async code, and SQLAlchemy runs on it."
+    ban: [asyncpg, pg8000, psycopg2]
+    keep: [psycopg, psycopg_pool]
+  - id: orm
+    job: Tables as classes
+    use: SQLAlchemy 2
+    why: "Its Mapped columns have types that ty reads, for sync and async code."
+    ban: [peewee, pony, tortoise]
+    keep: [sqlalchemy, sqlalchemy.ext.asyncio]
+  - id: logging
+    job: Logs
+    use: structlog
+    why: "Each line is an event with fields, which a machine can count, group and redact."
+    ban: [logbook, loguru]
+    keep: [structlog, logging]
+  - id: tests
+    job: Tests
+    use: pytest, with Hypothesis for properties
+    why: "A plain assert shows both values when it fails, and one set of fixtures serves every test."
+    ban: [nose, unittest.IsolatedAsyncioTestCase, unittest.TestCase, unittest.main]
+    keep: [pytest, hypothesis, unittest.mock]
+  - id: command-line
+    job: Command line
+    use: Typer
+    why: "The options are the function's typed parameters, so ty checks them too."
+    ban: [argparse, click, docopt, fire, getopt, optparse]
+    keep: [typer, typer.testing]
+  - id: packages
+    job: Installing packages
+    use: uv
+    why: "uv.lock names each package with its hash, and nothing installs while the program runs."
+    ban: [ensurepip, pip, setuptools.command.easy_install]
+    keep: [setuptools]
+  - id: package-metadata
+    job: A package's version and files
+    use: importlib.metadata and importlib.resources
+    why: "setuptools 82 dropped pkg_resources, and a virtual environment that uv makes has no setuptools."
+    ban: [pkg_resources]
+    keep: [importlib.metadata, importlib.resources]
+  - id: time-zones
+    job: Dates and time zones
+    use: datetime with zoneinfo
+    why: "The standard library reads the system's time zones, and a pytz zone passed as tzinfo is minutes off."
+    ban: [arrow, dateutil.tz, pendulum, pytz]
+    keep: [zoneinfo, dateutil.relativedelta]
+  - id: toml
+    job: Reading TOML
+    use: tomllib
+    why: "It is in the standard library since Python 3.11."
+    ban: [toml, tomli]
+    keep: [tomllib, tomli_w]
+  - id: json
+    job: JSON
+    use: json, or orjson where json is too slow
+    why: "ujson takes no more changes and its README sends you to orjson, and json has what simplejson was for."
+    ban: [simplejson, ujson]
+    keep: [json, orjson]
+  - id: library-logging
+    job: Logs of a library
+    use: logging.getLogger(__name__), and leave the setup to the program
+    why: "A library that configures logging changes the output of the program that imports it."
+    ban: [logging.basicConfig, logging.config, structlog.configure]
+    keep: [logging.getLogger]
+    layers: [library]
+  - id: library-exit
+    job: Errors of a library
+    use: an exception
+    why: "A library that exits ends the program that imports it, before that program can clean up."
+    ban: [os._exit, sys.exit]
+    keep: [sys.stderr]
+    layers: [library]

@@ -2,7 +2,7 @@
 
 A value inside a shell script becomes a part of the script: the folder `x; rm -rf ~` then runs `rm`. Start the program itself, with the value as one of its arguments.
 
-Checked by `no-shell-exec` (TypeScript), `G204` (Go) and `shell-text` (Blood).
+Checked by `no-shell-exec` (TypeScript), `G204` (Go), `S602` or `python-command-injection` (Python) and `shell-text` (Blood).
 
 ## Bad: a value in the script
 
@@ -25,6 +25,18 @@ import (
 func list(ctx context.Context, dir string) ([]byte, error) {
 	return exec.CommandContext(ctx, "sh", "-c", "ls "+dir).Output() // bad
 }
+```
+
+```py
+import subprocess
+
+
+def show(folder: str) -> None:
+    subprocess.run(f"ls {folder}", shell=True, check=True)  # bad
+
+
+def count(folder: str) -> None:
+    subprocess.run(["sh", "-c", f"ls {folder} | wc -l"], check=True)  # bad
 ```
 
 ```blood
@@ -64,6 +76,15 @@ func list(ctx context.Context, dir string) ([]byte, error) {
 }
 ```
 
+```py
+import asyncio
+import re
+
+
+async def show(folder: str) -> None:
+    await asyncio.create_subprocess_shell("ls " + re.escape(folder))  # bad
+```
+
 ```blood
 namespace app
 
@@ -99,6 +120,14 @@ func list(ctx context.Context, dir string) ([]byte, error) {
 }
 ```
 
+```py
+import subprocess
+
+
+def show(folder: str) -> None:
+    subprocess.run(["ls", "--", folder], check=True, timeout=5)
+```
+
 ```blood
 namespace app
 
@@ -131,6 +160,14 @@ import (
 func count(ctx context.Context) ([]byte, error) {
 	return exec.CommandContext(ctx, "sh", "-c", "ls | wc -l").Output()
 }
+```
+
+```py
+import subprocess
+
+
+def count() -> None:
+    subprocess.run(["sh", "-c", "ls | wc -l"], check=True, timeout=5)
 ```
 
 ```blood

@@ -4,6 +4,8 @@
 
 Checked by `require-origin-check` (TypeScript), `origincheck` (Go) and `origin-check` (Blood).
 
+> **No Python case:** its kit has no rule to compare yet.
+
 ## Bad: the end of the name is enough
 
 ```ts

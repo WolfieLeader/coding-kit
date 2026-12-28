@@ -2,7 +2,7 @@
 
 A value pasted into a query can change what the query does: the name `' OR true --` deletes every user. Send the value beside the text, and pick a column's name from a fixed list.
 
-Checked by `no-raw-sql-sinks` (TypeScript), `sqltext` (Go) and `sql-text` (Blood).
+Checked by `no-raw-sql-sinks` (TypeScript), `sqltext` (Go), `python-sql-injection` (Python) and `sql-text` (Blood).
 
 ## Bad: a value pasted into the text
 
@@ -29,6 +29,14 @@ func remove(ctx context.Context, db *sql.DB, name string) error {
 	}
 	return nil
 }
+```
+
+```py
+from psycopg import Connection
+
+
+def remove(db: Connection, name: str) -> None:
+    db.execute(f"DELETE FROM users WHERE name = '{name}'")  # bad
 ```
 
 ```blood
@@ -67,6 +75,14 @@ func remove(ctx context.Context, tx pgx.Tx, name string) error {
 }
 ```
 
+```py
+from sqlalchemy import Connection
+
+
+def remove(db: Connection, name: str) -> None:
+    db.exec_driver_sql("DELETE FROM users WHERE name = '" + name + "'")  # bad
+```
+
 > **No Blood case:** every driver is behind the one `sql` package.
 
 ## Bad: the caller names the column to sort by
@@ -91,6 +107,14 @@ import (
 func sorted(ctx context.Context, db *sql.DB, order string) (*sql.Rows, error) {
 	return db.QueryContext(ctx, fmt.Sprintf("SELECT id FROM users ORDER BY %s", order)) // bad
 }
+```
+
+```py
+from sqlalchemy import TextClause, text
+
+
+def in_order(order: str) -> TextClause:
+    return text(f"SELECT id FROM users ORDER BY {order}")  # bad
 ```
 
 ```blood
@@ -132,6 +156,19 @@ func sorted(db *sql.DB, r *http.Request) (*sql.Rows, error) {
 	}
 	return db.QueryContext(r.Context(), "SELECT id FROM users ORDER BY "+order) // bad
 }
+```
+
+```py
+from psycopg import Connection, Cursor
+from starlette.requests import Request
+
+
+def in_order(request: Request, db: Connection) -> Cursor:
+    order = request.query_params.get("order", "id")
+    fields = request.query_params.get("fields", "").split(",")
+    if order not in fields:
+        raise ValueError(order)
+    return db.execute(f"SELECT id FROM users ORDER BY {order}")  # bad
 ```
 
 ```blood
@@ -178,6 +215,18 @@ func remove(ctx context.Context, db *sql.DB, name string) error {
 }
 ```
 
+```py
+from psycopg import Connection
+
+
+def run(db: Connection, query: str) -> None:
+    db.execute(query)  # bad
+
+
+def remove(db: Connection, name: str) -> None:
+    run(db, f"DELETE FROM users WHERE name = '{name}'")
+```
+
 ```blood
 namespace app
 
@@ -217,6 +266,14 @@ func remove(ctx context.Context, db *sql.DB, name string) error {
 }
 ```
 
+```py
+from psycopg import Connection
+
+
+def remove(db: Connection, name: str) -> None:
+    db.execute("DELETE FROM users WHERE name = %s", (name,))
+```
+
 ```blood
 namespace app
 
@@ -252,6 +309,17 @@ func sorted(ctx context.Context, db *sql.DB, byName bool) (*sql.Rows, error) {
 }
 ```
 
+```py
+from psycopg import Connection, Cursor
+
+
+def in_order(db: Connection, *, by_name: bool) -> Cursor:
+    query = "SELECT id FROM users ORDER BY id"
+    if by_name:
+        query = "SELECT id FROM users ORDER BY name"
+    return db.execute(query)
+```
+
 ```blood
 namespace app
 
@@ -283,6 +351,16 @@ const active = "WHERE active"
 func list(ctx context.Context, db *sql.DB) (*sql.Rows, error) {
 	return db.QueryContext(ctx, "SELECT id FROM users "+active)
 }
+```
+
+```py
+from psycopg import Connection, Cursor
+
+ACTIVE = "WHERE active"
+
+
+def active(db: Connection) -> Cursor:
+    return db.execute("SELECT id FROM users " + ACTIVE)
 ```
 
 ```blood
@@ -328,6 +406,18 @@ func sorted(ctx context.Context, db *sql.DB, column string) (*sql.Rows, error) {
 	}
 	return db.QueryContext(ctx, "SELECT id FROM users ORDER BY "+column)
 }
+```
+
+```py
+from psycopg import Connection, Cursor
+
+COLUMNS = frozenset({"id", "name"})
+
+
+def in_order(db: Connection, column: str) -> Cursor:
+    if column not in COLUMNS:
+        raise ValueError(column)
+    return db.execute(f"SELECT id FROM users ORDER BY {column}")
 ```
 
 ```blood

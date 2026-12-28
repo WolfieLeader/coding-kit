@@ -4,6 +4,8 @@ Two messages under one key and one nonce give away the difference between them, 
 
 Checked by `no-weak-crypto` (TypeScript), `G407` (Go) and `weak-crypto` (Blood).
 
+> **No Python case:** its kit has no rule to compare yet.
+
 ## Bad: the same nonce each time
 
 ```ts

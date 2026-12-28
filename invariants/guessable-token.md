@@ -4,6 +4,8 @@ A fast generator is a formula: from a few of its numbers, anyone can work out th
 
 Checked by `no-restricted-properties` (TypeScript), `G404` (Go) and `weak-crypto` (Blood).
 
+> **No Python case:** `S311` is off, because it reports each use of `random`, and its kit has no rule that asks what the number is for yet.
+
 ## Bad: a reset token from a fast generator
 
 ```ts

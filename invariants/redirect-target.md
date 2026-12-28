@@ -4,6 +4,8 @@ A link to our own login page with `?next=https://evil.example` ends on another s
 
 Checked by `safe-redirect` (TypeScript), `G710` (Go) and `request-url` (Blood).
 
+> **No Python case:** its kit has no rule to compare yet.
+
 ## Bad: the caller names the page
 
 ```ts

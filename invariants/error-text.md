@@ -4,6 +4,8 @@ A database's error names tables, hosts and values. Log it, and tell the caller o
 
 Checked by `no-sensitive-output` (TypeScript), `httperrortext` (Go) and `error-text` (Blood).
 
+> **No Python case:** its kit has no rule to compare yet.
+
 ## Bad: the caller reads our error
 
 ```ts

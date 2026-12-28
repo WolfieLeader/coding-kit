@@ -1,6 +1,6 @@
 # Docker kit
 
-What it is: decided rules for Dockerfiles and Compose files, standalone linting commands, and production distroless Dockerfile templates for Go, Node.js and Bun.
+What it is: decided rules for Dockerfiles and Compose files, standalone linting commands, and production distroless Dockerfile templates for Go, Node.js, Bun and Python.
 Why: an image that builds today and pulls different code tomorrow, runs as root, or ships `.env` is the most common container mistake, and no single tool catches all of it.
 The one rule: pin every image by tag and digest, run deployed stages as a numeric non-root user (`65532:65532`), always pair builds with a `.dockerignore`, and keep inline `# hadolint ignore=` and `# check=` suppressions off.
 
@@ -31,15 +31,16 @@ node scripts/check-docker.ts --vulnerabilities <image> <osv.json
 
 ## Templates
 
-[templates/](templates) holds three ready-to-copy distroless Dockerfiles and their matching `.dockerignore` files. All three pass every rule in this kit, use BuildKit cache mounts, pin every base image by tag and digest, and run as numeric non-root `USER 65532:65532`:
+[templates/](templates) holds four ready-to-copy distroless Dockerfiles and their matching `.dockerignore` files. All four pass every rule in this kit, use BuildKit cache mounts, pin every base image by tag and digest, and run as numeric non-root `USER 65532:65532`:
 
 | Stack | Dockerfile | `.dockerignore` | Runtime base |
 | --- | --- | --- | --- |
 | Go service | [templates/go.Dockerfile](templates/go.Dockerfile) | [templates/go.Dockerfile.dockerignore](templates/go.Dockerfile.dockerignore) | `gcr.io/distroless/static-debian13:nonroot` (`CGO_ENABLED=0`) |
 | Node.js + pnpm service | [templates/node.Dockerfile](templates/node.Dockerfile) | [templates/node.Dockerfile.dockerignore](templates/node.Dockerfile.dockerignore) | `gcr.io/distroless/nodejs26-debian13:nonroot` |
 | Bun service compiled by `bun compile` | [templates/bun.Dockerfile](templates/bun.Dockerfile) | [templates/bun.Dockerfile.dockerignore](templates/bun.Dockerfile.dockerignore) | `gcr.io/distroless/cc-debian13:nonroot` (`libgcc_s` for native add-ons) |
+| Python service with uv | [templates/python.Dockerfile](templates/python.Dockerfile) | [templates/python.Dockerfile.dockerignore](templates/python.Dockerfile.dockerignore) | `gcr.io/distroless/cc-debian13:nonroot` (the Python that uv installs needs glibc) |
 
-Copy the Dockerfile next to `go.mod` or `package.json` as `Dockerfile` and the ignore file as `.dockerignore`, then set the Go package path or the Node or Bun entry point. [kits/github-actions/templates/image.yml](../github-actions/templates/image.yml) builds the image in CI, runs step 4 on it, starts it read-only to check that it comes up, fuzzes its OpenAPI operations, and on `main` pushes and signs it.
+Copy the Dockerfile next to `go.mod`, `package.json` or `pyproject.toml` as `Dockerfile` and the ignore file as `.dockerignore`, then set the Go package path, the Node or Bun entry point or the Python module. [kits/github-actions/templates/image.yml](../github-actions/templates/image.yml) builds the image in CI, runs step 4 on it, starts it read-only to check that it comes up, fuzzes its OpenAPI operations, and on `main` pushes and signs it.
 
 ## Decided rules
 

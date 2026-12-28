@@ -4,6 +4,8 @@ A module, a plugin and a template are programs. Whoever picks one, or writes it,
 
 Checked by `no-code-from-input` (TypeScript) and `requestcode` (Go).
 
+> **No Python case:** `S102` and `S307` report each `exec` and `eval`, whatever it runs, so there is no request to follow.
+
 > **No Blood case:** its kit has no rule to compare yet.
 
 ## Bad: the request names the plugin

@@ -4,6 +4,8 @@
 
 Checked by `no-plain-secret-compare` (TypeScript), `secretequal` (Go) and `secret-type` (Blood).
 
+> **No Python case:** its kit has no rule to compare yet.
+
 ## Bad: a caller's API key
 
 ```ts

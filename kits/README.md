@@ -2,23 +2,24 @@
 
 A kit turns an [atlas](../atlases/README.md) of researched facts into explicit, fixture-proved engineering decisions: every rule of every linter on or off with a one-sentence reason, one pick per job, and copyable configs, guards, and templates.
 
-Every kit lives here, one folder per stack, with its decisions, its configs and templates, and every package it publishes. A new language, such as Python or Rust, gets its own folder here. All follow the same contract.
+Every kit lives here, one folder per stack, with its decisions, its configs and templates, and every package it publishes. A new language, such as Rust, gets its own folder here. All follow the same contract.
 
 | Kit | Owns |
 | --- | --- |
 | [Repo](repo/README.md) | What every repository gets, whatever its stack: `AGENTS.md`, `CLAUDE.md`, Claude Code `settings.json`, the diff-aware `verify.ts` and its guards, git hooks, and the pinned, checksum-verified CLI installers (`tools/`) |
 | [TypeScript, HTML & CSS](typescript/README.md) | The `coding-kit` npm package (Oxlint rules and configs, `tsconfig` bases, Stylelint, `html-validate`), and [TypeScript templates](typescript/templates/README.md): runtime helpers, tests, TLA+ models and stack starters |
 | [Go](go/README.md) | `golangci-lint` profiles (`service`, `library`, `cli`), [Go analyzers](go/analyzers/README.md) (43 `go/analysis` passes), the [`validate`](go/validate/README.md) module, completeness/fixture tests, parallel `Makefile`, route, architecture and `buf` templates |
+| [Python](python/README.md) | Every Ruff and ty rule decided, `pyproject.toml` profiles (`service`, `library`, `cli`), one pick per job, 6 Opengrep rules, completeness/fixture tests, parallel `Makefile`, a module-boundary test, and a FastAPI starter |
 | [SQL](sql/README.md) | PostgreSQL 18/19 `squawk` decisions, completeness/fixture tests, standalone migration-check script, and database invariant SQL templates (`utc.sql`, `roles.sql`, `query-plans.sql`) |
 | [GitHub Actions](github-actions/README.md) | Every `zizmor` audit and `actionlint` check decided, fixtures, copyable `zizmor.yml`, and the `check-workflows.ts` script for pin parity, job timeouts and the update bot |
-| [Docker](docker/README.md) | `hadolint`, ShellCheck, BuildKit, and Compose decisions, fixtures, copyable `.hadolint.yaml`, the `check-docker.ts` script for pinning, users, UTC, `.dockerignore` and Compose security, and distroless Go & Node Dockerfile templates |
+| [Docker](docker/README.md) | `hadolint`, ShellCheck, BuildKit, and Compose decisions, fixtures, copyable `.hadolint.yaml`, the `check-docker.ts` script for pinning, users, UTC, `.dockerignore` and Compose security, and distroless Go, Node.js, Bun & Python Dockerfile templates |
 | [Kubernetes](kubernetes/README.md) | `kubeconform`, `kube-linter`, and Pod Security Admission decisions, fixtures, and Helm drain-budget test template |
 | [Terraform](terraform/README.md) | OpenTofu/Terraform and TFLint (4 rulesets) decisions, copyable `tflint/*.hcl`, the `check-terraform.ts` script, and fixtures |
 | [Blood](blood/README.md) | The `coding_kit` Blood package: 33 checks for what Blood 0.0.23 itself accepts, for SQL, attacks and secrets, and a comparison for programs being rewritten. Every `blood lint` rule decided, a pinned installer, and fixtures |
 
 ## What every kit ships
 
-A new kit, such as Python or Rust, is done when it has each of these. The root README's Kits table and this table link every folder in `kits/`, which `completeness.test.ts` checks along with each README's `## Quick start`.
+A new kit, such as Rust, is done when it has each of these. The root README's Kits table and this table link every folder in `kits/`, which `completeness.test.ts` checks along with each README's `## Quick start`.
 
 | Part | What it holds |
 | --- | --- |

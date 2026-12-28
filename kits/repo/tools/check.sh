@@ -86,6 +86,13 @@ rows | awk -F "$tab" '$1 == "go" { print $2 }' | sort -u | grep -q "^go$go_relea
 [ "$(rows | awk -F "$tab" '$1 == "golangci-lint" { print $2 }' | sort -u)" = "$lint" ] ||
 	fail "tools.tsv does not pin golangci-lint $lint, which kits/go/decisions.yaml pins"
 
+# The Python kit pins the same uv, Ruff and ty.
+for name in uv ruff ty; do
+	want="$(sed -n "s/^$name: \"\(.*\)\"\$/\1/p" "$root/kits/python/decisions.yaml")"
+	[ "$(rows | awk -F "$tab" -v n="$name" '$1 == n { print $2 }' | sort -u)" = "$want" ] ||
+		fail "tools.tsv does not pin $name $want, which kits/python/decisions.yaml pins"
+done
+
 # The root workspace pins the same Node.js (.node-version) and pnpm (package.json packageManager).
 want_node="v$(tr -d '[:space:]' <"$root/.node-version")"
 [ "$(rows | awk -F "$tab" '$1 == "node" { print $2 }' | sort -u)" = "$want_node" ] ||

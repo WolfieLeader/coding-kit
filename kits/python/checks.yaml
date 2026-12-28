@@ -1,0 +1,32 @@
+# The kit's own checks, decided. Each covers what no Ruff rule and no ty rule reports, or reports
+# only in part, and is on only when what it reports is a bug or a security hole and its fix is right
+# in nearly every case. opengrep/request-input.yaml holds the rules and their messages, and RULES.md
+# shows bad and good code for each.
+#
+#   rule    the check's name, as Opengrep prints it.
+#   state   on or off.
+#   beside  the rules of Ruff that own the rest of the same mistake.
+#   why     one sentence of fact.
+rules:
+  - rule: python-sql-injection
+    state: on
+    beside: [S608]
+    why: "A value inside the text of a query can change what the query does; it follows the value to execute() and text(), where Ruff's S608 goes by how the text starts and is off."
+  - rule: python-command-injection
+    state: on
+    beside: [S602, S604, S605]
+    why: "A shell runs whatever a value adds to its script; Ruff's rules see `shell=True` and os.system(), and not `sh -c`, create_subprocess_shell() or a command sent over SSH."
+  - rule: python-ssrf
+    state: on
+    why: "A server that opens the address a stranger sent also opens the ones only it can reach, such as the cloud's metadata service, and no Ruff rule follows a value."
+  - rule: python-path-traversal
+    state: on
+    why: "`ROOT / name` is /etc/passwd when the name is \"/etc/passwd\", and no Ruff rule follows a value."
+  - rule: python-tls-verify-off
+    state: on
+    beside: [S323, S501]
+    why: "Without the check anyone on the way can answer as the server; Ruff's S501 and S323 see `verify=False` and an unverified context, and not the same switch as an attribute."
+  - rule: python-http-timeout
+    state: on
+    beside: [S113]
+    why: "A call without a deadline waits for good; Ruff's S113 sees the module functions of requests and httpx, and not a client, a session, a socket or a mail server."

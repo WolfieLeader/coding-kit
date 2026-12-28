@@ -22,7 +22,8 @@ export type DiffAudit = {
   readonly looks: readonly string[];
 };
 
-const TEST_FILE_RE = /(?:^|\/)(?:__tests__\/.*|[^/]+\.(?:test|spec|e2e)\.[cm]?[tj]sx?|[^/]+_test\.go)$/;
+const TEST_FILE_RE =
+  /(?:^|\/)(?:__tests__\/.*|[^/]+\.(?:test|spec|e2e)\.[cm]?[tj]sx?|[^/]+_test\.(?:go|py)|test_[^/]+\.py)$/;
 
 /** Files that decide what passes: an edit here can turn a check off for everyone. */
 const DECIDES_RE = new RegExp(
@@ -44,6 +45,8 @@ const DECIDES_RE = new RegExp(
     String.raw`(?:^|/)(?:\.golangci|\.?hadolint|\.?kube-linter|actionlint|buf|sqlc|zizmor)\.ya?ml$`,
     String.raw`(?:^|/)\.tflint\.hcl$`,
     String.raw`(?:^|/)(?:architecture|helm_drain|kubernetes)_test\.go$`,
+    String.raw`(?:^|/)(?:pyproject|\.?ruff|ty|uv|\.?pytest)\.toml$`,
+    String.raw`(?:^|/)(?:\.?pytest\.ini|conftest\.py|test_architecture\.py)$`,
     String.raw`(?:^|/)Makefile$`,
     // It says which install scripts may run, and how old a release must be.
     String.raw`(?:^|/)pnpm-workspace\.yaml$`,
@@ -108,10 +111,12 @@ export function auditStrict(file: string, before: string, after: string): DiffAu
 }
 
 const SKIP_RE =
-  /\b(?:it|test|describe|suite)(?:\.\w+)*\.(?:skip|only|todo|fails|fixme|skipIf|runIf)\b|\b(?:xit|xdescribe|xtest|fit|fdescribe)\s*\(|\bt\.Skip(?:f|Now)?\s*\(|^\/\/go:build\s+ignore\b/;
+  /\b(?:it|test|describe|suite)(?:\.\w+)*\.(?:skip|only|todo|fails|fixme|skipIf|runIf)\b|\b(?:xit|xdescribe|xtest|fit|fdescribe)\s*\(|\bt\.Skip(?:f|Now)?\s*\(|^\/\/go:build\s+ignore\b|\bpytest\.(?:mark\.(?:skip|xfail)|skip|xfail|importorskip)|@unittest\.(?:skip|expectedFailure)/;
 
 /** An assertion that says which value is right. `toBeTruthy` and `toBeDefined` accept almost any. */
 const ASSERTION_RE = /\b(?:expect(?:\.\w+)?|assert\w*(?:\.\w+)?|require\.\w+|t\.(?:Error|Fatal)f?)\s*\(/g;
+/** The same in Python, where `assert` is a statement. */
+const PYTHON_ASSERTION_RE = /^assert\b|\bpytest\.(?:raises|warns)\s*\(|\.assert_\w+\s*\(/g;
 const WEAK_RE = /\.(?:toBeTruthy|toBeDefined)\s*\(\s*\)/;
 
 type FileDiff = {
@@ -146,13 +151,14 @@ function parseDiff(diff: string): FileDiff[] {
 
 /** Without the lines that are only a comment. */
 function code(lines: readonly string[]): string[] {
-  return lines.filter((line) => line.startsWith("//go:build") || !/^(?:\/\/|\/\*|\*)/.test(line));
+  return lines.filter((line) => line.startsWith("//go:build") || !/^(?:\/\/|\/\*|\*|# )/.test(line));
 }
 
-function assertions(lines: readonly string[]): number {
+function assertions(file: string, lines: readonly string[]): number {
+  const assertion = file.endsWith(".py") ? PYTHON_ASSERTION_RE : ASSERTION_RE;
   return code(lines)
     .filter((line) => !WEAK_RE.test(line))
-    .reduce((sum, line) => sum + (line.match(ASSERTION_RE)?.length ?? 0), 0);
+    .reduce((sum, line) => sum + (line.match(assertion)?.length ?? 0), 0);
 }
 
 function list(items: readonly string[]): string {
@@ -182,7 +188,10 @@ export function auditDiff(
     .map(({ from }) => from);
   if (deleted.length > 0) looks.push(`test files deleted: ${list(deleted)}`);
 
-  const changes = tests.map(({ file, added, removed }) => ({ file, change: assertions(added) - assertions(removed) }));
+  const changes = tests.map(({ file, added, removed }) => ({
+    file,
+    change: assertions(file, added) - assertions(file, removed),
+  }));
   const total = changes.reduce((sum, { change }) => sum + change, 0);
   if (total < 0) {
     const fewer = changes.filter(({ change }) => change < 0).toSorted((a, b) => a.change - b.change);

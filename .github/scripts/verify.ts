@@ -101,11 +101,11 @@ function goModuleTrigger(dir: string): RegExp {
     return /^(?:kits\/go\/validate\/|\.golangci\.yml$)/;
   }
   // kits/go/atlas_test.go reads the go-lint atlas.
-  return /(?:\.go$|(?:^|\/)go\.(?:mod|sum)$|^atlases\/go-lint\/|^kits\/(?:docker|github-actions|go|kubernetes|repo\/tools|sql|terraform)\/|^\.golangci\.yml$)/;
+  return /(?:\.go$|(?:^|\/)go\.(?:mod|sum)$|^atlases\/go-lint\/|^kits\/(?:docker|github-actions|go|kubernetes|python|repo\/tools|sql|terraform)\/|^\.golangci\.yml$)/;
 }
 
 /** The parts of a full run. CI runs each on a runner of its own (`--part=<name>`), side by side. */
-export const VERIFY_PARTS = ["repo", "blood", "go-root", "go-analyzers", "go-validate"] as const;
+export const VERIFY_PARTS = ["repo", "blood", "go-root", "go-analyzers", "go-validate", "python"] as const;
 export type VerifyPart = (typeof VERIFY_PARTS)[number];
 
 /** The part that runs a step. A step that nothing here names is in `repo`, so a new one can't be in none. */
@@ -115,6 +115,7 @@ function partOf(step: string): VerifyPart {
   if (step === "go test (root)") return "go-root";
   if (step === "go test (kits/go/analyzers)") return "go-analyzers";
   if (step === "go test (kits/go/validate)") return "go-validate";
+  if (step === "python starter") return "python";
   return "repo";
 }
 
@@ -353,7 +354,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
   // The cases that the kits must agree on.
   if (
     matches(
-      /^(?:invariants\/|corpus\/(?:lint|repos)\.ts$|kits\/blood\/|kits\/go\/(?:analyzers|profiles)\/|kits\/typescript\/coding-kit\/(?:src|opengrep)\/)/,
+      /^(?:invariants\/|corpus\/(?:lint|repos)\.ts$|kits\/blood\/|kits\/go\/(?:analyzers|profiles)\/|kits\/python\/(?:opengrep|profiles)\/|kits\/typescript\/coding-kit\/(?:src|opengrep)\/)/,
     )
   ) {
     steps.push({ name: "invariants", program: "node", args: ["invariants/check.ts"], suite: true });
@@ -492,7 +493,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
 
   if (
     matches(
-      /^(?:kits\/repo\/tools\/|kits\/go\/decisions\.yaml$|\.node-version$|package\.json$|kits\/sql\/squawk\.yaml$)/,
+      /^(?:kits\/repo\/tools\/|kits\/(?:go|python)\/decisions\.yaml$|\.node-version$|package\.json$|kits\/sql\/squawk\.yaml$)/,
     )
   ) {
     steps.push({
@@ -565,6 +566,11 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
         after: "blood lint",
       },
     );
+  }
+
+  // The Python kit's starter as a project runs it, with its real packages: from uv's cache, or from PyPI.
+  if (matches(/^kits\/python\/(?:templates\/|test-app\.sh$)/)) {
+    steps.push({ name: "python starter", program: "sh", args: ["kits/python/test-app.sh"], suite: true });
   }
 
   const goPackageCap = process.env["CI"] === undefined ? String(localGoPackages()) : "";

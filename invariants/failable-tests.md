@@ -4,6 +4,8 @@ A test that checks nothing, or compares two constants, passes whatever the code 
 
 Checked by `no-unfailable-test` (TypeScript), `unfailabletest` (Go) and `assertless_test` (Blood).
 
+> **No Python case:** `B015` reports a comparison that no `assert` reads, and its kit has no rule for the rest yet.
+
 ## Bad: an empty test
 
 ```ts main.test.ts
