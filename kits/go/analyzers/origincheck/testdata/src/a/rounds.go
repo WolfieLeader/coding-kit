@@ -132,6 +132,17 @@ func sameEachRound(w http.ResponseWriter, r *http.Request, names []string, isOpe
 	}
 }
 
+func bareSwitchSameFirst(w http.ResponseWriter, r *http.Request, names []string, isOpen bool) {
+	for _, name := range names {
+		switch {
+		case isOpen:
+			w.Header().Set("Access-Control-Allow-Origin", r.Header.Get("Origin"))
+		case name == "credentials":
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
+		}
+	}
+}
+
 func eachItsOwn(r *http.Request, answers []http.ResponseWriter) {
 	for i, w := range answers {
 		if i == 0 {

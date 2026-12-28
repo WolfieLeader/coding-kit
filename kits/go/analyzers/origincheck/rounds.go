@@ -161,11 +161,15 @@ func targetOf(path []ast.Node, branch *ast.BranchStmt) int {
 func picksByRound(s *httpreq.Scope, loop ast.Node, toA, toB []ast.Node, split int) bool {
 	var asked []ast.Node
 
-	switch toA[split].(type) {
+	switch clause := toA[split].(type) {
 	case *ast.CommClause:
 		return true // whichever channel is ready
 	case *ast.CaseClause:
-		asked = append(questions(toA[split-2:split+1]), questions(toB[split:split+1])...)
+		if sw, ok := toA[split-2].(*ast.SwitchStmt); ok && sw.Tag == nil && len(clause.List) > 0 {
+			asked = questions(toA[split : split+1])
+		} else {
+			asked = append(questions(toA[split-2:split+1]), questions(toB[split:split+1])...)
+		}
 	default:
 		if either, ok := toA[split-1].(*ast.IfStmt); ok {
 			asked = []ast.Node{either.Cond}

@@ -111,11 +111,15 @@ func check(pass *analysis.Pass, s *httpreq.Scope, isStrict bool) {
 			continue
 		}
 
+		params := fn.Signature().Params()
+
 		var queries []string
 
-		for _, arg := range call.Args {
-			if basic, ok := typeutil.Under[*types.Basic](s.Info.TypeOf(arg)); ok && basic.Info()&types.IsString != 0 {
-				queries = append(queries, texts(s, arg, map[*types.Var]bool{})...)
+		for i := range min(len(call.Args), params.Len()) {
+			if basic, ok := typeutil.Under[*types.Basic](params.At(i).Type()); ok && basic.Info()&types.IsString != 0 {
+				queries = append(queries, texts(s, call.Args[i], map[*types.Var]bool{})...)
+
+				break
 			}
 		}
 

@@ -147,3 +147,75 @@ func onLastRound(lines []string, kind string) string {
 
 	return ""
 }
+
+func onNilError(lines []string, check func(string) error) {
+	for _, line := range lines {
+		if err := check(line); err == nil {
+			_ = regexp.MustCompile(`^\d+$`) // want `this pattern is the same`
+		}
+	}
+}
+
+type holder struct{ re *regexp.Regexp }
+
+func lazyHolder(lines []string) {
+	var h *holder
+	var unused *holder
+	var re *regexp.Regexp
+	for _, line := range lines {
+		if h == nil {
+			h = &holder{re: regexp.MustCompile("a")}
+		}
+		if nil == re {
+			re = regexp.MustCompile("b")
+		}
+		if unused == nil {
+			_ = regexp.MustCompile("c") // want `this pattern is the same`
+		}
+		_ = h.re.MatchString(line)
+		_ = re.MatchString(line)
+	}
+}
+
+func predeclaredRange(patterns []string) {
+	var p string
+	for _, p = range patterns {
+		_ = regexp.MustCompile(p)
+	}
+}
+
+func switchBreak(lines []string, ch <-chan string) {
+	for _, line := range lines {
+		if line == "stop" {
+			_ = regexp.MustCompile("stop")
+			break
+		}
+		switch line {
+		case "a":
+			_ = regexp.MustCompile("a") // want `this pattern is the same`
+			break
+		}
+	}
+outer:
+	for _, line := range lines {
+		switch line {
+		case "x":
+			_ = regexp.MustCompile("x")
+			break outer
+		}
+	}
+	for range 2 {
+		select {
+		case <-ch:
+			_ = regexp.MustCompile("b") // want `this pattern is the same`
+			break
+		}
+	}
+	for range 2 {
+		select {
+		case <-ch:
+			_ = regexp.MustCompile("done")
+			return
+		}
+	}
+}

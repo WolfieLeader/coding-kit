@@ -56,6 +56,11 @@ func inTransaction(ctx context.Context, tx *sql.Tx, ptx pgx.Tx, id string) {
 	_, _ = tx.Exec(id)
 }
 
+func bindArgs(ctx context.Context, db *sql.DB, pool *pgxpool.Pool) {
+	_, _ = db.ExecContext(ctx, "INSERT INTO docs (body) VALUES ($1)", "SET app.tenant = 'a'")
+	_, _ = pool.Exec(ctx, "UPDATE notes SET body = $1", "SELECT pg_advisory_lock(1)")
+}
+
 // A connection that the code holds keeps its settings until it is given back.
 func onConnection(ctx context.Context, conn *pgx.Conn, held *sql.Conn) {
 	_, _ = conn.Exec(ctx, "SET search_path TO app")

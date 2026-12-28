@@ -18,6 +18,15 @@ func limited(w http.ResponseWriter, r *http.Request) {
 }
 
 func parsed(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseMultipartForm(1 << 20); err != nil { // want `ParseMultipartForm reads the whole body, and writes to the disk what it doesn't keep in memory: set r.Body = http.MaxBytesReader\(w, r.Body, n\) before it`
+		return
+	}
+
+	_, _, _ = r.FormFile("photo")
+}
+
+func parsedLimited(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if err := r.ParseMultipartForm(1 << 20); err != nil {
 		return
 	}
@@ -31,8 +40,8 @@ func parsedLater(w http.ResponseWriter, r *http.Request) {
 }
 
 func parsedAnother(r, other *http.Request) {
-	_ = other.ParseMultipartForm(1 << 20)
-	_, _, _ = r.FormFile("photo") // want `FormFile reads the whole body`
+	_ = other.ParseMultipartForm(1 << 20) // want `ParseMultipartForm reads the whole body`
+	_, _, _ = r.FormFile("photo")         // want `FormFile reads the whole body`
 }
 
 func openGin(c *gin.Context) {
@@ -50,7 +59,7 @@ func limitedGin(c *gin.Context) {
 }
 
 func parsedGin(c *gin.Context) {
-	_ = c.Request.ParseMultipartForm(1 << 20)
+	_ = c.Request.ParseMultipartForm(1 << 20) // want `ParseMultipartForm reads the whole body`
 	_, _ = c.FormFile("photo")
 }
 

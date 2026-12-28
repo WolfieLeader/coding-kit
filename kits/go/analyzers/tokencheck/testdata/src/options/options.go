@@ -49,6 +49,32 @@ func all(raw string, key jwt.Keyfunc) (*jwt.Token, error) {
 	return jwt.Parse(raw, key, jwt.WithValidMethods([]string{"RS256"}), issuer, jwt.WithAudience("orders"))
 }
 
+var (
+	pkgParser   = jwt.NewParser(jwt.WithValidMethods([]string{"RS256"}), jwt.WithIssuer("https://example.com"), jwt.WithAudience("orders"))
+	pkgIssuer   = jwt.WithIssuer("https://example.com")
+	pkgAudience = jwt.WithAudience("orders")
+)
+
+func fromPackage(raw string, key jwt.Keyfunc) error {
+	if _, err := pkgParser.Parse(raw, key); err != nil {
+		return err
+	}
+
+	_, err := jwt.Parse(raw, key, methods, pkgIssuer, pkgAudience)
+
+	return err
+}
+
+func twoParses(raw, other string, key jwt.Keyfunc) error {
+	if _, err := jwt.Parse(raw, key, methods, jwt.WithIssuer("https://example.com"), jwt.WithAudience("orders")); err != nil {
+		return err
+	}
+
+	_, err := jwt.Parse(other, key, methods) // want `Parse takes a token from any issuer and for any audience: pass it jwt.WithIssuer, jwt.WithAudience`
+
+	return err
+}
+
 // The program's own secret signs only the program's own tokens.
 
 func ownSecret(raw string, secret []byte) (*jwt.Token, error) {

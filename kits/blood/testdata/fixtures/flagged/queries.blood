@@ -262,5 +262,15 @@ pub fn forget_all() needs { sql.Db } fails { sql.Error } {
     sql.tx(|mut tx: sql.Tx| -> () {
         let _ = tx.exec(sql.unsafe_raw("DELETE FROM users"))?
         let _ = tx.scalar<i64>(sql.unsafe_raw("UPDATE users SET name = '' RETURNING id"))?
+        let _ = tx.exec(
+            sql.unsafe_raw("DELETE FROM users"),
+        )?
     })?
+}
+
+priv fn query_for(table: str, kind: str) -> str { "DELETE FROM $table WHERE kind = '$kind' AND name = ?1" }
+
+/// A dynamic value in quotes beside an unquoted table name is still flagged.
+pub fn forget_by_query_for(mut db: bsqlite.Database, table: str, kind: str, name: str) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let _ = db.exec_params(query_for(table, kind), [bsqlite.OwnedVal.text(name)])?
 }

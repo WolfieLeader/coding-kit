@@ -233,6 +233,13 @@ pub fn drop_by_text(mut db: bsqlite.Database, table: str, name: str) needs { std
     let _ = db.exec_params(text, [bsqlite.OwnedVal.text(name)])?
 }
 
+priv fn query_for(table: str, kind: str) -> str { "DELETE FROM $table WHERE kind = '$kind' AND name = ?1" }
+
+/// An unquoted dynamic table name beside a fixed quoted literal stays clean.
+pub fn drop_by_query_for(mut db: bsqlite.Database, table: str, name: str) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let _ = db.exec_params(query_for(table, "old"), [bsqlite.OwnedVal.text(name)])?
+}
+
 /// A whole statement that means every row, one with a WHERE, and a piece that a longer query gets.
 pub fn drop_in_order() needs { sql.Db } fails { sql.Error } {
     sql.tx(|mut tx: sql.Tx| -> () {

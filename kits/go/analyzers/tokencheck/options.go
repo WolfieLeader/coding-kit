@@ -50,11 +50,15 @@ func missingChecks(s *httpreq.Scope, call *ast.CallExpr, fn *types.Func) (what, 
 		return what, options
 	}
 
-	if !readsClaim(s, keyBody, "iss", "Issuer", "GetIssuer", "WithIssuer") {
+	if !addValidatorOptions(s, call, fn, given) {
+		return what, options
+	}
+
+	if given["WithIssuer"] == nil && !readsClaim(s, keyBody, "iss", "Issuer", "GetIssuer") {
 		ask("WithIssuer", "from any issuer")
 	}
 
-	if !readsClaim(s, keyBody, "aud", "Audience", "GetAudience", "WithAudience", "WithAllAudiences") {
+	if given["WithAudience"] == nil && given["WithAllAudiences"] == nil && !readsClaim(s, keyBody, "aud", "Audience", "GetAudience") {
 		ask("WithAudience", "for any audience")
 	}
 
@@ -70,24 +74,71 @@ func optionsOf(s *httpreq.Scope, call *ast.CallExpr, fn *types.Func) (map[string
 		}
 	}
 
-	if !fn.Signature().Variadic() || call.Ellipsis.IsValid() {
+	given := map[string]*ast.CallExpr{}
+	if !collectOptions(s, call, fn, given) {
 		return nil, false
 	}
 
-	given := map[string]*ast.CallExpr{}
+	return given, true
+}
+
+func collectOptions(s *httpreq.Scope, call *ast.CallExpr, fn *types.Func, given map[string]*ast.CallExpr) bool {
+	if !fn.Signature().Variadic() || call.Ellipsis.IsValid() {
+		return false
+	}
 
 	for _, arg := range call.Args[fn.Signature().Params().Len()-1:] {
 		option := callIn(s, arg)
 
 		made := typeutil.CalleeFunc(s.Info, option)
 		if made == nil || made.Pkg() != fn.Pkg() {
-			return nil, false
+			return false
 		}
 
 		given[made.Name()] = option
 	}
 
-	return given, true
+	return true
+}
+
+// addValidatorOptions adds options from a jwt.NewValidator(...).Validate(claims) call on parse's claims.
+// It returns false when an opaque Validator validates the claims so its options are not in sight.
+func addValidatorOptions(s *httpreq.Scope, parse *ast.CallExpr, fn *types.Func, given map[string]*ast.CallExpr) bool {
+	for other, otherFn := range s.Calls {
+		if otherFn.Pkg() != fn.Pkg() || otherFn.Name() != "Validate" || len(other.Args) != 1 || !validatesCall(s, parse, fn, other.Args[0]) {
+			continue
+		}
+
+		ctor := callIn(s, receiver(other))
+		ctorFn := typeutil.CalleeFunc(s.Info, ctor)
+		if ctorFn == nil || ctorFn.Name() != "NewValidator" || !collectOptions(s, ctor, ctorFn, given) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func validatesCall(s *httpreq.Scope, parse *ast.CallExpr, fn *types.Func, claims ast.Expr) bool {
+	if s.IsMadeOf(claims, parse) {
+		return true
+	}
+
+	if fn.Name() != "ParseWithClaims" {
+		return false
+	}
+
+	v := s.Var(unaddr(parse.Args[1]))
+
+	return v != nil && v == s.Var(unaddr(claims))
+}
+
+func unaddr(e ast.Expr) ast.Expr {
+	if addr, ok := ast.Unparen(e).(*ast.UnaryExpr); ok && addr.Op == token.AND {
+		return addr.X
+	}
+
+	return e
 }
 
 // callIn returns the call that e is, or that the variable e holds and nothing else.
@@ -190,7 +241,7 @@ func returnsBytes(s *httpreq.Scope, keyBody ast.Node) bool {
 	return false
 }
 
-// readsClaim reports claims.Issuer, claims["iss"], and an option for it, in the declaration or in the key's function.
+// readsClaim reports claims.Issuer and claims["iss"] in the declaration or in the key's function.
 func readsClaim(s *httpreq.Scope, keyBody ast.Node, short string, fields ...string) bool {
 	for _, in := range []ast.Node{s.Decl, keyBody} {
 		if in == nil {

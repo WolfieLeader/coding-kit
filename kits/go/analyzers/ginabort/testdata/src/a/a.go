@@ -16,7 +16,7 @@ func routes(r *gin.Engine, s *server) {
 		}
 		c.Next()
 	})
-	r.Use(auth("key"), gin.HandlerFunc(plain), s.owner, afterNext, recovers, ok)
+	r.Use(auth("key"), gin.HandlerFunc(plain), s.owner, afterNext, recovers, ok, pkgAuth, abortsTx, deferRecovers)
 
 	r.DELETE("/accounts/:id", needsUser, removeUser)
 	r.Handle(http.MethodDelete, "/orders/:id", needsOrder, removeUser)
@@ -222,4 +222,37 @@ func removeUser(c *gin.Context) {
 
 func notFound(c *gin.Context) {
 	c.JSON(http.StatusNotFound, nil)
+}
+
+var pkgAuth = func(c *gin.Context) {
+	if c.GetHeader("Authorization") == "" {
+		c.JSON(http.StatusUnauthorized, nil) // want `this answers 401`
+		return
+	}
+}
+
+type txHandle struct{}
+
+func (*txHandle) Abort() {}
+
+func abortsTx(c *gin.Context) {
+	var tx txHandle
+	if c.GetHeader("Authorization") == "" {
+		tx.Abort()
+		c.JSON(http.StatusUnauthorized, nil) // want `this answers 401`
+		return
+	}
+}
+
+func deferRecovers(c *gin.Context) {
+	defer func() {
+		if recover() != nil {
+			c.Abort()
+		}
+	}()
+	if c.GetHeader("Authorization") == "" {
+		c.JSON(http.StatusUnauthorized, nil) // want `this answers 401`
+		return
+	}
+	c.Next()
 }

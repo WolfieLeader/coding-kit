@@ -49,7 +49,7 @@ func run(pass *analysis.Pass) (any, error) {
 				return true
 			}
 
-			if loop := loopAround(call, stack); loop != nil && !changes(s, loop, call.Args[0]) {
+			if loop := loopAround(s, call, stack); loop != nil && !changes(s, loop, call.Args[0]) {
 				pass.Reportf(call.Pos(), "this pattern is the same on each round, and is compiled again on each: "+
 					"compile it once before the loop, or in a var of the package")
 			}
@@ -63,23 +63,27 @@ func run(pass *analysis.Pass) (any, error) {
 
 // loopAround returns the innermost loop that runs n on each round, or nil. A closure runs when someone calls it,
 // and what stands behind if re == nil runs once, as does what ends in a return.
-func loopAround(n ast.Node, stack []ast.Node) ast.Node {
+func loopAround(s *httpreq.Scope, n ast.Node, stack []ast.Node) ast.Node {
 	child := n
 
-	for _, at := range slices.Backward(stack) {
+	for i, at := range slices.Backward(stack) {
 		switch at := at.(type) {
 		case *ast.FuncLit:
 			return nil
 		case *ast.BlockStmt:
-			if endsLoop(at.List) {
+			if endsLoop(at.List, stack[:i]) {
 				return nil
 			}
 		case *ast.CaseClause:
-			if endsLoop(at.Body) {
+			if endsLoop(at.Body, stack[:i]) {
+				return nil
+			}
+		case *ast.CommClause:
+			if endsLoop(at.Body, stack[:i]) {
 				return nil
 			}
 		case *ast.IfStmt:
-			if child == ast.Node(at.Body) && asksNil(at.Cond) {
+			if child == ast.Node(at.Body) && asksNil(s, at, enclosingLoop(stack[:i])) {
 				return nil
 			}
 		case *ast.ForStmt:
@@ -98,19 +102,88 @@ func loopAround(n ast.Node, stack []ast.Node) ast.Node {
 	return nil
 }
 
-func endsLoop(body []ast.Stmt) bool {
+func enclosingLoop(around []ast.Node) ast.Node {
+	for _, n := range slices.Backward(around) {
+		switch n.(type) {
+		case *ast.FuncLit:
+			return nil
+		case *ast.ForStmt, *ast.RangeStmt:
+			return n
+		}
+	}
+
+	return nil
+}
+
+func endsLoop(body []ast.Stmt, around []ast.Node) bool {
 	if !httpreq.Leaves(body) {
 		return false
 	}
 
 	branch, ok := body[len(body)-1].(*ast.BranchStmt)
+	if !ok {
+		return true
+	}
 
-	return !ok || branch.Tok != token.CONTINUE
+	if branch.Tok != token.BREAK {
+		return branch.Tok != token.CONTINUE
+	}
+
+	for _, n := range slices.Backward(around) {
+		if branch.Label != nil {
+			if labeled, ok := n.(*ast.LabeledStmt); ok && labeled.Label.Name == branch.Label.Name {
+				_, isFor := labeled.Stmt.(*ast.ForStmt)
+				_, isRange := labeled.Stmt.(*ast.RangeStmt)
+
+				return isFor || isRange
+			}
+
+			continue
+		}
+
+		switch n.(type) {
+		case *ast.ForStmt, *ast.RangeStmt:
+			return true
+		case *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
+			return false
+		}
+	}
+
+	return false
 }
 
-func asksNil(cond ast.Expr) bool {
-	for n := range ast.Preorder(cond) {
-		if b, ok := n.(*ast.BinaryExpr); ok && b.Op == token.EQL && types.ExprString(b.Y) == "nil" {
+func asksNil(s *httpreq.Scope, ifStmt *ast.IfStmt, loop ast.Node) bool {
+	for n := range ast.Preorder(ifStmt.Cond) {
+		b, ok := n.(*ast.BinaryExpr)
+		if !ok || b.Op != token.EQL {
+			continue
+		}
+
+		var expr ast.Expr
+		switch {
+		case types.ExprString(b.Y) == "nil":
+			expr = b.X
+		case types.ExprString(b.X) == "nil":
+			expr = b.Y
+		default:
+			continue
+		}
+
+		if typeutil.IsNamedOrPtr(s.Info.TypeOf(expr), "regexp", "Regexp") {
+			return true
+		}
+
+		if v := s.Var(root(expr)); v != nil && !typeutil.IsError(v.Type()) && loop != nil && (v.Pos() < loop.Pos() || v.Pos() >= loop.End()) && isAssignedIn(s, ifStmt.Body, v) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func isAssignedIn(s *httpreq.Scope, body *ast.BlockStmt, v *types.Var) bool {
+	for n := range ast.Preorder(body) {
+		if assign, ok := n.(*ast.AssignStmt); ok && slices.ContainsFunc(assign.Lhs, func(e ast.Expr) bool { return s.Var(root(e)) == v }) {
 			return true
 		}
 	}
@@ -160,6 +233,8 @@ func isSetIn(s *httpreq.Scope, loop ast.Node, v *types.Var, pattern ast.Expr) bo
 		switch n := n.(type) {
 		case *ast.AssignStmt:
 			isSet = isSet || slices.ContainsFunc(n.Lhs, isIt)
+		case *ast.RangeStmt:
+			isSet = isSet || n.Key != nil && isIt(n.Key) || n.Value != nil && isIt(n.Value)
 		case *ast.IncDecStmt:
 			isSet = isSet || isIt(n.X)
 		case *ast.UnaryExpr:

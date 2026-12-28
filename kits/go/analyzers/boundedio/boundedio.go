@@ -7,8 +7,8 @@
 //   - io.ReadAll / io.Copy on *compress/gzip.Reader, and on what compress/zlib or
 //     compress/flate makes of a request's body, unless wrapped with
 //     io.LimitReader or http.MaxBytesReader (decompression bomb defense).
-//   - (*http.Request).FormFile, and that of Gin's context, unless a limit or a
-//     ParseMultipartForm(n) of the program's own stands before it.
+//   - (*http.Request).ParseMultipartForm, (*http.Request).FormFile, and Gin's
+//     (*gin.Context).FormFile unless a body limit stands before them.
 //
 // A reader that hands on all that it gets, such as bufio.NewReader or
 // io.TeeReader, is no limit. The body of Gin's c.Request counts too.
@@ -686,14 +686,14 @@ func (c *checker) checkCall(call *ast.CallExpr) {
 	}
 }
 
-// checkForm reports r.FormFile(name), which reads all of the form. A program that calls ParseMultipartForm(n) before
-// it has thought of the size, though n is what stays in memory, and the rest goes to the disk
+// checkForm reports r.ParseMultipartForm(n), r.FormFile(name), and Gin's FormFile, which read
+// all of the form and write to the disk what does not stay in memory
 // (Go 1.27.5 src/net/http/request.go:1392-1395).
 func (c *checker) checkForm(call *ast.CallExpr) {
 	fn := typeutil.CalleeFunc(c.pass.TypesInfo, call)
-	isParse := typeutil.IsMethod(fn, "net/http", "Request", "ParseMultipartForm")
-
-	if !isParse && !typeutil.IsMethod(fn, "net/http", "Request", "FormFile") && !typeutil.IsMethod(fn, "github.com/gin-gonic/gin", "Context", "FormFile") {
+	if !typeutil.IsMethod(fn, "net/http", "Request", "ParseMultipartForm") &&
+		!typeutil.IsMethod(fn, "net/http", "Request", "FormFile") &&
+		!typeutil.IsMethod(fn, "github.com/gin-gonic/gin", "Context", "FormFile") {
 		return
 	}
 
@@ -703,9 +703,9 @@ func (c *checker) checkForm(call *ast.CallExpr) {
 	}
 
 	req := requestOwner(c.pass.TypesInfo, sel.X)
-	if !isParse && req != nil && !c.parsed[req] && !c.bounded[req] && !c.limited {
-		c.pass.Reportf(call.Pos(), "FormFile reads the whole body, and writes to the disk what it doesn't keep in memory: "+
-			"set r.Body = http.MaxBytesReader(w, r.Body, n) before it")
+	if req != nil && !c.parsed[req] && !c.bounded[req] && !c.limited {
+		c.pass.Reportf(call.Pos(), "%s reads the whole body, and writes to the disk what it doesn't keep in memory: "+
+			"set r.Body = http.MaxBytesReader(w, r.Body, n) before it", fn.Name())
 	}
 
 	c.parsed[req] = true

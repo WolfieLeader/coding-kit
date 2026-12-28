@@ -69,6 +69,7 @@ func (*behavior) AFact() {}
 type checker struct {
 	pass    *analysis.Pass
 	scopes  map[*types.Func]*httpreq.Scope
+	vars    map[*types.Var]*httpreq.Scope
 	parents map[*httpreq.Scope]map[ast.Node]ast.Node
 	known   map[*types.Func]behavior
 	done    map[ast.Node]bool
@@ -76,8 +77,8 @@ type checker struct {
 
 func run(pass *analysis.Pass) (any, error) {
 	c := &checker{
-		pass: pass, scopes: map[*types.Func]*httpreq.Scope{}, parents: map[*httpreq.Scope]map[ast.Node]ast.Node{},
-		known: map[*types.Func]behavior{}, done: map[ast.Node]bool{},
+		pass: pass, scopes: map[*types.Func]*httpreq.Scope{}, vars: map[*types.Var]*httpreq.Scope{},
+		parents: map[*httpreq.Scope]map[ast.Node]ast.Node{}, known: map[*types.Func]behavior{}, done: map[ast.Node]bool{},
 	}
 
 	var (
@@ -88,11 +89,8 @@ func run(pass *analysis.Pass) (any, error) {
 	httpreq.Decls(pass, func(s *httpreq.Scope) {
 		all = append(all, s)
 
-		if decl, ok := s.Decl.(*ast.FuncDecl); ok && decl.Body != nil {
-			if fn, ok := s.Info.Defs[decl.Name].(*types.Func); ok {
-				c.scopes[fn] = s
-				functions = append(functions, fn)
-			}
+		if fn := c.indexDecl(s); fn != nil {
+			functions = append(functions, fn)
 		}
 	})
 
@@ -111,6 +109,31 @@ func run(pass *analysis.Pass) (any, error) {
 	}
 
 	return nil, nil
+}
+
+func (c *checker) indexDecl(s *httpreq.Scope) *types.Func {
+	switch decl := s.Decl.(type) {
+	case *ast.FuncDecl:
+		if decl.Body != nil {
+			if fn, ok := s.Info.Defs[decl.Name].(*types.Func); ok {
+				c.scopes[fn] = s
+
+				return fn
+			}
+		}
+	case *ast.GenDecl:
+		for _, spec := range decl.Specs {
+			if values, ok := spec.(*ast.ValueSpec); ok {
+				for _, name := range values.Names {
+					if v, ok := s.Info.Defs[name].(*types.Var); ok {
+						c.vars[v] = s
+					}
+				}
+			}
+		}
+	}
+
+	return nil
 }
 
 // middlewaresOf returns the handlers that call puts before another one.
@@ -178,7 +201,12 @@ func (c *checker) resolve(s *httpreq.Scope, e ast.Expr, seen map[any]bool) []han
 
 		var all []handler
 		for _, held := range s.Held(e) {
-			all = append(all, c.resolve(s, held, seen)...)
+			in := s
+			if pkgScope := c.vars[v]; pkgScope != nil && pkgScope.Decl.Pos() <= held.Pos() && held.Pos() < pkgScope.Decl.End() {
+				in = pkgScope
+			}
+
+			all = append(all, c.resolve(in, held, seen)...)
 		}
 
 		return all
@@ -365,8 +393,9 @@ func (c *checker) refusals(h handler) func(yield func(*ast.CallExpr, int) bool) 
 		}
 
 		// A closure in it may run at any time, such as stop := func() { c.Abort() }.
+		// A deferred closure (e.g. panic recovery) does not stop normal early returns.
 		for n := range ast.Preorder(h.code) {
-			if inner, ok := n.(*ast.FuncLit); ok && n != h.code && c.holdsAbort(h.in, inner) {
+			if inner, ok := n.(*ast.FuncLit); ok && n != h.code && !c.isDeferred(h.in, inner, h.code) && c.holdsAbort(h.in, inner) {
 				return
 			}
 		}
@@ -452,20 +481,37 @@ func (c *checker) holdsAbort(s *httpreq.Scope, in ast.Node) bool {
 	return false
 }
 
+func (c *checker) isDeferred(s *httpreq.Scope, inner *ast.FuncLit, stop ast.Node) bool {
+	for at := c.parentsOf(s)[inner]; at != nil && at != stop; at = c.parentsOf(s)[at] {
+		if _, ok := at.(*ast.DeferStmt); ok {
+			return true
+		}
+	}
+
+	return false
+}
+
 // mayAbort reports c.Abort() and the other methods that do the same, and a function that gets the
 // context and calls one. A function that nobody can see here may call it too.
 func (c *checker) mayAbort(s *httpreq.Scope, call *ast.CallExpr) bool {
-	name := typeutil.UsedIdent(call.Fun)
-	if name != nil && strings.HasPrefix(strings.ToLower(name.Name), "abort") {
-		return true
-	}
-
-	if !getsContext(s.Info, call) || s.Info.Types[call.Fun].IsType() {
+	if s.Info.Types[call.Fun].IsType() {
 		return false
 	}
 
 	fn := typeutil.CalleeFunc(s.Info, call)
+	if isContextMethod(fn) {
+		return strings.HasPrefix(strings.ToLower(fn.Name()), "abort")
+	}
+
+	if !getsContext(s.Info, call) {
+		return false
+	}
+
 	if fn == nil {
+		return true
+	}
+
+	if strings.HasPrefix(strings.ToLower(fn.Name()), "abort") && c.scopes[fn.Origin()] == nil {
 		return true
 	}
 
