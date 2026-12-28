@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -94,7 +95,8 @@ func TestEveryPodSecurityCheckDecided(t *testing.T) {
 }
 
 // TestKubeLinterConfig holds the copyable kube-linter.yaml to the decisions:
-// it adds no default check and includes exactly the checks that are on.
+// it adds no default check, includes exactly the built-in checks that are on,
+// and defines the kit's custom checks.
 func TestKubeLinterConfig(t *testing.T) {
 	t.Parallel()
 
@@ -108,6 +110,19 @@ func TestKubeLinterConfig(t *testing.T) {
 			DoNotAutoAddDefaults bool     `yaml:"doNotAutoAddDefaults"`
 			Include              []string `yaml:"include"`
 		} `yaml:"checks"`
+		CustomChecks []struct {
+			Name        string `yaml:"name"`
+			Description string `yaml:"description"`
+			Remediation string `yaml:"remediation"`
+			Scope       struct {
+				ObjectKinds []string `yaml:"objectKinds"`
+			} `yaml:"scope"`
+			Template string `yaml:"template"`
+			Params   struct {
+				Resources []string `yaml:"resources"`
+				Verbs     []string `yaml:"verbs"`
+			} `yaml:"params"`
+		} `yaml:"customChecks"`
 	}
 
 	if err = decodeOne(data, "kube-linter.yaml", &got); err != nil {
@@ -120,6 +135,35 @@ func TestKubeLinterConfig(t *testing.T) {
 
 	if want := On(load(t).Linter); !slices.Equal(got.Checks.Include, want) {
 		t.Errorf("kube-linter.yaml includes\n%v\nand the checks that are on in decisions.yaml are\n%v", got.Checks.Include, want)
+	}
+
+	var customNames []string
+	for _, c := range got.CustomChecks {
+		customNames = append(customNames, c.Name)
+		if c.Template != "access-to-resources" {
+			t.Errorf("kube-linter.yaml customCheck %s uses template %q, want access-to-resources", c.Name, c.Template)
+		}
+		if !slices.Equal(c.Scope.ObjectKinds, []string{"ClusterRoleBinding", "RoleBinding"}) {
+			t.Errorf("kube-linter.yaml customCheck %s scopes %v, want [ClusterRoleBinding RoleBinding]", c.Name, c.Scope.ObjectKinds)
+		}
+	}
+
+	if want := []string{"rbac-escalation", "nodes-proxy"}; !slices.Equal(customNames, want) {
+		t.Errorf("kube-linter.yaml customChecks = %v, want %v", customNames, want)
+	}
+}
+
+func TestKitCheckCount(t *testing.T) {
+	t.Parallel()
+
+	data, err := os.ReadFile("README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := strconv.Itoa(len(load(t).Own)) + " kit checks"
+	if !strings.Contains(string(data), want) {
+		t.Errorf("README.md should list %s", want)
 	}
 }
 

@@ -25,6 +25,14 @@
 //	chart-dependency-version  a chart dependency takes a version range
 //	duplicate-object          two objects of one kind, namespace and name in
 //	                          one manifest folder or render
+//	anonymous-binding         a RoleBinding or ClusterRoleBinding binds
+//	                          system:unauthenticated or system:anonymous
+//	namespace-cluster-admin   a RoleBinding binds the cluster-admin ClusterRole
+//	privileged-namespace      a Namespace sets pod-security.kubernetes.io/enforce
+//	                          to privileged
+//	rbac-escalation           a Role or ClusterRole grants bind, escalate or
+//	                          impersonate
+//	nodes-proxy               a Role or ClusterRole grants access to nodes/proxy
 //
 // A check that is wrong for the project goes in off, with the reason. A file it
 // would not read fails the test too: a manifest in a subfolder manifestDirs does
@@ -454,6 +462,80 @@ func checkObjects(t *testing.T, objects []object, podSecurity map[string]policy.
 
 	serviceReadiness(t, objects, pods)
 	duplicates(t, objects)
+	accessChecks(t, objects)
+}
+
+// accessChecks reports RBAC bindings, roles and namespace Pod Security labels
+// that open cluster-wide or unauthenticated access.
+func accessChecks(t *testing.T, objects []object) {
+	t.Helper()
+
+	for _, o := range objects {
+		switch {
+		case o.group() == "" && o.kind() == "Namespace":
+			if str(o.data, "metadata", "labels", "pod-security.kubernetes.io/enforce") == "privileged" {
+				report(t, o.at(), "privileged-namespace", "set pod-security.kubernetes.io/enforce to restricted or baseline")
+			}
+		case o.group() == "rbac.authorization.k8s.io" && (o.kind() == "RoleBinding" || o.kind() == "ClusterRoleBinding"):
+			checkBinding(t, o)
+		case o.group() == "rbac.authorization.k8s.io" && (o.kind() == "Role" || o.kind() == "ClusterRole"):
+			checkRole(t, o)
+		}
+	}
+}
+
+func checkBinding(t *testing.T, o object) {
+	t.Helper()
+
+	if o.kind() == "RoleBinding" && str(o.data, "roleRef", "kind") == "ClusterRole" && str(o.data, "roleRef", "name") == "cluster-admin" {
+		if group := str(o.data, "roleRef", "apiGroup"); group == "" || group == "rbac.authorization.k8s.io" {
+			report(t, o.at(), "namespace-cluster-admin", "bind a role with only the permissions needed in this namespace")
+		}
+	}
+
+	subjects, _ := lookup(o.data, "subjects").([]any)
+	seen := map[string]bool{}
+
+	for _, subject := range subjects {
+		name := str(subject, "name")
+		if (name == "system:unauthenticated" || name == "system:anonymous") && !seen[name] {
+			seen[name] = true
+			report(t, o.at(), "anonymous-binding", "replace "+name+" with an authenticated subject")
+		}
+	}
+}
+
+func checkRole(t *testing.T, o object) {
+	t.Helper()
+
+	rules, _ := lookup(o.data, "rules").([]any)
+	seenVerb := map[string]bool{}
+	reportedNodesProxy := false
+
+	for _, rule := range rules {
+		verbs, _ := lookup(rule, "verbs").([]any)
+		for _, raw := range verbs {
+			verb, _ := raw.(string)
+			if slices.Contains([]string{"bind", "escalate", "impersonate"}, verb) && !seenVerb[verb] {
+				seenVerb[verb] = true
+				report(t, o.at(), "rbac-escalation", "remove the "+verb+" verb")
+			}
+		}
+
+		if reportedNodesProxy {
+			continue
+		}
+
+		resources, _ := lookup(rule, "resources").([]any)
+		for _, raw := range resources {
+			if resource, _ := raw.(string); resource == "nodes/proxy" {
+				reportedNodesProxy = true
+				report(t, o.at(), "nodes-proxy", "remove nodes/proxy from the role")
+
+				break
+			}
+		}
+	}
 }
 
 // serviceAccountToken reports a pod that leaves the mount of its service

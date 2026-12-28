@@ -312,6 +312,21 @@ kit:
   - name: duplicate-object
     state: on
     why: "Two objects of one kind, namespace and name in one file or one chart render overwrite each other at apply, and the schema checks each alone."
+  - name: anonymous-binding
+    state: on
+    why: "A RoleBinding or ClusterRoleBinding with system:unauthenticated or system:anonymous as a subject grants permissions to callers that have not authenticated; bind only named ServiceAccounts, Users or Groups."
+  - name: namespace-cluster-admin
+    state: on
+    why: "kube-linter's cluster-admin-role-binding checks only ClusterRoleBinding (kube-linter pkg/templates/clusteradminrolebinding/template.go); a RoleBinding that binds cluster-admin grants full control of its namespace, including Secrets and RBAC."
+  - name: privileged-namespace
+    state: on
+    why: "Setting pod-security.kubernetes.io/enforce: privileged on a Namespace disables Pod Security Admission for every pod in that namespace (Kubernetes Pod Security Standards)."
+  - name: rbac-escalation
+    state: on
+    why: "The bind, escalate and impersonate verbs allow a subject to bypass Kubernetes RBAC privilege escalation checks or act as another identity (Kubernetes RBAC Authorization); kube-linter's custom check flags bound roles, and the template also catches unbound Roles and ClusterRoles."
+  - name: nodes-proxy
+    state: on
+    why: "Access to the nodes/proxy subresource reaches the kubelet API directly, bypassing pod exec and admission controls; kube-linter's custom check flags bound roles, and the template also catches unbound Roles and ClusterRoles."
   - name: secret-in-manifest
     state: off
     why: "betterleaks, run over the history, reports a Secret with data or stringData in YAML by its kubernetes-secret-yaml rule at high confidence, under testdata/ too (observed with betterleaks v2.0.3 and the kit's .betterleaks.toml on this kit's former cluster.yaml fixture, commit 0641c0c)."

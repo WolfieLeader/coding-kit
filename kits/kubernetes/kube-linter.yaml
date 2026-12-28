@@ -22,3 +22,23 @@ checks:
     - unset-cpu-requirements
     - unset-memory-requirements
     - wildcard-in-rules
+
+customChecks:
+  - name: rbac-escalation
+    description: A binding grants permission to bind or escalate roles or impersonate another identity.
+    remediation: Remove bind, escalate and impersonate from the bound role.
+    scope:
+      objectKinds: [ClusterRoleBinding, RoleBinding]
+    template: access-to-resources
+    params:
+      resources: [".+"]
+      verbs: ["^bind$", "^escalate$", "^impersonate$"]
+  - name: nodes-proxy
+    description: A binding grants access to the kubelet through the node proxy.
+    remediation: Remove nodes/proxy from the bound role.
+    scope:
+      objectKinds: [ClusterRoleBinding, RoleBinding]
+    template: access-to-resources
+    params:
+      resources: ["^nodes/proxy$"]
+      verbs: [".+"]

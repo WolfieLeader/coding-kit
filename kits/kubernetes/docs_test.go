@@ -61,6 +61,28 @@ func TestDocs(t *testing.T) {
 	}
 }
 
+func TestRuleSeverity(t *testing.T) {
+	t.Parallel()
+
+	data, err := os.ReadFile("RULES.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, d := range load(t).Own {
+		if d.State != stateOn {
+			continue
+		}
+
+		section := regexp.MustCompile(`(?m)^## ` + regexp.QuoteMeta(d.Name) + `
+
+\*\*Severity:\*\* (🔴 Critical|🟠 High|🟡 Medium|⚪ Low)$`)
+		if !section.Match(data) {
+			t.Errorf("%s: missing severity", d.Name)
+		}
+	}
+}
+
 // completeChart adds what the example leaves out: the schema, unless the
 // example is about it, and the vendored dependency.
 func completeChart(e ruledocs.Example) {

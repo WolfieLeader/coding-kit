@@ -311,6 +311,14 @@ func TestFlagged(t *testing.T) {
 		t.Errorf("findings differ from %s (go test -run TestFlagged -update rewrites it):\n%s", want, got)
 	}
 
+	for _, check := range []string{"rbac-escalation", "nodes-proxy"} {
+		if !strings.Contains(got, ": "+check+": ") || !slices.ContainsFunc(found, func(line string) bool {
+			return strings.HasPrefix(line, "kube-linter ") && strings.Contains(line, ": "+check+": ")
+		}) {
+			t.Errorf("no kube-linter report for %s", check)
+		}
+	}
+
 	for _, group := range []struct {
 		prefix, tool string
 		list         []Decision
