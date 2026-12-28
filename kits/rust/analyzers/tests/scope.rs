@@ -1,5 +1,5 @@
-use cargo_coding_kit::scope;
-use cargo_coding_kit::source::is_test_path;
+use coding_kit::scope;
+use coding_kit::source::is_test_path;
 use syn::{Expr, parse_quote};
 
 #[test]

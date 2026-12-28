@@ -1,6 +1,6 @@
 //! The cases of the Go kit's `sensitive_test.go`, which every kit must answer the same.
 
-use cargo_coding_kit::names::{is_password, is_password_hash, is_personal, is_secret, words};
+use coding_kit::names::{is_password, is_password_hash, is_personal, is_secret, words};
 
 #[test]
 fn cuts_a_name_into_words() {

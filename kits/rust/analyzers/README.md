@@ -11,7 +11,7 @@ It runs on stable Rust 1.101. It only reads your code, and never builds it.
 Install it once, then run it in your project:
 
 ```sh
-cargo install --locked cargo-coding-kit
+cargo install --locked coding-kit
 cargo coding-kit .
 ```
 

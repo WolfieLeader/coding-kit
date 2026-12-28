@@ -794,7 +794,7 @@ describe("the version of a release", () => {
   // The steps read one line of the manifest, so a second `version = ` at the start of a line would stop each release.
   it.each([
     ["kits/python/analyzers/pyproject.toml", "coding-kit"],
-    ["kits/rust/analyzers/Cargo.toml", "cargo-coding-kit"],
+    ["kits/rust/analyzers/Cargo.toml", "coding-kit"],
   ])("%s names the package %s and has one version", (manifest, name) => {
     const text = readFileSync(join(root, manifest), "utf8");
     expect(text).toContain(`\nname = "${name}"\n`);
@@ -854,8 +854,8 @@ it.each([
   ],
   [".github/workflows/release-go.yml", "kits/go/other", "kits/go/other/v", "0.1.0", "kits/go/other@v0.1.0"],
   [PYTHON, "", "kits/python/analyzers/v", "0.1.0", "coding-kit-python@v0.1.0"],
-  [RUST, "", "kits/rust/analyzers/v", "0.1.0", "cargo-coding-kit@v0.1.0"],
-  [RUST, "", "kits/rust/analyzers/v", "0.2.0-rc.1", "cargo-coding-kit@v0.2.0-rc.1"],
+  [RUST, "", "kits/rust/analyzers/v", "0.1.0", "coding-kit-rust@v0.1.0"],
+  [RUST, "", "kits/rust/analyzers/v", "0.2.0-rc.1", "coding-kit-rust@v0.2.0-rc.1"],
   [TEMPLATE, "", "v", "0.4.0", "v0.4.0"],
   [TEMPLATE, "", "v", "0.5.0-rc.1", "v0.5.0-rc.1"],
 ])("%s %s releases the tag %s%s as %s, on the commit that it checked", (workflow, module, prefix, version, title) => {
@@ -1007,7 +1007,7 @@ printf '%s' "$STATUS"
 
 describe.each([
   [PYTHON, "PyPI", "https://pypi.org/pypi/coding-kit/1.2.3/json", "coding-kit==1.2.3"],
-  [RUST, "crates.io", "https://crates.io/api/v1/crates/cargo-coding-kit/1.2.3", "cargo-coding-kit@1.2.3"],
+  [RUST, "crates.io", "https://crates.io/api/v1/crates/coding-kit/1.2.3", "coding-kit@1.2.3"],
 ])("%s", (workflow, registry, url, version) => {
   it.each([
     ["has the version", "200", 1, `${registry} already has ${version}.`],
@@ -1306,27 +1306,27 @@ describe("the workflow that publishes to PyPI", () => {
 });
 
 describe("the workflow that publishes to crates.io", () => {
-  const CRATE = "crate/cargo-coding-kit-1.2.3.crate";
+  const CRATE = "crate/coding-kit-1.2.3.crate";
   // As cargo writes it: the names and versions of targets and dependencies are at the start of a line too.
   const manifest = (name: string, version: string) =>
-    `[package]\nrust-version = "1.101"\nname = "${name}"\nversion = "${version}"\n\n[lib]\nname = "other"\n\n[dependencies.syn]\nversion = "9.9.9"\n`;
-  const right = manifest("cargo-coding-kit", "1.2.3");
+    `[package]\nrust-version = "1.101"\nname = "${name}"\nversion = "${version}"\n\n[[bin]]\nname = "cargo-coding-kit"\npath = "src/main.rs"\n\n[lib]\nname = "other"\n\n[dependencies.syn]\nversion = "9.9.9"\n`;
+  const right = manifest("coding-kit", "1.2.3");
   const main = { VERSION: "1.2.3", GITHUB_REF: "refs/heads/main" };
 
   it.each<[string, string, Record<string, string>, string | undefined]>([
     ["passes the crate of the version", right, main, undefined],
     ["refuses another crate", manifest("other", "1.2.3"), main, "Unexpected crate manifest: other@1.2.3"],
-    ["refuses another version in the crate", manifest("cargo-coding-kit", "1.2.4"), main, "Unexpected crate manifest"],
+    ["refuses another version in the crate", manifest("coding-kit", "1.2.4"), main, "Unexpected crate manifest"],
     ["refuses another version than the checked one", right, { ...main, VERSION: "1.2.4" }, ""],
     ["refuses a crate when no version was checked", right, { ...main, VERSION: "" }, ""],
     ["refuses another ref than main", right, { ...main, GITHUB_REF: "refs/heads/side" }, "Refusing to publish from"],
   ])("%s", (_name, content, env, refusal) => {
     withTemp((temp) => {
-      const source = join(temp, "cargo-coding-kit-1.2.3");
+      const source = join(temp, "coding-kit-1.2.3");
       mkdirSync(source);
       mkdirSync(join(temp, "crate"));
       writeFileSync(join(source, "Cargo.toml"), content);
-      expect(spawnSync("tar", ["-czf", CRATE, "cargo-coding-kit-1.2.3"], { cwd: temp }).status).toBe(0);
+      expect(spawnSync("tar", ["-czf", CRATE, "coding-kit-1.2.3"], { cwd: temp }).status).toBe(0);
       const summary = { GITHUB_STEP_SUMMARY: join(temp, "summary.md") };
       const run = runStep(RUST, "Inspect the crate manifest as data", temp, { ...env, ...summary });
       expect(run.status === 0, run.stdout + run.stderr).toBe(refusal === undefined);
@@ -1343,7 +1343,7 @@ describe("the workflow that publishes to crates.io", () => {
     withTemp((temp) => {
       mkdirSync(join(temp, "crate"));
       writeFileSync(join(temp, CRATE), "tested");
-      const cargo = `#!/bin/sh\nmkdir -p "$RUNNER_TEMP/target/package"\nprintf ${packed} > "$RUNNER_TEMP/target/package/cargo-coding-kit-$VERSION.crate"\n`;
+      const cargo = `#!/bin/sh\nmkdir -p "$RUNNER_TEMP/target/package"\nprintf ${packed} > "$RUNNER_TEMP/target/package/coding-kit-$VERSION.crate"\n`;
       writeFileSync(join(temp, "cargo"), cargo, { mode: 0o755 });
       const run = runStep(RUST, "Refuse a crate that differs from the tested one", temp, {
         VERSION: "1.2.3",

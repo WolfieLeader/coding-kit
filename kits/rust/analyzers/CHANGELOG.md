@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to the crate `cargo-coding-kit` are documented in this file.
+All notable changes to the crate `coding-kit` are documented in this file.
 
 ## 0.5.0
 

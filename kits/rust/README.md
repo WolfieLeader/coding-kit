@@ -10,7 +10,7 @@ Targets Rust `1.101.0`, Edition `2024`, Clippy `0.1.101`, `rustfmt`, `cargo-deny
 | [`picks.yaml`](picks.yaml) | One pick per job, rendering `deny.toml` crate bans and `clippy.toml` `disallowed-*` bans. |
 | [`checks.yaml`](checks.yaml) | The kit's 6 Opengrep security and reliability checks with severities and rationales. |
 | [`opengrep/request-input.yaml`](opengrep/request-input.yaml) | Opengrep 2.2.0 rules for SQL injection, command injection, SSRF, path traversal, TLS verification off, and unbounded HTTP clients. |
-| [`analyzers/`](analyzers/README.md) | The Rust analyzers, `cargo coding-kit`: 30 rules for what `rustc` and Clippy accept, [a page for each](analyzers/docs/README.md). On crates.io as `cargo-coding-kit`. |
+| [`analyzers/`](analyzers/README.md) | The Rust analyzers, `cargo coding-kit`: 30 rules for what `rustc` and Clippy accept, [a page for each](analyzers/docs/README.md). On crates.io as `coding-kit`. |
 | `profiles/{service,library,cli}/` | Generated `Cargo.lints.toml`, `clippy.toml`, `deny.toml`, `rustfmt.toml`, `rust-toolchain.toml`, and `.cargo/config.toml` per role. |
 | [`RULES.md`](RULES.md) | Severity, rationale, bad code, and good code for each kit check, verified by `docs_test.go`. |
 | [`templates/Makefile`](templates/Makefile) | Copy-and-adapt verification `Makefile` (`make verify`, `make full`, `make fix`). |
@@ -24,7 +24,7 @@ Targets Rust `1.101.0`, Edition `2024`, Clippy `0.1.101`, `rustfmt`, `cargo-deny
    ```sh
    sh kits/rust/scripts/install-rust.sh
    sh kits/repo/tools/macos.sh   # or: sh kits/repo/tools/ubuntu.sh
-   cargo install --locked cargo-coding-kit
+   cargo install --locked coding-kit
    ```
 
 2. **Copy a profile** (`service`, `library`, or `cli`) into your workspace root:

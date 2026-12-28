@@ -121,7 +121,7 @@ Copy the kit's files from a tagged commit into your repository and run its tools
 sh kits/rust/scripts/install-rust.sh
 cp kits/rust/profiles/service/{rust-toolchain.toml,rustfmt.toml,clippy.toml,deny.toml} .
 cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo install --locked cargo-coding-kit
+cargo install --locked coding-kit
 cargo coding-kit .
 ```
 
@@ -217,7 +217,7 @@ One example each, from the 104 custom TypeScript rules, the 41 custom Go analyze
 | 🐹 | [**Go analyzers**](./kits/go/analyzers/README.md) | 43 `go/analysis` passes (41 custom Go analyzers, 2 upstream), run as `go tool coding-kit`, plus `golangci-lint` profiles for services, libraries and CLIs | `go get -tool` |
 | 🐹 | [**Go input validation**](./kits/go/validate/README.md) | Untrusted JSON, XML, YAML, TOML or TOON into a typed value, checked by your go-playground/validator: unknown or repeated keys, missing fields and oversized bodies are errors, and errors are safe to log | `go get` (`validate`) |
 | 🐍 | [**Python analyzers**](./kits/python/analyzers/README.md) | 30 rules for mistakes that Ruff and ty accept, run as `coding-kit`, on PyPI | `uv add --dev coding-kit` |
-| 🦀 | [**Rust analyzers**](./kits/rust/analyzers/README.md) | 30 rules for mistakes that `rustc` and Clippy accept, run as `cargo coding-kit`, on crates.io | `cargo install --locked cargo-coding-kit` |
+| 🦀 | [**Rust analyzers**](./kits/rust/analyzers/README.md) | 30 rules for mistakes that `rustc` and Clippy accept, run as `cargo coding-kit`, on crates.io | `cargo install --locked coding-kit` |
 | 🧰 | [**Kits**](#kits-) | SQL, GitHub Actions, Docker, Kubernetes, Terraform, Python, Rust and Blood: every rule decided, copyable configs and checks | Copy |
 | 🔧 | [**CLI tools**](./kits/repo/tools/README.md) | Pinned, SHA-256-verified installers for the tools the kits run, on macOS and Ubuntu | `sh kits/repo/tools/macos.sh` |
 
@@ -237,7 +237,7 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 | [**Kubernetes**](./kits/kubernetes/README.md) *(experimental)* | Kubernetes 1.38, Helm 4, `kubeconform`, `kube-linter` | Pod Security restricted checks, Helm values and graceful-drain test templates | Copy |
 | [**Terraform**](./kits/terraform/README.md) *(experimental)* | OpenTofu 1.13 / Terraform 1.17, TFLint 0.66 (`aws`, `google`, `azurerm`) | Decided rules, copyable `tflint/*.hcl`, `check-terraform.ts` for lock files, pins, state locking and secrets | Copy |
 | [**Blood**](./kits/blood/README.md) *(experimental)* | Blood 0.0.23 | A Blood package with 33 checks for what the compiler and linter accept: SQL (a `DELETE` with no `WHERE`, a misspelled column), attacks (a redirect to any site, a reset link from the `Host` header) and secrets, a comparison for rewrites, every `blood lint` rule decided, pinned installer | `blood pkg add` |
-| [**Rust**](./kits/rust/README.md) | Rust 1.101.0 (Edition 2024), Clippy 0.1.101, `cargo-deny`, `cargo-nextest`, `cargo-llvm-cov`, `cargo-machete`, Opengrep | 258 `rustc` and 841 Clippy lints decided, `service`/`library`/`cli` profiles (`Cargo.lints.toml`, `clippy.toml`, `deny.toml`, `rustfmt.toml`, `rust-toolchain.toml`, `.cargo/config.toml`), 6 Opengrep security/reliability checks, [Rust analyzers](./kits/rust/analyzers/README.md) (`cargo coding-kit`) with 30 rules, Axum starter, pinned installer | crate `cargo-coding-kit`, plus a copied profile |
+| [**Rust**](./kits/rust/README.md) | Rust 1.101.0 (Edition 2024), Clippy 0.1.101, `cargo-deny`, `cargo-nextest`, `cargo-llvm-cov`, `cargo-machete`, Opengrep | 258 `rustc` and 841 Clippy lints decided, `service`/`library`/`cli` profiles (`Cargo.lints.toml`, `clippy.toml`, `deny.toml`, `rustfmt.toml`, `rust-toolchain.toml`, `.cargo/config.toml`), 6 Opengrep security/reliability checks, [Rust analyzers](./kits/rust/analyzers/README.md) (`cargo coding-kit`) with 30 rules, Axum starter, pinned installer | crate `coding-kit`, plus a copied profile |
 
 ## What It Is, and What It Isn't 🧭
 
@@ -278,7 +278,7 @@ To make this a standing rule, add this line to your repository's `AGENTS.md` (op
 
 ## Releases 🏷️
 
-A merge to `main` releases nothing. Each artifact releases only when a maintainer runs its workflow by hand on `main`. The workflow refuses a version that is already released or whose changelog has no `## X.Y.Z` section, and tests the commit. Then it creates the tag with a GitHub Release: `coding-kit@X.Y.Z`, `coding-kit-go@vX.Y.Z`, `coding-kit-validate-go@vX.Y.Z`, `coding-kit-blood@vX.Y.Z`, `coding-kit-python@vX.Y.Z` or `cargo-coding-kit@vX.Y.Z`.
+A merge to `main` releases nothing. Each artifact releases only when a maintainer runs its workflow by hand on `main`. The workflow refuses a version that is already released or whose changelog has no `## X.Y.Z` section, and tests the commit. Then it creates the tag with a GitHub Release: `coding-kit@X.Y.Z`, `coding-kit-go@vX.Y.Z`, `coding-kit-validate-go@vX.Y.Z`, `coding-kit-blood@vX.Y.Z`, `coding-kit-python@vX.Y.Z` or `coding-kit-rust@vX.Y.Z`.
 
 | Artifact | Tag | Published to | Changelog |
 | --- | --- | --- | --- |
@@ -287,7 +287,7 @@ A merge to `main` releases nothing. Each artifact releases only when a maintaine
 | `validate` (Go module) | `kits/go/validate/vX.Y.Z` | proxy.golang.org ([`release-go.yml`](./.github/workflows/release-go.yml)) | [CHANGELOG.md](./kits/go/validate/CHANGELOG.md) |
 | Blood kit (`coding_kit` package) | `kits/blood/vX.Y.Z` | the tag itself, which `blood pkg add` reads ([`release-blood.yml`](./.github/workflows/release-blood.yml)) | [CHANGELOG.md](./kits/blood/CHANGELOG.md) |
 | Python analyzers (`coding-kit`) | `kits/python/analyzers/vX.Y.Z` | PyPI, with attestations ([`release-python.yml`](./.github/workflows/release-python.yml)) | [CHANGELOG.md](./kits/python/analyzers/CHANGELOG.md) |
-| Rust analyzers (`cargo-coding-kit`) | `kits/rust/analyzers/vX.Y.Z` | crates.io ([`release-rust.yml`](./.github/workflows/release-rust.yml)) | [CHANGELOG.md](./kits/rust/analyzers/CHANGELOG.md) |
+| Rust analyzers (`coding-kit`) | `kits/rust/analyzers/vX.Y.Z` | crates.io ([`release-rust.yml`](./.github/workflows/release-rust.yml)) | [CHANGELOG.md](./kits/rust/analyzers/CHANGELOG.md) |
 
 The npm, PyPI and crates.io workflows publish with OIDC Trusted Publishing, so no registry token is stored. Before the first Python or Rust release, a maintainer sets that up once, as the comment at the top of the workflow says: a pending publisher on PyPI, and one publish by hand on crates.io.
 

@@ -6,7 +6,7 @@ All notable changes to `coding-kit` are documented in this file.
 
 ### Highlights
 - **Many rules read more code,** so a project that passed 0.4.3 can get new reports. They are under "Changed". Every new rule and option is off until you turn it on.
-- **The same rules now run on Python and Rust:** [`coding-kit` on PyPI](https://github.com/WolfieLeader/coding-kit/blob/main/kits/python/analyzers/README.md) and [`cargo-coding-kit` on crates.io](https://github.com/WolfieLeader/coding-kit/blob/main/kits/rust/analyzers/README.md), with 30 rules each.
+- **The same rules now run on Python and Rust:** [`coding-kit` on PyPI](https://github.com/WolfieLeader/coding-kit/blob/main/kits/python/analyzers/README.md) and [`coding-kit` on crates.io](https://github.com/WolfieLeader/coding-kit/blob/main/kits/rust/analyzers/README.md), with 30 rules each.
 - **`templates/testing/load.k6.js` hid a slow server.** It waited for each answer before it sent the next request, and it read `/healthz`. Copy it again.
 
 ### Added

@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-use cargo_coding_kit::rules;
+use coding_kit::rules;
 use common::Folder;
 
 /// The Rust blocks of a page. `<U+200B>` stands for that character.
