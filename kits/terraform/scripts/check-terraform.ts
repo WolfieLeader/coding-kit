@@ -148,6 +148,31 @@ const BLOCK_LABELS: Readonly<Record<string, number>> = {
 const UNKNOWN = "$";
 
 const GITHUB_ISSUER = "token.actions.githubusercontent.com";
+const OIDC_PROVIDER_MARKER = ":oidc-provider/";
+
+function isGitHubIssuerUrl(text: string): boolean {
+  try {
+    return new URL(text).hostname.toLowerCase() === GITHUB_ISSUER;
+  } catch {
+    return false;
+  }
+}
+
+function isGitHubIssuerRef(text: string): boolean {
+  if (isGitHubIssuerUrl(text)) {
+    return true;
+  }
+  const lower = text.toLowerCase();
+  const providerIndex = lower.indexOf(OIDC_PROVIDER_MARKER);
+  if (providerIndex !== -1) {
+    let host = lower.slice(providerIndex + OIDC_PROVIDER_MARKER.length);
+    while (host.endsWith("/")) {
+      host = host.slice(0, -1);
+    }
+    return host === GITHUB_ISSUER;
+  }
+  return lower.split(":")[0] === GITHUB_ISSUER;
+}
 // The claims of GitHub's token that name one repository or one workflow. Google's mapping calls the first subject.
 const IDENTITY_CLAIMS = ["sub", "subject", "repository", "repository_id", "job_workflow_ref", "workflow_ref"];
 // The operators that a value has to match, and not the ones it must not (StringNotEquals).
@@ -954,7 +979,7 @@ function documentStatements(document: Body): readonly Statement[] {
 function awsTrust(add: Add, file: string, what: string, statements: readonly Statement[]): void {
   for (const statement of statements) {
     const isGitHub =
-      statement.texts.some((text) => text.includes(GITHUB_ISSUER)) ||
+      statement.texts.some((text) => isGitHubIssuerRef(text)) ||
       statement.claims.some(({ name, values }) => name === "sub" && values.some((value) => value.startsWith("repo:")));
     if (isGitHub && statement.effect !== "Deny" && statement.actions.some((action) => WEB_IDENTITY_RE.test(action))) {
       trust(add, file, statement.line, what, statement.claims);
@@ -1047,7 +1072,7 @@ function googleWide(text: string): readonly string[] | undefined {
 }
 
 function googleTrust(add: Add, file: string, what: string, block: Block): void {
-  if (!parts(block.body, "oidc").some(({ body }) => setting(body, "issuer_uri").includes(GITHUB_ISSUER))) {
+  if (!parts(block.body, "oidc").some(({ body }) => isGitHubIssuerUrl(setting(body, "issuer_uri")))) {
     return;
   }
   // The provider maps the token's claims to names of its own, such as attribute.repo.
@@ -1080,7 +1105,7 @@ function azureTrust(add: Add, file: string, what: string, { body, line }: Block)
   const expression = body.attrs.get("claims_matching_expression");
   const subject = body.attrs.get("subject");
   const text = texts(expression?.node)[0] ?? "";
-  if (!setting(body, "issuer").includes(GITHUB_ISSUER) || text === UNKNOWN) {
+  if (!isGitHubIssuerUrl(setting(body, "issuer")) || text === UNKNOWN) {
     return;
   }
   const claims = [...text.matchAll(AZURE_CLAIM_RE)].map(([, name = "", value = ""]): Claim => ({
