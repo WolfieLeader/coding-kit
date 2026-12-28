@@ -16,6 +16,19 @@ func counted(w http.ResponseWriter, r *http.Request, ttl int) {
 	w.Header().Set("Cache-Control", fmt.Sprintf("public, max-age=%d", ttl)) // want `this answer is made from what one visitor sent`
 }
 
+func forCDN(w http.ResponseWriter, r *http.Request) {
+	_, _ = r.Cookie("session")
+	w.Header().Set("CDN-Cache-Control", "s-maxage=60")       // want `this answer is made from what one visitor sent`
+	w.Header().Set("Surrogate-Control", "public")            // want `this answer is made from what one visitor sent`
+	w.Header().Set("Cloudflare-CDN-Cache-Control", "public") // want `this answer is made from what one visitor sent`
+}
+
+func notForCDN(w http.ResponseWriter, r *http.Request) {
+	_, _ = r.Cookie("session")
+	w.Header().Set("CDN-Cache-Control", "s-maxage=0")
+	w.Header().Set("Surrogate-Control", "private, s-maxage=60")
+}
+
 func variesByAll(w http.ResponseWriter, r *http.Request, names string) {
 	_, _ = r.Cookie("session")
 	w.Header().Add("Vary", names)

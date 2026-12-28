@@ -9,6 +9,7 @@ import (
 type vault struct {
 	Name, OTP, otpCode, totpCode, passcode, resetCode, statusCode, countryCode string
 	accessKey, privateKey, accessKeyID, token2, api_key_2, sha256              string
+	pinHash, otpHash, fileHash, tokenHash                                      string
 	tokens, secrets, apiKeys, designs, secretNames                             []string
 	byUser                                                                     map[string]string
 }
@@ -30,6 +31,11 @@ func badKeys(v vault, given, recoveryCode, one_time_code string) bool {
 		one_time_code == given // want "compare secrets in constant time"
 }
 
+func badHashes(v vault, given string) bool {
+	return v.pinHash == given || // want "compare secrets in constant time"
+		v.otpHash == given // want "compare secrets in constant time"
+}
+
 func badLists(v vault, token, given string) bool {
 	return slices.Contains(v.tokens, given) || // want "compare secrets in constant time"
 		slices.Index(v.secrets, given) >= 0 || // want "compare secrets in constant time"
@@ -40,7 +46,8 @@ func badLists(v vault, token, given string) bool {
 }
 
 func goodNames(v vault, given string) bool {
-	return v.statusCode == given || v.countryCode == given || v.accessKeyID == given || v.sha256 == given || v.byUser["ada"] == given
+	return v.statusCode == given || v.countryCode == given || v.accessKeyID == given || v.sha256 == given || v.byUser["ada"] == given ||
+		v.fileHash == given || v.tokenHash == given
 }
 
 func goodLists(v, existing vault, given, secretName string, known map[string]bool) bool {
@@ -51,4 +58,50 @@ func goodLists(v, existing vault, given, secretName string, known map[string]boo
 // Which of two comes first says nothing about a guess, and a form asks for a password twice.
 func goodPairs(token, other, password1, password2 string) bool {
 	return strings.Compare(token, other) < 0 || password1 == password2
+}
+
+// The tokens of a text are its words.
+func goodListOfWords(text, word string) bool {
+	tokens := strings.Split(text, " ")
+	var secrets = strings.FieldsFunc(text, func(r rune) bool { return r == ',' })
+
+	return slices.Contains(tokens, word) || tokens[0] == word || slices.Index(secrets, word) > 0
+}
+
+func badListOfWords(v vault, text, given string) bool {
+	tokens := strings.Split(text, " ")
+	tokens = v.tokens
+
+	return slices.Contains(tokens, given) // want "compare secrets in constant time"
+}
+
+func badSwitch(v vault, given, other string) bool {
+	switch v.privateKey {
+	case "none":
+		return false
+	case given, // want "compare secrets in constant time"
+		other: // want "compare secrets in constant time"
+		return true
+	}
+
+	switch given {
+	case v.accessKey: // want "compare secrets in constant time"
+		return true
+	}
+
+	return false
+}
+
+func goodSwitch(v vault, given string) bool {
+	switch v.accessKeyID {
+	case given:
+		return true
+	}
+
+	switch {
+	case v.Name == given:
+		return true
+	}
+
+	return false
 }

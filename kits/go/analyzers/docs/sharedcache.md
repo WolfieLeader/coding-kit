@@ -53,6 +53,6 @@ func logo(w http.ResponseWriter, r *http.Request) {
 
 ## Details
 
-`Cache-Control` with `public` or `s-maxage`, or the header of one cache (`CDN-Cache-Control`, `Surrogate-Control`), on a way through the function that also reads who the visitor is: a cookie, the `Authorization` header, `BasicAuth`, or the `X-Forwarded-Host` header. It knows them in `net/http`, Gin, Echo and Fiber.
+`Cache-Control` with `public` or `s-maxage`, or the header of one cache (`CDN-Cache-Control`, `Surrogate-Control`) with one of those or `max-age`, on a way through the function that also reads who the visitor is: a cookie, the `Authorization` header, `BasicAuth`, or the `X-Forwarded-Host` header. It knows them in `net/http`, Gin, Echo and Fiber.
 
 It passes when `Vary` names what was read (`Cookie` for a cookie; `Accept-Encoding` doesn't tell visitors apart), when the header is set only for a visitor who isn't signed in, and when a later line makes the answer `private`. `max-age` without `public` isn't reported, although some caches keep such an answer.

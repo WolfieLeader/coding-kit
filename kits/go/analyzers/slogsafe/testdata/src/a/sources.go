@@ -41,7 +41,35 @@ func badHeaders(r *http.Request) {
 
 	from := r.Header.Get("x-api-key")
 	slog.Info("request", "from", from) // want "logging a field named for a secret"
+
+	slog.Info("request", "from", r.Header["Authorization"][0]) // want "logging a field named for a secret"
+
+	first := r.Header["Authorization"][0]
+	slog.Info("request", "from", first) // want "logging a field named for a secret"
+
+	all := r.Header["Cookie"]
+	slog.Info("request", "from", all[0]) // want "logging a field named for a secret"
 }
+
+func goodHeaders(r *http.Request, names map[string][]string, name string) {
+	kind := r.Header["Content-Type"][0]
+	slog.Info("request", "type", kind, "from", names["Authorization"][0], "other", r.Header[name][0])
+}
+
+// What a variable holds last counts.
+func goodRedacted(r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	body = redact(body)
+	slog.Info("request", "body", body, "text", string(body))
+}
+
+func badReadLater(r *http.Request) {
+	body := []byte("none")
+	body, _ = io.ReadAll(r.Body)
+	slog.Info("request", "body", body) // want "logging the whole body of a request"
+}
+
+func redact(body []byte) []byte { return body[:0] }
 
 func badBodies(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))

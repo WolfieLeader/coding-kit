@@ -154,6 +154,86 @@ pub fn me(req: http.Request) -> http.Response {
 }
 ```
 
+## Bad: a CDN keeps the session by `s-maxage`
+
+```ts
+import { Hono } from "hono";
+import { getCookie } from "hono/cookie";
+
+import { nameOf } from "./sessions.ts";
+
+export const app = new Hono().get("/me", async (c) => {
+  const name = await nameOf(getCookie(c, "session"));
+  c.header("cdn-cache-control", "s-maxage=300"); // bad
+  return c.json({ name });
+});
+```
+
+```go
+package me
+
+import "net/http"
+
+func me(w http.ResponseWriter, r *http.Request) {
+	session, err := r.Cookie("session")
+	if err != nil {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	w.Header().Set("CDN-Cache-Control", "s-maxage=300") // bad
+	w.Header().Set("X-User", session.Value)
+}
+```
+
+```blood
+namespace app
+
+pub fn me(req: http.Request) -> http.Response {
+    let session = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
+    http.Response.ok(session).with_header("cdn-cache-control", "s-maxage=300") // bad
+}
+```
+
+## Bad: a CDN keeps the session by `public`
+
+```ts
+import { Hono } from "hono";
+import { getCookie } from "hono/cookie";
+
+import { nameOf } from "./sessions.ts";
+
+export const app = new Hono().get("/me", async (c) => {
+  const name = await nameOf(getCookie(c, "session"));
+  c.header("cdn-cache-control", "public"); // bad
+  return c.json({ name });
+});
+```
+
+```go
+package me
+
+import "net/http"
+
+func me(w http.ResponseWriter, r *http.Request) {
+	session, err := r.Cookie("session")
+	if err != nil {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	w.Header().Set("CDN-Cache-Control", "public") // bad
+	w.Header().Set("X-User", session.Value)
+}
+```
+
+```blood
+namespace app
+
+pub fn me(req: http.Request) -> http.Response {
+    let session = http.Cookie.get(req.header("cookie") ?? "", "session") ?? ""
+    http.Response.ok(session).with_header("cdn-cache-control", "public") // bad
+}
+```
+
 ## Bad: the code works out how long a shared cache keeps it
 
 ```ts

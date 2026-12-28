@@ -197,21 +197,27 @@ type sources struct {
 	info *types.Info
 	// given holds what a variable is set to, when that happens once.
 	given map[types.Object]ast.Expr
-	// bodies holds the variables with the body of a request, or with what was decoded from it.
+	// bodies holds the variables that last got the body of a request, or what was decoded from it.
 	bodies map[types.Object]bool
 }
 
 func sourcesOf(info *types.Info, insp *inspector.Inspector) sources {
 	from := sources{info, map[types.Object]ast.Expr{}, map[types.Object]bool{}}
 	set := func(id *ast.Ident, values []ast.Expr, i, names int) {
-		switch obj := info.ObjectOf(id); {
-		case obj == nil: // the blank identifier
+		obj := info.ObjectOf(id)
+		if obj == nil { // the blank identifier
+			return
+		}
+
+		// What it held before is gone: body = redact(body).
+		delete(from.given, obj)
+		delete(from.bodies, obj)
+
+		switch {
 		case i == 0 && len(values) == 1 && from.readsBody(values[0]):
 			from.bodies[obj] = true
 		case info.Defs[id] != nil && len(values) == names:
 			from.given[obj] = values[i]
-		default:
-			delete(from.given, obj)
 		}
 	}
 
@@ -322,6 +328,15 @@ func (from sources) isWholeBody(e ast.Expr) bool {
 	return true
 }
 
+// text returns the constant text of e, or "".
+func (from sources) text(e ast.Expr) string {
+	if value := from.info.Types[e].Value; value != nil {
+		return constant.StringVal(value)
+	}
+
+	return ""
+}
+
 // secretBehind returns the name of the secret that the value is, whatever its
 // key says, or "". A bare token can be one of a text, or of a page.
 func (from sources) secretBehind(value ast.Expr) string {
@@ -338,11 +353,14 @@ func (from sources) secretBehind(value ast.Expr) string {
 	case *ast.SelectorExpr:
 		name = e.Sel.Name
 	case *ast.CallExpr:
-		// The name of the header in a call of http.Header.Get.
 		if typeutil.IsMethod(typeutil.CalleeFunc(from.info, e), "net/http", "Header", "Get") {
-			if header := from.info.Types[e.Args[0]].Value; header != nil {
-				name = constant.StringVal(header)
-			}
+			name = from.text(e.Args[0])
+		}
+	case *ast.IndexExpr:
+		// r.Header["Authorization"][0]
+		values, ok := from.source(e.X).(*ast.IndexExpr)
+		if ok && typeutil.IsNamedType(from.info.TypeOf(values.X), "net/http", "Header") {
+			name = from.text(values.Index)
 		}
 	}
 

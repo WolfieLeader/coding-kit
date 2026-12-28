@@ -58,7 +58,7 @@ Four options change what counts, and none is on by default:
 
 - `extraSensitiveWords: ["phone", "email"]` adds words that a log may not hold: `userPhone` and `phone_number`, and not `phoneVerified`. `sensitiveWords` replaces the built-in list instead.
 - `extraLogCallees: ["track", "telemetry.capture"]` adds functions that write a log or send telemetry.
-- `checkErrors: true` reports a whole `error` or `error.cause` in a log, `Sentry.captureException(error)` included: it can carry headers, tokens and the values of a query. Log its name and a code.
+- `checkErrors: true` reports a whole `error` or `error.cause` in a log: it can carry headers, tokens and the values of a query. Log its name and a code. `Sentry.captureException(error)` passes, because a crash reporter needs the error itself.
 - `forbidErrorMessageInLogs: true` reports `error.message` and `error.stack` in a log.
 
 `contextNames: ["answer"]` replaces the names that an answer's object has: `c`, `ctx`, `context`, `res`, `response`, `reply` and `HttpServerResponse`.

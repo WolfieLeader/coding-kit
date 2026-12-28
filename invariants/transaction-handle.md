@@ -309,6 +309,17 @@ async function addUser(tx: Transaction) {
 }
 
 export const add = () => db.transaction(addUser);
+
+export class Store {
+  constructor(private readonly db: Database) {}
+  addOne = async (tx: Transaction) => {
+    await tx.insert(users).values({ name: "a" });
+    await this.db.insert(users).values({ name: "b" }); // bad
+  };
+  add() {
+    return this.db.transaction(this.addOne);
+  }
+}
 ```
 
 ```go

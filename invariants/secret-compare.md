@@ -147,6 +147,10 @@ pub fn is_allowed(req: http.Request, session_token: std.Redacted<str>) -> bool {
 export const isRight = (otpCode: string, stored: string) => otpCode === stored; // bad
 export const mayReset = (resetCode: string, stored: string) => resetCode === stored; // bad
 export const opens = (passcode: string, stored: string) => passcode === stored; // bad
+export const recovers = (recoveryCode: string, stored: string) => recoveryCode === stored; // bad
+export const isTotp = (totpCode: string, stored: string) => totpCode === stored; // bad
+export const isSecond = (twoFactorCode: string, stored: string) => twoFactorCode === stored; // bad
+export const isOnce = (oneTimeCode: string, stored: string) => oneTimeCode === stored; // bad
 ```
 
 ```go
@@ -157,6 +161,14 @@ func isRight(otpCode, stored string) bool { return otpCode == stored } // bad
 func mayReset(resetCode, stored string) bool { return resetCode == stored } // bad
 
 func opens(passcode, stored string) bool { return passcode == stored } // bad
+
+func recovers(recoveryCode, stored string) bool { return recoveryCode == stored } // bad
+
+func isTotp(totpCode, stored string) bool { return totpCode == stored } // bad
+
+func isSecond(twoFactorCode, stored string) bool { return twoFactorCode == stored } // bad
+
+func isOnce(oneTimeCode, stored string) bool { return oneTimeCode == stored } // bad
 ```
 
 ```blood
@@ -167,6 +179,14 @@ pub fn is_right(otp_code: str, given: str) -> bool { otp_code == given } // bad
 pub fn may_reset(reset_code: str, given: str) -> bool { reset_code == given } // bad
 
 pub fn opens(passcode: std.Redacted<str>, given: str) -> bool { passcode.expose() == given } // bad
+
+pub fn recovers(recovery_code: str, given: str) -> bool { recovery_code == given } // bad
+
+pub fn is_totp(totp_code: str, given: str) -> bool { totp_code == given } // bad
+
+pub fn is_second(two_factor_code: str, given: str) -> bool { two_factor_code == given } // bad
+
+pub fn is_once(one_time_code: str, given: str) -> bool { one_time_code == given } // bad
 ```
 
 ## Bad: the second of two secrets
@@ -209,6 +229,36 @@ namespace app
 pub fn is_allowed(password_hash: std.Redacted<str>, given: str) -> bool {
     password_hash.expose() == given // bad
 }
+```
+
+## Bad: the hash of a password, a PIN or a code, as plain text
+
+> **Blood differs:** `secret-type` doesn't go by the name of a hash: a row holds `password_hash: str`, to give it to `std.crypto`. As a `std.Redacted`, it is reported, as in the case above.
+
+```ts
+export const isPassword = (passwordHash: string, given: string) => passwordHash === given; // bad
+export const isPin = (pinHash: string, given: string) => pinHash === given; // bad
+export const isCode = (otpHash: string, given: string) => otpHash === given; // bad
+```
+
+```go
+package auth
+
+func isPassword(passwordHash, given string) bool { return passwordHash == given } // bad
+
+func isPin(pinHash, given string) bool { return pinHash == given } // bad
+
+func isCode(otpHash, given string) bool { return otpHash == given } // bad
+```
+
+```blood
+namespace app
+
+pub fn is_password(password_hash: str, given: str) -> bool { password_hash == given } // bad
+
+pub fn is_pin(pin_hash: str, given: str) -> bool { pin_hash == given } // bad
+
+pub fn is_code(otp_hash: str, given: str) -> bool { otp_hash == given } // bad
 ```
 
 ## Bad: a private key or an access key
@@ -273,6 +323,34 @@ pub fn is_one(known: Vec<str>, token: std.Redacted<str>) -> bool {
 pub fn is_known(token: std.Redacted<str>, old: std.Redacted<str>, given: str) -> bool {
     let tokens: Vec<str> = [token.expose().to_owned(), old.expose().to_owned()]
     tokens.contains(given) // bad
+}
+```
+
+## Bad: a guess in a `switch`
+
+> **No Blood case:** an arm of `match` takes a fixed text, and a name there is a new variable.
+
+```ts
+export function isKey(apiKey: string, given: string): boolean {
+  switch (apiKey) {
+    case given: // bad
+      return true;
+    default:
+      return false;
+  }
+}
+```
+
+```go
+package auth
+
+func isKey(apiKey, given string) bool {
+	switch apiKey {
+	case given: // bad
+		return true
+	default:
+		return false
+	}
 }
 ```
 
@@ -462,6 +540,58 @@ package search
 
 func matches(term, token string) bool {
 	return term == token
+}
+```
+
+## Look-alike: the words of a text in a list
+
+> **No Blood case:** a word is no `std.Redacted`.
+
+```ts
+export function hasWord(text: string, word: string): boolean {
+  const tokens = text.split(" ");
+  return tokens.includes(word) || tokens[0] === word;
+}
+```
+
+```go
+package search
+
+import (
+	"net/http"
+	"slices"
+	"strings"
+)
+
+func hasWord(r *http.Request, word string) bool {
+	tokens := strings.Fields(r.URL.Query().Get("q"))
+	return slices.Contains(tokens, word) || tokens[0] == word
+}
+```
+
+## Look-alike: the name of a secret looked for in a list
+
+> **No Blood case:** a name is no `std.Redacted`.
+
+```ts
+export const isSet = (secrets: string[], secretName: string) => secrets.includes(secretName);
+export const isPicked = (selectedTokens: string[], tokenId: string) => selectedTokens.includes(tokenId);
+```
+
+```go
+package vault
+
+import (
+	"net/http"
+	"slices"
+)
+
+func isSet(_ *http.Request, secrets []string, secretName string) bool {
+	return slices.Contains(secrets, secretName)
+}
+
+func isPicked(_ *http.Request, selectedTokens []string, tokenID string) bool {
+	return slices.Contains(selectedTokens, tokenID)
 }
 ```
 

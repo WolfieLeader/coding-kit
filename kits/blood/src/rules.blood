@@ -194,11 +194,12 @@ priv fn is_shell_name(name: str) -> bool {
 }
 
 /// The names that a secret goes by, also at the end of a longer name: `stripe_api_key`. A `cert_pem` is for everyone.
-priv const SECRETS: [str; 24] = [
+priv const SECRETS: [str; 28] = [
     "password", "passwd", "passphrase", "secret", "api_key", "apikey", "private_key", "secret_key",
     "access_token", "refresh_token", "auth_token", "bearer_token", "session_token", "api_token",
     "client_secret", "signing_key", "access_key", "otp", "otp_code", "passcode", "reset_code",
-    "verification_code", "private_key_pem", "signing_key_pem",
+    "verification_code", "recovery_code", "totp_code", "two_factor_code", "one_time_code",
+    "private_key_pem", "signing_key_pem",
 ]
 
 /// `api_key2` is one more `api_key`.

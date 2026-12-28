@@ -80,21 +80,29 @@ function receiverPath(node: AstNode | null | undefined): string | undefined {
   return undefined;
 }
 
-/** The path of a handle and the name that it starts with, behind each `const other = db` on the way. */
-function handleOf(
-  node: AstNode | null | undefined,
-  context: RuleContext,
-  depth = 0,
-): { readonly path: string; readonly root: AstNode } | undefined {
+interface Handle {
+  readonly path: string;
+  /** The name that the path starts with. */
+  readonly root: AstNode;
+  /** One of its names is `db`: also the `db` in `const db = c.var.drizzle`. */
+  readonly isDb: boolean;
+}
+
+/** The path of a handle, behind each `const other = db` on the way. */
+function handleOf(node: AstNode | null | undefined, context: RuleContext, depth = 0): Handle | undefined {
   const target = unwrapExpression(node);
   if (target?.type === "MemberExpression") {
     const owner = target.computed === true ? undefined : handleOf(target.object, context, depth);
-    return owner && { path: `${owner.path}.${getMemberPropertyName(target) ?? ""}`, root: owner.root };
+    if (owner === undefined) return undefined;
+    const path = `${owner.path}.${getMemberPropertyName(target) ?? ""}`;
+    return { path, root: owner.root, isDb: DB_HANDLE.test(path) };
   }
   const path = receiverPath(target);
   if (target === undefined || path === undefined) return undefined;
+  const isDb = DB_HANDLE.test(path);
   const made = resolveConstExpr(target, context, 1);
-  return (made === target || depth > 4 ? undefined : handleOf(made, context, depth + 1)) ?? { path, root: target };
+  const behind = made === target || depth > 4 ? undefined : handleOf(made, context, depth + 1);
+  return behind === undefined ? { path, root: target, isDb } : { ...behind, isDb: isDb || behind.isDb };
 }
 
 function firstParamName(fnNode: AstNode): string | undefined {
@@ -131,9 +139,27 @@ function queriesHandle(callback: AstNode, path: string, context: RuleContext): b
   return isFound;
 }
 
-/** `(tx) => …`, a function of this file by its name, and with `isEffect` the one in `Effect.fn("save")(function* (tx) {…})`. */
+/** `this.save` and `this.save.bind(this)`: a method of the class around it, or the function in a field. */
+function methodOf(node: AstNode, context: RuleContext): AstNode | undefined {
+  let target = unwrapExpression(node);
+  if (target?.type === "CallExpression" && nameOf(target.callee) === "bind") {
+    target = unwrapExpression(unwrapExpression(target.callee)?.object);
+  }
+  if (target?.type !== "MemberExpression" || unwrapExpression(target.object)?.type !== "ThisExpression") {
+    return undefined;
+  }
+  const name = getMemberPropertyName(target);
+  const members = getBlockStatements(closest(target, ({ type }) => type === "ClassBody"));
+  const value = members.find(({ key, computed }) => getPropertyName(key, computed) === name)?.value;
+  return isAstNode(value) ? functionOf(value, context) : undefined;
+}
+
+/**
+ * `(tx) => …`, a function of this file by its name, a method, and with `isEffect` the one in
+ * `Effect.fn("save")(function* (tx) {…})`.
+ */
 function callbackOf(node: AstNode, isEffect: boolean, context: RuleContext): AstNode | undefined {
-  const fn = functionOf(node, context);
+  const fn = functionOf(node, context) ?? methodOf(node, context);
   if (fn !== undefined || !isEffect) return fn;
   const made = resolveConstExpr(node, context);
   let maker = made?.type === "CallExpression" ? unwrapExpression(made.callee) : undefined;
@@ -304,7 +330,8 @@ export const drizzleNoOuterDbInTx: RuleModule = {
     const openerNames = new Set(openers);
 
     // A callback that is passed by its name can stand above the call that makes it one, so all wait for the end.
-    const scopes = new Map<AstNode, TxScope>();
+    // Two handles can run the same one: `db.transaction(save); replica.transaction(save)`.
+    const scopes = new Map<AstNode, TxScope[]>();
     const queries: AstNode[] = [];
     const calls: AstNode[] = [];
 
@@ -312,19 +339,15 @@ export const drizzleNoOuterDbInTx: RuleModule = {
     const scopesAround = (node: AstNode): TxScope[] => {
       const around: TxScope[] = [];
       for (let fn = enclosingFunction(node); fn !== undefined; fn = enclosingFunction(fn)) {
-        const scope = scopes.get(fn);
-        if (scope !== undefined) around.push(scope);
+        around.push(...(scopes.get(fn) ?? []));
       }
       return around;
     };
 
     /** Whether the handle is from outside the callback of `scope`. */
-    const isOuter = (
-      { outerKey, givenKey, fnNode }: TxScope,
-      { path, root }: NonNullable<ReturnType<typeof handleOf>>,
-    ): boolean => {
+    const isOuter = ({ outerKey, givenKey, fnNode }: TxScope, { path, root, isDb }: Handle): boolean => {
       if (outerKey !== undefined) return path === outerKey;
-      if (path !== givenKey && !DB_HANDLE.test(path)) return false;
+      if (path !== givenKey && !isDb) return false;
       // `const db = drizzle(tx)` runs in the transaction.
       const madeAt = root.type === "Identifier" ? findVariable(root, context)?.defs?.[0]?.name?.range[0] : undefined;
       return madeAt === undefined || madeAt < fnNode.range[0] || madeAt > fnNode.range[1];
@@ -366,7 +389,7 @@ export const drizzleNoOuterDbInTx: RuleModule = {
     return {
       CallExpression(node) {
         const opened = openedScope(node, openerNames, effectTransactions, context);
-        if (opened !== undefined) scopes.set(opened.fnNode, opened);
+        if (opened !== undefined) scopes.set(opened.fnNode, [...(scopes.get(opened.fnNode) ?? []), opened]);
         const callee = unwrapExpression(node.callee);
         const isMethod = callee?.type === "MemberExpression";
         if (isMethod && getMemberPropertyName(callee) === "transaction") return;

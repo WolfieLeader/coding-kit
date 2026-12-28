@@ -990,7 +990,8 @@ export const noSensitiveOutput: RuleModule = {
         catchParams,
         forbidErrorInResponses,
         forbidErrorMessageInLogs,
-        checkErrors: checkErrors && sink === "log",
+        // `Sentry.captureException(error)`: a crash reporter has nothing to group without the error itself.
+        checkErrors: checkErrors && sink === "log" && nameOf(node.callee) !== "captureException",
         extraWords,
         report: (target, messageId, data) => {
           if (data !== undefined) {
