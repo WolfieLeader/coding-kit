@@ -278,6 +278,24 @@ function isHeadersObjectContext(node: AstNode): boolean {
   return false;
 }
 
+/** Hono's `c.body(null, 302, headers)`, and the others that take a body, a status and headers. */
+const HONO_ANSWERS = new Set(["body", "html", "json", "newResponse", "text"]);
+const HONO_CONTEXTS = new Set(["c", "context", "ctx"]);
+
+/** `next` in `c.body(null, 302, { Location: next })`. With another status no browser goes there: a 201 names a new record. */
+function getAnswerLocation(callee: AstNode, args: readonly AstNode[], context: RuleContext): AstNode | undefined {
+  const isAnswer = HONO_ANSWERS.has(getMemberPropertyName(callee) ?? "");
+  if (!isAnswer || !HONO_CONTEXTS.has(getIdentifierName(unwrapExpression(callee.object)) ?? "")) return undefined;
+  const status = resolveConstExpr(args[1], context)?.value;
+  if (typeof status === "number" && (status < 300 || status > 399)) return undefined;
+  const headers = resolveConstExpr(args[2], context);
+  if (headers?.type !== "ObjectExpression") return undefined;
+  const location = headers.properties?.findLast(({ key, computed }) => {
+    return getPropertyName(key, computed)?.toLowerCase() === "location";
+  });
+  return isAstNode(location?.value) ? location.value : undefined;
+}
+
 function isLocationHeaderCall(
   propName: string,
   calleeObject: AstNode | null | undefined,
@@ -408,6 +426,8 @@ export const safeRedirect: RuleModule = {
           target = args[1];
         } else if (propName === "redirect") {
           target = getRedirectUrlArg(callee.object, args);
+        } else if (HONO_ANSWERS.has(propName)) {
+          target = getAnswerLocation(callee, args, context);
         } else if (LOCATION_METHODS.has(propName) && isLocationObject(callee.object)) {
           target = args[0];
           inBrowser = true;

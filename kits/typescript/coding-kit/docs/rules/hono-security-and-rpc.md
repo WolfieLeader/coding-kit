@@ -1,12 +1,12 @@
 # hono-security-and-rpc
 
-Catches four Hono mistakes: open CORS, swallowed HTTP errors, echoed passwords and removed imports.
+Catches six Hono mistakes: open CORS, an echoed `Origin`, a served project folder, swallowed HTTP errors, echoed passwords and removed imports.
 
 **Severity:** 🟠 High · **Stack:** Hono · **Runs:** Backend (prod)
 
 ## Why
 
-`cors()` with credentials and any origin lets every site read a signed-in user's data. An `onError` that ignores `HTTPException` turns a 401 into a 500. A validator without a hook sends the request back in its error, password included.
+`cors()` with credentials and any origin lets every site read a signed-in user's data. `serveStatic` with the project folder as its `root` sends your source, `package.json` and `.env` to who asks. An `onError` that ignores `HTTPException` turns a 401 into a 500. A validator without a hook sends the request back in its error, password included.
 
 ## ❌ Bad
 
@@ -29,6 +29,22 @@ import { vValidator } from "@hono/valibot-validator";
 app.post("/login", vValidator("json", schema), (c) => signIn(c.req.valid("json").password));
 ```
 
+```ts
+import { Hono } from "hono";
+
+app.use("*", async (c, next) => {
+  c.header("Access-Control-Allow-Origin", c.req.header("Origin"));
+  c.header("Access-Control-Allow-Credentials", "true");
+  await next();
+});
+```
+
+```ts
+import { serveStatic } from "@hono/node-server/serve-static";
+
+app.use("*", serveStatic({ root: "." }));
+```
+
 ## ✅ Good
 
 ```ts
@@ -47,6 +63,12 @@ app.onError((err, c) => {
 });
 ```
 
+```ts
+import { serveStatic } from "@hono/node-server/serve-static";
+
+app.use("*", serveStatic({ root: "./public" }));
+```
+
 ## Details
 
-Block `cors()` that sends credentials to any origin (`"*"`, `true`, or a function that echoes the origin), `onError` missing `HTTPException`, also with a handler of this file by its name, removed Hono v4 adapters, and, without a hook, validators whose default 400 echoes a password or the `authorization` header (`sValidator`, `vValidator`, `arktypeValidator`, `hono-openapi`'s `validator`). A body of only plain `z.string()` fields passes, since its error says only that a text is missing.
+Block `cors()` that sends credentials to any origin (`"*"`, `true`, or a function that echoes the origin), the same written by hand (the request's own `Origin` in `Access-Control-Allow-Origin`, beside `Access-Control-Allow-Credentials: true`), `serveStatic` of the project folder (`root: "."`, or none, unless the route names a folder in it, as `/static/*` does), `onError` missing `HTTPException`, also with a handler of this file by its name, removed Hono v4 adapters, and, without a hook, validators whose default 400 echoes a password or the `authorization` header (`sValidator`, `vValidator`, `arktypeValidator`, `hono-openapi`'s `validator`). A body of only plain `z.string()` fields passes, since its error says only that a text is missing.

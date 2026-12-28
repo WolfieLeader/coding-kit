@@ -1,10 +1,17 @@
 import {
+  closest,
   getIdentifierName,
   getMemberPropertyName,
   getPropertyName,
+  getStringValue,
+  isAstNode,
   isGlobalOrBareIdentifier,
+  nameOf,
+  resolveConstExpr,
   unwrapExpression,
+  walkAst,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
 
@@ -17,11 +24,17 @@ const HOLDS_NONE = /_(?:LENGTH|LOGIN|URL)$/;
 /** `SECRET_WEBHOOK_URL` is itself the secret, and `DB_PASSWORD_URL` has the password in it. */
 const HOLDS_ONE = /SECRET|PRIVATE_KEY|SERVICE_ROLE|_(?:DB|DATABASE)_/;
 
+function holdsSecret(name: string): boolean {
+  return SECRET_WORD.test(name) && (HOLDS_ONE.test(name) || !HOLDS_NONE.test(name));
+}
+
 /** The name when it is a secret under a public prefix. */
 function publicSecretName(name = ""): string | undefined {
-  const isSecret = SECRET_WORD.test(name) && (HOLDS_ONE.test(name) || !HOLDS_NONE.test(name));
-  return PUBLIC_PREFIX.test(name) && isSecret ? name : undefined;
+  return PUBLIC_PREFIX.test(name) && holdsSecret(name) ? name : undefined;
 }
+
+const VITE_PACKAGES = new Set(["vite", "vite-plus", "vitest/config"]);
+const VITE_FILE = /(?:^|[\\/])vite(?:st)?\.config\.[cm]?[jt]s$/;
 
 /** `process.env` or `import.meta.env`. */
 function isEnvObject(node: AstNode | null | undefined): boolean {
@@ -36,21 +49,69 @@ function isEnvObject(node: AstNode | null | undefined): boolean {
   );
 }
 
+/** `JSON.stringify(process.env.API_SECRET)`: the name of the secret that a value of `define` holds. */
+function inlinedSecretName(value: AstNode | undefined, context: RuleContext, depth = 0): string | undefined {
+  let found: string | undefined;
+  walkAst(resolveConstExpr(value, context), (node) => {
+    // These say whether there is one, and not which.
+    if (node.type === "UnaryExpression" || (node.type === "BinaryExpression" && node.operator !== "+")) return false;
+    if (node.type === "CallExpression" && nameOf(node.callee) === "Boolean") return false;
+    // `process.env` as a whole holds every secret.
+    if (isEnvObject(node)) found ??= "process.env";
+    if (node.type === "MemberExpression") {
+      const owner = resolveConstExpr(node.object, context);
+      const isEnv = isEnvObject(owner) || (owner?.type === "CallExpression" && nameOf(owner.callee) === "loadEnv");
+      const name = getMemberPropertyName(node) ?? "";
+      if (isEnv && holdsSecret(name) && !PUBLIC_PREFIX.test(name)) found ??= name;
+      return false;
+    }
+    const made = node.type === "Identifier" ? resolveConstExpr(node, context) : undefined;
+    // `const a = [a]` leads back to itself.
+    if (made !== undefined && made !== node && depth < 5) found ??= inlinedSecretName(made, context, depth + 1);
+    if (node.type === "ConditionalExpression") {
+      for (const branch of [node.consequent, node.alternate]) {
+        if (isAstNode(branch)) found ??= inlinedSecretName(branch, context, depth + 1);
+      }
+      return false;
+    }
+    return found === undefined;
+  });
+  return found;
+}
+
 export const noPublicEnvSecret: RuleModule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        "Disallow reading a secret-named environment variable under a browser-public prefix (`NEXT_PUBLIC_`, `VITE_`, `PUBLIC_`, `EXPO_PUBLIC_`, `REACT_APP_`, `GATSBY_`), which the bundler inlines into code every visitor downloads.",
+        "Disallow reading a secret-named environment variable under a browser-public prefix (`NEXT_PUBLIC_`, `VITE_`, `PUBLIC_`, `EXPO_PUBLIC_`, `REACT_APP_`, `GATSBY_`), which the bundler inlines into code every visitor downloads, and writing a secret into Vite's `define`, which does the same.",
     },
     messages: {
       publicSecret:
         "`{{name}}` has a public prefix, so the bundler inlines its value into browser code that every visitor downloads. Drop the prefix and read the secret only in server code.",
+      inlinedSecret:
+        "Vite's `define` writes the value of `{{name}}` into the code that every visitor downloads. Take it out, and read the secret only in server code.",
     },
     schema: [],
   },
   create(context) {
+    let isVite = VITE_FILE.test(context.filename);
     return {
+      ImportDeclaration(node) {
+        isVite ||= VITE_PACKAGES.has(getStringValue(node.source) ?? "");
+      },
+      Property(node) {
+        if (getPropertyName(node.key, node.computed) !== "define") return;
+        // `vite: { define }` in the config of Astro and others.
+        const inVite = (part: AstNode): boolean => part.type === "Property" && getPropertyName(part.key) === "vite";
+        if (!isVite && closest(node.parent, inVite) === undefined) return;
+        const defined = isAstNode(node.value) ? resolveConstExpr(node.value, context) : undefined;
+        if (defined?.type !== "ObjectExpression") return;
+        for (const entry of defined.properties ?? []) {
+          const name = isAstNode(entry.value) ? inlinedSecretName(entry.value, context) : undefined;
+          if (name !== undefined) context.report({ node: entry, messageId: "inlinedSecret", data: { name } });
+        }
+      },
       MemberExpression(node) {
         if (!isEnvObject(node.object)) return;
         const name = publicSecretName(getPropertyName(node.property, Boolean(node.computed)));

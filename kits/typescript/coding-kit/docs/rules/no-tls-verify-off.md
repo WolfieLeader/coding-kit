@@ -14,6 +14,12 @@ Without the check anyone on the network can answer as the server and read everyt
 const options = { rejectUnauthorized: false };
 ```
 
+Off in one case is off: `NODE_ENV` is easy to forget on a server.
+
+```ts
+const options = { rejectUnauthorized: isDev ? false : true };
+```
+
 `true` and `"require"` encrypt, and don't check who answers.
 
 ```ts
@@ -48,4 +54,4 @@ The kit sets `drizzleExplicitSsl` for Node and Bun. A Drizzle connection must th
 
 ## Details
 
-Refuse `rejectUnauthorized: false`, `NODE_TLS_REJECT_UNAUTHORIZED="0"`, no-op `checkServerIdentity`, and `drizzle-orm/postgres` `ssl: true` or `"require"` (on Node and Bun, also a connection with no `ssl`). What a test expects passes: `expect(connect).toHaveBeenCalledWith({ rejectUnauthorized: false })`.
+Refuse `rejectUnauthorized: false`, also in one branch (`isDev ? false : true`, `strict ?? false`), `NODE_TLS_REJECT_UNAUTHORIZED="0"`, no-op `checkServerIdentity`, and `drizzle-orm/postgres` `ssl: true` or `"require"` (on Node and Bun, also a connection with no `ssl`). What a test expects passes: `expect(connect).toHaveBeenCalledWith({ rejectUnauthorized: false })`.

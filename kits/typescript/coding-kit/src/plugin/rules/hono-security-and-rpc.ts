@@ -1,6 +1,9 @@
 import {
   allowsAnyOrigin,
+  closest,
   collectPatternIdentifiers,
+  enclosingFunction,
+  findVariable,
   functionOf,
   getIdentifierName,
   getMemberPropertyName,
@@ -9,15 +12,20 @@ import {
   getRootIdentifierName,
   getStringValue,
   hasSpreadElement,
+  importedName,
   isAstNode,
+  nameOf,
+  onlyReturnedValue,
   resolveConstExpr,
   resolveStaticBoolean,
+  resolveStaticString,
   unwrapExpression,
   walkAst,
   type AstNode,
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
+import { originOf } from "../origin.ts";
 import { namesSecret } from "../sensitive-names.ts";
 import { isOlderThan } from "../versions.ts";
 
@@ -163,16 +171,101 @@ function returnedValues(fn: AstNode): (AstNode | null | undefined)[] {
   return values;
 }
 
+const HEADER_SETTERS = new Set(["append", "header", "set", "setHeader"]);
+const ALLOW_ORIGIN = "access-control-allow-origin";
+const ALLOW_CREDENTIALS = "access-control-allow-credentials";
+
+/** The value that a header gets: `c.header(name, value)`, `headers.set(name, value)` or `{ [name]: value }`. */
+function headerValue(node: AstNode, header: string): AstNode | undefined {
+  if (node.type === "Property") {
+    const isIt = getPropertyName(node.key, node.computed)?.toLowerCase() === header;
+    return isIt && isAstNode(node.value) ? node.value : undefined;
+  }
+  if (node.type !== "CallExpression") return undefined;
+  const [name, value] = node.arguments ?? [];
+  const isSetter = HEADER_SETTERS.has(getMemberPropertyName(unwrapExpression(node.callee)) ?? "");
+  return isSetter && getStringValue(name)?.toLowerCase() === header ? value : undefined;
+}
+
+/** `c.req.header("Origin")`, `request.headers.get("origin")` and `req.headers.origin`, also in `… ?? "*"`. */
+function readsOwnOrigin(node: AstNode | undefined, context: RuleContext): boolean {
+  let value = resolveConstExpr(node, context);
+  if (value?.type === "LogicalExpression" && value.operator !== "&&") value = resolveConstExpr(value.left, context);
+  if (value?.type === "CallExpression") {
+    const isRead = /^(?:get|header)$/.test(nameOf(value.callee) ?? "");
+    return isRead && getStringValue(value.arguments?.[0])?.toLowerCase() === "origin";
+  }
+  return getMemberPropertyName(value) === "origin" && nameOf(value?.object) === "headers";
+}
+
+/** Whether the function around a header sends credentials along. */
+function sendsCredentials(node: AstNode, context: RuleContext): boolean {
+  let found = false;
+  walkAst(enclosingFunction(node) ?? closest(node, ({ type }) => type === "Program"), (part) => {
+    const value = headerValue(part, ALLOW_CREDENTIALS);
+    found ||= resolveStaticString(value, context) === "true" || resolveStaticBoolean(value, context) === true;
+    return !found;
+  });
+  return found;
+}
+
+/** Those that read files of the project's own disk. Workers read what was uploaded for them. */
+const STATIC_PACKAGES = /^(?:@hono\/(?:bun|deno|node-server(?:\/serve-static)?)|hono\/(?:bun|deno))$/;
+/** `.`, `./` and `..`: the folder with the source, the `.git` and the `.env`. */
+const PROJECT_FOLDER = /^(?:\.{0,2}\/?)*$/;
+/** `/static/*` and `/favicon.ico` name what is served, and `*`, `/*` and `/:file` don't. */
+const NAMED_ROUTE = /^\/?[^/*:]/;
+
+/** `(path) => path.replace(/^\/static/, "")`: the folder that the route names is gone again. */
+function dropsFolder(rewrite: AstNode, context: RuleContext): boolean {
+  const fn = functionOf(rewrite, context);
+  const made = fn === undefined ? undefined : onlyReturnedValue(fn);
+  return nameOf(made?.callee) === "replace" && /^\/?$/.test(getStringValue(made?.arguments?.[1]) ?? "-");
+}
+
+/** Whether a route hands out the project's own folder. With Hono 5.0.6 a dot file is a file like any other. */
+function servesProject(call: AstNode, context: RuleContext): boolean {
+  const { from = "", name } = importedName(call.callee, context) ?? {};
+  if (name !== "serveStatic" || !STATIC_PACKAGES.test(from)) return false;
+  const [given] = call.arguments ?? [];
+  const options = resolveConstExpr(given, context);
+  if (given !== undefined && (options?.type !== "ObjectExpression" || hasSpreadElement(options))) return false;
+  const valueOf = (name: string): AstNode | undefined => {
+    const value = getObjectProperty(options, name)?.value;
+    return isAstNode(value) ? value : undefined;
+  };
+  const root = valueOf("root");
+  // With no `root` it is the folder that the server runs in.
+  const isProject = root === undefined || PROJECT_FOLDER.test(resolveStaticString(root, context) ?? "?");
+  if (!isProject || valueOf("path") !== undefined) return false;
+  const rewrite = valueOf("rewriteRequestPath");
+  if (rewrite !== undefined) return dropsFolder(rewrite, context);
+  const holder = call.parent?.type === "VariableDeclarator" ? call.parent.id : undefined;
+  const uses =
+    holder == null ? [call] : (findVariable(holder, context)?.references ?? []).map(({ identifier }) => identifier);
+  return uses.some(({ parent }) => {
+    const isRoute = parent?.type === "CallExpression" && /^(?:all|get|use)$/.test(nameOf(parent.callee) ?? "");
+    const path = isRoute ? parent.arguments?.[0] : undefined;
+    // `app.use(serveStatic(…))` answers for each path.
+    const isEach = path !== undefined && uses.includes(path);
+    return isEach || (path !== undefined && !NAMED_ROUTE.test(resolveStaticString(path, context) ?? "/static"));
+  });
+}
+
 export const honoSecurityAndRpc: RuleModule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        "Enforce Hono v5 security and adapter hygiene: block `cors()` with credentials whose `origin` names no site (left out, `*`, or a function that echoes it), require `HTTPException` handling in `onError`, require a hook on validators whose default 400 echoes the request, and flag removed Hono v4 runtime adapter imports.",
+        "Enforce Hono v5 security and adapter hygiene: block `cors()` with credentials whose `origin` names no site (left out, `*`, or a function that echoes it), the same headers written by hand, and `serveStatic` over the whole project, require `HTTPException` handling in `onError`, require a hook on validators whose default 400 echoes the request, and flag removed Hono v4 runtime adapter imports.",
     },
     messages: {
       wildcardCorsCredentials:
         "This `cors()` sends credentials but names no site. An `origin` function that returns its argument, and Express's `origin: true`, let any site read a signed-in user's responses. With `*` (the default), `[\"*\"]` or a function that returns `true` browsers refuse every response. List the allowed origins.",
+      echoedCorsOrigin:
+        "This answers each site with its own `Origin`, and with credentials, so any site can read a signed-in user's responses. Send the header only to a site on your list: `if (ALLOWED.has(origin))`.",
+      servesProject:
+        'This serves the folder of the project, so anyone can download the source, the lockfile and `.env`. Name the folder that is public: `serveStatic({ root: "./public" })`.',
       onErrorMissingHttpException:
         "Hono `onError` handler must check `err instanceof HTTPException` and return `err.getResponse()` so framework HTTP errors are not overwritten with 500s.",
       legacyAdapterImport:
@@ -186,6 +279,11 @@ export const honoSecurityAndRpc: RuleModule = {
     let importsHono = false;
     // Local name -> validator export, for the validators that echo input.
     const echoingValidators = new Map<string, string>();
+    const checkOrigin = (node: AstNode): void => {
+      const origin = headerValue(node, ALLOW_ORIGIN);
+      if (origin === undefined || !readsOwnOrigin(origin, context) || originOf(origin, context) !== "request") return;
+      if (sendsCredentials(node, context)) context.report({ node, messageId: "echoedCorsOrigin" });
+    };
 
     return {
       ImportDeclaration(node) {
@@ -216,9 +314,12 @@ export const honoSecurityAndRpc: RuleModule = {
           });
         }
       },
+      Property: checkOrigin,
       CallExpression(node) {
         const callee = unwrapExpression(node.callee);
         if (callee === undefined) return;
+        checkOrigin(node);
+        if (servesProject(node, context)) context.report({ node, messageId: "servesProject" });
 
         const directName = getIdentifierName(callee);
 

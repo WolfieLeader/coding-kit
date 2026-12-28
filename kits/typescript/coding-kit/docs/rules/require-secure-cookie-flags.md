@@ -20,6 +20,19 @@ import { Cookies } from "effect/http";
 const cookie = Cookies.makeCookie("sid", session, { secure: true });
 ```
 
+The flags are missing in `base` too.
+
+```ts
+const base = { path: "/", maxAge: 3600 };
+setCookie(c, "sid", session, { ...base });
+```
+
+```ts
+import { serialize } from "cookie";
+
+c.header("Set-Cookie", serialize("sid", session, { path: "/" }));
+```
+
 ## ✅ Good
 
 ```ts
@@ -35,5 +48,7 @@ const cookie = Cookies.makeCookie("sid", session, { httpOnly: true, secure: true
 ## Details
 
 Require `HttpOnly`, `Secure`, and `SameSite` on `Set-Cookie` headers, `setCookie()` calls, Astro's `Astro.cookies.set` / `context.cookies.set` and Effect's `Cookies.makeCookie`/`set`/`setAll` and `HttpServerResponse.setCookie`/`setCookies` (allows `httpOnly: false` with `secure: true` + `sameSite` on a cookie that page scripts must read, such as a CSRF token, and not on one that signs someone in). A cookie whose whole value is written in the code (`locale=en`), or that holds a visitor's choice by its name (`theme`, `sidebar_state`), passes, unless its name signs someone in.
+
+Options from a const of the same file are read, also when they are spread (`{ ...base }`), and so is `serialize(…)` in a `Set-Cookie` header. A spread that the rule can't see passes, because it may hold the flags.
 
 In Next.js, `(await cookies()).set(…)`, `jar.set(…)` after `const jar = await cookies()` and `response.cookies.set(…)` are read when the cookie's name signs someone in (`session`, `auth-token`). A call that takes the cookie away needs no flags: an empty value there, and `maxAge: 0`, a negative `maxAge` or `expires: new Date(0)` anywhere.

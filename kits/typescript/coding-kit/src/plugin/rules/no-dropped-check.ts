@@ -1,11 +1,14 @@
 import {
   enclosingFunction,
+  findVariable,
   FUNCTION_TYPES,
   getIdentifierName,
   getMemberPropertyName,
   getStringValue,
   importedName,
+  isTransparentWrapper,
   nameOf,
+  resolveStaticStringValues,
   unwrapExpression,
   type AstNode,
   type RuleContext,
@@ -72,6 +75,50 @@ function startsWithVerifier(owner: AstNode, context: RuleContext): boolean {
   return false;
 }
 
+/** Ciphers with a tag that says whether the text was changed. Node.js compares it in `final()`, and nowhere before. */
+const TAGGED_CIPHER = /(?:gcm|ocb|poly1305)$/i;
+/** They return the cipher itself. */
+const CIPHER_SETTERS = new Set(["setAAD", "setAuthTag", "setAutoPadding"]);
+
+/** The whole of `(cipher as Decipher)`. */
+function withWrappers(node: AstNode): AstNode {
+  let whole = node;
+  while (whole.parent != null && isTransparentWrapper(whole.parent)) whole = whole.parent;
+  return whole;
+}
+
+/** `update` in `cipher.update(…)`, or undefined when the cipher goes somewhere else. */
+function methodOn(cipher: AstNode): string | undefined {
+  const whole = withWrappers(cipher);
+  return whole.parent?.type === "MemberExpression" && whole.parent.object === whole ? nameOf(whole.parent) : undefined;
+}
+
+/**
+ * Whether a cipher gives out its text, and nothing here asks for `final()`. False too when another function or a stream
+ * gets the cipher, and may end it.
+ */
+function isLeftOpen(cipher: AstNode, context: RuleContext): boolean {
+  const whole = withWrappers(cipher);
+  const { parent } = whole;
+  const chained = methodOn(cipher);
+  if (chained !== undefined) {
+    const call = parent?.parent;
+    const isSet = CIPHER_SETTERS.has(chained) && call?.type === "CallExpression" && call.callee === parent;
+    return chained === "update" || (isSet && isLeftOpen(call, context));
+  }
+  const isAssigned = parent?.type === "AssignmentExpression" && parent.right === whole;
+  const name = parent?.type === "VariableDeclarator" ? parent.id : isAssigned ? parent.left : undefined;
+  const uses = name == null ? [] : (findVariable(name, context)?.references ?? []);
+  let gives = false;
+  for (const ref of uses) {
+    if (ref.isWrite?.() === true) continue;
+    const method = methodOn(ref.identifier);
+    if (method === "update") gives = true;
+    else if (!CIPHER_SETTERS.has(method ?? "")) return false;
+  }
+  return gives;
+}
+
 /**
  * `c.json(…)` for the first parameter `c` of a Hono handler, `Response.json(…)` or `new Response(…)`. With `await`, only
  * for a name that nothing else has: `await res.json(Schema)` reads an answer, and `await client.json(body)` sends one.
@@ -95,11 +142,13 @@ export const noDroppedCheck: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Refuse a check whose answer nobody reads (`timingSafeEqual(a, b);`), and an answer that a handler makes and does not return (`c.json({ error }, 403);`).",
+        "Refuse a check whose answer nobody reads (`timingSafeEqual(a, b);`), an AES-GCM text that is read with no `final()`, and an answer that a handler makes and does not return (`c.json({ error }, 403);`).",
     },
     messages: {
       dropped:
         "Nobody reads the answer of `{{name}}`, so the code goes on when the check fails. Stop there: `if (!{{name}}(…)) return deny();`.",
+      unfinished:
+        "Nothing calls `final()` on this cipher, and only `final()` compares the tag, so a text that someone changed is read as a real one. Join `decipher.update(…)` with `decipher.final()`, and use neither when it throws.",
       unsentAnswer:
         "This makes an answer and does not send it, so the code after it runs and its answer goes out instead. Write `return` before it.",
     },
@@ -110,6 +159,14 @@ export const noDroppedCheck: RuleModule = {
     return {
       ImportDeclaration(node) {
         usesHono ||= /^@?hono(?:\/|$)/.test(getStringValue(node.source) ?? "");
+      },
+      CallExpression(node) {
+        const { from, name } = importedName(node.callee, context) ?? {};
+        if (name !== "createDecipheriv" || !/^(?:node:)?crypto$/.test(from ?? "")) return;
+        const isTagged = resolveStaticStringValues(node.arguments?.[0], context).some((mode) =>
+          TAGGED_CIPHER.test(mode),
+        );
+        if (isTagged && isLeftOpen(node, context)) context.report({ node, messageId: "unfinished" });
       },
       ExpressionStatement(node) {
         let whole = unwrapExpression(node.expression);

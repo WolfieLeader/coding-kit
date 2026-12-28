@@ -58,6 +58,9 @@ function matches(text: string, pattern: RegExp): boolean {
 }
 
 const LOCATION = /location/i;
+const ALLOW_ORIGIN = /access-control-allow-origin/i;
+const DEFINE = /\bdefine\b/;
+const SHA2 = /sha_?(?:256|384|512)/i;
 const TX_NAME = /\b(?:tx|trx)\b/;
 const ZOOM_LOCK = /maximum-?scale|user-?scalable/i;
 
@@ -142,10 +145,11 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
       "Unzlib",
       "connectrpc",
     ]),
-  // `CryptoHasher`, `MD5` and `SHA1` are Bun's. A version of TLS goes by its option: `TLSv${v}` can be any. The rest is
-  // on `crypto`, by import or as a global.
+  // `argon2.hash(password, { salt })` and `sha256(text)` come from packages. `CryptoHasher`, `MD5` and `SHA1` are Bun's.
+  // A version of TLS goes by its option: `TLSv${v}` can be any. The rest is on `crypto`, by import or as a global.
   "no-weak-crypto": (text) =>
-    mentions(text, ["minVersion", "DEFAULT_MIN_VERSION", "crypto", "CryptoHasher", "MD5", "SHA1"]),
+    mentions(text, ["minVersion", "DEFAULT_MIN_VERSION", "crypto", "CryptoHasher", "MD5", "SHA1", "argon2"]) ||
+    matches(text, SHA2),
   "require-secure-cookie-flags": (text) => mentions(text, ["cookie", "Cookie", "COOKIE"]),
   "throw-route-answers": (text, _filename, [given]) => {
     const { functions = [] } = (given ?? {}) as { readonly functions?: readonly string[] };
@@ -174,7 +178,10 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
       "exposeTestingApiInProductionBuild",
       "dangerouslyAllowSVG",
     ]),
-  "no-public-env-secret": (text) => mentions(text, ["PUBLIC_", "VITE_", "REACT_APP_", "GATSBY_"]),
+  "no-public-env-secret": (text) =>
+    mentions(text, ["PUBLIC_", "VITE_", "REACT_APP_", "GATSBY_"]) ||
+    // Vite's `define: { … }`, with `process.env` or `loadEnv` in it.
+    (mentions(text, ["env", "Env"]) && matches(text, DEFINE)),
   "no-raw-html-sinks": (text) =>
     mentions(text, [
       "innerHTML",
@@ -185,7 +192,7 @@ export const RULE_PRECHECKS: Readonly<Record<string, RulePrecheck>> = {
       "HTMLUnsafe",
     ]) ||
     (mentions(text, ["write"]) && mentions(text, ["document", "Document"])),
-  "hono-security-and-rpc": (text) => mentions(text, ["hono", "cors", "onError"]),
+  "hono-security-and-rpc": (text) => mentions(text, ["hono", "cors", "onError"]) || matches(text, ALLOW_ORIGIN),
   "effect-server-security": (text) => mentions(text, ["cors", "toWebHandler", "BunHttpServer"]),
   "astro-security": (text) => mentions(text, ["pathname", "checkOrigin", "allowedDomains"]),
   "websocket-server-security": (text) =>

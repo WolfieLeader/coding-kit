@@ -31,9 +31,9 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `bounded-decompress` | ✅ quiet | 0.6 | 7 | 7 | 0% |  |
 | `no-dynamic-regexp` | ✅ quiet | 0.5 | 6 | 6 | 0% |  |
 | `hono-security-and-rpc` | ✅ quiet | 0.4 | 9 | 9 | 44% |  |
+| `no-weak-crypto` | ✅ quiet | 0.4 | 6 | 6 | 16% |  |
 | `no-raw-sql-sinks` | ✅ quiet | 0.4 | 5 | 5 | 0% |  |
 | `no-shell-exec` | ✅ quiet | 0.4 | 5 | 5 | 0% |  |
-| `no-weak-crypto` | ✅ quiet | 0.4 | 5 | 5 | 0% |  |
 | `no-blocking-kdf` | ✅ quiet | 0.3 | 3 | 3 | 0% |  |
 | `react-no-leaked-render` | ✅ quiet | 0.2 | 5 | 5 | 80% |  |
 | `no-dynamic-member-write` | ✅ quiet | 0.2 | 3 | 3 | 33% | 3 |
@@ -58,12 +58,12 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `try-holds-only-io` | ✅ quiet | 0.0 | 4 | 4 | 100% |  |
 | `nextjs-security` | ✅ quiet | 0.0 | 3 | 3 | 100% |  |
 | `no-static-element-id` | ✅ quiet | 0.0 | 3 | 3 | 100% | 2 |
+| `require-token-checks` | ✅ quiet | 0.0 | 3 | 3 | 100% |  |
 | `no-stale-write` | ✅ quiet | 0.0 | 2 | 2 | 100% |  |
 | `no-zoom-lock` | ✅ quiet | 0.0 | 2 | 2 | 100% |  |
 | `prefer-zod-validate` | ✅ quiet | 0.0 | 2 | 2 | 100% | 29 |
 | `no-cwd-relative-read` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
 | `no-public-cache-with-cookie` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
-| `require-token-checks` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
 | `slow-test-reason` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
 | `astro-security` | ⏸ not run |  | 0 | 0 |  |  |
 | `create-route-property-order` | ⏸ not run |  | 0 | 0 |  |  |

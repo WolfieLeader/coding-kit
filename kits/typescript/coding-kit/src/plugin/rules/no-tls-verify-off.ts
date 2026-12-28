@@ -88,10 +88,20 @@ function isExpectation(node: AstNode, context: RuleContext): boolean {
   return expected !== undefined;
 }
 
-function isFalsyRejectUnauthorized(node: AstNode | null | undefined, context: RuleContext): boolean {
-  if (resolveStaticBoolean(node, context) === false) return true;
+/** Also when only one branch is: `isDev ? false : true`, and `strict ?? false`. */
+function isFalsyRejectUnauthorized(node: AstNode | null | undefined, context: RuleContext, depth = 0): boolean {
+  const known = resolveStaticBoolean(node, context);
+  if (known !== undefined) return !known;
   const val = resolveConstExpr(node, context);
-  return val?.type === "Literal" && val.value === 0;
+  // `const strict = strict ?? true` leads back to itself.
+  if (val === undefined || depth > 5) return false;
+  const isOff = (part: unknown): boolean => isAstNode(part) && isFalsyRejectUnauthorized(part, context, depth + 1);
+  if (val.type === "ConditionalExpression") {
+    const isTrue = resolveStaticBoolean(val.test, context);
+    return (isTrue !== false && isOff(val.consequent)) || (isTrue !== true && isOff(val.alternate));
+  }
+  if (val.type === "LogicalExpression") return isOff(val.right) || (val.operator !== "||" && isOff(val.left));
+  return val.type === "Literal" && val.value === 0;
 }
 
 /** Node turns the check off for `"0"` only, and Bun for `"false"` too: with any other text it stays on. */
@@ -170,7 +180,7 @@ export const noTlsVerifyOff: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Disallow disabling TLS certificate or hostname verification via rejectUnauthorized: false, NODE_TLS_REJECT_UNAUTHORIZED='0', a no-op checkServerIdentity, or drizzle-orm/postgres `ssl: true` | `\"require\"`.",
+        "Disallow disabling TLS certificate or hostname verification via rejectUnauthorized: false (also in one branch of a condition), NODE_TLS_REJECT_UNAUTHORIZED='0', a no-op checkServerIdentity, or drizzle-orm/postgres `ssl: true` | `\"require\"`.",
       recommended: true,
     },
     schema: [

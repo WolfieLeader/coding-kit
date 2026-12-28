@@ -155,6 +155,40 @@ function stepsAfter(made: AstNode): ReadonlyMap<string, AstNode> {
   return steps;
 }
 
+/** What says whose tokens these are. `jose` looks at none of them unless it is told to. */
+const BINDINGS = ["issuer", "audience", "algorithms"];
+const SIGNS_TOKEN = /\bnew\s+(?:\w+\.)?SignJWT\b/g;
+
+/** `payload.iss !== ISSUER`, or `const { aud } = payload`: the code compares it by itself. */
+function comparesByHand(call: AstNode): boolean {
+  let found = false;
+  walkAst(enclosingFunction(call) ?? closest(call, ({ type }) => type === "Program"), (node) => {
+    const name =
+      node.type === "MemberExpression"
+        ? getMemberPropertyName(node)
+        : node.type === "Property"
+          ? getPropertyName(node.key, node.computed)
+          : undefined;
+    found ||= name === "iss" || name === "aud";
+    return !found;
+  });
+  return found;
+}
+
+/**
+ * Whether this `jwtVerify` takes every token that the key ever signed. With the key set of a provider, which signs for other
+ * apps too, `algorithms` alone still lets their tokens in.
+ */
+function takesAnyones(verify: AstNode, context: RuleContext): boolean {
+  const [, key, options] = verify.arguments ?? [];
+  const isLeftOut = (name: string): boolean => options === undefined || leavesOut(options, name, context);
+  const isProviders = nameOf(resolveConstExpr(key, context)?.callee) === "createRemoteJWKSet";
+  // The file makes these tokens itself, and only this kind.
+  const made = context.sourceCode.getText().match(SIGNS_TOKEN)?.length;
+  if (!isProviders && made === 1) return false;
+  return (isProviders ? BINDINGS.slice(0, 2) : BINDINGS).every(isLeftOut) && !comparesByHand(verify);
+}
+
 type Parts = ReadonlyMap<string, unknown>;
 
 /** Every part of an object that is written here, or undefined when the file may not show all of them. */
@@ -236,16 +270,28 @@ function isJsonwebtokenForApplePush(claims: AstNode, options: AstNode | undefine
   );
 }
 
+/** Whether `sign(claims, key, options)` of `jsonwebtoken` or `hono/jwt` makes a token with no end. */
+function signsEndless(sign: AstNode, from: string, context: RuleContext): boolean {
+  const [claims, , options] = sign.arguments ?? [];
+  if (claims === undefined || !leavesOut(claims, "exp", context)) return false;
+  if (from !== "jsonwebtoken") return from === "hono/jwt";
+  const hasNoOptions =
+    options === undefined || FUNCTION_TYPES.has(options.type) || leavesOut(options, "expiresIn", context);
+  return hasNoOptions && !isJsonwebtokenForApplePush(claims, options, context);
+}
+
 export const requireTokenChecks: RuleModule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        "Require a token to be checked before it is believed: its signature (`jwtVerify`, not `decodeJwt`), an end when it is signed (`setExpirationTime`, `expiresIn`), and on a sign-in callback the `state` or PKCE that ties the code to this visitor.",
+        "Require a token to be checked before it is believed: its signature (`jwtVerify`, not `decodeJwt`), whose it is (`issuer`, `audience`), an end when it is signed (`setExpirationTime`, `expiresIn`), and on a sign-in callback the `state` or PKCE that ties the code to this visitor.",
     },
     messages: {
       unverified:
         "`{{name}}` reads the token and checks nothing, so anyone can write one that says they are an admin. Use `{{verify}}` with the issuer's key.",
+      unbound:
+        "This takes every token that the key signed, also one that was made for another app or for another use. Say whose tokens you take: `jwtVerify(token, key, { issuer, audience, algorithms })`.",
       endless:
         'This token has no end, so a stolen one works forever. Give it one: `.setExpirationTime("15m")` with `jose`, `expiresIn` with `jsonwebtoken`, `exp` in the payload with `hono/jwt`.',
       openCallback:
@@ -280,14 +326,11 @@ export const requireTokenChecks: RuleModule = {
           const verify = VERIFIERS[from] ?? "jwtVerify";
           context.report({ node, messageId: "unverified", data: { name: nameOf(node.callee) ?? name, verify } });
         }
-        const options = node.arguments?.[2];
-        const hasNoOptions =
-          options === undefined || FUNCTION_TYPES.has(options.type) || leavesOut(options, "expiresIn", context);
-        const isEndless = (from === "jsonwebtoken" && hasNoOptions) || from === "hono/jwt";
-        const isForApple = from === "jsonwebtoken" && isJsonwebtokenForApplePush(token, options, context);
-        if (name === "sign" && isEndless && leavesOut(token, "exp", context) && !isForApple) {
-          context.report({ node, messageId: "endless" });
+        if (from === "jose" && name === "jwtVerify") {
+          if (takesAnyones(node, context)) context.report({ node, messageId: "unbound" });
+          return;
         }
+        if (name === "sign" && signsEndless(node, from, context)) context.report({ node, messageId: "endless" });
         // `body.set("grant_type", "authorization_code")`.
         const isSet = /^(?:append|set)$/.test(getMemberPropertyName(unwrapExpression(node.callee)) ?? "");
         if (isSet && getStringValue(token) === "grant_type" && getStringValue(value) === "authorization_code") {

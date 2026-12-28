@@ -3,3 +3,4 @@ false	anomalyco/nightmail/api/api.acceptance.test.ts:8367:31	the test needs a sh
 false	anomalyco/opencode/packages/core/src/pdf.ts:45:5	the PDF standard requires MD5 to open encrypted files
 false	anomalyco/opencode/packages/core/src/pdf.ts:70:19	the PDF format says to use MD5 here
 false	anomalyco/opencode/packages/core/test/machine-noise.test.ts:231:57	next line writes the message counter into the nonce, as the protocol says
+real	documenso/documenso/packages/lib/server-only/2fa/setup-2fa.ts:23:18	the shared secret of two-factor sign-in has 80 bits; RFC 4226 asks for at least 128
