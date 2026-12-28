@@ -1,7 +1,10 @@
 package terraform
 
 import (
+	"os"
+	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/WolfieLeader/coding-kit/internal/ruledocs"
@@ -35,5 +38,25 @@ func TestDocs(t *testing.T) {
 				t.Errorf("got %v, want %v", got, e.Want)
 			}
 		})
+	}
+}
+
+// TestSeverities: each check's section says how bad one mistake is, on the
+// scale of kits/README.md.
+func TestSeverities(t *testing.T) {
+	t.Parallel()
+
+	data, err := os.ReadFile("RULES.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	severity := regexp.MustCompile(`^\n\*\*Severity:\*\* (?:🔴 Critical|🟠 High|🟡 Medium|⚪ Low)\n`)
+
+	for _, c := range built(t).Checks {
+		_, section, _ := strings.Cut(string(data), "\n## "+c.ID+"\n")
+		if !severity.MatchString(section) {
+			t.Errorf("RULES.md#%s does not start with its severity", c.ID)
+		}
 	}
 }

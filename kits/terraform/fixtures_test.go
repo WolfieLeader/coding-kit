@@ -498,6 +498,191 @@ func TestChecks(t *testing.T) {
 	}
 }
 
+// oidcRole is an aws_iam_role whose trust policy is a jsonencode of one
+// statement with the condition given.
+func oidcRole(condition string) string {
+	return "resource \"aws_iam_role\" \"deploy\" {\n  assume_role_policy = jsonencode({\n    Statement = [{\n      Effect    = \"Allow\"\n" +
+		"      Action    = \"sts:AssumeRoleWithWebIdentity\"\n      Principal = { Federated = \"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\" }\n" +
+		"      " + condition + "\n    }]\n  })\n}\n"
+}
+
+// oidcDocument is an aws_iam_policy_document of one statement with the
+// conditions given.
+func oidcDocument(conditions string) string {
+	return "data \"aws_iam_policy_document\" \"trust\" {\n  statement {\n    actions = [\"sts:AssumeRoleWithWebIdentity\"]\n    principals {\n      type        = \"Federated\"\n" +
+		"      identifiers = [\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"]\n    }\n" + conditions + "  }\n}\n"
+}
+
+func oidcCondition(test, claim, values string) string {
+	return "    condition {\n      test     = \"" + test + "\"\n      variable = \"token.actions.githubusercontent.com:" + claim + "\"\n      values   = " + values + "\n    }\n"
+}
+
+// TestOIDCWildcardSub covers how each cloud writes its trust in GitHub
+// Actions, and what a subject may leave open.
+func TestOIDCWildcardSub(t *testing.T) {
+	t.Parallel()
+
+	const (
+		aud  = "\"token.actions.githubusercontent.com:aud\" = \"sts.amazonaws.com\""
+		sub  = "\"token.actions.githubusercontent.com:sub\" = "
+		gcp  = "resource \"google_iam_workload_identity_pool_provider\" \"github\" {\n  oidc {\n    issuer_uri = \"https://token.actions.githubusercontent.com\"\n  }\n"
+		flex = "resource \"azuread_application_flexible_federated_identity_credential\" \"github\" {\n  issuer = \"https://token.actions.githubusercontent.com\"\n  claims_matching_expression = "
+		azr  = "resource \"azurerm_federated_identity_credential\" \"github\" {\n  issuer = \"https://token.actions.githubusercontent.com\"\n"
+	)
+
+	heredoc := func(subject string) string {
+		return "resource \"aws_iam_role\" \"deploy\" {\n  assume_role_policy = <<-JSON\n    {\n      \"Statement\": {\n        \"Effect\": \"Allow\",\n" +
+			"        \"Principal\": {\"Federated\": \"${aws_iam_openid_connect_provider.github.arn}\"},\n        \"Action\": [\"sts:AssumeRoleWithWebIdentity\"],\n" +
+			"        \"Condition\": {\n          \"StringLike\": {\"token.actions.githubusercontent.com:sub\": \"" + subject + "\"}\n        }\n      }\n    }\n  JSON\n}\n"
+	}
+
+	for _, tc := range []struct {
+		name, config string
+		line         int // of the finding, or 0 for none
+	}{
+		{"every repository of an organization", oidcRole("Condition = { StringLike = { " + sub + "\"repo:acme/*\" } }"), 7},
+		{"every repository, on one branch", oidcRole("Condition = { StringLike = { " + sub + "\"repo:acme/*:ref:refs/heads/main\" } }"), 7},
+		{"a prefix that another repository can take", oidcRole("Condition = { StringLike = { " + sub + "\"repo:acme/api*\" } }"), 7},
+		{"any organization", oidcRole("Condition = { StringLike = { " + sub + "\"repo:*/api:*\" } }"), 7},
+		{"a star alone", oidcRole("Condition = { StringLike = { " + sub + "\"*\" } }"), 7},
+		{"one wide subject among good ones", oidcRole("Condition = { StringLike = { " + sub + "[\"repo:acme/api:*\", \"repo:acme/*\"] } }"), 7},
+		{"no sub, only the audience", oidcRole("Condition = { StringEquals = { " + aud + " } }"), 3},
+		{"no condition", oidcRole(""), 3},
+		{"a sub that only leaves one out", oidcRole("Condition = { StringNotEquals = { " + sub + "\"repo:acme/web:pull_request\" } }"), 3},
+		{"an organization from a variable", oidcRole("Condition = { StringLike = { " + sub + "\"repo:${var.org}/*\" } }"), 7},
+		{"JSON in a heredoc", heredoc("repo:acme/*"), 9},
+		{"a policy document", oidcDocument(oidcCondition("StringLike", "sub", "[\"repo:acme/*\"]")), 11},
+		{"a policy document with no sub", oidcDocument(oidcCondition("StringEquals", "aud", "[\"sts.amazonaws.com\"]")), 2},
+		{"Google with no condition", gcp + "}\n", 1},
+		{"Google with every repository", gcp + "  attribute_condition = \"assertion.sub.startsWith('repo:acme/')\"\n}\n", 5},
+		{"Azure with a wide expression", flex + "\"claims['sub'] matches 'repo:acme/*' and claims['repository_owner_id'] eq '123456'\"\n}\n", 3},
+		{"Azure with a wide subject", azr + "  subject = \"repo:acme/*\"\n}\n", 3},
+
+		{"a branch", oidcRole("Condition = { StringEquals = { " + aud + ", " + sub + "\"repo:acme/api:ref:refs/heads/main\" } }"), 0},
+		{"an environment", oidcRole("Condition = { StringEquals = { " + sub + "\"repo:acme/api:environment:prod\" } }"), 0},
+		{"one repository, whatever runs in it", oidcRole("Condition = { StringLike = { " + sub + "\"repo:acme/api:*\" } }"), 0},
+		{"a repository with its immutable IDs left open", oidcRole("Condition = { StringLike = { " + sub + "\"repo:acme@*/api@*:ref:refs/heads/main\" } }"), 0},
+		{"a repository from a variable", oidcRole("Condition = { StringLike = { " + sub + "\"repo:${var.repository}:*\" } }"), 0},
+		{"a whole condition from a variable", oidcRole("Condition = var.condition"), 0},
+		{"a list built by an expression", oidcRole("Condition = { StringLike = { " + sub + "[for r in var.repositories : \"repo:acme/${r}:*\"] } }"), 0},
+		{"another claim that names the repository", oidcRole("Condition = { StringLike = { " + sub + "\"repo:acme/*\" }, StringEquals = { \"token.actions.githubusercontent.com:repository_id\" = \"1296269\" } }"), 0},
+		{"a heredoc that names the repository", heredoc("repo:acme/api:ref:refs/heads/main"), 0},
+		{"a policy document that names it", oidcDocument(oidcCondition("StringEquals", "aud", "[\"sts.amazonaws.com\"]") + oidcCondition("StringLike", "sub", "[\"repo:acme/api:*\"]")), 0},
+		{"conditions made by a dynamic block", oidcDocument("    dynamic \"condition\" {\n      for_each = var.conditions\n      content {\n        test     = \"StringLike\"\n        variable = condition.key\n        values   = condition.value\n      }\n    }\n"), 0},
+		{"Google with one repository", gcp + "  attribute_condition = \"assertion.repository == 'acme/api'\"\n}\n", 0},
+		{"Google with an owner, narrowed by its bindings", gcp + "  attribute_condition = \"assertion.repository_owner == 'acme'\"\n}\n", 0},
+		{"Google with a branch prefix of one repository", gcp + "  attribute_condition = \"assertion.sub.startsWith('repo:acme/api:')\"\n}\n", 0},
+		{"Azure with one repository", flex + "\"claims['sub'] matches 'repo:acme/*' and claims['repository_id'] eq '456789'\"\n}\n", 0},
+		{"Azure with one subject", azr + "  subject = \"repo:acme/api:environment:prod\"\n}\n", 0},
+		{"another provider's subject", "resource \"aws_iam_role\" \"pods\" {\n  assume_role_policy = jsonencode({\n    Statement = [{\n      Action    = \"sts:AssumeRoleWithWebIdentity\"\n      Condition = { StringLike = { \"oidc.eks.example.com:sub\" = \"system:serviceaccount:*\" } }\n    }]\n  })\n}\n", 0},
+		{"a policy that manages the provider", "data \"aws_iam_policy_document\" \"admin\" {\n  statement {\n    actions   = [\"iam:GetOpenIDConnectProvider\"]\n    resources = [\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"]\n  }\n}\n", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var want []string
+			if tc.line > 0 {
+				want = []string{fmt.Sprintf("main.tf:%d: oidc-wildcard-sub", tc.line)}
+			}
+
+			if got := short(checkTerraform(t, project(t, map[string]string{"main.tf": tc.config}), "--engine=tofu")); !slices.Equal(got, want) {
+				t.Errorf("got %v, want %v\n%s", got, want, tc.config)
+			}
+		})
+	}
+}
+
+// TestPublicDatabasePort covers each resource that opens a port, and the
+// ports and sources that are fine.
+func TestPublicDatabasePort(t *testing.T) {
+	t.Parallel()
+
+	inline := func(ingress string) string {
+		return "resource \"aws_security_group\" \"db\" {\n" + ingress + "}\n"
+	}
+	ingress := func(from, to, protocol, source string) string {
+		return inline("  ingress {\n    from_port = " + from + "\n    to_port = " + to + "\n    protocol = \"" + protocol + "\"\n    " + source + "\n  }\n")
+	}
+	rule := func(kind, port, source string) string {
+		return "resource \"aws_security_group_rule\" \"db\" {\n  type = \"" + kind + "\"\n  from_port = " + port + "\n  to_port = " + port + "\n  protocol = \"tcp\"\n  " + source + "\n}\n"
+	}
+	google := func(body string) string {
+		return "resource \"google_compute_firewall\" \"db\" {\n" + body + "}\n"
+	}
+	azure := func(access, port, source string) string {
+		return "resource \"azurerm_network_security_rule\" \"db\" {\n  direction = \"Inbound\"\n  access = \"" + access + "\"\n  protocol = \"Tcp\"\n  " + port + "\n  " + source + "\n}\n"
+	}
+
+	const (
+		world = "cidr_blocks = [\"0.0.0.0/0\"]"
+		any6  = "ipv6_cidr_blocks = [\"::/0\"]"
+	)
+
+	for _, tc := range []struct {
+		name, config string
+		line         int
+	}{
+		{"PostgreSQL in a rule", rule("ingress", "5432", world), 1},
+		{"MySQL over IPv6", rule("ingress", "3306", any6), 1},
+		{"Valkey in a rule of its own kind", "resource \"aws_vpc_security_group_ingress_rule\" \"db\" {\n  cidr_ipv4 = \"0.0.0.0/0\"\n  from_port = 6379\n  to_port = 6379\n  ip_protocol = \"tcp\"\n}\n", 1},
+		{"MongoDB inline", ingress("27017", "27017", "tcp", world), 2},
+		{"a range that holds SQL Server", ingress("1000", "2000", "tcp", world), 2},
+		{"every protocol", ingress("0", "0", "-1", world), 2},
+		{"the world beside another source", ingress("9092", "9092", "tcp", "cidr_blocks = [var.office, \"0.0.0.0/0\"]"), 2},
+		{"a list of objects", inline("  ingress = [{\n    from_port = 4222\n    to_port = 4222\n    protocol = \"tcp\"\n    " + world + "\n  }]\n"), 2},
+		{"a dynamic block", inline("  dynamic \"ingress\" {\n    for_each = var.sources\n    content {\n      from_port = 9200\n      to_port = 9200\n      protocol = \"tcp\"\n      " + world + "\n    }\n  }\n"), 4},
+		{"Memcached over UDP", ingress("11211", "11211", "udp", world), 2},
+		{"Google", google("  source_ranges = [\"0.0.0.0/0\"]\n  allow {\n    protocol = \"tcp\"\n    ports = [\"443\", \"5432\"]\n  }\n"), 3},
+		{"Google with no port, which is each one", google("  source_ranges = [\"0.0.0.0/0\"]\n  allow {\n    protocol = \"tcp\"\n  }\n"), 3},
+		{"Azure from anywhere", azure("Allow", "destination_port_range = \"1433\"", "source_address_prefix = \"*\""), 1},
+		{"Azure from the internet, in a range", azure("Allow", "destination_port_ranges = [\"443\", \"5000-6000\"]", "source_address_prefix = \"Internet\""), 1},
+		{"Azure inline", "resource \"azurerm_network_security_group\" \"db\" {\n  security_rule {\n    direction = \"Inbound\"\n    access = \"Allow\"\n    protocol = \"*\"\n    destination_port_range = \"*\"\n    source_address_prefix = \"0.0.0.0/0\"\n  }\n}\n", 2},
+
+		{"a web server", ingress("443", "443", "tcp", world), 0},
+		{"ports that many other servers use", inline("  ingress {\n    from_port = 8080\n    to_port = 8123\n    protocol = \"tcp\"\n    " + world + "\n  }\n  ingress {\n    from_port = 9000\n    to_port = 9000\n    protocol = \"tcp\"\n    " + world + "\n  }\n  ingress {\n    from_port = 80\n    to_port = 80\n    protocol = \"tcp\"\n    " + world + "\n  }\n"), 0},
+		{"the database's own network", ingress("5432", "5432", "tcp", "cidr_blocks = [\"10.0.0.0/8\"]"), 0},
+		{"another security group", ingress("5432", "5432", "tcp", "security_groups = [aws_security_group.api.id]"), 0},
+		{"what goes out", rule("egress", "5432", world), 0},
+		{"a ping", ingress("-1", "-1", "icmp", world), 0},
+		{"media over UDP", ingress("10000", "60000", "udp", world), 0},
+		{"a port from a variable", ingress("var.port", "var.port", "tcp", world), 0},
+		{"Google's own network", google("  source_ranges = [\"10.0.0.0/8\"]\n  allow {\n    protocol = \"tcp\"\n    ports = [\"5432\"]\n  }\n"), 0},
+		{"Google, what goes out", google("  direction = \"EGRESS\"\n  source_ranges = [\"0.0.0.0/0\"]\n  allow {\n    protocol = \"all\"\n  }\n"), 0},
+		{"Google, turned off", google("  disabled = true\n  source_ranges = [\"0.0.0.0/0\"]\n  allow {\n    protocol = \"all\"\n  }\n"), 0},
+		{"Azure, denied", azure("Deny", "destination_port_range = \"*\"", "source_address_prefix = \"*\""), 0},
+		{"Azure's virtual network", azure("Allow", "destination_port_range = \"5432\"", "source_address_prefix = \"VirtualNetwork\""), 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var want []string
+			if tc.line > 0 {
+				want = []string{fmt.Sprintf("main.tf:%d: public-database-port", tc.line)}
+			}
+
+			if got := short(checkTerraform(t, project(t, map[string]string{"main.tf": tc.config}), "--engine=tofu")); !slices.Equal(got, want) {
+				t.Errorf("got %v, want %v\n%s", got, want, tc.config)
+			}
+		})
+	}
+}
+
+// TestExposureInJSON: a .tf.json file writes the same blocks as objects.
+func TestExposureInJSON(t *testing.T) {
+	t.Parallel()
+
+	dir := project(t, map[string]string{"main.tf.json": "{\n  \"resource\": {\n    \"aws_security_group\": {\"db\": {\"ingress\": [\n" +
+		"      {\"from_port\": 443, \"to_port\": 443, \"protocol\": \"tcp\", \"cidr_blocks\": [\"0.0.0.0/0\"]},\n" +
+		"      {\"from_port\": 5432, \"to_port\": 5432, \"protocol\": \"tcp\", \"cidr_blocks\": [\"0.0.0.0/0\"]}\n    ]}}\n  },\n" +
+		"  \"data\": {\"aws_iam_policy_document\": {\"trust\": {\"statement\": {\n    \"actions\": [\"sts:AssumeRoleWithWebIdentity\"],\n" +
+		"    \"condition\": {\"test\": \"StringLike\", \"variable\": \"token.actions.githubusercontent.com:sub\",\n      \"values\": [\"repo:acme/*\"]}\n  }}}}\n}\n"})
+
+	want := []string{"main.tf.json:11: oidc-wildcard-sub", "main.tf.json:5: public-database-port"}
+	if got := short(checkTerraform(t, dir, "--engine=tofu")); !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
 // TestDynamoDBLock covers dynamodb_table, which locks S3 state under both
 // engines. OpenTofu keeps it (website/docs/language/settings/backends/s3.mdx:24
 // at v1.13.13) and Terraform deprecated it
