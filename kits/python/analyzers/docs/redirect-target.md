@@ -68,7 +68,7 @@ def back():
 
 ## Details
 
-A part of a request in `RedirectResponse`, in the `redirect` of Flask and Django, in `HttpResponseRedirect`, in aiohttp's `HTTPFound` and its likes, and in a `Location` header. What counts as a request, and how the rule follows it, is as in [code-from-input](code-from-input.md).
+A part of a request in `RedirectResponse`, in the `redirect` of Flask and Django, in `HttpResponseRedirect`, in aiohttp's `HTTPFound` and its likes, and in a `Location` header. What counts as a request, and how the rule follows it, is as in [code-from-input](code-from-input.md). Pydantic's `HttpUrl` counts too: it checks that a text is a link, and not whose.
 
 It passes when the start is fixed: `f"https://app.example.com/{path}"` or `f"/users/{name}"`. Without the slash after the host it doesn't, because `https://app.example.com` and `.evil.example` make another site. It also passes on the lines that run only after a check: against a list, of the parsed `netloc` or `hostname`, of the start `https://app.example.com/`, or by a function such as Django's `url_has_allowed_host_and_scheme`. When that function is in the same file, the rule reads it, and one that only looks for slashes doesn't count. Neither does an empty `netloc`: `urlsplit("/\\evil.example").netloc` is empty too.
 

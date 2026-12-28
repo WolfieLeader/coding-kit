@@ -239,6 +239,8 @@ class _Flow:
     is_host = False
     # The attributes that are a part of the value, or None when each one is.
     parts: frozenset[str] | None = None
+    # The types of a parameter that can hold the value.
+    texts: frozenset[str] = frozenset({"str"})
 
     def __init__(self, source: Source) -> None:
         self.file = source
@@ -256,6 +258,8 @@ class _Flow:
             and any(last_name(base) in _MODELS for base in node.bases)
         }
         self.held: dict[str, _Taint] = {}
+        # The names that got a value since the branch started: only these can differ after it.
+        self.changed: set[str] = set()
         self.checked: _Taint = _CLEAN
         self.asking: set[str] = set()
         self.found: set[Report] = set()
@@ -305,14 +309,14 @@ class _Flow:
                 # Flask turns the ID of `/users/<int:id>` into a number.
                 if not re.search(rf"<(?:int|float|uuid):{name}>", paths):
                     yield name
-            elif "str" in named:
+            elif not self.texts.isdisjoint(named):
                 yield name
             for model in named & self.models.keys():
                 for field in self.models[model].body:
                     match field:
                         case ast.AnnAssign(
                             target=ast.Name(id=key), annotation=kind
-                        ) if "str" in _names_in(kind):
+                        ) if not self.texts.isdisjoint(_names_in(kind)):
                             yield f"{name}.{key}"
 
     def joined(self, pieces: list[str | _Taint]) -> _Taint:
@@ -613,24 +617,35 @@ class _Flow:
     def _state(self) -> _State:
         return dict(self.held), self.checked
 
-    def _merge(self, states: list[_State]) -> None:
-        """Continues after branches: a value is checked only when each of them checked it."""
-        self.held = {}
-        for held, checked in states:
-            for name, taint in held.items():
-                self.held[name] = self.held.get(name, _CLEAN) | (taint - checked)
+    def _hold(self, name: str, taint: _Taint) -> None:
+        self.held[name] = taint
+        self.changed.add(name)
+
+    def _merge(self, states: list[_State], changed: set[str]) -> None:
+        """Continues after branches: a value is checked only when each of them checked it.
+
+        A name that no branch changed keeps its value, and `taint` takes out what all of them checked.
+        """
+        self.held = dict(states[0][0])
+        for name in changed:
+            self.held[name] = _CLEAN.union(
+                *(held.get(name, _CLEAN) - checked for held, checked in states)
+            )
         self.checked = frozenset.intersection(*(checked for _, checked in states))
 
     def _branches(self, options: Iterable[tuple[_Taint, list[ast.stmt]]]) -> bool:
         """Runs each branch from the same start, and says whether none of them comes out."""
         held, checked = self._state()
+        before, self.changed = self.changed, set()
         ends: list[_State] = []
         for proved, body in options:
             self.held, self.checked = dict(held), checked | proved
             if not self._block(body):
-                ends.append(self._state())
+                ends.append((self.held, self.checked))
         if ends:
-            self._merge(ends)
+            self._merge(ends, self.changed)
+        before |= self.changed
+        self.changed = before
         return not ends
 
     def _block(self, body: list[ast.stmt]) -> bool:
@@ -667,6 +682,15 @@ class _Flow:
                     # `require_known_host(host)` raises.
                     if self._is_check(call):
                         self.checked |= self._asked(call)
+                    match call:
+                        # `page.append(f"<li>{name}</li>")`
+                        case ast.Call(
+                            func=ast.Attribute(
+                                value=ast.Name(id=name) as owner, attr=method
+                            ),
+                            args=args,
+                        ) if method in {"append", "extend", "insert"}:
+                            self._hold(name, self.taint(owner) | self._any(args))
             case ast.Assert(test=test):
                 self.checked |= self.checks(test)[0]
             case ast.If(test=test, body=body, orelse=other):
@@ -699,6 +723,7 @@ class _Flow:
 
     def _try(self, node: ast.Try | ast.TryStar) -> bool:
         before = self._state()
+        outside, self.changed = self.changed, set()
         ends = (
             []
             if self._block(node.body) or self._block(node.orelse)
@@ -706,12 +731,14 @@ class _Flow:
         )
         for handler in node.handlers:
             # It may have stopped at any line.
-            self._merge([before, (self.held, before[1])])
+            self._merge([before, (self.held, before[1])], self.changed)
             self.caught(handler)
             if not self._block(handler.body):
                 ends.append(self._state())
         if ends:
-            self._merge(ends)
+            self._merge(ends, self.changed)
+        outside |= self.changed
+        self.changed = outside
         return self._block(node.finalbody) or not ends
 
     def _match(self, subject: _Taint, cases: list[ast.match_case]) -> bool:
@@ -722,7 +749,8 @@ class _Flow:
                 for one in ast.walk(case.pattern)
                 if isinstance(one, ast.MatchAs) and one.name
             ]
-            self.held.update(dict.fromkeys(names, subject))
+            for name in names:
+                self._hold(name, subject)
             is_value = isinstance(
                 case.pattern, ast.MatchValue | ast.MatchSingleton
             ) or (
@@ -754,9 +782,9 @@ class _Flow:
     def _give(self, target: ast.expr | None, taint: _Taint) -> None:
         match target:
             case ast.Name(id=name):
-                self.held[name] = taint
+                self._hold(name, taint)
             case ast.Attribute(value=ast.Name(id=owner), attr=name):
-                self.held[f"{owner}.{name}"] = taint
+                self._hold(f"{owner}.{name}", taint)
             case ast.Tuple(elts=targets) | ast.List(elts=targets):
                 for one in targets:
                     self._give(one, taint)
@@ -836,6 +864,9 @@ _UNPACKERS = frozenset({
     "compression.bz2.BZ2Decompressor", "compression.lzma.LZMADecompressor", "compression.zstd.ZstdDecompressor",
 })  # fmt: skip
 _READERS = frozenset({"gzip.GzipFile", "bz2.BZ2File", "lzma.LZMAFile"})
+_OPENERS = frozenset({"gzip.open", "bz2.open", "lzma.open"})
+_APPS = frozenset({"fastapi.FastAPI", "starlette.applications.Starlette"})
+_DECRYPTED = "decrypted"
 _LIMITS = re.compile(
     r"(?i)content[-_]length|max_?(?:body|upload|content|file)|(?:body|upload|size)_?limit|limit_?(?:body|upload|size)"
     r"|\.size\b[^\n]*[<>]|[<>][^\n]*\.size\b"
@@ -861,7 +892,12 @@ def _in_loops(function: ast.AST) -> set[int]:
 
 
 def _bounded_read(source: Source) -> Iterator[Report]:
-    has_limit = _LIMITS.search(source.text) is not None
+    # A middleware can limit every body, and is added where the app is made. A file of routes can't show that it isn't.
+    makes_app = any(
+        isinstance(node, ast.Call) and full_name(node.func, source.imports) in _APPS
+        for node in ast.walk(source.tree)
+    )
+    has_limit = not makes_app or _LIMITS.search(source.text) is not None
     in_loops = _in_loops(source.tree)
     for scope in scopes(source.tree):
         made: dict[str, str] = {}
@@ -887,7 +923,12 @@ def _bounded_read(source: Source) -> Iterator[Report]:
 
         def kind(node: ast.expr, made: dict[str, str] = made) -> str | None:
             if isinstance(node, ast.Call):
-                return full_name(node.func, source.imports)
+                if "decrypt" in words(last_name(node.func) or ""):
+                    return _DECRYPTED
+                called = full_name(node.func, source.imports)
+                # A path mostly names a file of our own.
+                is_reader = called in _OPENERS and node.args and _is_sent(node.args[0])
+                return "gzip.GzipFile" if is_reader else called
             return made.get(node.id) if isinstance(node, ast.Name) else None
 
         for node in own_nodes(scope):
@@ -903,7 +944,9 @@ def _bounded_read(source: Source) -> Iterator[Report]:
                     uploads.add(name)
                 case ast.Call(func=func, args=args):
                     called = full_name(func, source.imports) or ""
-                    if _UNPACKS.fullmatch(called) and not _is_written(args):
+                    if _UNPACKS.fullmatch(called) and not (
+                        args and (_is_written(args[0]) or kind(args[0]) == _DECRYPTED)
+                    ):
                         yield source.at(node, _UNPACK_MESSAGE)
                     elif (
                         called == "shutil.copyfileobj"
@@ -946,13 +989,27 @@ def _size(node: ast.Call) -> ast.expr | None:
     return None if size and ast.unparse(size) in {"-1", "None"} else size
 
 
-def _is_written(args: list[ast.expr]) -> bool:
-    """Says whether the data is in the code: a text, or a constant of it."""
-    return bool(args) and all(
-        isinstance(one, ast.Constant)
-        or (isinstance(one, ast.Name) and one.id.isupper())
-        for one in args[:1]
-    )
+def _is_sent(data: ast.expr) -> bool:
+    """Says whether this holds data that came from elsewhere: `BytesIO(data)`, or the `file` of an upload."""
+    name = last_name(data.func) if isinstance(data, ast.Call) else last_name(data)
+    return name == "BytesIO" or (isinstance(data, ast.Attribute) and name == "file")
+
+
+def _is_written(data: ast.expr) -> bool:
+    """Says whether the data is in the program: a text, a constant, or a file that the code names."""
+    match data:
+        case ast.Constant():
+            return True
+        case ast.Name(id=name):
+            return name.isupper()
+        case ast.Call(
+            func=ast.Attribute(
+                value=ast.Call(func=func, args=[ast.Constant()]), attr="read_bytes"
+            )
+        ):
+            return last_name(func) == "Path"
+        case _:
+            return False
 
 
 # code-from-input
@@ -1072,7 +1129,7 @@ class _Errors(_Flow):
         each = kinds.elts if isinstance(kinds, ast.Tuple) else [kinds]
         is_own = all(one and self._is_own(last_name(one) or "") for one in each)
         if handler.name:
-            self.held[handler.name] = _CLEAN if is_own else frozenset({handler.name})
+            self._hold(handler.name, _CLEAN if is_own else frozenset({handler.name}))
 
     def _is_own(self, name: str) -> bool:
         """Says whether the project wrote this class, and so what its message says."""
@@ -1126,6 +1183,8 @@ _REFLECT_MESSAGE = (
 )
 _SITE = re.compile(r"(?:https?://)?(?:localhost|[\w-]+(?:\.[\w-]+)+)")
 _REGEX_SITE = re.compile(r"[\w-]+\\?\.[a-zA-Z]{2,}")
+# It asks for some text, or only for the scheme.
+_ANY_SITE = re.compile(r"\^?(?:https?\??:(?:/|\\/){2})?\(?\.[*+]\??\)?(?:\$|\\[Zz])?")
 _WILD = re.compile(r"(?:\.|\[\^?[^\]]*\]|\\[Sw])[*+]\??\)?(?=[\w-]+\\?\.[a-zA-Z]{2,})")
 
 
@@ -1175,18 +1234,19 @@ def _is_loose(pattern: str, *, is_whole: bool) -> bool:
     return is_open or _WILD.search(pattern) is not None
 
 
-def _allows_all(node: ast.Call, source: Source) -> bool:
+def _allows_all(node: ast.Call, source: Source, constants: dict[str, ast.expr]) -> bool:
     """Says whether a CORS middleware sends each origin back, with credentials."""
     named = {one.arg: one.value for one in node.keywords}
 
     def is_star(name: str) -> bool:
         value = named.get(name)
+        if isinstance(value, ast.Name):
+            value = constants.get(value.id)
         values = (
             value.elts if isinstance(value, ast.List | ast.Tuple | ast.Set) else [value]
         )
-        return any(
-            isinstance(one, ast.Constant) and one.value in {"*", ".*"} for one in values
-        )
+        texts = [text for one in values if (text := _text(one, constants))]
+        return any(text == "*" or _ANY_SITE.fullmatch(text) for text in texts)
 
     def is_on(name: str) -> bool:
         return (
@@ -1253,7 +1313,7 @@ def _partial_checks(source: Source) -> Iterator[Report]:
                 text = _text(value, constants)
                 if text and _is_loose(text, is_whole=True):
                     yield source.at(value, _PART_MESSAGE)
-        if isinstance(node, ast.Call) and _allows_all(node, source):
+        if isinstance(node, ast.Call) and _allows_all(node, source, constants):
             yield source.at(node, _REFLECT_MESSAGE)
 
 
@@ -1438,6 +1498,9 @@ _REDIRECTS = frozenset({
 
 
 class _Redirects(_Flow):
+    # Pydantic checks that these are links, and not whose.
+    texts = frozenset({"str", "HttpUrl", "AnyUrl", "AnyHttpUrl"})
+
     def joined(self, pieces: list[str | _Taint]) -> _Taint:
         if isinstance(pieces[0], str) and _FIXED.match(pieces[0]):
             return _CLEAN
@@ -1566,6 +1629,12 @@ _SIGNS_IN = frozenset(
     {"session", "sessionid", "sid", "auth", "jwt", "token", "sso", "remember", "login"}
 )
 _SCRIPTS_READ = frozenset({"csrf", "xsrf", "csrftoken"})
+# Last words of a name that says something about a sign-in, and opens nothing: last_login_method.
+_ABOUT = frozenset({"method", "hint", "provider", "type", "count", "at", "expires"})
+_COOKIE_MESSAGE = (
+    "whoever has this cookie is signed in, and a script, the network or another site can reach it: "
+    "add {}"
+)
 
 
 def _session_cookie(source: Source) -> Iterator[Report]:
@@ -1584,6 +1653,17 @@ def _session_cookie(source: Source) -> Iterator[Report]:
             if isinstance(target, ast.Name)
         }
         for node in own_nodes(scope):
+            for header, value in _headers(node):
+                if header == "set-cookie":
+                    # The text can stand on a line of its own.
+                    whole = value
+                    if isinstance(value, ast.Name):
+                        whole = local.get(value.id, value)
+                    text = _written(whole, constants)
+                    if missing := _missing_in_text(text):
+                        yield source.at(
+                            value, _COOKIE_MESSAGE.format(", ".join(missing))
+                        )
             match node:
                 case ast.Call(
                     func=ast.Attribute(attr="set_cookie" | "set_signed_cookie")
@@ -1613,10 +1693,30 @@ def _session_cookie(source: Source) -> Iterator[Report]:
                         missing.append('samesite="lax"')
                     if missing:
                         yield source.at(
-                            node,
-                            "whoever has this cookie is signed in, and a script, the network or another site can "
-                            f"reach it: add {', '.join(missing)}",
+                            node, _COOKIE_MESSAGE.format(", ".join(missing))
                         )
+
+
+def _missing_in_text(text: str) -> list[str]:
+    """Reads `session=?; HttpOnly; Secure`, where `?` stands for a value."""
+    first, *flags = [part.strip() for part in text.split(";")]
+    flags = [flag.lower() for flag in flags]
+    name, _, value = first.partition("=")
+    # A value can hold more of them, and a cookie that ends at once is taken away.
+    if (
+        not value
+        or not _signs_in(name)
+        or any(
+            flag.startswith("?") or flag == "max-age=0" or "1970" in flag
+            for flag in flags
+        )
+    ):
+        return []
+    return [
+        flag
+        for flag in ("HttpOnly", "Secure", "SameSite=Lax")
+        if not any(one.startswith(flag.lower().partition("=")[0]) for one in flags)
+    ]
 
 
 def _flags(node: ast.Call, known: dict[str, ast.expr]) -> dict[str, ast.expr] | None:
@@ -1653,8 +1753,12 @@ def _is_off(value: ast.expr | None) -> bool:
 
 
 def _signs_in(name: str) -> bool:
-    parts = {*words(name)}
-    return not _SIGNS_IN.isdisjoint(parts) and _SCRIPTS_READ.isdisjoint(parts)
+    parts = words(name)
+    return (
+        not _SIGNS_IN.isdisjoint(parts)
+        and _SCRIPTS_READ.isdisjoint(parts)
+        and parts[-1] not in _ABOUT
+    )
 
 
 def _is_taken_away(node: ast.Call, flags: dict[str, ast.expr]) -> bool:
@@ -1709,6 +1813,10 @@ def _reads_visitor(node: ast.AST, source: Source, requests: _Requests) -> bool:
 def _takes_visitor(function: Function) -> bool:
     """Says whether a parameter is the visitor: a cookie, or what `Depends(current_user)` gives."""
     for one, default in _parameters(function):
+        # FastAPI's own name for `Annotated[User, Depends(current_user)]`: `user: CurrentUser`.
+        for name in _names_in(one.annotation):
+            if "current" in words(name) and not _PEOPLE.isdisjoint(words(name)):
+                return True
         for node in [
             *ast.walk(one.annotation or ast.Constant(None)),
             *ast.walk(default or ast.Constant(None)),
@@ -1786,9 +1894,16 @@ def _names_visitor(vary: str | None) -> bool:
 def _written(value: ast.expr, constants: dict[str, ast.expr]) -> str:
     """Gives what is written of a text: `s-maxage=?` for `f"s-maxage={ttl}"`."""
     if isinstance(value, ast.JoinedStr):
-        return "".join(_text(one, constants) or "?" for one in value.values)
-    if isinstance(value, ast.BinOp):
-        return _written(value.left, constants) + _written(value.right, constants)
+        return "".join(_written(one, constants) for one in value.values)
+    if isinstance(value, ast.FormattedValue):
+        return _written(value.value, constants)
+    # A text of a thousand parts is as many pairs, each in the left side of the next.
+    parts: list[ast.expr] = []
+    while isinstance(value, ast.BinOp):
+        parts.append(value.right)
+        value = value.left
+    if parts:
+        return "".join(_written(one, constants) for one in [value, *reversed(parts)])
     return _text(value, constants) or "?"
 
 
@@ -1879,7 +1994,7 @@ def _reads_origin(node: ast.AST, functions: dict[str, Function]) -> bool:
                 ):
                     return True
             case ast.Compare():
-                if _names_origin(one):
+                if _names_origin(one) and not _asks_if_there(one):
                     return True
             case ast.Name(id=name) if name in functions and "origin" in words(name):
                 return not _is_always_yes(functions[name])
@@ -1895,7 +2010,17 @@ def _reads_origin(node: ast.AST, functions: dict[str, Function]) -> bool:
         if isinstance(target, ast.Name)
     }
     return any(
-        isinstance(one, ast.Compare) and held & _names_in(one) for one in ast.walk(node)
+        isinstance(one, ast.Compare)
+        and held & _names_in(one)
+        and not _asks_if_there(one)
+        for one in ast.walk(node)
+    )
+
+
+def _asks_if_there(test: ast.Compare) -> bool:
+    """Says whether this only asks if there is a value: `origin is None` and `origin == ""`."""
+    return any(
+        isinstance(one, ast.Constant) and not one.value for one in test.comparators
     )
 
 
@@ -1923,7 +2048,9 @@ RULES: tuple[Rule, ...] = (
         "bounded-read",
         "a request's body or unpacked data that is read with no limit",
         _bounded_read,
-        re.compile(r"ecompress|GzipFile|BZ2File|LZMAFile|\.body\(|UploadFile"),
+        re.compile(
+            r"ecompress|GzipFile|BZ2File|LZMAFile|(?:gzip|bz2|lzma)\.open|\.body\(|UploadFile"
+        ),
     ),
     _rule(
         "code-from-input",
@@ -1967,7 +2094,7 @@ RULES: tuple[Rule, ...] = (
         "session-cookie",
         "a session cookie without its protections",
         _session_cookie,
-        re.compile(r"set_(?:signed_)?cookie"),
+        re.compile(r"(?i)set[-_](?:signed_)?cookie"),
     ),
     _rule(
         "shared-cache",

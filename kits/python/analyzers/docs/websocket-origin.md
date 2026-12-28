@@ -62,4 +62,4 @@ async def chat(websocket: WebSocket, tickets) -> None:
 
 A function that calls `accept()` on a WebSocket and signs the visitor in by a cookie: it reads `websocket.cookies`, the `Cookie` header, `websocket.session` or `websocket.user`, or takes a parameter such as `Depends(current_user)`.
 
-It passes when the function compares the `Origin` header, or calls something that is named for it: `check_origin(websocket)`, also as a dependency of the route. A function of the same file is read, so one that always says yes doesn't count, and neither does a line that only logs the origin. A middleware class of the same file that compares it counts for every socket. `CORSMiddleware` doesn't, because it never sees a WebSocket.
+It passes when the function compares the `Origin` header, or calls something that is named for it: `check_origin(websocket)`, also as a dependency of the route. A function of the same file is read, so one that always says yes doesn't count, and neither does a line that only logs the origin or asks if there is one. A middleware class of the same file that compares it counts for every socket. `CORSMiddleware` doesn't, because it never sees a WebSocket.

@@ -422,6 +422,8 @@ struct Value {
     start: String,
     /// The start is all of it.
     is_written: bool,
+    /// Its error always has the same text: `HeaderValue::from_str(name)`.
+    has_fixed_error: bool,
 }
 
 impl Value {
@@ -489,6 +491,7 @@ impl Value {
         self.taint.extend(other.taint.iter().cloned());
         self.yes = self.yes.or(&other.yes);
         self.no = self.no.or(&other.no);
+        self.has_fixed_error &= other.has_fixed_error;
         if self.start != other.start || self.is_written != other.is_written {
             self = self.changed();
         }
@@ -594,14 +597,22 @@ const DEEPEST: usize = 256;
 /// What is checked where a branch starts, and what it runs.
 type Branch<'b, 'a> = (Taint, &'b mut dyn FnMut(&mut Flow<'a>) -> Value);
 
-/// What the names of a function hold, at one place in it.
+/// What is known at one place in a function, beside what its names hold.
 #[derive(Clone, Default)]
 struct State {
-    held: HashMap<String, Value>,
     checked: Taint,
     /// The names that stand for the headers of a request, and for a request.
     headers: HashSet<String>,
     requests: HashSet<String>,
+}
+
+/// Names, with what each one holds, or `None` when it stands for nothing.
+type Names = HashMap<String, Option<Value>>;
+
+/// Where a branch ends: the names that it changed, and what is known there.
+struct End {
+    changed: Names,
+    state: State,
 }
 
 /// Follows one kind of value through a function.
@@ -613,6 +624,10 @@ struct Flow<'a> {
     rule: &'a Follow,
     signature: Option<&'a Signature>,
     body: Option<&'a Block>,
+    held: HashMap<String, Value>,
+    /// What the names that a branch changed held before it, for each branch that is open. A copy of every name for
+    /// each branch would make a long function slow.
+    before: Vec<Names>,
     state: State,
     /// What the names of a block held before it.
     shadowed: Vec<(String, Option<Value>)>,
@@ -646,9 +661,8 @@ const SAME: &[&str] = &[
     "cloned", "copied", "into", "try_into", "into_inner", "into_string", "into_owned", "to_vec", "into_bytes",
     "into_boxed_str", "ok", "unwrap", "expect", "ok_or", "ok_or_else", "map_err", "inspect", "inspect_err", "context",
     "with_context", "wrap_err", "iter", "into_iter", "iter_mut", "collect", "peekable", "rev", "by_ref", "borrow",
-    "deref", "display", "to_string_lossy", "source", "root_cause", "message", "description", "chain", 
+    "deref", "display", "to_string_lossy", "source", "root_cause", "message", "description", "chain",
     "as_slice", "into_response", "as_os_str", "as_path", "next", "last", "nth", "first",
-    
 ];
 #[rustfmt::skip]
 const CHANGED: &[&str] = &[
@@ -755,6 +769,8 @@ impl<'a> Flow<'a> {
             rule,
             signature: None,
             body: None,
+            held: HashMap::new(),
+            before: Vec::new(),
             state: State::default(),
             shadowed: Vec::new(),
             results: Vec::new(),
@@ -779,6 +795,8 @@ impl<'a> Flow<'a> {
     fn function(&mut self, function: &Function<'a>) {
         self.signature = Some(function.signature);
         self.body = Some(function.body);
+        self.held.clear();
+        self.before.clear();
         self.state = State::default();
         self.has_asked = false;
         self.told.clear();
@@ -848,8 +866,37 @@ impl<'a> Flow<'a> {
     // What the names hold.
 
     fn hold(&mut self, name: String, value: Value) {
-        let before = self.state.held.insert(name.clone(), value);
+        let before = self.set(name.clone(), Some(value));
         self.shadowed.push((name, before));
+    }
+
+    /// Gives a name its value, and gives back the one that it had.
+    fn set(&mut self, name: String, value: Option<Value>) -> Option<Value> {
+        let before = match value {
+            Some(value) => self.held.insert(name.clone(), value),
+            None => self.held.remove(&name),
+        };
+        if let Some(changed) = self.before.last_mut() {
+            changed.entry(name).or_insert_with(|| before.clone());
+        }
+        before
+    }
+
+    /// Runs a branch, gives the names back what they held before it, and gives what it changed.
+    fn branch<T>(&mut self, run: impl FnOnce(&mut Self) -> T) -> (T, End) {
+        let start = self.state.clone();
+        self.before.push(Names::new());
+        let found = run(self);
+        let mut changed = self.before.pop().unwrap_or_default();
+        for (name, value) in &mut changed {
+            let after = match value.take() {
+                Some(before) => self.held.insert(name.clone(), before),
+                None => self.held.remove(name),
+            };
+            *value = after;
+        }
+        let state = std::mem::replace(&mut self.state, start);
+        (found, End { changed, state })
     }
 
     /// Runs a block, and gives the names in it back what they held before.
@@ -857,11 +904,10 @@ impl<'a> Flow<'a> {
         let start = self.shadowed.len();
         let found = run(self);
         while self.shadowed.len() > start {
-            match self.shadowed.pop() {
-                Some((name, Some(before))) => self.state.held.insert(name, before),
-                Some((name, None)) => self.state.held.remove(&name),
-                None => break,
+            let Some((name, before)) = self.shadowed.pop() else {
+                break;
             };
+            self.set(name, before);
         }
         found
     }
@@ -872,6 +918,15 @@ impl<'a> Flow<'a> {
         } else {
             Taint::new()
         })
+    }
+
+    /// The error of a value that is a `Result`.
+    fn error_of(&self, value: &Value) -> Value {
+        if value.has_fixed_error {
+            Value::default()
+        } else {
+            self.error()
+        }
     }
 
     /// Gives the names of a pattern what they stand for.
@@ -901,7 +956,7 @@ impl<'a> Flow<'a> {
                     .unwrap_or_default();
                 for (at, one) in node.elems.iter().enumerate() {
                     let value = if name == "Err" {
-                        self.error()
+                        self.error_of(value)
                     } else {
                         self.field(&name, &at.to_string(), value)
                     };
@@ -1007,46 +1062,53 @@ impl<'a> Flow<'a> {
 
     /// Runs each branch from the same start. What was checked in all of those that come out is checked after them.
     fn branches(&mut self, options: Vec<Branch<'_, 'a>>) -> Value {
-        let start = self.state.clone();
-        let mut ends: Vec<State> = Vec::new();
+        let mut ends: Vec<End> = Vec::new();
         let mut found: Option<Value> = None;
         for (proved, run) in options {
-            self.state = start.clone();
-            self.state.checked.extend(proved);
-            let mut value = self.scoped(run);
+            let (mut value, end) = self.branch(|flow| {
+                flow.state.checked.extend(proved);
+                flow.scoped(run)
+            });
             if std::mem::take(&mut self.has_ended) {
                 continue;
             }
-            value.yes.names.extend(self.state.checked.iter().cloned());
-            value.no.names.extend(self.state.checked.iter().cloned());
+            value.yes.names.extend(end.state.checked.iter().cloned());
+            value.no.names.extend(end.state.checked.iter().cloned());
             found = Some(match found {
                 Some(before) => before.or(&value),
                 None => value,
             });
-            ends.push(std::mem::take(&mut self.state));
+            ends.push(end);
         }
-        let mut ends = ends.into_iter();
-        let Some(mut first) = ends.next() else {
-            self.state = start;
+        // A name that no branch changed keeps its value, and `eval` takes out what all of them checked.
+        let names: BTreeSet<&String> = ends.iter().flat_map(|end| end.changed.keys()).collect();
+        let merged: Vec<(String, Option<Value>)> = names
+            .into_iter()
+            .map(|name| {
+                let each = ends.iter().filter_map(|end| {
+                    let value = match end.changed.get(name) {
+                        Some(value) => value.as_ref(),
+                        None => self.held.get(name),
+                    };
+                    let mut value = value?.clone();
+                    value.taint.retain(|one| !end.state.checked.contains(one));
+                    Some(value)
+                });
+                (name.clone(), each.reduce(|before, value| before.or(&value)))
+            })
+            .collect();
+        for (name, value) in merged {
+            self.set(name, value);
+        }
+        let states = ends.into_iter().map(|end| end.state);
+        let Some(state) = states.reduce(|mut first, end| {
+            first.checked.retain(|name| end.checked.contains(name));
+            first
+        }) else {
             self.has_ended = true;
             return Value::none();
         };
-        for mut end in ends {
-            for state in [&mut first, &mut end] {
-                for value in state.held.values_mut() {
-                    value.taint.retain(|name| !state.checked.contains(name));
-                }
-            }
-            first.checked.retain(|name| end.checked.contains(name));
-            for (name, value) in end.held {
-                let value = match first.held.remove(&name) {
-                    Some(before) => before.or(&value),
-                    None => value,
-                };
-                first.held.insert(name, value);
-            }
-        }
-        self.state = first;
+        self.state = state;
         found.unwrap_or_default()
     }
 
@@ -1087,7 +1149,6 @@ impl<'a> Flow<'a> {
                     .map(|last| name_of(&last.ident))
                     .unwrap_or_default();
                 if let Some(held) = self
-                    .state
                     .held
                     .get(&name)
                     .filter(|_| node.path.segments.len() == 1)
@@ -1108,7 +1169,7 @@ impl<'a> Flow<'a> {
             }
             Expr::Field(node) => {
                 let base = self.eval(&node.base);
-                if let Some(held) = variable(expr).and_then(|name| self.state.held.get(&name)) {
+                if let Some(held) = variable(expr).and_then(|name| self.held.get(&name)) {
                     return held.clone();
                 }
                 match &node.member {
@@ -1233,7 +1294,7 @@ impl<'a> Flow<'a> {
             Expr::Assign(node) => {
                 let value = self.eval(&node.right);
                 if let Some(name) = variable(&node.left) {
-                    self.state.held.insert(name, value);
+                    self.set(name, Some(value));
                 }
                 Value::default()
             }
@@ -1293,12 +1354,10 @@ impl<'a> Flow<'a> {
 
     /// Runs what may run later, or never, so that nothing after it can rest on it.
     fn apart(&mut self, run: impl FnOnce(&mut Self) -> Value) -> Value {
-        let state = self.state.clone();
         let results = std::mem::take(&mut self.results);
         let has_ended = std::mem::take(&mut self.has_ended);
-        let value = self.scoped(run);
+        let (value, _) = self.branch(|flow| flow.scoped(run));
         let value = self.result(value);
-        self.state = state;
         self.results = results;
         self.has_ended = has_ended;
         value
@@ -1334,14 +1393,15 @@ impl<'a> Flow<'a> {
 
     fn choice(&mut self, node: &ExprIf) -> Value {
         self.scoped(|flow| {
-            let start = flow.state.clone();
-            let test = flow.eval(&node.cond);
-            let bound = std::mem::replace(&mut flow.state, start);
+            let (test, mut bound) = flow.branch(|flow| flow.eval(&node.cond));
             flow.branches(vec![
                 (test.yes.names, &mut |flow| {
-                    let checked = std::mem::take(&mut flow.state.checked);
                     // The condition can name what it finds: `if let Some(next) = q.next`.
-                    flow.state = bound.clone();
+                    for (name, value) in std::mem::take(&mut bound.changed) {
+                        flow.set(name, value);
+                    }
+                    let checked = std::mem::take(&mut flow.state.checked);
+                    flow.state = std::mem::take(&mut bound.state);
                     flow.state.checked.extend(checked);
                     flow.block(&node.then_branch)
                 }),
@@ -1493,10 +1553,15 @@ impl<'a> Flow<'a> {
             // An address with no host can still lead away.
             || value.shape == Shape::Host && other.is_nothing();
         if is_open {
-            Value::default()
-        } else {
-            Value::answer(self.proven(value))
+            return Value::default();
         }
+        let has_asked = self.has_asked;
+        let names = self.proven(value);
+        // `headers.get("origin") == None` only asks if there is one.
+        if other.is_nothing() {
+            self.has_asked = has_asked;
+        }
+        Value::answer(names)
     }
 
     /// Whether the start or the end of a text can only be ours. A text from the settings is.
@@ -1528,6 +1593,8 @@ impl<'a> Flow<'a> {
             return Some(Answer::default());
         }
         let state = std::mem::take(&mut self.state);
+        let held = std::mem::take(&mut self.held);
+        let before = std::mem::take(&mut self.before);
         let shadowed = std::mem::take(&mut self.shadowed);
         let results = std::mem::take(&mut self.results);
         let signature = self.signature.replace(function.signature);
@@ -1560,6 +1627,8 @@ impl<'a> Flow<'a> {
             has_asked: self.has_asked,
         };
         self.state = state;
+        self.held = held;
+        self.before = before;
         self.shadowed = shadowed;
         self.results = results;
         self.signature = signature;
@@ -1695,11 +1764,21 @@ impl<'a> Flow<'a> {
             }
             _ => {}
         }
+        // axum's own rejections are about the request.
+        let has_fixed_error = ["HeaderValue", "HeaderName"].contains(&owner)
+            || ["from_request", "from_request_parts"].contains(&name);
         if is_form {
             let taint = all(&args);
             return Value {
                 taint,
+                has_fixed_error,
                 ..args.into_iter().next().unwrap_or_default()
+            };
+        }
+        if has_fixed_error {
+            return Value {
+                has_fixed_error,
+                ..Value::default()
             };
         }
         if ["process::exit", "process::abort"]
@@ -1736,9 +1815,9 @@ impl<'a> Flow<'a> {
         for (at, arg) in node.args.iter().enumerate() {
             let input = match name {
                 "map_err" | "unwrap_or_else" | "or_else" | "inspect_err" | "is_err_and" => {
-                    self.error()
+                    self.error_of(&receiver)
                 }
-                "map_or_else" if at == 0 => self.error(),
+                "map_or_else" if at == 0 => self.error_of(&receiver),
                 "map" | "and_then" | "filter" | "any" | "all" | "is_some_and" | "is_ok_and"
                 | "is_none_or" | "map_or" | "map_or_else" | "flat_map" | "filter_map" | "find"
                 | "find_map" | "for_each" | "inspect" | "position" => Value {
@@ -1756,7 +1835,7 @@ impl<'a> Flow<'a> {
                 // `.map_err(ErrorInternalServerError)`
                 Expr::Path(path)
                     if !input.taint.is_empty()
-                        && !self.state.held.contains_key(&name_of_path(&path.path)) =>
+                        && !self.held.contains_key(&name_of_path(&path.path)) =>
                 {
                     let is_method = SAME.contains(&name_of_path(&path.path).as_str());
                     let found = self.called(
@@ -1898,6 +1977,11 @@ impl<'a> Flow<'a> {
                 if is_plain { Value::default() } else { receiver }
             }
             "take" if args.is_empty() => receiver,
+            // The `http` crate builds an answer, and fails when a header can't be one.
+            "body" if args.len() == 1 && self.rule.is_error => Value {
+                has_fixed_error: true,
+                ..Value::default()
+            },
             name if LETTERS.contains(&name) => Value::answer(receiver.taint),
             name if HOSTS.contains(&name) && !is_ours_receiver => {
                 receiver.changed().with(Shape::Host)
@@ -1959,7 +2043,7 @@ impl<'a> Flow<'a> {
             },
         );
         let value = self.join(&added, span);
-        self.state.held.insert(name, value);
+        self.set(name, Some(value));
     }
 
     fn expand(&mut self, node: &Macro, span: Span) -> Value {
@@ -2408,8 +2492,12 @@ const BODY_MESSAGE: &str = "a caller can send as much as they like, and this kee
 #[rustfmt::skip]
 const UNPACKERS: &[&str] = &[
     "GzDecoder", "MultiGzDecoder", "DeflateDecoder", "ZlibDecoder", "BzDecoder", "MultiBzDecoder", "XzDecoder",
-    "GzipDecoder", "BrotliDecoder", "ZstdDecoder", "FrameDecoder",
+    "GzipDecoder", "BrotliDecoder", "ZstdDecoder", "FrameDecoder", "brotli::Decompressor",
 ];
+/// Data that is still packed in a value, and data that mostly only we can have packed: a file that a path names, and
+/// what our key decrypts.
+const PACKED: &str = "unpacked";
+const OURS_ALONE: &str = "ours";
 /// They unpack all that they get, and take no limit.
 #[rustfmt::skip]
 const UNPACKS: &[&str] = &[
@@ -2424,30 +2512,40 @@ const LIMITS: &[&str] = &[
 
 const UNPACKED: Follow = Follow {
     source: |flow, expr| {
-        let Expr::Call(node) = expr else {
-            return Taint::new();
+        let node = match expr {
+            Expr::Call(node) => node,
+            Expr::MethodCall(node) if is_decryption(&name_of(&node.method)) => {
+                return named(OURS_ALONE);
+            }
+            _ => return Taint::new(),
         };
+        if is_our_file(flow, node) {
+            return named(OURS_ALONE);
+        }
         let Expr::Path(path) = &*node.func else {
             return Taint::new();
         };
+        if is_decryption(&name_of_path(&path.path)) {
+            return named(OURS_ALONE);
+        }
         let path = flow.facts.path(&path.path);
-        let is_unpacker = path
-            .strip_suffix("::new")
-            .is_some_and(|start| ends_in(start, UNPACKERS))
-            && !path.contains("::write::");
-        if is_unpacker && !node.args.first().is_some_and(is_our_data) {
-            named("unpacked")
+        let is_unpacker = path.strip_suffix("::new").is_some_and(|start| {
+            ends_in(start, UNPACKERS) || start.starts_with("zstd::") && ends_in(start, &["Decoder"])
+        }) && !path.contains("::write::");
+        if is_unpacker && !node.args.first().is_some_and(|one| is_our_data(flow, one)) {
+            named(PACKED)
         } else {
             Taint::new()
         }
     },
-    given: |_, kind| extractor(kind, UNPACKERS),
+    // The whole type, because the bytes in `GzDecoder<&[u8]>` alone would pass for numbers.
+    given: |_, kind| extractor(kind, UNPACKERS).map(|_| kind),
     sink: |flow, event| match event {
         Event::Method { node, receiver, .. } => {
             if (node.method == "read_to_end" || node.method == "read_to_string")
-                && !receiver.taint.is_empty()
+                && is_packed(receiver)
             {
-                flow.report(node.span(), UNPACK_MESSAGE);
+                unpacked(flow, node.span());
             }
         }
         Event::Call {
@@ -2462,12 +2560,11 @@ const UNPACKED: Follow = Follow {
             {
                 flow.report(*span, BODY_MESSAGE);
             }
-            let is_tainted = args.first().is_some_and(|one| !one.taint.is_empty());
-            let is_copy =
-                ends_in(path, &["io::copy", "io::copy_buf", "io::read_to_string"]) && is_tainted;
-            let is_written = args.first().is_some_and(|one| one.is_written);
-            if is_copy || ends_in(path, UNPACKS) && !is_written {
-                flow.report(*span, UNPACK_MESSAGE);
+            let Some(first) = args.first() else { return };
+            let is_copy = ends_in(path, &["io::copy", "io::copy_buf", "io::read_to_string"]);
+            let is_ours = first.is_written || first.taint.contains(OURS_ALONE);
+            if is_copy && is_packed(first) || ends_in(path, UNPACKS) && !is_ours {
+                unpacked(flow, *span);
             }
         }
         _ => {}
@@ -2475,14 +2572,83 @@ const UNPACKED: Follow = Follow {
     ..REQUEST
 };
 
-/// Whether data is a part of the program: `include_bytes!("words.gz")`, or a constant.
-fn is_our_data(expr: &Expr) -> bool {
+fn is_packed(value: &Value) -> bool {
+    value.taint.iter().any(|name| name != OURS_ALONE)
+}
+
+/// `File::open(path)`: a path mostly names a file of our own.
+fn is_our_file(flow: &Flow<'_>, node: &ExprCall) -> bool {
+    matches!(&*node.func, Expr::Path(path) if ends_in(&flow.facts.path(&path.path), &["File::open"]))
+}
+
+fn is_decryption(name: &str) -> bool {
+    words(name).contains(&"decrypt".to_owned())
+}
+
+fn unpacked(flow: &mut Flow<'_>, span: Span) {
+    if !reads_its_own_format(flow) {
+        flow.report(span, UNPACK_MESSAGE);
+    }
+}
+
+/// Whether the type that this function is for also packs, in a file that has nothing to do with HTTP: a record that
+/// the program writes and reads back.
+fn reads_its_own_format(flow: &Flow<'_>) -> bool {
+    let facts = flow.facts;
+    let text = facts.source.text.to_lowercase();
+    let is_web = ["http", "hyper", "axum", "actix", "content-encoding"]
+        .iter()
+        .any(|word| text.contains(word));
+    let Some(owner) = flow.owner().filter(|_| !is_web) else {
+        return false;
+    };
+    facts.functions.iter().any(|one| {
+        let is_sibling = facts
+            .owners
+            .get(&place(one.signature.ident.span()))
+            .is_some_and(|other| other == owner);
+        let code = quote::ToTokens::to_token_stream(one.body)
+            .to_string()
+            .replace(' ', "");
+        is_sibling
+            && ["::compress(", "encode_all(", "Encoder::new("]
+                .iter()
+                .any(|call| code.contains(call))
+    })
+}
+
+/// Whether data is a part of the program, `include_bytes!("words.gz")`, a constant or a field that is `&'static`, or
+/// mostly only we can have packed it.
+fn is_our_data(flow: &Flow<'_>, expr: &Expr) -> bool {
     match expr {
-        Expr::Reference(node) => is_our_data(&node.expr),
-        Expr::Index(node) => is_our_data(&node.expr),
-        Expr::MethodCall(node) => is_our_data(&node.receiver),
+        Expr::Reference(node) => is_our_data(flow, &node.expr),
+        Expr::Index(node) => is_our_data(flow, &node.expr),
+        Expr::Try(node) => is_our_data(flow, &node.expr),
+        Expr::MethodCall(node) => is_our_data(flow, &node.receiver),
+        // `BufReader::new(File::open(path)?)`
+        Expr::Call(node) => {
+            is_our_file(flow, node) || node.args.first().is_some_and(|one| is_our_data(flow, one))
+        }
         Expr::Macro(node) => macros::name(&node.mac) == "include_bytes",
-        Expr::Path(node) => !name_of_path(&node.path).contains(char::is_lowercase),
+        Expr::Path(node) => {
+            let name = name_of_path(&node.path);
+            !name.contains(char::is_lowercase)
+                || flow
+                    .held
+                    .get(&name)
+                    .is_some_and(|held| held.taint.contains(OURS_ALONE))
+        }
+        Expr::Field(node) => {
+            let fields = flow
+                .owner()
+                .filter(|_| variable(&node.base).is_some_and(|name| name == "self"))
+                .and_then(|owner| flow.facts.types.get(owner));
+            let name = member_name(&node.member);
+            fields.into_iter().flatten().any(|(field, kind)| {
+                Some(field) == name.as_ref()
+                    && matches!(kind, Type::Reference(kind) if kind.lifetime.as_ref().is_some_and(|one| one.ident == "static"))
+            })
+        }
         _ => text(expr).is_some(),
     }
 }
@@ -2500,7 +2666,13 @@ fn takes_any_size(facts: &Facts<'_>, node: &ExprCall) -> bool {
         .to_lowercase()
         .replace('_', "")
         .replace("defaultbodylimit", "");
-    limit.ends_with("usize::max")
+    // `usize::max(a, b)` is another one.
+    let is_endless = ["size::max", "u32::max", "u64::max"].iter().any(|most| {
+        limit
+            .split_once(most)
+            .is_some_and(|(_, rest)| !rest.starts_with('('))
+    });
+    is_endless
         && !["res.", "resp.", "response", "limited"]
             .iter()
             .any(|word| body.contains(word))
@@ -2713,6 +2885,7 @@ const REFLECT_MESSAGE: &str = "every site gets an answer that it may read with t
                                send the origin back only after you found it in your own list";
 const CORS: &[&str] = &[
     "allow_any_origin",
+    "allowed_origin_fn",
     "allow_origin",
     "supports_credentials",
     "allow_credentials",
@@ -2812,6 +2985,12 @@ fn mirrors_with_credentials(expr: &Expr) -> bool {
     let (calls, _) = chain(expr);
     let is_mirror = |call: &&&ExprMethodCall| {
         call.method == "allow_any_origin"
+            || call.method == "allowed_origin_fn"
+                && call
+                    .args
+                    .first()
+                    .map(code_of)
+                    .is_some_and(|code| code.ends_with("|true") || code.ends_with("|{true}"))
             || call.method == "allow_origin"
                 && call.args.first().map(code_of).is_some_and(|code| {
                     code.ends_with("alloworigin::mirror_request()")
@@ -3233,11 +3412,18 @@ const SIGNS_IN: &[&str] = &[
     "login",
 ];
 const SCRIPTS_READ: &[&str] = &["csrf", "xsrf", "csrftoken"];
+/// Last words of a name that says something about a sign-in, and opens nothing: `last_login_method`.
+const ABOUT: &[&str] = &[
+    "method", "hint", "provider", "type", "count", "at", "expires",
+];
 
 fn signs_in(name: &str) -> bool {
     let words = words(name);
     let has = |listed: &[&str]| words.iter().any(|word| listed.contains(&word.as_str()));
-    has(SIGNS_IN) && !has(SCRIPTS_READ)
+    let is_about = words
+        .last()
+        .is_some_and(|last| ABOUT.contains(&last.as_str()));
+    has(SIGNS_IN) && !has(SCRIPTS_READ) && !is_about
 }
 
 /// The variables of a function: the place of what each one gets, and its text.

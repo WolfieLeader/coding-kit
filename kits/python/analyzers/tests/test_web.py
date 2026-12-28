@@ -1,5 +1,7 @@
 """The finer cases of the web rules. The ones that every kit must agree on are in invariants/."""
 
+import time
+
 import pytest
 from conftest import Run
 
@@ -39,12 +41,20 @@ def route(body: str, given: str = "next: str", before: str = "") -> str:
         "import zlib\nd = zlib.decompressobj()\nd.decompress(data)  # bad",
         "import gzip\nwith gzip.GzipFile(fileobj=f) as z:\n    z.read()  # bad",
         "import gzip\nz = gzip.GzipFile(fileobj=f)\nz.read(-1)  # bad",
+        "import gzip, io\nwith gzip.open(io.BytesIO(data)) as z:\n    z.read()  # bad",
+        "import gzip\nz = gzip.open(upload.file)\nz.read()  # bad",
+        "import gzip\ngzip.decompress(Path(path).read_bytes())  # bad",
         # They unpack to a limit, or what the program wrote.
         "import zlib\nzlib.decompressobj().decompress(data, 100)",
         "import gzip\nz = gzip.GzipFile(fileobj=f)\nz.read(100)",
         "import zlib\nzlib.decompress(b'x')\nzlib.decompress(TABLE)",
         "import zlib\nd = zlib.decompressobj()\nfor chunk in chunks:\n    count(d.decompress(chunk))",
         "import shutil\nshutil.copyfileobj(a, b)",
+        "import gzip\ngzip.decompress(Path('words.gz').read_bytes())",
+        "import gzip\nwith gzip.open(path) as z:\n    z.read()",
+        # Whoever packed it has our key.
+        "import zlib\nplain = key.decrypt(data)\nzlib.decompress(plain)",
+        "import zlib\nzlib.decompress(decrypt_record(data))",
         "decompress(data)\nz.read()",
     ],
 )
@@ -68,10 +78,11 @@ def test_bounded_read_of_packed_data(run: Run, code: str) -> None:
     ],
 )
 def test_bounded_read_of_a_body(run: Run, code: str) -> None:
-    imported = (
-        "from typing import Annotated\nfrom fastapi import File, Request, UploadFile\n"
-    )
-    check(run, "bounded-read", f"{imported}{code}\n")
+    imported = "from typing import Annotated\nfrom fastapi import FastAPI, File, Request, UploadFile\n"
+    check(run, "bounded-read", f"{imported}app = FastAPI()\n{code}\n")
+    # The file with the app has its middleware, and this one can't say whether a body has a limit.
+    routes = code.replace("  # bad", "")
+    check(run, "bounded-read", f"{imported}router = APIRouter()\n{routes}\n")
 
 
 # code-from-input
@@ -231,6 +242,9 @@ def test_known_origin(run: Run, code: str) -> None:
         "app.add_middleware(CORSMiddleware, allow_origins=['*'], allow_credentials=True)  # bad",
         "app.add_middleware(CORSMiddleware, allow_origin_regex='.*', allow_credentials=True)  # bad",
         "app.add_middleware(CORSMiddleware, allow_origin_regex=r'https://.*example\\.com')  # bad",
+        "app.add_middleware(CORSMiddleware, allow_origin_regex='^.+$', allow_credentials=True)  # bad",
+        "app.add_middleware(CORSMiddleware, allow_origin_regex=r'https?://.*', allow_credentials=True)  # bad",
+        "ALL = ['*']\napp.add_middleware(CORSMiddleware, allow_origins=ALL, allow_credentials=True)  # bad",
         "CORS(app, supports_credentials=True)  # bad",
         "app.add_middleware(CORSMiddleware, allow_origins=['*'])",
         "app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_credentials=True)",
@@ -382,6 +396,8 @@ def test_redirect_target(run: Run, code: str) -> None:
         "def f():\n    return redirect(url_for('user', name=request.args['name']))",
         "def f(redirect):\n    return other.redirect(request.args['next'])",
         "@app.get('/<int:id>/<path:rest>')\ndef f(id, rest):\n    redirect(id)\n    return redirect(rest)  # bad",
+        "@app.get('/x')\ndef f(next: HttpUrl):\n    return redirect(str(next))  # bad",
+        "@app.get('/x')\ndef f(next: HttpUrl):\n    if next.host in HOSTS:\n        return redirect(str(next))",
         (
             "@app.get('/x')\ndef f(page: Literal['a'], n: int, db: Annotated[str, Depends(get_db)]):\n"
             "    redirect(page)\n    redirect(n)\n    return redirect(db)"
@@ -448,6 +464,8 @@ def test_redirect_target_reads_a_check_that_says_no(run: Run) -> None:
         "return HTMLResponse(f'<h1>{row[\"title\"].upper()}</h1>')  # bad",
         "return HTMLResponse(''.join(f'<li>{p.title}</li>' for p in posts))  # bad",
         "return HttpResponse(f'<p>{next}</p>')  # bad",
+        "page = ['<ul>']\npage.append(f'<li>{next}</li>')\nreturn HTMLResponse(''.join(page))  # bad",
+        "page = ['<ul>']\npage.append(f'<li>{escape(next)}</li>')\nreturn HTMLResponse(''.join(page))",
         "return HTMLResponse(f'<li>{post.id}</li>')",
         "return HTMLResponse(f'<p>{escape(next)}</p>')",
         "rows = ''.join(f'<li>{escape(p.title)}</li>' for p in posts)\nreturn HTMLResponse(f'<ul>{rows}</ul>')",
@@ -503,6 +521,13 @@ SAFE = "httponly=True, secure=True"
         "r.set_cookie(settings.session_cookie, v)  # bad",
         "r.set_cookie('session', v, **LOOSE)  # bad",
         "options = dict(httponly=True)\nr.set_cookie('session', v, **options)  # bad",
+        "r.headers['Set-Cookie'] = f'session={v}; HttpOnly; Path=/'  # bad",
+        "text = f'{SESSION}={v}; Secure'\nr.headers.append('Set-Cookie', text)  # bad",
+        "r.headers['Set-Cookie'] = f'session={v}; HttpOnly; Secure; SameSite=Lax'",
+        "r.headers['Set-Cookie'] = f'session={v}; {flags}'",
+        "r.headers['Set-Cookie'] = 'session=; Max-Age=0'",
+        "r.headers['Set-Cookie'] = f'theme={v}'",
+        "r.headers['Set-Cookie'] = cookie",
         f"r.set_cookie('session', v, {SAFE})",
         f"r.set_cookie('session', v, {SAFE}, samesite='none')",
         "r.set_cookie('session', v, httponly=True, secure=not DEBUG)",
@@ -511,6 +536,10 @@ SAFE = "httponly=True, secure=True"
         "r.set_cookie('session', v, **options)",
         "r.set_cookie('session', v, expires=0)",
         "r.set_cookie('theme', v)",
+        # They say something about a sign-in, and open nothing.
+        "r.set_cookie('last_login_method', v)",
+        "r.set_cookie('login_hint', v)",
+        "r.set_cookie('session_expires_at', v)",
         "r.set_cookie('csrf_token', v, secure=True)",
         "r.set_cookie(token, 'done')",
         "r.set_cookie(key='session', value='done')  # bad",
@@ -571,6 +600,8 @@ def test_shared_cache(run: Run, code: str) -> None:
         ("sid: Annotated[str, Cookie()]", True),
         ("user: Annotated[User, Depends(current_user)]", True),
         ("user=Depends(get_token)", True),
+        ("user: CurrentUser", True),
+        ("user: UserCreate", False),
         ("db: Annotated[Session, Depends(get_session)]", False),
         ("user: str", False),
     ],
@@ -596,6 +627,8 @@ def test_shared_cache_of_flask(run: Run) -> None:
         "load(ws.cookies['sid'])\nawait ws.accept()  # bad",
         "load(ws.session)\nawait ws.accept()  # bad",
         "load(ws.headers['cookie'])\nlog(ws.headers.get('origin'))\nawait ws.accept()  # bad",
+        "load(ws.cookies['sid'])\nif ws.headers.get('origin') is None:\n    return\nawait ws.accept()  # bad",
+        "load(ws.cookies['sid'])\norigin = ws.headers.get('origin')\nif origin == '':\n    return\nawait ws.accept()  # bad",
         "await ws.accept()",
         "load(ws.query_params['ticket'])\nawait ws.accept()",
         "load(ws.cookies['sid'])\norigin = ws.headers['origin']\nif origin != SITE:\n    return\nawait ws.accept()",
@@ -631,11 +664,24 @@ def test_leaves_tests_alone(run: Run) -> None:
 def test_survives_a_text_of_thousands_of_parts(run: Run) -> None:
     deep = "return RedirectResponse(" + " + ".join(["next"] * 5000) + ")"
     assert run({"main.py": route(deep)}) == (0, [], [])
+    value = " + ".join(["'public, s-maxage='", *["ttl"] * 3000])
+    header = f"response.headers['Cache-Control'] = {value}  # bad"
+    check(run, "shared-cache", route(f"{READ}\n{header}", "request, response"))
 
 
 def test_takes_no_longer_with_each_text_in_a_text(run: Run) -> None:
     nested = "'https://{}'.format(" * 60 + "request.host" + ")" * 60
     check(run, "own-address", route(f"link = {nested}", "request: Request"))
+
+
+def test_takes_no_longer_with_each_branch_before_it(run: Run) -> None:
+    # Each one used to look at every name again, so that 4,000 took 7 seconds.
+    branches = "\n".join(
+        f"if a{i}:\n    x{i} = request.args['a{i}']" for i in range(4000)
+    )
+    start = time.process_time()
+    check(run, "redirect-target", route(f"{branches}\nreturn redirect(x7)", "request"))
+    assert time.process_time() - start < 3
 
 
 def test_follows_a_value_through_each_statement(run: Run) -> None:

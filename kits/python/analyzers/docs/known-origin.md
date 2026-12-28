@@ -62,4 +62,4 @@ app.add_middleware(
 
 **A pattern.** `re.match`, `re.search` and `re.fullmatch` on the same names, and `allow_origin_regex`, when the pattern has no end or has `.*` right before the name: `https://.*example\.com`.
 
-**An answer for everyone.** `Access-Control-Allow-Origin` set to the request's own `Origin` beside `Access-Control-Allow-Credentials`, on lines that run without a check. The same as options: Starlette's `allow_origins=["*"]` with `allow_credentials=True`, and Flask-CORS with `supports_credentials=True` and no list.
+**An answer for everyone.** `Access-Control-Allow-Origin` set to the request's own `Origin` beside `Access-Control-Allow-Credentials`, on lines that run without a check. The same as options: Starlette's `allow_origins=["*"]`, or a pattern such as `.*` or `https?://.*`, with `allow_credentials=True`, and Flask-CORS with `supports_credentials=True` and no list.

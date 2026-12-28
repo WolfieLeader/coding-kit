@@ -52,6 +52,6 @@ async def prices(response: Response) -> dict[str, int]:
 
 ## Details
 
-`Cache-Control` with `public` or `s-maxage`, or the header of one cache (`CDN-Cache-Control`, `Cloudflare-CDN-Cache-Control`, `Surrogate-Control`) with one of those or `max-age`, in a function that knows who the visitor is. It reads a cookie, the session, `request.user`, or the `Authorization` or `X-Forwarded-Host` header, takes a parameter such as `Depends(current_user)`, or sets a cookie.
+`Cache-Control` with `public` or `s-maxage`, or the header of one cache (`CDN-Cache-Control`, `Cloudflare-CDN-Cache-Control`, `Surrogate-Control`) with one of those or `max-age`, in a function that knows who the visitor is. It reads a cookie, the session, `request.user`, or the `Authorization` or `X-Forwarded-Host` header, takes a parameter such as `Depends(current_user)` or `user: CurrentUser`, or sets a cookie.
 
 It passes when `Vary` names the visitor (`Cookie`, `Authorization` or `*`; `Accept-Encoding` doesn't tell visitors apart), when the header is set in one branch only or after everyone who is signed in has left, and when a later line makes the answer `private`. `s-maxage=0` keeps nothing. The rule doesn't see a visitor who is read in another function, `response.cache_control.public = True` of Flask, or Django's `@cache_control(public=True)`.

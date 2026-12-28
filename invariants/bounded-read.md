@@ -145,6 +145,8 @@ pub async fn save(body: Body) -> Result<usize, String> {
 }
 ```
 
+> **Python needs the app in the file:** FastAPI also sets the limit once, with a middleware where the app is made. The rule reports a body there, and stays silent in a file that only has routes.
+
 ## Good: a limit where it unpacks
 
 ```ts

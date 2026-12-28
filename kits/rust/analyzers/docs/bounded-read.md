@@ -67,8 +67,10 @@ async fn photo(request: Request) -> Result<usize, axum::Error> {
 
 ## Details
 
-**Unpacked data.** `read_to_end`, `read_to_string` and `io::copy` on a decoder without `take` before them: those of `flate2`, `bzip2`, `xz2` and `async-compression`, also through a variable, a `BufReader` or a parameter with the type. Also `zstd::decode_all` and miniz_oxide's `decompress_to_vec`, which take no limit at all. What an encoder writes passes, and so does data that is a part of the program, such as `include_bytes!`. The rule doesn't see a decoder that another library reads, such as `tar::Archive::new(GzDecoder::new(file))`.
+**Unpacked data.** `read_to_end`, `read_to_string` and `io::copy` on a decoder without `take` before them: those of `flate2`, `bzip2`, `xz2`, `zstd`, `brotli` and `async-compression`, also through a variable, a `BufReader` or a parameter with the type. Also `zstd::decode_all` and miniz_oxide's `decompress_to_vec`, which take no limit at all. What an encoder writes passes, and so does data that is a part of the program: `include_bytes!`, a constant, or a `&'static [u8]` field.
 
-**A body.** `axum::body::to_bytes(body, usize::MAX)`. The body of a `response` passes, and so does one from `into_limited_body()`.
+It also passes data that mostly only you can have packed: a file opened by its path, what was just decrypted, because whoever packed it has your key, and a record whose type packs it too, in a file that has nothing to do with HTTP. The rule doesn't see a decoder that another library reads, such as `tar::Archive::new(GzDecoder::new(file))`.
+
+**A body.** `axum::body::to_bytes(body, usize::MAX)`, or another type's `MAX`. The body of a `response` passes, and so does one from `into_limited_body()`.
 
 A file passes when it says anything about a limit of a body: `Content-Length`, `size_hint`, `RequestBodyLimitLayer`, or a name such as `MAX_UPLOAD_SIZE`. The rule doesn't check what the limit is. `DefaultBodyLimit` doesn't count, because axum applies it to its extractors and not to `to_bytes`.

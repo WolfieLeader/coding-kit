@@ -60,6 +60,9 @@ fn bounded_read_of_packed_data() {
             "let data = zstd::decode_all(packed)?; // bad",
             "let data = miniz_oxide::inflate::decompress_to_vec(packed)?; // bad",
             "GzipDecoder::new(packed).read_to_end(&mut data).await?; // bad",
+            "zstd::Decoder::new(packed)?.read_to_end(&mut data)?; // bad",
+            "zstd::stream::read::Decoder::new(packed)?.read_to_end(&mut data)?; // bad",
+            "brotli::Decompressor::new(packed, 4096).read_to_end(&mut data)?; // bad",
             // They unpack to a limit, or what the program wrote.
             "let mut reader = GzDecoder::new(packed).take(9);\nio::copy(&mut reader, &mut out)?;",
             "GzDecoder::new(WORDS).read_to_end(&mut data)?;",
@@ -68,10 +71,39 @@ fn bounded_read_of_packed_data() {
             "let data = miniz_oxide::inflate::decompress_to_vec_with_limit(packed, 9)?;",
             "file.read_to_end(&mut data)?;\nio::copy(&mut file, &mut out)?;",
             "write::GzDecoder::new(out).write_all(packed)?;",
+            "base64::Decoder::new(packed).read_to_end(&mut data)?;",
+            // A path mostly names a file of our own.
+            "GzDecoder::new(File::open(path)?).read_to_end(&mut data)?;",
+            "let file = BufReader::new(File::open(path)?);\nzstd::Decoder::new(file)?.read_to_end(&mut data)?;",
+            "let data = GzDecoder::new(Cursor::new(packed)).read_to_end(&mut data)?; // bad",
+            // Whoever packed it has our key.
+            "let plain = decrypt_sync(packed, &key)?;\nlet data = zstd::decode_all(plain.as_slice())?;",
+            "let plain = cipher.decrypt(nonce, packed)?;\nGzDecoder::new(&plain[..]).read_to_end(&mut data)?;",
         ],
     );
-    let given = "fn a(mut packed: GzDecoder<File>) { packed.read_to_end(&mut data); } // bad";
+    let given = "fn a(mut packed: GzDecoder<&[u8]>) { packed.read_to_end(&mut data); } // bad";
     check_all("bounded-read", &[given.to_owned()]);
+}
+
+#[test]
+fn bounded_read_of_our_own_format() {
+    let round_trip = |uses: &str, bad: &str| {
+        format!(
+            "{uses}\nimpl Record {{\nfn write(&self) -> Vec<u8> {{ zstd::bulk::compress(&self.0, 3).unwrap() }}\nfn read(data: &[u8]) -> Self {{ Self(zstd::decode_all(data).unwrap()) }}{bad}\n}}"
+        )
+    };
+    check_all(
+        "bounded-read",
+        &[
+            "struct Asset { data: &'static [u8] }\nimpl Asset {\nfn text(&self) { GzDecoder::new(self.data).read_to_string(&mut text); }\n}".to_owned(),
+            "struct Asset<'a> { data: &'a [u8] }\nimpl Asset<'_> {\nfn text(&self) { GzDecoder::new(self.data).read_to_string(&mut text); } // bad\n}".to_owned(),
+            round_trip("", ""),
+            // A server that packs its answers can still get a request that someone else packed.
+            round_trip("use axum::body::Bytes;", " // bad"),
+            // Two functions that a server can call.
+            "fn pack(data: &[u8]) -> R { zstd::encode_all(data, 3) }\nfn unpack(data: &[u8]) -> R { zstd::decode_all(data) } // bad".to_owned(),
+        ],
+    );
 }
 
 #[test]
@@ -84,6 +116,8 @@ fn bounded_read_of_a_body() {
         &[
             "let body = to_bytes(request.into_body(), usize::MAX).await?; // bad",
             "let body = axum::body::to_bytes(request.into_body(), std::usize::MAX).await?; // bad",
+            "let body = to_bytes(request.into_body(), u32::MAX as usize).await?; // bad",
+            "let body = to_bytes(request.into_body(), usize::max(a, b)).await?;",
             "let body = to_bytes(request.into_body(), 1024).await?;",
             "let body = to_bytes(request.into_body(), limit).await?;",
             "let body = to_bytes(response.into_body(), usize::MAX).await?;",
@@ -189,6 +223,12 @@ fn error_text_of_the_project() {
         "enum AppError { Gone }\nfn a() -> R { run().map_err(|e: AppError| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())) }",
         "use crate::errors::AppError;\nfn a(e: AppError) -> R { (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()) }",
         "fn a(text: String) -> R { (StatusCode::INTERNAL_SERVER_ERROR, text) }",
+        // The text of these is always the same: it says that a name or a value can't be in a header.
+        "fn a() -> R { answer.body(page).unwrap_or_else(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()) }",
+        "fn a() -> R {\nmatch HeaderValue::try_from(name) {\nOk(name) => name,\nErr(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),\n}\n}",
+        "async fn a() -> R { Path::<T>::from_request_parts(parts, state).await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())) }",
+        "async fn a() -> R {\nclient.post(URL).body(page).send().await.map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string())) // bad\n}",
+        "fn a() -> R {\nlet read = if b { HeaderValue::from_str(c) } else { open(c) };\nread.map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string())) // bad\n}",
     ];
     check_all("error-text", &cases.map(str::to_owned));
 }
@@ -249,6 +289,8 @@ fn known_origin_of_a_middleware() {
             "CorsLayer::new().allow_origin(AllowOrigin::mirror_request()).allow_credentials(true) // bad",
             "CorsLayer::new().allow_credentials(true).allow_origin(AllowOrigin::predicate(|_, _| true)) // bad",
             "Cors::default().allow_any_origin().supports_credentials() // bad",
+            "Cors::default().allowed_origin_fn(|_, _| true).supports_credentials() // bad",
+            "Cors::default().allowed_origin_fn(|o, _| ours(o)).supports_credentials()",
             "CorsLayer::permissive()",
             "CorsLayer::new().allow_origin(ORIGINS).allow_credentials(true)",
             "CorsLayer::new().allow_origin(AllowOrigin::mirror_request())",
@@ -514,6 +556,9 @@ fn session_cookie() {
             "headers.insert(SET_COOKIE, \"session=x; Max-Age=0\".parse()?);",
             "headers.insert(SET_COOKIE, format!(\"theme={id}\").parse()?);",
             "jar.add(Cookie::new(\"theme\", id))",
+            // They say something about a sign-in, and open nothing.
+            "jar.add(Cookie::new(\"last_login_method\", id))",
+            "headers.insert(SET_COOKIE, format!(\"login_hint={id}\").parse()?);",
             "jar.add(Cookie::new(\"csrf_token\", id))",
             "jar.add(Cookie::new(name, id))",
             "jar.remove(Cookie::build(\"session\"))",
@@ -603,6 +648,7 @@ fn websocket_origin() {
             "log(headers.get(\"origin\"));\nws.on_upgrade(talk) // bad",
             "log_origin(&headers);\nws.on_upgrade(talk) // bad",
             "if headers.get(\"origin\").is_none() { return; }\nws.on_upgrade(talk) // bad",
+            "if headers.get(\"origin\") == None { return; }\nws.on_upgrade(talk) // bad",
             "ws::start(Talk {}, &req, stream) // bad",
             "let (answer, session, stream) = actix_ws::handle(&req, body)?; // bad",
             "if !is_ours(&headers) { return; }\nws.on_upgrade(talk)",
@@ -688,6 +734,18 @@ fn takes_no_longer_with_each_text_in_a_text() {
         NEXT,
         &[&format!("Redirect::to({blocks}) // bad")],
     );
+}
+
+#[test]
+fn takes_no_longer_with_each_branch_before_it() {
+    // Each one used to copy every name, so that 4,000 took 6 seconds.
+    let branches: Vec<String> = (0..4000)
+        .map(|at| format!("if a{at} {{ x{at} = q.a{at}.clone(); }}"))
+        .collect();
+    let start = std::time::Instant::now();
+    let body = format!("{}\nRedirect::to(&x7) // bad", branches.join("\n"));
+    check_each("redirect-target", "", NEXT, &[&body]);
+    assert!(start.elapsed().as_secs() < 4, "{:?}", start.elapsed());
 }
 
 #[test]
