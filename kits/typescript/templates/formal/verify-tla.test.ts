@@ -130,7 +130,14 @@ describe("Java models", () => {
       execFileSync("git", args, {
         cwd: dir,
         stdio: "pipe",
-        env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", EMAIL: "test" },
+        env: {
+          ...process.env,
+          GIT_CONFIG_GLOBAL: "/dev/null",
+          GIT_AUTHOR_NAME: "Test",
+          GIT_AUTHOR_EMAIL: "test@example.com",
+          GIT_COMMITTER_NAME: "Test",
+          GIT_COMMITTER_EMAIL: "test@example.com",
+        },
       });
     try {
       git("init", "-q", "-b", "main");
@@ -157,7 +164,14 @@ describe("Java models", () => {
       execFileSync("git", args, {
         cwd: dir,
         stdio: "pipe",
-        env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", EMAIL: "test" },
+        env: {
+          ...process.env,
+          GIT_CONFIG_GLOBAL: "/dev/null",
+          GIT_AUTHOR_NAME: "Test",
+          GIT_AUTHOR_EMAIL: "test@example.com",
+          GIT_COMMITTER_NAME: "Test",
+          GIT_COMMITTER_EMAIL: "test@example.com",
+        },
       });
     const checked = (cwd: string, folder: string) => {
       const env = { ...process.env, VERIFY_TLA_BASE: "main" };
