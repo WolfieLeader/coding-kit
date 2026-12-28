@@ -58,8 +58,9 @@ const goModules = gitLines(["ls-files", "go.mod", "*/go.mod"])
   .lines.filter((file) => !file.includes("testdata/"))
   .map((file) => dirname(file));
 
-// How much of its own code the tests of a published Go module must reach, in percent. It is no goal: a line
-// that ran can still be wrong. The npm package has the same in kits/typescript/coding-kit/vitest.config.ts.
+// How much of its own code the tests of a published Go module, and of the Python and Rust analyzers, must reach,
+// in percent. It is no goal: a line that ran can still be wrong. The npm package has the same in
+// kits/typescript/coding-kit/vitest.config.ts.
 const coverageFloor = 90;
 const publishedGoModules = ["kits/go/analyzers", "kits/go/validate"];
 
@@ -105,7 +106,16 @@ function goModuleTrigger(dir: string): RegExp {
 }
 
 /** The parts of a full run. CI runs each on a runner of its own (`--part=<name>`), side by side. */
-export const VERIFY_PARTS = ["repo", "blood", "go-root", "go-analyzers", "go-validate", "python"] as const;
+export const VERIFY_PARTS = [
+  "repo",
+  "blood",
+  "go-root",
+  "go-analyzers",
+  "go-validate",
+  "python",
+  "python-analyzers",
+  "rust-analyzers",
+] as const;
 export type VerifyPart = (typeof VERIFY_PARTS)[number];
 
 /** The part that runs a step. A step that nothing here names is in `repo`, so a new one can't be in none. */
@@ -116,6 +126,8 @@ function partOf(step: string): VerifyPart {
   if (step === "go test (kits/go/analyzers)") return "go-analyzers";
   if (step === "go test (kits/go/validate)") return "go-validate";
   if (step === "python starter") return "python";
+  if (step.startsWith("python analyzers ")) return "python-analyzers";
+  if (step.startsWith("rust analyzers ")) return "rust-analyzers";
   return "repo";
 }
 
@@ -339,7 +351,11 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
     });
   }
 
-  if (matches(/^(?:corpus\/|invariants\/|kits\/(?:blood\/src|go\/analyzers|typescript\/coding-kit\/src)\/)/)) {
+  if (
+    matches(
+      /^(?:corpus\/|invariants\/|kits\/(?:blood\/src|go\/analyzers|(?:python|rust)\/analyzers\/src|typescript\/coding-kit\/src)\/)/,
+    )
+  ) {
     steps.push({
       name: "corpus & invariants unit tests",
       program: "./kits/typescript/coding-kit/node_modules/.bin/vitest",
@@ -359,7 +375,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
   // The cases that the kits must agree on.
   if (
     matches(
-      /^(?:invariants\/|corpus\/(?:lint|repos)\.ts$|kits\/blood\/|kits\/go\/(?:analyzers|profiles)\/|kits\/python\/(?:opengrep|profiles)\/|kits\/rust\/(?:profiles|opengrep|testdata\/fixtures\/stubs)\/|kits\/typescript\/coding-kit\/(?:src|opengrep)\/)/,
+      /^(?:invariants\/|corpus\/(?:lint|repos)\.ts$|kits\/blood\/|kits\/go\/(?:analyzers|profiles)\/|kits\/python\/(?:analyzers|opengrep|profiles)\/|kits\/rust\/(?:analyzers|profiles|opengrep|testdata\/fixtures\/stubs)\/|kits\/typescript\/coding-kit\/(?:src|opengrep)\/)/,
     )
   ) {
     steps.push({ name: "invariants", program: "node", args: ["invariants/check.ts"], suite: true });
@@ -576,6 +592,46 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
   // The Python kit's starter as a project runs it, with its real packages: from uv's cache, or from PyPI.
   if (matches(/^kits\/python\/(?:templates\/|test-app\.sh$)/)) {
     steps.push({ name: "python starter", program: "sh", args: ["kits/python/test-app.sh"], suite: true });
+  }
+
+  // Ruff's settings come from the starter. uv installs pytest first, because ty reads its types.
+  if (matches(/^kits\/python\/(?:analyzers\/|templates\/app\/pyproject\.toml$)/)) {
+    const cwd = "kits/python/analyzers";
+    const test = 'uv run --locked coverage run -m pytest && uv run --locked coverage report --fail-under="$1"';
+    steps.push(
+      { name: "python analyzers ruff", program: "ruff", args: ["check", "."], cwd },
+      { name: "python analyzers format", program: "ruff", args: ["format", "--check", "."], cwd },
+      { name: "python analyzers packages", program: "uv", args: ["sync", "--locked"], cwd },
+      {
+        name: "python analyzers ty",
+        program: "ty",
+        args: ["check", "--error-on-warning"],
+        cwd,
+        after: "python analyzers packages",
+      },
+      {
+        name: "python analyzers test",
+        program: "sh",
+        args: ["-c", test, "sh", String(coverageFloor)],
+        cwd,
+        suite: true,
+        after: "python analyzers packages",
+      },
+    );
+  }
+
+  // The settings of Clippy, rustfmt and cargo-deny are links to the profile. Known vulnerabilities need the
+  // network, so cargo-deny leaves them out here.
+  if (matches(/^kits\/rust\/(?:analyzers|profiles\/cli)\//)) {
+    const cargo = { program: "cargo", cwd: "kits/rust/analyzers" };
+    const clippy = ["clippy", "--all-targets", "--locked", "--", "-D", "warnings"];
+    const test = ["llvm-cov", "nextest", "--locked", "--fail-under-lines", String(coverageFloor)];
+    steps.push(
+      { ...cargo, name: "rust analyzers format", args: ["fmt", "--check"] },
+      { ...cargo, name: "rust analyzers deny", args: ["deny", "--locked", "check", "bans", "licenses", "sources"] },
+      { ...cargo, name: "rust analyzers clippy", args: clippy, suite: true },
+      { ...cargo, name: "rust analyzers test", args: test, suite: true },
+    );
   }
 
   const goPackageCap = process.env["CI"] === undefined ? String(localGoPackages()) : "";

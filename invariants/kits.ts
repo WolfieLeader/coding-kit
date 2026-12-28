@@ -55,6 +55,16 @@ async function opengrep(dir: string, rules: string): Promise<Found[]> {
   }));
 }
 
+/** The reports of the kit's own command for Python or Rust, such as `app.py:3:5: guessable-token: <what to do>`. */
+function ownReports({ stdout, stderr, code }: Output): Found[] {
+  const found = [...stdout.matchAll(/^(.+?):(\d+):(\d+): ([\w-]+): /gm)].map(
+    ([, file = "", line = "", column = "", rule = ""]) => ({ rule, file, line: Number(line), column: Number(column) }),
+  );
+  // `uv` and Python also exit with 1 when the command never ran.
+  if (code !== undefined && found.length === 0) throw new Error(`coding-kit failed: ${stderr}`);
+  return found;
+}
+
 /** Oxlint with the kit's whole config, and Opengrep with its taint rules. */
 export async function typeScript(dir: string): Promise<Found[]> {
   const found = await Promise.all([
@@ -64,15 +74,17 @@ export async function typeScript(dir: string): Promise<Found[]> {
   return found.flat();
 }
 
-/** Ruff and ty with the kit's service profile, and Opengrep with its rules. */
+/** Ruff and ty with the kit's service profile, the kit's own command, and Opengrep with its rules. */
 export async function python(dir: string): Promise<Found[]> {
   const project = '[project]\nname = "cases"\nversion = "0"\nrequires-python = ">=3.15"\n\n';
   const profile = readFileSync(join(KITS, "python/profiles/service.pyproject.toml"), "utf8");
   writeFileSync(join(dir, "pyproject.toml"), project + profile);
-  const [ruff, ty, taint] = await Promise.all([
+  const command = ["run", "--quiet", "--locked", "--no-dev", "--project", join(KITS, "python/analyzers")];
+  const [ruff, ty, own, taint] = await Promise.all([
     report("ruff", ["check", "--no-cache", "--output-format=json", "."], dir),
     // No package is installed, so ty can't find the imports. No case is about that.
     report("ty", ["check", "--no-progress", "--ignore=unresolved-import", "--output-format=gitlab"], dir),
+    report("uv", [...command, "coding-kit", "."], dir),
     opengrep(dir, "python/opengrep/request-input.yaml"),
   ]);
   const lint = JSON.parse(ruff.stdout) as readonly {
@@ -98,6 +110,7 @@ export async function python(dir: string): Promise<Found[]> {
       line: location.positions.begin.line,
       column: 0,
     })),
+    ...ownReports(own),
     ...taint,
   ];
 }
@@ -206,7 +219,7 @@ type ClippyMessage = {
   };
 };
 
-/** Clippy with the service profile over tiny offline stub crates, plus the Rust kit's Opengrep rules. */
+/** Clippy with the service profile over tiny offline stub crates, the kit's own command, and Opengrep with its rules. */
 export async function rust(dir: string): Promise<Found[]> {
   const rustKit = join(KITS, "rust");
   const stubs = join(rustKit, "testdata/fixtures/stubs");
@@ -233,7 +246,8 @@ export async function rust(dir: string): Promise<Found[]> {
   mkdirSync(join(dir, "src"), { recursive: true });
   writeFileSync(join(dir, "src/lib.rs"), `${mods.join("\n")}\n`);
 
-  const deps = ["axum", "hmac", "md5", "reqwest", "sha1", "sha2", "sqlx"]
+  const deps = readdirSync(stubs)
+    .toSorted()
     .map((crate) => `${crate} = { path = ${JSON.stringify(join(stubs, crate))} }`)
     .join("\n");
   const memberLints = lints
@@ -244,12 +258,14 @@ export async function rust(dir: string): Promise<Found[]> {
     `[package]\nname = "cases"\nversion = "0.1.0"\nedition = "2024"\n\n[dependencies]\n${deps}\n\n${memberLints}`,
   );
 
-  const [clippy, taint] = await Promise.all([
+  const command = ["run", "--quiet", "--locked", "--manifest-path", join(rustKit, "analyzers/Cargo.toml"), "--", "."];
+  const [clippy, own, taint] = await Promise.all([
     report("cargo", ["clippy", "--offline", "--message-format=json", "--", "-D", "warnings"], dir, {}, 101),
+    report("cargo", command, dir),
     opengrep(dir, "rust/opengrep/request-input.yaml"),
   ]);
 
-  const findings: Found[] = [...taint];
+  const findings: Found[] = [...ownReports(own), ...taint];
   for (const line of clippy.stdout.split("\n")) {
     if (!line.startsWith("{")) continue;
     const msg = JSON.parse(line) as ClippyMessage;

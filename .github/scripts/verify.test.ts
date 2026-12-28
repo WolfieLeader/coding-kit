@@ -87,6 +87,14 @@ describe("selectSteps", () => {
     ["kits/rust/decisions.yaml", "tools parity"],
     ["kits/rust/profiles/service/Cargo.lints.toml", "invariants"],
     ["kits/rust/profiles/service/Cargo.lints.toml", "go test (root)"],
+    // The two analyzer packages: invariants/kits.ts runs both, and invariants/words.test.ts reads their names.
+    ["kits/python/analyzers/src/coding_kit/names.py", "corpus & invariants unit tests"],
+    ["kits/python/analyzers/src/coding_kit/names.py", "invariants"],
+    ["kits/rust/analyzers/src/names.rs", "corpus & invariants unit tests"],
+    ["kits/rust/analyzers/src/names.rs", "invariants"],
+    // They take their lint settings from these two.
+    ["kits/python/templates/app/pyproject.toml", "python analyzers ruff"],
+    ["kits/rust/profiles/cli/clippy.toml", "rust analyzers clippy"],
   ])("a change to %s runs %s", (file, name) => {
     expect(selectSteps([file]).map((step) => step.name)).toContain(name);
   });
@@ -107,6 +115,12 @@ describe("selectSteps", () => {
     const published = tracked.filter((file) => /^kits\/go\/[a-z]+\/CHANGELOG\.md$/.test(file));
     const steps = selectSteps(undefined).filter((step) => step.name.startsWith("go test") && step.program === "sh");
     expect(steps.map((step) => `${String(step.cwd)}/CHANGELOG.md`)).toEqual(published);
+    expect(steps.every((step) => step.args.at(-1) === "90")).toBe(true);
+  });
+
+  it("holds the Python and Rust analyzers to the same floor", () => {
+    const steps = selectSteps(undefined).filter(({ name }) => /^(?:python|rust) analyzers test$/.test(name));
+    expect(steps.map((step) => step.cwd)).toEqual(["kits/python/analyzers", "kits/rust/analyzers"]);
     expect(steps.every((step) => step.args.at(-1) === "90")).toBe(true);
   });
 
@@ -224,6 +238,13 @@ describe("selectSteps", () => {
     expect(selectSteps(undefined, "python").map((step) => step.name)).toEqual(["python starter"]);
   });
 
+  // CI installs Rust for the Rust part only.
+  it.each(["python", "rust"] as const)("runs the %s analyzers in a part of their own", (language) => {
+    const names = selectSteps(undefined, `${language}-analyzers`).map((step) => step.name);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((name) => !name.startsWith(`${language} analyzers `))).toEqual([]);
+  });
+
   it.each([
     ["a part that does not exist", "--part=go", 2, 'unknown part "go"'],
     ["a part with no name", "--part=", 2, 'unknown part ""'],
@@ -277,6 +298,9 @@ describe("selectSteps", () => {
       "blood test",
       "invariants",
       "python starter",
+      "python analyzers test",
+      "rust analyzers clippy",
+      "rust analyzers test",
     ]) {
       expect(fullSteps.find((step) => step.name === name)?.suite, name).toBe(true);
     }

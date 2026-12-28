@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [repo, blood, go-root, go-analyzers, go-validate, python]
+        part: [repo, blood, go-root, go-analyzers, go-validate, python, python-analyzers, rust-analyzers]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,8 +68,8 @@ jobs:
           PREFIX="$RUNNER_TEMP/blood" sh kits/blood/scripts/install-blood.sh
           echo "$RUNNER_TEMP/blood/bin" >> "$GITHUB_PATH"
       - name: Install the Rust release the Rust kit decides for
-        if: matrix.part == 'go-root' || matrix.part == 'blood'
-        # Standalone pinned Rust 1.101.0 toolchain for kits/rust tests and Rust invariants.
+        if: matrix.part == 'go-root' || matrix.part == 'blood' || matrix.part == 'rust-analyzers'
+        # Standalone pinned Rust 1.101.0 toolchain for kits/rust tests, Rust invariants and the Rust analyzers.
         run: |
           PREFIX="$RUNNER_TEMP/rust" sh kits/rust/scripts/install-rust.sh
           echo "$RUNNER_TEMP/rust/bin" >> "$GITHUB_PATH"

@@ -33,7 +33,7 @@ What the folders don't show:
 ## Commands
 
 - `pnpm verify` — fast, diff-aware offline checks on changed files. Run it when a change is done; the pre-push hook runs it again.
-- `pnpm verify --full` — full offline suite across docs, shell, workflows, packages, and Go tests. It fails when the tests reach less than 90% of the npm package, the Go analyzers or `validate`. That says which lines ran, not that a test checks them: break the line and watch a test fail.
+- `pnpm verify --full` — full offline suite across docs, shell, workflows, packages, and Go tests. It fails when the tests reach less than 90% of the npm package, the Go, Python or Rust analyzers, or `validate`. That says which lines ran, not that a test checks them: break the line and watch a test fail.
 - `pnpm verify --full --part=<name>` — one part of the full suite. CI runs every part (`VERIFY_PARTS` in `.github/scripts/verify.ts`) on a runner of its own, and `Check` passes when all did. A new step lands in `repo`.
 - `sh kits/repo/tools/check.sh` — verify `kits/repo/tools/tools.tsv`, `kits/repo/tools/Brewfile`, `kits/repo/tools/macos.sh`, and the Go, Python and Rust pins agree.
 - `node corpus/run.ts typescript` (or `go`) — after changing a rule: rerun it on public code, then read and label the change in `corpus/reports/`.

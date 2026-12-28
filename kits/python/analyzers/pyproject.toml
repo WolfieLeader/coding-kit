@@ -1,0 +1,42 @@
+[project]
+name = "coding-kit"
+version = "0.0.0"
+description = "Finds mistakes in Python that Ruff and ty accept."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.15"
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/WolfieLeader/coding-kit"
+Changelog = "https://github.com/WolfieLeader/coding-kit/blob/main/kits/python/analyzers/CHANGELOG.md"
+
+[project.scripts]
+coding-kit = "coding_kit.cli:main"
+
+[dependency-groups]
+dev = ["coverage>=7.10", "pytest>=9.2.0"]
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15"]
+build-backend = "uv_build"
+
+[tool.uv]
+required-version = ">=0.14.0"
+# A release that was taken over is usually found and pulled within a day.
+exclude-newer = "1 day"
+
+[tool.pytest]
+strict = true
+testpaths = ["tests"]
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+source = ["coding_kit"]
+
+[tool.ruff]
+# The starter holds the service profile, the strictest of the three, under a name that Ruff can extend.
+extend = "../templates/app/pyproject.toml"
+
+[tool.ty.environment]
+python-version = "3.15"

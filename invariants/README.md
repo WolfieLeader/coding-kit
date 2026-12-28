@@ -9,7 +9,7 @@ node invariants/check.ts             # every invariant, about 20 seconds
 node invariants/check.ts safe-logs   # one of them
 ```
 
-`pnpm verify` runs it on a change to an invariant or to a kit's rules. It needs `golangci-lint` and `opengrep`, `ruff` and `ty` for the Python cases, `blood` for the Blood cases, and `cargo` with Clippy for the Rust cases. Without the tools of Python, Blood or Rust it says that those cases did not run, and CI runs them. It proves that the kits agree on these cases, and nothing about the code between them: [the corpus](../corpus/README.md) shows what the rules do to real code.
+`pnpm verify` runs it on a change to an invariant or to a kit's rules. It needs `golangci-lint` and `opengrep`, `ruff`, `ty` and `uv` for the Python cases, `blood` for the Blood cases, and `cargo` with Clippy for the Rust cases. Without the tools of Python, Blood or Rust it says that those cases did not run, and CI runs them. It proves that the kits agree on these cases, and nothing about the code between them: [the corpus](../corpus/README.md) shows what the rules do to real code.
 
 ## The file
 
