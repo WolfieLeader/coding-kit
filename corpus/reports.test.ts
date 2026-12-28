@@ -10,10 +10,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { lintPython, lintRust, parseOwnReports, parseRules } from "./lint.ts";
 import {
   KITS,
   readKit,
@@ -27,7 +28,7 @@ import {
   renderScores,
   score,
 } from "./reports.ts";
-import { FILES, pruneCache, REPOS } from "./repos.ts";
+import { cachedFile, checkFiles, FILES, includedTargets, pruneCache, REPOS } from "./repos.ts";
 
 const RECORD = "false\ta/b/x.ts:2:1\ta fixed value\n-\ta/b/x.ts:3:1\nreal\ta/b/y.ts:1:1\ta token in a log\n";
 
@@ -99,7 +100,12 @@ describe("score", () => {
       ]),
     ],
   ] as const);
-  const files = { typescript: { total: 0, enabled: () => 0 }, go: { total: 1000, enabled: () => 1000 } };
+  const files = {
+    typescript: { total: 0, enabled: () => 0 },
+    go: { total: 1000, enabled: () => 1000 },
+    python: { total: 500, enabled: () => 500 },
+    rust: { total: 400, enabled: () => 400 },
+  };
 
   it("puts the noisiest rule first, and says why it stays on", () => {
     const text = renderScores(kits, files, parseReasons("loud\tit finds the worst bugs\n"));
@@ -107,6 +113,16 @@ describe("score", () => {
     expect(text).toContain(
       "| `loud` | 🔧 noisy | 9.0 | 10 | 10 | 10% |  |\n| `calm` | ✅ trusted | 0.0 | 20 | 20 | 100% |  |",
     );
+  });
+
+  it("renders headings for Python and Rust kits", () => {
+    const all = new Map([
+      ["python", new Map([["guessable-token", reports(0, 0)]])],
+      ["rust", new Map([["invisible-characters", reports(0, 0)]])],
+    ] as const);
+    const text = renderScores(all, files, new Map());
+    expect(text).toContain("## Python\n\n500 files.\n");
+    expect(text).toContain("## Rust\n\n400 files.\n");
   });
 
   it("wants a reason for each noisy rule, and for no other", () => {
@@ -142,6 +158,134 @@ describe("the pinned corpus", () => {
     const reasons = readReasons();
     expect(checkReasons(record, FILES, reasons)).toEqual([]);
     expect(readScores()).toBe(renderScores(record, FILES, reasons));
+  });
+
+  it("pins 7 Python and 7 Rust repositories with full SHAs and resolves cached files", () => {
+    expect(REPOS.python).toHaveLength(7);
+    expect(REPOS.rust).toHaveLength(7);
+    for (const repo of [...REPOS.python, ...REPOS.rust]) {
+      expect(repo.sha).toMatch(/^[0-9a-f]{40}$/);
+      expect(repo.files).toBeGreaterThan(0);
+      expect(cachedFile(`${repo.repo}/src/main.txt`)).toContain(join(repo.repo, repo.sha, "src/main.txt"));
+    }
+    expect(FILES.python.total).toBe(REPOS.python.reduce((sum, repo) => sum + repo.files, 0));
+    expect(FILES.rust.total).toBe(REPOS.rust.reduce((sum, repo) => sum + repo.files, 0));
+    expect(FILES.python.enabled("guessable-token")).toBe(FILES.python.total);
+    expect(FILES.rust.enabled("guessable-token")).toBe(FILES.rust.total);
+  });
+});
+
+describe("Python and Rust runner helpers", () => {
+  it("computes minimal targets around excluded directories and files", () => {
+    expect(includedTargets(["a/x.py", "b/y.py"])).toEqual(["."]);
+    expect(
+      includedTargets(
+        [".github/check.py", "sdk/e2e/a.py", "sdk/python/b.py", "sdk/helper.py", "server/app.py"],
+        ["sdk/generator/"],
+      ),
+    ).toEqual([".github", "sdk/e2e", "sdk/helper.py", "sdk/python", "server"]);
+    expect(includedTargets(["src/lib.rs", "tests/ok.rs", "tests/sub/ok.rs"], ["tests/macro_fixture.rs"])).toEqual([
+      "src",
+      "tests/ok.rs",
+      "tests/sub",
+    ]);
+  });
+
+  it("counts tracked files excluding configured prefixes", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "corpus-files-"));
+    try {
+      const git = (...args: readonly string[]) => {
+        const res = spawnSync("git", args, { cwd: dir, encoding: "utf8" });
+        expect(res.status, res.stderr).toBe(0);
+      };
+      git("init", "-q");
+      mkdirSync(join(dir, "sdk/generator"), { recursive: true });
+      mkdirSync(join(dir, "server"), { recursive: true });
+      writeFileSync(join(dir, "sdk/generator/template.py"), "{{ invalid }}\n");
+      writeFileSync(join(dir, "server/app.py"), "x = 1\n");
+      writeFileSync(join(dir, "server/types.pyi"), "x: int\n");
+      // Git quotes this name unless it is asked for NUL-separated ones.
+      writeFileSync(join(dir, "server/café menu.py"), "x = 1\n");
+      git("add", ".");
+
+      const kept = await checkFiles(
+        { repo: "sample/app", sha: "0", files: 3 },
+        dir,
+        ["."],
+        [".py", ".pyi"],
+        ["sdk/generator"],
+      );
+      expect(kept).toEqual(["server/app.py", "server/café menu.py", "server/types.pyi"]);
+      await expect(
+        checkFiles({ repo: "sample/app", sha: "0", files: 4 }, dir, ["."], [".py", ".pyi"], ["sdk/generator"]),
+      ).rejects.toThrow("sample/app has 3 files");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reads rule names from Python and Rust --help output", () => {
+    const help = [
+      "usage: coding-kit [PATH]",
+      "",
+      "rules:",
+      "  guessable-token: a token or a password that is made with random",
+      "  invisible-characters: a character that nobody can see",
+      "",
+      "An exception in the code goes on the line or above it.",
+    ].join("\n");
+    expect(parseRules(help, "coding-kit")).toEqual(["guessable-token", "invisible-characters"]);
+    expect(() => parseRules("usage: coding-kit\n", "coding-kit")).toThrow("listed no rules");
+  });
+
+  it("parses file:line:col: rule: message lines and refuses exit 2 or malformed output", () => {
+    expect(parseOwnReports("", "", undefined, "coding-kit")).toEqual([]);
+    expect(
+      parseOwnReports(
+        "src/auth.py:12:5: guessable-token: use secrets: not random\nsrc/ui.rs:3:1: invisible-characters: remove U+200B\n",
+        "",
+        1,
+        "coding-kit",
+      ),
+    ).toEqual([
+      { rule: "guessable-token", file: "src/auth.py", line: 12, column: 5 },
+      { rule: "invisible-characters", file: "src/ui.rs", line: 3, column: 1 },
+    ]);
+    expect(() => parseOwnReports("", "bad.py:1:1: invalid syntax\n", 2, "coding-kit")).toThrow("exit 2");
+    expect(() => parseOwnReports("", "uv: failed\n", 1, "coding-kit")).toThrow("coding-kit failed");
+    expect(() => parseOwnReports("not a finding\n", "", 1, "coding-kit")).toThrow("unexpected output");
+  });
+
+  it("takes the place from the start of a line, whatever the message quotes", () => {
+    expect(
+      parseOwnReports("src/a b.rs:3:1: allow: no rule is named std::fs:7:9: other: x\n", "", 1, "coding-kit"),
+    ).toEqual([{ rule: "allow", file: "src/a b.rs", line: 3, column: 1 }]);
+  });
+
+  it("refuses findings that a crash cut short, and an exit code that contradicts them", () => {
+    const finding = "a.py:1:1: guessable-token: use secrets\n";
+    expect(() => parseOwnReports(finding, "Traceback (most recent call last):\n", 1, "coding-kit")).toThrow(
+      "Traceback",
+    );
+    expect(() => parseOwnReports(finding, "", undefined, "coding-kit")).toThrow("coding-kit failed");
+  });
+
+  it("passes folders after --, so none is read as an option or a command", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "corpus-targets-"));
+    try {
+      // Each stands in for the real program, and fails unless its last three arguments are these.
+      const script = '#!/bin/sh\ncase "$*" in *"-- coding-kit -x") exit 0 ;; esac\nexit 2\n';
+      mkdirSync(join(dir, "release"));
+      writeFileSync(join(dir, "uv"), script, { mode: 0o755 });
+      writeFileSync(join(dir, "release/cargo-coding-kit"), script, { mode: 0o755 });
+      vi.stubEnv("PATH", `${dir}${delimiter}${process.env["PATH"] ?? ""}`);
+      vi.stubEnv("CARGO_TARGET_DIR", dir);
+      expect(await lintPython(dir, ["coding-kit", "-x"])).toEqual([]);
+      expect(await lintRust(dir, ["coding-kit", "-x"])).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

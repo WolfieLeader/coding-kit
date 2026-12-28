@@ -1,6 +1,6 @@
 # Corpus
 
-What it is: every report the TypeScript and Go kits' own rules make on 15 public repositories, pinned by commit, with labels that say which reports are right.
+What it is: every report the TypeScript, Go, Python and Rust kits' own rules make on 29 public repositories, pinned by commit, with labels that say which reports are right.
 Why: a rule's tests hold the cases someone thought of. Real code holds the rest, and a rule that is often wrong teaches people to ignore it.
 The one rule: a change to a rule commits its change to `reports/`, so review sees what it does to real code.
 
@@ -16,7 +16,7 @@ The one rule: a change to a rule commits its change to `reports/`, so review see
 ## Change a rule
 
 ```sh
-node corpus/run.ts typescript   # or go; both with no argument, in about a minute
+node corpus/run.ts typescript   # or go, python, rust; all with no argument
 git diff corpus/
 ```
 
@@ -28,7 +28,7 @@ CI runs the same command with `--check`, which also fails when `reports/` or `SC
 
 ## Label
 
-`node corpus/sample.ts <rule> 20` prints the next reports to label, with their code. Set the first column in `reports/`, and give the reason in the third.
+`node corpus/sample.ts <rule> 20` prints the next reports to label, with their code. Two kits can share a rule name: `rust/guessable-token` picks one. Set the first column in `reports/`, and give the reason in the third.
 
 - **`real`:** what the message says is true of this code, and doing what it says makes the code safer, more correct, or easier to trust.
 - **`false`:** the message is wrong about this code, or the code is right as it is, or doing what it says gains nothing here or breaks something.

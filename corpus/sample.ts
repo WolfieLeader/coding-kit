@@ -3,19 +3,22 @@
  * Prints reports of a rule that have no label yet, each with the code around it. The order comes
  * from a hash of the place, so labels cover all repositories and nobody picks the easy ones.
  *
- *   node corpus/sample.ts <rule> [count]
+ *   node corpus/sample.ts [<kit>/]<rule> [count]
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { KITS, readKit } from "./reports.ts";
+import { type Kit, KITS, readKit } from "./reports.ts";
 import { cachedFile } from "./repos.ts";
 
 const AROUND = 8;
 
-const [rule = "", count = "50"] = process.argv.slice(2);
-const kit = KITS.find((name) => readKit(name).has(rule));
-if (kit === undefined) throw new Error(`No reports for rule "${rule}"`);
+const [target = "", count = "50"] = process.argv.slice(2);
+const [prefix, rest] = target.split("/", 2);
+const namedKit = rest === undefined ? undefined : KITS.find((name): name is Kit => name === prefix);
+const rule = namedKit === undefined ? target : (rest ?? "");
+const kit = namedKit ?? KITS.find((name) => readKit(name).has(rule));
+if (kit === undefined || !readKit(kit).has(rule)) throw new Error(`No reports for rule "${target}"`);
 
 const reports = [...(readKit(kit).get(rule) ?? [])];
 const labeled = reports.filter(([, { label }]) => label !== "-").length;

@@ -330,12 +330,22 @@ describe("the workflows that leave pull requests out", () => {
     ["checks the scores", "pull_request", "corpus/SCORES.md", ["typescript"]],
     ["runs Go on an analyzer", "pull_request", "kits/go/analyzers/go.mod", ["go"]],
     ["runs Go on its reports", "pull_request", "corpus/reports/go/a.tsv", ["go"]],
-    ["runs both on repository changes", "pull_request", "corpus/repos.json", ["typescript", "go"]],
-    ["runs both on shared code", "pull_request", "corpus/lint.ts", ["typescript", "go"]],
-    ["runs both on the workflow", "pull_request", ".github/workflows/corpus.yml", ["typescript", "go"]],
-    ["runs both on main", "push", "README.md", ["typescript", "go"]],
-    ["runs both by hand", "workflow_dispatch", "README.md", ["typescript", "go"]],
-    ["runs both when Git can't say what changed", "pull_request", "", ["typescript", "go"]],
+    ["runs Python on an analyzer", "pull_request", "kits/python/analyzers/src/coding_kit/cli.py", ["python"]],
+    ["runs Python on its reports", "pull_request", "corpus/reports/python/a.tsv", ["python"]],
+    ["runs Rust on an analyzer", "pull_request", "kits/rust/analyzers/src/cli.rs", ["rust"]],
+    ["runs Rust on its installer", "pull_request", "kits/rust/scripts/install-rust.sh", ["rust"]],
+    ["runs Rust on its reports", "pull_request", "corpus/reports/rust/a.tsv", ["rust"]],
+    ["runs all on repository changes", "pull_request", "corpus/repos.json", ["typescript", "go", "python", "rust"]],
+    ["runs all on shared code", "pull_request", "corpus/lint.ts", ["typescript", "go", "python", "rust"]],
+    [
+      "runs all on the workflow",
+      "pull_request",
+      ".github/workflows/corpus.yml",
+      ["typescript", "go", "python", "rust"],
+    ],
+    ["runs all on main", "push", "README.md", ["typescript", "go", "python", "rust"]],
+    ["runs all by hand", "workflow_dispatch", "README.md", ["typescript", "go", "python", "rust"]],
+    ["runs all when Git can't say what changed", "pull_request", "", ["typescript", "go", "python", "rust"]],
   ])("the corpus %s", (_name, event, changed, kits) => {
     const temp = mkdtempSync(join(tmpdir(), "corpus-"));
     try {

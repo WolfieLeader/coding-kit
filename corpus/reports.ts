@@ -1,8 +1,8 @@
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-export type Kit = "typescript" | "go";
-export const KITS: readonly Kit[] = ["typescript", "go"];
+export type Kit = "typescript" | "go" | "python" | "rust";
+export const KITS: readonly Kit[] = ["typescript", "go", "python", "rust"];
 
 /**
  * `real`: worth acting on. `false`: the code is right. `missed`: was real, and the rule no longer reports it.
@@ -76,8 +76,10 @@ export function readReasons(): Reasons {
 
 export function readKit(kit: Kit): Map<string, Reports> {
   const rules = new Map<string, Reports>();
-  for (const file of readdirSync(join(REPORTS, kit)).toSorted()) {
-    rules.set(file.replace(/\.tsv$/, ""), parseReports(readFileSync(join(REPORTS, kit, file), "utf8")));
+  const dir = join(REPORTS, kit);
+  if (!existsSync(dir)) return rules;
+  for (const file of readdirSync(dir).toSorted()) {
+    rules.set(file.replace(/\.tsv$/, ""), parseReports(readFileSync(join(dir, file), "utf8")));
   }
   return rules;
 }
@@ -149,6 +151,13 @@ export function checkReasons(
   ];
 }
 
+const HEADINGS: Readonly<Record<Kit, string>> = {
+  typescript: "TypeScript",
+  go: "Go",
+  python: "Python",
+  rust: "Rust",
+};
+
 const VERDICTS = {
   noisy: "🔧 noisy",
   unknown: "❔ label it",
@@ -176,7 +185,7 @@ export function renderScores(
       ...score(reports, files[kit].enabled(rule)),
     }));
     rows.sort((a, b) => (b.noise ?? -1) - (a.noise ?? -1) || b.reports - a.reports || (a.rule < b.rule ? -1 : 1));
-    lines.push(`## ${kit === "go" ? "Go" : "TypeScript"}`, "");
+    lines.push(`## ${HEADINGS[kit]}`, "");
     lines.push(`${String(files[kit].total)} files.`, "");
     lines.push(
       "| Rule | Verdict | False per 1,000 files | Reports | Labeled | Real | Dropped |",
