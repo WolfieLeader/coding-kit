@@ -39,14 +39,17 @@ if [ "${1:-}" = installed ]; then
 
 		# Most tools answer --version; go answers version. kubeconform answers
 		# -v alone (pkg/config/config.go:102 at v0.8.0) and reads any other word
-		# as a file to validate.
+		# as a file to validate. cargo-llvm-cov expects its cargo subcommand name first.
+		ok=0
 		if [ "$name" = kubeconform ]; then
-			probe=-v
-		else
-			probe=--version
+			"$bin" -v >/dev/null 2>&1 && ok=1
+		elif [ "$name" = cargo-llvm-cov ]; then
+			"$bin" llvm-cov --version >/dev/null 2>&1 && ok=1
+		elif "$bin" --version >/dev/null 2>&1 || "$bin" version >/dev/null 2>&1; then
+			ok=1
 		fi
 
-		if ! "$bin" "$probe" >/dev/null 2>&1 && ! "$bin" version >/dev/null 2>&1; then
+		if [ "$ok" = 0 ]; then
 			fail "$bin is not installed or does not run"
 		elif [ -n "${2:-}" ] && [ "$(command -v "$bin")" != "$2/$bin" ]; then
 			fail "$bin runs from $(command -v "$bin"), not from $2"
