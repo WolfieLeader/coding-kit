@@ -83,6 +83,8 @@ With `publish-npm.yml` a run on `main` is a release, and whoever can write to th
 4. **Release within two days,** or [npm forgets that setting](https://docs.npmjs.com/trusted-publishers#trusted-publisher-configuration-expiry): merge the version and its `## X.Y.Z` notes in `CHANGELOG.md`, then run `gh workflow run publish-npm.yml --ref main`.
 5. **After it worked,** choose **Require two-factor authentication and disallow tokens** in the package's settings on npm.
 
+The workflow refuses to publish when `main` has moved on since the run started: run it again. If `release` still fails after npm took the version, [the comment at the top of the workflow](templates/publish-npm.yml) says how to finish it.
+
 npm refuses a version that is older than another release, so nobody goes back to it by accident. Don't set `publishConfig.tag` in `package.json`: it turns that check off.
 
 ## What it enforces

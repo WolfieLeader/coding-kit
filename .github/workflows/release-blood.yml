@@ -108,9 +108,27 @@ jobs:
           if [[ "${VERSION%%+*}" == *-* ]]; then
             args+=(--prerelease)
           fi
+          tag_commit() { gh api "repos/$GH_REPO/commits/tags/$tag" --jq .sha; }
+          refuse_unless_tested() {
+            if [ "$1" != "$GITHUB_SHA" ]; then
+              echo "::error::The tag $tag is at $1, not at the tested commit $GITHUB_SHA."
+              exit 1
+            fi
+          }
+          # For a tag that exists GitHub ignores the target, and somebody may have pushed one since the first job.
+          if found=$(tag_commit 2> "$RUNNER_TEMP/tag.log"); then
+            refuse_unless_tested "$found"
+          elif ! grep -qE 'HTTP (404|422)' "$RUNNER_TEMP/tag.log"; then
+            cat "$RUNNER_TEMP/tag.log"
+            echo "::error::GitHub didn't say whether it has the tag $tag."
+            exit 1
+          fi
           # A re-run edits the release it already made instead of failing.
           if gh release view "$tag" > /dev/null 2>&1; then
             gh release edit "$tag" "${args[@]}"
           else
             gh release create "$tag" "${args[@]}"
           fi
+          # Asked again, because a tag can also come between the first answer and the release.
+          found=$(tag_commit)
+          refuse_unless_tested "$found"

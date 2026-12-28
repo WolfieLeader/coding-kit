@@ -24,15 +24,11 @@ import { selectSteps, VERIFY_PARTS } from "./verify.ts";
 const PUBLISH =
   /\b(?:npm|pnpm|yarn) publish\b|\bcargo publish\b|\buv publish\b|\btwine upload\b|\bpypa\/gh-action-pypi-publish@|\bdocker push\b|\bdocker\/build-push-action@|\bdocker (?:buildx )?build\b(?:(?!\n *- )[^])*? --push\b|\bgh release (?:create|edit)\b|proxy\.golang\.org/;
 
-/** The keys of the `on:` block at the given indent, in order. */
+/** What stands at the given indent of the `on:` block, in order: the name of an event, or a line that has no plain one. */
 function triggerKeys(lines: readonly string[], indent: number): string[] {
-  const keys: string[] = [];
-  for (const line of lines) {
-    const depth = line.length - line.trimStart().length;
-    const key = /^([a-z_]+):/.exec(line.trimStart())?.[1];
-    if (depth === indent && key !== undefined) keys.push(key);
-  }
-  return keys;
+  return lines
+    .filter((line) => line.search(/\S/) === indent && line[indent] !== "#")
+    .map((line) => /^([a-z_]+):/.exec(line.slice(indent))?.[1] ?? line.trim());
 }
 
 const ON_MAIN = "    if: github.ref == 'refs/heads/main'";
@@ -55,7 +51,7 @@ function unguardedRelease(text: string): string | undefined {
   const lines = text.split("\n");
   const start = lines.findIndex((line) => /^on:\s*$/.test(line));
   if (start === -1) return "it publishes, and its `on:` is not a block";
-  const end = lines.findIndex((line, i) => i > start && /^\S/.test(line));
+  const end = lines.findIndex((line, i) => i > start && /^[^\s#]/.test(line));
   const events = triggerKeys(lines.slice(start + 1, end === -1 ? undefined : end), 2);
   if (events.join() !== "workflow_dispatch") return `it publishes, and runs on ${events.join(", ")}`;
   const jobs = [...jobBlocks(text)];
@@ -219,6 +215,11 @@ describe("release workflows", () => {
     ["a push beside a run by hand", "on:\n  workflow_dispatch:\n  push:\n", "runs on workflow_dispatch, push"],
     ["a call from another workflow", "on:\n  workflow_dispatch:\n  workflow_call:\n", "workflow_call"],
     ["an `on:` in one line", "on: push\n", "its `on:` is not a block"],
+    ["an event in double quotes", 'on:\n  workflow_dispatch:\n  "push":\n', 'runs on workflow_dispatch, "push":'],
+    ["an event in single quotes", "on:\n  workflow_dispatch:\n  'push':\n", "runs on workflow_dispatch, 'push':"],
+    ["an event with a space after it", "on:\n  workflow_dispatch:\n  push :\n", "runs on workflow_dispatch, push :"],
+    ["an event in YAML's long form", "on:\n  workflow_dispatch:\n  ? push\n", "runs on workflow_dispatch, ? push"],
+    ["an event after a comment", "on:\n  workflow_dispatch:\n# Too.\n  push:\n", "runs on workflow_dispatch, push"],
   ])("flags a publish on %s", (_name, on, why) => {
     expect(unguardedRelease(`${on}jobs:\n  release:\n${ON_MAIN}\n    steps:\n      - run: cargo publish\n`)).toContain(
       why,
@@ -239,6 +240,13 @@ describe("release workflows", () => {
     expect(unguardedRelease(`${on}jobs: # all\n${build}  release:\n    run: cargo publish\n`)).toBe(
       "it publishes, and its jobs can't be read",
     );
+  });
+
+  it("reads no event in a comment or in the inputs of a run by hand", () => {
+    const on = "on:\n  # push:\n  workflow_dispatch: # by hand\n    inputs:\n      push:\n        type: string\n\n";
+    expect(
+      unguardedRelease(`${on}jobs:\n  release:\n${ON_MAIN}\n    steps:\n      - run: cargo publish\n`),
+    ).toBeUndefined();
   });
 
   it("leaves a workflow that publishes nothing alone", () => {
@@ -458,6 +466,27 @@ function withTemp(use: (temp: string) => void): void {
 }
 
 const RELEASED = "Refuse a version that is already released";
+const WRITE = "Create or update GitHub Release";
+const MOVED = "Refuse to publish when main has moved on";
+
+/**
+ * Stands in for `gh`. A release exists when EXISTS is 0. The tag TAG is at the commit BEFORE, and at AFTER once a
+ * release was written; with no commit there, GitHub answers with ANSWER. Writing a release prints the arguments.
+ */
+const GH = String.raw`#!/bin/sh
+case "$1 $2" in
+  "release view") exit "$EXISTS" ;;
+  "release create" | "release edit")
+    touch "$RUNNER_TEMP/written"
+    printf '%s\n' "$@"
+    exit ;;
+esac
+[ "$*" = "api repos/example/app/commits/tags/$TAG --jq .sha" ] || exit 9
+[ -e "$RUNNER_TEMP/written" ] && BEFORE=$AFTER
+[ -n "$BEFORE" ] || { echo "gh: $ANSWER" >&2; exit 1; }
+echo "$BEFORE"
+`;
+const NO_TAG = "No commit found for SHA: tags/v1.2.3 (HTTP 422)";
 
 describe.each(RELEASES)("%s", (workflow) => {
   const text = () => readFileSync(join(root, workflow), "utf8");
@@ -530,6 +559,42 @@ describe.each(RELEASES)("%s", (workflow) => {
     });
   });
 
+  // GitHub ignores the target of a release whose tag exists, and anyone who can write may push that tag during a run.
+  it.each<[string, Record<string, string>, number, string, boolean]>([
+    ["passes a tag that the release makes", {}, 0, "", true],
+    ["passes a tag that an earlier run made", { BEFORE: "abc123", EXISTS: "0" }, 0, "", true],
+    ["passes when GitHub answers 404 for no tag", { ANSWER: "Not Found (HTTP 404)" }, 0, "", true],
+    ["refuses a tag that points elsewhere", { BEFORE: "bad456" }, 1, "is at bad456, not at", false],
+    ["refuses to edit its release too", { BEFORE: "bad456", EXISTS: "0" }, 1, "is at bad456, not at", false],
+    ["refuses when GitHub gives no answer", { ANSWER: "Server Error (HTTP 500)" }, 1, "didn't say", false],
+    ["fails when the tag came from elsewhere meanwhile", { AFTER: "bad456" }, 1, "is at bad456, not at", true],
+    ["fails when no tag came", { AFTER: "" }, 1, "", true],
+  ])("%s", (_name, state, status, refusal, isWritten) => {
+    withTemp((temp) => {
+      writeFileSync(join(temp, "gh"), GH, { mode: 0o755 });
+      const module = "kits/go/validate";
+      const tag = /^ {10}tag="(.+)"$/m.exec(text())?.[1]?.replace("$MODULE", module).replace("$VERSION", "1.2.3") ?? "";
+      const release = {
+        MODULE: module,
+        VERSION: "1.2.3",
+        GH_REPO: "example/app",
+        GITHUB_SHA: "abc123",
+      };
+      const github = {
+        TAG: tag,
+        EXISTS: "1",
+        BEFORE: "",
+        AFTER: "abc123",
+        ANSWER: NO_TAG,
+        ...state,
+      };
+      const run = runStep(workflow, WRITE, temp, { ...release, ...github });
+      expect(run.status, run.stdout + run.stderr).toBe(status);
+      expect(run.stdout).toContain(refusal);
+      expect(existsSync(join(temp, "written"))).toBe(isWritten);
+    });
+  });
+
   it("starts with no rights, keeps no token on disk, and writes only after its first job", () => {
     expect(text()).toMatch(/^permissions: \{\}$/m);
     expect(text().match(/persist-credentials: false/g)).toHaveLength(text().match(/actions\/checkout@/g)?.length ?? 0);
@@ -585,6 +650,35 @@ describe("the version of a release", () => {
     });
   });
 
+  // https://go.dev/ref/mod#major-version-suffixes, and Go takes the build metadata off a version it is asked for.
+  it.each([
+    ["example.com/kit", "1.2.3", undefined],
+    ["example.com/kit", "0.1.0-rc.1", undefined],
+    ["example.com/kit/v2", "2.0.0", undefined],
+    ["example.com/kit/v12", "12.1.0-rc.1", undefined],
+    ["example.com/kit", "0.4.0+a-b", "build metadata"],
+    ["example.com/kit/v2", "2.0.0-rc.1+b", "build metadata"],
+    ["example.com/kit", "2.0.0", "has to end in /v2"],
+    ["example.com/kit", "10.0.0", "has to end in /v10"],
+    ["example.com/kit/v2", "3.0.0", "has to end in /v3"],
+    ["example.com/kit/v22", "2.0.0", "has to end in /v2"],
+    ["example.com/kitv2", "2.0.0", "has to end in /v2"],
+  ])("release-go.yml checks that Go can serve %s at %s", (goModule, version, refusal) => {
+    withTemp((temp) => {
+      const dir = "kits/go/kit";
+      mkdirSync(join(temp, dir), { recursive: true });
+      mkdirSync(join(temp, ".github/scripts"), { recursive: true });
+      copyFileSync(join(root, ".github/scripts/release-notes.ts"), join(temp, ".github/scripts/release-notes.ts"));
+      writeFileSync(join(temp, dir, "go.mod"), `module ${goModule}\n`);
+      writeFileSync(join(temp, dir, "CHANGELOG.md"), `## ${version}\n\n- New.\n`);
+      const env = { MODULE: dir, INPUT_VERSION: "", GOWORK: "off" };
+      const run = runStep(".github/workflows/release-go.yml", read, temp, env);
+      expect(run.status, run.stdout + run.stderr).toBe(refusal === undefined ? 0 : 1);
+      expect(run.stdout).toContain(refusal ?? "");
+      expect(existsSync(join(temp, "output"))).toBe(refusal === undefined);
+    });
+  });
+
   it.each([
     ["publish.yml", "kits/typescript/coding-kit", "package.json", '{ "version": "1.2.3" }'],
     ["release-blood.yml", "kits/blood", "package.blood", 'Package {\n    version: "1.2.3"\n}\n'],
@@ -637,16 +731,10 @@ it("release-blood.yml runs the Blood kit's checks as a pull request does", () =>
 it.each([
   [".github/workflows/publish.yml", "", "v", "0.4.0", "coding-kit@0.4.0"],
   [".github/workflows/publish.yml", "", "v", "0.5.0-rc.1", "coding-kit@0.5.0-rc.1"],
+  [".github/workflows/publish.yml", "", "v", "0.4.0+a-b", "coding-kit@0.4.0+a-b"],
   [".github/workflows/release-blood.yml", "", "kits/blood/v", "0.4.0", "coding-kit-blood@v0.4.0"],
   [".github/workflows/release-blood.yml", "", "kits/blood/v", "0.5.0-rc.1", "coding-kit-blood@v0.5.0-rc.1"],
   [".github/workflows/release-go.yml", "kits/go/analyzers", "kits/go/analyzers/v", "0.4.0", "coding-kit-go@v0.4.0"],
-  [
-    ".github/workflows/release-go.yml",
-    "kits/go/analyzers",
-    "kits/go/analyzers/v",
-    "0.4.0+a-b",
-    "coding-kit-go@v0.4.0+a-b",
-  ],
   [
     ".github/workflows/release-go.yml",
     "kits/go/validate",
@@ -666,14 +754,19 @@ it.each([
   [TEMPLATE, "", "v", "0.5.0-rc.1", "v0.5.0-rc.1"],
 ])("%s %s releases the tag %s%s as %s, on the commit that it checked", (workflow, module, prefix, version, title) => {
   withTemp((temp) => {
-    // `gh release view` fails until EXISTS is set, and any other command prints its arguments.
-    writeFileSync(join(temp, "gh"), '#!/bin/sh\n[ "$2" = view ] && exit "${EXISTS:-1}"\nprintf "%s\\n" "$@"\n', {
-      mode: 0o755,
-    });
-    const release = (exists: Record<string, string>) => {
-      const env = { MODULE: module, VERSION: version, GITHUB_SHA: "abc123", ...exists };
-      const run = runStep(workflow, "Create or update GitHub Release", temp, env);
-      expect(run.status, run.stderr).toBe(0);
+    writeFileSync(join(temp, "gh"), GH, { mode: 0o755 });
+    const release = (state: Record<string, string>) => {
+      rmSync(join(temp, "written"), { force: true });
+      const github = { TAG: `${prefix}${version}`, AFTER: "abc123", ANSWER: NO_TAG, ...state };
+      const env = {
+        MODULE: module,
+        VERSION: version,
+        GH_REPO: "example/app",
+        GITHUB_SHA: "abc123",
+        ...github,
+      };
+      const run = runStep(workflow, WRITE, temp, env);
+      expect(run.status, run.stdout + run.stderr).toBe(0);
       return run.stdout.trim().split("\n");
     };
     const isNpm = prefix === "v";
@@ -688,8 +781,8 @@ it.each([
       join(temp, ...(workflow === TEMPLATE ? ["package"] : []), "notes.md"),
       ...(version.includes("-rc") ? ["--prerelease"] : []),
     ];
-    expect(release({})).toEqual(["release", "create", ...want]);
-    expect(release({ EXISTS: "0" })).toEqual(["release", "edit", ...want]);
+    expect(release({ EXISTS: "1", BEFORE: "" })).toEqual(["release", "create", ...want]);
+    expect(release({ EXISTS: "0", BEFORE: "abc123" })).toEqual(["release", "edit", ...want]);
   });
 });
 
@@ -793,11 +886,42 @@ describe.each([".github/workflows/publish.yml", TEMPLATE])("%s", (workflow) => {
     });
   });
 
-  it("publishes from the npm environment, with no checkout and no other right than its identity", () => {
+  // The `release` job can't make the tag of a commit whose workflows differ from main's, and npm keeps the version.
+  it("asks for the head of main right before it publishes", () => {
+    const publish = jobBlocks(readFileSync(join(root, workflow), "utf8")).get("publish") ?? "";
+    const steps = publish.split(/^ {6}- /m).slice(-2);
+    expect(steps.map((step) => /^name: (.+)$/m.exec(step)?.[1])).toEqual([MOVED, "Publish with OIDC provenance"]);
+    expect(steps[0]).not.toMatch(/^ {8}(?:if|continue-on-error):/m);
+  });
+
+  it.each([
+    ["passes while main is at the tested commit", "abc123", 0, ""],
+    ["refuses when main moved on", "def456", 1, "main is at def456 now, and this run tested abc123"],
+    ["refuses when GitHub gives no answer", "", 2, ""],
+  ])("%s", (_name, head, status, refusal) => {
+    withTemp((temp) => {
+      const stub = (args: string, answer: string) =>
+        `#!/bin/sh\n[ "$*" = "${args}" ] || exit 9\n[ -n "$HEAD" ] || exit 2\nprintf '${answer}' "$HEAD"\n`;
+      const url = "https://github.com/example/app.git";
+      const git = stub(`ls-remote --exit-code ${url} refs/heads/main`, String.raw`%s\trefs/heads/main\n`);
+      const gh = stub("api repos/example/app/commits/heads/main --jq .sha", String.raw`%s\n`);
+      for (const [tool, script] of Object.entries({ git, gh })) {
+        writeFileSync(join(temp, tool), script, { mode: 0o755 });
+      }
+      const env = { HEAD: head, GITHUB_REPOSITORY: "example/app", GITHUB_SHA: "abc123" };
+      const run = runStep(workflow, MOVED, temp, env);
+      expect(run.status, run.stdout + run.stderr).toBe(status);
+      expect(run.stdout).toContain(refusal);
+    });
+  });
+
+  it("publishes from the npm environment, with no checkout and no right that it doesn't need", () => {
     const jobs = jobBlocks(readFileSync(join(root, workflow), "utf8"));
     const publish = jobs.get("publish") ?? "";
     expect(publish).toContain("\n    environment: npm\n");
-    expect(publish).toMatch(/^ {4}permissions:\n {6}id-token: write .*\n {4}env:$/m);
+    const rights = /^ {4}permissions:\n((?: {6}.+\n)+) {4}env:$/m.exec(publish)?.[1]?.match(/[a-z-]+: [a-z]+(?= #)/g);
+    // A copy of the template may be in a private repository, where nobody reads main without a right.
+    expect(rights).toEqual(["id-token: write", ...(workflow === TEMPLATE ? ["contents: read"] : [])]);
     expect(publish).not.toContain("actions/checkout@");
     expect([...jobs].filter(([, job]) => job.includes("id-token: write")).map(([id]) => id)).toEqual(["publish"]);
   });

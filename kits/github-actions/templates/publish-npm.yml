@@ -9,6 +9,11 @@ name: Publish npm
 #   repository code or runs package scripts, verifies the packed tarball manifest as data,
 #   and publishes directly via npm Trusted Publishing (--provenance).
 # - `release` writes the GitHub Release from that changelog section, which creates the tag `v<version>`.
+# GitHub lets no workflow token make a release whose commit has other workflow files than main has now. So `publish`
+# refuses when main has moved on since the run started. If main moves right after that, and `release` fails while npm
+# has the version, don't run it all again. A maintainer whose token has the `workflow` scope finishes it, with the
+# changelog section in a file:
+#   gh release create v<version> --target <sha> --title v<version> --notes-file <file>
 # Whoever runs it from another branch runs that branch's copy of this file, so the `if:` below stops mistakes. What
 # stops an attacker is the `npm` environment: let only `main` deploy to it.
 on:
@@ -160,6 +165,7 @@ jobs:
     environment: npm
     permissions:
       id-token: write # Required for npm OIDC Trusted Publishing and provenance attestation.
+      contents: read # Required to ask where main is, in a private repository.
     env:
       VERSION: ${{ needs.build.outputs.version }}
     steps:
@@ -203,6 +209,16 @@ jobs:
             exit 1
           fi
           echo "Publishing $pkg_name@$pkg_version from $(basename "$tarball")." >> "$GITHUB_STEP_SUMMARY"
+      - name: Refuse to publish when main has moved on
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The `release` job couldn't make the tag then, if a workflow changed, and npm would already have the version.
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/heads/main" --jq .sha)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::error::main is at $head now, and this run tested $GITHUB_SHA. Run the workflow again on main."
+            exit 1
+          fi
       - name: Publish with OIDC provenance
         run: |
           tarball=$(find "$RUNNER_TEMP/package" -maxdepth 1 -name '*.tgz' -print -quit)
@@ -241,9 +257,27 @@ jobs:
           if [[ "${VERSION%%+*}" == *-* ]]; then
             args+=(--prerelease)
           fi
+          tag_commit() { gh api "repos/$GH_REPO/commits/tags/$tag" --jq .sha; }
+          refuse_unless_tested() {
+            if [ "$1" != "$GITHUB_SHA" ]; then
+              echo "::error::The tag $tag is at $1, not at the tested commit $GITHUB_SHA."
+              exit 1
+            fi
+          }
+          # For a tag that exists GitHub ignores the target, and somebody may have pushed one since the first job.
+          if found=$(tag_commit 2> "$RUNNER_TEMP/tag.log"); then
+            refuse_unless_tested "$found"
+          elif ! grep -qE 'HTTP (404|422)' "$RUNNER_TEMP/tag.log"; then
+            cat "$RUNNER_TEMP/tag.log"
+            echo "::error::GitHub didn't say whether it has the tag $tag."
+            exit 1
+          fi
           # A re-run edits the release it already made instead of failing.
           if gh release view "$tag" > /dev/null 2>&1; then
             gh release edit "$tag" "${args[@]}"
           else
             gh release create "$tag" "${args[@]}"
           fi
+          # Asked again, because a tag can also come between the first answer and the release.
+          found=$(tag_commit)
+          refuse_unless_tested "$found"
