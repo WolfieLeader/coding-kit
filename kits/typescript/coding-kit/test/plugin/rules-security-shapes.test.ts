@@ -77,6 +77,30 @@ tester.run("require-token-checks (a real signature, from anyone)", getRule("requ
     `import { jwtVerify, SignJWT } from "jose"; const session = (id) => new SignJWT({ id }).setProtectedHeader(HEADER).setExpirationTime("1h").sign(key); const reset = (id) => new SignJWT({ id }).setProtectedHeader(HEADER).setExpirationTime("1h").sign(key); const { payload } = await jwtVerify(token, key);`,
     // `sub` says who the token is about, and not who made it.
     jose("const { payload } = await jwtVerify(token, key); if (payload.sub !== user.id) return deny();"),
+    // What a comment says, no code does.
+    jose("// Another service calls new SignJWT(claims).\nconst { payload } = await jwtVerify(token, key);"),
+    jose("/* new SignJWT */ const { payload } = await jwtVerify(token, key);"),
+    // The type of something else, and a type that nobody compares.
+    jose('const { payload } = await jwtVerify(token, key); if (event.type !== "message") return;'),
+    jose("const { payload } = await jwtVerify(token, key); return { type: payload.type };"),
+    jose(
+      "const Claims = z.object({ iss: z.string() }); const claims = Claims.parse((await jwtVerify(token, key)).payload);",
+    ),
+    // Every app of the provider can have an `access` token.
+    jose(
+      'const { payload } = await jwtVerify(token, createRemoteJWKSet(url)); if (payload.type !== "access") return deny();',
+    ),
+    ...[
+      "class Auth { jwks = createRemoteJWKSet(url); read(token) { return jwtVerify(token, this.jwks, RS256); } }",
+      "class Auth { #jwks = createRemoteJWKSet(url); read(token) { return jwtVerify(token, this.#jwks, RS256); } }",
+      "class Auth { constructor(url) { this.jwks = createRemoteJWKSet(url); } read(token) { return jwtVerify(token, this.jwks, RS256); } }",
+      "class Auth { get jwks() { return createRemoteJWKSet(url); } read(token) { return jwtVerify(token, this.jwks, RS256); } }",
+      "class Auth { get jwks() { this.kept ??= createRemoteJWKSet(url); return this.kept; } read(token) { return jwtVerify(token, this.jwks, RS256); } }",
+      "class Auth { getKeys() { return createRemoteJWKSet(url); } read(token) { return jwtVerify(token, this.getKeys(), RS256); } }",
+      "let kept; function getKeys() { kept ??= createRemoteJWKSet(url); return kept; } const read = (token) => jwtVerify(token, getKeys(), RS256);",
+      "const auth = { get jwks() { return createRemoteJWKSet(url); } }; const read = (token) => jwtVerify(token, auth.jwks, RS256);",
+      "const auth = { jwks: createRemoteJWKSet(url) }; const read = (token) => jwtVerify(token, auth.jwks, RS256);",
+    ].map((code) => jose(`const RS256 = { algorithms: ["RS256"] }; ${code}`)),
   ]),
   valid: [
     jose("await jwtVerify(token, key, { issuer: ISSUER, audience: AUDIENCE, algorithms: ['RS256'] });"),
@@ -93,10 +117,48 @@ tester.run("require-token-checks (a real signature, from anyone)", getRule("requ
     // Compared by hand.
     jose("const { payload } = await jwtVerify(token, key); if (payload.iss !== ISSUER) return deny();"),
     jose("const { payload: { aud } } = await jwtVerify(token, key); if (aud !== AUDIENCE) return deny();"),
+    // One kind of token is no other: a reset link opens no session.
+    jose('const { payload } = await jwtVerify(token, key); if (payload.type !== "access") return deny();'),
+    jose('const { payload } = await jwtVerify(token, key); if ("access" !== payload["type"]) return deny();'),
+    jose(
+      'const { payload } = await jwtVerify(token, key); const { type } = payload; if (type !== "access") return deny();',
+    ),
+    jose('const { payload: { purpose } } = await jwtVerify(token, key); if (purpose !== "reset") return deny();'),
+    jose('const claims = (await jwtVerify(token, key)).payload; if (claims.token_use !== "access") return deny();'),
+    // The schema compares it.
+    ...[
+      'const Claims = z.object({ iss: z.literal("https://auth.example.com"), sub: z.string() }); const read = async (token) => Claims.parse((await jwtVerify(token, key)).payload);',
+      "const Claims = z.object({ iss: z.literal(ISSUER) }); const read = async (token) => { const { payload } = await jwtVerify(token, createRemoteJWKSet(url)); return Claims.safeParse(payload); };",
+      'const Claims = z.object({ type: z.literal("access") }); const read = async (token) => Claims.parse((await jwtVerify(token, key)).payload);',
+      "const Claims = v.object({ aud: v.literal(AUDIENCE) }); const read = async (token) => v.parse(Claims, (await jwtVerify(token, key)).payload);",
+    ].map((code) => jose(code)),
+    // The app's own keys, wherever they are kept.
+    jose(
+      'class Auth { keys = importKey(secret); read(token) { return jwtVerify(token, this.keys, { algorithms: ["HS256"] }); } }',
+    ),
+    jose(
+      "class Auth { jwks = createRemoteJWKSet(url); read(token) { return jwtVerify(token, this.jwks, { issuer: ISSUER }); } }",
+    ),
     // Reads which key to check with.
     'import { decodeProtectedHeader, jwtVerify } from "jose"; const { kid } = decodeProtectedHeader(token); await jwtVerify(token, keys.get(kid), { issuer: ISSUER });',
     jose("const { iss } = decodeJwt(token); await jwtVerify(token, keyOf(iss));"),
     'import { jwtVerify } from "./tokens.ts"; await jwtVerify(token, key);',
+  ],
+});
+
+tester.run("require-token-checks (a check that only a comment has)", getRule("require-token-checks"), {
+  invalid: [
+    ...reported("openCallback", [
+      '// TODO: compare the state.\nbody.set("grant_type", "authorization_code");',
+      '/* no code_verifier yet */ const body = new URLSearchParams({ grant_type: "authorization_code", code });',
+    ]),
+    ...reported("unverified", [
+      jose("// The page keeps it in window.name, and not in localStorage.token.\nconst { sub } = decodeJwt(token);"),
+    ]),
+  ],
+  valid: [
+    'if (state !== kept) return deny(); body.set("grant_type", "authorization_code");',
+    jose("const { sub } = decodeJwt(localStorage.token);"),
   ],
 });
 
@@ -126,6 +188,13 @@ const hono = (code: string): string => `import { Hono } from "hono"; const app =
 const files = (code: string): string =>
   `import { Hono } from "hono"; import { serveStatic } from "@hono/node-server/serve-static"; const app = new Hono(); ${code}`;
 
+/** A Hono step that sends `value` as the allowed origin, with credentials. */
+const cors = (value: string, before = ""): string =>
+  `app.use(async (c, next) => { ${before} c.header("Access-Control-Allow-Origin", ${value}); c.header("Access-Control-Allow-Credentials", "true"); await next(); });`;
+/** The same on `node:http`, with both headers between `open` and `close`. */
+const node = (value: string, before = "", open = "", close = ""): string =>
+  `createServer((req, res) => { ${before} ${open} res.setHeader("Access-Control-Allow-Origin", ${value}); res.setHeader("Access-Control-Allow-Credentials", "true"); ${close} });`;
+
 tester.run("hono-security-and-rpc (CORS headers written by hand)", getRule("hono-security-and-rpc"), {
   invalid: reported("echoedCorsOrigin", [
     hono(
@@ -141,6 +210,37 @@ tester.run("hono-security-and-rpc (CORS headers written by hand)", getRule("hono
     'export const corsOf = (request) => ({ "Access-Control-Allow-Origin": request.headers.get("Origin") ?? "", "Access-Control-Allow-Credentials": "true" });',
     'createServer((req, res) => { res.setHeader("Access-Control-Allow-Origin", req.headers.origin); res.setHeader("Access-Control-Allow-Credentials", true); });',
     'createServer((req, res) => { res.setHeader("Access-Control-Allow-Origin", req.headers["origin"] || "*"); res.setHeader("Access-Control-Allow-Credentials", "true"); });',
+    hono(cors('c.req.raw.headers.get("Origin")')),
+    hono(cors("origin", 'const origin = c.req.raw.headers.get("Origin");')),
+    hono(cors('origin ? origin : "*"', 'const origin = c.req.header("Origin");')),
+    hono(cors('origin === undefined ? "*" : origin', 'const origin = c.req.header("Origin");')),
+    hono(cors("allowed", 'const origin = c.req.header("Origin"); const allowed = origin ? origin : "*";')),
+    ...[
+      "const { origin } = req.headers;",
+      "const { origin: sent } = req.headers; const origin = sent;",
+      'const { origin = "*" } = req.headers;',
+      "const { headers: { origin } } = req;",
+      "const { headers } = req; const { origin } = headers;",
+      // Each of them asks whether there is one.
+      "const { origin } = req.headers; if (!origin) return;",
+      "const { origin } = req.headers; if (origin === undefined || origin.length === 0) return;",
+      'const { origin } = req.headers; if (typeof origin !== "string") return;',
+      // One refused site leaves every other one.
+      'const { origin } = req.headers; if (origin === "https://evil.example") return;',
+      // It asks, and goes on.
+      "const { origin } = req.headers; if (!ALLOWED.has(origin)) console.warn(origin);",
+      "const { origin } = req.headers; if (!ALLOWED.has(req.url)) return;",
+      // This `origin` is a part of something else.
+      "const { origin } = req.headers; if (isOpen(settings.origin)) return;",
+      "const { origin } = req.headers; if (!isOpen({ origin: 1 })) return;",
+      'const { origin } = req.headers; switch (req.method) { case "GET": break; default: return; }',
+    ].map((before) => node("origin", before)),
+    node(
+      "origin",
+      "const { origin } = req.headers;",
+      'switch (origin) { case "https://a.example": break; default: ',
+      "}",
+    ),
   ]),
   valid: [
     hono(
@@ -150,6 +250,37 @@ tester.run("hono-security-and-rpc (CORS headers written by hand)", getRule("hono
       'app.use(async (c, next) => { const origin = c.req.header("Origin"); if (!ALLOWED.includes(origin)) return next(); c.header("Access-Control-Allow-Origin", origin); c.header("Access-Control-Allow-Credentials", "true"); await next(); });',
     ),
     'const allowed = (request) => { const origin = request.headers.get("origin"); return LIST.includes(origin) ? origin : null; }; export const corsOf = (request) => ({ "Access-Control-Allow-Origin": allowed(request), "Access-Control-Allow-Credentials": "true" });',
+    // Any question about the text of it is a list, or a pattern.
+    ...[
+      "if (!ALLOWED.some((site) => site === origin)) return;",
+      "if (!ALLOWED.find((site) => site === origin)) return;",
+      "if (ALLOWED.indexOf(origin) === -1) return;",
+      "if (ALLOWED.indexOf(origin) < 0) return;",
+      "if (!/^https:\\/\\/[a-z]+\\.example\\.com$/.test(origin)) return;",
+      'if (!origin.endsWith(".example.com")) return;',
+      'if (!origin || !new URL(origin).hostname.endsWith(".example.com")) return;',
+      "if (!(origin in SITES)) return;",
+      "if (!SITES[origin]) return;",
+      "if (!isTrusted(origin)) return;",
+      "const isKnown = ALLOWED.some((site) => origin.startsWith(site)); if (!isKnown) return;",
+      'if (origin !== "https://app.example.com") return;',
+      'switch (origin) { case "https://a.example": case "https://b.example": break; default: return; }',
+      "assertAllowed(origin);",
+    ].map((check) => node("origin", `const origin = req.headers.origin; ${check}`)),
+    ...[
+      ["if (ALLOWED.some((site) => site === origin)) {", "}"],
+      ["for (const site of ALLOWED) if (site === origin) {", "}"],
+      ['switch (origin) { case "https://a.example": case "https://b.example":', "}"],
+      ["if (origin === undefined || ALLOWED.some((site) => site === origin)) {", "}"],
+    ].map(([open = "", close]) => node("origin", "const origin = req.headers.origin;", open, close)),
+    hono(cors('ALLOWED.some((site) => site === origin) ? origin : ""', 'const origin = c.req.header("Origin");')),
+    hono(cors('PATTERN.test(c.req.raw.headers.get("Origin")) ? c.req.raw.headers.get("Origin") : ""')),
+    // Every site can read what is open, and only a listed one what is not.
+    'createServer((req, res) => { const { origin } = req.headers; res.setHeader("Access-Control-Allow-Origin", origin); if (ALLOWED.some((site) => site === origin)) res.setHeader("Access-Control-Allow-Credentials", "true"); });',
+    // The origin of something else.
+    node("origin", "const { origin } = settings;"),
+    node("headers.origin", 'const headers = { origin: "https://app.example.com" };'),
+    node('cache.get("origin")'),
     // Without credentials it shows what anyone can load anyway.
     'createServer((req, res) => { res.setHeader("Access-Control-Allow-Origin", req.headers.origin ?? "*"); });',
     'createServer((req, res) => { res.setHeader("Access-Control-Allow-Origin", req.headers.origin); res.setHeader("Access-Control-Allow-Credentials", "false"); });',
@@ -200,6 +331,8 @@ tester.run("hono-security-and-rpc (every file of the project)", getRule("hono-se
   ],
 });
 
+const serialize = (code: string): string => `import { serialize } from "cookie"; ${code}`;
+
 tester.run(
   "require-secure-cookie-flags (flags that come from somewhere else)",
   getRule("require-secure-cookie-flags"),
@@ -211,11 +344,18 @@ tester.run(
       'const base = { httpOnly: true, secure: false, sameSite: "Lax" }; setCookie(c, "session", id, { ...base });',
       'import { serialize } from "cookie"; c.header("Set-Cookie", serialize("session", id));',
       'import { serialize } from "hono/utils/cookie"; c.header("Set-Cookie", serialize("session", id, { httpOnly: true }));',
-      'c.header("Set-Cookie", serialize("session", id, { path: "/", secure: true }));',
+      serialize('c.header("Set-Cookie", serialize("session", id, { path: "/", secure: true }));'),
+      'import { serialize as write } from "cookie"; c.header("Set-Cookie", write("session", id, { path: "/" }));',
+      'const { serialize } = require("cookie"); c.header("Set-Cookie", serialize("session", id, { path: "/" }));',
+      'import cookie from "cookie"; c.header("Set-Cookie", cookie.serialize("session", id, { path: "/" }));',
       'import * as cookie from "cookie"; res.setHeader("Set-Cookie", [cookie.serialize("session", id, { path: "/" })]);',
       'import { generateCookie } from "hono/cookie"; const value = generateCookie("session", id, { path: "/" }); c.header("Set-Cookie", value);',
-      'return new Response(null, { headers: { "Set-Cookie": serialize("session", id, { path: "/" }) } });',
+      serialize('return new Response(null, { headers: { "Set-Cookie": serialize("session", id, { path: "/" }) } });'),
       'import { stringifySetCookie } from "cookie"; c.header("Set-Cookie", stringifySetCookie({ name: "session", value: id }));',
+      // It is copied from here, and stays as it is.
+      'const base = { path: "/" }; const all = Object.assign({}, base); setCookie(c, "session", id, { ...base });',
+      'const base = { path: "/" }; Object.freeze(base); setCookie(c, "session", id, { ...base });',
+      'const base = { path: "/" }; log(base); setCookie(c, "session", id, base);',
     ]),
     valid: [
       'const base = { httpOnly: true, secure: true, sameSite: "Lax" }; setCookie(c, "session", id, { ...base, maxAge: 3600 });',
@@ -227,12 +367,23 @@ tester.run(
       'setCookie(c, "session", id, { path: "/", ...(isProd ? strict : loose) });',
       'const base = { path: "/" }; base.httpOnly = true; setCookie(c, "session", id, { ...base });',
       'const base = { path: "/", ...given }; setCookie(c, "session", id, { ...base });',
-      'c.header("Set-Cookie", serialize("session", id, { httpOnly: true, secure: true, sameSite: "Lax" }));',
-      'c.header("Set-Cookie", serialize("session", id, options));',
-      'c.header("Set-Cookie", serialize("session", "", { maxAge: 0 }));',
-      'c.header("Set-Cookie", serialize("theme", theme));',
+      'const base = { path: "/" }; Object.assign(base, flags); setCookie(c, "session", id, { ...base });',
+      'const base = { path: "/" }; Object.assign(base, flags); setCookie(c, "session", id, base);',
+      'const base = { path: "/" }; base.httpOnly = true; base.secure = true; base.sameSite = "Lax"; setCookie(c, "session", id, base);',
+      'const base = { path: "/" }; Object.defineProperty(base, "httpOnly", FLAG); setCookie(c, "session", id, { ...base });',
+      'const base = { path: "/" }; merge(base, flags); setCookie(c, "session", id, { ...base });',
+      serialize('c.header("Set-Cookie", serialize("session", id, { httpOnly: true, secure: true, sameSite: "Lax" }));'),
+      serialize('c.header("Set-Cookie", serialize("session", id, options));'),
+      serialize('c.header("Set-Cookie", serialize("session", "", { maxAge: 0 }));'),
+      serialize('c.header("Set-Cookie", serialize("theme", theme));'),
+      // Another library's own cookie, which has its flags in it, and a helper that sets them.
+      'import { lucia } from "./auth.ts"; c.header("Set-Cookie", lucia.createSessionCookie(id).serialize());',
+      'c.header("Set-Cookie", lucia.createSessionCookie(session.id).serialize());',
+      'import { Cookies } from "effect/http"; res.setHeader("Set-Cookie", Cookies.serializeCookie(cookie));',
+      'import { serialize } from "./cookies.ts"; c.header("Set-Cookie", serialize("session", id));',
+      'import { serializeCookie } from "../lib/cookies.ts"; c.header("Set-Cookie", serializeCookie("session", id, { path: "/" }));',
       'const serialize = (name, value) => `${name}=${value}; HttpOnly; Secure; SameSite=Lax`; c.header("Set-Cookie", serialize("session", id));',
-      'c.header("X-Text", serialize("session", id));',
+      serialize('c.header("X-Text", serialize("session", id));'),
       'c.header("Set-Cookie", makeCookie("session", id));',
     ],
   },
@@ -260,6 +411,10 @@ tester.run("no-weak-crypto (a signature without HMAC)", getRule("no-weak-crypto"
     ),
     'const signature = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret + body));',
     'const signature = new Bun.CryptoHasher("sha256").update(secret + body).digest("hex");',
+    nodeCrypto(
+      "createHash",
+      'const signature = createHash(isNew ? "sha3-256" : "sha256").update(secret + body).digest();',
+    ),
   ]),
   valid: [
     nodeCrypto("createHmac", 'const signature = createHmac("sha256", secret).update(body).digest("hex");'),
@@ -276,6 +431,12 @@ tester.run("no-weak-crypto (a signature without HMAC)", getRule("no-weak-crypto"
     nodeCrypto("createHash", 'const etag = createHash("sha256").update(head + body).digest("hex");'),
     "const signature = sha256(body);",
     "const signature = sha256(head + body);",
+    // Nobody can add to a SHA-3: it keeps part of its state to itself.
+    nodeCrypto("createHash", 'const signature = createHash("sha3-256").update(secret + body).digest("hex");'),
+    nodeCrypto("createHash", 'const signature = createHash("SHA3-512").update(secret).update(body).digest("hex");'),
+    nodeCrypto("hash", 'const signature = hash("sha3-256", secret + body);'),
+    'const signature = new Bun.CryptoHasher("sha3-256").update(secret + body).digest("hex");',
+    'const signature = await crypto.subtle.digest("SHA3-256", new TextEncoder().encode(secret + body));',
   ],
 });
 
@@ -294,6 +455,7 @@ tester.run("no-weak-crypto (a salt written in the code)", getRule("no-weak-crypt
       'argon2Sync("argon2id", { message: password, nonce: "0123456789abcdef", parallelism: 1, tagLength: 64, memory: 65536, passes: 3 });',
     ),
     'import argon2 from "argon2"; const hash = await argon2.hash(password, { salt: Buffer.from("0123456789abcdef") });',
+    nodeCrypto("scryptSync", 'const { password } = await c.req.json(); const hash = scryptSync(password, "salt", 64);'),
     'import { hash } from "@node-rs/argon2"; const made = await hash(password, { salt: new TextEncoder().encode("0123456789abcdef") });',
     'const base = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]); const key = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: new TextEncoder().encode("orders"), iterations: 600000, hash: "SHA-256" }, base, 256);',
     'const base = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]); const key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: new Uint8Array(16), iterations: 600000, hash: "SHA-256" }, base, aes, false, ["encrypt"]);',
@@ -311,6 +473,14 @@ tester.run("no-weak-crypto (a salt written in the code)", getRule("no-weak-crypt
     ),
     // One long random key of the app: nobody can try them all, with or without a salt.
     nodeCrypto("scryptSync", 'const key = scryptSync(process.env.APP_KEY ?? "", "salt", 32);'),
+    nodeCrypto(
+      "scryptSync",
+      'const { ENCRYPTION_PASSWORD } = process.env; const key = scryptSync(ENCRYPTION_PASSWORD, "salt", 32);',
+    ),
+    nodeCrypto(
+      "scryptSync",
+      'const { ENCRYPTION_PASSWORD: password = "" } = process.env; const key = scryptSync(password, "salt", 32);',
+    ),
     'import argon2 from "argon2"; const hash = await argon2.hash(password);',
     'import argon2 from "argon2"; const hash = await argon2.hash(password, { salt });',
     // A code for ten minutes, that both sides stretch in the same way.
@@ -330,6 +500,8 @@ tester.run("no-weak-crypto (a token that is too short)", getRule("no-weak-crypto
       nodeCrypto("randomBytes", 'const LENGTH = 8; const sessionId = `s_${randomBytes(LENGTH).toString("hex")}`;'),
       nodeCrypto("randomBytes", 'await save({ apiKey: "key_" + randomBytes(12).toString("hex") });'),
       nodeCrypto("randomBytes", 'user.resetToken = randomBytes(8).toString("hex");'),
+      nodeCrypto("randomBytes", 'const unlockToken = randomBytes(8).toString("hex");'),
+      nodeCrypto("randomBytes", 'const syncSecret = randomBytes(8).toString("hex");'),
       nodeCrypto("randomBytes", "const secret = Buffer.from(randomBytes(8));"),
       "const token = crypto.getRandomValues(new Uint8Array(8)).toHex();",
     ]),
@@ -347,6 +519,10 @@ tester.run("no-weak-crypto (a token that is too short)", getRule("no-weak-crypto
     nodeCrypto("randomBytes", 'const nextPageToken = randomBytes(8).toString("hex");'),
     nodeCrypto("randomBytes", 'const file = `${name}.${randomBytes(4).toString("hex")}.tmp`;'),
     nodeCrypto("randomBytes", 'const tokenId = randomBytes(8).toString("hex");'),
+    // They tell two workers apart.
+    nodeCrypto("randomBytes", 'const lockToken = randomBytes(8).toString("hex");'),
+    nodeCrypto("randomBytes", 'const syncToken = randomBytes(8).toString("hex");'),
+    nodeCrypto("randomBytes", 'await redis.set(key, { lease_token: randomBytes(8).toString("hex") });'),
     // Part of a longer text, or what another function takes for its own use.
     nodeCrypto("randomBytes", "const token = seal(secret, randomBytes(12));"),
     nodeCrypto("randomBytes", 'const password = randomBytes(12).toString("hex");'),
@@ -370,6 +546,13 @@ tester.run("no-tls-verify-off (a branch that turns the check off)", getRule("no-
       "const options = { rejectUnauthorized: strict ?? false };",
       "const options = { rejectUnauthorized: strict || false };",
       "agent.options.rejectUnauthorized = isDev ? false : true;",
+      "const options = { rejectUnauthorized: !isDev };",
+      'const options = { rejectUnauthorized: process.env.NODE_ENV === "production" };',
+      'const options = { rejectUnauthorized: process.env.NODE_ENV !== "development" };',
+      'const options = { rejectUnauthorized: NODE_ENV == "production" };',
+      'const isProd = process.env.NODE_ENV === "production"; const options = { rejectUnauthorized: isProd };',
+      'const options = { rejectUnauthorized: isProd && process.env.STAGE !== "test" };',
+      "agent.options.rejectUnauthorized = !insecure;",
     ]),
     ...reported("tlsEnvDisabled", ['process.env.NODE_TLS_REJECT_UNAUTHORIZED = isDev ? "0" : "1";']),
   ],
@@ -381,6 +564,11 @@ tester.run("no-tls-verify-off (a branch that turns the check off)", getRule("no-
     "const options = isDev ? { ca } : { rejectUnauthorized: true };",
     // The question that is asked, and not the answer.
     "const options = { rejectUnauthorized: isDev === false ? true : strict };",
+    // Always on.
+    "const options = { rejectUnauthorized: !false };",
+    "const options = { rejectUnauthorized: !!strict };",
+    "const options = { rejectUnauthorized: !isDev || true };",
+    'const options = isDev ? {} : { rejectUnauthorized: true, servername: host === "a" ? a : b };',
   ],
 });
 
@@ -397,9 +585,26 @@ tester.run("no-public-env-secret (a secret that Vite writes into the page)", get
       vite("{ __KEY__: JSON.stringify(secret) }", "const secret = process.env.API_SECRET;"),
       vite("{ __CONFIG__: JSON.stringify({ url: process.env.API_URL, key: process.env.PRIVATE_KEY }) }"),
       vite("defines", "const defines = { __KEY__: JSON.stringify(process.env.API_SECRET) };"),
+      vite("{ __KEY__: JSON.stringify(process.env.API_SECRET.trim()) }"),
       // Every secret at once.
       vite('{ "process.env": process.env }'),
       vite('{ "process.env": JSON.stringify(process.env) }'),
+      vite('{ "process.env": loadEnv(mode, process.cwd(), "") }'),
+      vite('{ "process.env": env }', 'const env = loadEnv(mode, process.cwd(), "");'),
+      vite("{ __ENV__: JSON.stringify(env) }", "const env = loadEnv(mode, process.cwd(), ['VITE_', '']);"),
+      vite('{ "process.env": { ...env, MODE: mode } }', 'const PREFIX = ""; const env = loadEnv(mode, ".", PREFIX);'),
+      vite(
+        "{ ENV: all }",
+        "const all = Object.entries(process.env).reduce((all, [name, value]) => ({ ...all, [name]: value }), {});",
+      ),
+      vite("{ __KEY__: JSON.stringify(SECRET_KEY) }", 'const { SECRET_KEY } = loadEnv(mode, process.cwd(), "");'),
+      vite("{ __KEY__: JSON.stringify(key) }", 'const { SECRET_KEY: key = "" } = loadEnv(mode, process.cwd(), "");'),
+      vite("{ __KEY__: JSON.stringify(API_SECRET) }", "const { API_SECRET } = process.env;"),
+      vite('{ __KEY__: JSON.stringify({ ...process.env, ...loadEnv(mode, ".", "") }.API_SECRET) }'),
+      vite("{ __KEY__: JSON.stringify(env.API_SECRET) }", 'const env = { ...process.env, ...loadEnv(mode, ".", "") };'),
+      vite("{ __KEY__: JSON.stringify(env.API_SECRET) }", 'const env = { API_SECRET: "", ...process.env };'),
+      vite("{ __KEY__: JSON.stringify(env.API_SECRET) }", 'const env = loadEnv(mode, ".", "API_");'),
+      vite("{ __KEY__: JSON.stringify(env.API_SECRET) }", 'const env = loadEnv(mode, ".", prefix);'),
       'import { defineConfig } from "vitest/config"; export default defineConfig({ define: { __KEY__: JSON.stringify(process.env.API_SECRET) } });',
       'import { defineConfig } from "astro/config"; export default defineConfig({ vite: { define: { __KEY__: JSON.stringify(process.env.API_SECRET) } } });',
     ]),
@@ -420,6 +625,27 @@ tester.run("no-public-env-secret (a secret that Vite writes into the page)", get
     vite("{ __HAS_SECRET__: process.env.API_SECRET !== undefined }"),
     vite('{ __MODE__: process.env.API_SECRET ? "live" : "demo" }'),
     vite('{ "process.env.API_SECRET": JSON.stringify("") }'),
+    // Vite gives only the names that start with `VITE_`, which the page has anyway.
+    vite('{ "process.env": loadEnv(mode, process.cwd()) }'),
+    vite('{ "process.env": env }', 'const env = loadEnv(mode, process.cwd(), "VITE_");'),
+    vite('{ "process.env": env }', 'const env = loadEnv(mode, process.cwd(), ["VITE_", "PUBLIC_"]);'),
+    vite('{ "process.env": env }', "const env = loadEnv(mode, process.cwd(), prefix);"),
+    vite("{ __KEY__: JSON.stringify(env.API_SECRET) }", "const env = loadEnv(mode, process.cwd());"),
+    vite("{ __URL__: JSON.stringify(API_URL) }", 'const { API_URL } = loadEnv(mode, process.cwd(), "");'),
+    vite("{ __URL__: JSON.stringify(env.VITE_API_URL) }", 'const env = loadEnv(mode, process.cwd(), "");'),
+    vite("{ __KEY__: JSON.stringify(API_SECRET) }", "const { API_SECRET } = settings;"),
+    vite('{ __EMPTY__: { API_SECRET: "" } }', "const { API_SECRET } = process.env;"),
+    vite("{ __KEY__: JSON.stringify(env.API_SECRET) }", 'const env = { ...process.env, API_SECRET: "" };'),
+    // Some of them, by a list or a pattern.
+    vite(
+      "{ __ENV__: Object.fromEntries(Object.entries(env).filter(([name]) => name.startsWith('APP_'))) }",
+      'const env = loadEnv(mode, process.cwd(), "");',
+    ),
+    vite(
+      "{ __ENV__: Object.entries(env).reduce((all, [name, value]) => (name.startsWith('APP_') ? { ...all, [name]: value } : all), {}) }",
+      'const env = loadEnv(mode, process.cwd(), "");',
+    ),
+    vite("{ __NAMES__: JSON.stringify(Object.keys(env)) }", 'const env = loadEnv(mode, process.cwd(), "");'),
     // Only the server reads it.
     'import { defineConfig } from "vite"; const secret = process.env.API_SECRET; export default defineConfig({ server: { headers: { authorization: secret } } });',
     // Another tool's `define`: this one builds a server.

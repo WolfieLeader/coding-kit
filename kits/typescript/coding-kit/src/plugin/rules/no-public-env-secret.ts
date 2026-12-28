@@ -6,8 +6,11 @@ import {
   getStringValue,
   isAstNode,
   isGlobalOrBareIdentifier,
+  isPartName,
   nameOf,
+  pickedFrom,
   resolveConstExpr,
+  resolveStaticString,
   unwrapExpression,
   walkAst,
   type AstNode,
@@ -49,22 +52,70 @@ function isEnvObject(node: AstNode | null | undefined): boolean {
   );
 }
 
+/**
+ * Whether this is Vite's `loadEnv(mode, folder, prefixes)`, and gives a variable: one that starts with a prefix, `VITE_`
+ * when none is given. All of them start with `""`, which is what an empty `name` asks for.
+ */
+function loads(node: AstNode | undefined, name: string, context: RuleContext): boolean {
+  if (node?.type !== "CallExpression" || nameOf(node.callee) !== "loadEnv") return false;
+  const given = node.arguments?.[2];
+  const list = resolveConstExpr(given, context);
+  const prefixes = (list?.type === "ArrayExpression" ? (list.elements ?? []) : [given]).map((prefix) =>
+    prefix === undefined ? "VITE_" : resolveStaticString(prefix, context),
+  );
+  // Another file has the prefix, and the code reads a secret by its name.
+  return prefixes.some((prefix) => (prefix === undefined ? name !== "" : name.startsWith(prefix)));
+}
+
+/** Whether `name` of this object is a variable of the environment, also in `{ ...process.env, ...loadEnv(mode, ".", "") }`. */
+function givesEnv(owner: AstNode | null | undefined, name: string, context: RuleContext, depth = 0): boolean {
+  const source = resolveConstExpr(owner, context);
+  if (isEnvObject(source) || loads(source, name, context)) return true;
+  // `const env = { ...env }` leads back to itself.
+  if (source?.type !== "ObjectExpression" || depth > 4) return false;
+  // The last one that has it counts.
+  for (const { type, argument, key, computed } of (source.properties ?? []).toReversed()) {
+    if (type !== "SpreadElement" && getPropertyName(key, computed) === name) return false;
+    if (type === "SpreadElement" && givesEnv(argument, name, context, depth + 1)) return true;
+  }
+  return false;
+}
+
+/** `Object.keys(env)` gives the names, and `Object.entries(env).filter(…)` a part that nobody sees here. */
+const TAKES_PART = new Set(["filter", "keys", "omit", "pick"]);
+
+function takesPart(call: AstNode, context: RuleContext): boolean {
+  const name = nameOf(call.callee) ?? "";
+  // A `reduce` that asks nothing takes all of them.
+  const isAsking =
+    name === "reduce" && /\bif\b|\?|\b(?:includes|startsWith|test)\(/.test(context.sourceCode.getText(call));
+  return isAsking || TAKES_PART.has(name);
+}
+
+/** The secret in `env.API_SECRET`, and in `API_SECRET` after `const { API_SECRET } = env`. */
+function secretRead(node: AstNode, context: RuleContext): string | undefined {
+  const { key, owner } =
+    node.type === "MemberExpression"
+      ? { key: getMemberPropertyName(node), owner: node.object }
+      : (pickedFrom(node, context) ?? {});
+  if (key === undefined || !holdsSecret(key) || PUBLIC_PREFIX.test(key)) return undefined;
+  return givesEnv(owner, key, context) ? key : undefined;
+}
+
 /** `JSON.stringify(process.env.API_SECRET)`: the name of the secret that a value of `define` holds. */
 function inlinedSecretName(value: AstNode | undefined, context: RuleContext, depth = 0): string | undefined {
   let found: string | undefined;
   walkAst(resolveConstExpr(value, context), (node) => {
     // These say whether there is one, and not which.
     if (node.type === "UnaryExpression" || (node.type === "BinaryExpression" && node.operator !== "+")) return false;
-    if (node.type === "CallExpression" && nameOf(node.callee) === "Boolean") return false;
-    // `process.env` as a whole holds every secret.
+    if (node.type === "CallExpression" && (nameOf(node.callee) === "Boolean" || takesPart(node, context))) return false;
+    if (isPartName(node)) return false;
+    // `process.env` as a whole holds every secret, and so does `loadEnv(mode, folder, "")`.
     if (isEnvObject(node)) found ??= "process.env";
-    if (node.type === "MemberExpression") {
-      const owner = resolveConstExpr(node.object, context);
-      const isEnv = isEnvObject(owner) || (owner?.type === "CallExpression" && nameOf(owner.callee) === "loadEnv");
-      const name = getMemberPropertyName(node) ?? "";
-      if (isEnv && holdsSecret(name) && !PUBLIC_PREFIX.test(name)) found ??= name;
-      return false;
-    }
+    if (loads(node, "", context)) found ??= "loadEnv(…)";
+    found ??= secretRead(node, context);
+    // `Object.entries(env).map(…)` and `env.API_SECRET.trim()` go on with what is before the method.
+    if (node.type === "MemberExpression" && node.parent?.callee !== node) return false;
     const made = node.type === "Identifier" ? resolveConstExpr(node, context) : undefined;
     // `const a = [a]` leads back to itself.
     if (made !== undefined && made !== node && depth < 5) found ??= inlinedSecretName(made, context, depth + 1);

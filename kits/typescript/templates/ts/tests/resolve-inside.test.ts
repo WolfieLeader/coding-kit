@@ -78,6 +78,15 @@ describe("resolveInside", () => {
     expect(isAppError(error) && JSON.stringify(error.toPublicPayload())).not.toContain("uploads");
   });
 
+  it("answers 400 for a path that no file can have", async () => {
+    await symlink(join(root, "round"), join(root, "round"));
+    const inputs = ["round", "round/file.txt", "a/file.txt/more", "x".repeat(300), `a/${"x".repeat(300)}/file.txt`];
+    for (const input of inputs) {
+      const error: unknown = await resolveInside(root, input).catch((cause: unknown) => cause);
+      expect(isAppError(error) && error.status, input.slice(0, 20)).toBe(400);
+    }
+  });
+
   it("throws the disk's own error when the root isn't there", async () => {
     await expect(resolveInside(join(base, "missing"), "a.txt")).rejects.toThrow("ENOENT");
   });

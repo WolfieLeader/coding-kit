@@ -1,5 +1,4 @@
 import {
-  calledFunction,
   findVariable,
   getIdentifierName,
   getMemberPropertyName,
@@ -7,6 +6,7 @@ import {
   getPropertyName,
   getStringValue,
   hasSpreadElement,
+  importedName,
   isAstNode,
   nameOf,
   resolveConstExpr,
@@ -65,10 +65,17 @@ interface CookieFlags {
   readonly hasUnseen: boolean;
 }
 
-/** `base.httpOnly = true`, on a line of its own. */
+/** They write into the object that they get first. */
+const WRITES_INTO = /^(?:assign|default|define|extend|merge)/;
+
+/** `base.httpOnly = true` and `Object.assign(base, flags)`, on a line of its own. */
 function isChangedLater(name: AstNode | null | undefined, context: RuleContext): boolean {
   const variable = name?.type === "Identifier" ? findVariable(name, context) : undefined;
-  return (variable?.references ?? []).some(({ identifier: { parent } }) => {
+  return (variable?.references ?? []).some(({ identifier }) => {
+    const { parent } = identifier;
+    if (parent?.type === "CallExpression") {
+      return parent.arguments?.[0] === identifier && WRITES_INTO.test(nameOf(parent.callee) ?? "");
+    }
     return parent?.type === "MemberExpression" && parent.parent?.type === "AssignmentExpression";
   });
 }
@@ -102,7 +109,7 @@ function missingCookieFlagsFromObject(
   signsIn: boolean,
 ): string[] {
   const obj = resolveConstExpr(optionsNode, context);
-  if (obj?.type !== "ObjectExpression") return [];
+  if (obj?.type !== "ObjectExpression" || isChangedLater(unwrapExpression(optionsNode), context)) return [];
   const { values, hasUnseen } = readFlags(obj, context);
 
   const missing: string[] = [];
@@ -253,8 +260,15 @@ function isNextCookieSetCall(callee: AstNode, context: RuleContext): boolean {
   return isCookiesCall(store?.type === "AwaitExpression" ? unwrapExpression(store.argument) : store);
 }
 
-/** They write a `Set-Cookie` text: `serialize(name, value, options)` of `cookie` and `hono/utils/cookie`. */
-const COOKIE_WRITERS = /^(?:generateCookie|serialize(?:Cookie)?|stringifySetCookie)$/;
+/**
+ * They write a `Set-Cookie` text from a name, a value and options. A `serialize` of another library or of this project
+ * can have the flags in it: `lucia.createSessionCookie(id).serialize()`.
+ */
+const COOKIE_WRITERS: ReadonlyMap<string, RegExp> = new Map([
+  ["cookie", /^(?:default\.)?(?:serialize|stringifySetCookie)$/],
+  ["hono/cookie", /^generateCookie$/],
+  ["hono/utils/cookie", /^serialize$/],
+]);
 
 type CheckOptions = (optsNode: AstNode | undefined, at?: AstNode) => void;
 
@@ -340,9 +354,9 @@ export const requireSecureCookieFlags: RuleModule = {
 
     const checkHeader = (item: AstNode): void => {
       const header = resolveConstExpr(item, context);
-      // A function of this file can add the flags itself.
-      const isWritten = header?.type === "CallExpression" && calledFunction(header, context) === undefined;
-      if (isWritten && COOKIE_WRITERS.test(nameOf(header.callee) ?? "")) {
+      const { from = "", name = "" } =
+        (header?.type === "CallExpression" ? importedName(header.callee, context) : undefined) ?? {};
+      if (header !== undefined && COOKIE_WRITERS.get(from)?.test(name) === true) {
         const [first, second, options] = header.arguments ?? [];
         // `stringifySetCookie({ name, value, httpOnly: true })`.
         const isObject = resolveConstExpr(first, context)?.type === "ObjectExpression";

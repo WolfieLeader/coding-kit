@@ -1,6 +1,7 @@
 import {
   answersRequests,
   asNodeList,
+  calledFunction,
   closest,
   enclosingFunction,
   findVariable,
@@ -13,7 +14,9 @@ import {
   importedName,
   isAstNode,
   isClientStatement,
+  mentionsInCode,
   nameOf,
+  pickedFrom,
   resolveConstExpr,
   resolveStaticString,
   unwrapExpression,
@@ -22,7 +25,7 @@ import {
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
-import { leaves, originOf } from "../origin.ts";
+import { leaves, originOf, PARSES } from "../origin.ts";
 
 /** They read a token, and don't look at its signature. */
 const DECODERS = new Set([
@@ -157,22 +160,101 @@ function stepsAfter(made: AstNode): ReadonlyMap<string, AstNode> {
 
 /** What says whose tokens these are. `jose` looks at none of them unless it is told to. */
 const BINDINGS = ["issuer", "audience", "algorithms"];
-const SIGNS_TOKEN = /\bnew\s+(?:\w+\.)?SignJWT\b/g;
+const OWNER_CLAIMS = new Set(["aud", "iss"]);
+/** What a token is for. Two kinds with one key are apart when the code compares it: a reset link opens no session. */
+const KIND_CLAIMS = new Set(["kind", "purpose", "token_type", "token_use", "tokenType", "tokenUse", "typ", "type"]);
+/** What the claims go by. An `event.type` says nothing about a token. */
+const CLAIMS = /^(?:claims?|decoded|jwt|payload|token|verified)$|(?:Claims|Payload|Token)$/;
+const HAS_CLAIMS = /claims|decoded|jwtVerify|payload|verified/i;
 
-/** `payload.iss !== ISSUER`, or `const { aud } = payload`: the code compares it by itself. */
-function comparesByHand(call: AstNode): boolean {
+/** `payload.type`, and `type` after `const { type } = payload`. */
+function isKind(node: AstNode | null | undefined, context: RuleContext): boolean {
+  const value = resolveConstExpr(node, context);
+  const { key, ownerName } =
+    value?.type === "MemberExpression"
+      ? { key: getMemberPropertyName(value), ownerName: nameOf(value.object) }
+      : (pickedFrom(value, context) ?? {});
+  return KIND_CLAIMS.has(key ?? "") && CLAIMS.test(ownerName ?? "");
+}
+
+/** Whether `test` is true of a part of this code. */
+function hasPart(node: unknown, test: (part: AstNode) => boolean): boolean {
   let found = false;
-  walkAst(enclosingFunction(call) ?? closest(call, ({ type }) => type === "Program"), (node) => {
-    const name =
-      node.type === "MemberExpression"
-        ? getMemberPropertyName(node)
-        : node.type === "Property"
-          ? getPropertyName(node.key, node.computed)
-          : undefined;
-    found ||= name === "iss" || name === "aud";
+  walkAst(isAstNode(node) ? node : undefined, (part) => {
+    found ||= test(part);
     return !found;
   });
   return found;
+}
+
+/**
+ * Whether the code compares by itself whose token it is: `payload.iss !== ISSUER`, `const { aud } = payload`, or
+ * `iss: z.literal(ISSUER)` in the schema that reads the claims. For a key of its own, what the token is for will do.
+ */
+function comparesByHand(verify: AstNode, isProviders: boolean, context: RuleContext): boolean {
+  const { getText } = context.sourceCode;
+  /** `z.literal(ISSUER)` takes one text, and `z.string()` every one. */
+  const takesOne = (schema: unknown): boolean =>
+    isAstNode(schema) && /\.(?:enum|literal|Literals?|picklist)\(/.test(getText(schema));
+  const isSchema = (value: unknown): boolean => isAstNode(value) && /^(?:Schema|v|z)\./.test(getText(value));
+  const isClaim = (name = ""): boolean => OWNER_CLAIMS.has(name) || (!isProviders && KIND_CLAIMS.has(name));
+  const comparesInSchema = (parse: AstNode): boolean =>
+    [unwrapExpression(parse.callee)?.object, ...(parse.arguments ?? [])].some((schema) =>
+      hasPart(
+        resolveConstExpr(schema, context),
+        ({ type, key, computed, value }) =>
+          type === "Property" && isClaim(getPropertyName(key, computed)) && takesOne(value),
+      ),
+    );
+  const scope = enclosingFunction(verify) ?? closest(verify, ({ type }) => type === "Program");
+  return hasPart(scope, (node) => {
+    switch (node.type) {
+      case "MemberExpression":
+        return OWNER_CLAIMS.has(getMemberPropertyName(node) ?? "");
+      case "Property": {
+        const isOwner = OWNER_CLAIMS.has(getPropertyName(node.key, node.computed) ?? "");
+        return isOwner && (!isSchema(node.value) || takesOne(node.value));
+      }
+      case "BinaryExpression": {
+        const isEquality = /^[!=]==?$/.test(node.operator ?? "");
+        return !isProviders && isEquality && [node.left, node.right].some((side) => isKind(side, context));
+      }
+      case "CallExpression":
+        return PARSES.test(nameOf(node.callee) ?? "") && HAS_CLAIMS.test(getText(node)) && comparesInSchema(node);
+      default:
+        return false;
+    }
+  });
+}
+
+/**
+ * Whether a key is the key set of a provider: `createRemoteJWKSet(url)`, also from a function that makes it, and from a
+ * field, a getter or a method: `this.jwks`, `keys.jwks`, `this.getKeys()`.
+ */
+function isProvidersKey(key: AstNode | undefined, context: RuleContext): boolean {
+  const made = resolveConstExpr(key, context);
+  const target = made?.type === "AwaitExpression" ? unwrapExpression(made.argument) : made;
+  const isMaker = (part: AstNode): boolean =>
+    part.type === "CallExpression" && nameOf(part.callee) === "createRemoteJWKSet";
+  if (target === undefined || isMaker(target)) return target !== undefined;
+  const isCall = target.type === "CallExpression";
+  if (isCall && hasPart(calledFunction(target, context), isMaker)) return true;
+  const read = isCall ? unwrapExpression(target.callee) : target;
+  const name = getMemberPropertyName(read);
+  if (read === undefined || name === undefined) return false;
+  const owner = unwrapExpression(read.object);
+  if (owner?.type !== "ThisExpression") {
+    return hasPart(getObjectProperty(resolveConstExpr(owner, context), name), isMaker);
+  }
+  return hasPart(
+    closest(read, ({ type }) => type === "ClassBody"),
+    (part) => {
+      const field = part.type === "AssignmentExpression" ? unwrapExpression(part.left) : undefined;
+      const isSet = getMemberPropertyName(field) === name && field?.object?.type === "ThisExpression";
+      const isField = /^(?:MethodDefinition|PropertyDefinition)$/.test(part.type) && getPropertyName(part.key) === name;
+      return (isSet || isField) && hasPart(part, isMaker);
+    },
+  );
 }
 
 /**
@@ -182,11 +264,17 @@ function comparesByHand(call: AstNode): boolean {
 function takesAnyones(verify: AstNode, context: RuleContext): boolean {
   const [, key, options] = verify.arguments ?? [];
   const isLeftOut = (name: string): boolean => options === undefined || leavesOut(options, name, context);
-  const isProviders = nameOf(resolveConstExpr(key, context)?.callee) === "createRemoteJWKSet";
+  const isProviders = isProvidersKey(key, context);
+  if (!(isProviders ? BINDINGS.slice(0, 2) : BINDINGS).every(isLeftOut)) return false;
   // The file makes these tokens itself, and only this kind.
-  const made = context.sourceCode.getText().match(SIGNS_TOKEN)?.length;
-  if (!isProviders && made === 1) return false;
-  return (isProviders ? BINDINGS.slice(0, 2) : BINDINGS).every(isLeftOut) && !comparesByHand(verify);
+  let made = 0;
+  walkAst(
+    closest(verify, ({ type }) => type === "Program"),
+    ({ type, callee }) => {
+      if (type === "NewExpression" && nameOf(callee) === "SignJWT") made += 1;
+    },
+  );
+  return (isProviders || made !== 1) && !comparesByHand(verify, isProviders, context);
 }
 
 type Parts = ReadonlyMap<string, unknown>;
@@ -302,7 +390,7 @@ export const requireTokenChecks: RuleModule = {
   create(context) {
     let inPage = false;
     const checkGrant = (node: AstNode): void => {
-      if (/\b(?:code_?verifier|nonce|state)\b/i.test(context.sourceCode.getText())) return;
+      if (mentionsInCode(/\b(?:code_?verifier|nonce|state)\b/i, context)) return;
       context.report({ node, messageId: "openCallback" });
     };
     return {
@@ -310,7 +398,7 @@ export const requireTokenChecks: RuleModule = {
       Program(node) {
         const isPage =
           asNodeList(node.body).some((statement) => isClientStatement(statement)) ||
-          /\b(?:localStorage|sessionStorage|window)\./.test(context.sourceCode.getText());
+          mentionsInCode(/\b(?:localStorage|sessionStorage|window)\./, context);
         inPage = isPage && !answersRequests(node);
       },
       CallExpression(node) {

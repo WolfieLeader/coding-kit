@@ -88,7 +88,7 @@ function isExpectation(node: AstNode, context: RuleContext): boolean {
   return expected !== undefined;
 }
 
-/** Also when only one branch is: `isDev ? false : true`, and `strict ?? false`. */
+/** Off in one of two cases: `isDev ? false : true`, `strict ?? false`, `!isDev` and `NODE_ENV === "production"`. */
 function isFalsyRejectUnauthorized(node: AstNode | null | undefined, context: RuleContext, depth = 0): boolean {
   const known = resolveStaticBoolean(node, context);
   if (known !== undefined) return !known;
@@ -101,6 +101,12 @@ function isFalsyRejectUnauthorized(node: AstNode | null | undefined, context: Ru
     return (isTrue !== false && isOff(val.consequent)) || (isTrue !== true && isOff(val.alternate));
   }
   if (val.type === "LogicalExpression") return isOff(val.right) || (val.operator !== "||" && isOff(val.left));
+  if (val.type === "UnaryExpression" && val.operator === "!") {
+    const inner = resolveConstExpr(val.argument, context);
+    // `!!strict` says what `strict` does.
+    return inner?.type !== "UnaryExpression" || inner.operator !== "!" || isOff(inner.argument);
+  }
+  if (val.type === "BinaryExpression") return /^[!=]==?$/.test(val.operator ?? "");
   return val.type === "Literal" && val.value === 0;
 }
 

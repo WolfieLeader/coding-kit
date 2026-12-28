@@ -575,6 +575,180 @@ app.get("/allowed-text", (c) => {
   return fetch(target);
 });
 
+app.get("/refused-else", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (url.hostname === "169.254.169.254") {
+    return c.text("not allowed", 400);
+  } else {
+    // ruleid: coding-kit.ssrf
+    return fetch(url);
+  }
+});
+
+app.get("/refused-text-else", (c) => {
+  const target = c.req.query("u") ?? "";
+  if ("169.254.169.254" === new URL(target).hostname) {
+    return c.text("not allowed", 400);
+  } else {
+    // ruleid: coding-kit.ssrf
+    return fetch(target);
+  }
+});
+
+app.get("/refused-loose", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (url.hostname == "169.254.169.254") return c.text("not allowed", 400);
+  // ruleid: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/refused-table", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (url.hostname in REFUSED) return c.text("not allowed", 400);
+  // ruleid: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/refused-around-not", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (!(url.hostname === "169.254.169.254")) {
+    // ruleid: coding-kit.ssrf
+    return fetch(url);
+  }
+  return c.text("not allowed", 400);
+});
+
+app.get("/refused-around-yoda", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if ("169.254.169.254" != url.hostname) {
+    // ruleid: coding-kit.ssrf
+    return fetch(url);
+  }
+  return c.text("not allowed", 400);
+});
+
+app.get("/one-allowed-not", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (!(url.hostname === "a.example.com")) return c.text("not allowed", 400);
+  // ok: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/two-allowed-not", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (!(url.hostname === "a.example.com" || url.hostname === "b.example.com")) {
+    return c.text("not allowed", 400);
+  }
+  // ok: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/one-allowed-loose", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (url.hostname != "a.example.com") return c.text("not allowed", 400);
+  // ok: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/one-allowed-yoda", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if ("a.example.com" !== url.hostname) return c.text("not allowed", 400);
+  // ok: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/allowed-table", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (!(url.hostname in HOSTS)) return c.text("not allowed", 400);
+  // ok: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/allowed-table-around", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (url.hostname in HOSTS) {
+    // ok: coding-kit.ssrf
+    return fetch(url);
+  }
+  return c.text("not allowed", 400);
+});
+
+app.get("/one-allowed-throws-else", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (url.hostname !== "a.example.com") {
+    throw new Error("not allowed");
+  } else {
+    // ok: coding-kit.ssrf
+    return fetch(url);
+  }
+});
+
+app.get("/one-allowed-yoda-else", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if ("a.example.com" != url.hostname) {
+    throw new Error("not allowed");
+  } else {
+    // ok: coding-kit.ssrf
+    return fetch(url);
+  }
+});
+
+app.get("/one-allowed-then", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if ("a.example.com" === url.hostname) {
+    // ok: coding-kit.ssrf
+    return fetch(url);
+  } else {
+    return c.text("not allowed", 400);
+  }
+});
+
+app.get("/one-allowed-else-if", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (url.hostname === "old.example.com") {
+    return c.text("gone", 410);
+  } else if (url.hostname === "a.example.com") {
+    // ok: coding-kit.ssrf
+    return fetch(url);
+  } else {
+    // ruleid: coding-kit.ssrf
+    return fetch(url);
+  }
+});
+
+app.get("/allowed-lookup", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (!HOSTS[url.hostname]) return c.text("not allowed", 400);
+  // ok: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/allowed-text-yoda", (c) => {
+  const target = c.req.query("u") ?? "";
+  if ("a.example.com" !== new URL(target).hostname) return c.text("not allowed", 400);
+  // ok: coding-kit.ssrf
+  return fetch(target);
+});
+
+app.get("/allowed-text-table", (c) => {
+  const target = c.req.query("u") ?? "";
+  if (!(new URL(target).hostname in HOSTS)) return c.text("not allowed", 400);
+  // ok: coding-kit.ssrf
+  return fetch(target);
+});
+
+app.get("/allowed-text-else", (c) => {
+  const target = c.req.query("u") ?? "";
+  if (new URL(target).hostname !== "a.example.com") {
+    throw new Error("not allowed");
+  } else {
+    // ok: coding-kit.ssrf
+    return fetch(target);
+  }
+});
+
+declare const HOSTS: Record<string, true>;
+declare const REFUSED: Record<string, true>;
 declare const db: Database;
 declare const pool: Pool;
 declare const COLUMNS: Set<string>;
@@ -670,4 +844,76 @@ export const findOrder = createServerFn({ method: "POST" }).handler(async ({ dat
   // ruleid: coding-kit.sql-injection
   const { rows } = await pool.query(orderById(data.id));
   return rows;
+});
+
+// A tag binds a value, and not the text that `sql.raw` puts in it.
+app.get("/raw-in-tag", async (c) => {
+  const sort = c.req.query("sort") ?? "id";
+  // ruleid: coding-kit.sql-injection
+  return c.json(await db.execute(sql`SELECT id FROM users ORDER BY ${sql.raw(sort)}`));
+});
+
+function sortedBy(col: string) {
+  // ruleid: coding-kit.sql-injection
+  return sql`SELECT id FROM users ORDER BY ${sql.raw(col)}`;
+}
+app.get("/raw-in-builder", async (c) => c.json(await db.execute(sortedBy(c.req.query("sort") ?? "id"))));
+
+function rawSorted(col: string) {
+  // ruleid: coding-kit.sql-injection
+  return sql.raw(`SELECT id FROM users ORDER BY ${col}`);
+}
+app.get("/raw-builder", async (c) => c.json(await db.execute(rawSorted(c.req.query("sort") ?? "id"))));
+
+function named(name: string) {
+  // ok: coding-kit.sql-injection
+  return sql`SELECT id FROM users WHERE name = ${name}`;
+}
+app.get("/bound-in-builder", async (c) => {
+  // ok: coding-kit.sql-injection
+  return c.json(await db.execute(named(c.req.query("name") ?? "")));
+});
+
+app.get("/tag-in-tag", async (c) => {
+  const where = sql`name = ${c.req.query("name")}`;
+  // ok: coding-kit.sql-injection
+  return c.json(await db.execute(sql`SELECT id FROM users WHERE ${where}`));
+});
+
+// How many values there are, and not what is in them.
+app.post("/many", async (c) => {
+  const ids = await c.req.json();
+  const numbered = ids.map((_, i) => "$" + (i + 1)).join(", ");
+  // ok: coding-kit.sql-injection
+  await pool.query(`SELECT id FROM users WHERE id IN (${numbered})`, ids);
+  const templated = ids.map((_id: string, index: number) => `$${index + 1}`).join(", ");
+  // ok: coding-kit.sql-injection
+  await pool.query(`SELECT id FROM users WHERE id IN (${templated})`, ids);
+  const marks = ids.map(() => "?").join(", ");
+  // ok: coding-kit.sql-injection
+  await pool.query(`SELECT id FROM users WHERE id IN (${marks})`, ids);
+  const made = Array.from({ length: ids.length }, (_, i) => `$${i + 1}`).join(", ");
+  // ok: coding-kit.sql-injection
+  await pool.query(`SELECT id FROM users WHERE id IN (${made})`, ids);
+  const vals = [...ids, "10"];
+  // ok: coding-kit.sql-injection
+  return c.json(await pool.query(`SELECT id FROM users WHERE id = $1 LIMIT $${vals.length}`, vals));
+});
+
+app.post("/many-quoted", async (c) => {
+  const ids = await c.req.json();
+  const quoted = ids.map((id) => `'${id}'`).join(", ");
+  // ruleid: coding-kit.sql-injection
+  await pool.query(`SELECT id FROM users WHERE id IN (${quoted})`);
+  // The position leads back to the value.
+  const looked = ids.map((_, i) => "'" + ids[i] + "'").join(", ");
+  // ruleid: coding-kit.sql-injection
+  await pool.query(`SELECT id FROM users WHERE id IN (${looked})`);
+  const closed = ids.map(() => `'${c.req.query("name")}'`).join(", ");
+  // ruleid: coding-kit.sql-injection
+  await pool.query(`SELECT id FROM users WHERE name IN (${closed})`);
+  // Here `i` is the value.
+  const named = ids.map((i) => "'" + i + "'").join(", ");
+  // ruleid: coding-kit.sql-injection
+  return c.json(await pool.query(`SELECT id FROM users WHERE id IN (${named})`));
 });

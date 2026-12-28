@@ -17,7 +17,7 @@ function proxy(target: string) {
 app.get("/proxy", (c) => proxy(c.req.query("url") ?? ""));
 ```
 
-✅ Check the host against a list. To refuse one address (`if (url.hostname === "169.254.169.254")`) is no check: a thousand others are left.
+✅ Check the host against a list. To refuse one address (`if (url.hostname === "169.254.169.254")`) is no check: a thousand others are left, after it and in its `else`. `if (url.hostname !== HOST)` names the one that you allow.
 
 ```ts
 app.get("/checked", async (c) => {
@@ -79,4 +79,4 @@ app.get("/bound/:id", async (c) => {
 });
 ```
 
-A column or a direction can't go beside the text: take it from a list you wrote (`ORDERS[sort] ?? "id"`), or check it with `COLUMNS.has(sort)`. A tag such as Drizzle's `` sql`…` `` sends its values beside the text, and `sql.raw(…)` doesn't. Two gaps: `db.execute(build(input))` is not reported, because such a function nearly always returns a bound query, and a helper in another file is only read with `--enable-interfile`.
+A column or a direction can't go beside the text: take it from a list you wrote (`ORDERS[sort] ?? "id"`), or check it with `COLUMNS.has(sort)`. A tag such as Drizzle's `` sql`…` `` sends its values beside the text, and `sql.raw(…)` doesn't, also inside such a tag. Placeholders for a list say how many values there are, and pass: `` ids.map((_, i) => `$${i + 1}`) ``, `ids.map(() => "?")` and `ids.length`. Two gaps: `db.execute(build(input))` is not reported, because such a function nearly always returns a bound query, and a helper in another file is only read with `--enable-interfile`.

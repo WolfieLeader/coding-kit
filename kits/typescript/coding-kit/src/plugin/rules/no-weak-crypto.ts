@@ -18,6 +18,7 @@ import {
   isTestFile,
   isTransparentWrapper,
   nameOf,
+  pickedFrom,
   type ModuleImportTracker,
   resolveBunApi,
   resolveConstExpr,
@@ -304,7 +305,17 @@ function isKeyedHash(node: AstNode, values: readonly AstNode[], context: RuleCon
   );
 }
 
-function reportKeyedHash(node: AstNode, values: readonly AstNode[], context: RuleContext): void {
+/** SHA-3 keeps part of its state out of the hash, so nobody can add to what it read. */
+const KEEPS_STATE = /^(?:sha3-|shake)/i;
+
+/** `algorithms` are the ones that it can be. */
+function reportKeyedHash(
+  node: AstNode,
+  values: readonly AstNode[],
+  context: RuleContext,
+  algorithms: readonly string[] = [],
+): void {
+  if (algorithms.length > 0 && algorithms.every((name) => KEEPS_STATE.test(name))) return;
   if (isKeyedHash(node, values, context)) context.report({ node, messageId: "keyedHash" });
 }
 
@@ -332,6 +343,12 @@ function importedKey(key: AstNode | undefined, context: RuleContext): AstNode | 
   return calledName(call) === "importKey" ? call?.arguments?.[1] : key;
 }
 
+/** `process.env.APP_KEY`, and `APP_KEY` after `const { APP_KEY } = process.env`. */
+function isFromEnv(value: AstNode, context: RuleContext): boolean {
+  const made = pickedFrom(value, context)?.owner ?? resolveConstExpr(value, context);
+  return /\benv\b/.test(context.sourceCode.getText(made));
+}
+
 /**
  * A salt that is the same for every password. A key from the environment is long, random and only one, so its salt may
  * be fixed, and so may the one of a code that lives for ten minutes. A test guards nothing.
@@ -343,7 +360,7 @@ function reportFixedSalt(
   context: RuleContext,
 ): void {
   if (salt === undefined || isTestFile(context) || !isFixedSalt(node, salt, context)) return;
-  if (password === undefined || /\benv\b/.test(context.sourceCode.getText(resolveConstExpr(password, context)))) return;
+  if (password === undefined || isFromEnv(password, context)) return;
   const isPassword = (name: string): boolean => splitWords(name).some((word) => PASSWORD_WORDS.has(word));
   if (!holdsPassword(password, context) && !namesAround(node, context).some(isPassword)) return;
   context.report({ node: salt, messageId: "fixedSalt" });
@@ -360,6 +377,9 @@ const ARGON2_PACKAGES = new Set(["@node-rs/argon2", "argon2"]);
 const MIN_TOKEN_BYTES = 16;
 /** Calls on random bytes, or around them, that give the same bytes as text. */
 const TO_TEXT = new Set([...SAME_TEXT, "replaceAll", "replace", "slice", "toBase64", "toHex", "toUpperCase"]);
+
+/** `lockToken` tells two workers apart, and `syncToken` two states of a list. Neither lets anyone in. */
+const TELLS_APART = /(?:^| )(?:fencing|lease|lock|sync) token$/;
 
 /** `token` in `` const token = `t_${randomBytes(8).toString("hex")}` ``, or the function or the property that gives it. */
 function heldName(node: AstNode, context: RuleContext): string | undefined {
@@ -393,6 +413,7 @@ function reportShortRandom(node: AstNode, context: RuleContext): void {
   const words = splitWords(heldName(node, context) ?? "");
   // A password goes into a slow hash, and nobody gets to try millions of them.
   const isSecret = namesSecret(words.join("_")) && !words.some((word) => PASSWORD_WORDS.has(word));
+  if (TELLS_APART.test(words.join(" "))) return;
   if (!isSecret && !/(?:^| )session id$/.test(words.join(" "))) return;
   // The token of a ping, `{ type: PING, token: randomBytes(8) }`, stays bytes and only comes back.
   if (node.parent?.type === "Property" && words.join(" ") === "token") return;
@@ -659,14 +680,14 @@ function inspectBunHasher(
   context: RuleContext,
 ): void {
   if (bunClass === undefined) return;
-  const algorithm =
-    bunClass === "CryptoHasher" ? resolveStaticStringValues(args[0], context).find((a) => isWeakHashName(a)) : bunClass;
+  const algorithms = bunClass === "CryptoHasher" ? resolveStaticStringValues(args[0], context) : [bunClass];
+  const algorithm = algorithms.find((a) => isWeakHashName(a));
   if (algorithm === undefined) {
     const values = hashedValues(node, context);
     reportFastHash(node, [...args.slice(1, 2), ...values], context);
     // `new Bun.CryptoHasher("sha256", key)` is an HMAC.
     if (node.type === "CallExpression" || args.length < 2)
-      reportKeyedHash(node, [...args.slice(1, 2), ...values], context);
+      reportKeyedHash(node, [...args.slice(1, 2), ...values], context, algorithms);
   } else if (guardsSecret(node, context)) {
     context.report({ node, messageId: "weakHash", data: { algorithm } });
   }
@@ -674,11 +695,12 @@ function inspectBunHasher(
 
 function inspectNodeCryptoCall(node: AstNode, cryptoFn: string, args: readonly AstNode[], context: RuleContext): void {
   if (cryptoFn === "createHash" || cryptoFn === "createHmac" || cryptoFn === "hash") {
-    const weak = resolveStaticStringValues(args[0], context).find((a) => isWeakHashName(a));
+    const algorithms = resolveStaticStringValues(args[0], context);
+    const weak = algorithms.find((a) => isWeakHashName(a));
     if (weak === undefined) {
       const values = cryptoFn === "hash" ? args.slice(1, 2) : hashedValues(node, context);
       reportFastHash(node, values, context);
-      if (cryptoFn !== "createHmac") reportKeyedHash(node, values, context);
+      if (cryptoFn !== "createHmac") reportKeyedHash(node, values, context, algorithms);
     } else if (cryptoFn === "createHmac" || guardsSecret(node, context)) {
       context.report({ node, messageId: "weakHash", data: { algorithm: weak } });
     }
@@ -738,10 +760,11 @@ function inspectSubtleCryptoCall(
   context: RuleContext,
 ): void {
   if (method === "digest") {
-    const weak = getSubtleAlgorithmNames(args[0], context).find((a) => isWeakHashName(a));
+    const algorithms = getSubtleAlgorithmNames(args[0], context);
+    const weak = algorithms.find((a) => isWeakHashName(a));
     if (weak === undefined) {
       reportFastHash(node, args.slice(1, 2), context);
-      reportKeyedHash(node, args.slice(1, 2), context);
+      reportKeyedHash(node, args.slice(1, 2), context, algorithms);
     } else if (guardsSecret(node, context)) {
       context.report({ node, messageId: "weakHash", data: { algorithm: weak } });
     }

@@ -183,55 +183,96 @@ rules:
               metavariable: $PART
               regex: ^(?:pathname|search|hash)$
           - focus-metavariable: $X
-      # Code that branches on the URL's host checked it. `if (url.hostname === "169.254.169.254") return`
-      # didn't: every other host, and another way to write this address, still gets through.
+      # Code that asks something about the URL's host checked it: `if (!ALLOWED.has(url.hostname)) return`,
+      # `if (!url.hostname.endsWith(".example.com")) return`, and the same about `new URL(text).hostname`.
       - patterns:
           - pattern-either:
-              # `if (!ALLOWED.has(url.hostname)) return`, `if (!url.hostname.endsWith(".example.com")) return`
               - pattern-inside: |
                   if (<... $F(..., $U.$PART, ...) ...>) { ... }
                   ...
               - pattern-inside: |
                   if (<... $U.$PART.$M(...) ...>) { ... }
                   ...
-              - patterns:
-                  - pattern-inside: |
-                      if (<... $U.$PART !== $V ...>) { ... }
-                      ...
-                  # Here too, so that the next line asks about the use, and not about all that follows the check.
-                  - pattern: $U
-                  - pattern-not-inside: |
-                      if (<... $U.$PART !== $V ...>) { ... }
               - pattern-inside: |
-                  if (<... $U.$PART === $V ...>) { ... }
+                  if (<... $F(..., new URL($U).$PART, ...) ...>) { ... }
+                  ...
               - pattern-inside: |
-                  if (<... $U.$PART !== $V ...>) { ... return ...; } else { ... }
+                  if (<... new URL($U).$PART.$M(...) ...>) { ... }
+                  ...
           - metavariable-regex: &host-part
               metavariable: $PART
               regex: ^(?:host|hostname|origin)$
           - pattern: $U
-      # `if (!ALLOWED.has(new URL(target).hostname)) return` checked the text itself.
+      # A comparison allows the host that it names, and only where it is that one: in the branch of
+      # `if (url.hostname === HOST)`. `if (url.hostname === "169.254.169.254") return` refuses one. Every other host,
+      # and another way to write this address, still gets through, in its `else` and after it.
       - patterns:
+          - pattern: $U
+          - patterns:
+              - pattern-either:
+                  - pattern: if ($CHECK) $BRANCH
+                  - pattern: |-
+                      if ($CHECK) $BRANCH; else $OTHER;
+              - focus-metavariable: $BRANCH
+          - metavariable-pattern:
+              metavariable: $CHECK
+              patterns:
+                - pattern-either:
+                    - pattern: $U.$PART === $HOST
+                    - pattern: $U.$PART == $HOST
+                    - pattern: $U.$PART in $HOST
+                    - pattern: $HOST[$U.$PART]
+                    - pattern: $HOST === $U.$PART
+                    - pattern: $HOST == $U.$PART
+                    - pattern: new URL($U).$PART === $HOST
+                    - pattern: new URL($U).$PART == $HOST
+                    - pattern: new URL($U).$PART in $HOST
+                    - pattern: $HOST[new URL($U).$PART]
+                    - pattern: $HOST === new URL($U).$PART
+                    - pattern: $HOST == new URL($U).$PART
+                - pattern-not-inside: '!$REFUSED'
+                - metavariable-regex: *host-part
+      # The other way around it is that host in the `else`, and after an `if` that ends there.
+      - patterns:
+          - pattern: $U
           - pattern-either:
-              - pattern-inside: |
-                  if (<... $F(..., new URL($TEXT).$PART, ...) ...>) { ... }
-                  ...
-              - pattern-inside: |
-                  if (<... new URL($TEXT).$PART.$M(...) ...>) { ... }
-                  ...
+              - patterns:
+                  - pattern: |-
+                      if ($CHECK) $OTHER; else $BRANCH;
+                  - focus-metavariable: $BRANCH
               - patterns:
                   - pattern-inside: |
-                      if (<... new URL($TEXT).$PART !== $V ...>) { ... }
+                      if ($CHECK) { ... }
                       ...
-                  - pattern: $TEXT
+                  # Here too, so that the next line asks about the use, and not about all that follows the check.
+                  - pattern: $U
                   - pattern-not-inside: |
-                      if (<... new URL($TEXT).$PART !== $V ...>) { ... }
-              - pattern-inside: |
-                  if (<... new URL($TEXT).$PART === $V ...>) { ... }
-              - pattern-inside: |
-                  if (<... new URL($TEXT).$PART !== $V ...>) { ... return ...; } else { ... }
-          - metavariable-regex: *host-part
-          - pattern: $TEXT
+                      if ($CHECK) { ... }
+          - metavariable-pattern:
+              metavariable: $CHECK
+              patterns:
+                - pattern-either:
+                    - pattern: $U.$PART !== $HOST
+                    - pattern: $U.$PART != $HOST
+                    - pattern: $HOST !== $U.$PART
+                    - pattern: $HOST != $U.$PART
+                    - pattern: '!(<... $U.$PART === $HOST ...>)'
+                    - pattern: '!(<... $U.$PART == $HOST ...>)'
+                    - pattern: '!(<... $HOST === $U.$PART ...>)'
+                    - pattern: '!(<... $HOST == $U.$PART ...>)'
+                    - pattern: '!(<... $U.$PART in $HOST ...>)'
+                    - pattern: '!(<... $HOST[$U.$PART] ...>)'
+                    - pattern: new URL($U).$PART !== $HOST
+                    - pattern: new URL($U).$PART != $HOST
+                    - pattern: $HOST !== new URL($U).$PART
+                    - pattern: $HOST != new URL($U).$PART
+                    - pattern: '!(<... new URL($U).$PART === $HOST ...>)'
+                    - pattern: '!(<... new URL($U).$PART == $HOST ...>)'
+                    - pattern: '!(<... $HOST === new URL($U).$PART ...>)'
+                    - pattern: '!(<... $HOST == new URL($U).$PART ...>)'
+                    - pattern: '!(<... new URL($U).$PART in $HOST ...>)'
+                    - pattern: '!(<... $HOST[new URL($U).$PART] ...>)'
+                - metavariable-regex: *host-part
       - patterns:
           - pattern: $F(...)
           - metavariable-regex:
@@ -420,8 +461,28 @@ rules:
       - patterns:
           - pattern-inside: '{ ..., values: $VALUES, ... }'
           - pattern: $VALUES
-      # A tag binds its values, and `sql.raw(…)` in one is a sink of its own.
+      # A tag binds its values. `exact`, because `sql.raw(…)` in one still puts its text in the query.
       - pattern: sql`...`
+        exact: true
+      # How many values there are says nothing of what is in them.
+      - pattern: $LIST.length
+      # `ids.map((_, i) => "$" + (i + 1))` and `ids.map(() => "?")`: texts that the code wrote, and positions.
+      # In `ids.map((i) => "'" + i + "'")` the `i` is the value.
+      - patterns:
+          - pattern-either:
+              - pattern: $LIST.map(() => $MADE)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $LIST.map(($ITEM) => $MADE)
+                      - pattern: '$LIST.map(($ITEM: $TYPE) => $MADE)'
+                      - pattern: $LIST.map(($ITEM, $INDEX) => $MADE)
+                      - pattern: '$LIST.map(($ITEM: $TYPE, $INDEX: $NUMBER) => $MADE)'
+                  - metavariable-regex:
+                      metavariable: $ITEM
+                      regex: ^(?!(?:i|idx|index|n)$)\w+$
+          - metavariable-regex:
+              metavariable: $MADE
+              regex: ^(?:[\s\d()+*,]|"[^"]*"|'[^']*'|\b(?:i|idx|index|n)\b|`(?:[^`$]|\$(?!\{)|\$\{[\s\d()+*]*(?:\b(?:i|idx|index|n)\b[\s\d()+*]*)*\})*`)+$
       - pattern: sql.identifier(...)
       - patterns:
           - pattern-either:
