@@ -2,11 +2,7 @@
 
 `SELECT *` reads every column from disk and sends it over the network, and next month's `password_hash` with them.
 
-Checked by `require-select-columns` (TypeScript), `unqueryvet` (Go) and nothing yet (Blood).
-
-> **No Python case:** its kit has no rule to compare yet.
-
-> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+Checked by `require-select-columns` (TypeScript), `unqueryvet` (Go), `select-columns` (Python), nothing yet (Blood) and `select-columns` (Rust).
 
 ## Bad: every column
 
@@ -36,6 +32,20 @@ func list(ctx context.Context, db *sql.DB) (*sql.Rows, error) {
 namespace app
 
 pub fn list() -> sql.Query { sql"SELECT * FROM users ORDER BY id LIMIT 50" } // bad
+```
+
+```py
+from psycopg import Connection, Cursor
+
+
+def users(conn: Connection) -> Cursor:
+    return conn.execute("SELECT * FROM users ORDER BY id LIMIT 50")  # bad
+```
+
+```rs
+pub fn list() -> sqlx::Query {
+    sqlx::query("SELECT * FROM users ORDER BY id LIMIT 50") // bad
+}
 ```
 
 ## Bad: every column, returned to callers in other files
@@ -70,6 +80,26 @@ namespace app
 pub fn find_user(id: i64) -> sql.Query { sql"SELECT * FROM users WHERE id = $id" } // bad
 ```
 
+```py
+from sqlalchemy import RowMapping, text
+from sqlalchemy.orm import Session
+
+
+def find_user(session: Session, user_id: int) -> RowMapping | None:
+    query = text("SELECT * FROM users WHERE id = :id")  # bad
+    return session.execute(query, {"id": user_id}).mappings().first()
+```
+
+```rs
+pub struct User {
+    pub id: i64,
+}
+
+pub async fn find_user(pool: &sqlx::PgPool, id: i64) -> Result<User, sqlx::Error> {
+    sqlx::query_as!(User, "SELECT * FROM users WHERE id = $1", id).fetch_one(pool).await // bad
+}
+```
+
 ## Bad: every column of a row that was just written
 
 > **Go differs:** `unqueryvet` reads the list after `SELECT`, and not the one after `RETURNING`.
@@ -98,6 +128,20 @@ func add(ctx context.Context, db *sql.DB, name string) *sql.Row {
 namespace app
 
 pub fn add(name: str) -> sql.Query { sql"INSERT INTO users (name) VALUES ($name) RETURNING *" } // bad
+```
+
+```py
+from asyncpg import Pool, Record
+
+
+async def add(pool: Pool, name: str) -> Record:
+    return await pool.fetchrow("INSERT INTO users (name) VALUES ($1) RETURNING *", name)  # bad
+```
+
+```rs
+pub fn add(name: &str) -> sqlx::Query {
+    sqlx::query("INSERT INTO users (name) VALUES ($1) RETURNING *").bind(name) // bad
+}
 ```
 
 ## Bad: every column of a joined table, after one with a name
@@ -134,6 +178,20 @@ pub fn visits() -> sql.Query {
 }
 ```
 
+```py
+from psycopg import Connection, Cursor
+
+
+def visits(conn: Connection) -> Cursor:
+    return conn.execute("SELECT v.id, u.* FROM visits v JOIN users u ON u.id = v.user_id ORDER BY v.id LIMIT 50")  # bad
+```
+
+```rs
+pub fn visits() -> sqlx::Query {
+    sqlx::query("SELECT v.id, u.* FROM visits v JOIN users u ON u.id = v.user_id ORDER BY v.id LIMIT 50") // bad
+}
+```
+
 ## Good: the columns by name
 
 ```ts
@@ -164,6 +222,20 @@ func list(ctx context.Context, db *sql.DB) (*sql.Rows, error) {
 namespace app
 
 pub fn list() -> sql.Query { sql"SELECT id, name FROM users ORDER BY id LIMIT 50" }
+```
+
+```py
+from psycopg import Connection, Cursor
+
+
+def users(conn: Connection) -> Cursor:
+    return conn.execute("SELECT id, name FROM users ORDER BY id LIMIT 50")
+```
+
+```rs
+pub fn list() -> sqlx::Query {
+    sqlx::query("SELECT id, name FROM users ORDER BY id LIMIT 50")
+}
 ```
 
 ## Good: a helper that names the columns
@@ -198,6 +270,26 @@ namespace app
 pub fn find_user(id: i64) -> sql.Query { sql"SELECT id, name FROM users WHERE id = $id" }
 ```
 
+```py
+from sqlalchemy import RowMapping, text
+from sqlalchemy.orm import Session
+
+
+def find_user(session: Session, user_id: int) -> RowMapping | None:
+    query = text("SELECT id, name FROM users WHERE id = :id")
+    return session.execute(query, {"id": user_id}).mappings().first()
+```
+
+```rs
+pub struct User {
+    pub id: i64,
+}
+
+pub async fn find_user(pool: &sqlx::PgPool, id: i64) -> Result<User, sqlx::Error> {
+    sqlx::query_as!(User, "SELECT id FROM users WHERE id = $1", id).fetch_one(pool).await
+}
+```
+
 ## Look-alike: a count, which reads no column
 
 ```ts
@@ -226,6 +318,20 @@ func count(ctx context.Context, db *sql.DB) *sql.Row {
 namespace app
 
 pub fn count() -> sql.Query { sql"SELECT count(*) FROM users WHERE true" }
+```
+
+```py
+from psycopg import Connection, Cursor
+
+
+def count(conn: Connection) -> Cursor:
+    return conn.execute("SELECT count(*) FROM users")
+```
+
+```rs
+pub fn count() -> sqlx::Query {
+    sqlx::query("SELECT count(*) FROM users")
+}
 ```
 
 ## Look-alike: a question of whether a row is there
@@ -263,5 +369,21 @@ namespace app
 
 pub fn visitors() -> sql.Query {
     sql"SELECT id, name FROM users u WHERE EXISTS (SELECT * FROM visits v WHERE v.user_id = u.id) ORDER BY id LIMIT 50"
+}
+```
+
+```py
+from psycopg import Connection, Cursor
+
+
+def visitors(conn: Connection) -> Cursor:
+    return conn.execute(
+        "SELECT id, name FROM users u WHERE EXISTS (SELECT * FROM visits v WHERE v.user_id = u.id) ORDER BY id LIMIT 50"
+    )
+```
+
+```rs
+pub fn visitors() -> sqlx::Query {
+    sqlx::query("SELECT id, name FROM users u WHERE EXISTS (SELECT * FROM visits v WHERE v.user_id = u.id) ORDER BY id LIMIT 50")
 }
 ```

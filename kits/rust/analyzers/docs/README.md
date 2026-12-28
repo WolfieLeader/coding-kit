@@ -36,3 +36,13 @@ Each name opens its page: why the rule is there, a bad example, a good one, and 
 | --- | --- | --- |
 | [`failable-tests`](failable-tests.md) | 🟡 Medium | Write a test that can fail. |
 | [`test-clock`](test-clock.md) | ⚪ Low | Don't let a test wait for real time. |
+
+## Queries and transactions
+
+| Rule | Severity | In one line |
+| --- | --- | --- |
+| [`select-columns`](select-columns.md) | 🟡 Medium | Ask the database for the columns you use. |
+| [`write-needs-where`](write-needs-where.md) | 🔴 Critical | Give every `UPDATE` and `DELETE` a `WHERE` that is always there. |
+| [`transaction-handle`](transaction-handle.md) | 🟠 High | Inside a transaction, use its handle and not the pool. |
+| [`stale-write`](stale-write.md) | 🟠 High | Let the database count. Don't write a number that you read before. |
+| [`pooled-session`](pooled-session.md) | 🟠 High | Leave no setting, lock or `LISTEN` behind on a connection of the pool. |
