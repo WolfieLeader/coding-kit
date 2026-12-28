@@ -36,7 +36,7 @@ What the folders don't show:
 - `pnpm verify --full` — full offline suite across docs, shell, workflows, packages, and Go tests. It fails when the tests reach less than 90% of the npm package, the Go, Python or Rust analyzers, or `validate`. That says which lines ran, not that a test checks them: break the line and watch a test fail.
 - `pnpm verify --full --part=<name>` — one part of the full suite. CI runs every part (`VERIFY_PARTS` in `.github/scripts/verify.ts`) on a runner of its own, and `Check` passes when all did. A new step lands in `repo`.
 - `sh kits/repo/tools/check.sh` — verify `kits/repo/tools/tools.tsv`, `kits/repo/tools/Brewfile`, `kits/repo/tools/macos.sh`, and the Go, Python and Rust pins agree.
-- `node corpus/run.ts typescript` (or `go`) — after changing a rule: rerun it on public code, then read and label the change in `corpus/reports/`.
+- `node corpus/run.ts typescript` (or `go`, `python`, `rust`) — after changing a rule: rerun it on public code, then read and label the change in `corpus/reports/`.
 - `node invariants/check.ts [name...]` — after changing a rule that two kits share: write the case first, and watch it fail.
 - `KIT_ONLINE=1 go test ./...` — online checks (Go proxy pick verification, `govulncheck`, online audits).
 - In `kits/go`: `go run ./cmd/render` — regenerate `profiles/`, `LINTERS.md`, `STACK.md`, and generated fixtures after changing YAML sources.

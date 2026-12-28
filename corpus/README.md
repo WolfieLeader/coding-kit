@@ -28,7 +28,7 @@ CI runs the same command with `--check`, which also fails when `reports/` or `SC
 
 ## Label
 
-`node corpus/sample.ts <rule> 20` prints the next reports to label, with their code. Set the first column in `reports/`, and give the reason in the third.
+`node corpus/sample.ts <rule> 20` prints the next reports to label, with their code. Two kits can share a rule name: `rust/guessable-token` picks one. Set the first column in `reports/`, and give the reason in the third.
 
 - **`real`:** what the message says is true of this code, and doing what it says makes the code safer, more correct, or easier to trust.
 - **`false`:** the message is wrong about this code, or the code is right as it is, or doing what it says gains nothing here or breaks something.

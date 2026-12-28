@@ -129,7 +129,7 @@ export function parseRules(help: string, name: string): string[] {
 
 /**
  * Parses `file:line:column: rule: message` lines from the Python or Rust analyzer.
- * Exit 0 means clean, exit 1 means findings, and exit 2 (or any other failure) throws.
+ * Exit 0 means clean and exit 1 means findings, both with an empty stderr. Anything else throws.
  */
 export function parseOwnReports(
   stdout: string,
@@ -142,13 +142,13 @@ export function parseOwnReports(
   const found: Found[] = [];
   for (const line of stdout.split("\n")) {
     if (line === "") continue;
-    const match = /^(.+):(\d+):(\d+): ([\w-]+): /.exec(line);
+    const match = /^(.+?):(\d+):(\d+): ([\w-]+): /.exec(line);
     if (match === null) throw new Error(`${name} printed unexpected output: ${line}`);
     const [, file = "", row = "", column = "", rule = ""] = match;
     found.push({ rule, file, line: Number(row), column: Number(column) });
   }
-  // `uv` and Python also exit 1 when the command fails before writing any finding.
-  if (code === 1 && found.length === 0) throw new Error(`${name} failed\n${stderr}`);
+  // Python also exits 1 when it crashes, before its first finding or after some.
+  if (stderr !== "" || (code === 1) !== found.length > 0) throw new Error(`${name} failed\n${stderr}`);
   return found;
 }
 
@@ -170,7 +170,7 @@ export async function buildPython(): Promise<string[]> {
 
 /** Fails when a file does not parse, cannot be read, or a rule crashes (exit 2). */
 export async function lintPython(dir: string, targets: readonly string[] = ["."]): Promise<Found[]> {
-  const output = await runAnalyzer("uv", [...PYTHON_CMD, ...targets], dir);
+  const output = await runAnalyzer("uv", [...PYTHON_CMD, "--", ...targets], dir);
   return parseOwnReports(output.stdout, output.stderr, output.code, `${dir}: coding-kit`);
 }
 
@@ -190,6 +190,6 @@ export async function buildRust(): Promise<string[]> {
 
 /** Fails when a file does not parse or cannot be read (exit 2). */
 export async function lintRust(dir: string, targets: readonly string[] = ["."]): Promise<Found[]> {
-  const output = await runAnalyzer(rustBinary(), targets, dir);
+  const output = await runAnalyzer(rustBinary(), ["--", ...targets], dir);
   return parseOwnReports(output.stdout, output.stderr, output.code, `${dir}: cargo-coding-kit`);
 }

@@ -151,11 +151,11 @@ export async function checkFiles(
   endings: readonly string[],
   exclude: readonly string[] = [],
 ): Promise<string[]> {
-  const { stdout } = await exec("git", ["-C", dir, "ls-files", "--", ...folders], {
+  const { stdout } = await exec("git", ["-C", dir, "ls-files", "-z", "--", ...folders], {
     maxBuffer: 64 * 1024 * 1024,
   });
   const found = stdout
-    .split("\n")
+    .split("\0")
     .filter((path) => endings.some((ending) => path.endsWith(ending)) && !isExcluded(path, exclude));
   if (found.length !== files) throw new Error(`${repo} has ${String(found.length)} files: set "files" in repos.json`);
   return found;

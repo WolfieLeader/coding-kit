@@ -10,11 +10,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { parseOwnReports, parseRules } from "./lint.ts";
+import { lintPython, lintRust, parseOwnReports, parseRules } from "./lint.ts";
 import {
   KITS,
   readKit,
@@ -204,19 +204,21 @@ describe("Python and Rust runner helpers", () => {
       writeFileSync(join(dir, "sdk/generator/template.py"), "{{ invalid }}\n");
       writeFileSync(join(dir, "server/app.py"), "x = 1\n");
       writeFileSync(join(dir, "server/types.pyi"), "x: int\n");
+      // Git quotes this name unless it is asked for NUL-separated ones.
+      writeFileSync(join(dir, "server/café menu.py"), "x = 1\n");
       git("add", ".");
 
       const kept = await checkFiles(
-        { repo: "sample/app", sha: "0", files: 2 },
+        { repo: "sample/app", sha: "0", files: 3 },
         dir,
         ["."],
         [".py", ".pyi"],
         ["sdk/generator"],
       );
-      expect(kept).toEqual(["server/app.py", "server/types.pyi"]);
+      expect(kept).toEqual(["server/app.py", "server/café menu.py", "server/types.pyi"]);
       await expect(
-        checkFiles({ repo: "sample/app", sha: "0", files: 3 }, dir, ["."], [".py", ".pyi"], ["sdk/generator"]),
-      ).rejects.toThrow("sample/app has 2 files");
+        checkFiles({ repo: "sample/app", sha: "0", files: 4 }, dir, ["."], [".py", ".pyi"], ["sdk/generator"]),
+      ).rejects.toThrow("sample/app has 3 files");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -252,6 +254,38 @@ describe("Python and Rust runner helpers", () => {
     expect(() => parseOwnReports("", "bad.py:1:1: invalid syntax\n", 2, "coding-kit")).toThrow("exit 2");
     expect(() => parseOwnReports("", "uv: failed\n", 1, "coding-kit")).toThrow("coding-kit failed");
     expect(() => parseOwnReports("not a finding\n", "", 1, "coding-kit")).toThrow("unexpected output");
+  });
+
+  it("takes the place from the start of a line, whatever the message quotes", () => {
+    expect(
+      parseOwnReports("src/a b.rs:3:1: allow: no rule is named std::fs:7:9: other: x\n", "", 1, "coding-kit"),
+    ).toEqual([{ rule: "allow", file: "src/a b.rs", line: 3, column: 1 }]);
+  });
+
+  it("refuses findings that a crash cut short, and an exit code that contradicts them", () => {
+    const finding = "a.py:1:1: guessable-token: use secrets\n";
+    expect(() => parseOwnReports(finding, "Traceback (most recent call last):\n", 1, "coding-kit")).toThrow(
+      "Traceback",
+    );
+    expect(() => parseOwnReports(finding, "", undefined, "coding-kit")).toThrow("coding-kit failed");
+  });
+
+  it("passes folders after --, so none is read as an option or a command", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "corpus-targets-"));
+    try {
+      // Each stands in for the real program, and fails unless its last three arguments are these.
+      const script = '#!/bin/sh\ncase "$*" in *"-- coding-kit -x") exit 0 ;; esac\nexit 2\n';
+      mkdirSync(join(dir, "release"));
+      writeFileSync(join(dir, "uv"), script, { mode: 0o755 });
+      writeFileSync(join(dir, "release/cargo-coding-kit"), script, { mode: 0o755 });
+      vi.stubEnv("PATH", `${dir}${delimiter}${process.env["PATH"] ?? ""}`);
+      vi.stubEnv("CARGO_TARGET_DIR", dir);
+      expect(await lintPython(dir, ["coding-kit", "-x"])).toEqual([]);
+      expect(await lintRust(dir, ["coding-kit", "-x"])).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
