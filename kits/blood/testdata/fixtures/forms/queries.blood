@@ -124,6 +124,41 @@ priv fn ok_credit(mut tx: sql.Tx, id: i64) needs { sql.Db } fails { sql.Error } 
     let _ = tx.exec(sql"DELETE FROM helpers WHERE id = $id")?
     provide { sql.InTx(tx.id()) } { let _ = sql"DELETE FROM shifts WHERE id = $id".exec()? }
 }
+// ---- sql-tx: a helper that is handed over by its name
+priv fn clear(id: i64) needs { sql.Db } { let _ = (try sql"DELETE FROM shifts WHERE id = $id".exec()).ok() }
+priv fn clear_one() needs { sql.Db } { clear(1) }
+priv fn ok_clear_in(mut tx: sql.Tx) needs { sql.Db } fails { sql.Error } { let _ = tx.exec(sql"DELETE FROM shifts WHERE id = 1")? }
+priv fn ok_log(id: i64) -> i64 { id + 1 }
+/// Opens a transaction around what it gets.
+priv fn in_transaction(run: () -> () from { run }) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        let _ = tx.exec(sql"DELETE FROM helpers WHERE id = 1")?
+        run()
+    })?
+}
+priv fn ok_in_transaction(run: () -> () from { run }) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () { provide { sql.InTx(tx.id()) } { run() } })?
+}
+priv fn ok_twice(run: () -> () from { run }) needs { sql.Db } fails { sql.Error } {
+    run()
+    sql.tx(ok_clear_in)?
+    run()
+}
+pub fn q51(ids: Vec<i64>) needs { sql.Db } fails { sql.Error } {
+    in_transaction(clear_one)? // want sql-tx
+    ok_in_transaction(clear_one)?
+    ok_twice(clear_one)?
+    sql.tx(|mut tx: sql.Tx| -> () {
+        ids.for_each(clear) // want sql-tx
+        let _ = ids.map(ok_log)
+        provide { sql.InTx(tx.id()) } {
+            ids.for_each(clear)
+            in_transaction(clear_one)?
+        }
+    })?
+    ids.for_each(clear)
+}
+
 pub fn q50(id: i64) needs { sql.Db } fails { sql.Error } {
     sql.tx(|mut tx: sql.Tx| -> () {
         debit(mut tx, id)?

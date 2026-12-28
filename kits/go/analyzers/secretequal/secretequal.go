@@ -1,15 +1,20 @@
 // Package secretequal reports secrets compared with ==, !=, bytes.Equal,
-// slices.Equal, reflect.DeepEqual or strings.EqualFold, or with
-// strings.Compare or bytes.Compare next to 0. Each returns at the first byte
-// that differs, so the time a comparison takes tells an attacker how much of a
-// guess was right. crypto/subtle.ConstantTimeCompare and hmac.Equal take the
+// slices.Equal, reflect.DeepEqual or strings.EqualFold, with strings.Compare or
+// bytes.Compare next to 0, in a switch, or looked for with slices.Contains or
+// slices.Index. Each returns at the first byte that differs, so the time a
+// comparison takes tells an attacker how much of a guess was right. crypto/subtle.ConstantTimeCompare and hmac.Equal take the
 // same time for any input of a given length.
 //
 // A secret is text or bytes held in a name that says so. The name is cut into
 // words at underscores and at case changes (apiToken, auth_token, HMACKey), and
-// one word must be one of secretWords, or "api" followed by "key". A word
-// that only contains a secret word does not count, so plurals (formatTokens,
-// maxTokens) and other words (tokenizer) are not secrets. Two cases of a secret
+// one word must be one of secretWords, or "api", "access" or "private" followed
+// by "key". A number at the end (token2) changes nothing. A name that ends in a
+// code that signs someone in (otpCode, resetCode) is a secret too, and a
+// statusCode is not. A word that only contains a secret word does not count, so
+// plurals (formatTokens, maxTokens) and other words (tokenizer) are not secrets;
+// but in a file that a guess can reach, an item of a list with such a name is
+// (tokens[0], slices.Contains(tokens, given)), unless strings.Split or
+// strings.Fields cut the list from a text. Two cases of a secret
 // word are not secrets either: a token after a word such as page, next, cursor
 // or sync says where a list goes on (nextPageToken, NextToken), and one after
 // idempotency which request this is; and a secret word followed by
@@ -57,7 +62,13 @@ import (
 )
 
 // secretWords are the words of a name, in lower case, that mark a secret.
-var secretWords = []string{"secret", "token", "password", "passwd", "passphrase", "signature", "hmac", "apikey"}
+var secretWords = []string{"secret", "token", "password", "passwd", "passphrase", "signature", "hmac", "apikey", "accesskey", "privatekey"}
+
+// keyWords before "key" make it a secret one.
+var keyWords = []string{"api", "access", "private"}
+
+// loginCode matches the words of a name that holds a code that signs someone in, or lets them pick a new password.
+var loginCode = regexp.MustCompile(`(?:^| )(?:[ht]?otp|passcode|(?:[ht]?otp|one time|recovery|reset|two factor|verification) code)$`)
 
 // vagueWords have other meanings where no guess arrives.
 var vagueWords = []string{"token", "signature"}
@@ -78,8 +89,8 @@ var lastLabelWords = []string{
 	"usage", "count", "limit", "path", "url", "endpoint", "env", "file", "prefix", "hash", "fingerprint", "parameter",
 }
 
-// hashedWords make a name that ends in hash a secret all the same: signatureHash, passwordHash.
-var hashedWords = []string{"signature", "hmac", "password", "passwd", "passphrase"}
+// hashedWords make a name that ends in hash a secret all the same: signatureHash, passwordHash, pinHash.
+var hashedWords = []string{"signature", "hmac", "password", "passwd", "passphrase", "pin", "otp"}
 
 // storedWords mark a value the program holds, not one the caller sent.
 var storedWords = []string{"row", "record", "stored", "existing", "current", "saved", "persisted", "previous", "prev", "prior"}
@@ -134,7 +145,7 @@ func run(pass *analysis.Pass) (any, error) {
 		vars := heldBy(pass, insp)
 		kept := copies(pass.TypesInfo, insp)
 		guessed := false // whether a guess can reach the file at hand
-		nodes := []ast.Node{(*ast.File)(nil), (*ast.BinaryExpr)(nil), (*ast.CallExpr)(nil)}
+		nodes := []ast.Node{(*ast.File)(nil), (*ast.BinaryExpr)(nil), (*ast.CallExpr)(nil), (*ast.SwitchStmt)(nil)}
 
 		insp.WithStack(nodes, func(n ast.Node, push bool, stack []ast.Node) bool {
 			if !push {
@@ -155,12 +166,14 @@ func run(pass *analysis.Pass) (any, error) {
 				if x, y := sides(pass, n); comparesSecret(pass, vars, guessed, x, y) && !asksChange(pass.TypesInfo, kept, condition(stack)) {
 					pass.Reportf(n.OpPos, message)
 				}
+			case *ast.SwitchStmt:
+				for _, e := range casesOf(n) {
+					if comparesSecret(pass, vars, guessed, n.Tag, e) {
+						pass.Reportf(e.Pos(), message)
+					}
+				}
 			case *ast.CallExpr:
-				fn := typeutil.CalleeFunc(pass.TypesInfo, n)
-				isEqual := typeutil.IsFunc(fn, "bytes", "Equal") || typeutil.IsFunc(fn, "slices", "Equal") || typeutil.IsFunc(fn, "reflect", "DeepEqual") ||
-					typeutil.IsFunc(fn, "strings", "EqualFold") && !headerWord(pass.TypesInfo, stack, n)
-
-				if isEqual && len(n.Args) == 2 && comparesSecret(pass, vars, guessed, n.Args[0], n.Args[1]) {
+				if callCompares(pass, vars, guessed, stack, n) {
 					pass.Reportf(n.Pos(), message)
 				}
 			}
@@ -168,6 +181,41 @@ func run(pass *analysis.Pass) (any, error) {
 			return true
 		})
 	})
+}
+
+// callCompares says whether call compares a secret, as bytes.Equal does, or
+// looks for one in a list, as slices.Contains does.
+func callCompares(pass *analysis.Pass, vars held, guessed bool, stack []ast.Node, call *ast.CallExpr) bool {
+	if len(call.Args) != 2 {
+		return false
+	}
+
+	fn := typeutil.CalleeFunc(pass.TypesInfo, call)
+	if guessed && (typeutil.IsFunc(fn, "slices", "Contains") || typeutil.IsFunc(fn, "slices", "Index")) {
+		return findsSecret(pass, vars, call.Args[0], call.Args[1])
+	}
+
+	isEqual := typeutil.IsFunc(fn, "bytes", "Equal") || typeutil.IsFunc(fn, "slices", "Equal") || typeutil.IsFunc(fn, "reflect", "DeepEqual") ||
+		typeutil.IsFunc(fn, "strings", "EqualFold") && !headerWord(pass.TypesInfo, stack, call)
+
+	return isEqual && comparesSecret(pass, vars, guessed, call.Args[0], call.Args[1])
+}
+
+// casesOf returns what a switch compares its value with: given in switch key { case given: }.
+func casesOf(sw *ast.SwitchStmt) []ast.Expr {
+	if sw.Tag == nil {
+		return nil
+	}
+
+	var all []ast.Expr
+
+	for _, stmt := range sw.Body.List {
+		if clause, ok := stmt.(*ast.CaseClause); ok {
+			all = append(all, clause.List...)
+		}
+	}
+
+	return all
 }
 
 // sides returns what == or != compares: x and y, also in strings.Compare(x, y) == 0.
@@ -188,10 +236,11 @@ func sides(pass *analysis.Pass, bin *ast.BinaryExpr) (x, y ast.Expr) {
 
 // held holds the variables set from hmac.New (macs), from an HMAC's Sum (sums)
 // and from a text around a secret (texts), such as "Bearer "+cfg.Token, and those
-// that go through the words of a header (words), which HTTP calls tokens.
+// that go through the words of a header (words), which HTTP calls tokens. Those
+// in cut hold a list of the words of a text.
 type held struct {
-	macs, sums, words map[types.Object]bool
-	texts             map[types.Object]ast.Expr
+	macs, sums, words, cut map[types.Object]bool
+	texts                  map[types.Object]ast.Expr
 }
 
 // heldBy finds the variables that hold an HMAC or a text around a secret.
@@ -206,7 +255,7 @@ func heldBy(pass *analysis.Pass, insp *inspector.Inspector) held {
 		}
 	})
 
-	sums, texts := map[types.Object]bool{}, map[types.Object]ast.Expr{}
+	sums, cut, texts := map[types.Object]bool{}, map[types.Object]bool{}, map[types.Object]ast.Expr{}
 	assignments(insp, func(id *ast.Ident, value ast.Expr) {
 		obj := info.ObjectOf(id)
 		if obj == nil {
@@ -217,12 +266,33 @@ func heldBy(pass *analysis.Pass, insp *inspector.Inspector) held {
 			sums[obj] = true
 		}
 
+		// What a variable holds last counts.
+		cut[obj] = isCutFromText(info, value)
+
 		if inside := inText(pass, value); inside != nil {
 			texts[obj] = inside
 		}
 	})
 
-	return held{macs, sums, headerWords(info, insp), texts}
+	return held{macs, sums, headerWords(info, insp), cut, texts}
+}
+
+// isCutFromText says whether list has a call of strings.Split or strings.Fields
+// in it, or of one like them: the tokens of a text are its words.
+func isCutFromText(info *types.Info, list ast.Expr) bool {
+	for n := range ast.Preorder(list) {
+		if call, ok := n.(*ast.CallExpr); ok && cutsText(typeutil.CalleeFunc(info, call)) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// cutsText says whether fn is strings.Split, strings.Fields or one like them.
+func cutsText(fn *types.Func) bool {
+	return fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == "strings" &&
+		(strings.HasPrefix(fn.Name(), "Split") || strings.HasPrefix(fn.Name(), "Fields"))
 }
 
 // headerWords finds token in for _, token := range strings.Split(r.Header.Get("Connection"), ",").
@@ -335,6 +405,41 @@ func comparesSecret(pass *analysis.Pass, vars held, guessed bool, x, y ast.Expr)
 		!storedFields(pass.TypesInfo, x, y)
 }
 
+// findsSecret says whether looking for sought in list compares it with secrets:
+// tokens, or []string{cfg.Token}. The name of a secret opens nothing, and
+// nobody guesses with a value that the program holds (existingToken.Value).
+func findsSecret(pass *analysis.Pass, vars held, list, sought ast.Expr) bool {
+	if lit, ok := ast.Unparen(list).(*ast.CompositeLit); ok {
+		return slices.ContainsFunc(lit.Elts, func(item ast.Expr) bool { return comparesSecret(pass, vars, true, item, sought) })
+	}
+
+	words := pathWords(sought)
+	isLabel := len(words) > 0 && slices.Contains(labelWords, words[len(words)-1])
+
+	return listsSecrets(pass, vars, list) && !isLabel && !stored(sought) && !constant(pass, sought) && textual(pass.TypesInfo.TypeOf(sought)) && !public(pass, sought)
+}
+
+// listsSecrets says whether list ends in the plural of a secret, cfg.APIKeys,
+// and holds no words of a text.
+func listsSecrets(pass *analysis.Pass, vars held, list ast.Expr) bool {
+	words := pathWords(list)
+	if len(words) == 0 {
+		return false
+	}
+
+	if id, ok := ast.Unparen(list).(*ast.Ident); ok && vars.cut[pass.TypesInfo.Uses[id]] {
+		return false
+	}
+
+	last := len(words) - 1
+
+	one, isPlural := strings.CutSuffix(words[last], "s")
+	words[last] = one
+	isSecret := slices.Contains(secretWords, one) || one == "key" || loginCode.MatchString(strings.Join(words, " "))
+
+	return isPlural && isSecret && secretWordsIn(words[max(0, last-1):], true)
+}
+
 // headerWord says whether strings.EqualFold looks for a word in a header, such
 // as Connection: HTTP calls it a token, and its case does not matter. The word
 // comes from a loop over the parts of a text: strings.SplitSeq(value, ",").
@@ -356,10 +461,7 @@ func headerWord(info *types.Info, stack []ast.Node, call *ast.CallExpr) bool {
 			return false
 		}
 
-		fn := typeutil.CalleeFunc(info, parts)
-
-		return fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == "strings" &&
-			(strings.HasPrefix(fn.Name(), "Split") || strings.HasPrefix(fn.Name(), "Fields")) &&
+		return cutsText(typeutil.CalleeFunc(info, parts)) &&
 			slices.ContainsFunc(call.Args, func(arg ast.Expr) bool { return mentions(info, arg, loop.Key) || mentions(info, arg, loop.Value) })
 	})
 }
@@ -534,7 +636,7 @@ func sameValueFields(info *types.Info, x, y ast.Expr) bool {
 }
 
 // typedTwice says whether x and y are the variables of a password and of its
-// confirmation, both from one form, and not dbPassword, a hash or a variable of
+// confirmation, or password1 and password2, both from one form, and not dbPassword, a hash or a variable of
 // the package.
 func typedTwice(pass *analysis.Pass, x, y ast.Expr) bool {
 	first, okX := ast.Unparen(x).(*ast.Ident)
@@ -544,8 +646,9 @@ func typedTwice(pass *analysis.Pass, x, y ast.Expr) bool {
 	}
 
 	names := append(typeutil.Words(first.Name), typeutil.Words(second.Name)...)
+	isNumbered := withoutNumber(first.Name) == withoutNumber(second.Name) && containsAny(typeutil.Words(withoutNumber(first.Name)), passwordWords)
 
-	return containsAny(names, againWords) && !containsAny(names, storedWords) && !containsAny(names, untypedWords)
+	return (isNumbered || containsAny(names, againWords)) && !containsAny(names, storedWords) && !containsAny(names, untypedWords)
 }
 
 func ofPackage(pass *analysis.Pass, id *ast.Ident) bool {
@@ -634,18 +737,25 @@ func secretName(pass *analysis.Pass, vars held, guessed bool, e ast.Expr) bool {
 		}
 
 		// Without the texts, as want = "Bearer " + want leads back to itself.
-		if inside := vars.texts[pass.TypesInfo.Uses[e]]; inside != nil && secretName(pass, held{words: vars.words}, guessed, inside) {
+		if inside := vars.texts[pass.TypesInfo.Uses[e]]; inside != nil && secretName(pass, held{words: vars.words, cut: vars.cut}, guessed, inside) {
 			return true
 		}
 
 		name = e.Name
 	case *ast.SelectorExpr:
 		name = e.Sel.Name
+	case *ast.IndexExpr:
+		return guessed && listsSecrets(pass, vars, e.X)
 	case *ast.CallExpr:
 		return secretName(pass, vars, guessed, e.Fun)
 	}
 
-	return secretWordsIn(typeutil.Words(name), guessed)
+	return secretWordsIn(typeutil.Words(withoutNumber(name)), guessed)
+}
+
+// withoutNumber returns token for token2 and api_key for api_key_2.
+func withoutNumber(name string) string {
+	return strings.TrimRight(strings.TrimRight(name, "0123456789"), "_")
 }
 
 // secretWordsIn says whether the words of a name mark a secret, in a file that
@@ -655,9 +765,13 @@ func secretWordsIn(ws []string, guessed bool) bool {
 		return ws[n-1] == "hash" && containsAny(ws, hashedWords)
 	}
 
+	if loginCode.MatchString(strings.Join(ws, " ")) {
+		return true
+	}
+
 	for i, w := range ws {
 		next := i + 1
-		if w == "api" && next < len(ws) && ws[next] == "key" {
+		if slices.Contains(keyWords, w) && next < len(ws) && ws[next] == "key" {
 			w, next = "apikey", next+1
 		}
 

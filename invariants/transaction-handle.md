@@ -226,6 +226,158 @@ pub fn add(name: str) needs { sql.Db } fails { sql.Error } {
 }
 ```
 
+## Bad: the outer handle under another name
+
+> **No Blood case:** the handle is the `sql.Db` service, never a variable.
+
+```ts
+import { db } from "./db.ts";
+import { users } from "./schema.ts";
+
+export async function add(name: string) {
+  const other = db;
+  await db.transaction(async (tx) => {
+    await tx.insert(users).values({ name });
+    await other.insert(users).values({ name }); // bad
+  });
+}
+```
+
+```go
+package store
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+)
+
+func add(ctx context.Context, conn *pgx.Conn) error {
+	other := conn
+	return pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+		_, err := other.Exec(ctx, "INSERT INTO users DEFAULT VALUES") // bad
+		return err
+	})
+}
+```
+
+## Bad: our own helper gets the outer handle
+
+> **No Blood case:** the handle is the `sql.Db` service, never an argument.
+
+```ts
+import { users } from "./schema.ts";
+import { withTx } from "./with-tx.ts";
+
+export const add = (store: Database, name: string) =>
+  withTx(store, async (tx) => {
+    await tx.insert(users).values({ name });
+    await store.insert(users).values({ name }); // bad
+  });
+```
+
+```go
+package store
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+)
+
+func withTx(ctx context.Context, conn *pgx.Conn, run func(tx pgx.Tx) error) error {
+	return pgx.BeginFunc(ctx, conn, run)
+}
+
+func add(ctx context.Context, store *pgx.Conn) error {
+	return withTx(ctx, store, func(tx pgx.Tx) error {
+		_, err := store.Exec(ctx, "INSERT INTO users DEFAULT VALUES") // bad
+		return err
+	})
+}
+```
+
+## Bad: the callback has a name
+
+```ts
+import { db } from "./db.ts";
+import { users } from "./schema.ts";
+
+async function addUser(tx: Transaction) {
+  await tx.insert(users).values({ name: "a" });
+  await db.insert(users).values({ name: "b" }); // bad
+}
+
+export const add = () => db.transaction(addUser);
+
+export class Store {
+  constructor(private readonly db: Database) {}
+  addOne = async (tx: Transaction) => {
+    await tx.insert(users).values({ name: "a" });
+    await this.db.insert(users).values({ name: "b" }); // bad
+  };
+  add() {
+    return this.db.transaction(this.addOne);
+  }
+}
+```
+
+```go
+package store
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type Store struct{ conn *pgx.Conn }
+
+var pool *pgx.Conn
+
+func addUser(tx pgx.Tx) error {
+	_, err := pool.Exec(context.Background(), "INSERT INTO users DEFAULT VALUES") // bad
+	return err
+}
+
+func (s *Store) addOne(tx pgx.Tx) error {
+	_, err := s.conn.Exec(context.Background(), "INSERT INTO users DEFAULT VALUES") // bad
+	return err
+}
+
+func (s *Store) add(ctx context.Context) error {
+	if err := pgx.BeginFunc(ctx, pool, addUser); err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, s.conn, s.addOne)
+}
+```
+
+```blood
+namespace app
+
+priv fn add_user(name: str) needs { sql.Db } {
+    let _ = (try sql"INSERT INTO users (name) VALUES ($name)".exec()).ok()
+}
+
+priv fn add_one() needs { sql.Db } { add_user("a") }
+
+priv fn in_transaction(run: () -> () from { run }) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        let _ = tx.exec(sql"DELETE FROM drafts WHERE name = 'a'")?
+        run()
+    })?
+}
+
+pub fn add(names: Vec<str>) needs { sql.Db } fails { sql.Error } {
+    in_transaction(add_one)? // bad
+    sql.tx(|mut tx: sql.Tx| -> () {
+        let _ = tx.exec(sql"DELETE FROM drafts WHERE name = 'b'")?
+        names.for_each(add_user) // bad
+    })?
+}
+```
+
 ## Good: every query on the transaction
 
 ```ts
@@ -262,6 +414,56 @@ pub fn add(name: str) needs { sql.Db } fails { sql.Error } {
     sql.tx(|mut tx: sql.Tx| -> () {
         let _ = tx.exec(sql"INSERT INTO users (name) VALUES ($name)")?
     })?
+}
+```
+
+## Look-alike: a callback with a name that stays on the transaction
+
+```ts
+import { db } from "./db.ts";
+import { users } from "./schema.ts";
+
+async function addUser(tx: Transaction) {
+  await tx.insert(users).values({ name: "a" });
+}
+
+export const add = () => db.transaction(addUser);
+export const list = () => db.select({ name: users.name }).from(users);
+```
+
+```go
+package store
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+)
+
+func addUser(tx pgx.Tx) error {
+	_, err := tx.Exec(context.Background(), "INSERT INTO users DEFAULT VALUES")
+	return err
+}
+
+func add(ctx context.Context, conn *pgx.Conn) error {
+	if err := pgx.BeginFunc(ctx, conn, addUser); err != nil {
+		return err
+	}
+	_, err := conn.Exec(ctx, "ANALYZE users")
+	return err
+}
+```
+
+```blood
+namespace app
+
+priv fn add_user(mut tx: sql.Tx) needs { sql.Db } fails { sql.Error } {
+    let _ = tx.exec(sql"INSERT INTO users (name) VALUES ('a')")?
+}
+
+pub fn add() needs { sql.Db } fails { sql.Error } {
+    sql.tx(add_user)?
+    let _ = sql"DELETE FROM drafts WHERE name = 'a'".exec()?
 }
 ```
 

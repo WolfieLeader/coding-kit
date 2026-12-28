@@ -23,7 +23,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `safe-redirect` | 🔧 noisy | 1.0 | 23 | 23 | 47% |  |
 | `no-sensitive-output` | ✅ quiet | 0.9 | 22 | 22 | 50% |  |
 | `no-unguarded-throwing-builtin` | ✅ quiet | 0.9 | 20 | 20 | 45% |  |
-| `no-plain-secret-compare` | ✅ quiet | 0.9 | 14 | 14 | 21% |  |
+| `no-plain-secret-compare` | ✅ quiet | 0.9 | 16 | 16 | 31% |  |
 | `react-effect-discipline` | ✅ quiet | 0.9 | 12 | 12 | 58% |  |
 | `require-image-dimensions` | ✅ quiet | 0.7 | 8 | 8 | 50% |  |
 | `require-server-input-validation` | ✅ quiet | 0.7 | 17 | 17 | 52% |  |

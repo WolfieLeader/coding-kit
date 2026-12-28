@@ -18,6 +18,9 @@ import { REQUEST_NAMES } from "../origin.ts";
 
 /** A cache between the server and the visitor may keep it, and give it to the next one. */
 const SHARED = /\bpublic\b|\bs-maxage=(?!0\b)/i;
+/** Only a shared cache reads these, so any time to keep the answer is one to share it. */
+const SHARED_CACHE_HEADERS = new Set(["cdn-cache-control", "cloudflare-cdn-cache-control", "surrogate-control"]);
+const KEPT = /\b(?:public\b|(?:max-age|s-maxage)=(?!0\b))/i;
 const NOT_KEPT = /\b(?:no-store|private)\b/i;
 /** A cache looks at the address alone, unless `Vary` says more. */
 const VARYING_HEADERS = new Set([
@@ -93,11 +96,13 @@ export const noPublicCacheWithCookie: RuleModule = {
   },
   create(context) {
     const check = (node: AstNode, name: string | undefined, value: AstNode | null | undefined): void => {
-      if (name?.toLowerCase() !== "cache-control") return;
+      const header = name?.toLowerCase() ?? "";
+      const isShared = SHARED_CACHE_HEADERS.has(header);
+      if (header !== "cache-control" && !isShared) return;
       // `public, max-age=${TTL}`.
       const fixed = resolveConstExpr(value, context)?.quasis?.map((part) => part.value.raw);
       const text = resolveStaticString(value, context) ?? fixed?.join("1") ?? "";
-      if (!SHARED.test(text) || NOT_KEPT.test(text) || !isForOneVisitor(node, context)) return;
+      if (!(isShared ? KEPT : SHARED).test(text) || NOT_KEPT.test(text) || !isForOneVisitor(node, context)) return;
       context.report({ node, messageId: "sharedAnswer" });
     };
     return {

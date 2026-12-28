@@ -26,7 +26,7 @@ import (
 var (
 	shared  = regexp.MustCompile(`(?i)\bpublic\b|\bs-maxage=[1-9]`)
 	notKept = regexp.MustCompile(`(?i)\b(?:no-store|private)\b`)
-	kept    = regexp.MustCompile(`(?i)\bmax-age=[1-9]`)
+	kept    = regexp.MustCompile(`(?i)\bpublic\b|\b(?:max-age|s-maxage)=[1-9]`)
 
 	// forCaches are the headers that only a shared cache reads.
 	forCaches = []string{"Cdn-Cache-Control", "Cloudflare-Cdn-Cache-Control", "Surrogate-Control"}
