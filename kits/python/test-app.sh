@@ -9,7 +9,12 @@ set -eu
 
 kit=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+tools=$(mktemp -d)
+trap 'rm -rf "$work" "$tools"' EXIT
+
+# The analyzers of this commit, and not the release on PyPI.
+UV_TOOL_DIR="$tools" UV_TOOL_BIN_DIR="$tools/bin" uv tool install --quiet "$kit/analyzers"
+PATH="$tools/bin:$PATH"
 
 cd "$kit/templates/app"
 tar -cf - --exclude .venv --exclude '.*_cache' --exclude .hypothesis --exclude __pycache__ . | tar -xf - -C "$work"

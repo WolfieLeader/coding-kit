@@ -129,6 +129,56 @@ func TestMakefileDoctest(t *testing.T) {
 	}
 }
 
+// TestMakefileCodingKit runs `make coding-kit` with the analyzers on PATH, on code that they
+// report and on code that they don't, and without them, where it has to say that nothing ran.
+func TestMakefileCodingKit(t *testing.T) {
+	t.Parallel()
+	needTool(t, "cargo")
+	needTool(t, "make")
+
+	makefile, err := filepath.Abs(filepath.Join("templates", "Makefile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	bin := t.TempDir()
+	if out, err := runIn(t, "analyzers", "cargo", "build", "--quiet", "--locked", "--offline", "--target-dir", bin); err != nil {
+		t.Fatalf("build the analyzers: %v\n%s", err, out)
+	}
+
+	cargo, err := exec.LookPath("cargo")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	system := filepath.Dir(cargo) + ":/usr/bin:/bin"
+
+	for _, tc := range []struct {
+		name, path, code, want string
+		fails                  bool
+	}{
+		{"clean", filepath.Join(bin, "debug") + ":" + system, "fn main() {}\n", "", false},
+		{"planted", filepath.Join(bin, "debug") + ":" + system, "fn main() {\n    let token = fastrand::u64(..);\n}\n", "guessable-token", true},
+		{"not installed", system, "fn main() {}\n", "did NOT run", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, "src", "main.rs"), tc.code)
+
+			cmd := exec.CommandContext(t.Context(), "make", "-f", makefile, "coding-kit")
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "PATH="+tc.path)
+
+			out, err := cmd.CombinedOutput()
+			if (err != nil) != tc.fails || !strings.Contains(string(out), tc.want) {
+				t.Errorf("make coding-kit: %v, want %q in\n%s", err, tc.want, out)
+			}
+		})
+	}
+}
+
 // TestInstallWithoutPrefixOnPath runs the installer's last step on a computer whose
 // PATH doesn't have $PREFIX/bin yet, where cargo has to find its clippy subcommand.
 func TestInstallWithoutPrefixOnPath(t *testing.T) {
