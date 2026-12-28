@@ -25,11 +25,40 @@ const SINKS = new Set([
 ]);
 /** Stands for a part of the text that this file doesn't show. */
 const PART = "?";
-const SQL_STRING_OR_COMMENT = /'(?:''|[^'])*'|--[^\n]*|\/\*[^]*?\*\//g;
-
-/** Strip SQL comments without touching `--` or `/*` inside single-quoted string literals. */
+/** Strip SQL comments in linear time without touching `--` or `/*` inside single-quoted literals. */
 function stripSqlComments(text: string): string {
-  return text.replaceAll(SQL_STRING_OR_COMMENT, (match) => (match.startsWith("'") ? match : " "));
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i];
+    const next = text[i + 1];
+    if (ch === "'") {
+      let j = i + 1;
+      while (j < text.length) {
+        if (text[j] === "'") {
+          if (text[j + 1] === "'") j += 2;
+          else {
+            j += 1;
+            break;
+          }
+        } else j += 1;
+      }
+      out += text.slice(i, j);
+      i = j;
+    } else if (ch === "-" && next === "-") {
+      const nl = text.indexOf("\n", i + 2);
+      out += " ";
+      i = nl === -1 ? text.length : nl;
+    } else if (ch === "/" && next === "*") {
+      const end = text.indexOf("*/", i + 2);
+      out += " ";
+      i = end === -1 ? text.length : end + 2;
+    } else {
+      out += ch;
+      i += 1;
+    }
+  }
+  return out;
 }
 
 /** Resolve static booleans such as `${false}` in SQL templates so `set_config(..., ${false})` is seen. */
