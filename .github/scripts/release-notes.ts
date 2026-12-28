@@ -4,12 +4,19 @@ import process from "node:process";
 // Release notes come from the `## <version>` section of the changelog. The publish workflows run this
 // before they build a version and again to write the GitHub Release, so a version without notes never ships.
 // A `v<version>` tag releases the npm package; a `<dir>/v<version>` tag releases the Go module
-// (https://go.dev/ref/mod#vcs-version) or the Blood package in `<dir>`, whose notes live in
-// `<dir>/CHANGELOG.md`. A Go module has its version only in the tag. The other two also write it in
+// (https://go.dev/ref/mod#vcs-version) or the Blood, Python or Rust package in `<dir>`, whose notes live in
+// `<dir>/CHANGELOG.md`. A Go module has its version only in the tag. The others also write it in
 // their manifest, which has to say the same.
 
 const PACKAGE_JSON = "kits/typescript/coding-kit/package.json";
 const CHANGELOG = "kits/typescript/coding-kit/CHANGELOG.md";
+// Each manifest that a package in a folder can have, and where its version stands. In TOML only the package's own table
+// counts: a tool or a dependency can have a `version` too.
+const MANIFESTS: readonly (readonly [string, RegExp])[] = [
+  ["package.blood", /^\s*version:\s*"([^"]+)"/m],
+  ["pyproject.toml", /^\[project\].*\n(?:(?!\[).*\n)*?version\s*=\s*"([^"]+)"/m],
+  ["Cargo.toml", /^\[package\].*\n(?:(?!\[).*\n)*?version\s*=\s*"([^"]+)"/m],
+];
 // The expression that https://semver.org suggests, without its groups.
 const SEMVER =
   /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?$/;
@@ -49,9 +56,10 @@ function notesForTag(tag: string): string {
     const dir = tag.slice(0, slash);
     const versionTag = tag.slice(slash + 1);
     const changelogPath = `${dir}/CHANGELOG.md`;
-    const manifestPath = `${dir}/package.blood`;
-    if (existsSync(manifestPath)) {
-      const version = /^\s*version:\s*"([^"]+)"/m.exec(readFileSync(manifestPath, "utf8"))?.[1];
+    const manifest = MANIFESTS.find(([file]) => existsSync(`${dir}/${file}`));
+    if (manifest !== undefined) {
+      const manifestPath = `${dir}/${manifest[0]}`;
+      const version = manifest[1].exec(readFileSync(manifestPath, "utf8"))?.[1];
       if (version === undefined) {
         throw new Error(`${manifestPath} has no version.`);
       }
@@ -59,7 +67,8 @@ function notesForTag(tag: string): string {
       return releaseNotes({ tag: versionTag, version, changelog, changelogPath, manifestPath });
     }
     if (!versionTag.startsWith("v") || !existsSync(`${dir}/go.mod`)) {
-      throw new Error(`Tag ${tag} is not <dir>/v<version> with a ${dir}/go.mod or a ${manifestPath}.`);
+      const files = MANIFESTS.map(([file]) => file).join(", ");
+      throw new Error(`Tag ${tag} is not <dir>/v<version> with a ${dir}/go.mod or one of ${files} there.`);
     }
     const version = versionTag.slice(1);
     return releaseNotes({

@@ -9,6 +9,8 @@
         "refs/tags/v*",
         "refs/tags/kits/go/*/v*",
         "refs/tags/kits/blood/v*",
+        "refs/tags/kits/python/analyzers/v*",
+        "refs/tags/kits/rust/analyzers/v*",
         "refs/tags/go/*/v*"
       ]
     }

@@ -126,26 +126,26 @@ describe(".github/scripts/release-notes.ts", () => {
   });
 
   const manifest = 'Package {\n    name: "kit"\n    version: "0.4.0"\n    toolchain: "0.0.22"\n}\n';
-  const bloodChangelog = "# Changelog\n\n## 0.4.1\n\n- Next.\n\n## 0.4.0\n\n- First.\n";
+  const changes = "# Changelog\n\n## 0.4.1\n\n- Next.\n\n## 0.4.0\n\n- First.\n";
   it.each<[string, string, Record<string, string>, string, string]>([
     [
       "prints the section of the manifest's version",
       "kits/blood/v0.4.0",
-      { "package.blood": manifest, "CHANGELOG.md": bloodChangelog },
+      { "package.blood": manifest, "CHANGELOG.md": changes },
       "- First.\n",
       "",
     ],
     [
       "refuses a tag of another version, also when it has notes",
       "kits/blood/v0.4.1",
-      { "package.blood": manifest, "CHANGELOG.md": bloodChangelog },
+      { "package.blood": manifest, "CHANGELOG.md": changes },
       "",
       "Tag v0.4.1 does not match kits/blood/package.blood version 0.4.0.\n",
     ],
     [
       "refuses a tag without the v",
       "kits/blood/0.4.0",
-      { "package.blood": manifest, "CHANGELOG.md": bloodChangelog },
+      { "package.blood": manifest, "CHANGELOG.md": changes },
       "",
       "Tag 0.4.0 does not match kits/blood/package.blood version 0.4.0.\n",
     ],
@@ -161,7 +161,7 @@ describe(".github/scripts/release-notes.ts", () => {
       "kits/blood/v0.4.0",
       {
         "package.blood": 'Package {\n    toolchain: "0.0.22"\n}\n',
-        "CHANGELOG.md": bloodChangelog,
+        "CHANGELOG.md": changes,
       },
       "",
       "kits/blood/package.blood has no version.\n",
@@ -169,15 +169,91 @@ describe(".github/scripts/release-notes.ts", () => {
     [
       "refuses a folder with no manifest",
       "kits/blood/v0.4.0",
-      { "CHANGELOG.md": bloodChangelog },
+      { "CHANGELOG.md": changes },
       "",
-      "Tag kits/blood/v0.4.0 is not <dir>/v<version> with a kits/blood/go.mod or a kits/blood/package.blood.\n",
+      "Tag kits/blood/v0.4.0 is not <dir>/v<version> with a kits/blood/go.mod or one of package.blood, pyproject.toml, Cargo.toml there.\n",
     ],
-  ])("Blood kit tag: %s", (_name, tag, files, stdout, stderr) => {
+    [
+      "prints the section of the version in pyproject.toml, and not of a tool's",
+      "kits/python/analyzers/v0.4.0",
+      {
+        "pyproject.toml":
+          '[tool.first]\nversion = "0.4.1"\n\n[project] # the package\nname = "kit"\ndependencies = [\n  "a",\n]\nversion = "0.4.0"\n\n[tool.last]\nversion = "0.4.1"\n',
+        "CHANGELOG.md": changes,
+      },
+      "- First.\n",
+      "",
+    ],
+    [
+      "refuses a tag of another version than pyproject.toml",
+      "kits/python/analyzers/v0.4.1",
+      { "pyproject.toml": '[project]\nname = "kit"\nversion = "0.4.0"\n', "CHANGELOG.md": changes },
+      "",
+      "Tag v0.4.1 does not match kits/python/analyzers/pyproject.toml version 0.4.0.\n",
+    ],
+    [
+      "refuses a pyproject.toml where only a tool has a version",
+      "kits/python/analyzers/v0.4.0",
+      {
+        "pyproject.toml": '[project]\nname = "kit"\ndynamic = ["version"]\n\n[tool.kit]\nversion = "0.4.0"\n',
+        "CHANGELOG.md": changes,
+      },
+      "",
+      "kits/python/analyzers/pyproject.toml has no version.\n",
+    ],
+    [
+      "refuses a Python version with no section",
+      "kits/python/analyzers/v0.4.0",
+      {
+        "pyproject.toml": '[project]\nversion = "0.4.0"\n',
+        "CHANGELOG.md": "## Unreleased\n\n- New.\n",
+      },
+      "",
+      'kits/python/analyzers/CHANGELOG.md has no "## 0.4.0" section.\n',
+    ],
+    [
+      "prints the section of the version in Cargo.toml, and not of a dependency's",
+      "kits/rust/analyzers/v0.4.0",
+      {
+        "Cargo.toml":
+          '[package]\nname = "kit"\nrust-version = "0.4.1"\nversion = "0.4.0"\n\n[dependencies.syn]\nversion = "0.4.1"\n',
+        "CHANGELOG.md": changes,
+      },
+      "- First.\n",
+      "",
+    ],
+    [
+      "refuses a tag of another version than Cargo.toml",
+      "kits/rust/analyzers/v0.4.1",
+      { "Cargo.toml": '[package]\nname = "kit"\nversion = "0.4.0"\n', "CHANGELOG.md": changes },
+      "",
+      "Tag v0.4.1 does not match kits/rust/analyzers/Cargo.toml version 0.4.0.\n",
+    ],
+    [
+      "refuses a Cargo.toml that takes its version from a workspace",
+      "kits/rust/analyzers/v0.4.0",
+      {
+        "Cargo.toml": '[package]\nversion.workspace = true\n\n[dependencies.syn]\nversion = "0.4.0"\n',
+        "CHANGELOG.md": changes,
+      },
+      "",
+      "kits/rust/analyzers/Cargo.toml has no version.\n",
+    ],
+    [
+      "refuses a Rust version with no section",
+      "kits/rust/analyzers/v0.4.0",
+      {
+        "Cargo.toml": '[package]\nversion = "0.4.0"\n',
+        "CHANGELOG.md": "## Unreleased\n\n- New.\n",
+      },
+      "",
+      'kits/rust/analyzers/CHANGELOG.md has no "## 0.4.0" section.\n',
+    ],
+  ])("package tag: %s", (_name, tag, files, stdout, stderr) => {
     const temp = mkdtempSync(join(tmpdir(), "release-notes-"));
     try {
       for (const [file, content] of Object.entries(files)) {
-        const path = join(temp, "kits/blood", file);
+        const path = join(temp, dirname(tag), file);
         mkdirSync(dirname(path), { recursive: true });
         writeFileSync(path, content);
       }

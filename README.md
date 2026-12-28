@@ -274,7 +274,7 @@ To make this a standing rule, add this line to your repository's `AGENTS.md` (op
 
 ## Releases 🏷️
 
-A merge to `main` releases nothing. Each artifact releases only when a maintainer runs its workflow by hand on `main`. The workflow refuses a version that is already released or whose changelog has no `## X.Y.Z` section, and tests the commit. Then it creates the tag with a GitHub Release: `coding-kit@X.Y.Z`, `coding-kit-go@vX.Y.Z`, `coding-kit-validate-go@vX.Y.Z` or `coding-kit-blood@vX.Y.Z`.
+A merge to `main` releases nothing. Each artifact releases only when a maintainer runs its workflow by hand on `main`. The workflow refuses a version that is already released or whose changelog has no `## X.Y.Z` section, and tests the commit. Then it creates the tag with a GitHub Release: `coding-kit@X.Y.Z`, `coding-kit-go@vX.Y.Z`, `coding-kit-validate-go@vX.Y.Z`, `coding-kit-blood@vX.Y.Z`, `coding-kit-python@vX.Y.Z` or `cargo-coding-kit@vX.Y.Z`.
 
 | Artifact | Tag | Published to | Changelog |
 | --- | --- | --- | --- |
@@ -282,8 +282,12 @@ A merge to `main` releases nothing. Each artifact releases only when a maintaine
 | Go analyzers (`kits/go/analyzers` module) | `kits/go/analyzers/vX.Y.Z` | proxy.golang.org ([`release-go.yml`](./.github/workflows/release-go.yml)) | [CHANGELOG.md](./kits/go/analyzers/CHANGELOG.md) |
 | `validate` (Go module) | `kits/go/validate/vX.Y.Z` | proxy.golang.org ([`release-go.yml`](./.github/workflows/release-go.yml)) | [CHANGELOG.md](./kits/go/validate/CHANGELOG.md) |
 | Blood kit (`coding_kit` package) | `kits/blood/vX.Y.Z` | the tag itself, which `blood pkg add` reads ([`release-blood.yml`](./.github/workflows/release-blood.yml)) | [CHANGELOG.md](./kits/blood/CHANGELOG.md) |
+| Python analyzers (`coding-kit`), not released yet | `kits/python/analyzers/vX.Y.Z` | PyPI, with attestations ([`release-python.yml`](./.github/workflows/release-python.yml)) | [CHANGELOG.md](./kits/python/analyzers/CHANGELOG.md) |
+| Rust analyzers (`cargo-coding-kit`), not released yet | `kits/rust/analyzers/vX.Y.Z` | crates.io ([`release-rust.yml`](./.github/workflows/release-rust.yml)) | [CHANGELOG.md](./kits/rust/analyzers/CHANGELOG.md) |
 
-The copy-and-adapt kits (including Python and Rust), templates and skills ship no package today: copy them from a commit or release tag. Any future PyPI or crates.io package release uses the same manual `workflow_dispatch`-on-`main` workflow with OIDC Trusted Publishing.
+The npm, PyPI and crates.io workflows publish with OIDC Trusted Publishing, so no registry token is stored. Before the first Python or Rust release, a maintainer sets that up once, as the comment at the top of the workflow says: a pending publisher on PyPI, and one publish by hand on crates.io.
+
+The copy-and-adapt kits, templates and skills ship no package: copy them from a commit or release tag.
 
 ## Philosophy ✨
 

@@ -18,8 +18,8 @@ import { describe, expect, it } from "vitest";
 import { selectSteps, VERIFY_PARTS } from "./verify.ts";
 
 // A merge to main never releases: only a workflow that a maintainer runs by hand, and that runs on nothing else, may
-// publish a package or a GitHub Release, and each of its jobs runs only on main. A new registry (PyPI, crates.io) gets
-// its own workflow like that.
+// publish a package or a GitHub Release, and each of its jobs runs only on main. Each registry has its own workflow like
+// that.
 // The `--push` of a `docker build` can be on a later line of its step.
 const PUBLISH =
   /\b(?:npm|pnpm|yarn) publish\b|\bcargo publish\b|\buv publish\b|\btwine upload\b|\bpypa\/gh-action-pypi-publish@|\bdocker push\b|\bdocker\/build-push-action@|\bdocker (?:buildx )?build\b(?:(?!\n *- )[^])*? --push\b|\bgh release (?:create|edit)\b|proxy\.golang\.org/;
@@ -115,7 +115,13 @@ describe("release workflows", () => {
       const text = readFileSync(join(root, ".github/workflows", file), "utf8");
       return [...text.matchAll(/^ {10}tag="(.+)"$/gm)].map((match) => match[1] ?? "");
     });
-    expect(tags).toEqual(["v$VERSION", "kits/blood/v$VERSION", "$MODULE/v$VERSION"]);
+    expect(tags).toEqual([
+      "v$VERSION",
+      "kits/blood/v$VERSION",
+      "$MODULE/v$VERSION",
+      "kits/python/analyzers/v$VERSION",
+      "kits/rust/analyzers/v$VERSION",
+    ]);
     const refs = tags.flatMap((tag) =>
       goModuleChoices().map((dir) => `refs/tags/${tag.replace("$MODULE", dir).replace("$VERSION", "1.1.1")}`),
     );
@@ -155,16 +161,37 @@ describe("release workflows", () => {
     expect(text.match(/^ {4}if:.*$/gm) ?? []).toEqual(file === "publish.yml" ? [ON_MAIN] : []);
   });
 
-  it("publishes only after every part of the verification passed", () => {
+  it.each([
+    ["publish.yml", "verify # every part of it"],
+    ["release-python.yml", "verify"],
+    ["release-rust.yml", "verify"],
+  ])("%s publishes only after the verification passed, and writes the release only after that", (file, first) => {
     for (const [id, needs] of [
-      ["publish", "verify # every part of it"],
+      ["publish", first],
       ["release", "[verify, publish]"],
     ] as const) {
-      const { text } = readJob("publish.yml", id);
+      const { text } = readJob(file, id);
       expect(text).toContain(`\n    needs: ${needs}\n`);
       // With `if: always()` a job runs also when the one it needs failed.
       expect(text.match(/^ {4}if:.*$/gm)).toEqual([ON_MAIN]);
     }
+  });
+
+  // `publish.yml` runs every part, and these two only the one of their own package.
+  it.each([
+    ["release-python.yml", "python-analyzers"],
+    ["release-rust.yml", "rust-analyzers"],
+  ])("%s runs the part %s of the verification, and leaves no change behind", (file, part) => {
+    expect(VERIFY_PARTS).toContain(part);
+    const steps = readJob(file, "verify").text.split("\n      - ");
+    const run = steps.findIndex((step) => step.includes("verify:full"));
+    expect(steps[run]).toBe(
+      `name: Run this part of the full offline verification\n        run: node --run verify:full -- --part=${part}`,
+    );
+    const clean = readJob("publish.yml", "verify")
+      .text.split("\n      - ")
+      .find((step) => step.startsWith("name: Check for a clean worktree"));
+    expect(steps[run + 1]).toBe(clean);
   });
 
   // An earlier, less trusted run may have written what a cache holds. zizmor doesn't report actions/cache/restore here.
@@ -172,7 +199,13 @@ describe("release workflows", () => {
     const publishing = readdirSync(join(root, ".github/workflows"))
       .map((file) => [file, readFileSync(join(root, ".github/workflows", file), "utf8")] as const)
       .filter(([, text]) => PUBLISH.test(text));
-    expect(publishing.map(([file]) => file)).toEqual(["publish.yml", "release-blood.yml", "release-go.yml"]);
+    expect(publishing.map(([file]) => file)).toEqual([
+      "publish.yml",
+      "release-blood.yml",
+      "release-go.yml",
+      "release-python.yml",
+      "release-rust.yml",
+    ]);
     expect(publishing.filter(([, text]) => /actions\/cache|^ *cache:/m.test(text)).map(([file]) => file)).toEqual([]);
   });
 
@@ -433,10 +466,15 @@ describe("the workflows that leave pull requests out", () => {
 });
 
 const TEMPLATE = "kits/github-actions/templates/publish-npm.yml";
+const NPM = ".github/workflows/publish.yml";
+const PYTHON = ".github/workflows/release-python.yml";
+const RUST = ".github/workflows/release-rust.yml";
 const RELEASES = [
-  ".github/workflows/publish.yml",
+  NPM,
   ".github/workflows/release-blood.yml",
   ".github/workflows/release-go.yml",
+  PYTHON,
+  RUST,
   TEMPLATE,
 ];
 
@@ -539,6 +577,7 @@ describe.each(RELEASES)("%s", (workflow) => {
       writeFileSync(join(temp, "npm"), "#!/bin/sh\necho 'npm error code E404' >&2\nexit 1\n", {
         mode: 0o755,
       });
+      writeFileSync(join(temp, "curl"), "#!/bin/sh\nprintf 404\n", { mode: 0o755 });
       const git = (...args: readonly string[]) => {
         const run = spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], {
           cwd: temp,
@@ -562,7 +601,9 @@ describe.each(RELEASES)("%s", (workflow) => {
       const free = runStep(workflow, RELEASED, temp, env);
       expect(free.status, free.stdout + free.stderr).toBe(0);
 
-      for (const tag of ["v1.2.3", "kits/blood/v1.2.3", "kits/go/validate/v1.2.3"]) git("tag", tag);
+      for (const dir of ["", "kits/blood/", "kits/go/validate/", "kits/python/analyzers/", "kits/rust/analyzers/"]) {
+        git("tag", `${dir}v1.2.3`);
+      }
       const taken = runStep(workflow, RELEASED, temp, env);
       expect(taken.status).toBe(1);
       expect(taken.stdout).toContain("v1.2.3 already exists");
@@ -608,6 +649,9 @@ describe.each(RELEASES)("%s", (workflow) => {
   it("starts with no rights, keeps no token on disk, and writes only after its first job", () => {
     expect(text()).toMatch(/^permissions: \{\}$/m);
     expect(text().match(/persist-credentials: false/g)).toHaveLength(text().match(/actions\/checkout@/g)?.length ?? 0);
+    // A tag of an action can move to other code, and a commit can't.
+    const actions = text().match(/\buses: .+/g) ?? [];
+    expect(actions.filter((line) => !/^uses: [\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/.test(line))).toEqual([]);
     const writers = [...jobBlocks(text())].filter(([, job]) => job.includes("contents: write"));
     expect(writers.map(([id]) => id)).toEqual(["release"]);
     expect(writers[0]?.[1]).toMatch(/^ {4}needs: (?:\w+|\[\w+(?:, \w+)*\])$/m);
@@ -692,6 +736,8 @@ describe("the version of a release", () => {
   it.each([
     ["publish.yml", "kits/typescript/coding-kit", "package.json", '{ "version": "1.2.3" }'],
     ["release-blood.yml", "kits/blood", "package.blood", 'Package {\n    version: "1.2.3"\n}\n'],
+    ["release-python.yml", "kits/python/analyzers", "pyproject.toml", '[project]\nversion = "1.2.3"\n'],
+    ["release-rust.yml", "kits/rust/analyzers", "Cargo.toml", '[package]\nversion = "1.2.3"\n'],
   ])("%s refuses a version without notes", (file, dir, manifest, content) => {
     withTemp((temp) => {
       mkdirSync(join(temp, dir), { recursive: true });
@@ -705,7 +751,40 @@ describe("the version of a release", () => {
       expect(status("## 1.2.2\n\n- Old.\n")).toBe(1);
       expect(existsSync(join(temp, "output"))).toBe(false);
       expect(status("## 1.2.3\n\n- New.\n")).toBe(0);
+      expect(readFileSync(join(temp, "output"), "utf8")).toBe("version=1.2.3\n");
     });
+  });
+
+  // PyPI would write the first as 1.2.3rc1, and the tag and the release would name another version.
+  it.each([
+    ["release-python.yml", "kits/python/analyzers", "pyproject.toml", "project", "1.2.3-rc.1", 1],
+    ["release-python.yml", "kits/python/analyzers", "pyproject.toml", "project", "1.2.3+build", 1],
+    ["release-rust.yml", "kits/rust/analyzers", "Cargo.toml", "package", "1.2.3-rc.1", 0],
+  ])(
+    "%s takes only a version that its registry keeps as it is: %s/%s [%s] %s",
+    (file, dir, manifest, table, version, status) => {
+      withTemp((temp) => {
+        mkdirSync(join(temp, dir), { recursive: true });
+        mkdirSync(join(temp, ".github/scripts"), { recursive: true });
+        copyFileSync(join(root, ".github/scripts/release-notes.ts"), join(temp, ".github/scripts/release-notes.ts"));
+        writeFileSync(join(temp, dir, manifest), `[${table}]\nversion = "${version}"\n`);
+        writeFileSync(join(temp, dir, "CHANGELOG.md"), `## ${version}\n\n- New.\n`);
+        const run = runStep(`.github/workflows/${file}`, read, temp, {});
+        expect(run.status, run.stdout + run.stderr).toBe(status);
+        expect(run.stdout).toContain(status === 0 ? "" : `PyPI can't serve ${version}`);
+        expect(existsSync(join(temp, "output"))).toBe(status === 0);
+      });
+    },
+  );
+
+  // The steps read one line of the manifest, so a second `version = ` at the start of a line would stop each release.
+  it.each([
+    ["kits/python/analyzers/pyproject.toml", "coding-kit"],
+    ["kits/rust/analyzers/Cargo.toml", "cargo-coding-kit"],
+  ])("%s names the package %s and has one version", (manifest, name) => {
+    const text = readFileSync(join(root, manifest), "utf8");
+    expect(text).toContain(`\nname = "${name}"\n`);
+    expect(text.match(/^version = "\d+\.\d+\.\d+.*"$/gm)).toHaveLength(1);
   });
 
   it("asks the Go proxy only after the release made the tag, with no rights", () => {
@@ -760,6 +839,9 @@ it.each([
     "coding-kit-validate-go@v0.5.0-rc.1",
   ],
   [".github/workflows/release-go.yml", "kits/go/other", "kits/go/other/v", "0.1.0", "kits/go/other@v0.1.0"],
+  [PYTHON, "", "kits/python/analyzers/v", "0.1.0", "coding-kit-python@v0.1.0"],
+  [RUST, "", "kits/rust/analyzers/v", "0.1.0", "cargo-coding-kit@v0.1.0"],
+  [RUST, "", "kits/rust/analyzers/v", "0.2.0-rc.1", "cargo-coding-kit@v0.2.0-rc.1"],
   [TEMPLATE, "", "v", "0.4.0", "v0.4.0"],
   [TEMPLATE, "", "v", "0.5.0-rc.1", "v0.5.0-rc.1"],
 ])("%s %s releases the tag %s%s as %s, on the commit that it checked", (workflow, module, prefix, version, title) => {
@@ -796,7 +878,7 @@ it.each([
   });
 });
 
-describe.each([".github/workflows/publish.yml", TEMPLATE])("%s", (workflow) => {
+describe.each([NPM, TEMPLATE])("%s", (workflow) => {
   const main = { VERSION: "1.2.3", GITHUB_REF: "refs/heads/main" };
   it.each<[string, Record<string, unknown>, Record<string, string>, Record<string, string>, string | undefined]>([
     ["passes a package without install scripts", {}, { "docs/x.gyp": "" }, main, undefined],
@@ -844,7 +926,7 @@ describe.each([".github/workflows/publish.yml", TEMPLATE])("%s", (workflow) => {
 });
 
 // npm refuses to make an older version `latest`, but only while the command names no tag (npm's lib/commands/publish.js).
-describe.each([".github/workflows/publish.yml", TEMPLATE])("%s", (workflow) => {
+describe.each([NPM, TEMPLATE])("%s", (workflow) => {
   it.each([
     ["1.2.3", []],
     ["1.2.3+build-5", []],
@@ -878,7 +960,7 @@ describe.each([".github/workflows/publish.yml", TEMPLATE])("%s", (workflow) => {
   });
 });
 
-describe.each([".github/workflows/publish.yml", TEMPLATE])("%s", (workflow) => {
+describe.each([NPM, TEMPLATE])("%s", (workflow) => {
   it.each([
     ["has the version", "echo 1.2.3", 1, "npm already has coding-kit@1.2.3"],
     ["has only other versions", "echo 'npm error code E404' >&2; exit 1", 0, ""],
@@ -895,13 +977,64 @@ describe.each([".github/workflows/publish.yml", TEMPLATE])("%s", (workflow) => {
       expect(run.stdout).toContain(refusal);
     });
   });
+});
 
-  // The `release` job can't make the tag of a commit whose workflows differ from main's, and npm keeps the version.
+/**
+ * Stands in for `curl`, and answers with the HTTP status STATUS for URL. Without one it fails as curl does when it gets
+ * no answer. The arguments go to a file, one on each line.
+ */
+const CURL = String.raw`#!/bin/sh
+printf '%s\n' "$@" > "$RUNNER_TEMP/asked"
+for last; do :; done
+[ "$last" = "$URL" ] || exit 9
+[ -n "$STATUS" ] || { printf 000; exit 6; }
+printf '%s' "$STATUS"
+`;
+
+describe.each([
+  [PYTHON, "PyPI", "https://pypi.org/pypi/coding-kit/1.2.3/json", "coding-kit==1.2.3"],
+  [RUST, "crates.io", "https://crates.io/api/v1/crates/cargo-coding-kit/1.2.3", "cargo-coding-kit@1.2.3"],
+])("%s", (workflow, registry, url, version) => {
+  it.each([
+    ["has the version", "200", 1, `${registry} already has ${version}.`],
+    ["has only other versions", "404", 0, ""],
+    ["is down", "503", 1, `${registry} didn't say whether it has ${version} (HTTP 503).`],
+    ["refuses to answer", "403", 1, `${registry} didn't say whether it has ${version} (HTTP 403).`],
+    ["sends it elsewhere", "301", 1, `${registry} didn't say whether it has ${version} (HTTP 301).`],
+    ["can't be reached", "", 1, `${registry} didn't say whether it has ${version} (HTTP 000).`],
+  ])(`asks ${registry} for the version before it builds: it %s`, (_name, answer, status, refusal) => {
+    withTemp((temp) => {
+      writeFileSync(join(temp, "curl"), CURL, { mode: 0o755 });
+      writeFileSync(join(temp, "git"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      const env = {
+        VERSION: "1.2.3",
+        GITHUB_REPOSITORY: "example/app",
+        STATUS: answer,
+        URL: url,
+      };
+      const run = runStep(workflow, RELEASED, temp, env);
+      expect(run.status, run.stdout + run.stderr).toBe(status);
+      expect(run.stdout).toContain(refusal);
+      // crates.io answers 403 to a request that doesn't say who asks.
+      const asked = readFileSync(join(temp, "asked"), "utf8");
+      expect(asked.includes("--user-agent\nrelease-rust (https://github.com/example/app)\n")).toBe(workflow === RUST);
+    });
+  });
+});
+
+describe.each([
+  [NPM, ["Publish with OIDC provenance"]],
+  [TEMPLATE, ["Publish with OIDC provenance"]],
+  [PYTHON, ["Publish with OIDC attestations"]],
+  [RUST, ["Get a crates.io token that lives as long as this job", "Publish the crate, and build nothing"]],
+])("%s", (workflow, last) => {
+  // The `release` job can't make the tag of a commit whose workflows differ from main's, and the registry keeps the
+  // version.
   it("asks for the head of main right before it publishes", () => {
     const publish = jobBlocks(readFileSync(join(root, workflow), "utf8")).get("publish") ?? "";
-    const steps = publish.split(/^ {6}- /m).slice(-2);
-    expect(steps.map((step) => /^name: (.+)$/m.exec(step)?.[1])).toEqual([MOVED, "Publish with OIDC provenance"]);
-    expect(steps[0]).not.toMatch(/^ {8}(?:if|continue-on-error):/m);
+    const steps = publish.split(/^ {6}- /m).slice(-1 - last.length);
+    expect(steps.map((step) => /^name: (.+)$/m.exec(step)?.[1])).toEqual([MOVED, ...last]);
+    for (const step of steps) expect(step).not.toMatch(/^ {8}(?:if|continue-on-error):/m);
   });
 
   it.each([
@@ -925,19 +1058,53 @@ describe.each([".github/workflows/publish.yml", TEMPLATE])("%s", (workflow) => {
     });
   });
 
-  it("publishes from the npm environment, with no checkout and no right that it doesn't need", () => {
+  it("publishes from its own environment, with no checkout and no right that it doesn't need", () => {
     const jobs = jobBlocks(readFileSync(join(root, workflow), "utf8"));
     const publish = jobs.get("publish") ?? "";
-    expect(publish).toContain("\n    environment: npm\n");
+    const environment = { [PYTHON]: "pypi", [RUST]: "crates-io" }[workflow] ?? "npm";
+    expect(publish).toContain(`\n    environment: ${environment}\n`);
     const rights = /^ {4}permissions:\n((?: {6}.+\n)+) {4}env:$/m.exec(publish)?.[1]?.match(/[a-z-]+: [a-z]+(?= #)/g);
     // A copy of the template may be in a private repository, where nobody reads main without a right.
     expect(rights).toEqual(["id-token: write", ...(workflow === TEMPLATE ? ["contents: read"] : [])]);
-    expect(publish).not.toContain("actions/checkout@");
+    // Cargo publishes from a checkout only. That job compiles nothing, which has a test of its own below.
+    expect(publish.includes("actions/checkout@")).toBe(workflow === RUST);
     expect([...jobs].filter(([, job]) => job.includes("id-token: write")).map(([id]) => id)).toEqual(["publish"]);
   });
+});
 
+/** Packs a folder with the files, in the format that the name of the archive says. */
+function packFiles(temp: string, archive: string, files: Readonly<Record<string, string>>): void {
+  const source = join(temp, "source", archive);
+  for (const [file, content] of Object.entries(files)) {
+    const path = join(source, file);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, content);
+  }
+  mkdirSync(dirname(join(temp, archive)), { recursive: true });
+  const [tool, flags] = archive.endsWith(".whl") ? ["zip", "-qr"] : ["tar", "-czf"];
+  const packed = spawnSync(tool, [flags, join(temp, archive), "."], {
+    cwd: source,
+    encoding: "utf8",
+  });
+  expect(packed.status, packed.stderr).toBe(0);
+}
+
+// Each archive of a package is scanned, so each holds the bad file once while the other is clean.
+describe.each([
+  [NPM, "pack/orders-1.2.3.tgz", undefined],
+  [TEMPLATE, "pack/orders-1.2.3.tgz", undefined],
+  [PYTHON, "dist/orders-1.2.3.tar.gz", "dist/orders-1.2.3-py3-none-any.whl"],
+  [PYTHON, "dist/orders-1.2.3-py3-none-any.whl", "dist/orders-1.2.3.tar.gz"],
+  [RUST, "target/package/orders-1.2.3.crate", undefined],
+])("%s scans %s", (workflow, archive, other) => {
   // Built at run time, so that this file holds no token of its own.
   const token = ["ghp", "k9Qz7Lm2Xw4RtB8vN3cY6hJ5dF1sG0pAeUiO"].join("_");
+
+  // What only the language of this package leaves behind.
+  const own: [string, Record<string, string>, string][] = [];
+  if (workflow === PYTHON)
+    own.push(["refuses a virtual environment", { ".venv/pyvenv.cfg": "version = 3.15\n" }, ".venv"]);
+  if (workflow === RUST) own.push(["refuses a build", { "target/debug/orders": "" }, "target"]);
 
   it.each<[string, Record<string, string>, string | undefined]>([
     ["passes a package with no secret", { "dist/index.js": "export const port = 5432;\n" }, undefined],
@@ -948,17 +1115,14 @@ describe.each([".github/workflows/publish.yml", TEMPLATE])("%s", (workflow) => {
     // betterleaks reads no node_modules, so a secret in there would pass.
     ["refuses bundled dependencies", { "node_modules/accounts/index.js": `"${token}"\n` }, "node_modules"],
     ["refuses dependencies in a build", { "dist/node_modules/accounts/index.js": `"${token}"\n` }, "node_modules"],
+    ...own,
   ])("%s", (_name, files, refusal) => {
     const temp = mkdtempSync(join(tmpdir(), "scan-"));
     try {
-      const manifest = JSON.stringify({ name: "orders", version: "1.2.3" });
-      for (const [file, content] of Object.entries({ "package.json": manifest, ...files })) {
-        const path = join(temp, "package", file);
-        mkdirSync(dirname(path), { recursive: true });
-        writeFileSync(path, content);
-      }
-      mkdirSync(join(temp, "pack"));
-      expect(spawnSync("tar", ["-czf", "pack/orders-1.2.3.tgz", "package"], { cwd: temp }).status).toBe(0);
+      const manifest = { "package/README.md": "# Orders\n" };
+      const inside = Object.entries(files).map(([file, content]) => [`package/${file}`, content] as const);
+      packFiles(temp, archive, { ...manifest, ...Object.fromEntries(inside) });
+      if (other !== undefined) packFiles(temp, other, manifest);
       const script = stepScript(workflow, "Scan the packed files for secrets (betterleaks)");
       const run = spawnSync("bash", ["-eo", "pipefail", "-c", script], {
         cwd: temp,
@@ -974,19 +1138,170 @@ describe.each([".github/workflows/publish.yml", TEMPLATE])("%s", (workflow) => {
     }
   });
 
-  it("scans the tarball before anyone else can get it", () => {
+  it("scans it before anyone else can get it", () => {
     const steps = [...readFileSync(join(root, workflow), "utf8").matchAll(/^ {6}- name: (.+)$/gm)].map(
       ([, name]) => name,
     );
     const at = (name: string): number => steps.indexOf(name);
     const scan = at("Scan the packed files for secrets (betterleaks)");
-    const pack =
-      workflow === TEMPLATE
-        ? "Verify package exports (publint & attw) and pack tarball"
-        : "Pack and smoke-test exact release tarball";
-    const upload = workflow === TEMPLATE ? "Upload packed tarball and release notes" : "Upload packed tarball";
-    expect(scan).toBeGreaterThan(at(pack));
-    expect(scan).toBeLessThan(at(upload));
+    const [pack, upload] = {
+      [TEMPLATE]: [
+        "Verify package exports (publint & attw) and pack tarball",
+        "Upload packed tarball and release notes",
+      ],
+      [PYTHON]: ["Build and smoke-test the exact release files", "Upload the wheel and the sdist"],
+      [RUST]: ["Package and smoke-test the exact release crate", "Upload the packaged crate"],
+    }[workflow] ?? ["Pack and smoke-test exact release tarball", "Upload packed tarball"];
+    expect(at(String(pack))).toBeGreaterThan(0);
+    expect(scan).toBeGreaterThan(at(String(pack)));
+    expect(scan).toBeLessThan(at(String(upload)));
+  });
+});
+
+describe("the workflow that publishes to PyPI", () => {
+  const WHEEL = "dist/coding_kit-1.2.3-py3-none-any.whl";
+  const SDIST = "dist/coding_kit-1.2.3.tar.gz";
+  const fields = (name: string, version: string) =>
+    `Metadata-Version: 2.4\nName: ${name}\nVersion: ${version}\n\n# Kit\n\nName: other\nVersion: 9.9.9\n`;
+  const right = fields("coding-kit", "1.2.3");
+  const main = { VERSION: "1.2.3", GITHUB_REF: "refs/heads/main" };
+
+  it.each<[string, Record<string, string>, Record<string, string>, string | undefined]>([
+    ["passes the wheel and the sdist of the version", { [WHEEL]: right, [SDIST]: right }, main, undefined],
+    ["refuses a missing sdist", { [WHEEL]: right }, main, "Expected exactly"],
+    ["refuses a missing wheel", { [SDIST]: right }, main, "Expected exactly"],
+    [
+      "refuses a wheel for one platform beside them",
+      {
+        [WHEEL]: right,
+        [SDIST]: right,
+        "dist/coding_kit-1.2.3-cp315-cp315-linux_x86_64.whl": right,
+      },
+      main,
+      "Expected exactly",
+    ],
+    [
+      "refuses another version than the checked one",
+      { [WHEEL]: right, [SDIST]: right },
+      { ...main, VERSION: "1.2.4" },
+      "Expected exactly",
+    ],
+    [
+      "refuses a package when no version was checked",
+      { [WHEEL]: right, [SDIST]: right },
+      { ...main, VERSION: "" },
+      "Expected exactly",
+    ],
+    [
+      "refuses a wheel of another package",
+      { [WHEEL]: fields("other", "1.2.3"), [SDIST]: right },
+      main,
+      "metadata: other==1.2.3",
+    ],
+    [
+      "refuses an sdist of another version",
+      { [WHEEL]: right, [SDIST]: fields("coding-kit", "1.2.4") },
+      main,
+      "metadata: coding-kit==1.2.4",
+    ],
+    [
+      "refuses another ref than main",
+      { [WHEEL]: right, [SDIST]: right },
+      { ...main, GITHUB_REF: "refs/heads/side" },
+      "Refusing to publish from",
+    ],
+  ])("%s", (_name, archives, env, refusal) => {
+    withTemp((temp) => {
+      for (const [archive, content] of Object.entries(archives)) {
+        const file = archive.endsWith(".whl") ? "coding_kit-1.2.3.dist-info/METADATA" : "coding_kit-1.2.3/PKG-INFO";
+        packFiles(temp, archive, { [file]: content });
+      }
+      const summary = { GITHUB_STEP_SUMMARY: join(temp, "summary.md") };
+      const run = runStep(PYTHON, "Inspect the package metadata as data", temp, {
+        ...env,
+        ...summary,
+      });
+      expect(run.status, run.stdout + run.stderr).toBe(refusal === undefined ? 0 : 1);
+      expect(run.stdout).toContain(refusal ?? "");
+    });
+  });
+
+  it("publishes the inspected folder with attestations, and with no stored token", () => {
+    const steps = readJob("release-python.yml", "publish").text.trimEnd().split("\n      - ");
+    expect(steps.at(-1)?.replace(/@[0-9a-f]{40} # .+/, "")).toBe(
+      [
+        "name: Publish with OIDC attestations",
+        "        uses: pypa/gh-action-pypi-publish",
+        "        with:",
+        "          packages-dir: ${{ runner.temp }}/dist",
+        "          attestations: true",
+        "          print-hash: true",
+      ].join("\n"),
+    );
+    expect(readFileSync(join(root, PYTHON), "utf8")).not.toContain("${{ secrets.");
+  });
+});
+
+describe("the workflow that publishes to crates.io", () => {
+  const CRATE = "crate/cargo-coding-kit-1.2.3.crate";
+  // As cargo writes it: the names and versions of targets and dependencies are at the start of a line too.
+  const manifest = (name: string, version: string) =>
+    `[package]\nrust-version = "1.101"\nname = "${name}"\nversion = "${version}"\n\n[lib]\nname = "other"\n\n[dependencies.syn]\nversion = "9.9.9"\n`;
+  const right = manifest("cargo-coding-kit", "1.2.3");
+  const main = { VERSION: "1.2.3", GITHUB_REF: "refs/heads/main" };
+
+  it.each<[string, string, Record<string, string>, string | undefined]>([
+    ["passes the crate of the version", right, main, undefined],
+    ["refuses another crate", manifest("other", "1.2.3"), main, "Unexpected crate manifest: other@1.2.3"],
+    ["refuses another version in the crate", manifest("cargo-coding-kit", "1.2.4"), main, "Unexpected crate manifest"],
+    ["refuses another version than the checked one", right, { ...main, VERSION: "1.2.4" }, ""],
+    ["refuses a crate when no version was checked", right, { ...main, VERSION: "" }, ""],
+    ["refuses another ref than main", right, { ...main, GITHUB_REF: "refs/heads/side" }, "Refusing to publish from"],
+  ])("%s", (_name, content, env, refusal) => {
+    withTemp((temp) => {
+      const source = join(temp, "cargo-coding-kit-1.2.3");
+      mkdirSync(source);
+      mkdirSync(join(temp, "crate"));
+      writeFileSync(join(source, "Cargo.toml"), content);
+      expect(spawnSync("tar", ["-czf", CRATE, "cargo-coding-kit-1.2.3"], { cwd: temp }).status).toBe(0);
+      const summary = { GITHUB_STEP_SUMMARY: join(temp, "summary.md") };
+      const run = runStep(RUST, "Inspect the crate manifest as data", temp, { ...env, ...summary });
+      expect(run.status === 0, run.stdout + run.stderr).toBe(refusal === undefined);
+      expect(run.stdout).toContain(refusal ?? "");
+      expect(existsSync(summary.GITHUB_STEP_SUMMARY)).toBe(refusal === undefined);
+    });
+  });
+
+  // Cargo packs the crate again when it publishes, so the bytes say that what goes out is what was tested.
+  it.each([
+    ["passes the crate that was tested", "tested", 0, ""],
+    ["refuses a crate that differs from it", "changed", 1, "is not the one that the first job tested"],
+  ])("%s", (_name, packed, status, refusal) => {
+    withTemp((temp) => {
+      mkdirSync(join(temp, "crate"));
+      writeFileSync(join(temp, CRATE), "tested");
+      const cargo = `#!/bin/sh\nmkdir -p "$RUNNER_TEMP/target/package"\nprintf ${packed} > "$RUNNER_TEMP/target/package/cargo-coding-kit-$VERSION.crate"\n`;
+      writeFileSync(join(temp, "cargo"), cargo, { mode: 0o755 });
+      const run = runStep(RUST, "Refuse a crate that differs from the tested one", temp, {
+        VERSION: "1.2.3",
+      });
+      expect(run.status, run.stdout + run.stderr).toBe(status);
+      expect(run.stdout).toContain(refusal);
+    });
+  });
+
+  it("compiles nothing beside the token, and gives the token only to the last step", () => {
+    const { text } = readJob("release-rust.yml", "publish");
+    const commands = text.match(/^ {10}cargo .+$/gm)?.map((line) => line.trim()) ?? [];
+    const flags =
+      '--locked --no-verify --manifest-path kits/rust/analyzers/Cargo.toml --target-dir "$RUNNER_TEMP/target"';
+    expect(commands).toEqual([`cargo package ${flags}`, `cargo publish ${flags}`]);
+    const steps = text.split("\n      - ");
+    const auth = steps.findIndex((step) => step.includes("\n        id: auth\n"));
+    expect(steps[auth]).toContain("uses: rust-lang/crates-io-auth-action@");
+    expect(steps.flatMap((step, i) => (step.includes("steps.auth.outputs.token") ? [i] : []))).toEqual([auth + 1]);
+    expect(steps).toHaveLength(auth + 2);
+    expect(readFileSync(join(root, RUST), "utf8")).not.toContain("${{ secrets.");
   });
 });
 
