@@ -13,7 +13,8 @@
  *   With Workers bindings, pass `{ routes: app.routes, all: app.all, fetch: (r) => app.fetch(r, env) }`.
  * - `signIn` runs before each request that needs a session, because the one before may have signed out.
  *   Where the app takes a cookie and a bearer token, use the cookie: a browser adds that one for another site too.
- * - A public route still needs a body limit, and a page its headers.
+ * - A public route still needs a body limit, and a page its headers: a Content-Security-Policy whose scripts are held
+ *   too, so with no 'unsafe-inline' or 'unsafe-eval' in `script-src`, or in `default-src` when it stands in for it.
  *
  * It sees what `app.routes` lists. Not there: what answers before Hono does, the routes inside an app behind
  * `mount()`, which counts as one route, and the files that a `serveStatic` in `app.use("*", …)` finds. Add a Hono app
@@ -65,6 +66,21 @@ function realPath(pattern: string): string {
       return example;
     },
   );
+}
+
+/**
+ * The ways to run any script that a page's policies leave open. A browser holds the page to each policy it gets, and
+ * a header joins them with commas, so all of them have to allow one. With no script-src and no default-src, a policy
+ * allows both.
+ */
+function openScripts(header: string): string[] {
+  const policies = header.split(",").map((policy) => {
+    const directives = policy.split(";").map((directive) => directive.trim().toLowerCase().split(/\s+/));
+    const sources = (name: string): readonly string[] | undefined => directives.find(([first]) => first === name);
+    const scripts = sources("script-src") ?? sources("default-src") ?? ["'unsafe-inline'", "'unsafe-eval'"];
+    return [...scripts, ...(sources("script-src-elem") ?? []), ...(sources("script-src-attr") ?? [])];
+  });
+  return ["'unsafe-inline'", "'unsafe-eval'"].filter((source) => policies.every((policy) => policy.includes(source)));
 }
 
 /** Has no content-length, so a limit that trusts that header alone doesn't stop it. */
@@ -193,7 +209,13 @@ export async function walkRoutes(
     const isRedirect = status >= 300 && status < 400;
     if (isRedirect || !headers.get("content-type")?.includes("text/html")) return;
     const policy = headers.get("content-security-policy") ?? "";
+    const open = openScripts(policy).join(" and ");
     if (policy === "") problems.add(`${name}: a page with no Content-Security-Policy`);
+    else if (open !== "") {
+      problems.add(
+        `${name}: a page whose Content-Security-Policy allows ${open} scripts, so injected text can run. Allow each script by a nonce or a hash`,
+      );
+    }
     if (
       !/frame-ancestors(?! +\*)/i.test(policy) &&
       !/^(?:deny|sameorigin)$/i.test(headers.get("x-frame-options") ?? "")

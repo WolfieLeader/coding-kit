@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -22,6 +23,26 @@ describe("pnpm-workspace.yaml", () => {
     const text = readFileSync(join(import.meta.dirname, "../../templates/pnpm-workspace.yaml"), "utf8");
     expect(text).toMatch(/^# trustPolicyExclude:\n(?:#.*\n)*# {3}- "chokidar@4\.0\.3"$/m);
     expect(text).toContain("4.0.1 has a provenance attestation");
+  });
+});
+
+describe("docker-compose.dev.yml", () => {
+  const kits = join(import.meta.dirname, "../../..");
+  const compose = join(setups, "docker-compose.dev.yml");
+
+  // On a newer release than production, a query that only the newer one has works until it is deployed.
+  it("runs the PostgreSQL release that the SQL kit's check targets", () => {
+    const script = readFileSync(join(kits, "sql/scripts/check-migrations.sh"), "utf8");
+    const floor = /PG_VERSION:-(\d+)\./.exec(script)?.[1];
+    expect(floor).toBeDefined();
+    expect(readFileSync(compose, "utf8")).toContain(`image: postgres:${floor}-alpine@sha256:`);
+  });
+
+  it("passes the Docker kit's check", () => {
+    const run = spawnSync(process.execPath, [join(kits, "docker/scripts/check-docker.ts"), compose], {
+      encoding: "utf8",
+    });
+    expect(run.status, run.stderr).toBe(0);
   });
 });
 

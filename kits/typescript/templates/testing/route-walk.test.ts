@@ -159,6 +159,17 @@ describe("walkRoutes", () => {
       add: (app) =>
         app.get("/api/me", page({ "content-security-policy": "default-src 'self'", "x-frame-options": "DENY" })),
     },
+    ...[
+      "script-src 'nonce-abc' 'strict-dynamic'; frame-ancestors 'none'",
+      // Styles are something else, and WebAssembly has a word of its own.
+      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+      "default-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'",
+      // A browser holds a page to each policy that it gets.
+      "script-src 'self' 'unsafe-inline'; frame-ancestors 'none', script-src 'self'",
+    ].map((policy) => ({
+      name: `a policy that holds scripts: ${policy}`,
+      add: (app: Hono) => app.get("/api/me", page({ "content-security-policy": policy })),
+    })),
     {
       name: "a redirect with a body",
       add: (app) =>
@@ -338,6 +349,21 @@ describe("walkRoutes", () => {
       add: (app) => app.get("/api/me", page({ "content-security-policy": "", "x-frame-options": "DENY" })),
       problem: "GET /api/me: a page with no Content-Security-Policy",
     },
+    ...[
+      ["script-src 'self' 'unsafe-inline'", "'unsafe-inline'"],
+      ["script-src 'self' 'unsafe-eval'", "'unsafe-eval'"],
+      ["default-src 'self' 'unsafe-inline' 'unsafe-eval'", "'unsafe-inline' and 'unsafe-eval'"],
+      ["Default-Src 'self'; Script-Src 'self' 'UNSAFE-INLINE'", "'unsafe-inline'"],
+      ["script-src 'self'; script-src-elem 'self' 'unsafe-inline'", "'unsafe-inline'"],
+      ["script-src 'self'; script-src-attr 'unsafe-inline'", "'unsafe-inline'"],
+      ["script-src 'unsafe-inline', script-src 'self' 'unsafe-inline'", "'unsafe-inline'"],
+      // Without either directive a browser runs every script.
+      ["img-src 'self'", "'unsafe-inline' and 'unsafe-eval'"],
+    ].map(([policy = "", allowed = ""]) => ({
+      name: `a policy that lets any script run: ${policy}`,
+      add: (app: Hono) => app.get("/api/me", page({ "content-security-policy": policy, "x-frame-options": "DENY" })),
+      problem: `GET /api/me: a page whose Content-Security-Policy allows ${allowed} scripts`,
+    })),
     {
       name: "a debug page",
       add: (app) => app.get("/api/debug", ok),

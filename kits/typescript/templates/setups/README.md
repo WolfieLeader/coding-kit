@@ -8,7 +8,7 @@ Drizzle 1.0 is a release candidate, so name it: `pnpm add drizzle-orm@rc` and `p
 
 | File | Stack piece | Highlights |
 | --- | --- | --- |
-| [`docker-compose.dev.yml`](docker-compose.dev.yml) | PostgreSQL 19 + Valkey 9.2 | Loopback-only ports (`127.0.0.1`), UTC timezone, healthchecks, `noeviction` vs `allkeys-lru` notes |
+| [`docker-compose.dev.yml`](docker-compose.dev.yml) | PostgreSQL 18 + Valkey 9.2 | Loopback-only ports (`127.0.0.1`), UTC timezone, healthchecks, `noeviction` vs `allkeys-lru` notes |
 | [`drizzle.config.ts`](drizzle.config.ts) | Drizzle Kit 1.0 + `squawk` | PostgreSQL schema/migration layout + non-transactional `CONCURRENTLY` guidance |
 | [`db.ts`](db.ts) | Drizzle 1.0 PostgreSQL pool | Explicit TLS (`verify-full` outside local dev), bounded `idleTimeoutMillis` & `connectTimeout`, Hyperdrive note |
 | [`hono-service.ts`](hono-service.ts) | Hono 5 + Effect 4 bridge | Security headers, request timeout, structured error mapping, `/healthz` + `/readyz` that answers 503 at its time limit, Effect 4 service adapter |
