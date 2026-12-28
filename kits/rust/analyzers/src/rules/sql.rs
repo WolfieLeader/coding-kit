@@ -240,9 +240,6 @@ fn is_alias(token: &Token) -> bool {
 /// The names that a WITH makes: `RECENT` of `WITH recent AS (SELECT ...)`.
 fn named_queries(tokens: &[Token]) -> HashSet<&str> {
     let mut found = HashSet::new();
-    if !tokens[0].is_word(&["WITH"]) {
-        return found;
-    }
     for (i, token) in tokens
         .iter()
         .enumerate()
@@ -271,7 +268,7 @@ fn named_queries(tokens: &[Token]) -> HashSet<&str> {
 /// Each source after FROM by its alias, and whether it is a table of ours.
 ///
 /// A subquery, a query of a WITH and a function name their own columns, and the database's own tables hold none
-/// of ours.
+/// of ours. Of a table whose name the code puts there, nobody can name them.
 fn tables<'t>(
     tokens: &'t [Token],
     start: usize,
@@ -302,7 +299,7 @@ fn tables<'t>(
             let is_catalog = ["INFORMATION_SCHEMA", "PG_CATALOG"].contains(&token.text.as_str())
                 || name.text.starts_with("SQLITE_")
                 || name.text.starts_with("PG_");
-            let is_table = token.is_name()
+            let is_table = matches!(name.sort, Sort::Word | Sort::Name)
                 && !is_catalog
                 && !named.contains(name.text.as_str())
                 && !at(tokens, i).is_sign(&["("]);
@@ -321,70 +318,104 @@ fn tables<'t>(
     found
 }
 
-/// Whether nobody gets the rows: `EXISTS (SELECT ...)`, or `SELECT count(*) FROM (SELECT ...)`.
-fn is_only_checked(tokens: &[Token], select: usize) -> bool {
-    let before: String = tokens[select.saturating_sub(7)..select]
-        .iter()
-        .map(|token| token.text.as_str())
-        .collect();
-    before.ends_with("EXISTS(") || before == "SELECTCOUNT(*)FROM("
-}
-
-/// Whether a statement asks for each column of a table: `SELECT *`, `SELECT u.*` or `RETURNING *`.
+/// Whether a statement gives each column of a table: `SELECT *`, `SELECT u.*` or `RETURNING *`.
 fn reads_every_column(tokens: &[Token]) -> bool {
-    // A view and a table keep the columns that they are made with.
-    if tokens[0].is_word(&["CREATE"]) {
+    // A view and a table keep the columns that they are made with, and a plan has no row.
+    if tokens[0].is_word(&["CREATE", "EXPLAIN"]) {
         return false;
     }
     let named = named_queries(tokens);
-    for (i, token) in tokens.iter().enumerate() {
-        if !token.is_word(&["SELECT", "RETURNING"]) || is_only_checked(tokens, i) {
+    let lists: Vec<usize> = (0..tokens.len())
+        .filter(|&i| {
+            tokens[i].is_word(&["SELECT", "RETURNING"])
+                // Nobody gets the rows of `EXISTS (SELECT ...)`.
+                && !at(tokens, i.wrapping_sub(2)).is_word(&["EXISTS"])
+        })
+        .collect();
+    let outer = lists.iter().map(|&i| tokens[i].depth).min().unwrap_or(0);
+    let (mut is_inside, mut is_passed_on) = (false, false);
+    for i in lists {
+        let depth = tokens[i].depth;
+        let (end, stars) = stars(tokens, i);
+        let is_select = at(tokens, end).is_word(&["FROM"]);
+        let tables = if is_select {
+            tables(tokens, end + 1, depth, &named)
+        } else {
+            HashMap::new()
+        };
+        let is_every = if tokens[i].is_word(&["RETURNING"]) {
+            !stars.is_empty()
+        } else {
+            is_select
+                && !asks_for_no_row(tokens, end, depth)
+                && stars.iter().any(|star| match star {
+                    Some(owner) => tables.get(owner).copied().unwrap_or(true),
+                    None => tables.values().any(|is_table| *is_table),
+                })
+        };
+        if depth > outer {
+            is_inside |= is_every;
             continue;
         }
-        let mut stars = Vec::new();
-        let mut end = i + 1;
-        while at(tokens, end).depth >= token.depth
-            && !at(tokens, end).is_word(&["FROM"])
-            && !at(tokens, end).is_word(CLAUSES)
-        {
-            let last = before(tokens, end);
-            if tokens[end].is_sign(&["*"]) {
-                if last.is_sign(&["."]) {
-                    stars.push(Some(at(tokens, end - 2).text.as_str()));
-                } else if last.is_word(&["SELECT", "RETURNING", "DISTINCT", "ALL"])
-                    || last.is_sign(&[","])
-                {
-                    stars.push(None);
-                }
-            }
-            end += 1;
-            // A word of a function's arguments ends no list: `extract(year FROM created_at)`.
-            while at(tokens, end).depth > token.depth {
-                end += 1;
-            }
-        }
-        if stars.is_empty() {
-            continue;
-        }
-        if token.is_word(&["RETURNING"]) {
+        if is_every {
             return true;
         }
-        if at(tokens, end).is_word(&["FROM"]) {
-            let tables = tables(tokens, end + 1, token.depth, &named);
-            if stars.iter().any(|star| match star {
-                Some(owner) => tables.get(owner).copied().unwrap_or(true),
-                None => tables.values().any(|is_table| *is_table),
-            }) {
-                return true;
-            }
-        }
+        // `SELECT json_agg(u) FROM (SELECT * FROM users) u`
+        is_passed_on |= !stars.is_empty()
+            || (i + 1..end).any(|one| {
+                matches!(tokens[one].sort, Sort::Word | Sort::Name)
+                    && tables.get(tokens[one].text.as_str()) == Some(&false)
+                    && !before(tokens, one).is_sign(&["."])
+                    && !at(tokens, one + 1).is_sign(&["."])
+            });
     }
-    false
+    // The rows of a CTE or a subquery stay in the database, unless the statement around it gives them all.
+    is_inside && is_passed_on
 }
 
-/// An UPDATE or a DELETE in a statement: what stands after its table.
+/// Where the list of a SELECT or a RETURNING ends, and the owner of each star in it.
+fn stars(tokens: &[Token], start: usize) -> (usize, Vec<Option<&str>>) {
+    let depth = tokens[start].depth;
+    let mut stars = Vec::new();
+    let mut end = start + 1;
+    while at(tokens, end).depth >= depth
+        && !at(tokens, end).is_word(&["FROM"])
+        && !at(tokens, end).is_word(CLAUSES)
+    {
+        let last = before(tokens, end);
+        if tokens[end].is_sign(&["*"]) {
+            if last.is_sign(&["."]) {
+                stars.push(Some(at(tokens, end - 2).text.as_str()));
+            } else if last.is_word(&["SELECT", "RETURNING", "DISTINCT", "ALL"])
+                || last.is_sign(&[","])
+            {
+                stars.push(None);
+            }
+        }
+        end += 1;
+        // A word of a function's arguments ends no list: `extract(year FROM created_at)`.
+        while at(tokens, end).depth > depth {
+            end += 1;
+        }
+    }
+    (end, stars)
+}
+
+/// `LIMIT 0` only asks whether the query is valid, or which columns there are.
+fn asks_for_no_row(tokens: &[Token], start: usize, depth: isize) -> bool {
+    (start..tokens.len())
+        .take_while(|&i| tokens[i].depth >= depth)
+        .any(|i| {
+            tokens[i].depth == depth
+                && tokens[i].is_word(&["LIMIT"])
+                && at(tokens, i + 1).is_sign(&["0"])
+        })
+}
+
+/// An UPDATE or a DELETE in a statement: its table, and what stands after it.
 struct Write<'t> {
     is_update: bool,
+    table: &'t Token,
     depth: isize,
     rest: &'t [Token],
 }
@@ -406,12 +437,17 @@ fn writes(tokens: &[Token]) -> Vec<Write<'_>> {
         if at(tokens, table).is_word(&["ONLY"]) {
             table += 1;
         }
+        // `UPDATE OR IGNORE users` of SQLite
+        if is_update && at(tokens, table).is_word(&["OR"]) {
+            table += 2;
+        }
         // `ON CONFLICT DO UPDATE SET` and `ON UPDATE SET NULL` name no table.
         if !at(tokens, table).is_name() || at(tokens, table).is_word(&["SET"]) {
             return None;
         }
         let mut start = table + 1;
         while at(tokens, start).is_sign(&["."]) {
+            table = start + 1;
             start += 2;
         }
         if at(tokens, start).is_word(&["AS"]) {
@@ -430,6 +466,7 @@ fn writes(tokens: &[Token]) -> Vec<Write<'_>> {
             .unwrap_or(tokens.len());
         Some(Write {
             is_update,
+            table: at(tokens, table),
             depth: token.depth,
             rest: &tokens[start..end],
         })
@@ -437,9 +474,23 @@ fn writes(tokens: &[Token]) -> Vec<Write<'_>> {
     tokens.iter().enumerate().filter_map(read).collect()
 }
 
+/// Whether a table is named for its many rows: `users`, and not `local_site` or `sync_state`.
+fn holds_rows(table: &str) -> bool {
+    // They end in an "s", and one row can be all that the table holds.
+    #[rustfmt::skip]
+    const ONE_ROW: &[&str] = &["SS", "US", "IS", "SETTINGS", "PREFERENCES", "OPTIONS", "STATS"];
+    table.ends_with('S') && !ONE_ROW.iter().any(|end| table.ends_with(end))
+}
+
 /// Whether a statement has a write with no WHERE. A part that the code puts there may be one.
-fn changes_every_row(tokens: &[Token]) -> bool {
+///
+/// An open text shows that some rows were meant. In another one, only the name of the table can say so.
+fn changes_every_row(tokens: &[Token], is_open: bool) -> bool {
     writes(tokens).iter().any(|write| {
+        let is_named = matches!(write.table.sort, Sort::Word | Sort::Name);
+        if !is_open && !(is_named && holds_rows(&write.table.text)) {
+            return false;
+        }
         !write.rest.iter().enumerate().any(|(i, token)| {
             let is_value =
                 before(write.rest, i).is_sign(&["=", "+", "-", "*", "/", "|", "::", "<", ">"]);
@@ -458,6 +509,8 @@ enum State {
     Listen,
     Discard,
     Deallocate,
+    Prepare,
+    TemporaryTable,
 }
 
 impl State {
@@ -475,6 +528,11 @@ impl State {
             Self::Listen => ("LISTEN", "listen on a connection of its own"),
             Self::Discard => ("DISCARD", "run it on the connection that you hold"),
             Self::Deallocate => ("DEALLOCATE", "run it on the connection that you hold"),
+            Self::Prepare => ("PREPARE", "run it on the connection that you hold"),
+            Self::TemporaryTable => (
+                "temporary table",
+                "make it with ON COMMIT DROP, in a transaction",
+            ),
         }
     }
 }
@@ -519,6 +577,16 @@ fn session_state(tokens: &[Token]) -> Option<State> {
     }
     if first.is_word(&["DEALLOCATE"]) && second.is_name() {
         return Some(State::Deallocate);
+    }
+    if first.is_word(&["PREPARE"]) && !second.is_word(&["TRANSACTION"]) {
+        return Some(State::Prepare);
+    }
+    if first.is_word(&["CREATE"]) && second.is_word(&["TEMP", "TEMPORARY"]) {
+        let ends = tokens
+            .windows(2)
+            .any(|pair| pair[0].is_word(&["COMMIT"]) && pair[1].is_word(&["DROP"]));
+        let is_left = at(tokens, 2).is_word(&["TABLE"]) && !ends;
+        return is_left.then_some(State::TemporaryTable);
     }
     let calls = tokens
         .iter()
@@ -827,6 +895,8 @@ struct Text {
     text: String,
     span: Span,
     holes: Vec<Expr>,
+    /// Whether only one branch adds a part to it.
+    is_open: bool,
 }
 
 impl Text {
@@ -835,12 +905,14 @@ impl Text {
             text: HOLE.to_string(),
             span: value.span(),
             holes: vec![value.clone()],
+            is_open: false,
         }
     }
 
     fn plus(mut self, other: Self) -> Self {
         self.text += &other.text;
         self.holes.extend(other.holes);
+        self.is_open |= other.is_open;
         self
     }
 }
@@ -1050,6 +1122,7 @@ impl<'a> Names<'a> {
                     text: text.value(),
                     span: text.span(),
                     holes: Vec::new(),
+                    is_open: false,
                 }],
                 _ => Vec::new(),
             },
@@ -1125,6 +1198,7 @@ impl<'a> Names<'a> {
                 text,
                 span: node.span(),
                 holes,
+                is_open: false,
             };
         }
         match <[Text; 1]>::try_from(self.texts_in(node, seen)) {
@@ -1148,6 +1222,7 @@ impl<'a> Names<'a> {
             text: String::new(),
             span: format.text.span(),
             holes: Vec::new(),
+            is_open: false,
         };
         let text = format.text.value();
         let mut rest = text.as_str();
@@ -1210,6 +1285,8 @@ impl<'a> Names<'a> {
                     .into_iter()
                     .map(|one| one.plus(more.clone()))
                     .collect();
+            } else {
+                found.iter_mut().for_each(|one| one.is_open = true);
             }
             seen.pop();
         }
@@ -1728,12 +1805,13 @@ fn mentions(source: &Source, listed: &[&str]) -> bool {
 fn wrong_texts(
     module: &Module,
     all: &[Names<'_>],
-    is_wrong: fn(&[Token]) -> bool,
+    is_wrong: fn(&[Token], bool) -> bool,
     message: &str,
 ) -> Vec<Report> {
     let mut found = Vec::new();
     let mut check = |text: &Text| {
-        if statements(&text.text).iter().any(|tokens| is_wrong(tokens)) {
+        let mut found_in = statements(&text.text).into_iter();
+        if found_in.any(|tokens| is_wrong(&tokens, text.is_open)) {
             found.push(Report::at(text.span, message));
         }
     };
@@ -1760,6 +1838,7 @@ fn literal(node: &Expr) -> Option<Text> {
         text,
         span: inner(node).span(),
         holes: Vec::new(),
+        is_open: false,
     })
 }
 
@@ -1774,7 +1853,7 @@ fn select_columns(source: &Source) -> Vec<Report> {
     wrong_texts(
         &module,
         &all_names(&functions, &module),
-        reads_every_column,
+        |tokens, _| reads_every_column(tokens),
         "this reads every column, also the ones that someone adds later, such as a password hash: \
          name the columns that the code uses",
     )
@@ -1788,7 +1867,8 @@ fn write_needs_where(source: &Source) -> Vec<Report> {
         return Vec::new();
     }
     let (functions, module) = (functions(&source.file), Module::new(source));
-    let all = all_names(&functions, &module);
+    let mut all = all_names(&functions, &module);
+    all.retain(|names| !names.means_every_row());
     let mut found = wrong_texts(&module, &all, changes_every_row, WRITE);
     for names in &all {
         let runs = names.chains.iter().filter(|chain| {
@@ -1797,21 +1877,47 @@ fn write_needs_where(source: &Source) -> Vec<Report> {
                 .iter()
                 .any(|one| EXECUTES.contains(&one.name.as_str()) && !one.given.is_empty())
         });
-        let writes = runs.filter_map(|chain| names.bare_write(chain));
+        let writes = runs.filter_map(|chain| names.bare_write(chain, false));
         found.extend(writes.map(|span| Report::at(span, WRITE)));
     }
     found
 }
 
 impl Names<'_> {
+    /// Whether a function has every row in its name, and gets nothing that says which: `delete_all(pool)`.
+    fn means_every_row(&self) -> bool {
+        let name = words(&self.function.name);
+        name.iter()
+            .any(|word| ["all", "clear"].contains(&word.as_str()))
+            && self
+                .parameters
+                .iter()
+                .all(|(name, kind)| kind.or_else(|| named_kind(name)).is_some())
+    }
+
     /// The `User::delete_many()` or `diesel::delete(users::table)` of a chain with no filter, or with one that can be
-    /// left out.
-    fn bare_write(&self, chain: &Chain) -> Option<Span> {
+    /// left out. An open chain gets a filter in one branch, so some rows were meant.
+    fn bare_write(&self, chain: &Chain, is_open: bool) -> Option<Span> {
         if self.has_filter(chain) {
             return None;
         }
         if let Some((path, given)) = chain.function() {
-            let is_table = |one: &Expr| matches!(inner(one), Expr::Path(path) if path.path.segments.last().is_some_and(|last| last.ident == "table"));
+            let is_table = |one: &Expr| {
+                let Expr::Path(path) = inner(one) else {
+                    return false;
+                };
+                let mut parts = path
+                    .path
+                    .segments
+                    .iter()
+                    .rev()
+                    .map(|one| name_of(&one.ident));
+                parts.next().is_some_and(|last| last == "table")
+                    && (is_open
+                        || parts
+                            .next()
+                            .is_some_and(|name| holds_rows(&name.to_uppercase())))
+            };
             let is_bare = match path.last()?.as_str() {
                 "delete_many" | "update_many" => given.is_empty(),
                 "delete" | "update" => given.len() == 1 && is_table(&given[0]),
@@ -1821,12 +1927,14 @@ impl Names<'_> {
         }
         let name = key(&chain.root)?;
         let used = place(&chain.root);
+        let held = self.reach(&name, &used);
+        let is_open = is_open || held.iter().any(|one| one.how != How::Is);
         let mut found = None;
-        for given in self.reach(&name, &used) {
+        for given in held {
             let value = Chain::new(&given.value);
             if given.how == How::Is {
                 // A value that names itself is one that changes.
-                found = found.or_else(|| self.bare_write(&value));
+                found = found.or_else(|| self.bare_write(&value, is_open));
             } else if self.has_filter(&value) && self.always(given, &name, &used) {
                 return None;
             }
@@ -1836,7 +1944,7 @@ impl Names<'_> {
 
     fn has_filter(&self, chain: &Chain) -> bool {
         chain.methods.iter().any(|one| {
-            ["filter", "find"].contains(&one.name.as_str())
+            ["filter", "find", "belongs_to"].contains(&one.name.as_str())
                 && one
                     .given
                     .first()
@@ -1871,7 +1979,8 @@ impl Names<'_> {
 }
 
 fn pooled_session(source: &Source) -> Vec<Report> {
-    let hints = ["SET", "ADVISORY", "LISTEN", "DISCARD", "DEALLOCATE"];
+    #[rustfmt::skip]
+    let hints = ["SET", "ADVISORY", "LISTEN", "DISCARD", "DEALLOCATE", "PREPARE", "CREATE TEMP"];
     // In DuckDB most settings are those of the whole database.
     if !mentions(source, &hints) || is_setup(&source.path) || source.text.contains("duckdb") {
         return Vec::new();

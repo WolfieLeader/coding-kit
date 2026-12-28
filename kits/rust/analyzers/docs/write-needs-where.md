@@ -80,7 +80,11 @@ fn stop(conn: &mut PgConnection, id: i64) -> QueryResult<usize> {
 
 Reports a `DELETE FROM` or an `UPDATE ... SET` with no `WHERE` of its own, also inside a CTE. The `WHERE` of a subquery, of a text or of a comment is none. When a write means every row, `WHERE true` says so.
 
-In Diesel it reports `delete(users::table)` and `update(users::table)` that run without `.filter(...)` or `.find(...)`, and in SeaORM `User::delete_many()` and `User::update_many()` without `.filter(...)`. A filter that only one branch adds can be left out, and so can a `Condition::all()` that only one branch fills. It passes when every branch adds one, or when the function leaves first: `if name.is_none() { return Ok(()); }`.
+One row can be all that a table holds, and then a `WHERE` adds nothing. So a table counts when its name is a plural, such as `users` or `order_items`, and `local_site`, `sync_state`, `site_settings` and a name that this file doesn't show pass. The same holds for Diesel's `update(local_site::table)`. SeaORM names an entity and no table, so `Site::update_many()` is reported. A filter that only one branch adds is reported on every table, because it shows that some rows were meant.
+
+A function with `all` or `clear` in its name passes when it gets nothing but what runs the query: `delete_all(pool)`, and not `delete_all(pool, team)`.
+
+In Diesel it reports `delete(users::table)` and `update(users::table)` that run without `.filter(...)` or `.find(...)`, and in SeaORM `User::delete_many()` and `User::update_many()` without `.filter(...)` or `.belongs_to(...)`. A filter that only one branch adds can be left out, and so can a `Condition::all()` that only one branch fills. It passes when every branch adds one, or when the function leaves first: `if name.is_none() { return Ok(()); }`.
 
 A part that this file doesn't show, `format!("DELETE FROM users {filter}")`, passes, because it may hold the `WHERE`. So do `LIMIT`, `ON CONFLICT DO UPDATE`, `MERGE` and the body of a trigger.
 

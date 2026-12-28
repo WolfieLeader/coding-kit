@@ -34,10 +34,13 @@ def in_function(body: str, parameters: str = "self, a, b") -> str:
         "SELECT extract(year FROM u.created_at), u.* FROM users u",
         "SELECT (SELECT 1), * FROM users",
         "WITH old AS (SELECT id FROM visits) SELECT * FROM old JOIN users ON true",
-        "WITH old AS (SELECT * FROM visits) SELECT id FROM old",
-        "SELECT id FROM (SELECT * FROM users) u",
+        "WITH old AS (SELECT * FROM visits) SELECT * FROM old",
+        "WITH old AS (DELETE FROM users WHERE a RETURNING *) INSERT INTO b SELECT * FROM old",
+        "SELECT u.* FROM (SELECT * FROM users) u",
+        "SELECT json_agg(u) FROM (SELECT * FROM users) u",
+        "(SELECT * FROM users) UNION (SELECT * FROM guests)",
+        "SELECT * FROM users LIMIT 10",
         "SELECT id FROM users UNION SELECT * FROM guests",
-        "SELECT id FROM users WHERE id IN (SELECT * FROM guests)",
         "SELECT * FROM a, (SELECT id FROM b) c",
         "INSERT INTO users (name) VALUES ('a') RETURNING *",
         "UPDATE users u SET name = 'a' WHERE id = 1 RETURNING u.id, u.*",
@@ -65,6 +68,16 @@ def test_reports_every_column(run: Run, query: str) -> None:
         "SELECT * FROM unnest($1::int[]) AS id",
         "SELECT row_to_json(u.*) FROM users u",
         "SELECT count(*) FROM (SELECT * FROM users LIMIT 100)",
+        "WITH old AS (SELECT * FROM visits) SELECT id FROM old",
+        "WITH old AS (SELECT v.id, u.* FROM visits v JOIN users u ON true) SELECT old.name FROM old",
+        "WITH old AS (DELETE FROM users WHERE a RETURNING *) SELECT count(*) FROM old",
+        "SELECT id FROM (SELECT * FROM users) u",
+        "SELECT u.id FROM (SELECT * FROM users) u",
+        "SELECT id FROM users WHERE id IN (SELECT * FROM guests)",
+        "SELECT * FROM (WITH a AS (SELECT id FROM users) SELECT * FROM a) b",
+        "INSERT INTO b WITH a AS (SELECT id FROM users) SELECT * FROM a",
+        "SELECT * FROM users LIMIT 0",
+        "EXPLAIN SELECT * FROM users",
         "SELECT * FROM sqlite_master",
         "SELECT t.* FROM information_schema.tables t",
         "SELECT '*' FROM users -- SELECT * FROM users",
@@ -83,12 +96,17 @@ def test_passes_a_query_that_names_its_columns(run: Run, query: str) -> None:
     ("body", "reported"),
     [
         # How a query is put together.
-        ('self.db.execute(f"SELECT * FROM {a} WHERE id = {b}")', [3]),
+        ('self.db.execute(f"SELECT * FROM users WHERE id = {b}")', [3]),
+        ('self.db.execute(f"SELECT * FROM {a}.users")', [3]),
+        ('t = "users"\nself.db.execute(f"SELECT * FROM {t}")', [4]),
+        # Nobody can name the columns of a table that the code gets.
+        ('self.db.execute(f"SELECT * FROM {a} WHERE id = {b}")', []),
+        ('self.db.execute(f"SELECT t.* FROM main.{a} t")', []),
         ('self.db.execute(t"SELECT * FROM users WHERE id = {b}")', [3]),
         ('self.db.execute("SELECT * " + "FROM users" + a)', [3]),
-        ('self.db.execute("SELECT * FROM %s" % a)', [3]),
-        ('self.db.execute("SELECT * FROM {}".format(a))', [3]),
-        ('self.db.execute(sql.SQL("SELECT * FROM {}").format(sql.Identifier(a)))', [3]),
+        ('self.db.execute("SELECT * FROM %s" % a)', []),
+        ('self.db.execute("SELECT * FROM {}".format(a))', []),
+        ('self.db.execute(sql.SQL("SELECT * FROM {}").format(sql.Identifier(a)))', []),
         ("columns = '*'\nself.db.execute(f\"SELECT {columns} FROM users\")", [4]),
         ('self.db.execute("SELECT * FROM a" if a else "SELECT * FROM b")', [3, 3]),
         ('self.db.execute(q := "SELECT * FROM a")', [3]),
@@ -158,6 +176,8 @@ def test_leaves_the_queries_of_tests_and_migrations_alone(run: Run, name: str) -
         "UPDATE users SET name = 'WHERE id = 1' -- WHERE id = 1",
         "WITH old AS (DELETE FROM users RETURNING id) SELECT id FROM old WHERE id > 1",
         "BEGIN; DELETE FROM users; COMMIT",
+        "UPDATE OR IGNORE users SET name = 'a'",
+        'DELETE FROM "app"."order_items"',
     ],
 )
 def test_reports_a_write_of_every_row(run: Run, query: str) -> None:
@@ -182,6 +202,11 @@ def test_reports_a_write_of_every_row(run: Run, query: str) -> None:
         "UPDATE a JOIN b ON a.id = b.id SET a.c = 1",
         "DO $body$ DELETE FROM users $body$",
         "TRUNCATE users",
+        # One row can be all that such a table holds.
+        "DELETE FROM search_state",
+        "UPDATE app.local_site SET users = $1",
+        "UPDATE site_settings SET theme = 'a'",
+        "UPDATE sync_status SET done = true",
     ],
 )
 def test_passes_a_write_that_says_which_rows(run: Run, query: str) -> None:
@@ -193,8 +218,17 @@ def test_passes_a_write_that_says_which_rows(run: Run, query: str) -> None:
     ("body", "reported"),
     [
         # Text.
-        ('self.db.execute(f"DELETE FROM {a}")', [3]),
-        ('self.db.execute(f"DELETE FROM {a}.{b}")', [3]),
+        ('self.db.execute(f"DELETE FROM {a}")', []),
+        ('self.db.execute(f"DELETE FROM {a}.{b}")', []),
+        ('self.db.execute(f"DELETE FROM {a}.users")', [3]),
+        (
+            'q = "DELETE FROM local_site"\nif a:\n    q += " WHERE a"\nself.db.execute(q)',
+            [3],
+        ),
+        (
+            'q = f"DELETE FROM {a}"\nif b:\n    q += " WHERE b"\nself.db.execute(q)',
+            [3],
+        ),
         ('self.db.execute(f"DELETE FROM {a} {b}")', []),
         ('self.db.execute(f"UPDATE users SET a = {a}")', [3]),
         ('self.db.execute(f"UPDATE users SET {a}")', []),
@@ -265,6 +299,30 @@ def test_passes_a_write_that_says_which_rows(run: Run, query: str) -> None:
 )
 def test_follows_a_write(run: Run, body: str, reported: list[int]) -> None:
     assert lines(run, "write-needs-where", in_function(body)) == reported
+
+
+@pytest.mark.parametrize(
+    ("name", "parameters", "reported"),
+    [
+        ("delete_all", "self", []),
+        ("clear", "conn", []),
+        ("clear_users", "cls, db: sqlite3.Connection", []),
+        ("set_all_verified", "*, session: AsyncSession", []),
+        # Its name says all, and it gets something that can say which.
+        ("clear", "conn, team", [2, 3]),
+        ("delete_all", "conn, *teams", [2, 3]),
+        ("delete_all", "conn, **filters", [2, 3]),
+        ("remove", "conn", [2, 3]),
+    ],
+)
+def test_passes_a_function_whose_name_says_every_row(
+    run: Run, name: str, parameters: str, reported: list[int]
+) -> None:
+    code = (
+        f"async def {name}({parameters}):\n    conn.execute('DELETE FROM users')\n"
+        "    session.execute(delete(User))\nfrom sqlalchemy import delete\n"
+    )
+    assert lines(run, "write-needs-where", code) == reported
 
 
 def test_knows_the_query_of_a_session_by_its_name(run: Run) -> None:
@@ -543,6 +601,10 @@ def test_a_lock_on_a_pool_is_gone_before_the_next_query(run: Run) -> None:
         "UNLISTEN *",
         "DISCARD ALL",
         "DEALLOCATE ALL",
+        "PREPARE recent (int) AS SELECT id FROM users WHERE id > $1",
+        "CREATE TEMP TABLE found (id int)",
+        "create temporary table if not exists found as select id from users",
+        "CREATE TEMP TABLE found (id int) ON COMMIT DELETE ROWS",
     ],
 )
 def test_reports_what_stays_on_a_connection(run: Run, query: str) -> None:
@@ -566,6 +628,11 @@ def test_reports_what_stays_on_a_connection(run: Run, query: str) -> None:
         "SELECT 'pg_advisory_lock(1)', $1",
         "UPDATE a SET b = 'SET app.tenant = 1' WHERE c = false",
         "NOTIFY orders",
+        "PREPARE TRANSACTION 'a'",
+        "CREATE TEMP TABLE found (id int) ON COMMIT DROP",
+        "CREATE TEMPORARY TABLE found ON COMMIT DROP AS SELECT id FROM users",
+        "CREATE TABLE temp (id int)",
+        "PRAGMA foreign_keys = ON",
         "RESET ALL",
         "SELECT discard, listen FROM a",
     ],
@@ -611,6 +678,11 @@ def test_passes_what_ends_with_the_transaction(run: Run, query: str) -> None:
             [],
         ),
         ("a", "with pool.connection() as c:\n    c.execute('LISTEN orders')", []),
+        (
+            "a",
+            "with pool.connection() as c:\n    c.execute('PREPARE b AS SELECT 1')",
+            [],
+        ),
         ("a", "a.execute(SET)\nexecute(SET)\na[0].b().execute(SET)", []),
         ("a", "pool.execute('INSERT INTO docs VALUES ($1)', 'SET app.a = 1')", []),
     ],

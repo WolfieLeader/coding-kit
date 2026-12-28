@@ -70,11 +70,12 @@ async fn lock(tx: &mut Transaction<'_, Postgres>, job: i64) -> sqlx::Result<()> 
 | `SET name = ...`, `SET ROLE`, `SET SESSION ...` | 🛑 reported |
 | `set_config(..., false)` | 🛑 reported |
 | `pg_advisory_lock`, `pg_try_advisory_lock`, `pg_advisory_unlock` and their `_shared` and `_all` | 🛑 reported |
-| `LISTEN`, `UNLISTEN`, `DISCARD`, `DEALLOCATE` | 🛑 reported: only the connection that ran it is meant |
-| `SET LOCAL`, `SET TRANSACTION`, `SET CONSTRAINTS`, `set_config(..., true)`, `pg_advisory_xact_lock` | ✅ passes: it ends with the transaction |
+| `LISTEN`, `UNLISTEN`, `DISCARD`, `PREPARE`, `DEALLOCATE` | 🛑 reported: only the connection that ran it is meant |
+| `CREATE TEMP TABLE` without `ON COMMIT DROP` | 🛑 reported: it is still there for the next one, whose `CREATE` then fails |
+| `SET LOCAL`, `SET TRANSACTION`, `SET CONSTRAINTS`, `set_config(..., true)`, `pg_advisory_xact_lock`, `ON COMMIT DROP` | ✅ passes: it ends with the transaction |
 | `SET GLOBAL` of MySQL, `RESET`, `NOTIFY` | ✅ passes |
 
-**Where it runs:** on something that is named, typed or made as a pool, a database or a transaction. A connection from `pool.acquire()` or `pool.get()` counts too, because it goes back as it is dropped. It passes when the function takes the setting or the lock back (`RESET`, `DISCARD`, `pg_advisory_unlock`), closes or detaches the connection, or only listens on it.
+**Where it runs:** on something that is named, typed or made as a pool, a database or a transaction. A connection from `pool.acquire()` or `pool.get()` counts too, because it goes back as it is dropped. It passes when the function takes the setting or the lock back (`RESET`, `DISCARD`, `pg_advisory_unlock`), closes or detaches the connection, or only listens, prepares a statement or makes a temporary table on it.
 
 **A connection of your own passes,** as in `after_connect`, which configures each new one. So does a file that names DuckDB, where most settings are those of the whole database.
 

@@ -79,6 +79,10 @@ def remove(session: Session, team: int, name: str | None) -> None:
 
 Reports a `DELETE FROM` or an `UPDATE ... SET` with no `WHERE` of its own, also inside a CTE. The `WHERE` of a subquery, of a text or of a comment is none. When a write means every row, `WHERE true` says so.
 
+One row can be all that a table holds, and then a `WHERE` adds nothing. So a table counts when its name is a plural, such as `users` or `order_items`, and `local_site`, `sync_state`, `site_settings` and a name that this file doesn't show pass. SQLAlchemy names a class and no table, so `update(SiteSettings)` is reported. A filter that only one branch adds is reported on every table, because it shows that some rows were meant.
+
+A function with `all` or `clear` in its name passes when it gets nothing but what runs the query: `delete_all(conn)`, and not `delete_all(conn, team)`.
+
 In SQLAlchemy and SQLModel it reports `delete(User)` and `update(User)` that a query runs without `.where(...)`, `.filter(...)` or `.filter_by(...)`, and `session.query(User).delete()`. A filter that only one branch adds can be left out, and `.where(*filters)` has none when the list stays empty. It passes when every branch adds one, or when the function leaves first: `if not filters: return`.
 
 A part that this file doesn't show, `f"DELETE FROM users {where}"`, passes, because it may hold the `WHERE`. So do `session.execute(update(User), rows)`, which finds each row by its key, `LIMIT`, `ON CONFLICT DO UPDATE`, `MERGE` and the body of a trigger.

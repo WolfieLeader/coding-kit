@@ -53,8 +53,12 @@ fn reports_every_column() {
         "SELECT extract(year FROM u.created_at), u.* FROM users u",
         "SELECT (SELECT 1), * FROM users",
         "WITH old AS (SELECT id FROM visits) SELECT * FROM old JOIN users ON true",
-        "WITH old AS (SELECT * FROM visits) SELECT id FROM old",
-        "SELECT id FROM (SELECT * FROM users) u",
+        "WITH old AS (SELECT * FROM visits) SELECT * FROM old",
+        "WITH old AS (DELETE FROM users WHERE a RETURNING *) INSERT INTO b SELECT * FROM old",
+        "SELECT u.* FROM (SELECT * FROM users) u",
+        "SELECT json_agg(u) FROM (SELECT * FROM users) u",
+        "(SELECT * FROM users) UNION (SELECT * FROM guests)",
+        "SELECT * FROM users LIMIT 10",
         "SELECT id FROM users UNION SELECT * FROM guests",
         "SELECT * FROM a, (SELECT id FROM b) c",
         "INSERT INTO users (name) VALUES ('it''s') RETURNING *",
@@ -80,6 +84,16 @@ fn passes_a_query_that_names_its_columns() {
         "SELECT * FROM unnest($1::int[]) AS id",
         "SELECT row_to_json(u.*) FROM users u",
         "SELECT count(*) FROM (SELECT * FROM users LIMIT 100)",
+        "WITH old AS (SELECT * FROM visits) SELECT id FROM old",
+        "WITH old AS (SELECT v.id, u.* FROM visits v JOIN users u ON true) SELECT old.name FROM old",
+        "WITH old AS (DELETE FROM users WHERE a RETURNING *) SELECT count(*) FROM old",
+        "SELECT id FROM (SELECT * FROM users) u",
+        "SELECT u.id FROM (SELECT * FROM users) u",
+        "SELECT id FROM users WHERE id IN (SELECT * FROM guests)",
+        "SELECT * FROM (WITH a AS (SELECT id FROM users) SELECT * FROM a) b",
+        "INSERT INTO b WITH a AS (SELECT id FROM users) SELECT * FROM a",
+        "SELECT * FROM users LIMIT 0",
+        "EXPLAIN SELECT * FROM users",
         "SELECT * FROM sqlite_master",
         "SELECT t.* FROM information_schema.tables t",
         "SELECT '*' FROM users -- SELECT * FROM users",
@@ -139,8 +153,22 @@ fn finds_the_queries_of_a_function() {
             ),
             // How a query is put together.
             (
-                "sqlx::query(&format!(\"SELECT * FROM {a} WHERE id = {}\", b));",
+                "sqlx::query(&format!(\"SELECT * FROM users WHERE id = {}\", b));",
                 &[2],
+            ),
+            (
+                "let t = \"users\";\nsqlx::query(&format!(\"SELECT * FROM {t}\"));",
+                &[3],
+            ),
+            ("sqlx::query(&format!(\"SELECT * FROM {a}.users\"));", &[2]),
+            // Nobody can name the columns of a table that the code gets.
+            (
+                "sqlx::query(&format!(\"SELECT * FROM {a} WHERE id = {}\", b));",
+                &[],
+            ),
+            (
+                "sqlx::query(&format!(\"SELECT t.* FROM main.{a} t\"));",
+                &[],
             ),
             (
                 "sqlx::query(&format!(\"SELECT {0} FROM {t}\", \"*\", t = \"users\"));",
@@ -262,6 +290,8 @@ fn reports_a_write_of_every_row() {
         "UPDATE users SET name = 'WHERE id = 1' -- WHERE id = 1",
         "WITH old AS (DELETE FROM users RETURNING id) SELECT id FROM old WHERE id > 1",
         "BEGIN; DELETE FROM users; COMMIT",
+        "UPDATE OR IGNORE users SET name = 'a'",
+        "DELETE FROM `app`.`order_items`",
     ];
     check_queries("write-needs-where", &queries, &[2]);
 }
@@ -283,6 +313,11 @@ fn passes_a_write_that_says_which_rows() {
         "UPDATE a JOIN b ON a.id = b.id SET a.c = 1",
         "DO $body$ DELETE FROM users $body$",
         "TRUNCATE users",
+        // One row can be all that such a table holds.
+        "DELETE FROM search_state",
+        "UPDATE app.local_site SET users = $1",
+        "UPDATE site_settings SET theme = 'a'",
+        "UPDATE sync_status SET done = true",
     ];
     check_queries("write-needs-where", &queries, &[]);
 }
@@ -292,8 +327,17 @@ fn follows_the_text_of_a_write() {
     check(
         "write-needs-where",
         &[
-            ("sqlx::query(&format!(\"DELETE FROM {a}\"));", &[2]),
-            ("sqlx::query(&format!(\"DELETE FROM {a}.{b}\"));", &[2]),
+            ("sqlx::query(&format!(\"DELETE FROM {a}\"));", &[]),
+            ("sqlx::query(&format!(\"DELETE FROM {a}.{b}\"));", &[]),
+            ("sqlx::query(&format!(\"DELETE FROM {a}.users\"));", &[2]),
+            (
+                "let mut q = String::from(\"DELETE FROM local_site\");\nif a { q.push_str(\" WHERE a\"); }\nsqlx::query(&q);",
+                &[2],
+            ),
+            (
+                "let mut q = format!(\"DELETE FROM {a}\");\nif b { q += \" WHERE b\"; }\nsqlx::query(&q);",
+                &[2],
+            ),
             ("sqlx::query(&format!(\"DELETE FROM {a} {b}\"));", &[]),
             ("sqlx::query(&format!(\"UPDATE users SET a = {a}\"));", &[2]),
             ("sqlx::query(&format!(\"UPDATE users SET {a}\"));", &[]),
@@ -429,6 +473,10 @@ fn follows_a_write_of_a_library() {
                 &[],
             ),
             ("return User::delete_many();", &[]),
+            (
+                "Post::delete_many().belongs_to(&user).exec(&self.db).await?;",
+                &[],
+            ),
             // Diesel.
             ("diesel::delete(users::table).execute(c)?;", &[2]),
             ("update(users::table).set(a.eq(b)).get_results(c)?;", &[2]),
@@ -445,12 +493,40 @@ fn follows_a_write_of_a_library() {
                 &[],
             ),
             ("diesel::update(&user).set(b).execute(c)?;", &[]),
+            // One row can be all that such a table holds.
+            ("diesel::update(local_site::table).set(b).execute(c)?;", &[]),
+            (
+                "let mut q = diesel::delete(local_site::table).into_boxed();\nif a { q = q.filter(a); }\nq.execute(c)?;",
+                &[2],
+            ),
             (
                 "a.b().execute(c)?; a[0].execute(c)?; remove(users::table).execute(c)?;",
                 &[],
             ),
         ],
     );
+}
+
+#[test]
+fn passes_a_function_whose_name_says_every_row() {
+    for (name, parameters, reported) in [
+        ("delete_all", "&self", &[][..]),
+        ("clear_users", "tx: &mut Transaction<'_, Sqlite>", &[]),
+        ("update_all_revisions", "&self, conn: &DbConn", &[]),
+        // Its name says all, and it gets something that can say which.
+        ("clear", "conn: &mut PgConnection, team: i64", &[2, 3]),
+        ("remove", "conn: &mut PgConnection", &[2, 3]),
+    ] {
+        let code = format!(
+            "async fn {name}({parameters}) {{\nsqlx::query(\"DELETE FROM users\").execute(c);\n\
+             diesel::delete(users::table).execute(c);\n}}\n"
+        );
+        assert_eq!(
+            lines("write-needs-where", &code),
+            reported,
+            "{name}({parameters})"
+        );
+    }
 }
 
 // transaction-handle
@@ -803,6 +879,10 @@ fn reports_what_stays_on_a_connection() {
         "UNLISTEN *",
         "DISCARD ALL",
         "DEALLOCATE ALL",
+        "PREPARE recent (int) AS SELECT id FROM users WHERE id > $1",
+        "CREATE TEMP TABLE found (id int)",
+        "create temporary table if not exists found as select id from users",
+        "CREATE TEMP TABLE found (id int) ON COMMIT DELETE ROWS",
     ];
     check_queries("pooled-session", &queries, &[2]);
 }
@@ -823,6 +903,11 @@ fn passes_what_ends_with_the_transaction() {
         "SELECT 'pg_advisory_lock(1)', $1",
         "UPDATE a SET b = 'SET app.tenant = 1' WHERE c = false",
         "NOTIFY orders",
+        "PREPARE TRANSACTION 'a'",
+        "CREATE TEMP TABLE found (id int) ON COMMIT DROP",
+        "CREATE TEMPORARY TABLE found ON COMMIT DROP AS SELECT id FROM users",
+        "CREATE TABLE temp (id int)",
+        "PRAGMA foreign_keys = ON",
         "RESET ALL",
         "SELECT discard, listen FROM a",
     ];

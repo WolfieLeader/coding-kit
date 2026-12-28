@@ -7,7 +7,7 @@ tokens, so a word in a comment, a text or a subquery is never taken for one of t
 import ast
 import re
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum, auto
 from pathlib import PurePath
 
@@ -112,8 +112,6 @@ _NO_ALIAS = _CLAUSES | {
 
 def _named_queries(tokens: list[_Token]) -> set[str]:
     """Gives the names that a WITH makes: `recent` of `WITH recent AS (SELECT ...)`."""
-    if not tokens[0].is_word("WITH"):
-        return set()
     found: set[str] = set()
     for i, token in enumerate(tokens):
         if not token.is_word("AS"):
@@ -138,7 +136,8 @@ def _tables(
 ) -> dict[str, bool]:
     """Gives each source after FROM by its alias, and whether it is a table.
 
-    A subquery, a query of a WITH and a function name their own columns.
+    A subquery, a query of a WITH and a function name their own columns. Of a table whose name the code puts there,
+    nobody can name them.
     """
     found: dict[str, bool] = {}
     i = start
@@ -159,7 +158,7 @@ def _tables(
                 name = _at(tokens, i + 1)
                 i += 2
             is_table = (
-                is_table
+                name.kind in {"word", "name"}
                 and token.text not in _CATALOGS
                 and name.text not in named
                 and not name.text.startswith(("SQLITE_", "PG_"))
@@ -176,60 +175,90 @@ def _tables(
     return found
 
 
-def _is_only_checked(tokens: list[_Token], select: int) -> bool:
-    """Says whether nobody gets the rows: `EXISTS (SELECT ...)`, or `SELECT count(*) FROM (SELECT ...)`."""
-    before = "".join(token.text for token in tokens[max(select - 7, 0) : select])
-    return before.endswith("EXISTS(") or before == "SELECTCOUNT(*)FROM("
-
-
 def _reads_every_column(tokens: list[_Token]) -> bool:
-    """Says whether a statement asks for each column of a table: `SELECT *`, `SELECT u.*` or `RETURNING *`."""
-    # A view and a table keep the columns that they are made with.
-    if tokens[0].is_word("CREATE"):
+    """Says whether a statement gives each column of a table: `SELECT *`, `SELECT u.*` or `RETURNING *`."""
+    # A view and a table keep the columns that they are made with, and a plan has no row.
+    if tokens[0].is_word("CREATE", "EXPLAIN"):
         return False
     named = _named_queries(tokens)
-    for i, token in enumerate(tokens):
-        if not token.is_word("SELECT", "RETURNING"):
-            continue
-        if _is_only_checked(tokens, i):
-            continue
-        stars: list[str | None] = []
-        end = i + 1
-        while (one := _at(tokens, end)).depth >= token.depth and not one.is_word(
-            "FROM", *_CLAUSES
-        ):
-            if one.depth == token.depth and one.is_sign("*"):
-                before = tokens[end - 1]
-                if before.is_sign("."):
-                    stars.append(tokens[end - 2].text)
-                elif before.is_word(
-                    "SELECT", "RETURNING", "DISTINCT", "ALL"
-                ) or before.is_sign(","):
-                    stars.append(None)
-            end += 1
-            # A word of a function's arguments ends no list: `extract(year FROM created_at)`.
-            while _at(tokens, end).depth > token.depth:
-                end += 1
-        if not stars:
-            continue
-        if token.is_word("RETURNING"):
-            return True
-        if not _at(tokens, end).is_word("FROM"):
-            continue
-        tables = _tables(tokens, end + 1, token.depth, named)
-        if any(
+    lists = [
+        i
+        for i, token in enumerate(tokens)
+        if token.is_word("SELECT", "RETURNING")
+        # Nobody gets the rows of `EXISTS (SELECT ...)`.
+        and not _at(tokens, i - 2).is_word("EXISTS")
+    ]
+    outer = min((tokens[i].depth for i in lists), default=0)
+    is_inside = is_passed_on = False
+    for i in lists:
+        depth = tokens[i].depth
+        end, stars = _stars(tokens, i)
+        is_select = _at(tokens, end).is_word("FROM")
+        tables = _tables(tokens, end + 1, depth, named) if is_select else {}
+        is_every = any(
             any(tables.values()) if star is None else tables.get(star, True)
             for star in stars
-        ):
+        )
+        if tokens[i].is_word("RETURNING"):
+            is_every = bool(stars)
+        elif not is_select or _asks_for_no_row(_rest(tokens, end, depth)):
+            is_every = False
+        if depth > outer:
+            is_inside |= is_every
+            continue
+        if is_every:
             return True
-    return False
+        # `SELECT json_agg(u) FROM (SELECT * FROM users) u`
+        is_passed_on |= bool(stars) or any(
+            tokens[at].kind in {"word", "name"}
+            and tables.get(tokens[at].text) is False
+            and not _at(tokens, at - 1).is_sign(".")
+            and not _at(tokens, at + 1).is_sign(".")
+            for at in range(i + 1, end)
+        )
+    # The rows of a CTE or a subquery stay in the database, unless the statement around it gives them all.
+    return is_inside and is_passed_on
+
+
+def _stars(tokens: list[_Token], start: int) -> tuple[int, list[str | None]]:
+    """Gives where the list of a SELECT or a RETURNING ends, and the owner of each star in it."""
+    depth = tokens[start].depth
+    stars: list[str | None] = []
+    end = start + 1
+    while (one := _at(tokens, end)).depth >= depth and not one.is_word(
+        "FROM", *_CLAUSES
+    ):
+        if one.is_sign("*"):
+            before = tokens[end - 1]
+            if before.is_sign("."):
+                stars.append(tokens[end - 2].text)
+            elif before.is_word(
+                "SELECT", "RETURNING", "DISTINCT", "ALL"
+            ) or before.is_sign(","):
+                stars.append(None)
+        end += 1
+        # A word of a function's arguments ends no list: `extract(year FROM created_at)`.
+        while _at(tokens, end).depth > depth:
+            end += 1
+    return end, stars
+
+
+def _asks_for_no_row(rest: list[_Token]) -> bool:
+    """`LIMIT 0` only asks whether the query is valid, or which columns there are."""
+    return any(
+        one.depth == rest[0].depth
+        and one.is_word("LIMIT")
+        and _at(rest, i + 1).is_sign("0")
+        for i, one in enumerate(rest)
+    )
 
 
 @dataclass(frozen=True, slots=True)
 class _Write:
-    """An UPDATE or a DELETE in a statement: what stands after its table, at its own depth."""
+    """An UPDATE or a DELETE in a statement: its table, and what stands after it at its own depth."""
 
     is_update: bool
+    table: _Token
     rest: list[_Token]
 
 
@@ -242,6 +271,9 @@ def _writes(tokens: list[_Token]) -> Iterator[_Write]:
             at = i + 2
         elif token.is_word("UPDATE"):
             at = i + 1
+            # `UPDATE OR IGNORE users` of SQLite
+            if _at(tokens, at).is_word("OR"):
+                at += 2
         else:
             continue
         if _at(tokens, at).is_word("ONLY"):
@@ -249,8 +281,10 @@ def _writes(tokens: list[_Token]) -> Iterator[_Write]:
         # `ON CONFLICT DO UPDATE SET` and `ON UPDATE SET NULL` name no table.
         if not _at(tokens, at).is_name() or _at(tokens, at).is_word("SET"):
             continue
+        table = _at(tokens, at)
         at += 1
         while _at(tokens, at).is_sign("."):
+            table = _at(tokens, at + 1)
             at += 2
         if _at(tokens, at).is_word("AS"):
             at += 1
@@ -261,12 +295,30 @@ def _writes(tokens: list[_Token]) -> Iterator[_Write]:
         is_update = token.is_word("UPDATE")
         if is_update and not _at(tokens, at).is_word("SET"):
             continue
-        yield _Write(is_update, _rest(tokens, at, token.depth))
+        yield _Write(is_update, table, _rest(tokens, at, token.depth))
 
 
-def _changes_every_row(tokens: list[_Token]) -> bool:
-    """Says whether a statement has a write with no WHERE. A part that the code puts there may be one."""
+# They end in an "s", and one row can be all that the table holds.
+_ONE_ROW = ("SS", "US", "IS", "SETTINGS", "PREFERENCES", "OPTIONS", "STATS")
+
+
+def _holds_rows(table: _Token) -> bool:
+    """Says whether a table is named for its many rows: `users`, and not `local_site`, `sync_state` or a hole."""
+    return (
+        table.kind in {"word", "name"}
+        and table.text.endswith("S")
+        and not table.text.endswith(_ONE_ROW)
+    )
+
+
+def _changes_every_row(tokens: list[_Token], is_open: bool) -> bool:
+    """Says whether a statement has a write with no WHERE. A part that the code puts there may be one.
+
+    An open text shows that some rows were meant. In another one, only the name of the table can say so.
+    """
     for write in _writes(tokens):
+        if not is_open and not _holds_rows(write.table):
+            continue
         is_limited = False
         for before, token in zip([_END, *write.rest], write.rest, strict=False):
             if token.depth > write.rest[0].depth:
@@ -289,7 +341,7 @@ _LOCK = re.compile(r"PG_(?:TRY_)?ADVISORY_(?:UN)?LOCK(?:_SHARED|_ALL)?")
 
 
 def _session_state(tokens: list[_Token]) -> str | None:
-    """Gives what a statement leaves on its connection: `SET`, `set_config`, `lock`, `LISTEN` or `DEALLOCATE`."""
+    """Gives what a statement leaves on its connection, such as `SET`, `lock` or `LISTEN`."""
     first, second, third = (_at(tokens, i) for i in range(3))
     if first.is_word("SET") and not second.is_word(*_NO_SESSION):
         i = 2
@@ -314,6 +366,14 @@ def _session_state(tokens: list[_Token]) -> str | None:
         return "DISCARD"
     if first.is_word("DEALLOCATE") and second.is_name():
         return "DEALLOCATE"
+    if first.is_word("PREPARE") and not second.is_word("TRANSACTION"):
+        return "PREPARE"
+    if first.is_word("CREATE") and second.is_word("TEMP", "TEMPORARY"):
+        ends = any(
+            token.is_word("COMMIT") and _at(tokens, i + 1).is_word("DROP")
+            for i, token in enumerate(tokens)
+        )
+        return "temporary table" if third.is_word("TABLE") and not ends else None
     for i, token in enumerate(tokens):
         if token.kind != "word" or not _at(tokens, i + 1).is_sign("("):
             continue
@@ -387,9 +447,16 @@ class _Text:
     text: str
     place: ast.expr
     holes: tuple[ast.expr, ...] = ()
+    # Whether only one branch adds a part to it.
+    is_open: bool = False
 
     def plus(self, other: _Text) -> _Text:
-        return _Text(self.text + other.text, self.place, self.holes + other.holes)
+        return _Text(
+            self.text + other.text,
+            self.place,
+            self.holes + other.holes,
+            self.is_open or other.is_open,
+        )
 
 
 def _key(node: ast.AST) -> str | None:
@@ -658,14 +725,16 @@ class _Names:
 
     def _held(self, node: ast.expr, seen: frozenset[int]) -> list[_Text]:
         key = _key(node)
+        if key is None:
+            return []
         found: list[_Text] = []
-        for given in self.reach(key, node) if key else []:
+        for given in self.reach(key, node):
             if id(given.value) in seen:
                 continue
             below = seen | {id(given.value)}
             if given.how is _How.IS:
                 found += self.texts(given.value, below)
-            elif key and self.always(given, key, node):
+            elif self.always(given, key, node):
                 is_after = isinstance(given.node, ast.AugAssign)
                 more = (
                     self._part(given.value, below)
@@ -673,6 +742,8 @@ class _Names:
                     else _Text(_HOLE, node, (node,))
                 )
                 found = [one.plus(more) for one in found]
+            else:
+                found = [replace(one, is_open=True) for one in found]
         return found
 
 
@@ -791,16 +862,13 @@ def _is_setup(path: str) -> bool:
 
 
 def _wrong_texts(
-    source: Source, is_wrong: Callable[[list[_Token]], bool]
+    names: _Names, is_wrong: Callable[[list[_Token], bool], bool]
 ) -> Iterator[ast.expr]:
-    """Gives the place of each query in a file that a rule calls wrong."""
-    if source.is_test or _is_setup(source.path):
-        return
-    for names in _all_names(source):
-        ran = [text for query in names.queries() for text in query.texts]
-        for text in (*ran, *_loose_texts(names)):
-            if any(is_wrong(tokens) for tokens in _statements(text.text)):
-                yield text.place
+    """Gives the place of each query of a function, or of the module, that a rule calls wrong."""
+    ran = [text for query in names.queries() for text in query.texts]
+    for text in (*ran, *_loose_texts(names)):
+        if any(is_wrong(tokens, text.is_open) for tokens in _statements(text.text)):
+            yield text.place
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -813,12 +881,15 @@ _STAR = re.compile(r"\b(?:select|returning)\b", re.IGNORECASE)
 def _select_columns(source: Source) -> Iterator[Report]:
     if "*" not in source.text or not _STAR.search(source.text):
         return
-    for place in _wrong_texts(source, _reads_every_column):
-        yield source.at(
-            place,
-            "this reads every column, also the ones that someone adds later, such as a password hash: "
-            "name the columns that the code uses",
-        )
+    if source.is_test or _is_setup(source.path):
+        return
+    message = (
+        "this reads every column, also the ones that someone adds later, such as a password hash: "
+        "name the columns that the code uses"
+    )
+    for names in _all_names(source):
+        for place in _wrong_texts(names, lambda tokens, _: _reads_every_column(tokens)):
+            yield source.at(place, message)
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -834,12 +905,30 @@ def _write_needs_where(source: Source) -> Iterator[Report]:
     if not _WRITE.search(source.text) or source.is_test or _is_setup(source.path):
         return
     message = "this write changes every row when it has no WHERE: say which rows, or write WHERE true when it means all of them"
-    for place in _wrong_texts(source, _changes_every_row):
-        yield source.at(place, message)
     for names in _all_names(source):
+        if _means_every_row(names):
+            continue
+        for place in _wrong_texts(names, _changes_every_row):
+            yield source.at(place, message)
         for node in names.nodes:
             if isinstance(node, ast.Call) and (write := _unfiltered(node, names)):
                 yield source.at(write, message)
+
+
+def _means_every_row(names: _Names) -> bool:
+    """Says whether a function has every row in its name, and gets nothing that says which: `delete_all(conn)`."""
+    if isinstance(names.scope, ast.Module):
+        return False
+    given = names.scope.args
+    return (
+        not {"all", "clear"}.isdisjoint(words(names.scope.name))
+        and not given.vararg
+        and not given.kwarg
+        and all(
+            name in {"self", "cls"} or _typed_kind(annotation) or _named_kind(name)
+            for name, annotation in names.parameters.items()
+        )
+    )
 
 
 def _unfiltered(call: ast.Call, names: _Names) -> ast.expr | None:
@@ -969,6 +1058,17 @@ def _named_kind(name: str | None) -> _Kind | None:
     return _KINDS.get(words(name)[-1]) if name else None
 
 
+def _typed_kind(annotation: ast.expr | None) -> _Kind | None:
+    """Reads a type: `Session` of `Annotated[Session, Depends(get_db)]` is a session."""
+    parts = ast.walk(annotation) if annotation else ()
+    kinds = (
+        _named_kind(last_name(part))
+        for part in parts
+        if isinstance(part, ast.Name | ast.Attribute)
+    )
+    return next(filter(None, kinds), None)
+
+
 def _kind(
     node: ast.expr, names: _Names, seen: frozenset[int] = frozenset()
 ) -> _Kind | None:
@@ -979,15 +1079,8 @@ def _kind(
     key = _key(node)
     if key is None:
         return None
-    annotation = names.parameters.get(key)
-    if annotation is not None:
-        kinds = [
-            _named_kind(last_name(part))
-            for part in ast.walk(annotation)
-            if isinstance(part, ast.Name | ast.Attribute)
-        ]
-        if kind := next(filter(None, kinds), None):
-            return kind
+    if kind := _typed_kind(names.parameters.get(key)):
+        return kind
     for given in reversed(names.reach(key, node)):
         if id(given.value) not in seen and (
             kind := _kind(given.value, names, seen | {id(given.value)})
@@ -1030,7 +1123,8 @@ def _made(call: ast.Call, names: _Names, seen: frozenset[int]) -> _Kind | None:
 # ---------------------------------------------------------------------------------------------------------
 
 _SESSION = re.compile(
-    r"\bset\b|set_config|advisory|listen|discard|deallocate", re.IGNORECASE
+    r"\bset\b|set_config|advisory|listen|discard|deallocate|prepare|create\s+temp",
+    re.IGNORECASE,
 )
 _INSTEAD = {
     "SET": "use SET LOCAL in a transaction",
@@ -1039,6 +1133,8 @@ _INSTEAD = {
     "LISTEN": "listen on a connection of its own",
     "DISCARD": "run it on the connection that you hold",
     "DEALLOCATE": "run it on the connection that you hold",
+    "PREPARE": "run it on the connection that you hold",
+    "temporary table": "make it with ON COMMIT DROP, in a transaction",
 }
 _STAYS = frozenset({"SET", "set_config", "lock"})
 
