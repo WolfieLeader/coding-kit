@@ -2,6 +2,7 @@ package a
 
 import (
 	_ "net/http"
+	"os"
 	"slices"
 	"strings"
 )
@@ -73,6 +74,29 @@ func badListOfWords(v vault, text, given string) bool {
 	tokens = v.tokens
 
 	return slices.Contains(tokens, given) // want "compare secrets in constant time"
+}
+
+// The secrets of the environment are secrets, whatever cuts them apart.
+func badListOfEnv(given string) bool {
+	tokens := strings.Split(os.Getenv("API_TOKENS"), ",")
+	secrets := strings.Fields(strings.TrimSpace(os.Getenv("WEBHOOK_SECRETS")))
+	raw := os.Getenv("API_KEYS")
+	apiKeys := strings.FieldsFunc(raw, func(r rune) bool { return r == ',' })
+	passwords := strings.Split(os.Getenv("OLD_PASSWORD"), ",")
+
+	return slices.Contains(tokens, given) || // want "compare secrets in constant time"
+		slices.Index(secrets, given) >= 0 || // want "compare secrets in constant time"
+		slices.Contains(apiKeys, given) || // want "compare secrets in constant time"
+		passwords[0] == given // want "compare secrets in constant time"
+}
+
+func goodListOfEnv(word string) bool {
+	tokens := strings.Split(os.Getenv("STOP_WORDS"), ",")
+	raw := os.Getenv("GREETING")
+	secrets := strings.Fields(raw)
+	apiKeys := strings.Split(os.Getenv("API_KEY_PATH"), "/")
+
+	return slices.Contains(tokens, word) || slices.Contains(secrets, word) || slices.Contains(apiKeys, word)
 }
 
 func badSwitch(v vault, given, other string) bool {

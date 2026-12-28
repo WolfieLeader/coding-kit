@@ -14,7 +14,8 @@
 // plurals (formatTokens, maxTokens) and other words (tokenizer) are not secrets;
 // but in a file that a guess can reach, an item of a list with such a name is
 // (tokens[0], slices.Contains(tokens, given)), unless strings.Split or
-// strings.Fields cut the list from a text. Two cases of a secret
+// strings.Fields cut the list from a text, other than an environment variable
+// that holds secrets: strings.Split(os.Getenv("API_TOKENS"), ","). Two cases of a secret
 // word are not secrets either: a token after a word such as page, next, cursor
 // or sync says where a list goes on (nextPageToken, NextToken), and one after
 // idempotency which request this is; and a secret word followed by
@@ -237,7 +238,7 @@ func sides(pass *analysis.Pass, bin *ast.BinaryExpr) (x, y ast.Expr) {
 // held holds the variables set from hmac.New (macs), from an HMAC's Sum (sums)
 // and from a text around a secret (texts), such as "Bearer "+cfg.Token, and those
 // that go through the words of a header (words), which HTTP calls tokens. Those
-// in cut hold a list of the words of a text.
+// in cut hold a list of the words of a text, which is no secret itself.
 type held struct {
 	macs, sums, words, cut map[types.Object]bool
 	texts                  map[types.Object]ast.Expr
@@ -256,6 +257,7 @@ func heldBy(pass *analysis.Pass, insp *inspector.Inspector) held {
 	})
 
 	sums, cut, texts := map[types.Object]bool{}, map[types.Object]bool{}, map[types.Object]ast.Expr{}
+	envs := map[types.Object]bool{} // variables set from an environment variable that holds secrets
 	assignments(insp, func(id *ast.Ident, value ast.Expr) {
 		obj := info.ObjectOf(id)
 		if obj == nil {
@@ -267,7 +269,8 @@ func heldBy(pass *analysis.Pass, insp *inspector.Inspector) held {
 		}
 
 		// What a variable holds last counts.
-		cut[obj] = isCutFromText(info, value)
+		envs[obj] = isSecretEnv(pass, envs, value)
+		cut[obj] = isCutFromText(pass, envs, value)
 
 		if inside := inText(pass, value); inside != nil {
 			texts[obj] = inside
@@ -278,11 +281,33 @@ func heldBy(pass *analysis.Pass, insp *inspector.Inspector) held {
 }
 
 // isCutFromText says whether list has a call of strings.Split or strings.Fields
-// in it, or of one like them: the tokens of a text are its words.
-func isCutFromText(info *types.Info, list ast.Expr) bool {
+// in it, or of one like them: the tokens of a text are its words. Those of an
+// environment variable that holds secrets are secrets.
+func isCutFromText(pass *analysis.Pass, envs map[types.Object]bool, list ast.Expr) bool {
 	for n := range ast.Preorder(list) {
-		if call, ok := n.(*ast.CallExpr); ok && cutsText(typeutil.CalleeFunc(info, call)) {
-			return true
+		if call, ok := n.(*ast.CallExpr); ok && cutsText(typeutil.CalleeFunc(pass.TypesInfo, call)) {
+			return !isSecretEnv(pass, envs, call.Args[0])
+		}
+	}
+
+	return false
+}
+
+// isSecretEnv says whether e is os.Getenv("API_TOKENS"), the name of a secret or
+// of several, also through strings.TrimSpace and a variable in envs.
+func isSecretEnv(pass *analysis.Pass, envs map[types.Object]bool, e ast.Expr) bool {
+	switch e := ast.Unparen(e).(type) {
+	case *ast.Ident:
+		return envs[pass.TypesInfo.Uses[e]]
+	case *ast.CallExpr:
+		if !typeutil.IsFunc(typeutil.CalleeFunc(pass.TypesInfo, e), "os", "Getenv") {
+			inside := inText(pass, e)
+
+			return inside != nil && isSecretEnv(pass, envs, inside)
+		}
+
+		if len(e.Args) == 1 {
+			return secretWordsIn(typeutil.Words(strings.TrimSuffix(withoutNumber(strings.ToLower(text(pass, e.Args[0]))), "s")), true)
 		}
 	}
 
