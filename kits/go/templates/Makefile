@@ -86,8 +86,15 @@ betterleaks:
 actionlint:
 	@if [ -d .github/workflows ]; then actionlint; fi
 
+# The most cautious persona also reports what the GitHub Actions kit calls clean. The kit's script keeps of each audit
+# what the kit decided, and without the script the severity has to do. The script fails when zizmor prints no JSON.
+ZIZMOR_CONFIG := $(firstword $(wildcard .github/zizmor.yml zizmor.yml))
+ZIZMOR        := zizmor --offline $(if $(ZIZMOR_CONFIG),--config $(ZIZMOR_CONFIG) )--persona=auditor --no-ignores --strict-collection
+
 zizmor:
-	@if [ -d .github ]; then zizmor --offline $(if $(wildcard zizmor.yml),--config zizmor.yml )--persona=auditor --no-ignores --strict-collection .github; fi
+	@if [ ! -d .github ]; then :; \
+	elif [ -f scripts/check-workflows.ts ]; then $(ZIZMOR) --no-exit-codes --format=json .github | node scripts/check-workflows.ts --zizmor; \
+	else $(ZIZMOR) --min-severity=medium .github; fi
 
 # The SQL kit's migration checks, once the project has the script. MIGRATIONS names the folders.
 migrations:
