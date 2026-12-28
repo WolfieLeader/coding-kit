@@ -25,7 +25,7 @@ rules:
   - rule: python-tls-verify-off
     state: on
     beside: [S323, S501]
-    why: "Without the check anyone on the way can answer as the server; Ruff's S501 and S323 see `verify=False` and an unverified context, and not the same switch as an attribute."
+    why: "Without the check anyone on the way can answer as the server; Ruff's S501 and S323 see `verify=False` and an unverified context, and not the same switch as an attribute or behind a constant."
   - rule: python-http-timeout
     state: on
     beside: [S113]

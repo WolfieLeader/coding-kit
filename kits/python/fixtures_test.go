@@ -190,3 +190,52 @@ func TestOpengrepGaps(t *testing.T) {
 		{"text.py", "python-sql-injection", 4},
 	})
 }
+
+// TestKnownLimits holds the limits of RULES.md. When a line without a `# want`
+// is reported, an upgrade sees it: drop the limit.
+func TestKnownLimits(t *testing.T) {
+	t.Parallel()
+
+	files := map[string]string{
+		"shell.py": `import subprocess
+
+
+def show(name: str) -> None:
+    command = ["sh", "-c"]
+    command.append(f"ls {name}")
+    subprocess.run(command, check=True)
+    subprocess.run(["sh", "-c"] + [f"ls {name}"], check=True)
+    subprocess.run(["sh", "-e", "-c", f"ls {name}"], check=True)
+    subprocess.run(["sh", "-ec", f"ls {name}"], check=True)  # want python-command-injection
+`,
+		"switches.py": "VERIFY = False\n",
+		"tls.py": `import os
+
+import httpx
+
+from switches import VERIFY
+
+LOCAL = False
+TWICE = False
+if os.environ.get("CI"):
+    TWICE = True
+
+
+class Orders:
+    verify = False
+
+    def read(self, url: str) -> None:
+        httpx.get(url, verify=self.verify)
+        httpx.get(url, verify=VERIFY)
+        httpx.get(url, verify=TWICE)
+        httpx.get(url, verify=LOCAL)  # want python-tls-verify-off
+`,
+	}
+
+	var want []finding
+	for name, text := range files {
+		want = append(want, wanted(name, text)...)
+	}
+
+	compare(t, opengrep(t, project(t, "service", files)), want)
+}

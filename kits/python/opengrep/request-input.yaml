@@ -87,7 +87,7 @@ rules:
                   regex: ^(?:get|post|put|patch|delete|head|options|trace|route|api_route|websocket)$
               - metavariable-regex:
                   metavariable: $T
-                  regex: *texts
+                  regex: &sent-texts ^(?!.*(?:\bLiteral\[|\bDepends\())(?!.*pattern=r?["']\^\[[\\\w-]+\][+*?{}\d,]*\$["']).*\b(?:str|Any|object|HttpUrl|AnyUrl|AnyHttpUrl)\b
           # The same for a model from another file, which only its name tells from a service. The type
           # of a field is not known here, and most that are named `id` hold a number or a UUID.
           - patterns:
@@ -212,6 +212,12 @@ rules:
       # One placeholder for each value: `", ".join("%s" for _ in ids)`
       - pattern: '"...".join("..." for $ITEM in ...)'
       - pattern: '"...".join(["..." for $ITEM in ...])'
+      # Its number is ours: `", ".join(f":id{i}" for i, _ in enumerate(ids))`
+      - patterns:
+          - pattern-either:
+              - pattern-inside: (... for $INDEX, $ITEM in enumerate(...))
+              - pattern-inside: "[... for $INDEX, $ITEM in enumerate(...)]"
+          - pattern: $INDEX
     pattern-sinks:
       - requires: INPUT and BUILT and not REPORTED
         patterns:
@@ -278,14 +284,29 @@ rules:
               - *route
               - metavariable-regex:
                   metavariable: $T
-                  regex: ^(?!.*(?:\bLiteral\[|\bDepends\())(?!.*pattern=r?["']\^\[[\\\w-]+\][+*?{}\d,]*\$["']).*\b(?:str|Any|object|HttpUrl|AnyUrl|AnyHttpUrl)\b
+                  regex: *sent-texts
           - patterns:
               - pattern-inside: |
                   def $F(..., $P: $T, ...): ...
               - pattern: $P.filename
-              - metavariable-regex:
+              - &upload
+                metavariable-regex:
                   metavariable: $T
-                  regex: \bUploadFile\b
+                  regex: .*\bUploadFile\b
+          # Each file of a `files: list[UploadFile]`
+          - patterns:
+              - pattern-inside: |
+                  def $F(..., $FILES: $T, ...): ...
+              - pattern-either:
+                  - pattern-inside: |
+                      for $P in $FILES:
+                        ...
+                  - pattern-inside: |
+                      for $INDEX, $P in enumerate($FILES, ...):
+                        ...
+                  - pattern-inside: "[... for $P in $FILES]"
+              - pattern: $P.filename
+              - *upload
     pattern-sanitizers:
       - *number
       - *length
@@ -307,8 +328,10 @@ rules:
               - pattern: $SSH.exec_command($SCRIPT, ...)
               - patterns:
                   - pattern-either:
-                      - pattern: subprocess.$RUN([$SHELL, $FLAG, $SCRIPT, ...], ...)
-                      - pattern: asyncio.create_subprocess_exec($SHELL, $FLAG, $SCRIPT, ...)
+                      # The command itself, wherever it goes: into a variable, or to `args=`.
+                      - pattern: "[..., $SHELL, $FLAG, $SCRIPT, ...]"
+                      - pattern: (..., $SHELL, $FLAG, $SCRIPT, ...)
+                      - pattern: asyncio.create_subprocess_exec(..., $SHELL, $FLAG, $SCRIPT, ...)
                   - metavariable-regex:
                       metavariable: $SHELL
                       regex: ^["'](?:/(?:usr/)?bin/)?(?:sh|bash|dash|zsh|ksh|cmd(?:\.exe)?|powershell(?:\.exe)?|pwsh)["']$
@@ -347,12 +370,12 @@ rules:
           - pattern: $TEXT
           - metavariable-regex:
               metavariable: $TEXT
-              regex: ^[rRfF]{0,2}["']{1,3}(?:https?://[^/{}"'\s]+/|/[^/{}"'\s])
+              regex: ^[rRfF]{0,2}["']{1,3}(?:https?://[^/{}%"'\s]+/|/[^/{}%"'\s])
       - patterns:
           - pattern: $ORIGIN + $REST
           - metavariable-regex:
               metavariable: $ORIGIN
-              regex: ^["'](?:https?://[^/"'\s]+/|/[^/"'\s])
+              regex: ^["'](?:https?://[^/%"'\s]+/|/[^/%"'\s])
       # `f"{base}/items/{item}"` and `base + "/items/" + item`: the item is after the host, and a
       # base that came from the caller is still reported.
       - patterns:
@@ -413,10 +436,15 @@ rules:
                       - pattern: $HTTP.request($VERB, $URL, ...)
                       - pattern: $HTTP.stream($VERB, $URL, ...)
                       - pattern: $HTTP.build_request($VERB, $URL, ...)
-                      - pattern: $HTTP.request(..., url=$URL, ...)
+                      - patterns:
+                          - pattern: $HTTP.$SEND(..., url=$URL, ...)
+                          - metavariable-regex:
+                              metavariable: $SEND
+                              regex: ^(?:get|post|put|patch|delete|head|options|request|stream|build_request)$
+                  # The client of a store takes a key: `redis_client.get(f"user:{user_id}")`.
                   - metavariable-regex:
                       metavariable: $HTTP
-                      regex: ^(?:httpx2?|requests|(?:\w+\.)*_?(?:\w+_)?(?:client|http))$
+                      regex: ^(?!(?:\w+\.)*(?:\w+_)?_?(?:redis|valkey|cache|s3|kv|db)_client$)(?:httpx2?|requests|(?:\w+\.)*_?(?:\w+_)?(?:client|http))$
               # A session of SQLAlchemy has a get() and a delete() too.
               - patterns:
                   - pattern-either:
@@ -429,7 +457,7 @@ rules:
                   - *send
                   - metavariable-regex:
                       metavariable: $HTTP
-                      regex: ^(?:\w+\.)*_?(?:(?!db_|database_)\w+_)?session$
+                      regex: ^(?!(?:\w+\.)*(?:\w+_)?_?(?:db|database)_session$)(?:\w+\.)*_?(?:\w+_)?session$
               - patterns:
                   - pattern-either:
                       - pattern-inside: |
@@ -442,7 +470,9 @@ rules:
               - pattern: httpx.Client(..., base_url=$URL, ...)
               - pattern: httpx.AsyncClient(..., base_url=$URL, ...)
               - pattern: urllib.request.urlopen($URL, ...)
+              - pattern: urllib.request.urlopen(..., url=$URL, ...)
               - pattern: urllib.request.Request($URL, ...)
+              - pattern: urllib.request.Request(..., url=$URL, ...)
               - pattern: websockets.connect($URL, ...)
               - pattern: socket.create_connection(($URL, ...), ...)
               - pattern: asyncio.open_connection($URL, ...)
@@ -472,10 +502,18 @@ rules:
       - *listed
       # The last part of a path has no folder in it.
       - pattern: os.path.basename(...)
+      # Nor has its suffix.
+      - pattern: os.path.splitext(...)[1]
+      - patterns:
+          - pattern-inside: |
+              $STEM, $SUFFIX = os.path.splitext(...)
+              ...
+          - pattern: $SUFFIX
       - patterns:
           - pattern-either:
               - pattern: $PATH(...).name
               - pattern: $PATH(...).stem
+              - pattern: $PATH(...).suffix
           - metavariable-regex:
               metavariable: $PATH
               regex: ^(?:pathlib\.)?Pure(?:Posix|Windows)?Path$|^(?:pathlib\.|anyio\.)?Path$
@@ -524,10 +562,13 @@ rules:
         patterns:
           - pattern-either:
               - pattern: open($FILE, ...)
+              - pattern: open(..., file=$FILE, ...)
               - pattern: anyio.open_file($FILE, ...)
               - pattern: aiofiles.open($FILE, ...)
               - pattern: starlette.responses.FileResponse($FILE, ...)
+              - pattern: starlette.responses.FileResponse(..., path=$FILE, ...)
               - pattern: fastapi.responses.FileResponse($FILE, ...)
+              - pattern: fastapi.responses.FileResponse(..., path=$FILE, ...)
               - patterns:
                   - pattern-either:
                       - pattern: os.$DO($FILE, ...)
@@ -541,7 +582,16 @@ rules:
                   - pattern: $FILE.$DO(...)
                   - metavariable-regex:
                       metavariable: $DO
-                      regex: ^(?:read_text|read_bytes|write_text|write_bytes|open|unlink|mkdir|rmdir|iterdir|rename|touch|symlink_to|hardlink_to|copy|copy_into|move|move_into)$
+                      regex: ^(?:read_text|read_bytes|write_text|write_bytes|open|unlink|mkdir|rmdir|iterdir|rename|touch|symlink_to|hardlink_to)$
+              # A dict and a list have a copy() too, and theirs takes no argument.
+              - patterns:
+                  - pattern-either:
+                      - pattern: $FILE.$DO($TO, ...)
+                      - pattern: $FILE.$DO(..., target=$TO, ...)
+                      - pattern: $FILE.$DO(..., target_dir=$TO, ...)
+                  - metavariable-regex:
+                      metavariable: $DO
+                      regex: ^(?:copy|copy_into|move|move_into)$
           - focus-metavariable: $FILE
 
   - id: python-tls-verify-off
@@ -570,6 +620,15 @@ rules:
               ...
               $CONTEXT.verify_mode = ssl.CERT_NONE
       - pattern: ssl._create_default_https_context = ssl._create_unverified_context
+      # The same through a constant, `VERIFY = False`, which S501 doesn't follow.
+      - patterns:
+          - pattern-either:
+              - pattern: httpx.$CALL(..., verify=False, ...)
+              - pattern: requests.$CALL(..., verify=False, ...)
+          - pattern: $ANY(..., verify=$SWITCH, ...)
+          - metavariable-regex:
+              metavariable: $SWITCH
+              regex: ^(?!False$)
       - pattern: aiohttp.TCPConnector(..., ssl=False, ...)
       - pattern: $CALL(..., cert_reqs=ssl.CERT_NONE, ...)
       - pattern: $CALL(..., cert_reqs="CERT_NONE", ...)
@@ -607,7 +666,7 @@ rules:
           - pattern-not: $SESSION.$SEND(..., **$OPTIONS)
           - metavariable-regex:
               metavariable: $SESSION
-              regex: ^(?!request\.)(?:(?:\w+\.)*_?(?:\w+_)?session|requests\.Session\(\))$
+              regex: ^(?!request\.|(?:\w+\.)*(?:\w+_)?_?(?:db|database)_session$)(?:(?:\w+\.)*_?(?:\w+_)?session|requests\.Session\(\))$
           - metavariable-regex:
               metavariable: $SEND
               regex: ^(?:get|post|put|patch|delete|head|options|request)$

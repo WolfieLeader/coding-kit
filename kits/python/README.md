@@ -6,7 +6,7 @@ The one rule: copy a profile whole, and change a rule in your copy with a commen
 
 ## Quick start
 
-Copy the tables of a profile into your `pyproject.toml`: [service](profiles/service.pyproject.toml), [library](profiles/library.pyproject.toml) or [cli](profiles/cli.pyproject.toml). Copy [opengrep/request-input.yaml](opengrep/request-input.yaml) into your project's `opengrep/`, and run, from the top:
+Copy the tables of a profile into your `pyproject.toml`: [service](profiles/service.pyproject.toml), [library](profiles/library.pyproject.toml) or [cli](profiles/cli.pyproject.toml). Copy [opengrep/request-input.yaml](opengrep/request-input.yaml) into your project's `opengrep/`, and two settings beside `pyproject.toml`: [kits/repo/betterleaks.toml](../repo/betterleaks.toml) as `.betterleaks.toml`, which the secret scan of `make verify` reads, and [kits/docker/.hadolint.yaml](../docker/.hadolint.yaml), which `make full` reads when there is a `Dockerfile`. The secret scan reads commits, so the folder must be a Git repository. Then run, from the top:
 
 ```sh
 # 1. The packages of uv.lock, which ty and pytest read (uv 0.14.0)
@@ -28,7 +28,7 @@ uv run --no-sync pytest
 
 [templates/Makefile](templates/Makefile) runs them all side by side as `make verify`, with the scans for secrets and workflows. [kits/repo/tools](../repo/tools/README.md) installs each tool at its pinned release.
 
-A new service starts from [templates/app](templates/app): copy the folder, then `templates/test_architecture.py` into its `tests/`.
+A new service starts from [templates/app](templates/app): copy the folder with its `.gitignore`, then `templates/test_architecture.py` into its `tests/`, `templates/Makefile`, and the rules and settings above.
 
 ## What each check catches
 
@@ -47,7 +47,7 @@ The kit's own rules. [RULES.md](RULES.md) shows bad and good code for each:
 | [`python-command-injection`](RULES.md#python-command-injection) | 🔴 Critical | the same inside a script for `sh -c`, `create_subprocess_shell()` or `exec_command()` |
 | [`python-ssrf`](RULES.md#python-ssrf) | 🟠 High | a request's value that chooses the host of an outbound call |
 | [`python-path-traversal`](RULES.md#python-path-traversal) | 🟠 High | a request's value, or an upload's file name, in the path of a file |
-| [`python-tls-verify-off`](RULES.md#python-tls-verify-off) | 🟠 High | `CERT_NONE`, `check_hostname = False` and `session.verify = False` |
+| [`python-tls-verify-off`](RULES.md#python-tls-verify-off) | 🟠 High | `CERT_NONE`, `check_hostname = False`, `session.verify = False`, and `verify=VERIFY` where `VERIFY = False` |
 | [`python-http-timeout`](RULES.md#python-http-timeout) | 🟡 Medium | a call on a client, a socket or a mail server that waits forever |
 
 ## Picks
@@ -98,7 +98,7 @@ The last two are bans of the `library` profile alone.
 ## Known limits
 
 - **Opengrep 2.2.0 doesn't read a t-string,** so a value inside one isn't followed. It reads the rest of the file, and calls the file "partially analyzed", as it does one with a `lazy import`, which its rules do follow.
-- **The four rules that follow a value go by names where they can't see types:** a client is called `client`, `http` or `..._client`, and a body model from another file ends in `In`, `Create`, `Update`, `Body`, `Request` or the like. What a lookup such as `repo.find(id)` gives back counts as yours, so an address that a user saved earlier isn't followed.
+- **The four rules that follow a value go by names where they can't see types:** a client is called `client`, `http` or `..._client`, where `redis_client`, `cache_client` and other stores are left alone, and a body model from another file ends in `In`, `Create`, `Update`, `Body`, `Request` or the like. What a lookup such as `repo.find(id)` gives back counts as yours, so an address that a user saved earlier isn't followed. RULES.md has the forms of [a shell command](RULES.md#python-command-injection) and [a TLS switch](RULES.md#python-tls-verify-off) that no rule sees.
 - **`python-sql-injection` leaves migrations alone,** and a parameter that is called `where`, `query` or `..._sql`: whoever builds that text is reported instead.
 - **ty needs the packages.** Without `uv sync` it reports each import. It reports an argument that Pydantic drops only when Pydantic is installed.
 - **Ruff knows `httpx` and not `httpx2`,** its fork, which Starlette's `TestClient` now asks for. Its timeout, TLS and async rules are silent on `httpx2`, so the starter has it for tests alone.
@@ -107,4 +107,4 @@ The last two are bans of the `library` profile alone.
 
 Change [decisions.yaml](decisions.yaml) and [tools.tsv](../repo/tools/tools.tsv), and install the new release. `sh kits/python/rules.sh` writes its rules into [testdata/rules](testdata/rules), and `go test ./kits/python/...` fails until each new one is decided. Then run `go run ./cmd/render` here.
 
-The tests run the real Ruff, ty and Opengrep. Each rule that is on has to report its own documented example or a fixture in [testdata/fixtures](testdata/fixtures), each clean fixture has to pass, and a rule that is off because another one does its work is tried on code that both report. `sh kits/python/test-app.sh` runs the starter with its real packages.
+The tests run the real Ruff, ty and Opengrep. Each rule that is on has to report its own documented example or a fixture in [testdata/fixtures](testdata/fixtures), each clean fixture has to pass, and a rule that is off because another one does its work is tried on code that both report. `sh kits/python/test-app.sh` runs `make verify` in a copy of the starter, with its real packages.

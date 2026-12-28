@@ -112,6 +112,8 @@ def size(folder: str) -> None:
     subprocess.run(["sh", "-c", script, "sh", folder], check=True)
 ```
 
+**Known limits:** The rule reads a shell command that is written in one piece: `["sh", "-c", script]`, as a list or a tuple, behind a variable or `args=`, and after another program, as in `["env", "bash", "-c", script]`. It doesn't see a script that joins the list later (`command.append(script)`, `["sh", "-c"] + [script]`), or an option between the shell and `-c` (`["sh", "-e", "-c", script]`). It does see `-ec`.
+
 ## python-ssrf
 
 **Severity:** 🟠 High
@@ -251,7 +253,7 @@ def show(name: str) -> str:
 
 **Severity:** 🟠 High
 
-With the certificate check off, anyone on the way can answer as the server and read every request. Ruff reports `verify=False` and an unverified context. This rule has the same switch as an attribute.
+With the certificate check off, anyone on the way can answer as the server and read every request. Ruff reports `verify=False` and an unverified context. This rule has the same switch as an attribute, and behind a constant.
 
 ❌ The context checks nothing:
 
@@ -278,6 +280,18 @@ def context() -> ssl.SSLContext:
     return made
 ```
 
+❌ The switch has a name:
+
+```python
+import httpx
+
+VERIFY = False
+
+
+def orders() -> str:
+    return httpx.get("https://api.example.com/orders", verify=VERIFY).text
+```
+
 ✅ Trust the private authority:
 
 ```python
@@ -287,6 +301,8 @@ import ssl
 def context() -> ssl.SSLContext:
     return ssl.create_default_context(cafile="ca.pem")
 ```
+
+**Known limits:** The rule follows `verify=VERIFY` to a plain `VERIFY = False` in the same file, in a call on `httpx` or `requests` themselves. It doesn't follow a setting, an attribute (`self.verify`), a constant from another file, or a name that is assigned twice.
 
 ## python-http-timeout
 

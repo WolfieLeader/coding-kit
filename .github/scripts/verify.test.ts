@@ -314,6 +314,7 @@ describe("the secret scan", () => {
       [process.execPath, resolve(root, "kits/repo/verify/verify.ts"), "--base=origin/main", "--part=betterleaks"],
     ],
     ["kits/go/templates/Makefile", commandIn("kits/go/templates/Makefile")],
+    ["kits/python/templates/Makefile", commandIn("kits/python/templates/Makefile")],
     ["kits/github-actions/templates/security.yml", commandIn("kits/github-actions/templates/security.yml")],
   ])("of %s finds a secret that only a merge commit adds", (_, [program = "", ...args]) => {
     const dir = mkdtempSync(join(tmpdir(), "merge-secret-"));

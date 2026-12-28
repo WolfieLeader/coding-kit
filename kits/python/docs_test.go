@@ -2,6 +2,7 @@ package python
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -50,6 +51,18 @@ func TestReadme(t *testing.T) {
 	} {
 		if !strings.Contains(readme, want) {
 			t.Errorf("README.md doesn't say %q", want)
+		}
+	}
+
+	// `make verify` stops at a settings file that nobody was told to copy.
+	settings := regexp.MustCompile(`--config (\.\S+)`).FindAllStringSubmatch(read(t, "templates/Makefile"), -1)
+	if len(settings) == 0 {
+		t.Error("templates/Makefile names no settings file")
+	}
+
+	for _, m := range settings {
+		if !strings.Contains(readme, m[1]) {
+			t.Errorf("README.md doesn't say to copy %s, which templates/Makefile reads", m[1])
 		}
 	}
 

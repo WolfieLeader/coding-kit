@@ -1,9 +1,10 @@
 #!/bin/sh
-# Runs the starter as a project that copied it: templates/app, templates/test_architecture.py and
-# templates/Makefile in a new folder, with the packages that uv.lock names. ty then reads the real
-# types of FastAPI, Pydantic and the others, and pytest runs the service.
+# Runs the starter as a project that followed README.md: templates/app and every file that the README
+# says to copy beside it, in a new Git repository, with the packages that uv.lock names. ty then reads
+# the real types of FastAPI, Pydantic and the others, and pytest runs the service.
 #
-#   sh kits/python/test-app.sh   (needs uv, ruff, ty, make and git; the packages come from uv's cache or PyPI)
+#   sh kits/python/test-app.sh   (needs the tools of `make verify`, make, git and hadolint; the packages
+#                                 come from uv's cache or PyPI)
 set -eu
 
 kit=$(cd "$(dirname "$0")" && pwd)
@@ -14,7 +15,27 @@ cd "$kit/templates/app"
 tar -cf - --exclude .venv --exclude '.*_cache' --exclude .hypothesis --exclude __pycache__ . | tar -xf - -C "$work"
 cp "$kit/templates/test_architecture.py" "$work/tests/"
 cp "$kit/templates/Makefile" "$work/"
+mkdir "$work/opengrep"
+cp "$kit/opengrep/request-input.yaml" "$work/opengrep/"
+cp "$kit/../repo/betterleaks.toml" "$work/.betterleaks.toml"
+cp "$kit/../docker/.hadolint.yaml" "$work/"
+cp "$kit/../docker/templates/python.Dockerfile" "$work/Dockerfile"
+cp "$kit/../docker/templates/python.Dockerfile.dockerignore" "$work/.dockerignore"
 
 cd "$work"
-make prepare
-make lint format types test
+# A Git hook names its own repository in GIT_DIR and others, and the commit below isn't for that one.
+# shellcheck disable=SC2046 # one name for each word
+unset $(git rev-parse --local-env-vars)
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+git init -q
+git add .
+git -c user.name=Test -c user.email=test@example.com commit -q -m "Copy the starter"
+
+make verify docker
+
+# What the checks leave behind is in the starter's .gitignore.
+left=$(git status --porcelain)
+if [ -n "$left" ]; then
+	printf 'make verify left files that .gitignore does not name:\n%s\n' "$left" >&2
+	exit 1
+fi

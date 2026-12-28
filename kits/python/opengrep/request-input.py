@@ -15,17 +15,19 @@ import smtplib
 import socket
 import ssl
 import subprocess
+import urllib.request
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import quote, urlsplit
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 import paramiko
 import psycopg
 import requests
 import sqlalchemy as sa
-from fastapi import Depends, FastAPI, Query, Request, UploadFile, WebSocket
+from fastapi import Depends, FastAPI, File, Query, Request, UploadFile, WebSocket
 from fastapi.responses import FileResponse
 from psycopg import sql
 from pydantic import BaseModel, HttpUrl
@@ -170,6 +172,24 @@ def one_placeholder_each(db: psycopg.Connection, ids: list[str]) -> None:
     more = ", ".join("%s" for _ in ids)
     # ok: python-sql-injection
     db.execute(f"SELECT name FROM users WHERE id IN ({more})", ids)
+    named = ", ".join(f":id{i}" for i, _ in enumerate(ids))
+    # ok: python-sql-injection
+    db.execute(f"SELECT name FROM users WHERE id IN ({named})", {f"id{i}": key for i, key in enumerate(ids)})
+    numbered = ", ".join([f"${i + 1}" for i, _ in enumerate(ids)])
+    # ok: python-sql-injection
+    db.execute(f"SELECT name FROM users WHERE id IN ({numbered})", ids)
+
+
+def one_value_each(db: psycopg.Connection, column: str, ids: list[str]) -> None:
+    values = ", ".join(f"'{key}'" for _, key in enumerate(ids))
+    # ruleid: python-sql-injection
+    db.execute(f"SELECT name FROM users WHERE id IN ({values})")
+    both = ", ".join(f":id{i} || '{key}'" for i, key in enumerate(ids))
+    # ruleid: python-sql-injection
+    db.execute(f"SELECT name FROM users WHERE id IN ({both})")
+    named = ", ".join(f":{column}{i}" for i, _ in enumerate(ids))
+    # ruleid: python-sql-injection
+    db.execute(f"SELECT name FROM users WHERE id IN ({named})")
 
 
 async def a_built_statement(session: Repo, name: str) -> None:
@@ -233,6 +253,22 @@ def list_folder(folder: str) -> None:
     subprocess.run(["sh", "-c", 'ls -- "$1"', "sh", folder], check=True)
     # ok: python-command-injection
     subprocess.run(["sh", "-c", f"ls {shlex.quote(folder)} | wc -l"], check=True)
+    # ruleid: python-command-injection
+    command = ["sh", "-c", f"ls {folder}"]
+    subprocess.run(command, check=True)
+    # ruleid: python-command-injection
+    subprocess.run(("sh", "-c", f"ls {folder}"), check=True)
+    # ruleid: python-command-injection
+    subprocess.run(args=["sh", "-c", f"ls {folder}"], check=True)
+    # ruleid: python-command-injection
+    subprocess.run(["env", "bash", "-c", f"ls {folder}"], check=True)
+    # ok: python-command-injection
+    quoted = ["sh", "-c", f"ls {shlex.quote(folder)}"]
+    subprocess.run(quoted, check=True)
+    # ok: python-command-injection
+    subprocess.run(("env", "sh", "-c", 'ls -- "$1"', "sh", f"{folder}/new"), check=True)
+    # ok: python-command-injection
+    subprocess.run(["grep", "-c", f"{folder}/", "folders.txt"], check=True)
 
 
 async def list_later(folder: str, depth: int) -> None:
@@ -240,6 +276,8 @@ async def list_later(folder: str, depth: int) -> None:
     await asyncio.create_subprocess_shell(f"ls {folder}")
     # ruleid: python-command-injection
     await asyncio.create_subprocess_exec("sh", "-c", f"ls {folder}")
+    # ruleid: python-command-injection
+    await asyncio.create_subprocess_exec("env", "bash", "-c", f"ls {folder}")
     # ok: python-command-injection
     await asyncio.create_subprocess_exec("ls", "--", folder)
     # ok: python-command-injection
@@ -284,6 +322,26 @@ async def proxy(url: str) -> None:
     # ruleid: python-ssrf
     await client.get(f"https://{url}/status")
     # ruleid: python-ssrf
+    await client.get("https://%s/status" % url)
+    # ruleid: python-ssrf
+    await client.get("https://%s/" % url + "status")
+    # ruleid: python-ssrf
+    await client.get(url=url)
+    # ruleid: python-ssrf
+    await client.post(json={}, url=url)
+    # ruleid: python-ssrf
+    await client.request("GET", url=url)
+    # ruleid: python-ssrf
+    client.stream("GET", url=url)
+    # ruleid: python-ssrf
+    client.build_request("GET", url=url)
+    # ruleid: python-ssrf
+    httpx.get(url=url)
+    # ruleid: python-ssrf
+    requests.get(url=url, timeout=5)
+    # ruleid: python-ssrf
+    urllib.request.urlopen(url=url, timeout=5)
+    # ruleid: python-ssrf
     async with httpx.AsyncClient(base_url=url, timeout=5) as other:
         await other.get("/status")
     # ruleid: python-ssrf
@@ -294,8 +352,20 @@ async def proxy(url: str) -> None:
 async def add_hook(hook: Hook) -> None:
     # ruleid: python-ssrf
     await client.post(hook.target)
+    # ruleid: python-ssrf
+    await client.post(hook.url)
+    # ruleid: python-ssrf
+    await client.post(url=str(hook.url))
     # ok: python-ssrf
     await client.post("https://api.example.com/hooks", json={"url": hook.target})
+
+
+@app.post("/hooks/checked")
+async def add_checked_hook(hook: Hook) -> None:
+    if hook.url.host not in HOSTS:
+        raise ValueError(hook.url)
+    # ok: python-ssrf
+    await client.post(str(hook.url))
 
 
 async def fetch(target: str) -> None:
@@ -327,6 +397,10 @@ async def item(item: str, number: int, key: UUID, repo: Repo, q: str = "") -> No
     # ok: python-ssrf
     await client.get("https://api.example.com/items/" + item)
     # ok: python-ssrf
+    await client.get("https://api.example.com/items/%s" % item)
+    # ok: python-ssrf
+    await client.get(url=f"https://api.example.com/items/{item}")
+    # ok: python-ssrf
     await client.get(f"/items/{quote(item, safe='')}")
     # ok: python-ssrf
     await client.get("/items", params={"q": q})
@@ -344,6 +418,26 @@ async def item(item: str, number: int, key: UUID, repo: Repo, q: str = "") -> No
     owner = await repo.find(item)
     # ok: python-ssrf
     await client.get(owner.url)
+
+
+@app.get("/users/{user_id}")
+async def cached(user_id: str, redis_client: Repo, api_client: httpx.AsyncClient, stores: Repo) -> None:
+    # ok: python-ssrf
+    await redis_client.get(f"user:{user_id}")
+    # ok: python-ssrf
+    await redis_client.delete(f"user:{user_id}")
+    # ok: python-ssrf
+    await stores._valkey_client.get(user_id)
+    # ok: python-ssrf
+    await stores.session_cache_client.get(user_id)
+    # ok: python-ssrf
+    await stores.s3_client.get(user_id)
+    # ok: python-ssrf
+    await stores.kv_client.put(user_id, "1")
+    # ok: python-ssrf
+    await stores.db_client.get(user_id)
+    # ruleid: python-ssrf
+    await api_client.get(user_id)
 
 
 @app.get("/base")
@@ -407,6 +501,14 @@ async def files(name: str, number: int, slug: Annotated[str, Query(pattern="^[a-
     os.remove(os.path.join("/srv/files", name))
     # ruleid: python-path-traversal
     shutil.copy("/srv/template", ROOT / name)
+    # ruleid: python-path-traversal
+    shutil.copy(ROOT / name, "/srv/copy")
+    # ruleid: python-path-traversal
+    Path(name).copy(ROOT / "copy")
+    # ruleid: python-path-traversal
+    (ROOT / name).move_into(target_dir=ROOT)
+    # ruleid: python-path-traversal
+    open(file=ROOT / name)
     # ok: python-path-traversal
     (ROOT / f"{number}.json").read_text()
     # ok: python-path-traversal
@@ -419,6 +521,16 @@ async def files(name: str, number: int, slug: Annotated[str, Query(pattern="^[a-
     (ROOT / COLUMNS[name]).read_text()
     # ok: python-path-traversal
     (ROOT / "terms.html").write_text(name)
+
+
+@app.post("/copies")
+async def copies(data: dict[str, str], tags: list[str], request: Request) -> None:
+    # ok: python-path-traversal
+    data.copy()
+    # ok: python-path-traversal
+    tags.copy()
+    # ok: python-path-traversal
+    (await request.json()).copy()
 
 
 @app.get("/records/{key}")
@@ -440,12 +552,58 @@ async def download(name: str) -> FileResponse:
     return FileResponse(ROOT / name)
 
 
+@app.get("/download/named")
+async def download_named(name: str) -> FileResponse:
+    # ruleid: python-path-traversal
+    return FileResponse(path=ROOT / name)
+
+
+@app.get("/terms")
+async def terms(name: str) -> FileResponse:
+    # ok: python-path-traversal
+    return FileResponse(path=ROOT / "terms.pdf", filename=name)
+
+
 @app.post("/upload")
 async def upload(file: UploadFile) -> None:
     # ruleid: python-path-traversal
     (ROOT / file.filename).write_bytes(await file.read())
     # ok: python-path-traversal
     (ROOT / Path(file.filename).name).write_bytes(await file.read())
+    # ok: python-path-traversal
+    (ROOT / f"{uuid4()}{Path(file.filename or '').suffix}").write_bytes(await file.read())
+    # ok: python-path-traversal
+    (ROOT / (str(uuid4()) + os.path.splitext(file.filename or "")[1])).write_bytes(await file.read())
+    stem, suffix = os.path.splitext(file.filename or "")
+    # ok: python-path-traversal
+    (ROOT / f"{uuid4()}{suffix}").write_bytes(await file.read())
+    # ruleid: python-path-traversal
+    (ROOT / f"{stem}.png").write_bytes(await file.read())
+    # ruleid: python-path-traversal
+    (ROOT / os.path.splitext(file.filename or "")[0]).write_bytes(await file.read())
+
+
+@app.post("/upload/annotated")
+async def annotated_upload(file: Annotated[UploadFile, File()]) -> None:
+    # ruleid: python-path-traversal
+    (ROOT / file.filename).write_bytes(await file.read())
+
+
+@app.post("/uploads")
+async def uploads(files: list[UploadFile], more: Annotated[Sequence[UploadFile], File()]) -> None:
+    for file in files:
+        # ruleid: python-path-traversal
+        (ROOT / file.filename).write_bytes(await file.read())
+        # ok: python-path-traversal
+        (ROOT / f"{uuid4()}{Path(file.filename or '').suffix}").write_bytes(await file.read())
+    for i, other in enumerate(more):
+        # ruleid: python-path-traversal
+        (ROOT / f"{i}-{other.filename}").write_bytes(await other.read())
+        # ok: python-path-traversal
+        (ROOT / f"{i}{Path(other.filename or '').suffix}").write_bytes(await other.read())
+    for name in [upload.filename for upload in files]:
+        # ruleid: python-path-traversal
+        (ROOT / name).unlink()
 
 
 @app.get("/inside")
@@ -514,6 +672,25 @@ def a_private_authority() -> None:
     context.check_hostname = True
 
 
+VERIFY = False
+CHECKED = True
+
+
+def a_switch_with_a_name(url: str, verify: bool) -> None:
+    # ruleid: python-tls-verify-off
+    httpx.get(url, verify=VERIFY)
+    # ruleid: python-tls-verify-off
+    requests.get(url, timeout=5, verify=VERIFY)
+    # ruleid: python-tls-verify-off
+    httpx.AsyncClient(verify=VERIFY)
+    # ok: python-tls-verify-off
+    httpx.get(url, verify=CHECKED)
+    # ok: python-tls-verify-off
+    httpx.get(url, verify=verify)
+    # ok: python-tls-verify-off
+    httpx.get(url, verify=settings.verify)
+
+
 # ruleid: python-tls-verify-off
 ssl._create_default_https_context = ssl._create_unverified_context
 
@@ -555,6 +732,13 @@ async def a_deadline(session: requests.Session, url: str, options: dict[str, flo
     smtplib.SMTP("smtp.example.com", 587, timeout=5)
     # ok: python-http-timeout
     COLUMNS.get(url)
+
+
+async def a_row(db_session: Repo, repo: Repo, key: int) -> None:
+    # ok: python-http-timeout
+    await db_session.get(User, key)
+    # ok: python-http-timeout
+    await repo._db_session.get(User, key)
 
 
 async def a_cookie(request: Request) -> None:
