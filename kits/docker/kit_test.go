@@ -140,3 +140,17 @@ func TestHadolintConfig(t *testing.T) {
 		t.Errorf(".hadolint.yaml ignores\n%v\nwant the rules and codes that are off, in order:\n%v", got.Ignored, want)
 	}
 }
+
+func TestOwnCheckCount(t *testing.T) {
+	t.Parallel()
+
+	data, err := os.ReadFile("README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := "[checks.yaml](checks.yaml) (" + strconv.Itoa(len(load(t).Own)) + " checks)"
+	if !strings.Contains(string(data), want) {
+		t.Errorf("README.md should list %s", want)
+	}
+}

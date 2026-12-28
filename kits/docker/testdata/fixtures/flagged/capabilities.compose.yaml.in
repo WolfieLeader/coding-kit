@@ -1,0 +1,5 @@
+# flags: compose-privileged
+services:
+  app:
+    image: ${APP_IMAGE}
+    cap_add: [NET_ADMIN, SYS_ADMIN, cap_sys_admin, Sys_Module, CAP_SYS_MODULE]

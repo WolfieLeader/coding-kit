@@ -1,0 +1,83 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: orders
+  labels: { pod-security.kubernetes.io/enforce: privileged }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: orders }
+rules:
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [roles]
+    verbs: [get, bind]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: orders }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: orders }
+subjects:
+  - { kind: ServiceAccount, name: api, namespace: default }
+  - { kind: Group, name: "system:unauthenticated" }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: admin }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin }
+subjects: [{ kind: ServiceAccount, name: api, namespace: default }]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: api }
+rules:
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    verbs: [escalate]
+  - apiGroups: [""]
+    resources: [users]
+    verbs: [impersonate]
+  - apiGroups: [""]
+    resources: [nodes/proxy]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: api }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: api }
+subjects: [{ kind: User, name: "system:anonymous" }]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: unbound }
+rules:
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [roles]
+    verbs: [escalate]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: unbound }
+rules:
+  - apiGroups: [""]
+    resources: [groups]
+    verbs: [impersonate]
+  - apiGroups: [""]
+    resources: [nodes/proxy]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: proxy }
+rules:
+  - apiGroups: [""]
+    resources: ["*/proxy"]
+    verbs: [get]
+  - apiGroups: ["*"]
+    resources: [clusterroles]
+    verbs: [bind]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: proxy }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: proxy }
+subjects: [{ kind: ServiceAccount, name: api, namespace: default }]

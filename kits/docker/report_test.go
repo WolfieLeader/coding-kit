@@ -219,7 +219,7 @@ func TestCheckDockerReport(t *testing.T) {
 			[]string{
 				"app.df:1: final-user: stage run sets no USER" + userMessage,
 				"compose.yaml:1: compose-pinned-image: service db: image postgres:18" + pinMessage,
-				"compose.yaml:13: compose-privileged: service debug: privileged: true: remove privileged and cap_add: [ALL], and add only the capabilities the service needs",
+				"compose.yaml:13: compose-privileged: service debug: privileged: true: remove privileged or the listed capability and grant only what the service needs",
 			},
 		},
 		{

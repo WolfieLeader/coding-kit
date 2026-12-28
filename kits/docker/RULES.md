@@ -6,7 +6,11 @@ Each check of [`check-docker.ts`](scripts/check-docker.ts): why it's there, what
 
 ## pinned-image
 
+**Severity:** 🟠 High
+
 A tag moves when its publisher pushes again, so the same Dockerfile builds other code tomorrow. A digest names one image for good, and the tag beside it says which release it is.
+
+BuildKit reads the `# syntax=` image even after a leading UTF-8 byte order mark. Pin that image too.
 
 ❌ The image has no digest:
 
@@ -36,6 +40,8 @@ ENTRYPOINT ["/server"]
 ```
 
 ## final-user
+
+**Severity:** 🟠 High
 
 A container runs as root unless its image says otherwise. Kubernetes can't check a user's name, so with `runAsNonRoot` it only starts a numeric one. A Compose service that builds the Dockerfile and sets `user: root` undoes the `USER`, so it counts too.
 
@@ -67,6 +73,8 @@ ENTRYPOINT ["/server"]
 
 ## dockerignore
 
+**Severity:** 🔴 Critical
+
 With no ignore file, the whole folder goes to the build. `COPY . .` then puts `.env` and `.git` in the image.
 
 ❌ Nothing keeps `.env` out:
@@ -95,6 +103,8 @@ CMD ["server.js"]
 
 ## compose-schema
 
+**Severity:** 🟡 Medium
+
 Docker Compose refuses a file with a key it doesn't know, but you only see that when you run it.
 
 ❌ `port` is no key of a service:
@@ -117,6 +127,8 @@ services:
 
 ## compose-privileged
 
+**Severity:** 🔴 Critical
+
 A privileged container has every capability and the host's devices. A process in it can take over the host.
 
 ❌ Everything is open:
@@ -128,13 +140,22 @@ services:
     privileged: true
 ```
 
-❌ `ALL` is the same thing:
+❌ `ALL` grants every capability:
 
 ```yaml
 services:
   vpn:
     image: ${VPN_IMAGE}
     cap_add: [ALL]
+```
+
+❌ [Docker capabilities](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities) include broad system administration (`SYS_ADMIN`) and loading kernel modules (`SYS_MODULE`). The check flags both names with or without `CAP_`, in any case:
+
+```yaml
+services:
+  app:
+    image: ${APP_IMAGE}
+    cap_add: [SYS_ADMIN, CAP_SYS_MODULE]
 ```
 
 ✅ Add only the capability it needs:
@@ -147,7 +168,39 @@ services:
     cap_add: [NET_ADMIN]
 ```
 
+## compose-database-port
+
+**Severity:** 🟠 High
+
+[Published ports](https://docs.docker.com/engine/network/port-publishing/) listen on all host addresses by default. Omitting the host port only lets Docker choose one. Other services on the Compose network can connect to `db:5432` without a published port.
+
+The check looks at the container port, even when the host port differs. It covers PostgreSQL (5432), MySQL (3306), Redis and Valkey (6379), MongoDB (27017), Kafka (9092), NATS (4222), OpenSearch and Elasticsearch (9200), and Memcached (11211). A different service using one of these ports also matches. ClickHouse's 8123 and 9000 are left out, because Home Assistant, MinIO and SonarQube use them too.
+
+❌ The host address is missing or set to a wildcard (`0.0.0.0` or `::`):
+
+```yaml
+services:
+  db:
+    image: ${DB_IMAGE}
+    ports:
+      - "15432:5432"
+      - { target: 6379, published: "6379", host_ip: "::" }
+```
+
+✅ For local clients, bind to loopback:
+
+```yaml
+services:
+  db:
+    image: ${DB_IMAGE}
+    ports:
+      - "127.0.0.1:15432:5432"
+      - { target: 6379, published: "6379", host_ip: "::1" }
+```
+
 ## compose-unconfined
+
+**Severity:** 🟠 High
 
 Seccomp, AppArmor and SELinux keep a container away from the host's kernel. `unconfined` turns that off.
 
@@ -170,6 +223,8 @@ services:
 ```
 
 ## compose-docker-socket
+
+**Severity:** 🔴 Critical
 
 Whoever can write to the Docker socket can start a privileged container, so the socket is root on the host. `:ro` doesn't help: it protects the file, and not what you send through it.
 
@@ -205,6 +260,8 @@ services:
 
 ## compose-host-namespace
 
+**Severity:** 🟠 High
+
 With `host`, the container sees the host's network, processes or memory, as if it had no container around it.
 
 ❌ It can reach every port that listens on the host:
@@ -227,6 +284,8 @@ services:
 
 ## compose-pinned-image
 
+**Severity:** 🟠 High
+
 The same as [`pinned-image`](#pinned-image), for an image that Compose pulls. An image that comes from a variable is up to whoever sets it.
 
 ❌ `18` is another release next month:
@@ -246,6 +305,8 @@ services:
 ```
 
 ## compose-inline-dockerfile
+
+**Severity:** 🟡 Medium
 
 No linter reads a Dockerfile that is inside a Compose file.
 
@@ -272,6 +333,8 @@ services:
 ```
 
 ## utc-timezone
+
+**Severity:** 🟡 Medium
 
 Another time zone skips an hour and repeats one each year, so logs go out of order and a daily job runs twice.
 

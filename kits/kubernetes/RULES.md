@@ -6,6 +6,8 @@ Each check of the kit's own, in [`kubernetes_test.go`](templates/kubernetes_test
 
 ## service-readiness-probe
 
+**Severity:** 🟡 Medium
+
 Without a readiness probe, a pod gets requests as soon as its process starts. Each deploy then fails the requests that come before the server listens.
 
 ❌ Traffic comes before the app is ready:
@@ -92,6 +94,8 @@ spec:
 
 ## service-account-token
 
+**Severity:** 🟠 High
+
 Every pod gets a token for the cluster's API unless you say no. Whoever breaks into the pod gets it too, and most apps never use it.
 
 ❌ Nobody decided:
@@ -122,6 +126,8 @@ spec:
 ```
 
 ## values-schema
+
+**Severity:** 🟡 Medium
 
 Helm takes any key in a values file. A misspelled one does nothing, and says nothing.
 
@@ -156,6 +162,8 @@ replicas: 1
 
 ## chart-dependency-version
 
+**Severity:** 🟡 Medium
+
 A range gets another release when someone builds the lock again, and nobody reviewed that release.
 
 ❌ Any 21.2:
@@ -185,6 +193,8 @@ dependencies:
 ```
 
 ## duplicate-object
+
+**Severity:** 🟡 Medium
 
 With two objects of the same kind and name, the last one wins, and the first is gone with no error.
 
@@ -220,6 +230,8 @@ data: { MAX_UPLOAD_MB: "20" }
 
 ## suppression
 
+**Severity:** 🟠 High
+
 A comment or an annotation hides a report from everyone who reads the file later. A check that is wrong for you goes off in your copy of the test or of `kube-linter.yaml`, with the reason.
 
 ❌ Nobody knows why this one is fine:
@@ -250,6 +262,206 @@ spec:
   containers:
     - name: api
       image: ghcr.io/acme/api:1.4.0
+```
+
+## anonymous-binding
+
+**Severity:** 🔴 Critical
+
+Binding a role to `system:unauthenticated` or `system:anonymous` grants those permissions to callers that have not authenticated.
+
+❌ Any unauthenticated caller gets access:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: orders
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: orders
+subjects:
+  - kind: Group
+    name: system:unauthenticated
+```
+
+❌ The anonymous user is unauthenticated too:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: api
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: api
+subjects:
+  - kind: User
+    name: system:anonymous
+```
+
+✅ Bind an authenticated ServiceAccount, User or Group:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: orders
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: orders
+subjects:
+  - kind: ServiceAccount
+    name: api
+    namespace: orders
+```
+
+## namespace-cluster-admin
+
+**Severity:** 🔴 Critical
+
+`kube-linter`'s `cluster-admin-role-binding` checks only `ClusterRoleBinding`. Binding `cluster-admin` in a `RoleBinding` still grants full control of the namespace, including its Secrets and RBAC.
+
+❌ Full admin rights over the namespace:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+  - kind: ServiceAccount
+    name: api
+    namespace: orders
+```
+
+✅ Bind a Role with only the permissions the workload needs:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: orders
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: orders
+subjects:
+  - kind: ServiceAccount
+    name: api
+    namespace: orders
+```
+
+## privileged-namespace
+
+**Severity:** 🔴 Critical
+
+Setting `pod-security.kubernetes.io/enforce: privileged` on a Namespace turns off Pod Security enforcement there: no pod is rejected. The `warn` and `audit` labels still apply, but they only report. A namespace of node agents that read the host on purpose is the exception: turn the check off and say why.
+
+❌ Pod Security enforcement is turned off:
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: orders
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+```
+
+✅ Enforce `restricted` or `baseline`:
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: orders
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+```
+
+## rbac-escalation
+
+**Severity:** 🔴 Critical
+
+The `bind`, `escalate` and `impersonate` verbs let a subject bypass Kubernetes RBAC privilege-escalation checks or act as another identity. `bind` and `escalate` count only where `apiGroups` has `rbac.authorization.k8s.io` or `*`, because another API can use the same words. A controller that needs one is the exception: limit the rule to named objects with `resourceNames`, turn the check off and say why. `kube-linter`'s custom check flags bindings to these roles, and this check also catches unbound `Role` and `ClusterRole` objects.
+
+❌ `escalate` lets a subject grant permissions it does not hold:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: api
+rules:
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    verbs: [escalate]
+```
+
+❌ `impersonate` lets a subject act as another user or group:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: api
+rules:
+  - apiGroups: [""]
+    resources: [users]
+    verbs: [impersonate]
+```
+
+✅ Grant only read or scoped resource verbs:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: orders
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list]
+```
+
+## nodes-proxy
+
+**Severity:** 🔴 Critical
+
+Access to the `nodes/proxy` subresource reaches the kubelet API directly, bypassing pod exec authorization and admission controls. `*/proxy` includes it, and `services/proxy` does not. `kube-linter`'s custom check flags bindings to these roles, and this check also catches unbound `Role` and `ClusterRole` objects.
+
+❌ Direct access to the kubelet proxy:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: api
+rules:
+  - apiGroups: [""]
+    resources: [nodes/proxy]
+    verbs: [get]
+```
+
+✅ Grant only the specific read-only node subresources needed:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: api
+rules:
+  - apiGroups: [""]
+    resources: [nodes, nodes/metrics]
+    verbs: [get]
 ```
 
 ## Rules of other tools

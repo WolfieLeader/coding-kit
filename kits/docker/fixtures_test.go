@@ -381,7 +381,14 @@ func TestFlagged(t *testing.T) {
 		t.Run(f.name, func(t *testing.T) {
 			t.Parallel()
 
-			if got := f.check(t); !slices.Equal(rules(got), f.flags) {
+			got := f.check(t)
+			// rules removes repeats. Check each capability and port in these fixtures.
+			counts := map[string]int{"capabilities.compose.yaml.in": 4, "database-ports.compose.yaml.in": 12, "raw-ports.compose.yaml.in": 11}
+			if n := counts[f.name]; n > 0 && len(got) != n {
+				t.Errorf("got %d findings, want %d", len(got), n)
+			}
+
+			if !slices.Equal(rules(got), f.flags) {
 				t.Errorf("got %v, want %v\n%v", rules(got), f.flags, got)
 			}
 		})

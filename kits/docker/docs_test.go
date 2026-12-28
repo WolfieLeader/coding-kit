@@ -1,6 +1,8 @@
 package docker
 
 import (
+	"os"
+	"regexp"
 	"slices"
 	"testing"
 
@@ -34,5 +36,23 @@ func TestDocs(t *testing.T) {
 				t.Errorf("got %v, want %v", got, e.Want)
 			}
 		})
+	}
+}
+
+func TestRuleSeverity(t *testing.T) {
+	t.Parallel()
+
+	data, err := os.ReadFile("RULES.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range Named(load(t).Own, stateOn) {
+		section := regexp.MustCompile(`(?m)^## ` + regexp.QuoteMeta(name) + `
+
+\*\*Severity:\*\* (🔴 Critical|🟠 High|🟡 Medium|⚪ Low)$`)
+		if !section.Match(data) {
+			t.Errorf("%s: missing severity", name)
+		}
 	}
 }
