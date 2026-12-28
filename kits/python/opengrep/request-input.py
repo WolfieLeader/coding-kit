@@ -766,9 +766,7 @@ def unpack(archive: tarfile.TarFile, member: tarfile.TarInfo) -> None:
     tarfile.TarFile.extraction_filter = staticmethod(tarfile.fully_trusted_filter)
     # ruleid: python-tar-fully-trusted
     archive.extraction_filter = tarfile.fully_trusted_filter
-    # ruleid: python-tar-fully-trusted
-    archive.extraction_filter = "fully_trusted"
     # ok: python-tar-fully-trusted
     tarfile.TarFile.extraction_filter = staticmethod(tarfile.data_filter)
     # ok: python-tar-fully-trusted
-    archive.extraction_filter = "data"
+    archive.extraction_filter = tarfile.data_filter

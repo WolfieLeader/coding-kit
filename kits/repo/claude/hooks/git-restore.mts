@@ -13,11 +13,12 @@
  * edited, or when `git checkout -m` or `git stash pop` made the conflict, the file holds work that no commit has.
  *
  * It also stops what the deny rules can only match as text, however it is spelled (`git -c a.b=c push -uf`): a forced
- * `git push`, `git switch` or `git clean`, `git reset --hard`, `git stash drop` and `clear`, and a `git config` that
- * changes `include.path` or `includeIf.*.path`, which can turn the repository's hooks off. Reading those keys passes.
+ * `git push`, `git switch` or `git clean`, `git reset --hard`, `git stash drop` and `clear`, a `git config` that
+ * changes `include.path` or `includeIf.*.path`, which can turn the repository's hooks off (reading those keys passes),
+ * and broad process kills (`pkill`, `killall`, `kill -1`, `kill 0`; single-PID `kill "$pid"` and `kill -0 "$pid"` pass).
  *
- * It reads the command as typed. It can't see a git command that only the shell puts together: one inside a string
- * (`sh -c "…"`, `eval "…"`), a heredoc that a shell runs (`bash <<'EOF'`), a variable (`$g restore a.ts`), an alias of
+ * It reads the command as typed. It can't see a command that only the shell puts together: one inside a string
+ * (`sh -c "…"`, `eval "…"`, `env -S "…"`), a heredoc that a shell runs (`bash <<'EOF'`), a variable (`$g restore a.ts`), an alias of
  * the shell or of git, or a script that runs it. What `git checkout "$name"` or `xargs git checkout` gets could
  * be a branch as well, so those pass, and `xargs git checkout --` doesn't.
  *
@@ -542,17 +543,131 @@ const PROCESS_KILL_BROAD =
 const KILL_ALL_PROCESSES =
   'kill with -1 or 0 signals every process in the session or user account. Stop only a single PID you started with kill "$pid".';
 
-const SHELL_PREFIX_WORDS = new Set(["!", "{", "do", "then", "else", "elif", "time", "nohup", "builtin", "exec"]);
-const ENV_TAKES_VALUE = new Set(["-u", "-C", "-S", "--unset", "--chdir", "--split-string"]);
-const TIMEOUT_TAKES_VALUE = new Set(["-k", "-s", "--kill-after", "--signal"]);
-const XARGS_TAKES_VALUE = new Set(["-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s"]);
-const SUDO_TAKES_VALUE = new Set(["-u", "-g", "-C", "-p", "-h", "-r", "-t", "-T"]);
+const SHELL_PREFIX_WORDS = new Set([
+  "!",
+  "{",
+  "if",
+  "then",
+  "else",
+  "elif",
+  "while",
+  "until",
+  "do",
+  "nohup",
+  "builtin",
+]);
+
+type WrapperSpec = {
+  readonly takesValue: ReadonlySet<string>;
+  readonly operands?: number;
+  readonly assigns?: boolean;
+};
+
+const WRAPPERS: ReadonlyMap<string, WrapperSpec> = new Map([
+  ["time", { takesValue: new Set() }],
+  ["exec", { takesValue: new Set(["-a"]) }],
+  ["nice", { takesValue: new Set(["-n", "--adjustment"]) }],
+  [
+    "env",
+    {
+      takesValue: new Set(["-u", "-C", "-S", "--unset", "--chdir", "--split-string"]),
+      assigns: true,
+    },
+  ],
+  [
+    "timeout",
+    {
+      takesValue: new Set(["-k", "-s", "--kill-after", "--signal"]),
+      operands: 1,
+    },
+  ],
+  [
+    "xargs",
+    {
+      takesValue: new Set([
+        "-a",
+        "-d",
+        "-E",
+        "-I",
+        "-J",
+        "-L",
+        "-n",
+        "-P",
+        "-R",
+        "-s",
+        "--arg-file",
+        "--delimiter",
+        "--eof",
+        "--max-args",
+        "--max-chars",
+        "--max-lines",
+        "--max-procs",
+        "--process-slot-var",
+        "--replace",
+      ]),
+    },
+  ],
+  [
+    "sudo",
+    {
+      takesValue: new Set([
+        "-C",
+        "-D",
+        "-g",
+        "-h",
+        "-p",
+        "-r",
+        "-R",
+        "-t",
+        "-T",
+        "-u",
+        "-U",
+        "--chdir",
+        "--chroot",
+        "--close-from",
+        "--command-timeout",
+        "--group",
+        "--host",
+        "--other-user",
+        "--prompt",
+        "--role",
+        "--type",
+        "--user",
+      ]),
+    },
+  ],
+]);
+
+const FIND_EXEC_FLAGS = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 const ENV_ASSIGN_RE = /^[A-Za-z_]\w*=/;
 const BROAD_KILL_BIN_RE = /(?:^|[\\/`])(?:pkill|killall)(?:\.exe)?$/;
 const KILL_BIN_RE = /(?:^|[\\/`])kill(?:\.exe)?$/;
 const KILL_SIGNAL_FLAG_RE = /^-(?:[A-Za-z][A-Za-z0-9_]*|\d+)$/;
 
-/** Index of the executed program in `words`, past assignments and common wrappers (`env`, `nice`, `timeout`, `xargs`). */
+function basenameOf(word: string): string {
+  const slash = Math.max(word.lastIndexOf("/"), word.lastIndexOf("\\"));
+  return (slash === -1 ? word : word.slice(slash + 1)).replace(/\.exe$/i, "");
+}
+
+function skipWrapper(words: readonly string[], from: number, spec: WrapperSpec): number {
+  let at = from;
+  while (at < words.length) {
+    const arg = words[at] ?? "";
+    if (arg === "--") {
+      at += 1;
+      break;
+    }
+    if (spec.assigns === true && ENV_ASSIGN_RE.test(arg)) {
+      at += 1;
+      continue;
+    }
+    if (!arg.startsWith("-")) break;
+    at += spec.takesValue.has(arg) ? 2 : 1;
+  }
+  return at + (spec.operands ?? 0);
+}
+
+/** Index of the executed program in `words`, past assignments and common wrappers (`env`, `nice`, `timeout`, `xargs`, `find -exec`). */
 function executedAt(words: readonly string[]): number {
   let at = 0;
   while (at < words.length) {
@@ -561,75 +676,25 @@ function executedAt(words: readonly string[]): number {
       at += 1;
       continue;
     }
-    if (word === "command") {
+    const base = basenameOf(word);
+    if (base === "command") {
       at += 1;
       while (words[at]?.startsWith("-") === true) {
         if (words[at] === "-v" || words[at] === "-V") return words.length;
-        if (words[at] === "--") {
-          at += 1;
-          break;
-        }
         at += 1;
+        if (words[at - 1] === "--") break;
       }
       continue;
     }
-    if (word === "env") {
-      at += 1;
-      while (at < words.length && (words[at]?.startsWith("-") === true || ENV_ASSIGN_RE.test(words[at] ?? ""))) {
-        if (words[at] === "--") {
-          at += 1;
-          break;
-        }
-        at += ENV_TAKES_VALUE.has(words[at] ?? "") ? 2 : 1;
-      }
+    if (base === "find") {
+      const execFlag = words.findIndex((item, index) => index > at && FIND_EXEC_FLAGS.has(item));
+      if (execFlag === -1) return at;
+      at = execFlag + 1;
       continue;
     }
-    if (word === "nice") {
-      at += 1;
-      while (words[at]?.startsWith("-") === true) {
-        if (words[at] === "--") {
-          at += 1;
-          break;
-        }
-        at += words[at] === "-n" || words[at] === "--adjustment" ? 2 : 1;
-      }
-      continue;
-    }
-    if (word === "timeout") {
-      at += 1;
-      while (words[at]?.startsWith("-") === true) {
-        if (words[at] === "--") {
-          at += 1;
-          break;
-        }
-        at += TIMEOUT_TAKES_VALUE.has(words[at] ?? "") ? 2 : 1;
-      }
-      at += 1; // duration
-      continue;
-    }
-    if (word === "xargs") {
-      at += 1;
-      while (words[at]?.startsWith("-") === true) {
-        if (words[at] === "--") {
-          at += 1;
-          break;
-        }
-        at += XARGS_TAKES_VALUE.has(words[at] ?? "") ? 2 : 1;
-      }
-      continue;
-    }
-    if (word === "sudo") {
-      at += 1;
-      while (words[at]?.startsWith("-") === true) {
-        if (words[at] === "--") {
-          at += 1;
-          break;
-        }
-        at += SUDO_TAKES_VALUE.has(words[at] ?? "") ? 2 : 1;
-      }
-      continue;
-    }
-    break;
+    const spec = WRAPPERS.get(base);
+    if (spec === undefined) break;
+    at = skipWrapper(words, at + 1, spec);
   }
   return at;
 }
@@ -747,5 +812,5 @@ try {
   const loss = lossOf(command, cwd);
   if (loss !== undefined) stop(loss);
 } catch (error) {
-  stop(`The hook that reads git commands can't read this command, so it doesn't run. ${String(error)}`);
+  stop(`The safety hook can't read this command, so it doesn't run. ${String(error)}`);
 }

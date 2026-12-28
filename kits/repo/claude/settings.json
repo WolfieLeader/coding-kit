@@ -20,23 +20,7 @@
           },
           {
             "type": "command",
-            "if": "Bash(*pkill*)",
-            "command": "node",
-            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/git-restore.mts"],
-            "timeout": 10,
-            "onFailure": "block"
-          },
-          {
-            "type": "command",
-            "if": "Bash(*killall*)",
-            "command": "node",
-            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/git-restore.mts"],
-            "timeout": 10,
-            "onFailure": "block"
-          },
-          {
-            "type": "command",
-            "if": "Bash(*kill *)",
+            "if": "Bash(*kill*)",
             "command": "node",
             "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/git-restore.mts"],
             "timeout": 10,
@@ -202,8 +186,7 @@
       "Bash(kill * -1)",
       "Bash(kill * -1 *)",
       "Bash(kill 0)",
-      "Bash(kill * 0)",
-      "Bash(kill * 0 *)"
+      "Bash(kill * 0)"
     ],
     "ask": [
       "Edit(/.claude/settings*.json)",

@@ -847,7 +847,7 @@ describe("Claude Code settings template", () => {
     [50, LOSES_WORK],
     [
       50_000,
-      "The hook that reads git commands can't read this command, so it doesn't run. RangeError: its commands are nested too deep",
+      "The safety hook can't read this command, so it doesn't run. RangeError: its commands are nested too deep",
     ],
   ])("answers a git restore that is %i commands deep", (depth, said) => {
     const input = bashCall(`${"$(".repeat(depth)}git restore a.ts${")".repeat(depth)}`);
@@ -1397,6 +1397,21 @@ describe("Claude Code settings template", () => {
       "sleep 1 && kill -9 -1",
       "sleep 1; kill -TERM 0",
       "/bin/kill -9 -1",
+      "kill\t-9 -1",
+      "kill -9 0 123",
+      "find . -exec pkill x \\;",
+      "/usr/bin/env pkill x",
+      "/usr/bin/sudo pkill x",
+      "/usr/bin/xargs pkill",
+      "sudo --user root pkill x",
+      "xargs --max-args 1 pkill",
+      "xargs -J % pkill %",
+      "xargs -R 1 pkill",
+      "time -p pkill x",
+      "exec -a n pkill x",
+      "if /usr/bin/pkill x; then true; fi",
+      "while /usr/bin/pkill x; do break; done",
+      "until /usr/bin/pkill x; do break; done",
     ])("denies %s", (command) => {
       expect(decide(settings, command)).toBe("deny");
     });
@@ -1406,6 +1421,9 @@ describe("Claude Code settings template", () => {
       "kill -TERM 12345",
       'kill -9 "$pid"',
       'kill -0 "$pid"',
+      'kill -s 0 "$pid"',
+      'kill -n 0 "$pid"',
+      "kill --signal 0 123",
       "kill -1 12345",
       "kill -s INT 42",
       "kill --signal=TERM 42",
