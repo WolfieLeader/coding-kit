@@ -24,13 +24,14 @@ INTEGRATION_TAGS    ?= integration
 TEST_TIMEOUT        ?= 2m
 INTEGRATION_TIMEOUT ?= 5m
 FUZZ_TIME           ?= 60s
+MIGRATIONS          ?= migrations
 
 MAKEFLAGS += -j$(JOBS) -k --no-print-directory
 
 .DEFAULT_GOAL := verify
 
 .PHONY: all verify full fix fuzz clean prepare
-.PHONY: lint coding-kit tagged-tests test tidy betterleaks actionlint zizmor
+.PHONY: lint coding-kit tagged-tests test tidy betterleaks actionlint zizmor migrations sqlc
 .PHONY: test-shuffle bench integration deadcode go-fix govulncheck docker
 
 all: verify
@@ -39,7 +40,7 @@ all: verify
 prepare:
 	@go test -exec=true ./...
 
-verify: lint coding-kit tagged-tests test tidy betterleaks actionlint zizmor
+verify: lint coding-kit tagged-tests test tidy betterleaks actionlint zizmor migrations sqlc
 
 full: verify test-shuffle bench integration deadcode go-fix govulncheck docker
 
@@ -86,7 +87,14 @@ actionlint:
 	@if [ -d .github/workflows ]; then actionlint; fi
 
 zizmor:
-	@if [ -d .github ]; then zizmor --offline --strict-collection .github; fi
+	@if [ -d .github ]; then zizmor --offline $(if $(wildcard zizmor.yml),--config zizmor.yml )--persona=auditor --no-ignores --strict-collection .github; fi
+
+# The SQL kit's migration checks, once the project has the script. MIGRATIONS names the folders.
+migrations:
+	@if [ -f scripts/check-migrations.sh ]; then sh scripts/check-migrations.sh $(MIGRATIONS); fi
+
+sqlc:
+	@if [ -f sqlc.yaml ]; then sqlc vet; fi
 
 test-shuffle: prepare
 	go test -race -shuffle=on -count=1 -timeout=$(TEST_TIMEOUT) ./...

@@ -94,3 +94,83 @@ func TestVulnerabilityTool(t *testing.T) {
 		t.Errorf("want the module's tool, got %s (%v)", out, err)
 	}
 }
+
+// TestMakefileRunsWhatTheProjectHas holds that make verify runs the migration checks, sqlc vet and zizmor in a project
+// with their files, passes in one without them, and fails when one of them does.
+func TestMakefileRunsWhatTheProjectHas(t *testing.T) {
+	t.Parallel()
+
+	template, err := filepath.Abs("templates/Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Each tool says how it was called, and fails when FAIL names it.
+	const tool = "#!/bin/sh\necho \"${0##*/} $*\"\n[ \"${FAIL:-}\" != \"${0##*/}\" ]\n"
+
+	bin := t.TempDir()
+	for _, name := range []string{"sqlc", "zizmor"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(tool), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	const (
+		script = "scripts/check-migrations.sh"
+		audit  = "--persona=auditor --no-ignores --strict-collection .github"
+	)
+
+	for _, test := range []struct {
+		name  string
+		files []string
+		args  []string
+		fail  string
+		want  string
+	}{
+		{name: "nothing to check"},
+		{name: "migrations", files: []string{script}, want: "check-migrations.sh migrations\n"},
+		{name: "migrations in other folders", files: []string{script}, args: []string{"MIGRATIONS=db/a db/b"}, want: "check-migrations.sh db/a db/b\n"},
+		{name: "a bad migration", files: []string{script}, fail: "check-migrations.sh", want: "check-migrations.sh migrations\n"},
+		{name: "queries", files: []string{"sqlc.yaml"}, want: "sqlc vet\n"},
+		{name: "a bad query", files: []string{"sqlc.yaml"}, fail: "sqlc", want: "sqlc vet\n"},
+		{name: "workflows", files: []string{".github/dependabot.yml"}, want: "zizmor --offline " + audit + "\n"},
+		{name: "workflows and a config", files: []string{".github/dependabot.yml", "zizmor.yml"}, want: "zizmor --offline --config zizmor.yml " + audit + "\n"},
+		{name: "a bad workflow", files: []string{".github/dependabot.yml"}, fail: "zizmor", want: "zizmor --offline " + audit + "\n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			for _, name := range test.files {
+				file := filepath.Join(dir, name)
+				if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+					t.Fatal(err)
+				}
+
+				if err := os.WriteFile(file, []byte(tool), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			cmd := exec.CommandContext(t.Context(), "make", append([]string{"-s", "-f", template, "migrations", "sqlc", "zizmor"}, test.args...)...)
+			cmd.Dir = dir
+			cmd.Env = []string{"PATH=" + bin + ":" + os.Getenv("PATH"), "FAIL=" + test.fail}
+
+			out, err := cmd.Output()
+			if string(out) != test.want || (err != nil) != (test.fail != "") {
+				t.Errorf("make said %q (%v), want %q", out, err, test.want)
+			}
+		})
+	}
+
+	out, err := exec.CommandContext(t.Context(), "make", "-n", "-f", template, "verify").CombinedOutput()
+	if err != nil {
+		t.Fatalf("make -n verify: %v\n%s", err, out)
+	}
+
+	for _, want := range []string{script, "sqlc vet", "zizmor --offline"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("make verify does not run %s", want)
+		}
+	}
+}
