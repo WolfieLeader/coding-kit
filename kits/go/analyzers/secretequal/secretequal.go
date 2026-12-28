@@ -248,7 +248,7 @@ type held struct {
 func heldBy(pass *analysis.Pass, insp *inspector.Inspector) held {
 	info := pass.TypesInfo
 	macs := map[types.Object]bool{} // variables set from hmac.New
-	assignments(insp, func(id *ast.Ident, value ast.Expr) {
+	assignments(info, insp, func(id *ast.Ident, value ast.Expr) {
 		if call, ok := ast.Unparen(value).(*ast.CallExpr); ok && typeutil.IsFunc(typeutil.CalleeFunc(info, call), "crypto/hmac", "New") {
 			if obj := info.ObjectOf(id); obj != nil {
 				macs[obj] = true
@@ -258,7 +258,7 @@ func heldBy(pass *analysis.Pass, insp *inspector.Inspector) held {
 
 	sums, cut, texts := map[types.Object]bool{}, map[types.Object]bool{}, map[types.Object]ast.Expr{}
 	envs := map[types.Object]bool{} // variables set from an environment variable that holds secrets
-	assignments(insp, func(id *ast.Ident, value ast.Expr) {
+	assignments(info, insp, func(id *ast.Ident, value ast.Expr) {
 		obj := info.ObjectOf(id)
 		if obj == nil {
 			return
@@ -268,8 +268,11 @@ func heldBy(pass *analysis.Pass, insp *inspector.Inspector) held {
 			sums[obj] = true
 		}
 
-		// What a variable holds last counts.
-		envs[obj] = isSecretEnv(pass, envs, value)
+		// What a variable holds last counts, other than a default: if raw == "" { raw = "dev" }.
+		if !constant(pass, value) {
+			envs[obj] = isSecretEnv(pass, envs, value)
+		}
+
 		cut[obj] = isCutFromText(pass, envs, value)
 
 		if inside := inText(pass, value); inside != nil {
@@ -294,24 +297,35 @@ func isCutFromText(pass *analysis.Pass, envs map[types.Object]bool, list ast.Exp
 }
 
 // isSecretEnv says whether e is os.Getenv("API_TOKENS"), the name of a secret or
-// of several, also through strings.TrimSpace and a variable in envs.
+// of several, also through the strings package, cmp.Or and a variable in envs.
 func isSecretEnv(pass *analysis.Pass, envs map[types.Object]bool, e ast.Expr) bool {
 	switch e := ast.Unparen(e).(type) {
 	case *ast.Ident:
 		return envs[pass.TypesInfo.Uses[e]]
 	case *ast.CallExpr:
-		if !typeutil.IsFunc(typeutil.CalleeFunc(pass.TypesInfo, e), "os", "Getenv") {
-			inside := inText(pass, e)
-
-			return inside != nil && isSecretEnv(pass, envs, inside)
-		}
-
-		if len(e.Args) == 1 {
+		if readsEnv(pass.TypesInfo, e) {
 			return secretWordsIn(typeutil.Words(strings.TrimSuffix(withoutNumber(strings.ToLower(text(pass, e.Args[0]))), "s")), true)
 		}
+
+		fn := typeutil.CalleeFunc(pass.TypesInfo, e)
+
+		return (typeutil.IsFunc(fn, "cmp", "Or") || fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == "strings") &&
+			slices.ContainsFunc(e.Args, func(arg ast.Expr) bool { return isSecretEnv(pass, envs, arg) })
 	}
 
 	return false
+}
+
+// readsEnv says whether e calls os.Getenv or os.LookupEnv.
+func readsEnv(info *types.Info, e ast.Expr) bool {
+	call, ok := ast.Unparen(e).(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+
+	fn := typeutil.CalleeFunc(info, call)
+
+	return typeutil.IsFunc(fn, "os", "Getenv") || typeutil.IsFunc(fn, "os", "LookupEnv")
 }
 
 // cutsText says whether fn is strings.Split, strings.Fields or one like them.
@@ -345,25 +359,25 @@ func headerWords(info *types.Info, insp *inspector.Inspector) map[types.Object]b
 }
 
 // assignments calls record with each identifier an assignment or a var
-// declaration sets, and its value.
-func assignments(insp *inspector.Inspector, record func(id *ast.Ident, value ast.Expr)) {
+// declaration sets, and its value: raw in raw, ok := os.LookupEnv("API_TOKENS").
+func assignments(info *types.Info, insp *inspector.Inspector, record func(id *ast.Ident, value ast.Expr)) {
 	insp.Preorder([]ast.Node{(*ast.AssignStmt)(nil), (*ast.ValueSpec)(nil)}, func(n ast.Node) {
 		switch n := n.(type) {
 		case *ast.AssignStmt:
-			if len(n.Lhs) != len(n.Rhs) {
+			if len(n.Lhs) != len(n.Rhs) && !readsEnv(info, n.Rhs[0]) {
 				return
 			}
-			for i, l := range n.Lhs {
-				if id, ok := ast.Unparen(l).(*ast.Ident); ok {
-					record(id, n.Rhs[i])
+			for i, value := range n.Rhs {
+				if id, ok := ast.Unparen(n.Lhs[i]).(*ast.Ident); ok {
+					record(id, value)
 				}
 			}
 		case *ast.ValueSpec:
-			if len(n.Names) != len(n.Values) {
+			if len(n.Values) == 0 || len(n.Names) != len(n.Values) && !readsEnv(info, n.Values[0]) {
 				return
 			}
-			for i, id := range n.Names {
-				record(id, n.Values[i])
+			for i, value := range n.Values {
+				record(n.Names[i], value)
 			}
 		}
 	})
@@ -515,7 +529,7 @@ func mentions(info *types.Info, e, name ast.Expr) bool {
 // what a parameter holds, is no copy.
 func copies(info *types.Info, insp *inspector.Inspector) map[types.Object]bool {
 	kept := map[types.Object]bool{}
-	assignments(insp, func(id *ast.Ident, value ast.Expr) {
+	assignments(info, insp, func(id *ast.Ident, value ast.Expr) {
 		field, ok := ast.Unparen(value).(*ast.SelectorExpr)
 		if !ok || info.Selections[field] == nil || containsAny(pathWords(field), requestWords) {
 			return
@@ -635,7 +649,7 @@ func inText(pass *analysis.Pass, e ast.Expr) ast.Expr {
 			return e.Args[1]
 		case len(e.Args) != 1:
 			return nil
-		case pass.TypesInfo.Types[e.Fun].IsType(), typeutil.IsFunc(fn, "os", "Getenv"),
+		case pass.TypesInfo.Types[e.Fun].IsType(), readsEnv(pass.TypesInfo, e),
 			typeutil.IsFunc(fn, "strings", "ToLower"), typeutil.IsFunc(fn, "strings", "ToUpper"),
 			typeutil.IsFunc(fn, "strings", "TrimSpace"):
 			return e.Args[0]
