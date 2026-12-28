@@ -1,6 +1,6 @@
 [project]
 name = "coding-kit"
-version = "0.0.0"
+version = "0.5.0"
 description = "Finds mistakes in Python that Ruff and ty accept."
 readme = "README.md"
 license = "MIT"

@@ -1,6 +1,6 @@
 [package]
 name = "cargo-coding-kit"
-version = "0.0.0"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.101"
 description = "Finds mistakes in Rust that rustc and Clippy accept."

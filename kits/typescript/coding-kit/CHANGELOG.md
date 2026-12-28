@@ -2,6 +2,53 @@
 
 All notable changes to `coding-kit` are documented in this file.
 
+## 0.5.0
+
+### Highlights
+- **Many rules read more code,** so a project that passed 0.4.3 can get new reports. They are under "Changed". Every new rule and option is off until you turn it on.
+- **The same rules now run on Python and Rust:** [`coding-kit` on PyPI](https://github.com/WolfieLeader/coding-kit/blob/main/kits/python/analyzers/README.md) and [`cargo-coding-kit` on crates.io](https://github.com/WolfieLeader/coding-kit/blob/main/kits/rust/analyzers/README.md), with 30 rules each.
+- **`templates/testing/load.k6.js` hid a slow server.** It waited for each answer before it sent the next request, and it read `/healthz`. Copy it again.
+
+### Added
+- **`no-query-in-loop`** (opt-in) reports a query for each row. Read all the rows in one query.
+- **`no-pooled-session-state`** (opt-in) reports a setting, a lock or a `LISTEN` that stays behind on a pooled Postgres connection, such as `set_config(…, false)` for a tenant.
+- **`reuse-intl`** (opt-in) reports an `Intl` formatter that is made again for every value.
+- **`isolate-names`** (opt-in) asks for bidi isolation around a name that someone typed, inside Hebrew or Arabic text.
+- **`coding-kit.sql-injection`,** a new Opengrep rule, follows a request's value into the text of a query, also through a function in another file.
+- **New options, all off by default:**
+  - **`no-raw-sql-sinks`:** `requireStaticDriverText` and `trustedTypes`.
+  - **`drizzle-no-outer-db-in-tx`:** `disallowOuterHandleArg` and `effectTransactions`.
+  - **`effect-error-channel`:** `checkNPlusOneHelpers` and `checkUnboundedConcurrency`.
+  - **`env-only-in-config`:** `secretsOnly` and `envForwardingModules`.
+  - **`no-plain-secret-compare`:** `extraSecretNames` and `checkSetHas`.
+  - **`no-sensitive-output`:** `extraSensitiveWords`, `extraLogCallees` and `checkErrors`.
+  - **`no-module-state`:** `allowedClasses` and `allowedGlobalWrites`.
+  - **`no-unfailable-test`:** `conditionalOnly`. **`require-route-security-test`:** `requireMethod`.
+  - **`no-arbitrary-values`:** `checkCustomProperties`. **`no-inline-styles`:** `allowForwarded: "own"`.
+  - **`no-type-predicates`:** `disallowInstanceofGuards`. **`isolate-names`:** `importFrom`.
+- **Templates to copy:** `safeUrl` and `safeRedirectPath` for addresses that a user sends, `resolveInside` for paths, checks for `script-src`, images, fonts and release hashes, and a rate-limit key for IPv6.
+
+### Changed
+- **`require-token-checks`** reports `jwtVerify` that names no `issuer`, `audience` or `algorithms`.
+- **`no-dropped-check`** reports AES-GCM that never calls `final()`, so a changed message is read as a real one.
+- **`no-weak-crypto`** reports `sha256(secret + body)` as a signature, a token that is too short, and a salt written in the code.
+- **`no-plain-secret-compare`** reads `[KEY].includes(x)`, `switch (key)`, sign-in codes such as `otp`, password hashes, `token2`, and lists that come from the environment.
+- **`no-tls-verify-off`** reads `rejectUnauthorized: isDev ? false : true`.
+- **`safe-redirect`** reads a `Location` header in `c.body()` and `c.newResponse()`.
+- **`require-secure-cookie-flags`** reads `{ ...base }` and `c.header("Set-Cookie", serialize(…))`.
+- **`hono-security-and-rpc`** reports the request's own `Origin` sent back by hand with credentials, and `serveStatic` of the project's folder.
+- **`no-public-env-secret`** reads Vite's `define`.
+- **`no-public-cache-with-cookie`** reads the cache headers of a CDN.
+- **`no-sensitive-output`** reads request bodies, sign-in headers, codes and PEM keys.
+- **`no-unfailable-test`** reports an assertion that compares a value with itself.
+- **`disable-needs-reason`** also reports a comment at the end of a file that turns every rule off.
+- **`coding-kit.ssrf`** follows `Object.assign(url, { host })`. Refusing one host no longer counts as a check.
+
+### Fixed
+- **A long SQL comment could make a rule very slow.** The pattern that strips comments now takes time in step with the text.
+- **Several rules reported code that is right,** and no longer do.
+- **The address check in the templates let an IPv4 address through** when it was written as IPv6 in hexadecimal. Copy it again.
+
 ## 0.4.3
 
 ### Highlights

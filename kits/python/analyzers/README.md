@@ -8,11 +8,14 @@ It needs Python 3.15 and no other package. It only reads your code, and never ru
 
 ## Quick start
 
-It isn't on PyPI yet. From a clone of this repository, in your project:
+In your project:
 
 ```sh
-uvx --from <clone>/kits/python/analyzers coding-kit .
+uv add --dev coding-kit
+uv run coding-kit .
 ```
+
+To try it and add nothing, run `uvx coding-kit .`
 
 Each finding is one line, `file:line:column: rule: message`, and the rule's page in [docs](docs/README.md) says why it matters and how to fix it.
 

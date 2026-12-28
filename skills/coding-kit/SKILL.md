@@ -34,6 +34,15 @@ Set up each kit whose files the repository has, and follow its `## Quick start`:
 | `.blood` files | `kits/blood/README.md` |
 | A program being rewritten in another language | "Rewriting a program" in `kits/blood/README.md` |
 
+Python and Rust also have analyzers, 30 rules each for mistakes that the language's own tools accept. Run them beside the kit:
+
+```sh
+uv add --dev coding-kit && uv run coding-kit .                       # Python
+cargo install --locked cargo-coding-kit && cargo coding-kit .       # Rust
+```
+
+The `Makefile` of each kit runs them in `make verify`, and says so when they aren't installed.
+
 Run each kit's checks in the verify script and in CI. Keep the copied configs as they are; to turn a rule off, edit the copy with a comment that says why.
 
 ## 4. Verify script, hooks and pinned tools
@@ -69,7 +78,7 @@ Skip these for plain CRUD, configuration wiring and layout code: unit and integr
 
 Before calling adoption done:
 
-1. Plant one defect per layer you set up: a bare `fetch(url)` with no `signal` in TypeScript, an `http.Client{}` with no timeout in Go, an action pinned to a tag in a workflow, and the planted bugs of section 5. Run the check that owns each one, and see it fail with a message that names the fix.
+1. Plant one defect per layer you set up: a bare `fetch(url)` with no `signal` in TypeScript, an `http.Client{}` with no timeout in Go, `token = str(random.random())` in Python, `let token = fastrand::u64(..);` in Rust (both are `guessable-token`), an action pinned to a tag in a workflow, and the planted bugs of section 5. Run the check that owns each one, and see it fail with a message that names the fix.
 2. Revert each defect, then run the full verify once (`pnpm verify --full` or `make full`) and see it pass.
 
 ## 7. Keep copied files current
