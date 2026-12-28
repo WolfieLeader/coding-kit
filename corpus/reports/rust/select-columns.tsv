@@ -1,0 +1,6 @@
+real	transact-rs/sqlx/examples/postgres/multi-database/payments/src/lib.rs:103:13	the comment above warns that this breaks when the column order changes after the build; naming the columns ends that
+real	transact-rs/sqlx/examples/postgres/multi-database/payments/src/lib.rs:121:13	the comment above warns that this breaks when the column order changes after the build; naming the columns ends that
+real	transact-rs/sqlx/examples/postgres/multi-tenant/payments/src/lib.rs:105:9	the comment above warns that this breaks when the column order changes after the build; naming the columns ends that
+real	transact-rs/sqlx/examples/postgres/multi-tenant/payments/src/lib.rs:87:9	the comment above warns that this breaks when the column order changes after the build; naming the columns ends that
+real	transact-rs/sqlx/examples/postgres/preferred-crates/src/main.rs:45:38	an example that people copy loads the password hash, only to print it
+false	transact-rs/sqlx/examples/postgres/preferred-crates/uses-rust-decimal/src/lib.rs:51:20	the table has five small columns, made in the same file, and the struct holds them all

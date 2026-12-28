@@ -1,0 +1,19 @@
+false	LemmyNet/lemmy/crates/db_schema/src/impls/local_site.rs:20:5	the table holds one row, the settings of this server
+false	LemmyNet/lemmy/crates/db_schema/src/impls/local_site.rs:29:5	the table holds one row, and only tests delete it
+false	LemmyNet/lemmy/crates/db_schema/src/impls/local_site_rate_limit.rs:45:5	the table holds one row, the rate limits of this server
+false	LemmyNet/lemmy/crates/db_schema/src/impls/local_site_url_blocklist.rs:34:5	empties the list to write the new one in the same transaction
+false	LemmyNet/lemmy/crates/diesel_utils/src/schema_setup/mod.rs:264:28	the table holds one row, and the next line checks that one changed
+false	LemmyNet/lemmy/crates/routes/src/utils/scheduled_tasks.rs:671:3	the table holds one row, the settings of this server
+false	LemmyNet/lemmy/crates/routes/src/utils/scheduled_tasks.rs:687:3	the table holds one row, the settings of this server
+false	LemmyNet/lemmy/crates/routes/src/utils/scheduled_tasks.rs:736:3	the table holds one row, the settings of this server
+false	LemmyNet/lemmy/crates/routes/src/utils/scheduled_tasks.rs:997:3	the table holds one row, the settings of this server
+false	atuinsh/atuin/crates/atuin-client/src/ai_session/database/index/worker.rs:205:26	a CHECK holds this table to one row
+false	atuinsh/atuin/crates/atuin-client/src/ai_session/database/watermark.rs:181:19	forgets every watermark on purpose, so that the next run replays everything
+false	atuinsh/atuin/crates/atuin-client/src/ai_session/database/watermark.rs:205:19	the key changed, so every watermark is out of date
+false	atuinsh/atuin/crates/atuin-client/src/ai_session/database/watermark.rs:291:19	forgets every watermark on purpose, so that the next run replays everything
+false	atuinsh/atuin/crates/atuin-client/src/ai_session/database/write.rs:379:20	empties a lookup table to fill it again in the same transaction
+false	atuinsh/atuin/crates/atuin-client/src/ai_session/database/write.rs:857:15	empties a queue whose rows it has just read
+false	atuinsh/atuin/crates/atuin-client/src/record/sqlite_store.rs:680:29	writes every record back under a new key in the same transaction
+false	atuinsh/atuin/crates/atuin-daemon/src/output_capture/persistence/index/schema/v2.rs:157:19	empties a temporary table that holds one text at a time
+false	atuinsh/atuin/crates/atuin-scripts/src/database.rs:162:19	a rebuild starts from nothing, in one transaction
+false	atuinsh/atuin/crates/atuin-scripts/src/database.rs:163:19	a rebuild starts from nothing, in one transaction

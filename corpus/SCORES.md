@@ -190,7 +190,11 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | --- | --- | --- | --- | --- | --- | --- |
 | `test-clock` | 🔧 noisy | 1.1 | 27 | 27 | 77% |  |
 | `secret-compare` | 🔧 noisy | 1.1 | 6 | 6 | 0% |  |
+| `pooled-session` | ✅ quiet | 0.8 | 5 | 5 | 20% |  |
+| `select-columns` | ✅ quiet | 0.6 | 4 | 4 | 25% |  |
 | `safe-logs` | ✅ quiet | 0.4 | 4 | 4 | 50% |  |
+| `transaction-handle` | ✅ quiet | 0.2 | 1 | 1 | 0% |  |
+| `write-needs-where` | ✅ quiet | 0.2 | 1 | 1 | 0% |  |
 | `failable-tests` | ✅ quiet | 0.0 | 2 | 2 | 100% |  |
 | `check-answer` | ➖ no report |  | 0 | 0 |  |  |
 | `cipher-nonce` | ➖ no report |  | 0 | 0 |  |  |
@@ -200,6 +204,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `password-hash` | ➖ no report |  | 0 | 0 |  |  |
 | `plain-http` | ➖ no report |  | 0 | 0 |  |  |
 | `secret-answer` | ➖ no report |  | 0 | 0 |  |  |
+| `stale-write` | ➖ no report |  | 0 | 0 |  |  |
 | `stop-signal` | ➖ no report |  | 0 | 0 |  |  |
 | `telemetry-keys` | ➖ no report |  | 0 | 0 |  |  |
 | `token-check` | ➖ no report |  | 0 | 0 |  |  |
@@ -215,11 +220,13 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 
 | Rule | Verdict | False per 1,000 files | Reports | Labeled | Real | Dropped |
 | --- | --- | --- | --- | --- | --- | --- |
+| `write-needs-where` | 🔧 noisy | 6.1 | 19 | 19 | 0% |  |
 | `test-clock` | 🔧 noisy | 3.2 | 27 | 27 | 62% |  |
 | `safe-logs` | 🔧 noisy | 1.6 | 7 | 7 | 28% |  |
 | `secret-compare` | ✅ quiet | 1.0 | 8 | 8 | 62% |  |
 | `token-check` | ✅ quiet | 0.6 | 2 | 2 | 0% |  |
 | `stop-signal` | ✅ quiet | 0.3 | 1 | 1 | 0% |  |
+| `select-columns` | ✅ quiet | 0.3 | 6 | 6 | 83% |  |
 | `plain-http` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
 | `telemetry-keys` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
 | `check-answer` | ➖ no report |  | 0 | 0 |  |  |
@@ -229,9 +236,13 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `guessable-token` | ➖ no report |  | 0 | 0 |  |  |
 | `invisible-characters` | ➖ no report |  | 0 | 0 |  |  |
 | `password-hash` | ➖ no report |  | 0 | 0 |  |  |
+| `pooled-session` | ➖ no report |  | 0 | 0 |  |  |
 | `secret-answer` | ➖ no report |  | 0 | 0 |  |  |
+| `stale-write` | ➖ no report |  | 0 | 0 |  |  |
+| `transaction-handle` | ➖ no report |  | 0 | 0 |  |  |
 
 | Noisy rule | Why it stays on |
 | --- | --- |
+| `write-needs-where` | In Rust all 19 reports are false: 9 write to a table that holds one row, such as the settings of a server, and 10 empty a whole table on purpose, to rebuild or reset it. None of them says so with `WHERE true` or an allow comment, and the file cannot show it. A forgotten `WHERE` looks exactly the same and costs every row of the table, so the rule asks for a word instead of staying silent. |
 | `test-clock` | In Python 3 in 4, and in Rust 3 in 5, make a test slow or flaky, and could poll, wait for a signal or move a clock. The others have nothing to wait for: they let a task queue behind a lock or block on a full pipe, pace a workload, or show that nothing more comes. |
 | `safe-logs` | In Python 2 in 4 are right, and in Rust 2 in 7: they write the whole URL of every request to a log, with any key in its query. The false ones run only in development, or behind a setting whose whole point is to log tokens, and the file with the log line rarely shows that. |
