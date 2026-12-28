@@ -19,7 +19,7 @@ tester.run("require-token-checks", getRule("require-token-checks"), {
       "unverified",
     ],
     // Checked for one token, and read from another.
-    [jose("decodeJwt, jwtVerify", "await jwtVerify(a, key); use(decodeJwt(b).sub);"), "unverified"],
+    [jose("decodeJwt, jwtVerify", "await jwtVerify(a, key, { issuer }); use(decodeJwt(b).sub);"), "unverified"],
     [jose("SignJWT", 'await new SignJWT({ sub: user.id }).setProtectedHeader({ alg: "HS256" }).sign(key);'), "endless"],
     [jose("SignJWT", 'await new SignJWT().setProtectedHeader({ alg: "HS256" }).setSubject(id).sign(key);'), "endless"],
     [jwt("const token = jwt.sign({ id: user.id }, secret);"), "endless"],

@@ -16,7 +16,7 @@ The command-line tools the kits call and agents work with, the same set on macOS
 | `buf` | Lint Protocol Buffers (`.proto`) and fail breaking schema changes ([`kits/go/templates/proto/buf.yaml`](../../go/templates/proto/buf.yaml)). |
 | `sqlc`, `squawk` | Vet SQL queries (`sqlc vet`) and lint PostgreSQL migrations (`squawk`). |
 | `betterleaks`, `osv-scanner` | Find secrets (with [`betterleaks.toml`](../betterleaks.toml)) and scan multi-ecosystem dependency vulnerabilities. |
-| `opengrep` | Follow request input to SSRF and path traversal with the [TypeScript kit's taint rules](../../typescript/coding-kit/README.md#opengrep-taint-rules-). |
+| `opengrep` | Follow request input to SSRF, path traversal and SQL injection with the [TypeScript kit's taint rules](../../typescript/coding-kit/README.md#opengrep-taint-rules-). |
 | `typos`, `lychee`, `rumdl` | Spelling, offline Markdown links, and Markdown linting. |
 | `scc` | Count code. |
 

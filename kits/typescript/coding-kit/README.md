@@ -21,7 +21,7 @@
 - **One root import** — import every config helper directly from `"coding-kit"`; `"coding-kit/plugin"` and `"coding-kit/tsconfig/*"` exist for the tools that load them, `"coding-kit/architecture"` for a boundary test, and `"coding-kit/vite-plus"` for Vite+ repos
 - **100% explicit rule coverage** — completeness-tested against 843 decided Oxlint rules (889 total with deferred framework plugins), 160 `@effect/tsgo` diagnostics, 154 Stylelint rules, 101 `html-validate` rules, and 13 `eslint-plugin-regexp` rules
 - **103 custom Oxlint AST rules** — each stops a bug, a leak or a security hole that upstream rules miss, and [has a page](docs/rules/README.md) with a bad and a good example: security, Hono, Effect, React, TanStack, Next.js, Astro, Drizzle, Zod, tests and core TypeScript
-- **2 Opengrep taint rules** — follow request input across functions and files to an outbound request's host (SSRF) or a `node:fs` path (path traversal), which a rule that reads one file cannot see
+- **3 Opengrep taint rules** — follow request input across functions and files to an outbound request's host (SSRF), a `node:fs` path (path traversal) or the text of a query (SQL injection), which a rule that reads one file cannot see
 - **Reason-enforced exceptions** — `defineCodingKitConfig()` enforces `override({ files, rules, reason })` and `ignorePatterns: [{ files, reason }]`, records exceptions in `settings["coding-kit"].exceptions`, and ships `checkEffectiveConfig()` to verify `oxlint --print-config`
 - **One stack, named keys** — say where code runs (`runtime`), how it is written (`style: "plain" | "effect"`), and what it uses (`frontend`, `framework`, `server`, `schema`); the kit bans every second way. A monorepo lists its `packages` by folder in one root config
 - **Prebuilt zod parsers and Effect decoders** — `coding-kit zod-prebuild` and `coding-kit effect-prebuild` write compiled validators to a source file at build time, so they run without `new Function` on Cloudflare Workers and fast in `bun compile` executables
@@ -321,14 +321,15 @@ export default defineCodingKitConfig({
 
 ## Opengrep Taint Rules 🔍
 
-The Oxlint rules read one file at a time. `opengrep/request-input.yaml` holds two [Opengrep](https://github.com/opengrep/opengrep) taint rules that follow request input through functions and files to the call that misuses it. Request input is Hono's `c.req`, what an Effect `HttpApi` handler receives, a TanStack Start server function's `data`, and a `req` or `request`: a web `Request` (Next.js, Astro, Workers, Bun) or `node:http`'s `req.url`. [Bad and good code for each](docs/opengrep.md).
+The Oxlint rules read one file at a time. `opengrep/request-input.yaml` holds three [Opengrep](https://github.com/opengrep/opengrep) taint rules that follow request input through functions and files to the call that misuses it. Request input is Hono's `c.req`, what an Effect `HttpApi` handler receives, a TanStack Start server function's `data`, and a `req` or `request`: a web `Request` (Next.js, Astro, Workers, Bun) or `node:http`'s `req.url`. [Bad and good code for each](docs/opengrep.md).
 
 | Rule | Reports | Passes |
 | --- | --- | --- |
 | `coding-kit.ssrf` | The input decides where `fetch`, `WebSocket`, `EventSource` or Effect's `HttpClient` connects | A written-out origin or first path segment, `encodeURIComponent`, a check of `url.hostname`, or a helper named like `safeUrl` |
 | `coding-kit.path-traversal` | The input reaches a `node:fs` path, `Bun.file` or `Bun.write` | `path.basename`, a `p.startsWith(root + path.sep)` check, or a helper named like `resolveInside` |
+| `coding-kit.sql-injection` | The input is part of the text that `db.query`, `db.execute`, `sql.raw`, `sql.unsafe` or Prisma's `$queryRawUnsafe` runs | A value beside the text (`$1`, `` sql`… ${id}` ``), `sql.identifier`, and placeholders made from a count (`` ids.map((_, i) => `$${i + 1}`) ``) |
 
-Both also pass input that can't hold an address or a `../`: a number, the key of a fixed table, a value from an allowed list (`if (!ALLOWED.has(x)) return`), a schema such as `z.uuid()` or `z.enum([...])`, or a regex for the whole text, such as `/^[\w-]+$/`.
+All three also pass input that can't hold an address or a `../`: a number, the key of a fixed table, a value from an allowed list (`if (!ALLOWED.has(x)) return`), a schema such as `z.uuid()` or `z.enum([...])`, or a regex for the whole text, such as `/^[\w-]+$/`.
 
 Install Opengrep with the kit's [pinned installers](https://github.com/WolfieLeader/coding-kit/blob/main/kits/repo/tools/README.md), then scan:
 

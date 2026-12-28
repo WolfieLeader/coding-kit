@@ -88,7 +88,7 @@ The kit's own 103 rules, by stack. Each page says why, with a bad and a good exa
 
 | Rule | Severity | In one line | Runs |
 | --- | --- | --- | --- |
-| [`hono-security-and-rpc`](hono-security-and-rpc.md) | 🟠 High | Catches four Hono mistakes: open CORS, swallowed HTTP errors, echoed passwords and removed imports. | Backend (prod) |
+| [`hono-security-and-rpc`](hono-security-and-rpc.md) | 🟠 High | Catches six Hono mistakes: open CORS, an echoed `Origin`, a served project folder, swallowed HTTP errors, echoed passwords and removed imports. | Backend (prod) |
 | [`require-openapi-routes`](require-openapi-routes.md) | ⚪ Low | Write Hono routes with `createRoute`, so each one is checked and documented. | Opt-in (Hono OpenAPI) |
 
 **Also for Hono:** [`no-dropped-check`](no-dropped-check.md), [`no-raw-html-answer`](no-raw-html-answer.md), [`no-sensitive-output`](no-sensitive-output.md), [`require-secure-cookie-flags`](require-secure-cookie-flags.md), [`require-server-input-validation`](require-server-input-validation.md), [`safe-redirect`](safe-redirect.md), [`websocket-server-security`](websocket-server-security.md)

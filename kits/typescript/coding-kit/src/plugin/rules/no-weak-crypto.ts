@@ -15,7 +15,10 @@ import {
   importedName,
   isAstNode,
   isGlobalOrBareIdentifier,
+  isTestFile,
+  isTransparentWrapper,
   nameOf,
+  pickedFrom,
   type ModuleImportTracker,
   resolveBunApi,
   resolveConstExpr,
@@ -254,6 +257,169 @@ function reportFastHash(node: AstNode, values: readonly AstNode[], context: Rule
   context.report({ node, messageId: "fastHash" });
 }
 
+/** The last words of a name that holds a key to sign with: `webhookSecret`, `SIGNING_KEY`. */
+const SIGNING_KEY = /(?:^| )(?:secret|(?:hmac|mac|private|secret|signing|webhook) key)$/;
+/** What is signed goes by these names, and a hash that is a signature by those. */
+const MESSAGES = new Set(["body", "content", "data", "message", "msg", "payload", "raw", "text"]);
+const SIGNS = new Set(["hmac", "mac", "sig", "sign", "signature", "signed", "verify"]);
+/** Mixed into a hash that is stored: with one of these beside the secret nothing is signed. */
+const MIXED_IN = new Set(["nonce", "pepper", "salt"]);
+
+/** Every value in `secret + JSON.stringify(body)`, `` `${secret}${body}` `` and `Buffer.concat([secret, body])`. */
+function joinedParts(value: AstNode, context: RuleContext, depth = 0): readonly AstNode[] {
+  const made = resolveConstExpr(value, context);
+  const split = (parts: readonly (AstNode | null | undefined)[]): readonly AstNode[] =>
+    parts.flatMap((part) => (part == null ? [] : joinedParts(part, context, depth + 1)));
+  if (made === undefined || depth > 5) return [value];
+  if (made.type === "BinaryExpression" && made.operator === "+") return split([made.left, made.right]);
+  if (made.type === "TemplateLiteral" && made.expressions?.length) return split(made.expressions);
+  if (made.type === "CallExpression") {
+    const name = nameOf(made.callee) ?? "";
+    const [first] = made.arguments ?? [];
+    const list = resolveConstExpr(first, context);
+    if (name === "concat" && list?.type === "ArrayExpression") return split(list.elements ?? []);
+    if (first !== undefined && (name === "stringify" || SAME_TEXT.has(name))) return split([first]);
+  }
+  return [value];
+}
+
+/** `sha256(secret + body)` as a signature. The hash of a secret alone, or with a salt, is one to store. */
+function isKeyedHash(node: AstNode, values: readonly AstNode[], context: RuleContext): boolean {
+  const parts = values.flatMap((value) => joinedParts(value, context));
+  const wordsOf = (part: AstNode): string[] => {
+    const value = unwrapExpression(part);
+    const isEither = value?.type === "LogicalExpression";
+    return splitWords(nameOf(isEither ? value.left : value) ?? nameOf(resolveConstExpr(part, context)) ?? "");
+  };
+  if (!parts.some((part) => SIGNING_KEY.test(wordsOf(part).join(" ")))) return false;
+  const messages = parts.filter((part) => {
+    const words = wordsOf(part);
+    const isMixedIn = words.some((word) => MIXED_IN.has(word)) || namesSecret(words.join("_"));
+    return !isMixedIn && !SIGNING_KEY.test(words.join(" ")) && resolveStaticString(part, context) === undefined;
+  });
+  if (messages.length === 0) return false;
+  const isIn = (listed: ReadonlySet<string>, words: readonly string[]): boolean => words.some((w) => listed.has(w));
+  return (
+    messages.some((part) => isIn(MESSAGES, wordsOf(part))) ||
+    namesAround(node, context).some((name) => isIn(SIGNS, splitWords(name)))
+  );
+}
+
+/** SHA-3 keeps part of its state out of the hash, so nobody can add to what it read. */
+const KEEPS_STATE = /^(?:sha3-|shake)/i;
+
+/** `algorithms` are the ones that it can be. */
+function reportKeyedHash(
+  node: AstNode,
+  values: readonly AstNode[],
+  context: RuleContext,
+  algorithms: readonly string[] = [],
+): void {
+  if (algorithms.length > 0 && algorithms.every((name) => KEEPS_STATE.test(name))) return;
+  if (isKeyedHash(node, values, context)) context.report({ node, messageId: "keyedHash" });
+}
+
+/** `sha256(text)` of a package, or of this file. */
+const SHA2_CALL = /^sha_?(?:256|384|512)(?:_?hex)?$/i;
+
+function inspectSha2Call(node: AstNode, context: RuleContext): void {
+  if (!SHA2_CALL.test(nameOf(node.callee) ?? "")) return;
+  const own = calledFunction(node, context);
+  if (own !== undefined && /hmac/i.test(context.sourceCode.getText(own))) return;
+  reportKeyedHash(node, (node.arguments ?? []).slice(0, 1), context);
+}
+
+/** `"salt"`, `Buffer.from("salt")` and `new TextEncoder().encode("salt")`. */
+function isFixedSalt(node: AstNode, salt: AstNode | undefined, context: RuleContext): boolean {
+  const made = resolveConstExpr(salt, context);
+  const encoded = calledName(made) === "encode" ? made?.arguments?.[0] : undefined;
+  return resolveStaticString(encoded ?? salt, context) !== undefined || isStaticZeroOrLiteralIv(node, salt, context);
+}
+
+/** `password` in `importKey("raw", encoder.encode(password), "PBKDF2", …)`, where a key stands for it. */
+function importedKey(key: AstNode | undefined, context: RuleContext): AstNode | undefined {
+  const made = resolveConstExpr(key, context);
+  const call = made?.type === "AwaitExpression" ? unwrapExpression(made.argument) : made;
+  return calledName(call) === "importKey" ? call?.arguments?.[1] : key;
+}
+
+/** `process.env.APP_KEY`, and `APP_KEY` after `const { APP_KEY } = process.env`. */
+function isFromEnv(value: AstNode, context: RuleContext): boolean {
+  const made = pickedFrom(value, context)?.owner ?? resolveConstExpr(value, context);
+  return /\benv\b/.test(context.sourceCode.getText(made));
+}
+
+/**
+ * A salt that is the same for every password. A key from the environment is long, random and only one, so its salt may
+ * be fixed, and so may the one of a code that lives for ten minutes. A test guards nothing.
+ */
+function reportFixedSalt(
+  node: AstNode,
+  password: AstNode | undefined,
+  salt: AstNode | undefined,
+  context: RuleContext,
+): void {
+  if (salt === undefined || isTestFile(context) || !isFixedSalt(node, salt, context)) return;
+  if (password === undefined || isFromEnv(password, context)) return;
+  const isPassword = (name: string): boolean => splitWords(name).some((word) => PASSWORD_WORDS.has(word));
+  if (!holdsPassword(password, context) && !namesAround(node, context).some(isPassword)) return;
+  context.report({ node: salt, messageId: "fixedSalt" });
+}
+
+function optionOf(options: AstNode | undefined, name: string, context: RuleContext): AstNode | undefined {
+  const value = getObjectProperty(resolveConstExpr(options, context), name)?.value;
+  return isAstNode(value) ? value : undefined;
+}
+
+const ARGON2_PACKAGES = new Set(["@node-rs/argon2", "argon2"]);
+
+/** NIST SP 800-63B and OWASP ask for tokens that nobody can guess: 128 bits are out of reach, and 64 are not. */
+const MIN_TOKEN_BYTES = 16;
+/** Calls on random bytes, or around them, that give the same bytes as text. */
+const TO_TEXT = new Set([...SAME_TEXT, "replaceAll", "replace", "slice", "toBase64", "toHex", "toUpperCase"]);
+
+/** `lockToken` tells two workers apart, and `syncToken` two states of a list. Neither lets anyone in. */
+const TELLS_APART = /(?:^| )(?:fencing|lease|lock|sync) token$/;
+
+/** `token` in `` const token = `t_${randomBytes(8).toString("hex")}` ``, or the function or the property that gives it. */
+function heldName(node: AstNode, context: RuleContext): string | undefined {
+  let at = node;
+  for (let { parent } = at; parent != null; { parent } = at) {
+    const isCall = parent.type === "CallExpression" && TO_TEXT.has(nameOf(parent.callee) ?? "");
+    const isJoin = parent.type === "TemplateLiteral" || (parent.type === "BinaryExpression" && parent.operator === "+");
+    if (isJoin) {
+      // Two short parts can make one that is long enough.
+      const rest = context.sourceCode.getText(parent).replace(context.sourceCode.getText(at), "");
+      if (/random|uuid|nanoid/i.test(rest)) return undefined;
+    }
+    const isSame = isTransparentWrapper(parent) || (parent.type === "MemberExpression" && parent.object === at);
+    if (!isCall && !isJoin && !isSame) break;
+    at = parent;
+  }
+  const { parent } = at;
+  if (parent?.type === "VariableDeclarator") return nameOf(parent.id);
+  if (parent?.type === "AssignmentExpression") return nameOf(parent.left);
+  if (parent?.type === "Property" || parent?.type === "PropertyDefinition") return getPropertyName(parent.key);
+  const isReturned =
+    parent?.type === "ReturnStatement" || (parent?.type === "ArrowFunctionExpression" && parent.body === at);
+  if (!isReturned) return undefined;
+  const fn = enclosingFunction(at);
+  return nameOf(bindingOf(fn)) ?? getPropertyName(fn?.parent?.key);
+}
+
+function reportShortRandom(node: AstNode, context: RuleContext): void {
+  const bytes = byteLength(node, context)?.value;
+  if (typeof bytes !== "number" || bytes >= MIN_TOKEN_BYTES || isTestFile(context)) return;
+  const words = splitWords(heldName(node, context) ?? "");
+  // A password goes into a slow hash, and nobody gets to try millions of them.
+  const isSecret = namesSecret(words.join("_")) && !words.some((word) => PASSWORD_WORDS.has(word));
+  if (TELLS_APART.test(words.join(" "))) return;
+  if (!isSecret && !/(?:^| )session id$/.test(words.join(" "))) return;
+  // The token of a ping, `{ type: PING, token: randomBytes(8) }`, stays bytes and only comes back.
+  if (node.parent?.type === "Property" && words.join(" ") === "token") return;
+  context.report({ node, messageId: "shortRandom", data: { bytes: String(bytes) } });
+}
+
 function reportOldTls(node: AstNode, value: AstNode | null | undefined, context: RuleContext): void {
   const version = resolveStaticString(value, context);
   if (version !== undefined && OLD_TLS_VERSIONS.has(version)) {
@@ -391,13 +557,19 @@ export const noWeakCrypto: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Disallow broken cryptographic primitives: MD5/SHA-1 hashes, a fast hash of a password, ECB/DES/RC4 ciphers, deprecated `createCipher`, static literal/zero IVs, RSA and DSA keys under 2048 bits, and TLS 1.0/1.1.",
+        "Disallow broken cryptographic primitives: MD5/SHA-1 hashes, a fast hash of a password, `sha256(secret + body)` as a signature, a salt written in the code, tokens under 16 random bytes, ECB/DES/RC4 ciphers, deprecated `createCipher`, static literal/zero IVs, RSA and DSA keys under 2048 bits, and TLS 1.0/1.1.",
     },
     messages: {
       weakHash:
         "`{{algorithm}}` is broken: someone can make other input with the same hash, or guess what went in. Use `sha256` or `sha512` for signatures and tokens, and `crypto.argon2` / `scrypt` (`Bun.password` on Bun) for passwords.",
       fastHash:
         "This hash is made to be fast: with a leaked table, one graphics card tries billions of passwords a second. Use a slow one for passwords: `crypto.argon2` or `scrypt` (`Bun.password` on Bun).",
+      keyedHash:
+        'A hash over a secret and a message is no signature: with SHA-256, who sees one can add to the message and sign that too, without the secret. Use HMAC: `createHmac("sha256", secret).update(body)`.',
+      fixedSalt:
+        "With a salt that is written in the code, equal passwords get equal hashes, and one table of guesses opens every account. Make one for each password, and store it beside the hash: `randomBytes(16)`.",
+      shortRandom:
+        "{{bytes}} random bytes are too few for a secret: someone who can try often enough finds one. Use at least 16: `randomBytes(32)`.",
       weakCipher:
         "Cipher `{{algorithm}}` is insecure (ECB leaks patterns; DES/RC4 are broken). Use authenticated encryption such as `aes-256-gcm` or `chacha20-poly1305`.",
       deprecatedCreateCipher:
@@ -474,8 +646,16 @@ export const noWeakCrypto: RuleModule = {
           inspectNodeCryptoCall(node, resolved.name, resolved.args, context);
           return;
         }
+        inspectSha2Call(node, context);
         const args = node.arguments ?? [];
         const callee = unwrapExpression(node.callee);
+        const { from = "", name = "" } = importedName(callee, context) ?? {};
+        if (ARGON2_PACKAGES.has(from) && /(?:^|\.)hash(?:Raw)?(?:Sync)?$/.test(name)) {
+          reportFixedSalt(node, args[0], optionOf(args[1], "salt", context), context);
+        }
+        if (getMemberPropertyName(callee) === "getRandomValues" && isWebCrypto(callee?.object)) {
+          reportShortRandom(node, context);
+        }
         if (callee?.type === "MemberExpression" && isSubtleCryptoObject(callee.object, subtleNames, context)) {
           inspectSubtleCryptoCall(node, getMemberPropertyName(callee), args, context);
         }
@@ -500,10 +680,14 @@ function inspectBunHasher(
   context: RuleContext,
 ): void {
   if (bunClass === undefined) return;
-  const algorithm =
-    bunClass === "CryptoHasher" ? resolveStaticStringValues(args[0], context).find((a) => isWeakHashName(a)) : bunClass;
+  const algorithms = bunClass === "CryptoHasher" ? resolveStaticStringValues(args[0], context) : [bunClass];
+  const algorithm = algorithms.find((a) => isWeakHashName(a));
   if (algorithm === undefined) {
-    reportFastHash(node, [...args.slice(1, 2), ...hashedValues(node, context)], context);
+    const values = hashedValues(node, context);
+    reportFastHash(node, [...args.slice(1, 2), ...values], context);
+    // `new Bun.CryptoHasher("sha256", key)` is an HMAC.
+    if (node.type === "CallExpression" || args.length < 2)
+      reportKeyedHash(node, [...args.slice(1, 2), ...values], context, algorithms);
   } else if (guardsSecret(node, context)) {
     context.report({ node, messageId: "weakHash", data: { algorithm } });
   }
@@ -511,15 +695,31 @@ function inspectBunHasher(
 
 function inspectNodeCryptoCall(node: AstNode, cryptoFn: string, args: readonly AstNode[], context: RuleContext): void {
   if (cryptoFn === "createHash" || cryptoFn === "createHmac" || cryptoFn === "hash") {
-    const weak = resolveStaticStringValues(args[0], context).find((a) => isWeakHashName(a));
+    const algorithms = resolveStaticStringValues(args[0], context);
+    const weak = algorithms.find((a) => isWeakHashName(a));
     if (weak === undefined) {
-      reportFastHash(node, cryptoFn === "hash" ? args.slice(1, 2) : hashedValues(node, context), context);
+      const values = cryptoFn === "hash" ? args.slice(1, 2) : hashedValues(node, context);
+      reportFastHash(node, values, context);
+      if (cryptoFn !== "createHmac") reportKeyedHash(node, values, context, algorithms);
     } else if (cryptoFn === "createHmac" || guardsSecret(node, context)) {
       context.report({ node, messageId: "weakHash", data: { algorithm: weak } });
     }
     return;
   }
+  if (cryptoFn === "randomBytes" || cryptoFn === "getRandomValues") {
+    reportShortRandom(node, context);
+    return;
+  }
+  if (cryptoFn === "scrypt" || cryptoFn === "scryptSync") {
+    reportFixedSalt(node, args[0], args[1], context);
+    return;
+  }
+  if (cryptoFn === "argon2" || cryptoFn === "argon2Sync") {
+    reportFixedSalt(node, optionOf(args[1], "message", context), optionOf(args[1], "nonce", context), context);
+    return;
+  }
   if (cryptoFn === "pbkdf2" || cryptoFn === "pbkdf2Sync") {
+    reportFixedSalt(node, args[0], args[1], context);
     const weak = resolveStaticStringValues(args[4], context).find((a) => isWeakHashName(a));
     if (weak !== undefined) {
       context.report({ node, messageId: "weakHash", data: { algorithm: weak } });
@@ -560,14 +760,20 @@ function inspectSubtleCryptoCall(
   context: RuleContext,
 ): void {
   if (method === "digest") {
-    const weak = getSubtleAlgorithmNames(args[0], context).find((a) => isWeakHashName(a));
+    const algorithms = getSubtleAlgorithmNames(args[0], context);
+    const weak = algorithms.find((a) => isWeakHashName(a));
     if (weak === undefined) {
       reportFastHash(node, args.slice(1, 2), context);
+      reportKeyedHash(node, args.slice(1, 2), context, algorithms);
     } else if (guardsSecret(node, context)) {
       context.report({ node, messageId: "weakHash", data: { algorithm: weak } });
     }
   } else if (method === "generateKey") {
     reportShortKey(node, args[0], context);
+  } else if (method === "deriveKey" || method === "deriveBits") {
+    if (isPbkdf2(args[0], context)) {
+      reportFixedSalt(node, importedKey(args[1], context), optionOf(args[0], "salt", context), context);
+    }
   } else if (method === "encrypt") {
     const algoObj = resolveConstExpr(args[0], context);
     if (algoObj?.type === "ObjectExpression") {

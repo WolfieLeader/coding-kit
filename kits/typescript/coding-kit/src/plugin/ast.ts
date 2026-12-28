@@ -670,6 +670,49 @@ export function getRootIdentifierName(node: AstNode | null | undefined): string 
   return getIdentifierName(current);
 }
 
+/**
+ * Where a name that a pattern takes out of an object comes from: `origin` and `headers` for the `site` in
+ * `const { origin: site } = req.headers`, and in `({ headers: { origin: site } }) => …`. No name that is written again.
+ */
+export function pickedFrom(
+  node: AstNode | null | undefined,
+  context: RuleContext,
+): { readonly key: string; readonly ownerName?: string | undefined; readonly owner?: AstNode | undefined } | undefined {
+  const target = unwrapExpression(node);
+  const variable = target?.type === "Identifier" ? findVariable(target, context) : undefined;
+  const name = variable?.defs?.[0]?.name;
+  // `{ origin = "*" }`.
+  const property = name?.parent?.type === "AssignmentPattern" ? name.parent.parent : name?.parent;
+  const pattern = property?.type === "Property" ? property.parent : undefined;
+  const key = pattern?.type === "ObjectPattern" ? getPropertyName(property?.key, property?.computed) : undefined;
+  if (key === undefined || variable?.references.some((ref) => ref.init !== true && ref.isWrite?.() === true) === true) {
+    return undefined;
+  }
+  const holder = pattern?.parent;
+  if (holder?.type === "Property") return { key, ownerName: getPropertyName(holder.key, holder.computed) };
+  const owner = holder?.type === "VariableDeclarator" ? resolveConstExpr(holder.init, context) : undefined;
+  return { key, ownerName: nameOf(owner), owner };
+}
+
+/** `b` in `a.b` and in `{ b: 1 }`: the name of a part, and not the variable `b`. */
+export function isPartName(node: AstNode): boolean {
+  const { parent } = node;
+  return parent != null && parent.computed !== true && (parent.property === node || parent.key === node);
+}
+
+/** Whether the code of a file has this text, and not only a comment in it. */
+export function mentionsInCode(pattern: RegExp, context: RuleContext): boolean {
+  const { text } = context.sourceCode;
+  if (!pattern.test(text)) return false;
+  let code = "";
+  let at = 0;
+  for (const { range } of context.sourceCode.getAllComments()) {
+    code += `${text.slice(at, range[0])} `;
+    [, at] = range;
+  }
+  return pattern.test(code + text.slice(at));
+}
+
 const GLOBAL_RECEIVERS = new Set(["globalThis", "window", "self"]);
 
 /** Walk a Pattern (Identifier, AssignmentPattern, RestElement, Object/ArrayPattern) for bound names. */

@@ -201,7 +201,10 @@ forms("require-token-checks", {
     unverified: [
       jose("decodeJwt", "export const signIn = (idToken: string) => findUser(decodeJwt(idToken).sub);"),
       jose("decodeJwt", "verifyCsrf(token); use(decodeJwt(token).sub);"),
-      jose("decodeJwt, jwtVerify", "try { await jwtVerify(token, key); } catch {} use(decodeJwt(token).sub);"),
+      jose(
+        "decodeJwt, jwtVerify",
+        "try { await jwtVerify(token, key, { issuer }); } catch {} use(decodeJwt(token).sub);",
+      ),
       jwt(
         "app.use((req, res, next) => { const user = jwt.decode(req.cookies.session); if (!user) return res.sendStatus(401); return next(); });",
       ),
@@ -237,11 +240,11 @@ forms("require-token-checks", {
     jose("decodeJwt", "export const profile = ({ account }) => decodeJwt(account.id_token).sub;"),
     jose(
       "decodeJwt, jwtVerify",
-      "const read = async (token) => { try { await jwtVerify(token, key); } catch { return null; } return decodeJwt(token).sub; };",
+      "const read = async (token) => { try { await jwtVerify(token, key, { issuer }); } catch { return null; } return decodeJwt(token).sub; };",
     ),
     jose(
       "decodeJwt, jwtVerify",
-      "const read = async (token) => { try { await jwtVerify(token, key); return decodeJwt(token).sub; } catch { log(); } };",
+      "const read = async (token) => { try { await jwtVerify(token, key, { issuer }); return decodeJwt(token).sub; } catch { log(); } };",
     ),
     jwt(
       "const keyOf = async (token) => { const { header } = jwt.decode(token, { complete: true }); return jwks.getSigningKey(header.kid); };",

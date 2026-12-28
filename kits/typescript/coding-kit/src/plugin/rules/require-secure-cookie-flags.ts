@@ -1,9 +1,12 @@
 import {
+  findVariable,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
   getPropertyName,
   getStringValue,
+  hasSpreadElement,
+  importedName,
   isAstNode,
   nameOf,
   resolveConstExpr,
@@ -55,53 +58,92 @@ function isInvalidSameSite(node: AstNode | null | undefined, context: RuleContex
   return false;
 }
 
+interface CookieFlags {
+  /** The last value of each option, also from the objects of this file that are spread into it. */
+  readonly values: ReadonlyMap<string, AstNode>;
+  /** Another file, or the running app, adds options that nobody sees here. */
+  readonly hasUnseen: boolean;
+}
+
+/** They write into the object that they get first. */
+const WRITES_INTO = /^(?:assign|default|define|extend|merge)/;
+
+/** `base.httpOnly = true` and `Object.assign(base, flags)`, on a line of its own. */
+function isChangedLater(name: AstNode | null | undefined, context: RuleContext): boolean {
+  const variable = name?.type === "Identifier" ? findVariable(name, context) : undefined;
+  return (variable?.references ?? []).some(({ identifier }) => {
+    const { parent } = identifier;
+    if (parent?.type === "CallExpression") {
+      return parent.arguments?.[0] === identifier && WRITES_INTO.test(nameOf(parent.callee) ?? "");
+    }
+    return parent?.type === "MemberExpression" && parent.parent?.type === "AssignmentExpression";
+  });
+}
+
+/** What `{ ...base, secure: true }` holds. */
+function readFlags(options: AstNode, context: RuleContext, depth = 0): CookieFlags {
+  const values = new Map<string, AstNode>();
+  let hasUnseen = false;
+  for (const { type, argument, key, computed, value } of options.properties ?? []) {
+    if (type !== "SpreadElement") {
+      const name = getPropertyName(key, computed);
+      if (name !== undefined && isAstNode(value)) values.set(name, value);
+      continue;
+    }
+    const spread = resolveConstExpr(argument, context);
+    // `const base = { ...base }` leads back to itself.
+    if (spread?.type !== "ObjectExpression" || depth > 4 || isChangedLater(unwrapExpression(argument), context)) {
+      hasUnseen = true;
+      continue;
+    }
+    const inner = readFlags(spread, context, depth + 1);
+    hasUnseen ||= inner.hasUnseen;
+    for (const [name, given] of inner.values) values.set(name, given);
+  }
+  return { values, hasUnseen };
+}
+
 function missingCookieFlagsFromObject(
   optionsNode: AstNode | undefined,
   context: RuleContext,
   signsIn: boolean,
 ): string[] {
   const obj = resolveConstExpr(optionsNode, context);
-  if (obj?.type !== "ObjectExpression") return [];
-  const spreads = (obj.properties ?? []).filter((p) => p.type === "SpreadElement");
-  const hasSpread = spreads.length > 0;
+  if (obj?.type !== "ObjectExpression" || isChangedLater(unwrapExpression(optionsNode), context)) return [];
+  const { values, hasUnseen } = readFlags(obj, context);
 
   const missing: string[] = [];
-  const httpOnly = getObjectProperty(obj, "httpOnly");
-  const secure = getObjectProperty(obj, "secure");
-  const sameSite = getObjectProperty(obj, "sameSite");
+  const secure = values.get("secure");
+  const sameSite = values.get("sameSite");
 
-  const httpOnlyBool =
-    httpOnly !== undefined && isAstNode(httpOnly.value) ? resolveStaticBoolean(httpOnly.value, context) : undefined;
-  const secureBool =
-    secure !== undefined && isAstNode(secure.value) ? resolveStaticBoolean(secure.value, context) : undefined;
+  const httpOnlyBool = resolveStaticBoolean(values.get("httpOnly"), context);
+  const secureBool = resolveStaticBoolean(secure, context);
   const explicitHttpOnlyFalse = httpOnlyBool === false;
-  const explicitSecureTrue = secureBool === true;
   const explicitSecureFalse = secureBool === false;
-  const explicitSameSiteInvalid =
-    sameSite !== undefined && isAstNode(sameSite.value) && isInvalidSameSite(sameSite.value, context);
-  const explicitSameSiteSafe =
-    sameSite !== undefined && isAstNode(sameSite.value) && isExplicitSameSiteSafe(sameSite.value, context);
+  const explicitSameSiteInvalid = isInvalidSameSite(sameSite, context);
 
   // A page script reads some cookies on purpose, a CSRF token or a theme, and their code says so with
   // `httpOnly: false`, `secure: true` and `sameSite`. It has no business with the one that signs someone in.
   // `{ ...cookieOptions, httpOnly: false }` takes the other two from the project's own defaults, unless this file shows
   // that they aren't there.
-  const areDefaultsSafe = spreads.every(({ argument }) => {
-    const defaults = resolveConstExpr(argument, context);
-    if (defaults?.type !== "ObjectExpression") return true;
-    return ["secure", "sameSite"].every((name) => getObjectProperty(defaults, name) !== undefined);
-  });
-  const isSpreadSafe = hasSpread && areDefaultsSafe && secure === undefined && sameSite === undefined;
+  const isOwn = (name: string): boolean => getObjectProperty(obj, name) !== undefined;
+  const isSpreadSafe =
+    hasSpreadElement(obj) &&
+    !isOwn("secure") &&
+    !isOwn("sameSite") &&
+    (hasUnseen || (secure !== undefined && sameSite !== undefined));
   const isReadOnPurpose =
-    !signsIn && explicitHttpOnlyFalse && (isSpreadSafe || (explicitSecureTrue && explicitSameSiteSafe));
+    !signsIn &&
+    explicitHttpOnlyFalse &&
+    (isSpreadSafe || (secureBool === true && isExplicitSameSiteSafe(sameSite, context)));
 
-  if (!isReadOnPurpose && (explicitHttpOnlyFalse || (!hasSpread && httpOnly === undefined))) {
+  if (!isReadOnPurpose && (explicitHttpOnlyFalse || (!hasUnseen && !values.has("httpOnly")))) {
     missing.push("httpOnly: true");
   }
-  if (explicitSecureFalse || (!hasSpread && secure === undefined)) {
+  if (explicitSecureFalse || (!hasUnseen && secure === undefined)) {
     missing.push("secure: true");
   }
-  if (explicitSameSiteInvalid || (!hasSpread && sameSite === undefined)) {
+  if (explicitSameSiteInvalid || (!hasUnseen && sameSite === undefined)) {
     missing.push('sameSite: "Lax" | "Strict"');
   }
   return missing;
@@ -218,6 +260,16 @@ function isNextCookieSetCall(callee: AstNode, context: RuleContext): boolean {
   return isCookiesCall(store?.type === "AwaitExpression" ? unwrapExpression(store.argument) : store);
 }
 
+/**
+ * They write a `Set-Cookie` text from a name, a value and options. A `serialize` of another library or of this project
+ * can have the flags in it: `lucia.createSessionCookie(id).serialize()`.
+ */
+const COOKIE_WRITERS: ReadonlyMap<string, RegExp> = new Map([
+  ["cookie", /^(?:default\.)?(?:serialize|stringifySetCookie)$/],
+  ["hono/cookie", /^generateCookie$/],
+  ["hono/utils/cookie", /^serialize$/],
+]);
+
 type CheckOptions = (optsNode: AstNode | undefined, at?: AstNode) => void;
 
 /** Next.js sets no flag, and most of these cookies hold a choice, so only one that signs someone in counts. */
@@ -282,8 +334,39 @@ export const requireSecureCookieFlags: RuleModule = {
     schema: [],
   },
   create(context) {
+    /** The options of one cookie, or none; `at` is where to report that there are none. */
+    const checkOptions = (optsNode: AstNode | undefined, at: AstNode, names: readonly string[]): void => {
+      if (optsNode === undefined) {
+        context.report({
+          node: at,
+          messageId: "missingFlags",
+          data: { missing: 'httpOnly: true, secure: true, sameSite: "Lax" | "Strict"' },
+        });
+        return;
+      }
+      if (isCookieDeletionOptions(optsNode, context)) return;
+      const signsIn = names.some((name) => SIGNS_IN.test(name)) && !names.some((name) => CSRF.test(name));
+      const missing = missingCookieFlagsFromObject(optsNode, context, signsIn);
+      if (missing.length > 0) {
+        context.report({ node: optsNode, messageId: "missingFlags", data: { missing: missing.join(", ") } });
+      }
+    };
+
     const checkHeader = (item: AstNode): void => {
       const header = resolveConstExpr(item, context);
+      const { from = "", name = "" } =
+        (header?.type === "CallExpression" ? importedName(header.callee, context) : undefined) ?? {};
+      if (header !== undefined && COOKIE_WRITERS.get(from)?.test(name) === true) {
+        const [first, second, options] = header.arguments ?? [];
+        // `stringifySetCookie({ name, value, httpOnly: true })`.
+        const isObject = resolveConstExpr(first, context)?.type === "ObjectExpression";
+        const value = isObject ? cookieField(first, "value", context) : second;
+        const names = first === undefined ? [] : [cookieName(first, context)];
+        if (!holdsNoSecret(resolveStaticString(value, context), names)) {
+          checkOptions(isObject ? first : options, item, names);
+        }
+        return;
+      }
       const text = getHeaderStaticParts(header);
       if (text === undefined) return;
       const isFixed = resolveStaticString(item, context) !== undefined;
@@ -310,26 +393,12 @@ export const requireSecureCookieFlags: RuleModule = {
         const args = node.arguments ?? [];
         // `setCookie(c, "session", id, ...)`, `setCookie("session", id, ...)`, or a constant that holds the name.
         const names = args.slice(0, 2).map((arg) => cookieName(arg, context));
-        const signsIn = (): boolean => {
-          return names.some((name) => SIGNS_IN.test(name)) && !names.some((name) => CSRF.test(name));
-        };
-        const checkOptsObject = (optsNode: AstNode | undefined, at: AstNode = node): void => {
+        const checkOptsObject: CheckOptions = (optsNode, at) => {
           const isSigned = nameOf(node.callee) === "setSignedCookie";
           const valueAt = isSigned ? 2 : (optsNode === undefined ? args.length : args.indexOf(optsNode)) - 1;
-          if (at === node && holdsNoSecret(resolveStaticString(args[valueAt], context), names)) return;
-          if (optsNode === undefined) {
-            context.report({
-              node: at,
-              messageId: "missingFlags",
-              data: { missing: 'httpOnly: true, secure: true, sameSite: "Lax" | "Strict"' },
-            });
-            return;
-          }
-          if (isCookieDeletionOptions(optsNode, context)) return;
-          const missing = missingCookieFlagsFromObject(optsNode, context, signsIn());
-          if (missing.length > 0) {
-            context.report({ node: optsNode, messageId: "missingFlags", data: { missing: missing.join(", ") } });
-          }
+          // One of several cookies in a list has its value beside its options, and not here.
+          if (at === undefined && holdsNoSecret(resolveStaticString(args[valueAt], context), names)) return;
+          checkOptions(optsNode, at ?? node, names);
         };
 
         const callee = unwrapExpression(node.callee);
