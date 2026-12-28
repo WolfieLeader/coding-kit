@@ -20,9 +20,9 @@
 #      views, no SET EXPRESSION, no DELETE or UPDATE without a WHERE, no table
 #      rewrite before PostgreSQL 19, a search_path on every SECURITY DEFINER
 #      function, no grant to PUBLIC, no TRUNCATE, no new role with SUPERUSER
-#      or BYPASSRLS, no policy that opens every row to every role, no lock on
-#      a whole table, and no SQL these checks cannot read. TRUNCATE ... CASCADE
-#      and ALTER ROLE are squawk's to report.
+#      or BYPASSRLS, no policy that opens every row to every role, no lock
+#      that stops every write to a table, and no SQL these checks cannot read.
+#      TRUNCATE ... CASCADE and ALTER ROLE are squawk's to report.
 #      Both read the statements in a DO block like any other. ENABLE ROW LEVEL
 #      SECURITY, REVOKE and ENABLE ALWAYS TRIGGER pass on an object the same
 #      file creates: no client uses it yet.
@@ -85,8 +85,8 @@ grant_to_public="PUBLIC is every role, also the ones made later: grant to the ro
 truncate_message="TRUNCATE empties the table past row-level security and its DELETE triggers: write DELETE with a WHERE, or WHERE true when every row is meant"
 role_bypasses_rls="a role with SUPERUSER or BYPASSRLS reads and writes every row whatever the policies say: write a policy for the role instead"
 open_rls_policy="this policy opens every row to every role, for more than reading: write the condition a row must meet, or name the one role that needs every row in TO, and write FOR SELECT when anyone may read the table"
-locks_whole_table="this blocks reads and writes of the whole table until the migration commits: let each statement take the lock it needs, and make an UNLOGGED table as a new one"
-unread_sql="these checks cannot see what this runs or shows: write a DO block's statements out instead of EXECUTE, a trigger instead of a rule, and a view with security_invoker = true or a table instead of a materialized view"
+locks_whole_table="every write to the table waits until the migration commits, and in ACCESS EXCLUSIVE mode, the default, every read too: let each statement take the lock it needs, and make an UNLOGGED table as a new one"
+unread_sql="these checks cannot see what this runs or shows: write a DO block's statements out in PL/pgSQL, with no EXECUTE and no U&'' string, a trigger instead of a rule, and a view with security_invoker = true or a table instead of a materialized view"
 
 while [ "$#" -gt 0 ]; do
 	case $1 in
@@ -226,12 +226,40 @@ text='
 # unwrap prints a file with each DO block replaced by the statements in it
 # that change the schema or its rows, each at its own place:
 #   DO $$ BEGIN DROP TABLE a; END $$;   ->   DO'';       DROP TABLE a;
-# It writes where each EXECUTE of a string starts and ends to dynamics.
+# It writes where each DO block it cannot read, one in another language or in
+# Unicode escapes, and each EXECUTE of a string starts and ends to dynamics.
 unwrap() {
-	# The blocks' bodies alone, for squawk to split into words.
 	LC_ALL=C awk -v file="$1" "$text"'
+		function flush() {
+			if (unread) print began "\t" ended
+			unread = 0
+		}
 		BEGIN { src = slurp(file) }
-		/^  [A-Z_]+@/ { block = $1 ~ /^DO@/ }
+		/^  [A-Z_]+@/ {
+			flush()
+			block = $1 ~ /^DO@/
+			began = span($1)
+			ended = at[2]
+		}
+		!block { next }
+		/^    [A-Z_]+@/ { language = $1 ~ /^DO_LANGUAGE@/ }
+		/^    SEMICOLON@/ { ended = span($1) }
+		/^      UNICODE_ESC_STRING@/ { unread = 1 }
+		language && /^      (LANGUAGE_REF|LITERAL)@/ {
+			from = span($1)
+			if (tolower(substr(src, from + 1, at[2] - from)) !~ /^["\047]?(plpgsql|sql)["\047]?$/) unread = 1
+		}
+		END { flush() }' "$work/parse" >"$work/dynamics"
+	# The bodies of the other blocks alone, for squawk to split into words.
+	LC_ALL=C awk -v file="$1" -v dynamics="$work/dynamics" "$text"'
+		BEGIN {
+			src = slurp(file)
+			while ((getline line <dynamics) > 0) {
+				sub(/\t.*/, "", line)
+				unread[line] = 1
+			}
+		}
+		/^  [A-Z_]+@/ { block = $1 ~ /^DO@/ && !(span($1) in unread) }
 		block && $1 ~ /^(DOLLAR_QUOTED_|ESC_)?STRING@/ {
 			from = span($1)
 			body = substr(src, from + 1, at[2] - from)
@@ -279,7 +307,7 @@ unwrap() {
 		}
 		dynamic {
 			if (word != ";" && word != "LOOP") next
-			print executed "\t" from >dynamics
+			print executed "\t" from >>dynamics
 			dynamic = 0
 		}
 		inside {
@@ -444,7 +472,7 @@ statements() {
 			if (kind == "TRUNCATE" && !cascade) report(line, "truncate", m_truncate)
 			if (bypass && kind ~ /^CREATE_/) report(line, "role-bypasses-rls", m_bypass)
 			if (kind == "CREATE_POLICY" && always && everyone && !reads && !restrictive) report(line, "open-rls-policy", m_open)
-			if (kind == "LOCK" || (kind == "ALTER_TABLE" && logged)) report(line, "locks-whole-table", m_locks)
+			if ((kind == "LOCK" && !shares) || (kind == "ALTER_TABLE" && logged)) report(line, "locks-whole-table", m_locks)
 			if (kind ~ /^CREATE_(RULE|MATERIALIZED_VIEW)$/) report(line, "unread-sql", m_unread)
 			kind = ""
 		}
@@ -471,7 +499,7 @@ statements() {
 			began = span[1]
 			ended = span[2]
 			line = line_at(began + 0)
-			definer = pinned = public = bypass = logged = cascade = 0
+			definer = pinned = public = bypass = logged = shares = cascade = 0
 			always = reads = restrictive = 0
 			everyone = 1 # A policy with no TO is for PUBLIC.
 			concurrent = whole = full = setexpression = watch = 0
@@ -482,6 +510,8 @@ statements() {
 		$1 ~ /^SECURITY_DEFINER_FUNC_OPTION@/ { definer = 1 }
 		$1 ~ /^SET_SCHEMA_VALUE@/ { pinned = 1 }
 		$1 ~ /^SET_(UN)?LOGGED@/ { logged = 1 }
+		# The modes that let others write: the rest conflict with the ROW EXCLUSIVE lock of every write.
+		$1 ~ /^(ACCESS_SHARE|ROW_SHARE|ROW_EXCLUSIVE|SHARE_UPDATE_EXCLUSIVE)@/ { shares = 1 }
 		$1 ~ /^CASCADE@/ { cascade = 1 }
 		$1 ~ /^POLICY_ROLES@/ { everyone = 0 }
 		$1 ~ /^POLICY_COMMAND_SELECT@/ { reads = 1 }
@@ -493,7 +523,8 @@ statements() {
 		token[1] == "IDENT" {
 			match($0, /^ */)
 			if (up[RLENGTH - 6] == "CONFIG_PARAMETER_REF") {
-				parameter = tolower(ident())
+				# The end of a dotted name, app.search_path, is a setting of an application.
+				parameter = previous == "DOT" ? "" : tolower(ident())
 				if (parameter == "search_path") pinned = 1
 			}
 			if (up[RLENGTH - 2] == "ROLE_OPTION_GENERIC" && ident() ~ /^(superuser|bypassrls)$/) bypass = 1
@@ -630,7 +661,7 @@ while IFS= read -r file; do
 	case $file in */migration.sql)
 		# Drizzle's migrator reads no goose annotation, and this mark is the kit's.
 		drizzle=1
-		notx=$(awk '{ sub(/[ \t\r]+$/, ""); print /^-- (coding-kit|squawk): no-transaction$/ ? 1 : 0; exit }' "$file")
+		notx=$(awk 'NR == 1 { sub(/[ \t\r]+$/, ""); marked = /^-- (coding-kit|squawk): no-transaction$/ } END { print marked + 0 }' "$file")
 		;;
 	esac
 	if [ "$down" -gt 0 ]; then

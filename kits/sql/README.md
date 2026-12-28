@@ -49,7 +49,7 @@ migrations/00012_drafts.sql | truncate | TRUNCATE drafts
 drizzle/20260302090000_notes/migration.sql | ban-drop-column | ALTER TABLE orders DROP COLUMN note
 ```
 
-- An entry is `<migration> | <rule> | <statement>`: the path and the rule as the script prints them, and the whole statement. Spaces, line breaks and the last `;` don't count. For a statement in a `DO` block write that statement, and for `unread-sql` the `EXECUTE` with its string.
+- An entry is `<migration> | <rule> | <statement>`: the path and the rule as the script prints them, and the whole statement. Spaces, line breaks and the last `;` don't count. For a statement in a `DO` block write that statement, and for `unread-sql` the `EXECUTE` with its string, or the whole `DO` when the block itself is what the checks cannot read.
 - It excuses one rule, one of this kit's or one of `squawk`'s, on that statement alone. No entry turns a rule off.
 - **An entry that excuses nothing fails.** When the statement changes, somebody reads it again.
 - A finding on a whole file (`squawk-ignore`, `no-down`, `migration-version`, the history checks) takes no exception.
@@ -127,13 +127,13 @@ The kit's own checks are in [checks.yaml](checks.yaml), and [RULES.md](RULES.md)
 | [`set-expression`](RULES.md#set-expression) | `ALTER COLUMN ... SET EXPRESSION` |
 | [`view-security-invoker`](RULES.md#view-security-invoker) | a `CREATE VIEW` without `WITH (security_invoker = true)`, or an `ALTER` that turns it off, which checks the view owner's permissions and row-level security instead of the caller's |
 | [`all-rows`](RULES.md#all-rows) | a `DELETE` or an `UPDATE` with no `WHERE` of its own, also inside a `WITH` or a `DO` block. Write `WHERE true` when every row is meant |
-| [`definer-search-path`](RULES.md#definer-search-path) | a `SECURITY DEFINER` function or procedure with no `SET search_path` of its own. Each function is read alone, so one that has it hides no other |
+| [`definer-search-path`](RULES.md#definer-search-path) | a `SECURITY DEFINER` function or procedure with no `SET search_path` of its own (`SET app.search_path` is another setting). Each function is read alone, so one that has it hides no other |
 | [`grant-to-public`](RULES.md#grant-to-public) | a `GRANT ... TO PUBLIC`, also in `ALTER DEFAULT PRIVILEGES` |
 | [`truncate`](RULES.md#truncate) | `TRUNCATE` with no `CASCADE` (`squawk`'s `ban-truncate-cascade` reports the rest) |
 | [`role-bypasses-rls`](RULES.md#role-bypasses-rls) | `CREATE ROLE` (or `USER`, `GROUP`) with `SUPERUSER` or `BYPASSRLS` (`squawk`'s `ban-alter-role-options` reports `ALTER ROLE`) |
 | [`open-rls-policy`](RULES.md#open-rls-policy) | a `CREATE POLICY` with `USING (true)` or `WITH CHECK (true)` for every role: no `TO`, or `TO PUBLIC`. `FOR SELECT` and `AS RESTRICTIVE` pass |
-| [`locks-whole-table`](RULES.md#locks-whole-table) | `LOCK TABLE`, and `ALTER TABLE ... SET LOGGED` or `SET UNLOGGED` |
-| [`unread-sql`](RULES.md#unread-sql) | what the checks cannot read: `EXECUTE` in a `DO` block, `CREATE RULE`, `CREATE MATERIALIZED VIEW` |
+| [`locks-whole-table`](RULES.md#locks-whole-table) | `LOCK TABLE` with no mode or in one that stops writes (`SHARE`, `SHARE ROW EXCLUSIVE`, `EXCLUSIVE`, `ACCESS EXCLUSIVE`), and `ALTER TABLE ... SET LOGGED` or `SET UNLOGGED` |
+| [`unread-sql`](RULES.md#unread-sql) | what the checks cannot read: `EXECUTE` in a `DO` block, a `DO` block in another language or in a `U&''` string, `CREATE RULE`, `CREATE MATERIALIZED VIEW` |
 
 The linters a project already runs hold the rest of the decisions, in its code:
 
@@ -209,7 +209,7 @@ Drizzle 1.0.0-rc.6 has no helper for three of them:
 - **What the role was granted:** `TRUNCATE`, `REFERENCES`, `TRIGGER` or `MAINTAIN` on a table, which `GRANT ALL` gives, or `CREATE` on a schema or the database.
 - **The role's settings:** an MD5 password, or no `TimeZone`, `statement_timeout`, or `idle_in_transaction_session_timeout` of its own (`0` in any unit is none, and what `ALTER ROLE … IN DATABASE` sets for this database wins).
 - **The database, outside extensions:** a `SECURITY DEFINER` function with no fixed `search_path`, or that `PUBLIC` may call; a view without `security_invoker`, a materialized view, or a rule; a constraint left `NOT VALID`.
-- **Row-level security, when you ask:** with `-c kit.rls_schemas=shop,billing`, a table in those schemas without both `ENABLE` and `FORCE ROW LEVEL SECURITY`. Keep the migrations' own table in another schema.
+- **Row-level security, when you ask:** with `-c kit.rls_schemas=shop,billing`, a table in those schemas without both `ENABLE` and `FORCE ROW LEVEL SECURITY`, or a permissive policy there with `USING (true)` or `WITH CHECK (true)`, for more than `SELECT`, that applies to `PUBLIC`, the role, or a role it is a member of. Keep the migrations' own table in another schema.
 
 It reads `pg_roles`, so the role that migrates can run it on a live database. Such a role may not plant every violation, or read passwords: a `WARNING` names what was not planted, and a `NOTICE` says that MD5 was not checked. Run it as a superuser in CI, where nothing is left out.
 
@@ -225,7 +225,7 @@ It reads `pg_roles`, so the role that migrates can run it on a live database. Su
 
 ## Known limits
 
-- The script does not read the body of a function. It reports SQL that a `DO` block runs from a string (`unread-sql`), and cannot check what is in it.
+- The script does not read the body of a function. It reports SQL that a `DO` block runs from a string, and a `DO` block that is not plain PL/pgSQL (`unread-sql`), and cannot check what is in them.
 - `goose`'s command line runs a `NO TRANSACTION` file's statements on a connection pool (`migration_sql.go` at v3.30.2), so a session `SET` may in theory reach a different connection than the statement after it. `goose.Provider` runs them on one connection.
 - `squawk` v2.77.0 knows PostgreSQL 19 (`prefer-repack`) and parses its syntax. What it misses: no rule checks that a statement exists in the declared release (covered for `REPACK` by `postgres-19`), and `adding-not-nullable-field` names the `CHECK` path rather than 18's `NOT NULL ... NOT VALID`.
 

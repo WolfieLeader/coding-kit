@@ -72,9 +72,9 @@ rules:
     message: "this policy opens every row to every role, for more than reading: write the condition a row must meet, or name the one role that needs every row in TO, and write FOR SELECT when anyone may read the table"
   - rule: locks-whole-table
     state: on
-    why: "LOCK TABLE takes ACCESS EXCLUSIVE when it names no mode, SET LOGGED and SET UNLOGGED write the whole table again under that lock, and it is held until the transaction ends (PostgreSQL 18 docs, LOCK and ALTER TABLE)."
-    message: "this blocks reads and writes of the whole table until the migration commits: let each statement take the lock it needs, and make an UNLOGGED table as a new one"
+    why: "SHARE, SHARE ROW EXCLUSIVE, EXCLUSIVE and ACCESS EXCLUSIVE conflict with the ROW EXCLUSIVE lock that every INSERT, UPDATE and DELETE takes, LOCK TABLE takes the last when it names no mode, SET LOGGED and SET UNLOGGED write the whole table again under it, and a lock is held until the transaction ends (PostgreSQL 18 docs, 13.3.1 Table-Level Locks and ALTER TABLE); the four other modes let writes go on, and pass."
+    message: "every write to the table waits until the migration commits, and in ACCESS EXCLUSIVE mode, the default, every read too: let each statement take the lock it needs, and make an UNLOGGED table as a new one"
   - rule: unread-sql
     state: on
-    why: "The checks read SQL that is written out, and EXECUTE in a DO block runs a string, a rule changes what other statements do, and a materialized view shows rows read with its owner's rights and has no row-level security."
-    message: "these checks cannot see what this runs or shows: write a DO block's statements out instead of EXECUTE, a trigger instead of a rule, and a view with security_invoker = true or a table instead of a materialized view"
+    why: "The checks read SQL that is written out, and EXECUTE in a DO block runs a string, a DO block in another language or in Unicode escapes is no SQL that squawk parses, a rule changes what other statements do, and a materialized view shows rows read with its owner's rights and has no row-level security."
+    message: "these checks cannot see what this runs or shows: write a DO block's statements out in PL/pgSQL, with no EXECUTE and no U&'' string, a trigger instead of a rule, and a view with security_invoker = true or a table instead of a materialized view"

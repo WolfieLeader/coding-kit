@@ -19,7 +19,8 @@ var postgresImages = map[string]string{
 // templateSchema is a project the templates pass on: a runtime role that
 // reads and writes the rows of a table another role owns, with a timeout for
 // this database that wins over the one for all of them, and an index for its
-// query. The runtime role makes no temporary objects, and two roles that are
+// query. The policies of billing.notices let everyone read, limit nothing, or
+// open the rows to a role that the runtime role is not in. The runtime role makes no temporary objects, and two roles that are
 // no superuser run the posture test: migrator, which makes roles, and auditor,
 // which makes nothing. An extension's views, a NOT ENFORCED constraint and a
 // large object of the runtime role's are no finding.
@@ -63,6 +64,11 @@ CREATE TABLE billing.invoices (
 CREATE INDEX invoices_account_idx ON billing.invoices (account_id, id);
 ALTER TABLE billing.invoices ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
 CREATE POLICY own_account ON billing.invoices USING (account_id = (SELECT current_setting('app.account_id')::bigint));
+CREATE TABLE billing.notices (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY);
+ALTER TABLE billing.notices ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+CREATE POLICY anyone_reads ON billing.notices FOR SELECT USING (true);
+CREATE POLICY no_limit ON billing.notices AS RESTRICTIVE USING (true) WITH CHECK (true);
+CREATE POLICY owner_writes ON billing.notices TO owner USING (true) WITH CHECK (true);
 GRANT USAGE ON SCHEMA billing TO app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON billing.invoices TO app;
 RESET ROLE;
@@ -269,6 +275,27 @@ func TestTemplates(t *testing.T) {
 					"",
 					"ALTER SCHEMA billing RENAME TO billing_old", "ALTER SCHEMA billing_old RENAME TO billing",
 					"no schema named billing",
+				},
+				{
+					"roles.sql", "migrator",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app -c kit.rls_schemas=billing"},
+					"",
+					"CREATE POLICY every_row ON billing.invoices USING (true)", "DROP POLICY every_row ON billing.invoices",
+					"policies that open every row for more than reading: every_row on billing.invoices",
+				},
+				{
+					"roles.sql", "postgres",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app -c kit.rls_schemas=billing"},
+					"",
+					"CREATE POLICY any_change ON billing.invoices FOR UPDATE TO app USING (account_id = 1) WITH CHECK (('t'::boolean))", "DROP POLICY any_change ON billing.invoices",
+					"policies that open every row for more than reading: any_change on billing.invoices",
+				},
+				{
+					"roles.sql", "auditor",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app -c kit.rls_schemas=billing"},
+					"",
+					"CREATE ROLE support ROLE app; CREATE POLICY any_delete ON billing.invoices FOR DELETE TO owner, support USING (true)", "DROP POLICY any_delete ON billing.invoices; DROP ROLE support",
+					"policies that open every row for more than reading: any_delete on billing.invoices",
 				},
 				{
 					"query-plans.sql", "postgres", nil,

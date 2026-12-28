@@ -241,6 +241,45 @@ func TestDrizzleMigrations(t *testing.T) {
 	}
 }
 
+// TestEmptyMigration holds that an empty file has no finding, and gives the
+// shell nothing to complain about: runScript fails on any other line.
+func TestEmptyMigration(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"20260101000000_empty/migration.sql", "001_empty.sql"} {
+		if got := runScript(t, "", map[string]string{name: ""}); len(got) > 0 {
+			t.Errorf("%s: broke %v, want none", name, got)
+		}
+	}
+}
+
+// TestLockModes holds that locks-whole-table reports a lock that writers wait
+// for, and passes one they don't: the modes that conflict with ROW EXCLUSIVE,
+// which every INSERT, UPDATE and DELETE takes (PostgreSQL 18 docs, 13.3.1).
+func TestLockModes(t *testing.T) {
+	t.Parallel()
+
+	blocks := []string{"locks-whole-table"}
+
+	for sql, want := range map[string][]string{
+		"LOCK orders":                                                         blocks,
+		"LOCK TABLE orders NOWAIT":                                            blocks,
+		"LOCK TABLE orders IN SHARE MODE":                                     blocks,
+		"LOCK TABLE orders IN SHARE ROW EXCLUSIVE MODE":                       blocks,
+		"LOCK TABLE orders IN EXCLUSIVE MODE":                                 blocks,
+		"LOCK TABLE orders IN ACCESS EXCLUSIVE MODE":                          blocks,
+		"LOCK TABLE orders IN ACCESS SHARE MODE":                              nil,
+		"LOCK TABLE orders IN ROW SHARE MODE":                                 nil,
+		"LOCK TABLE orders IN ROW EXCLUSIVE MODE":                             nil,
+		"LOCK TABLE ONLY orders, carts IN SHARE UPDATE EXCLUSIVE MODE NOWAIT": nil,
+		"LOCK TABLE a IN ROW SHARE MODE; LOCK TABLE b":                        blocks,
+	} {
+		if got := runScript(t, "", map[string]string{"001_a.sql": "-- +goose Up\nSET LOCAL lock_timeout = '1s';\nSET LOCAL statement_timeout = '5s';\n" + sql + ";\n"}); !slices.Equal(got, want) {
+			t.Errorf("%s: broke %v, want %v", sql, got, want)
+		}
+	}
+}
+
 // TestRowsInBlocks holds that all-rows reads a statement in a DO block where
 // PL/pgSQL puts one: in a loop, behind a label or with its result kept.
 func TestRowsInBlocks(t *testing.T) {
@@ -353,6 +392,15 @@ func TestDoBlock(t *testing.T) {
 		{"SQL from a string", "do $x$ begin if true then execute format('DROP TABLE %I; x', 'a') using 1; end if; end $x$;\n", []string{"unread-sql"}},
 		{"SQL from a string in a loop", "DO $$ DECLARE r record; BEGIN FOR r IN EXECUTE 'DELETE FROM a RETURNING id' LOOP NULL; END LOOP; END $$;\n", []string{"unread-sql"}},
 		{"SQL from a string behind a cursor", "DO $$ DECLARE c refcursor; BEGIN OPEN c FOR EXECUTE 'SELECT 1'; END $$;\n", []string{"unread-sql"}},
+		{"another language", "DO LANGUAGE plperl $$ spi_exec_query('ALTER TABLE a DISABLE ROW LEVEL SECURITY'); $$;\n", []string{"unread-sql"}},
+		{"another language after a body that reads like PL/pgSQL", "DO $$ BEGIN; DROP TABLE a; $$ LANGUAGE \"plpython3u\";\n", []string{"unread-sql"}},
+		{"another language in quotes", "DO LANGUAGE 'plperl' $$ 1; $$;\n", []string{"unread-sql"}},
+		{"PL/pgSQL by a quoted name", "DO LANGUAGE 'plpgsql' $$ BEGIN DROP TABLE a; END $$;\n", []string{"ban-drop-table"}},
+		{"PL/pgSQL in capitals, after the body", "DO $$ BEGIN PERFORM 1; END $$ LANGUAGE PLpgSQL;\n", nil},
+		{"a body in Unicode escapes", `DO U&'BEGIN \0044ROP TABLE a; END';` + "\n", []string{"unread-sql"}},
+		{"a body in Unicode escapes of its own", `DO U&'BEGIN !0044ROP TABLE a; END' UESCAPE '!';` + "\n", []string{"unread-sql"}},
+		{"a block that is read after one that is not", "DO LANGUAGE plperl $$ 1; $$;\nDO $$ BEGIN DROP TABLE a; EXECUTE 'x'; END $$;\n", []string{"ban-drop-table", "unread-sql"}},
+		{"a lock that lets others write", "DO $$ BEGIN LOCK TABLE a IN ROW EXCLUSIVE MODE; END $$;\n", nil},
 		{"words that are no statement", "DO $$ BEGIN RAISE NOTICE 'x; DROP TABLE a; EXECUTE b;'; /* DROP TABLE b; EXECUTE c; */ PERFORM CASE WHEN true THEN 1 ELSE 2 END; END $$;\n", nil},
 	} {
 		if got := runScript(t, "", map[string]string{"001_do.sql": up + tt.sql}); !slices.Equal(got, tt.want) {
@@ -362,6 +410,14 @@ func TestDoBlock(t *testing.T) {
 
 	out, _ := execScript(t, "", map[string]string{"001_do.sql": up + "DO $$\nBEGIN\n  DROP TABLE a;\n  CREATE VIEW v AS SELECT 1;\nEND $$;\n"})
 	for _, want := range []string{"migrations/001_do.sql:6:3: warning: ban-drop-table ", "migrations/001_do.sql:7: view-security-invoker: "} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
+	}
+
+	// Each EXECUTE and each block that is not read is named, on its own line.
+	out, _ = execScript(t, "", map[string]string{"001_do.sql": up + "DO LANGUAGE plperl $$ 1; $$;\nDO $$ BEGIN\n  EXECUTE 'x';\nEND $$;\n"})
+	for _, want := range []string{"migrations/001_do.sql:4: unread-sql: ", "migrations/001_do.sql:6: unread-sql: "} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in:\n%s", want, out)
 		}
@@ -391,7 +447,11 @@ func TestPrivilegeChecks(t *testing.T) {
 		{fmt.Sprintf(definer, ""), path},
 		{fmt.Sprintf(definer, " SET lock_timeout = '1s'"), path},
 		{fmt.Sprintf(definer, " SET search_path TO DEFAULT"), path},
+		{fmt.Sprintf(definer, " SET app.search_path = 'x'"), path},
+		{fmt.Sprintf(definer, " SET search_path.app = 'x'"), path},
+		{fmt.Sprintf(definer, " SET \"app.search_path\" = 'x'"), path},
 		{fmt.Sprintf(definer, " SET search_path = '' SET lock_timeout TO DEFAULT"), nil},
+		{fmt.Sprintf(definer, " SET search_path = '' SET app.search_path TO DEFAULT"), nil},
 		{fmt.Sprintf(definer, " SET \"Search_Path\" TO shop, pg_temp"), nil},
 		{fmt.Sprintf(definer, " SET search_path FROM CURRENT"), nil},
 		{fmt.Sprintf(definer, " SET SCHEMA 'shop'"), nil},
@@ -638,15 +698,16 @@ func TestExceptions(t *testing.T) {
 	const (
 		up  = "-- +goose Up\nSET LOCAL lock_timeout = '1s';\nSET LOCAL statement_timeout = '5s';\n"
 		sql = "TRUNCATE\n    drafts;\nTRUNCATE carts;\n" +
-			"ALTER TABLE orders\n    ADD COLUMN note text,\n    DROP COLUMN old_note;\n/* \u05e9\u05dc\u05d5\u05dd */ ALTER TABLE orders DROP COLUMN ref;\n" +
-			"DO $$ BEGIN EXECUTE 'SELECT ' || 1; END $$;\nDO 'BEGIN DROP POLICY own ON orders; END';\n"
+			"ALTER TABLE orders\n    ADD COLUMN note text,\n    DROP COLUMN old_note;\n/* 日本語 */ ALTER TABLE orders DROP COLUMN ref;\n" +
+			"DO $$ BEGIN EXECUTE 'SELECT ' || 1; END $$;\nDO 'BEGIN DROP POLICY own ON orders; END';\nDO LANGUAGE plperl $$ 1; $$;\n"
 		every = "# Reviewed: nobody reads these tables yet.\n\n" +
 			"migrations/001_a.sql | truncate | TRUNCATE drafts;\n" +
 			"migrations/001_a.sql | truncate | TRUNCATE carts\n" +
 			"migrations/001_a.sql | ban-drop-column | ALTER TABLE orders ADD COLUMN note text, DROP COLUMN old_note\n" +
 			"migrations/001_a.sql | ban-drop-column | ALTER TABLE orders DROP COLUMN ref\n" +
 			"migrations/001_a.sql | unread-sql | EXECUTE 'SELECT ' || 1\n" +
-			"migrations/001_a.sql | ban-drop-policy | DROP POLICY own ON orders\n"
+			"migrations/001_a.sql | ban-drop-policy | DROP POLICY own ON orders\n" +
+			"migrations/001_a.sql | unread-sql | DO LANGUAGE plperl $$ 1; $$\n"
 	)
 
 	for _, tt := range []struct {
@@ -656,15 +717,15 @@ func TestExceptions(t *testing.T) {
 		{"every finding", every, nil},
 		{
 			"none", "# nothing\n",
-			[]string{"001_a.sql:4: truncate", "001_a.sql:6: truncate", "001_a.sql:11: unread-sql", "001_a.sql:9:5: warning: ban-drop-column", "001_a.sql:10:35: warning: ban-drop-column", "001_a.sql:12:11: warning: ban-drop-policy"},
+			[]string{"001_a.sql:4: truncate", "001_a.sql:6: truncate", "001_a.sql:13: unread-sql", "001_a.sql:11: unread-sql", "001_a.sql:9:5: warning: ban-drop-column", "001_a.sql:10:36: warning: ban-drop-column", "001_a.sql:12:11: warning: ban-drop-policy"},
 		},
 		{"one of two statements", strings.Replace(every, "migrations/001_a.sql | truncate | TRUNCATE carts\n", "", 1), []string{"001_a.sql:6: truncate"}},
-		{"one of two of squawk's", strings.Replace(every, "migrations/001_a.sql | ban-drop-column | ALTER TABLE orders DROP COLUMN ref\n", "", 1), []string{"001_a.sql:10:35: warning: ban-drop-column"}},
-		{"another statement", every + "migrations/001_a.sql | truncate | TRUNCATE orders\n", []string{"reviewed.txt:9: this exception"}},
-		{"another rule", every + "migrations/001_a.sql | ban-drop-table | TRUNCATE carts\n", []string{"reviewed.txt:9: this exception"}},
-		{"another migration", every + "migrations/002_b.sql | truncate | TRUNCATE carts\n", []string{"reviewed.txt:9: this exception"}},
-		{"the same entry twice", every + "migrations/001_a.sql | truncate | TRUNCATE carts\n", []string{"reviewed.txt:9: this exception"}},
-		{"no statement", every + "migrations/001_a.sql | truncate\n", []string{"reviewed.txt:9: want"}},
+		{"one of two of squawk's", strings.Replace(every, "migrations/001_a.sql | ban-drop-column | ALTER TABLE orders DROP COLUMN ref\n", "", 1), []string{"001_a.sql:10:36: warning: ban-drop-column"}},
+		{"another statement", every + "migrations/001_a.sql | truncate | TRUNCATE orders\n", []string{"reviewed.txt:10: this exception"}},
+		{"another rule", every + "migrations/001_a.sql | ban-drop-table | TRUNCATE carts\n", []string{"reviewed.txt:10: this exception"}},
+		{"another migration", every + "migrations/002_b.sql | truncate | TRUNCATE carts\n", []string{"reviewed.txt:10: this exception"}},
+		{"the same entry twice", every + "migrations/001_a.sql | truncate | TRUNCATE carts\n", []string{"reviewed.txt:10: this exception"}},
+		{"no statement", every + "migrations/001_a.sql | truncate\n", []string{"reviewed.txt:10: want"}},
 	} {
 		for _, reporter := range []string{"gcc", "tty"} {
 			if reporter == "tty" && tt.name == "none" {

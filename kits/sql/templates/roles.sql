@@ -8,7 +8,8 @@
 --   PGOPTIONS='-c kit.runtime_role=app' psql -v ON_ERROR_STOP=1 -f roles.sql
 --
 -- To also hold that every table of a schema has row-level security enabled and
--- forced, name the schemas. Keep the migrations' own table in another one:
+-- forced, and that no policy lets the role change every row, name the schemas.
+-- Keep the migrations' own table in another one:
 --
 --   PGOPTIONS='-c kit.runtime_role=app -c kit.rls_schemas=shop,billing' psql ...
 --
@@ -125,8 +126,9 @@ $$;
 -- a view that reads as its owner, a materialized view, which has no row
 -- security, and a rule, which changes what a statement does; a constraint that
 -- old rows may break; and, in the schemas named, a table without row security
--- that binds its owner too.
-CREATE FUNCTION pg_temp.kit_database_problems(rls_schemas text[]) RETURNS text[] LANGUAGE plpgsql AS $$
+-- that binds its owner too, or a policy that opens every row, for more than
+-- reading, to PUBLIC, to the runtime role or to a role it is a member of.
+CREATE FUNCTION pg_temp.kit_database_problems(runtime_role text, rls_schemas text[]) RETURNS text[] LANGUAGE plpgsql AS $$
 DECLARE
     problems text[] := '{}';
     problem text;
@@ -188,6 +190,16 @@ BEGIN
     WHERE n.nspname = ANY (rls_schemas) AND c.relkind IN ('r', 'p') AND NOT (c.relrowsecurity AND c.relforcerowsecurity);
     IF problem IS NOT NULL THEN
         problems := array_append(problems, ('tables without ENABLE and FORCE ROW LEVEL SECURITY: ' || problem));
+    END IF;
+
+    -- PostgreSQL joins permissive policies with OR, so one that is true undoes the others. In polroles, 0 is PUBLIC.
+    SELECT string_agg(format('%I on %I.%I', p.polname, n.nspname, c.relname), ', ' ORDER BY 1) INTO problem
+    FROM pg_policy AS p JOIN pg_class AS c ON c.oid = p.polrelid JOIN pg_namespace AS n ON n.oid = c.relnamespace
+    WHERE n.nspname = ANY (rls_schemas) AND p.polpermissive AND p.polcmd <> 'r'
+      AND 'true' IN (pg_get_expr(p.polqual, p.polrelid), pg_get_expr(p.polwithcheck, p.polrelid))
+      AND EXISTS (SELECT FROM unnest(p.polroles) AS r WHERE r = 0 OR pg_has_role(to_regrole(quote_ident(runtime_role)), r, 'MEMBER'));
+    IF problem IS NOT NULL THEN
+        problems := array_append(problems, ('policies that open every row for more than reading: ' || problem));
     END IF;
 
     RETURN problems;
@@ -273,6 +285,13 @@ BEGIN
              'ROW LEVEL SECURITY: kit_planted_in.rows', true),
             ('CREATE SCHEMA kit_planted_in CREATE TABLE rows (id bigint); ALTER TABLE kit_planted_in.rows FORCE ROW LEVEL SECURITY',
              'ROW LEVEL SECURITY: kit_planted_in.rows', true),
+            ('CREATE SCHEMA kit_planted_in CREATE TABLE rows (id bigint); CREATE POLICY every_row ON kit_planted_in.rows USING (true)',
+             'policies that open every row for more than reading: every_row on kit_planted_in.rows', true),
+            ('CREATE SCHEMA kit_planted_in CREATE TABLE rows (id bigint); CREATE POLICY any_row ON kit_planted_in.rows FOR INSERT TO kit_planted WITH CHECK (true)',
+             'policies that open every row for more than reading: any_row on kit_planted_in.rows', true),
+            ('CREATE SCHEMA kit_planted_in CREATE TABLE rows (id bigint); '
+             'CREATE POLICY any_change ON kit_planted_in.rows FOR UPDATE TO kit_planted_readers USING (id = 1) WITH CHECK (true)',
+             'policies that open every row for more than reading: any_change on kit_planted_in.rows', true),
             ('SELECT 1', 'no schema named kit_planted_in', true)
         LOOP
             IF NOT possible THEN
@@ -290,7 +309,7 @@ BEGIN
                     CONTINUE;
                 END;
 
-                found := array_to_string(pg_temp.kit_database_problems(ARRAY['kit_planted_in'])
+                found := array_to_string(pg_temp.kit_database_problems('kit_planted', ARRAY['kit_planted_in'])
                     || CASE WHEN to_regrole('kit_planted') IS NULL THEN '{}' ELSE pg_temp.kit_role_problems('kit_planted') END, '; ');
                 -- The database may hold problems of its own, listed by name beside the planted one.
                 IF NOT EXISTS (
@@ -323,7 +342,7 @@ DECLARE
     name text := current_setting('kit.runtime_role');
     role_problems text[] := pg_temp.kit_role_problems(name);
     problems text[] := pg_temp.kit_database_problems(
-        ARRAY(SELECT trim(s) FROM string_to_table(current_setting('kit.rls_schemas', true), ',') AS s WHERE trim(s) <> ''));
+        name, ARRAY(SELECT trim(s) FROM string_to_table(current_setting('kit.rls_schemas', true), ',') AS s WHERE trim(s) <> ''));
 BEGIN
     IF NOT has_table_privilege('pg_catalog.pg_authid', 'SELECT') THEN
         RAISE NOTICE 'the password of % was not checked for MD5: % may not read pg_authid', name, current_user;
