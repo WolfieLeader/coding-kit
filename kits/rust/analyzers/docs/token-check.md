@@ -48,6 +48,11 @@ pub fn user_of(token: &str, key: &DecodingKey) -> Result<String, Error> {
 
 ## Details
 
-Reports `jsonwebtoken::dangerous::insecure_decode`, `Validation::insecure_disable_signature_validation()`, `validation.validate_exp = false`, `validation.validate_aud = false`, and `jsonwebtoken::encode` with claims missing an `exp` field.
+Reads `jsonwebtoken`, and reports:
 
-Unverified decoding to look up the signing key when the same function then calls `jsonwebtoken::decode` on the same token is left out, as are functions explicitly named `unverified`/`insecure` and test code.
+- `insecure_decode` under each of its names, and `insecure_disable_signature_validation()`
+- `validate_exp` or `validate_aud` set to `false`, and a `required_spec_claims` without `exp`
+- `Validation::new(header.alg)`, where the token itself names the algorithm
+- an `encode` whose claims have no `exp`
+
+These pass: reading a token first to find its key, when the same function then verifies it; a function or file whose name says `unverified` or `insecure`; claims with a `#[serde(flatten)]` field; and test code.

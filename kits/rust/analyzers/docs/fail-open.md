@@ -45,4 +45,11 @@ pub fn handle(signature: &[u8], body: &[u8], ship: fn()) {
 
 ## Details
 
-Reports `.unwrap_or(true)`, `.unwrap_or_else(|_| true)`, `.map_or(true, ...)`, `Err(_) => true` and non-diverging `if let Err(_) = verify_...(...)` handlers on auth, permission, signature or rate-limit checks. Negated checks (`is_token_expired`, `is_revoked`, `is_denied`), where returning `true` fails closed, and test code are left out.
+Reports a check of rights, a signature, a token or a rate limit that lets the caller through when it breaks:
+
+- `.unwrap_or(true)`, `.unwrap_or_else(|_| true)` and `.map_or(true, ...)`
+- `Err(_) => true`, and the `Ok(())` of a function such as `authorize`
+- an error that is only logged before the protected code runs
+- `return true` because a secret is missing
+
+`is_expired`, `is_revoked` and `is_blocked` are read the other way round: `is_revoked(token).unwrap_or(false)` lets a revoked token in. An error that is returned, or answered with a refusal, passes, and so does test code.

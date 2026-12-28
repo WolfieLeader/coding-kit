@@ -40,6 +40,10 @@ pub fn login() {
 
 ## Details
 
-Reports `tracing::{info,warn,error,debug,trace,event,*_span}!`, `log::*!` and non-CLI `println!`/`eprintln!` macros (both structured fields and `{var}` format captures) that write sensitive secret fields, password hashes, one-time login codes, private key PEMs, raw request headers, sensitive auth or cookie headers, raw URIs with queries, whole request bodies or `std::env::vars()`.
+Reads the macros of `tracing` and `log`, and `println!`, `eprintln!` and `dbg!` outside command-line programs. It looks in the text, its values, nested `format!` calls and structured fields, and reports:
 
-Masked or hashed values (`password = "[redacted]"`, `token = hash_token(token)`), safe metadata (`secret.name`, `req.uri().path()`, `body.len()`, `content-type`, `cert_pem`, `status_code`, `next_page_token`, `max_tokens`), CLI files using `clap`/`argh`/`std::env::args`, and test code are left out.
+- secrets, tokens, password hashes, one-time codes and private keys, also through `expose_secret()` and `env::var("API_KEY")`
+- all headers, or one such as `authorization` or `cookie`
+- a whole URI with its query, a request body, or `std::env::vars()`
+
+These pass: a masked or hashed value (`hash_token(token)`), a fact about it (`token.len()`, `token.is_some()`, `max_tokens`, `key_id`), `req.uri().path()`, a parameter typed `SecretString`, and test code.

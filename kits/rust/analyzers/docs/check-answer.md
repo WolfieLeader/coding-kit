@@ -20,6 +20,10 @@ pub fn handle(sent: &[u8], wanted: &[u8], ship: fn()) {
 ```
 
 ```rust
+fn verify_signature(signature: &[u8], body: &[u8]) -> bool {
+    signature.starts_with(b"v1=") && body.len() > 3
+}
+
 pub fn handle(signature: &[u8], body: &[u8], ship: fn()) {
     verify_signature(signature, body);
     ship();
@@ -49,4 +53,11 @@ pub fn is_ours(sent: &[u8], wanted: &[u8]) -> bool {
 
 ## Details
 
-Reports semicolon-terminated expression statements that discard the result of `ct_eq`, `constant_time_eq`, `is_valid`, or calls starting with `verify_`, `check_`, `is_valid_` or `validate_` (including through `bool::from(...)`). Calls ending with `?` (such as `Result<(), Error>` verifiers) and test code are left out.
+Reports a call that stands alone in a statement, when the file shows that it answers something:
+
+- `ct_eq` and `constant_time_eq`, also inside `bool::from(...)`
+- a function of the same file, or a `self.` method, named like a check (`verify_…`, `check_…`, `validate_…`, `is_…`), that returns a `bool`, `Choice`, `Option` or `Result`
+- any call named `is_…`, `has_…` or `can_…`
+- `verify(token).ok();`, which hides from the compiler that nobody reads the error
+
+A check that returns nothing passes, and so do `verify(token)?`, `let _ = ...`, a `verify_token(token);` whose body is in another file, and test code.

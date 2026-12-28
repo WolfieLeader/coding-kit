@@ -49,6 +49,11 @@ pub fn grant(access_token: &str) -> Json<Value> {
 
 ## Details
 
-Reports passwords, password hashes, private keys and signing secrets in `Json(json!({...}))` or `Json(struct_with_password)`, as well as bare secrets returned via `Response::new(...)` or `Html(...)`.
+Reads `Json(...)`, `Html(...)`, `Response::new(...)`, and the `json` and `body` of an `HttpResponse`. In JSON it reports a password, its hash, a private key, a reset token, a cookie and the `authorization` header, in a `json!` or in a struct of the same file that `serde` writes out. In a text or HTML body it reports any secret, and in both the whole environment.
 
-Token-issuing endpoints returning named tokens (`grant`, `login`, or JSON with `"token_type"`), CSRF tokens meant for the page (`csrf_token`), struct fields annotated with `#[serde(skip)]`, and test code are left out.
+These pass:
+
+- a token or API key under its own name in JSON, because its owner may ask for it
+- a field with `#[serde(skip)]` or `#[serde(skip_serializing)]`, but not `skip_serializing_if`
+- a private key beside its public key, or one that the file says is encrypted
+- a CSRF token, a message about a field (`"password": "is too short"`) and test code

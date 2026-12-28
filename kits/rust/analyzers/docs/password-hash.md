@@ -44,4 +44,12 @@ pub fn hash_token(token: &str) -> [u8; 32] {
 
 ## Details
 
-Reports hashing a password, passphrase or PIN with fast hashes (`Sha256`, `Sha512`, `Sha3_*`, `Blake2b`, `Blake2s`, `blake3::hash`, `Sha1`, `Md5`, incremental `Hasher::update`). Hashing high-entropy tokens, pre-hashing inside a function that passes the digest into a slow KDF, database connection passwords (`db_password`), and test code are left out.
+Reports a password, passphrase, PIN or passcode that goes into MD5, SHA-1, SHA-2, SHA-3, BLAKE2 or BLAKE3, straight, through a variable, or mixed with a salt. It reads the RustCrypto crates, `blake3`, `md5`, `ring::digest` and `openssl`.
+
+These pass:
+
+- a digest that then goes into Argon2, scrypt, bcrypt or PBKDF2, or into `ct_eq` beside another digest
+- a random token, a file or a cache key
+- a password that belongs to the program, such as `db_password`
+- a lookup in Pwned Passwords, and a login protocol that sends a challenge (`nonce`, `scramble`)
+- test code

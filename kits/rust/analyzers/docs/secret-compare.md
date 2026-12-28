@@ -48,6 +48,12 @@ pub fn missing(token: Option<&str>) -> bool {
 
 ## Details
 
-Reports `==`, `!=`, `.contains()` and `match` guards comparing secrets, passwords, password/PIN/OTP hashes, one-time login codes, private/access keys or computed HMAC values.
+Reports `==`, `!=`, `.eq()`, `.contains()`, `.any(|key| key == given)` and `match` guards on a password, token, API key, signature, one-time code or computed HMAC, also when it comes from a header, the environment, or a list such as `keys.split(',')`.
 
-Leaves out `None`/empty checks, enum variants (`TokenType::AccessToken`), magic-byte file signatures, `HashSet`/`BTreeSet` lookups, pagination cursors (`next_page_token`), split text words, same-form password confirmations (`password1 == password2`, `form.password == form.password_confirm`), stored-vs-stored token rotation checks (`row.token != current.token`) and test code.
+These pass, because nobody can guess with them:
+
+- `None`, an empty text and a length
+- a Diesel or SeaORM query, a lookup in a `HashSet`, and the `eq` of a `PartialEq`
+- a name that is no secret: `token_type`, `key_id`, `next_page_token`, or the `token` of a lexer
+- a password typed twice, and two stored values (`row.token != current.token`)
+- a command-line program and test code

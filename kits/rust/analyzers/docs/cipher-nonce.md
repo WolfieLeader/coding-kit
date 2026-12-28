@@ -52,4 +52,11 @@ pub fn open(cipher: &Aes256Gcm, sealed: &[u8]) -> Result<Vec<u8>, Error> {
 
 ## Details
 
-Reports hardcoded, zeroed, `const`/`static` or repeated nonces passed to `.encrypt`, `.encrypt_in_place`, `.encrypt_in_place_detached` and `.seal_in_place_*`. Nonces overwritten with `fill`/`fill_bytes`/`copy_from_slice` before encryption, decryption calls (`decrypt`), and test code are left out.
+Reports a nonce or IV that is written in the code, made of zeros, a `const` or `static`, or used for two messages. A second message counts in a loop too, unless only one of the two calls can run. It reads:
+
+- `encrypt`, `encrypt_in_place` and `encrypt_in_place_detached` of the RustCrypto AEADs
+- `seal_in_place_append_tag` and `seal_in_place_separate_tag` of a `LessSafeKey` of `ring`
+- `encrypt` and `encrypt_aead` of `openssl::symm`
+- a fixed IV in `Aes256CbcEnc::new(key, iv)` or `ChaCha20::new(key, nonce)`
+
+A nonce that something writes to first (`fill_bytes(&mut nonce)`, `nonce[11] = count`) passes, and so do decryption, RSA and test code.
