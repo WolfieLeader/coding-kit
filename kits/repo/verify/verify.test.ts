@@ -814,31 +814,121 @@ describe("copied checks", () => {
     }
   });
 
-  it("runs the auditor with the copied config and no severity cutoff", () => {
+  it("gives each check the arguments that the project sets for it", () => {
     const dir = repo();
     try {
-      mkdirSync(join(dir, ".github/workflows"), { recursive: true });
-      writeFileSync(join(dir, ".github/workflows/build.yml"), "");
-      writeFileSync(join(dir, "zizmor.yml"), "");
-      const tool = join(dir, "zizmor");
-      writeFileSync(tool, '#!/bin/sh\necho "$@" >args\n', { mode: 0o755 });
-      const result = spawnSync(
-        process.execPath,
-        [join(import.meta.dirname, "verify.ts"), "--full", "--quiet", "--part=zizmor"],
-        {
+      writeFileSync(join(dir, "scripts/check-migrations.sh"), 'echo "$@" >migrations.args\n');
+      for (const name of ["workflows", "docker", "terraform", "deps"]) {
+        const source = `require("node:fs").writeFileSync("${name}.args", process.argv.slice(2).join(" "))`;
+        writeFileSync(join(dir, `scripts/check-${name}.ts`), source);
+      }
+      const names = ["migrations", "workflows", "docker", "terraform", "deps"];
+      const saidWith = (env: NodeJS.ProcessEnv): readonly string[] => {
+        const script = join(import.meta.dirname, "verify.ts");
+        const { status, stderr } = spawnSync(process.execPath, [script, "--base=main", `--part=${names.join(",")}`], {
           cwd: dir,
           encoding: "utf8",
-          env: { ...process.env, PATH: dir + ":" + process.env["PATH"] },
-        },
-      );
-      expect(result.status, result.stderr).toBe(0);
-      const args = readFileSync(join(dir, "args"), "utf8");
-      expect(args).toContain("--config zizmor.yml");
-      expect(args).toContain("--persona=auditor");
-      expect(args).toContain("--no-ignores");
-      expect(args).not.toMatch(/--min-severity|--no-config/);
+          env: { ...process.env, ...env },
+        });
+        expect(status, stderr).toBe(0);
+        return names.map((name) => readFileSync(join(dir, `${name}.args`), "utf8").trim());
+      };
+      expect(saidWith({ TF_ENGINE: undefined })).toStrictEqual(["", "", "", "--engine=terraform", ""]);
+      expect(
+        saidWith({
+          CHECK_MIGRATIONS_ARGS: " db/migrations  drizzle ",
+          CHECK_WORKFLOWS_ARGS: ".github --source-cache=~/src",
+          CHECK_DOCKER_ARGS: "--target api api/Dockerfile",
+          CHECK_TERRAFORM_ARGS: "--platforms=linux_amd64",
+          CHECK_DEPS_ARGS: "web/package.json pnpm-lock.yaml",
+          TF_ENGINE: "tofu",
+        }),
+      ).toStrictEqual([
+        "db/migrations drizzle",
+        ".github --source-cache=~/src",
+        "--target api api/Dockerfile",
+        "--engine=tofu --platforms=linux_amd64",
+        "web/package.json pnpm-lock.yaml",
+      ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it.each([
+    ["is skipped on a computer without squawk", [], {}, 0, /^skip {2}migrations: .*squawk isn't installed$/m],
+    ["fails with --full", ["--full"], {}, 1, /^FAIL {2}migrations\n {2}missing required tool: squawk$/m],
+    ["fails in CI", [], { CI: "true" }, 1, /^FAIL {2}migrations\n {2}missing required tool: squawk$/m],
+  ])("check of migrations %s", (_, args, env, status, said) => {
+    const dir = repo();
+    try {
+      const bin = join(dir, "bin");
+      mkdirSync(bin);
+      symlinkSync(process.execPath, join(bin, "node"));
+      copyFileSync(
+        join(import.meta.dirname, "../../sql/scripts/check-migrations.sh"),
+        join(dir, "scripts/check-migrations.sh"),
+      );
+      const script = join(import.meta.dirname, "verify.ts");
+      const result = spawnSync("node", [script, "--base=main", "--part=migrations", ...args], {
+        cwd: dir,
+        encoding: "utf8",
+        env: { HOME: dir, PATH: `${bin}:/usr/bin:/bin`, ...env },
+      });
+      expect(`${result.stdout}${result.stderr}`).toMatch(said);
+      expect(result.status).toBe(status);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  describe("zizmor", () => {
+    const actions = join(import.meta.dirname, "../../github-actions");
+    /** A repository with one of the kit's fixtures as its workflow, and with the kit's filter or without it. */
+    const audited = (fixture: string, filtered: boolean, path = process.env["PATH"]) => {
+      const dir = repo();
+      try {
+        mkdirSync(join(dir, ".github/workflows"), { recursive: true });
+        copyFileSync(join(actions, "testdata/fixtures", fixture), join(dir, ".github/workflows/build.yml"));
+        copyFileSync(join(actions, "zizmor.yml"), join(dir, "zizmor.yml"));
+        if (filtered) {
+          copyFileSync(join(actions, "scripts/check-workflows.ts"), join(dir, "scripts/check-workflows.ts"));
+        }
+        const script = join(import.meta.dirname, "verify.ts");
+        const { status, stdout, stderr } = spawnSync(process.execPath, [script, "--base=main", "--part=zizmor"], {
+          cwd: dir,
+          encoding: "utf8",
+          env: { ...process.env, CI: undefined, PATH: path },
+        });
+        return { status, said: `${stdout}${stderr}` };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+
+    it.each([true, false])("passes a workflow that the kit calls clean, with the kit's filter: %s", (filtered) => {
+      const { status, said } = audited("clean/superfluous-actions.pedantic.yml", filtered);
+      expect(status, said).toBe(0);
+    });
+
+    it.each([true, false])("fails an injection, with the kit's filter: %s", (filtered) => {
+      const { status, said } = audited("flagged/template-injection.yml", filtered);
+      expect(said).toContain("template-injection");
+      // The filter says 1, and zizmor itself a number for the worst finding: https://docs.zizmor.sh/usage/#exit-codes
+      expect(status).toBe(filtered ? 1 : 14);
+    });
+
+    // The severity alone would let it pass, and the kit keeps this audit up to its most cautious persona.
+    it("fails with the filter what only a persona above the default shows", () => {
+      const { status, said } = audited("flagged/concurrency-limits.yml", true);
+      expect(said).toContain("concurrency-limits");
+      expect(status).toBe(1);
+    });
+
+    it("names the tool that is missing, also behind the filter", () => {
+      const { status, said } = audited("clean/superfluous-actions.pedantic.yml", true, "/usr/bin:/bin");
+      expect(said).toContain("missing required tool: zizmor");
+      expect(status).toBe(1);
+    });
   });
 });

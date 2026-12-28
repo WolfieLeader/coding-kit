@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { closeSync, constants, fstatSync, openSync, readFileSync, statSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -14,8 +14,17 @@ import { parseArgs } from "node:util";
 export const INVISIBLE_CHAR_RE =
   /\0|\u034F|\u17B4|\u17B5|(?<=\w)[\u200C\u200D]+(?=\w)|[\u200C\u200D]{4,}|[\u00AD\u061C\u115F\u1160\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u206F\u3164\uFEFF\uFFA0\uFFF0-\uFFFB]|[\u{1BCA0}-\u{1BCA3}\u{1D173}-\u{1D17A}\u{E0000}-\u{E00FF}\u{E01F0}-\u{E0FFF}]|[\uFE00-\uFE0F\u{E0100}-\u{E01EF}](?:[\u200C\u200D]*[\uFE00-\uFE0F\u{E0100}-\u{E01EF}])+/gu;
 
+/**
+ * In the name of a file, all of these are flagged, also one variation selector: two names that look the same are two
+ * files. A joiner may stand where a script or an emoji needs one, between two characters that are neither ASCII nor Latin.
+ */
+const HIDDEN_IN_NAME_RE =
+  /(?<![^\p{ASCII}\p{Script=Latin}\p{Default_Ignorable_Code_Point}])[\u200C\u200D]|[\u200C\u200D](?![^\p{ASCII}\p{Script=Latin}\p{Default_Ignorable_Code_Point}])|(?![\u200C\u200D])[\p{Default_Ignorable_Code_Point}\uFFF9-\uFFFB]/gu;
+
 export interface UnicodeFinding {
+  /** With `<U+200D>` for a hidden character in its name, so that a reader sees it. */
   readonly file: string;
+  /** 0 for the name of the file. */
   readonly line: number;
   readonly column: number;
   readonly codePoint: string;
@@ -68,12 +77,33 @@ export function scanTextForInvisibleChars(file: string, text: string): readonly 
   return findings;
 }
 
+function scanName(name: string): readonly UnicodeFinding[] {
+  const file = name.replaceAll(HIDDEN_IN_NAME_RE, (ch) => `<${formatCodePoint(ch)}>`);
+  return [...name.matchAll(HIDDEN_IN_NAME_RE)].map((match) => ({
+    file,
+    line: 0,
+    column: match.index + 1,
+    codePoint: formatCodePoint(match[0]),
+  }));
+}
+
 function matchesIgnorePrefix(rel: string, prefix: string): boolean {
   return `${rel}/`.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`);
 }
 
 /** A file that is gone, one below what is no folder, and a link that leads back to itself. */
 const NO_FILE = new Set<unknown>(["ENOENT", "ENOTDIR", "ELOOP"]);
+
+/** Whether something has this name: a file, a folder, or a link wherever it leads. */
+function isThere(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error) {
+    if (error instanceof Error && "code" in error && NO_FILE.has(error.code)) return false;
+    throw error;
+  }
+}
 
 /**
  * What the file holds, or undefined for a folder, a pipe or a file that is gone. It asks and reads through one handle,
@@ -105,7 +135,9 @@ export function scanFilesForInvisibleChars(
     if (ignorePrefixes.some((prefix) => matchesIgnorePrefix(rel, prefix))) {
       continue;
     }
-    const buf = readRegularFile(resolve(rootDir, rel));
+    const path = resolve(rootDir, rel);
+    if (isThere(path)) findings.push(...scanName(rel));
+    const buf = readRegularFile(path);
     if (buf === undefined || isBinary(rel, buf)) continue;
 
     const text = buf.toString("utf8");
@@ -148,7 +180,12 @@ function runCli(): void {
 
   if (findings.length > 0) {
     for (const f of findings) {
-      console.error(`${f.file}:${String(f.line)}:${String(f.column)}: hidden Unicode character ${f.codePoint}`);
+      const what = `hidden Unicode character ${f.codePoint}`;
+      console.error(
+        f.line === 0
+          ? `${f.file}: ${what} in the file's name`
+          : `${f.file}:${String(f.line)}:${String(f.column)}: ${what}`,
+      );
     }
     console.error(`Found ${String(findings.length)} hidden Unicode character(s).`);
     process.exit(1);

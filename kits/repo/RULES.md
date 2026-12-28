@@ -103,7 +103,7 @@ A baseline (`oxlint-suppressions.json`) lets an old repository start with the ru
 
 ## exotic-spec
 
-A package from a branch, from a web address, or at `latest` or `>=1` can be other code tomorrow. [`check-deps.ts`](verify/check-deps.ts) checks `package.json`, and `pnpm-lock.yaml` for the packages that a catalog, an override or another package asked for.
+A package from a branch, from a web address, or at `latest` or `>=1` can be other code tomorrow. [`check-deps.ts`](verify/check-deps.ts) checks `package.json`, and `pnpm-lock.yaml` for what a catalog asks for and for the packages that an override or another package brought.
 
 ❌ Whatever is on that branch today:
 
@@ -141,7 +141,7 @@ packages:
 
 ## invisible-character
 
-Some characters show nothing, and some turn the text around, so a reviewer reads other code than the one that runs. [`check-unicode.ts`](verify/check-unicode.ts) reads every file in git. The example writes the character as `<U+202E>`, because you can't see it.
+Some characters show nothing, and some turn the text around, so a reviewer reads other code than the one that runs. [`check-unicode.ts`](verify/check-unicode.ts) reads every file in git, and its name. The example writes the character as `<U+202E>`, because you can't see it.
 
 ❌ The editor shows this line in another order:
 

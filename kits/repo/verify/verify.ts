@@ -17,7 +17,9 @@ export type Step = {
   readonly suite?: boolean;
   /** Prints what a passing step says, also with --quiet. */
   readonly speaks?: boolean;
-  /** Without its program the step is skipped, and says so. Otherwise it fails. */
+  /** The tool that the program starts, when it is a shell or a script. */
+  readonly needs?: string;
+  /** Without its program, or the tool that this needs, the step is skipped, and says so. Otherwise it fails. */
   readonly optional?: boolean;
   /** The name of an earlier step that must end first. */
   readonly after?: string;
@@ -567,17 +569,18 @@ async function stopAndExit(running: ReadonlySet<ChildProcess>, signal: NodeJS.Si
 }
 
 async function runStep(step: Step, env: NodeJS.ProcessEnv, running: Set<ChildProcess>): Promise<StepResult> {
-  if (!commandExists(step.program)) {
+  const missing = [step.program, step.needs ?? step.program].find((tool) => !commandExists(tool));
+  if (missing !== undefined) {
     return step.optional === true
       ? {
           code: 0,
           show: true,
-          text: `skip  ${step.name}: nothing checked this, since ${step.program} isn't installed`,
+          text: `skip  ${step.name}: nothing checked this, since ${missing} isn't installed`,
         }
       : {
           code: 1,
           show: true,
-          text: `FAIL  ${step.name}\n  missing required tool: ${step.program}`,
+          text: `FAIL  ${step.name}\n  missing required tool: ${missing}`,
         };
   }
 
@@ -767,33 +770,45 @@ function workflowSteps(matches: (re: RegExp) => boolean): readonly Step[] {
   }
   const hasDependabot = existsSync(".github/dependabot.yml") || existsSync(".github/dependabot.yaml");
   if ((hasYaml(".github/workflows") || hasYaml(".github/actions") || hasDependabot) && matches(/^\.github\//)) {
-    steps.push({
-      name: "zizmor",
-      program: "zizmor",
-      args: [
-        "--offline",
-        "--persona=auditor",
-        ...(existsSync("zizmor.yml") ? ["--config", "zizmor.yml"] : []),
-        "--strict-collection",
-        "--no-ignores",
-        ".github",
-      ],
-    });
+    const args = [
+      "--offline",
+      "--persona=auditor",
+      ...(existsSync("zizmor.yml") ? ["--config", "zizmor.yml"] : []),
+      "--strict-collection",
+      "--no-ignores",
+    ];
+    // The most cautious persona also reports what the kit calls clean. The kit's script keeps of each audit what the kit
+    // decided, and without the script the severity has to do. The script fails when zizmor does, and so prints no JSON.
+    const filter = "scripts/check-workflows.ts";
+    const filtered = `zizmor "$@" --no-exit-codes --format=json .github | node ${filter} --zizmor`;
+    steps.push(
+      existsSync(filter)
+        ? { name: "zizmor", program: "sh", needs: "zizmor", args: ["-c", filtered, "sh", ...args] }
+        : { name: "zizmor", program: "zizmor", args: [...args, "--min-severity=medium", ".github"] },
+    );
   }
   return steps;
 }
 
-function kitChecks(): Step[] {
-  const steps: Step[] = [];
-  for (const name of ["migrations", "workflows", "docker", "terraform"]) {
-    const shell = name === "migrations";
-    const file = `scripts/check-${name}.${shell ? "sh" : "ts"}`;
-    if (!existsSync(file)) continue;
-    const args = name === "terraform" ? [file, `--engine=${process.env["TF_ENGINE"] ?? "terraform"}`] : [file];
-    steps.push({ name, program: shell ? "sh" : "node", args });
-  }
-
-  return steps;
+/** The checks of the other kits that the project copied, each with the words of `CHECK_<NAME>_ARGS` as its arguments. */
+function kitChecks(optional: boolean): Step[] {
+  const checks: readonly Step[] = [
+    { name: "migrations", program: "sh", needs: "squawk", optional, args: ["scripts/check-migrations.sh"] },
+    { name: "workflows", program: "node", args: ["scripts/check-workflows.ts"] },
+    { name: "docker", program: "node", args: ["scripts/check-docker.ts"] },
+    {
+      name: "terraform",
+      program: "node",
+      args: ["scripts/check-terraform.ts", `--engine=${process.env["TF_ENGINE"] ?? "terraform"}`],
+    },
+    { name: "deps", program: "node", args: ["scripts/check-deps.ts"] },
+  ];
+  return checks
+    .filter(({ args: [file = ""] }) => existsSync(file))
+    .map((step) => {
+      const more = process.env[`CHECK_${step.name.toUpperCase()}_ARGS`] ?? "";
+      return { ...step, args: [...step.args, ...more.split(/\s+/).filter(Boolean)] };
+    });
 }
 
 function buildSteps(options: VerifyOptions, files: readonly string[], runFull: boolean): readonly Step[] {
@@ -843,7 +858,7 @@ function buildSteps(options: VerifyOptions, files: readonly string[], runFull: b
     });
   }
 
-  steps.push(...kitChecks());
+  steps.push(...kitChecks(optional));
 
   const mdFiles = select(/\.md$/, "*.md");
   if (mdFiles.length > 0) {

@@ -6,16 +6,17 @@ import { resolve } from "node:path";
  * 1. Refuses a `package.json` spec that is not a version from a registry, or that takes any later one.
  * 2. Refuses a package in `pnpm-lock.yaml` that came from git, a web address or a folder outside the
  *    workspace, whoever asked for it: a catalog, an override, or another package.
- * 3. Detects duplicate resolved versions of singleton packages (react, react-dom, effect, drizzle-orm)
+ * 3. Refuses the same specs in `pnpm-lock.yaml`, which has what each catalog and each package of the workspace asks for.
+ * 4. Detects duplicate resolved versions of singleton packages (react, react-dom, effect, drizzle-orm)
  *    in pnpm-lock.yaml before runtime context or hook bugs appear.
  */
 
 /** `1.2.3`, `^1.2`, `1.x`, `<3`, and the dash in `1.0.0 - 2.0.0`. A tag such as `0.72-stable` moves. */
 const VERSION_RE = /^(?:(?:[<>]=?|[~^=])?v?(?:\d+(?:\.(?:\d+|[xX*])){0,2}|\d+\.\d+\.\d+[-+][\w.+-]+)|-)$/;
 
-/** Whether the spec names versions from a registry, and says where they end. */
+/** Whether the spec names versions from a registry, and says where they end. pnpm writes `runtime:` for a pinned Node. */
 function isBounded(spec: string): boolean {
-  if (/^(?:workspace|catalog):/.test(spec)) return true;
+  if (/^(?:workspace|catalog):|^runtime:\d/.test(spec)) return true;
   const range = spec.replace(/^(?:npm|jsr):(?:(?:@[^/@]+\/)?[^/@]+@)?/, "");
   return range.split("||").every((part) => {
     const versions = part
@@ -98,6 +99,36 @@ function readLockfile(lockfileYaml: string): {
   return { packages, folders };
 }
 
+/** The key of a line and its value: plain, or in quotes, and without a comment. */
+const LOCK_LINE_RE = /^\s+(?:'([^']+)'|"([^"]+)"|([^\s'"][^\s]*)):(?:\s+(?:'([^']*)'|"([^"]*)"|([^\s#'"][^#]*)))?/;
+
+/**
+ * What the catalogs and the workspace's packages ask for. `package.json` only says `catalog:`, and pnpm copies the
+ * `specifier` behind it here.
+ */
+export function checkLockfileSpecifiers(lockfileYaml: string): readonly DepViolation[] {
+  const violations: DepViolation[] = [];
+  let section = "";
+  let pkg = "";
+  for (const line of lockfileYaml.split(/\r?\n/)) {
+    section = /^(\w+):/.exec(line)?.[1] ?? section;
+    if (section !== "catalogs" && section !== "importers") continue;
+    const [, single, double, plain, ...values]: (string | undefined)[] = LOCK_LINE_RE.exec(line) ?? [];
+    const key = single ?? double ?? plain;
+    const spec = values.find((value) => value !== undefined)?.trim();
+    if (key !== "specifier") {
+      pkg = key === undefined || key === "version" ? pkg : key;
+    } else if (spec !== undefined && !isBounded(spec)) {
+      violations.push({
+        kind: "exotic-spec",
+        pkg,
+        detail: `pnpm-lock.yaml: ${section} asks for "${spec}". Use a registry version or a range that ends.`,
+      });
+    }
+  }
+  return violations;
+}
+
 /** A registry package is locked by its version. Any other is locked by where it came from. */
 export function checkLockfileSources(
   lockfileYaml: string,
@@ -151,6 +182,7 @@ function runCli(): void {
 
   const violations = [
     ...checkPackageJsonDeps(pkgJson),
+    ...checkLockfileSpecifiers(lockYaml),
     ...checkLockfileSources(lockYaml),
     ...checkLockfileSingletons(lockYaml),
   ];
