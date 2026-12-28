@@ -8,6 +8,21 @@ Each name opens its page: why the rule is there, a bad example, a good one, and 
 | --- | --- | --- |
 | [`invisible-characters`](invisible-characters.md) | 🟠 High | Refuses characters that you can't see in the source. |
 
+## Requests and answers
+
+| Rule | Severity | In one line |
+| --- | --- | --- |
+| [`bounded-read`](bounded-read.md) | 🟠 High | Read a request's body and unpacked data only up to a limit. |
+| [`code-from-input`](code-from-input.md) | 🔴 Critical | Never run or load what a request sends. |
+| [`error-text`](error-text.md) | 🟡 Medium | Log a server error, and don't send its text. |
+| [`known-origin`](known-origin.md) | 🟠 High | Compare the whole origin, and answer only the sites that you know. |
+| [`own-address`](own-address.md) | 🟠 High | Take the address of your site from the settings, not from the request. |
+| [`redirect-target`](redirect-target.md) | 🟠 High | Redirect only to a path you wrote, or to an address you checked. |
+| [`server-html`](server-html.md) | 🟠 High | Escape each value before it goes into a page. |
+| [`session-cookie`](session-cookie.md) | 🟠 High | Set `httponly`, `secure` and `samesite` on a cookie that signs someone in. |
+| [`shared-cache`](shared-cache.md) | 🟠 High | Don't let a shared cache keep an answer that was made for one visitor. |
+| [`websocket-origin`](websocket-origin.md) | 🟠 High | Check where a page came from before you accept its WebSocket. |
+
 ## Secrets
 
 | Rule | Severity | In one line |

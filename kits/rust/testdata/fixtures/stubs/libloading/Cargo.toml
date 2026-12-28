@@ -1,0 +1,5 @@
+[package]
+name = "libloading"
+version = "0.9.1"
+edition = "2024"
+license = "MIT"

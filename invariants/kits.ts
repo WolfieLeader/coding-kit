@@ -28,13 +28,15 @@ async function report(
   env: NodeJS.ProcessEnv = {},
   foundCode = 1,
 ): Promise<Output> {
-  return await exec(program, args, { cwd, env: { ...process.env, ...env }, maxBuffer: 64 * 1024 * 1024 }).catch(
-    (error: unknown) => {
-      const output = error as Output;
-      if (output.code !== foundCode) throw new Error(`${program} failed: ${output.stderr}`, { cause: error });
-      return output;
-    },
-  );
+  return await exec(program, args, {
+    cwd,
+    env: { ...process.env, ...env },
+    maxBuffer: 64 * 1024 * 1024,
+  }).catch((error: unknown) => {
+    const output = error as Output;
+    if (output.code !== foundCode) throw new Error(`${program} failed: ${output.stderr}`, { cause: error });
+    return output;
+  });
 }
 
 /** Opengrep with a kit's taint rules. */
@@ -59,7 +61,12 @@ async function opengrep(dir: string, rules: string): Promise<Found[]> {
 /** The reports of the kit's own command for Python or Rust, such as `app.py:3:5: guessable-token: <what to do>`. */
 function ownReports({ stdout, stderr, code }: Output): Found[] {
   const found = [...stdout.matchAll(/^(.+?):(\d+):(\d+): ([\w-]+): /gm)].map(
-    ([, file = "", line = "", column = "", rule = ""]) => ({ rule, file, line: Number(line), column: Number(column) }),
+    ([, file = "", line = "", column = "", rule = ""]) => ({
+      rule,
+      file,
+      line: Number(line),
+      column: Number(column),
+    }),
   );
   // `uv` and Python also exit with 1 when the command never ran.
   if (code !== undefined && found.length === 0) throw new Error(`coding-kit failed: ${stderr}`);
@@ -96,7 +103,10 @@ export async function python(dir: string): Promise<Found[]> {
   }[];
   const types = JSON.parse(ty.stdout) as readonly {
     readonly check_name: string;
-    readonly location: { readonly path: string; readonly positions: { readonly begin: { readonly line: number } } };
+    readonly location: {
+      readonly path: string;
+      readonly positions: { readonly begin: { readonly line: number } };
+    };
   }[];
   return [
     ...lint.map(({ code, message, filename, location }) => {
@@ -171,7 +181,12 @@ export async function blood(dir: string): Promise<Found[]> {
     ),
     exec("blood", ["pkg", "fetch"], { cwd: dir }),
   ]);
-  const found = (rule: string, file: string, line: string): Found => ({ rule, file, line: Number(line), column: 0 });
+  const found = (rule: string, file: string, line: string): Found => ({
+    rule,
+    file,
+    line: Number(line),
+    column: 0,
+  });
 
   const refused: Found[] = [];
   const { stderr } = await report("blood", ["check", "--all-errors"], dir);
@@ -259,12 +274,35 @@ export async function rust(dir: string): Promise<Found[]> {
     `[package]\nname = "cases"\nversion = "0.1.0"\nedition = "2024"\n\n[dependencies]\n${deps}\n\n${memberLints}`,
   );
 
-  const command = ["run", "--quiet", "--locked", "--manifest-path", join(rustKit, "analyzers/Cargo.toml"), "--", "."];
-  const [clippy, own, taint] = await Promise.all([
-    report("cargo", ["clippy", "--offline", "--message-format=json", "--", "-D", "warnings"], dir, {}, 101),
-    report("cargo", command, dir),
-    opengrep(dir, "rust/opengrep/request-input.yaml"),
-  ]);
+  const command = [
+    "run",
+    "--quiet",
+    "--locked",
+    "--manifest-path",
+    join(rustKit, "analyzers/Cargo.toml"),
+    "--",
+    ...caseFolders,
+  ];
+  // Clippy creates temporary `target*` directories while `cargo-coding-kit` and Opengrep walk `dir` in parallel.
+  const targetDir = `${dir}-target`;
+  let clippy: Output;
+  let own: Output;
+  let taint: Found[];
+  try {
+    [clippy, own, taint] = await Promise.all([
+      report(
+        "cargo",
+        ["clippy", "--offline", "--message-format=json", "--", "-D", "warnings"],
+        dir,
+        { CARGO_TARGET_DIR: targetDir },
+        101,
+      ),
+      report("cargo", command, dir),
+      opengrep(dir, "rust/opengrep/request-input.yaml"),
+    ]);
+  } finally {
+    rmSync(targetDir, { recursive: true, force: true });
+  }
 
   const findings: Found[] = [...ownReports(own), ...taint];
   for (const line of clippy.stdout.split("\n")) {
@@ -281,7 +319,12 @@ export async function rust(dir: string): Promise<Found[]> {
     for (const span of spans) {
       if (!span.is_primary) continue;
       const rel = relative(dir, join(dir, span.file_name)).replaceAll("\\", "/");
-      findings.push({ rule: code.code, file: rel, line: span.line_start, column: span.column_start });
+      findings.push({
+        rule: code.code,
+        file: rel,
+        line: span.line_start,
+        column: span.column_start,
+      });
     }
   }
   return findings;

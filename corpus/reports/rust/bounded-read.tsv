@@ -1,0 +1,5 @@
+false	atuinsh/atuin/crates/atuin-client/src/ai_session/database.rs:2260:21	it unpacks a column of the program's own SQLite file, which the program packed itself
+false	atuinsh/atuin/vendor/axoasset/src/compression.rs:224:13	a vendored helper that atuin never calls: its updater builds this library without the archive features
+false	atuinsh/atuin/vendor/axoasset/src/compression.rs:228:13	a vendored helper that atuin never calls: its updater builds this library without the archive features
+false	atuinsh/atuin/vendor/axoasset/src/compression.rs:232:13	a vendored helper that atuin never calls: its updater builds this library without the archive features
+false	rust-lang/crates.io/src/controllers/git.rs:20:16	the router adds this route in development only; production serves the index from a CDN

@@ -2,11 +2,7 @@
 
 A link to our own login page with `?next=https://evil.example` ends on another site, with our name on the way in. Redirect to a path of ours, or to one from a fixed list.
 
-Checked by `safe-redirect` (TypeScript), `G710` (Go) and `request-url` (Blood).
-
-> **No Python case:** its kit has no rule to compare yet.
-
-> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+Checked by `safe-redirect` (TypeScript), `G710` (Go), `redirect-target` (Python), `request-url` (Blood) and `redirect-target` (Rust).
 
 ## Bad: the caller names the page
 
@@ -26,12 +22,37 @@ func back(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
+```py
+from fastapi import FastAPI
+from fastapi.responses import RedirectResponse
+
+app = FastAPI()
+
+
+@app.get("/back")
+def back(next: str = "/") -> RedirectResponse:
+    return RedirectResponse(next)  # bad
+```
+
 ```blood
 namespace app
 
 pub fn back(req: http.Request) -> http.Response {
     let to = req.header("x-next") ?? "/"
     http.Response.status(302).with_header("location", to) // bad
+}
+```
+
+```rs
+use axum::extract::Query;
+use axum::response::Redirect;
+
+pub struct Back {
+    pub next: String,
+}
+
+pub async fn back(Query(q): Query<Back>) -> Redirect {
+    Redirect::to(&q.next) // bad
 }
 ```
 
@@ -72,6 +93,24 @@ func back(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
+```py
+from fastapi import FastAPI
+from fastapi.responses import RedirectResponse
+
+app = FastAPI()
+
+
+def is_local_path(path: str) -> bool:
+    return path.startswith("/") and not path.startswith("//")
+
+
+@app.get("/back")
+def back(next: str = "/") -> RedirectResponse:
+    if not is_local_path(next):
+        return RedirectResponse("/")
+    return RedirectResponse(next)  # bad
+```
+
 ```blood
 namespace app
 
@@ -81,6 +120,26 @@ pub fn back(req: http.Request) -> http.Response {
     let next = req.header("x-next") ?? "/"
     if !is_local_path(next) { return http.Response.status(302).with_header("location", "/") }
     http.Response.status(302).with_header("location", next) // bad
+}
+```
+
+```rs
+use axum::extract::Query;
+use axum::response::Redirect;
+
+pub struct Back {
+    pub next: String,
+}
+
+fn is_local_path(path: &str) -> bool {
+    path.starts_with('/') && !path.starts_with("//")
+}
+
+pub async fn back(Query(q): Query<Back>) -> Redirect {
+    if !is_local_path(&q.next) {
+        return Redirect::to("/");
+    }
+    Redirect::to(&q.next) // bad
 }
 ```
 
@@ -102,10 +161,30 @@ func back(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
+```py
+from fastapi import FastAPI
+from fastapi.responses import RedirectResponse
+
+app = FastAPI()
+
+
+@app.get("/back")
+def back() -> RedirectResponse:
+    return RedirectResponse("/account")
+```
+
 ```blood
 namespace app
 
 pub fn back() -> http.Response { http.Response.status(302).with_header("location", "/account") }
+```
+
+```rs
+use axum::response::Redirect;
+
+pub async fn back() -> Redirect {
+    Redirect::to("/account")
+}
 ```
 
 ## Look-alike: the caller picks from our own list
@@ -135,12 +214,40 @@ func back(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
+```py
+from fastapi import FastAPI
+from fastapi.responses import RedirectResponse
+
+PAGES = {"account": "/account", "orders": "/orders"}
+
+app = FastAPI()
+
+
+@app.get("/back")
+def back(next: str = "account") -> RedirectResponse:
+    return RedirectResponse(PAGES.get(next, "/"))
+```
+
 ```blood
 namespace app
 
 pub fn back(req: http.Request) -> http.Response {
     let to = if (req.header("x-next") ?? "") == "orders" { "/orders" } else { "/" }
     http.Response.status(302).with_header("location", to)
+}
+```
+
+```rs
+use axum::extract::Query;
+use axum::response::Redirect;
+
+pub struct Back {
+    pub next: String,
+}
+
+pub async fn back(Query(q): Query<Back>) -> Redirect {
+    let next = if q.next == "orders" { "/orders" } else { "/" };
+    Redirect::to(next)
 }
 ```
 
@@ -176,6 +283,23 @@ func back(w http.ResponseWriter, r *http.Request) {
 
 > **Go differs:** gosec sees neither the check nor the fixed host in front.
 
+```py
+from urllib.parse import urljoin, urlsplit
+
+from fastapi import FastAPI
+from fastapi.responses import RedirectResponse
+
+app = FastAPI()
+
+
+@app.get("/back")
+def back(next: str = "/") -> RedirectResponse:
+    target = urljoin("https://app.example.com/", next)
+    if urlsplit(target).netloc != "app.example.com":
+        return RedirectResponse("/")
+    return RedirectResponse(target)
+```
+
 ```blood
 namespace app
 
@@ -183,5 +307,23 @@ pub fn back(req: http.Request) -> http.Response {
     let to = req.header("x-next") ?? "/"
     let page = if to.starts_with("https://app.example.com/") { to } else { "/" }
     http.Response.status(302).with_header("location", page)
+}
+```
+
+```rs
+use axum::extract::Query;
+use axum::response::Redirect;
+use url::Url;
+
+pub struct Back {
+    pub next: String,
+}
+
+pub async fn back(Query(q): Query<Back>) -> Result<Redirect, String> {
+    let target = Url::parse("https://app.example.com/")?.join(&q.next)?;
+    if target.host_str() != Some("app.example.com") {
+        return Ok(Redirect::to("/"));
+    }
+    Ok(Redirect::to(target.as_str()))
 }
 ```

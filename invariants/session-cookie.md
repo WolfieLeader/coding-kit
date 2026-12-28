@@ -2,11 +2,7 @@
 
 Without `HttpOnly` a script on the page reads the session, without `Secure` the network does, and with `SameSite=None` any other site can send it.
 
-Checked by `require-secure-cookie-flags` (TypeScript), `G124` (Go) and `cookie-flags` (Blood).
-
-> **No Python case:** its kit has no rule to compare yet.
-
-> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+Checked by `require-secure-cookie-flags` (TypeScript), `G124` (Go), `session-cookie` (Python), `cookie-flags` (Blood) and `session-cookie` (Rust).
 
 ## Bad: every protection is off
 
@@ -30,11 +26,27 @@ func login(w http.ResponseWriter, token string) {
 }
 ```
 
+```py
+from fastapi import Response
+
+
+def login(response: Response, token: str) -> None:
+    response.set_cookie("session", token, httponly=False, secure=False, samesite="none")  # bad
+```
+
 ```blood
 namespace app
 
 pub fn login(token: str) -> Option<str> {
     http.Cookie.format("session", token, http.CookieOptions { http_only: false, secure: false, same_site: .None }) // bad
+}
+```
+
+```rs
+use axum_extra::extract::cookie::{Cookie, SameSite};
+
+pub fn login(token: String) -> Cookie<'static> {
+    Cookie::build(("session", token)).http_only(false).secure(false).same_site(SameSite::None).build() // bad
 }
 ```
 
@@ -60,11 +72,27 @@ func login(w http.ResponseWriter, token string) {
 }
 ```
 
+```py
+from fastapi import Response
+
+
+def login(response: Response, token: str) -> None:
+    response.set_cookie("session", token, secure=True, samesite="lax")  # bad
+```
+
 ```blood
 namespace app
 
 pub fn login(token: str) -> Option<str> {
     http.Cookie.format("session", token, http.CookieOptions { http_only: false }) // bad
+}
+```
+
+```rs
+use axum_extra::extract::cookie::{Cookie, SameSite};
+
+pub fn login(token: String) -> Cookie<'static> {
+    Cookie::build(("session", token)).secure(true).same_site(SameSite::Lax).build() // bad
 }
 ```
 
@@ -93,11 +121,32 @@ func login(w http.ResponseWriter, token string) {
 }
 ```
 
+```py
+from fastapi import Response
+
+
+def login(response: Response, token: str) -> None:
+    response.set_cookie("session", token, httponly=True, secure=True, samesite="lax")
+```
+
 ```blood
 namespace app
 
 pub fn login(token: str) -> Option<str> {
     http.Cookie.format("session", token, http.CookieOptions {})
+}
+```
+
+```rs
+use axum_extra::extract::cookie::{Cookie, SameSite};
+
+pub fn login(token: String) -> Cookie<'static> {
+    Cookie::build(("session", token))
+        .path("/")
+        .http_only(true)
+        .secure(true)
+        .same_site(SameSite::Lax)
+        .build()
 }
 ```
 
@@ -126,10 +175,26 @@ func logout(w http.ResponseWriter) {
 }
 ```
 
+```py
+from fastapi import Response
+
+
+def logout(response: Response) -> None:
+    response.set_cookie("session", "", max_age=0)
+```
+
 ```blood
 namespace app
 
 pub fn logout() -> Option<str> {
     http.Cookie.format("session", "", http.CookieOptions { max_age: .Some(0) })
+}
+```
+
+```rs
+use axum_extra::extract::cookie::Cookie;
+
+pub fn logout() -> Cookie<'static> {
+    Cookie::build(("session", "")).path("/").removal().build()
 }
 ```
