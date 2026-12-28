@@ -1,0 +1,1 @@
+false	transact-rs/sqlx/sqlx-cli/src/lib.rs:65:21	Ctrl+C only restores the terminal after a prompt; SIGTERM should still end the command

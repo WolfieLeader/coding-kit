@@ -1,0 +1,27 @@
+real	mealie-recipes/mealie/tests/unit_tests/core/security/auth_cache/test_auth_cache.py:150:11	waits out a 10 ms timeout; the next tests patch time.time, and so could this one
+real	paperless-ngx/paperless-ngx/src/documents/tests/test_management_consumer.py:1104:13	a stop within the guessed 300 ms is lost, because the consumer clears the flag as it starts
+real	paperless-ngx/paperless-ngx/src/documents/tests/test_management_consumer.py:1228:9	the file must go between the first event and a 300 ms delay; a slow machine misses that window
+real	paperless-ngx/paperless-ngx/src/documents/tests/test_management_consumer.py:1255:13	guesses 300 ms for a start that start_consumer gives 2 s; the watcher could signal it
+real	paperless-ngx/paperless-ngx/src/documents/tests/test_management_consumer.py:1259:13	guesses 500 ms for the failing call; wait_for_mock_call can wait for it
+real	paperless-ngx/paperless-ngx/src/documents/tests/test_management_consumer.py:220:9	the count stays 1 without the wait, so it checks nothing
+real	paperless-ngx/paperless-ngx/src/documents/tests/test_management_consumer.py:264:9	waits out a 100 ms delay; the tracker's monotonic() can be patched
+real	paperless-ngx/paperless-ngx/src/documents/tests/test_management_consumer.py:277:9	waits out a 100 ms delay; the tracker's monotonic() can be patched
+real	paperless-ngx/paperless-ngx/src/documents/tests/test_management_consumer.py:337:9	waits out a 100 ms delay; the tracker's monotonic() can be patched
+real	paperless-ngx/paperless-ngx/src/documents/tests/test_management_consumer.py:370:9	leaves 40 ms before the second file is stable too, so a slow machine fails it; monotonic() can be patched
+real	paperless-ngx/paperless-ngx/src/documents/tests/test_management_consumer.py:375:9	leaves 40 ms before the second file is stable too, so a slow machine fails it; monotonic() can be patched
+real	paperless-ngx/paperless-ngx/src/documents/tests/test_management_consumer.py:380:9	waits out the rest of a 100 ms delay; the tracker's monotonic() can be patched
+real	paperless-ngx/paperless-ngx/src/documents/tests/test_management_consumer.py:913:9	a guess on top of the 2 s that start_consumer already waited for the watcher
+false	paperless-ngx/paperless-ngx/src/documents/tests/test_management_consumer.py:942:17	paces a slow writer; the pause is the workload, not a wait
+false	paperless-ngx/paperless-ngx/src/paperless/tests/settings/test_db_cache.py:132:5	waits out a one-second expiry in a real Redis, whose clock the test can't move
+real	polarsource/polar/sdk/python/tests/metering/queue/test_redis.py:683:15	waits out a limit cut to 100 ms, which can also cut the next flush short; the module's clock can be patched
+real	polarsource/polar/sdk/python/tests/outpost/test_client.py:1357:19	guesses 50 ms for the older flush to start; its entry in _flushing can be polled
+real	polarsource/polar/sdk/python/tests/outpost/test_client.py:1359:19	guesses 100 ms for the older flush to end, and races a 500 ms answer; an event can signal the end
+false	polarsource/polar/server/tests/customer_seat/test_service.py:1774:19	1 ms that only moves the clock; it can't fail, and removing it gains nothing
+real	polarsource/polar/server/tests/worker/test_asyncio_watchdog.py:117:9	guesses 30 ms for a first heartbeat; the file's _wait_for can poll for it
+real	simonw/datasette/tests/test_internals_database.py:648:11	execute_write already waited for the write, so the wait adds nothing
+real	simonw/datasette/tests/test_internals_database.py:665:11	guesses 100 ms for a queued write; the row can be polled
+false	simonw/datasette/tests/test_schema_cache.py:603:23	lets the second caller join the running lookup, and nothing signals that it did
+false	simonw/datasette/tests/test_schema_cache.py:667:23	lets the second caller join the running lookup, and nothing signals that it did
+real	simonw/datasette/tests/test_schema_cache.py:694:15	guesses 50 ms for the lookup to start; slow() can set an event
+false	simonw/datasette/tests/test_schema_cache.py:696:15	lets the second caller join the running lookup, and nothing signals that it did
+real	simonw/datasette/tests/test_shutdown.py:292:15	guesses 50 ms for the background task to start; the task can set an event

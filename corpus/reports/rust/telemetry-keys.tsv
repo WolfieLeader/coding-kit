@@ -1,0 +1,1 @@
+real	atuinsh/atuin/crates/atuin-server/src/trace.rs:36:21	keeps the caller's IP address, which is personal data, on the span of every request
