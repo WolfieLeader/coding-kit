@@ -1,0 +1,2 @@
+false	dani-garcia/vaultwarden/src/sso.rs:152:11	reads the times of a token that came straight from the sign-in server; the ID token, which says who it is, is verified
+false	dani-garcia/vaultwarden/src/sso.rs:165:23	reads the times of a token that came straight from the sign-in server; the ID token, which says who it is, is verified
