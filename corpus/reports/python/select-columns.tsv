@@ -1,0 +1,4 @@
+false	mealie-recipes/mealie/mealie/services/backups_v2/alchemy_exporter.py:173:66	a backup wants every column, and the table has one
+real	simonw/datasette/datasette/homepage.py:299:19	loads the HTML and the options of every query, which the page never reads
+false	simonw/datasette/datasette/stored_queries.py:349:9	its caller needs 13 of the 15 columns
+false	simonw/datasette/datasette/stored_queries.py:533:17	its caller needs 13 of the 15 columns

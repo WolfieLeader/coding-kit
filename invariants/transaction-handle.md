@@ -2,11 +2,7 @@
 
 A query on the outer handle, inside the callback, runs outside the transaction: a rollback doesn't undo it, and it can wait forever for a second connection from a full pool.
 
-Checked by `drizzle-no-outer-db-in-tx` (TypeScript), `txscope` (Go) and `sql-tx` (Blood).
-
-> **No Python case:** its kit has no rule to compare yet.
-
-> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+Checked by `drizzle-no-outer-db-in-tx` (TypeScript), `txscope` (Go), `transaction-handle` (Python), `sql-tx` (Blood) and `transaction-handle` (Rust).
 
 ## Bad: a write on the outer handle
 
@@ -52,6 +48,25 @@ pub fn add(name: str) needs { sql.Db } fails { sql.Error } {
 }
 ```
 
+```py
+from app.db import pool
+
+
+async def add(name: str) -> None:
+    async with pool.transaction() as tx:
+        await tx.execute("INSERT INTO users (name) VALUES ($1)", name)
+        await pool.execute("INSERT INTO users (name) VALUES ($1)", name)  # bad
+```
+
+```rs
+pub async fn add(pool: &sqlx::PgPool, name: &str) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("INSERT INTO users (name) VALUES ($1)").bind(name).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO users (name) VALUES ($1)").bind(name).execute(pool).await?; // bad
+    tx.commit().await
+}
+```
+
 ## Bad: the outer handle is a field
 
 ```ts
@@ -88,6 +103,36 @@ func (s *Store) add(ctx context.Context) error {
 ```
 
 > **No Blood case:** the handle is the `sql.Db` service, never a field.
+
+```py
+from sqlalchemy import Engine, text
+
+
+class Store:
+    def __init__(self, engine: Engine) -> None:
+        self.engine = engine
+
+    def add(self, name: str) -> None:
+        with self.engine.begin() as tx:
+            tx.execute(text("INSERT INTO users (name) VALUES (:name)"), {"name": name})
+            with self.engine.connect() as conn:  # bad
+                conn.execute(text("INSERT INTO users (name) VALUES (:name)"), {"name": name})
+```
+
+```rs
+pub struct Store {
+    pool: sqlx::PgPool,
+}
+
+impl Store {
+    pub async fn add(&self, name: &str) -> Result<(), sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("INSERT INTO users (name) VALUES ($1)").bind(name).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO users (name) VALUES ($1)").bind(name).execute(&self.pool).await?; // bad
+        tx.commit().await
+    }
+}
+```
 
 ## Bad: the outer handle is passed to a helper
 
@@ -138,6 +183,31 @@ pub fn add(name: str) needs { sql.Db } fails { sql.Error } {
 }
 ```
 
+```py
+from app.db import pool
+from app.users import add_user
+
+
+async def add(name: str) -> None:
+    async with pool.transaction() as tx:
+        await add_user(tx, name)
+        await add_user(pool, name)  # bad
+```
+
+```rs
+async fn add_user(db: impl sqlx::Executor, name: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO users (name) VALUES ($1)").bind(name).execute(db).await?;
+    Ok(())
+}
+
+pub async fn add(pool: &sqlx::PgPool, name: &str) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    add_user(&mut *tx, name).await?;
+    add_user(pool, name).await?; // bad
+    tx.commit().await
+}
+```
+
 ## Bad: the store opens the transaction, and its handle is a field
 
 ```ts
@@ -179,6 +249,43 @@ func (s *Store) add(ctx context.Context) error {
 ```
 
 > **No Blood case:** the handle is the `sql.Db` service, never a field.
+
+```py
+from app.users import add_user
+
+
+class Store:
+    async def add(self, name: str) -> None:
+        async with self.in_tx() as tx:
+            await add_user(tx, name)
+            await add_user(self.pool, name)  # bad
+```
+
+```rs
+use sqlx::{Error, Executor, PgPool, Postgres, Transaction};
+
+async fn add_user(db: impl Executor, name: &str) -> Result<(), Error> {
+    sqlx::query("INSERT INTO users (name) VALUES ($1)").bind(name).execute(db).await?;
+    Ok(())
+}
+
+pub struct Store {
+    pool: PgPool,
+}
+
+impl Store {
+    async fn in_tx(&self) -> Result<Transaction<'static, Postgres>, Error> {
+        self.pool.begin().await
+    }
+
+    pub async fn add(&self, name: &str) -> Result<(), Error> {
+        let mut tx = self.in_tx().await?;
+        add_user(&mut *tx, name).await?;
+        add_user(&self.pool, name).await?; // bad
+        tx.commit().await
+    }
+}
+```
 
 ## Bad: our own helper opens the transaction
 
@@ -230,6 +337,39 @@ pub fn add(name: str) needs { sql.Db } fails { sql.Error } {
 }
 ```
 
+```py
+from app.db import pool
+from app.retries import with_retries
+
+
+async def add(name: str) -> None:
+    async with with_retries() as tx:
+        await tx.execute("INSERT INTO users (name) VALUES ($1)", name)
+        await pool.execute("INSERT INTO users (name) VALUES ($1)", name)  # bad
+```
+
+```rs
+use sqlx::{Error, PgPool, Postgres, Transaction};
+
+async fn with_retries<F>(pool: &PgPool, run: F) -> Result<(), Error>
+where
+    F: AsyncFn(&mut Transaction<'static, Postgres>) -> Result<(), Error>,
+{
+    let mut tx = pool.begin().await?;
+    run(&mut tx).await?;
+    tx.commit().await
+}
+
+pub async fn add(pool: &PgPool, name: &str) -> Result<(), Error> {
+    with_retries(pool, async |tx| {
+        sqlx::query("INSERT INTO users (name) VALUES ($1)").bind(name).execute(&mut **tx).await?;
+        sqlx::query("INSERT INTO users (name) VALUES ($1)").bind(name).execute(pool).await?; // bad
+        Ok(())
+    })
+    .await
+}
+```
+
 ## Bad: the outer handle under another name
 
 > **No Blood case:** the handle is the `sql.Db` service, never a variable.
@@ -262,6 +402,27 @@ func add(ctx context.Context, conn *pgx.Conn) error {
 		_, err := other.Exec(ctx, "INSERT INTO users DEFAULT VALUES") // bad
 		return err
 	})
+}
+```
+
+```py
+from app.db import pool
+
+
+async def add(name: str) -> None:
+    other = pool
+    async with pool.transaction() as tx:
+        await tx.execute("INSERT INTO users (name) VALUES ($1)", name)
+        await other.execute("INSERT INTO users (name) VALUES ($1)", name)  # bad
+```
+
+```rs
+pub async fn add(pool: &sqlx::PgPool, name: &str) -> Result<(), sqlx::Error> {
+    let other = pool.clone();
+    let mut tx = pool.begin().await?;
+    sqlx::query("INSERT INTO users (name) VALUES ($1)").bind(name).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO users (name) VALUES ($1)").bind(name).execute(&other).await?; // bad
+    tx.commit().await
 }
 ```
 
@@ -298,6 +459,31 @@ func add(ctx context.Context, store *pgx.Conn) error {
 		_, err := store.Exec(ctx, "INSERT INTO users DEFAULT VALUES") // bad
 		return err
 	})
+}
+```
+
+```py
+from app.transactions import with_tx
+
+
+async def add(store: Database, name: str) -> None:
+    async with with_tx(store) as tx:
+        await tx.execute("INSERT INTO users (name) VALUES ($1)", name)
+        await store.execute("INSERT INTO users (name) VALUES ($1)", name)  # bad
+```
+
+```rs
+use sqlx::{Error, PgPool, Postgres, Transaction};
+
+async fn begin_tx(store: &PgPool) -> Result<Transaction<'static, Postgres>, Error> {
+    store.begin().await
+}
+
+pub async fn add(store: &PgPool, name: &str) -> Result<(), Error> {
+    let mut tx = begin_tx(store).await?;
+    sqlx::query("INSERT INTO users (name) VALUES ($1)").bind(name).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO users (name) VALUES ($1)").bind(name).execute(store).await?; // bad
+    tx.commit().await
 }
 ```
 
@@ -382,6 +568,50 @@ pub fn add(names: Vec<str>) needs { sql.Db } fails { sql.Error } {
 }
 ```
 
+```py
+from app.db import pool
+
+
+async def add_user(tx: Transaction) -> None:
+    await tx.execute("INSERT INTO users (name) VALUES ('a')")
+    await pool.execute("INSERT INTO users (name) VALUES ('b')")  # bad
+
+
+async def add() -> None:
+    await pool.run_in_transaction(add_user)
+
+
+class Store:
+    async def add_one(self, tx: Transaction) -> None:
+        await tx.execute("INSERT INTO users (name) VALUES ('a')")
+        await self.pool.execute("INSERT INTO users (name) VALUES ('b')")  # bad
+
+    async def add(self) -> None:
+        await self.pool.run_in_transaction(self.add_one)
+```
+
+```rs
+use sqlx::{Error, PgPool, Postgres, Transaction};
+
+pub struct Store {
+    pool: PgPool,
+}
+
+impl Store {
+    async fn add_one(&self, tx: &mut Transaction<'static, Postgres>) -> Result<(), Error> {
+        sqlx::query("INSERT INTO users (name) VALUES ('a')").execute(&mut **tx).await?;
+        sqlx::query("INSERT INTO users (name) VALUES ('b')").execute(&self.pool).await?; // bad
+        Ok(())
+    }
+
+    pub async fn add(&self) -> Result<(), Error> {
+        let mut tx = self.pool.begin().await?;
+        self.add_one(&mut tx).await?;
+        tx.commit().await
+    }
+}
+```
+
 ## Good: every query on the transaction
 
 ```ts
@@ -418,6 +648,23 @@ pub fn add(name: str) needs { sql.Db } fails { sql.Error } {
     sql.tx(|mut tx: sql.Tx| -> () {
         let _ = tx.exec(sql"INSERT INTO users (name) VALUES ($name)")?
     })?
+}
+```
+
+```py
+from app.db import pool
+
+
+async def add(name: str) -> None:
+    async with pool.transaction() as tx:
+        await tx.execute("INSERT INTO users (name) VALUES ($1)", name)
+```
+
+```rs
+pub async fn add(pool: &sqlx::PgPool, name: &str) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("INSERT INTO users (name) VALUES ($1)").bind(name).execute(&mut *tx).await?;
+    tx.commit().await
 }
 ```
 
@@ -471,6 +718,36 @@ pub fn add() needs { sql.Db } fails { sql.Error } {
 }
 ```
 
+```py
+from app.db import pool
+
+
+async def add_user(tx: Transaction) -> None:
+    await tx.execute("INSERT INTO users (name) VALUES ('a')")
+
+
+async def add() -> None:
+    await pool.run_in_transaction(add_user)
+    await pool.execute("ANALYZE users")
+```
+
+```rs
+use sqlx::{Error, PgPool, Postgres, Transaction};
+
+async fn add_user(tx: &mut Transaction<'static, Postgres>) -> Result<(), Error> {
+    sqlx::query("INSERT INTO users (name) VALUES ('a')").execute(&mut **tx).await?;
+    Ok(())
+}
+
+pub async fn add(pool: &PgPool) -> Result<(), Error> {
+    let mut tx = pool.begin().await?;
+    add_user(&mut tx).await?;
+    tx.commit().await?;
+    sqlx::query("ANALYZE users").execute(pool).await?;
+    Ok(())
+}
+```
+
 ## Look-alike: the outer handle after the transaction
 
 ```ts
@@ -518,6 +795,25 @@ pub fn add(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
 }
 ```
 
+```py
+from app.db import pool
+
+
+async def add(name: str) -> list[Record]:
+    async with pool.transaction() as tx:
+        await tx.execute("INSERT INTO users (name) VALUES ($1)", name)
+    return await pool.fetch("SELECT name FROM users")
+```
+
+```rs
+pub async fn add(pool: &sqlx::PgPool, name: &str) -> Result<Vec<sqlx::Row>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("INSERT INTO users (name) VALUES ($1)").bind(name).execute(&mut *tx).await?;
+    tx.commit().await?;
+    sqlx::query("SELECT name FROM users").fetch_all(pool).await
+}
+```
+
 ## Look-alike: a helper that gets the handle and the transaction
 
 ```ts
@@ -560,6 +856,31 @@ pub fn add(name: str) needs { sql.Db } fails { sql.Error } {
     sql.tx(|mut tx: sql.Tx| -> () {
         provide { sql.InTx(tx.id()) } { add_user(name)? }
     })?
+}
+```
+
+```py
+from app.bind import bind
+from app.db import pool
+
+
+async def add(name: str) -> None:
+    async with pool.transaction() as tx:
+        await bind(pool, tx).add(name)
+```
+
+```rs
+use sqlx::{Error, PgPool, Postgres, Transaction};
+
+async fn add_with(_pool: &PgPool, tx: &mut Transaction<'static, Postgres>, name: &str) -> Result<(), Error> {
+    sqlx::query("INSERT INTO users (name) VALUES ($1)").bind(name).execute(&mut **tx).await?;
+    Ok(())
+}
+
+pub async fn add(pool: &PgPool, name: &str) -> Result<(), Error> {
+    let mut tx = pool.begin().await?;
+    add_with(pool, &mut tx, name).await?;
+    tx.commit().await
 }
 ```
 
@@ -609,5 +930,26 @@ pub fn add(name: str) needs { sql.Db, std.Log } fails { sql.Error } {
         std.Log.info("adding a user", [])
         let _ = tx.exec(sql"INSERT INTO users (name) VALUES ($name)")?
     })?
+}
+```
+
+```py
+from app.db import pool
+from app.logs import logger
+
+
+async def add(name: str) -> None:
+    async with pool.transaction() as tx:
+        logger.info("adding a user", extra={"idle": pool.get_idle_size()})
+        await tx.execute("INSERT INTO users (name) VALUES ($1)", name)
+```
+
+```rs
+pub async fn add(pool: &sqlx::PgPool, name: &str) -> Result<u32, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let connections = pool.size();
+    sqlx::query("INSERT INTO users (name) VALUES ($1)").bind(name).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(connections)
 }
 ```

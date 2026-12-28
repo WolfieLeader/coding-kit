@@ -1,0 +1,5 @@
+false	mealie-recipes/mealie/mealie/schema/_mealie/mealie_model.py:186:13	every search sets this threshold again right before it uses it, so a value left behind reaches nobody
+false	mealie-recipes/mealie/mealie/schema/recipe/recipe.py:414:13	every search sets this threshold again right before it uses it, so a value left behind reaches nobody
+false	mealie-recipes/mealie/mealie/schema/recipe/recipe.py:432:13	every search sets this threshold again right before it uses it, so a value left behind reaches nobody
+real	pypi/warehouse/warehouse/forklift/legacy.py:797:5	an upload commits, so its 10-minute limit stays on the connection for the next request; a helper elsewhere avoids this very leak
+false	pypi/warehouse/warehouse/search/tasks.py:169:17	the function always rolls back before it gives the connection back, and that undoes the SET

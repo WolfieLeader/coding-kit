@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import process from "node:process";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { selectSteps, VERIFY_PARTS } from "./verify.ts";
 
@@ -333,7 +333,10 @@ describe("selectSteps", () => {
 
 // betterleaks reads no merge commit unless it is told to, so a secret typed while a conflict is solved stays unseen.
 describe("the secret scan", () => {
+  // The repository of this test has no other base than `origin/main`.
+  vi.stubEnv("VERIFY_BASE", undefined);
   const step = selectSteps([]).find(({ name }) => name === "betterleaks");
+  vi.unstubAllEnvs();
   const commandIn = (file: string): readonly string[] => {
     const command = /betterleaks git .*/.exec(readFileSync(resolve(root, file), "utf8"))?.[0];
     return ["sh", "-c", command ?? "exit 2"];

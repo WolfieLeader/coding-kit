@@ -1,0 +1,1 @@
+false	paperless-ngx/paperless-ngx/src/paperless_ai/vector_store.py:292:28	drops the whole index, and this is the metadata of that index

@@ -2,11 +2,7 @@
 
 An `UPDATE` or a `DELETE` with no `WHERE` changes every row, and it looks the same as one that somebody forgot to finish.
 
-Checked by `drizzle-write-needs-where` (TypeScript), nothing yet (Go) and `sql-all-rows` (Blood).
-
-> **No Python case:** its kit has no rule to compare yet.
-
-> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
+Checked by `drizzle-write-needs-where` (TypeScript), nothing yet (Go), `write-needs-where` (Python), `sql-all-rows` (Blood) and `write-needs-where` (Rust).
 
 ## Bad: a delete of every row
 
@@ -41,6 +37,20 @@ namespace app
 
 pub fn remove() -> i64 needs { sql.Db } fails { sql.Error } {
     sql"DELETE FROM users".exec()? // bad
+}
+```
+
+```py
+from psycopg import Connection
+
+
+def remove(conn: Connection) -> None:
+    conn.execute("DELETE FROM users")  # bad
+```
+
+```rs
+pub fn remove() -> sqlx::Query {
+    sqlx::query("DELETE FROM users") // bad
 }
 ```
 
@@ -80,6 +90,24 @@ pub fn stop() -> i64 needs { sql.Db } fails { sql.Error } {
 }
 ```
 
+```py
+from sqlalchemy import update
+from sqlalchemy.orm import Session
+
+from app.models import User
+
+
+def stop(session: Session) -> None:
+    session.execute(update(User).values(active=False))  # bad
+```
+
+```rs
+pub async fn stop(pool: &sqlx::PgPool, active: bool) -> Result<(), sqlx::Error> {
+    sqlx::query!("UPDATE users SET active = $1", active).execute(pool).await?; // bad
+    Ok(())
+}
+```
+
 ## Bad: a filter that can be left out
 
 ```ts
@@ -100,6 +128,31 @@ namespace app
 pub fn remove(name: Option<str>) -> i64 needs { sql.Db } fails { sql.Error } {
     let filter = sql.where_all([sql.opt(name, |n: str| sql"name = $n")])
     sql"DELETE FROM users $filter".exec()? // bad
+}
+```
+
+```py
+from sqlalchemy import delete
+from sqlalchemy.orm import Session
+
+from app.models import User
+
+
+def remove(session: Session, name: str | None) -> None:
+    statement = delete(User)  # bad
+    if name is not None:
+        statement = statement.where(User.name == name)
+    session.execute(statement)
+```
+
+```rs
+pub async fn remove(pool: &sqlx::PgPool, name: Option<&str>) -> Result<(), sqlx::Error> {
+    let mut statement = sqlx::QueryBuilder::new("DELETE FROM users"); // bad
+    if let Some(name) = name {
+        statement.push(" WHERE name = ").push_bind(name);
+    }
+    statement.build().execute(pool).await?;
+    Ok(())
 }
 ```
 
@@ -126,6 +179,36 @@ pub fn remove(wanted: Option<str>) -> i64 needs { sql.Db } fails { sql.Error } {
     let filters: Vec<sql.Query> = []
     if wanted is .Some(name) { filters.push(sql"name = $name") }
     sql"DELETE FROM users ${sql.where_all(filters)}".exec()? // bad
+}
+```
+
+```py
+from sqlalchemy import delete
+from sqlalchemy.orm import Session
+
+from app.models import User
+
+
+def remove(session: Session, name: str | None) -> None:
+    filters = []
+    if name is not None:
+        filters.append(User.name == name)
+    session.execute(delete(User).where(*filters))  # bad
+```
+
+```rs
+use sea_orm::{Condition, DatabaseConnection, DbErr, EntityTrait};
+
+pub struct User;
+impl EntityTrait for User {}
+
+pub async fn remove(db: &DatabaseConnection, name: Option<&str>) -> Result<(), DbErr> {
+    let mut filters = Condition::all();
+    if let Some(name) = name {
+        filters = filters.add(name.to_owned());
+    }
+    User::delete_many().filter(filters).exec(db).await?; // bad
+    Ok(())
 }
 ```
 
@@ -166,6 +249,20 @@ pub fn remove(id: i64) -> i64 needs { sql.Db } fails { sql.Error } {
 }
 ```
 
+```py
+from psycopg import Connection
+
+
+def remove(conn: Connection, user_id: int) -> None:
+    conn.execute("DELETE FROM users WHERE id = %s", (user_id,))
+```
+
+```rs
+pub fn remove(id: i64) -> sqlx::Query {
+    sqlx::query("DELETE FROM users WHERE id = $1").bind(id)
+}
+```
+
 ## Look-alike: a list that always has one filter
 
 ```ts
@@ -189,6 +286,36 @@ pub fn remove(team: i64, wanted: Option<str>) -> i64 needs { sql.Db } fails { sq
     let filters: Vec<sql.Query> = [sql"team = $team"]
     if wanted is .Some(name) { filters.push(sql"name = $name") }
     sql"DELETE FROM users ${sql.where_all(filters)}".exec()?
+}
+```
+
+```py
+from sqlalchemy import delete
+from sqlalchemy.orm import Session
+
+from app.models import User
+
+
+def remove(session: Session, team: int, name: str | None) -> None:
+    filters = [User.team == team]
+    if name is not None:
+        filters.append(User.name == name)
+    session.execute(delete(User).where(*filters))
+```
+
+```rs
+use sea_orm::{Condition, DatabaseConnection, DbErr, EntityTrait};
+
+pub struct User;
+impl EntityTrait for User {}
+
+pub async fn remove(db: &DatabaseConnection, team: i64, name: Option<&str>) -> Result<(), DbErr> {
+    let mut filters = Condition::all().add(team);
+    if let Some(name) = name {
+        filters = filters.add(name.to_owned());
+    }
+    User::delete_many().filter(filters).exec(db).await?;
+    Ok(())
 }
 ```
 
@@ -226,5 +353,19 @@ namespace app
 
 pub fn reset() -> i64 needs { sql.Db } fails { sql.Error } {
     sql"UPDATE users SET seen = false WHERE true".exec()?
+}
+```
+
+```py
+from psycopg import Connection
+
+
+def reset(conn: Connection) -> None:
+    conn.execute("UPDATE users SET seen = false WHERE true")
+```
+
+```rs
+pub fn reset() -> sqlx::Query {
+    sqlx::query("UPDATE users SET seen = false WHERE true")
 }
 ```

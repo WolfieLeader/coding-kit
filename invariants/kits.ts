@@ -8,13 +8,14 @@ import { buildGo, type Found, lintGo, lintTypeScript } from "../corpus/lint.ts";
 
 const exec = promisify(execFile);
 const KITS = join(import.meta.dirname, "../kits");
-/** A web service on Node, which turns on every rule these invariants name. */
+/** A web service on Node behind a transaction pooler, which turns on every rule these invariants name. */
 const TYPESCRIPT_CONFIG = {
   runtime: ["node"],
   style: "plain",
   schema: "zod",
   server: "hono",
   database: "drizzle",
+  rules: { "coding-kit/no-pooled-session-state": "error" },
 };
 
 type Output = { readonly stdout: string; readonly stderr: string; readonly code?: number | string };
