@@ -214,7 +214,7 @@ One example each, from the 103 custom TypeScript rules, the 41 custom Go analyze
 | 🟦 | [**TypeScript, HTML & CSS**](./kits/typescript/coding-kit/README.md) | 843 decided Oxlint rules, 103 custom Oxlint rules, 3 Opengrep taint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | `pnpm add -D coding-kit` |
 | 🐹 | [**Go analyzers**](./kits/go/analyzers/README.md) | 43 `go/analysis` passes (41 custom Go analyzers, 2 upstream), run as `go tool coding-kit`, plus `golangci-lint` profiles for services, libraries and CLIs | `go get -tool` |
 | 🐹 | [**Go input validation**](./kits/go/validate/README.md) | Untrusted JSON, XML, YAML, TOML or TOON into a typed value, checked by your go-playground/validator: unknown or repeated keys, missing fields and oversized bodies are errors, and errors are safe to log | `go get` (`validate`) |
-| 🧰 | [**Kits**](#kits-) | SQL, GitHub Actions, Docker, Kubernetes, Terraform, Python and Blood: every rule decided, copyable configs and checks | Copy |
+| 🧰 | [**Kits**](#kits-) | SQL, GitHub Actions, Docker, Kubernetes, Terraform, Python, Rust and Blood: every rule decided, copyable configs and checks | Copy |
 | 🔧 | [**CLI tools**](./kits/repo/tools/README.md) | Pinned, SHA-256-verified installers for the tools the kits run, on macOS and Ubuntu | `sh kits/repo/tools/macos.sh` |
 
 ## Kits 🧰
@@ -254,7 +254,7 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 | 📌 **Pinned tools** | CLI installers verify SHA-256 checksums, and CI pins every action to a commit |
 | 📚 **Sourced** | [Dated, facts-only research atlases](./atlases/README.md) behind each decision |
 | 🎯 **Measured** | [Every report the TypeScript and Go rules make on 15 public repositories](./corpus/README.md), labeled, with a [score for each rule](./corpus/SCORES.md) |
-| 🤝 **One line for every language** | [Each rule that kits share](./invariants/README.md), from SQL injection to a missing `WHERE`, is written once, with the cases that TypeScript, Go, Python and Blood must agree on |
+| 🤝 **One line for every language** | [Each rule that kits share](./invariants/README.md), from SQL injection to a missing `WHERE`, is written once, with the cases that TypeScript, Go, Python, Rust and Blood must agree on |
 | 🧾 **MIT** | Fork it, vendor it, change it |
 
 ## For Coding Agents 🤖
@@ -283,7 +283,7 @@ A merge to `main` releases nothing. Each artifact releases only when a maintaine
 | `validate` (Go module) | `kits/go/validate/vX.Y.Z` | proxy.golang.org ([`release-go.yml`](./.github/workflows/release-go.yml)) | [CHANGELOG.md](./kits/go/validate/CHANGELOG.md) |
 | Blood kit (`coding_kit` package) | `kits/blood/vX.Y.Z` | the tag itself, which `blood pkg add` reads ([`release-blood.yml`](./.github/workflows/release-blood.yml)) | [CHANGELOG.md](./kits/blood/CHANGELOG.md) |
 
-The copy-and-adapt kits, templates and skills ship no package: copy them from a tagged commit. A Rust kit will release the same way, to crates.io.
+The copy-and-adapt kits, templates and skills ship no package: copy them from a tagged commit.
 
 ## Philosophy ✨
 

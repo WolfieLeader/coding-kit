@@ -530,6 +530,14 @@ func search(ctx context.Context, db *sql.DB, name string) (*sql.Rows, error) {
 }
 ```
 
+```py
+from psycopg import Connection, Cursor
+
+
+def search(db: Connection, name: str) -> Cursor:
+    return db.execute("SELECT id FROM users WHERE name LIKE %s", (f"%{name}%",))
+```
+
 ```blood
 namespace app
 

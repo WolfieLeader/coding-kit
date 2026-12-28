@@ -18,7 +18,7 @@ Read [typescript.md](references/typescript.md): install the package and name the
 
 Read [go.md](references/go.md): the `golangci-lint` profile, the pinned analyzers, the Makefile and the structural templates.
 
-## 3. Python, SQL and infrastructure kits
+## 3. Python, Rust, SQL and infrastructure kits
 
 Set up each kit whose files the repository has, and follow its `## Quick start`:
 
