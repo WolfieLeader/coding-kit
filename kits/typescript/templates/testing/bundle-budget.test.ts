@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  assetBudgetProblem,
+  releaseHashProblem,
   staticClosure,
   eventualClosure,
   vendorProblem,
@@ -122,6 +124,58 @@ describe("bundle-budget", () => {
 
     const ok = await firstLoadBudgetProblem(chunks, 50_000);
     expect(ok).toBeUndefined();
+  });
+});
+
+describe("images and fonts", () => {
+  const assets = [
+    { fileName: "assets/hero-Ab12.AVIF", source: new Uint8Array(300) },
+    { fileName: "assets/logo.svg", source: "<svg>é</svg>" },
+    { fileName: "assets/inter.woff2", source: new Uint8Array(100) },
+    { fileName: "assets/app.css", source: "x".repeat(9000) },
+  ];
+
+  it("measures each kind by its own budget, in bytes", () => {
+    expect(assetBudgetProblem(assets, { images: 313, fonts: 100 })).toBeUndefined();
+    expect(assetBudgetProblem(assets, { images: 312 })).toBe(
+      "The images have 313 B, over the 312 B budget. Largest: assets/hero-Ab12.AVIF (300 B), assets/logo.svg (13 B).",
+    );
+    expect(assetBudgetProblem(assets, { images: 313, fonts: 99 })).toContain("The fonts have 100 B");
+  });
+
+  it("measures only what has a budget, and fails when that finds no file", () => {
+    expect(assetBudgetProblem(assets, {})).toBeUndefined();
+    expect(assetBudgetProblem(assets.slice(0, 2), { images: 313 })).toBeUndefined();
+    expect(assetBudgetProblem(assets.slice(0, 2), { fonts: 100 })).toContain("No fonts among the 2 assets");
+  });
+});
+
+describe("two builds with two release IDs", () => {
+  const chunk = (fileName: string, code: string, isEntry = false) => ({ fileName, code, isEntry, imports: [] });
+  const first = [
+    chunk("entry-A.js", "release 1", true),
+    chunk("orders-X.js", "orders"),
+    chunk("vendor-Y.js", "vendor"),
+  ];
+  const entry = chunk("entry-B.js", "release 2", true);
+
+  it("lets the entry alone change", () => {
+    expect(releaseHashProblem(first, [entry, ...first.slice(1)])).toBeUndefined();
+  });
+
+  it("names a chunk with a new hash, and one with new code under its old name", () => {
+    const renamed = releaseHashProblem(first, [
+      entry,
+      chunk("orders-Z.js", "orders 2"),
+      chunk("vendor-Y.js", "vendor"),
+    ]);
+    expect(renamed).toContain("changes chunks besides the entry (1): orders-X.js.");
+    const stale = releaseHashProblem(first, [entry, chunk("orders-X.js", "orders"), chunk("vendor-Y.js", "vendor 2")]);
+    expect(stale).toContain("changes chunks besides the entry (1): vendor-Y.js.");
+  });
+
+  it("fails when the two builds are one build", () => {
+    expect(releaseHashProblem(first, first)).toContain("nothing was compared");
   });
 });
 

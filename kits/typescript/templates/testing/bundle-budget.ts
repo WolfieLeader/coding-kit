@@ -3,6 +3,8 @@
 //      import cycles that block Rolldown's `avoidRedundantChunkLoads` fail the build.
 //   2. `firstLoadBudgetProblem` — wire into a `writeBundle` plugin so entry bundles never
 //      silently exceed a gzip first-load budget.
+//   3. `assetBudgetProblem` — the same for the images and fonts that one page loads.
+//   4. `releaseHashProblem` — build twice with two release IDs, and compare the chunks.
 
 export interface RolldownLogEntry {
   readonly code?: string;
@@ -183,4 +185,56 @@ export async function firstLoadBudgetProblem(
     if (problem) return problem;
   }
   return undefined;
+}
+
+export interface BuiltAssetSummary {
+  readonly fileName: string;
+  readonly source: string | Uint8Array;
+}
+
+const ASSET_KINDS = {
+  images: /\.(?:avif|gif|ico|jpe?g|png|svg|webp)$/i,
+  fonts: /\.(?:otf|ttf|woff2?)$/i,
+} as const;
+
+/**
+ * The most bytes that the images and the fonts may have together, as they are: their formats are compressed already.
+ * Pass the assets of one page. A budget that finds no file fails, since Vite leaves those in `public/` out of the bundle.
+ */
+export function assetBudgetProblem(
+  assets: readonly BuiltAssetSummary[],
+  budget: { readonly images?: number; readonly fonts?: number },
+): string | undefined {
+  for (const kind of ["images", "fonts"] as const) {
+    const max = budget[kind];
+    if (max === undefined) continue;
+    const files = assets
+      .filter((asset) => ASSET_KINDS[kind].test(asset.fileName))
+      .map(({ fileName, source }) => ({ fileName, bytes: Buffer.byteLength(source) }))
+      .toSorted((a, b) => b.bytes - a.bytes);
+    if (files.length === 0) return `No ${kind} among the ${String(assets.length)} assets, so nothing was measured.`;
+    const total = files.reduce((sum, file) => sum + file.bytes, 0);
+    if (total > max) {
+      const largest = files.slice(0, 3).map((file) => `${file.fileName} (${String(file.bytes)} B)`);
+      return `The ${kind} have ${String(total)} B, over the ${String(max)} B budget. Largest: ${largest.join(", ")}.`;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Compares two builds of one commit that differ in their release ID alone. Only entry chunks may change: another one
+ * that does holds the ID, or imports the entry by its hashed name, and each release makes every visitor load it again.
+ */
+export function releaseHashProblem(
+  first: readonly BuiltChunkSummary[],
+  second: readonly BuiltChunkSummary[],
+): string | undefined {
+  const codes = new Map(second.map((chunk) => [chunk.fileName, chunk.code]));
+  const changed = first.filter((chunk) => codes.get(chunk.fileName) !== chunk.code);
+  if (changed.length === 0)
+    return "The two builds are the same, so nothing was compared. Give each its own release ID.";
+  const lazy = changed.filter((chunk) => !chunk.isEntry).map((chunk) => chunk.fileName);
+  if (lazy.length === 0) return undefined;
+  return `A new release ID changes chunks besides the entry (${String(lazy.length)}): ${lazy.slice(0, 3).join(", ")}. Read the ID in the entry alone, and move what they import from the entry to a chunk of its own.`;
 }
