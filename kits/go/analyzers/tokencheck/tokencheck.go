@@ -1,4 +1,4 @@
-// Package tokencheck reports three mistakes with a JSON Web Token.
+// Package tokencheck reports four mistakes with a JSON Web Token.
 //
 // ParseUnverified reads a token and doesn't look at its signature, so anyone
 // can write one that says they are an admin. Its own documentation says: "don't
@@ -16,6 +16,13 @@
 // token that works forever, also after someone stole it, and so does New when
 // nothing sets "exp" on it. Claims that another function makes or gets, or that
 // get their end later, pass.
+//
+// Parse of golang-jwt with a good signature still says nothing of who the token is
+// for. One provider signs the tokens of all its customers with the same key, so
+// without WithIssuer and WithAudience a token that it made for another app works
+// here, and WithValidMethods keeps the token from choosing how it is checked. A
+// secret of the program's own needs only the last one, and so does code that reads
+// the issuer and the audience itself.
 package tokencheck
 
 import (
@@ -24,6 +31,7 @@ import (
 	"go/types"
 	"regexp"
 	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/analysis"
 
@@ -43,7 +51,7 @@ var (
 // Analyzer reports a token that nobody checks, and one that never ends.
 var Analyzer = &analysis.Analyzer{
 	Name: "tokencheck",
-	Doc:  "report a JSON Web Token read without its signature, or signed with no end",
+	Doc:  "report a JSON Web Token read without its signature, taken from any issuer, or signed with no end",
 	Run:  run,
 }
 
@@ -51,6 +59,8 @@ const noEnd = "this token has no end, so a stolen one works forever: set Expires
 
 func run(pass *analysis.Pass) (any, error) {
 	httpreq.Decls(pass, func(s *httpreq.Scope) {
+		dropped := droppedErrors(s)
+
 		for call, fn := range s.Calls {
 			if fn.Pkg() == nil || !jwtPackage.MatchString(fn.Pkg().Path()) {
 				continue
@@ -71,15 +81,29 @@ func run(pass *analysis.Pass) (any, error) {
 					pass.Reportf(call.Pos(), noEnd)
 				}
 			}
+
+			if what, options := missingChecks(s, call, fn); len(what) > 0 && !slices.Contains(dropped, call) {
+				pass.Reportf(call.Pos(), "%s takes a token %s: pass it %s", fn.Name(), listed(what), strings.Join(options, ", "))
+			}
 		}
 
-		for _, call := range droppedErrors(s) {
+		for _, call := range dropped {
 			pass.Reportf(call.Pos(), "%s says with its error that the signature is wrong, and nobody reads it, "+
 				"so anyone can write a token that says they are an admin: check the error before you use the claims", typeutil.UsedIdent(call.Fun).Name)
 		}
 	})
 
 	return nil, nil
+}
+
+// listed returns "a, b and c".
+func listed(parts []string) string {
+	last := len(parts) - 1
+	if last == 0 {
+		return parts[0]
+	}
+
+	return strings.Join(parts[:last], ", ") + " and " + parts[last]
 }
 
 // droppedErrors returns jwt.Parse(raw, key) of token, _ := jwt.Parse(raw, key), when

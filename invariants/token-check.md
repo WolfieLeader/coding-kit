@@ -93,7 +93,7 @@ func issue(userID string, key []byte) (string, error) {
 }
 
 func userOf(raw string, key jwt.Keyfunc) (string, error) {
-	token, err := jwt.ParseWithClaims(raw, jwt.MapClaims{}, key)
+	token, err := jwt.ParseWithClaims(raw, jwt.MapClaims{}, key, jwt.WithValidMethods([]string{"HS256"}))
 	if err != nil {
 		return "", fmt.Errorf("read token: %w", err)
 	}
@@ -146,7 +146,7 @@ func userOf(raw string, keys map[string]jwt.Keyfunc) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("read tenant: %w", err)
 	}
-	token, err := jwt.ParseWithClaims(raw, jwt.MapClaims{}, keys[tenant])
+	token, err := jwt.ParseWithClaims(raw, jwt.MapClaims{}, keys[tenant], jwt.WithValidMethods([]string{"HS256"}))
 	if err != nil {
 		return "", fmt.Errorf("check token: %w", err)
 	}

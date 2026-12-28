@@ -1,1 +1,1 @@
-../../../txscope/testdata/src/github.com
+../../../testdata/gin/github.com

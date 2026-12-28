@@ -10,7 +10,8 @@
 //
 // An answer for everyone: Access-Control-Allow-Origin set to the Origin of the
 // request, with credentials, when nothing holds the origin against a list first.
-// Any site then reads the answer with the visitor's cookie. The same as options
+// Any site then reads the answer with the visitor's cookie. One round of a loop can
+// set the one header, and another round the other. The same as options
 // of a package: AllowCredentials with an AllowOriginFunc that only says true.
 package origincheck
 
@@ -52,7 +53,8 @@ func run(pass *analysis.Pass) (any, error) {
 	httpreq.Decls(pass, func(s *httpreq.Scope) {
 		var (
 			opened      []ast.Expr
-			withCookies []ast.Node
+			withCookies []*ast.CallExpr
+			setBy       = map[ast.Expr]*ast.CallExpr{}
 		)
 
 		for call, fn := range s.Calls {
@@ -64,6 +66,7 @@ func run(pass *analysis.Pass) (any, error) {
 			case "Access-Control-Allow-Origin":
 				if s.HeaderRead(s.Read(value)) == "Origin" && !s.IsChecked(value) {
 					opened = append(opened, value)
+					setBy[value] = call
 				}
 			case "Access-Control-Allow-Credentials":
 				if s.Text(value) == "true" {
@@ -73,7 +76,9 @@ func run(pass *analysis.Pass) (any, error) {
 		}
 
 		opened = slices.DeleteFunc(opened, func(origin ast.Expr) bool {
-			return !slices.ContainsFunc(withCookies, func(call ast.Node) bool { return s.Together(origin, call) && !s.IsCheckedAt(origin, call) })
+			return !slices.ContainsFunc(withCookies, func(call *ast.CallExpr) bool {
+				return (s.Together(origin, call) || inRounds(s, setBy[origin], call)) && !s.IsCheckedAt(origin, call)
+			})
 		})
 
 		for _, options := range optionsIn(s) {

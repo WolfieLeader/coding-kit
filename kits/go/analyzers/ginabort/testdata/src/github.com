@@ -1,0 +1,1 @@
+../../../testdata/gin/github.com

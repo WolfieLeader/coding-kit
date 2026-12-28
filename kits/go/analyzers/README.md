@@ -32,13 +32,19 @@ Hold every query to a text that was written in the code ([strict](docs/sqltext.m
 coding-kit -sqltext.strict ./...
 ```
 
+Behind a transaction pooler such as PgBouncer, hold a connection of your own to the rules of the pool too ([strict](docs/pooledsession.md#strict-behind-a-transaction-pooler)):
+
+```sh
+coding-kit -pooledsession.strict ./...
+```
+
 Set `CODING_KIT_ROLE` (`service`, `library`, or `cli`) when a role skips an analyzer on purpose; with `cli`, `httperrortext` is off and `shutdown` leaves out its signal check:
 
 ```sh
 CODING_KIT_ROLE=cli coding-kit ./...
 ```
 
-## Included analyzers (40)
+## Included analyzers (43)
 
 Each name opens its page: why the analyzer is there, a bad example, a good one, and exactly what it reports. The tests run each example.
 
@@ -52,6 +58,7 @@ Each name opens its page: why the analyzer is there, a bad example, a good one, 
 | [`droppedcheck`](docs/droppedcheck.md) | 🟠 High | custom | Use the answer of every check. |
 | [`failopen`](docs/failopen.md) | 🟠 High | custom | Refuse when the check itself fails. |
 | [`franzgo`](docs/franzgo.md) | 🟠 High | custom | Handle Kafka errors, and commit after the work is done. |
+| [`ginabort`](docs/ginabort.md) | 🟠 High | custom | Stop a Gin request in the middleware that refuses it. |
 | [`gooselock`](docs/gooselock.md) | 🟡 Medium | custom | Take a lock before you run migrations. |
 | [`hostlink`](docs/hostlink.md) | 🟠 High | custom | Take the address of your site from the config, not from the request. |
 | [`httpclienttimeout`](docs/httpclienttimeout.md) | 🟠 High | custom | Give every `http.Client` a time limit. |
@@ -65,7 +72,9 @@ Each name opens its page: why the analyzer is there, a bad example, a good one, 
 | [`passwordhash`](docs/passwordhash.md) | 🟠 High | custom | Hash a password with a slow hash: Argon2id or bcrypt. |
 | [`pgxrowsaffected`](docs/pgxrowsaffected.md) | 🟡 Medium | custom | Check that an `UPDATE` of one row found it. |
 | [`plainhttp`](docs/plainhttp.md) | 🟠 High | custom | Call other machines over `https://` and `wss://`. |
+| [`pooledsession`](docs/pooledsession.md) | 🟠 High | custom | Leave no setting, lock or `LISTEN` behind on a connection of the pool. |
 | [`protojson`](docs/protojson.md) | 🟡 Medium | custom | Write protobuf messages as JSON with `protojson`. |
+| [`regexloop`](docs/regexloop.md) | 🟡 Medium | custom | Compile a pattern once, before the loop. |
 | [`requestcode`](docs/requestcode.md) | 🔴 Critical | custom | Don't run or load what a request sends. |
 | [`secretanswer`](docs/secretanswer.md) | 🟠 High | custom | Keep passwords, their hashes and bare tokens out of an answer. |
 | [`secretequal`](docs/secretequal.md) | 🟠 High | custom | Compare a secret in constant time. |

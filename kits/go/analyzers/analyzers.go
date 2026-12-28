@@ -12,6 +12,7 @@ import (
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/droppedcheck"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/failopen"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/franzgo"
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/ginabort"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/gooselock"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/hostlink"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/httpclienttimeout"
@@ -26,7 +27,9 @@ import (
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/passwordhash"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/pgxrowsaffected"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/plainhttp"
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/pooledsession"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/protojson"
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/regexloop"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/requestcode"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/secretanswer"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/secretequal"
@@ -87,6 +90,7 @@ func Custom() []*analysis.Analyzer {
 		droppedcheck.Analyzer,
 		failopen.Analyzer,
 		franzgo.Analyzer,
+		ginabort.Analyzer,
 		gooselock.Analyzer,
 		hostlink.Analyzer,
 		httpclienttimeout.Analyzer,
@@ -100,7 +104,9 @@ func Custom() []*analysis.Analyzer {
 		passwordhash.Analyzer,
 		pgxrowsaffected.Analyzer,
 		plainhttp.Analyzer,
+		pooledsession.Analyzer,
 		protojson.Analyzer,
+		regexloop.Analyzer,
 		requestcode.Analyzer,
 		secretanswer.Analyzer,
 		secretequal.Analyzer,

@@ -32,6 +32,19 @@ func unpack(gz *gzip.Reader) ([]byte, error) {
 }
 ```
 
+```go
+import (
+	"mime/multipart"
+	"net/http"
+)
+
+func photo(w http.ResponseWriter, r *http.Request) (multipart.File, error) {
+	file, _, err := r.FormFile("photo")
+
+	return file, err
+}
+```
+
 ## ✅ Good
 
 ```go
@@ -42,6 +55,20 @@ import (
 
 func upload(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	return io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+}
+```
+
+```go
+import (
+	"mime/multipart"
+	"net/http"
+)
+
+func photo(w http.ResponseWriter, r *http.Request) (multipart.File, error) {
+	r.Body = http.MaxBytesReader(w, r.Body, 10<<20)
+	file, _, err := r.FormFile("photo")
+
+	return file, err
 }
 ```
 
@@ -72,6 +99,8 @@ func unpack(gz *gzip.Reader) ([]byte, error) {
 ## Details
 
 Unbounded reads of `http.Request.Body`, also through a variable (`body := r.Body`), and `*gzip.Reader` (decompression bombs). The fix it names: `http.MaxBytesReader` for request bodies, which fails past the limit; for gzip, read at most n+1 bytes and fail when more than n arrive, since `io.LimitReader` alone cuts the data with no error. A response body is left out: the program picked who answers. A handler behind `http.MaxBytesHandler` passes, and so does each one it hands the request on to. Around a mux, a handler that comes in a variable, or one that calls the next through an interface, it covers every handler of the package.
+
+**A form with files.** `FormFile` of `net/http` and of Gin reads the whole body, and writes to the disk what is over 32 MB. A limit on the body passes, and so does your own `ParseMultipartForm(n)` before it. But `n` is only what stays in memory, and the rest still goes to the disk, so `http.MaxBytesReader` is the limit to set.
 
 A middleware of your own that sets `r.Body = http.MaxBytesReader(w, r.Body, n)` and then runs the next handler counts the same way. The next handler is an `http.Handler`, an `http.HandlerFunc` or a `func(http.ResponseWriter, *http.Request)`. Another callback, such as `decode func(*http.Request) error`, says nothing about your handlers.
 
