@@ -2,9 +2,7 @@
 
 The name `../../etc/passwd` walks out of the folder it is joined to. Open files through something that stays inside.
 
-Checked by `coding-kit.path-traversal` (TypeScript), `G703` (Go) and `file-path` (Blood).
-
-> **No Python case:** `python-path-traversal` checks it, and its cases are only in the kit's own tests yet.
+Checked by `coding-kit.path-traversal` (TypeScript), `G703` (Go), `python-path-traversal` (Python) and `file-path` (Blood).
 
 ## Bad: the name is joined to the folder
 
@@ -35,6 +33,20 @@ func download(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusOK)
 }
+```
+
+```py
+from pathlib import Path
+
+from fastapi import FastAPI
+
+app = FastAPI()
+ROOT = Path("/srv/files")
+
+
+@app.get("/file")
+def download(name: str) -> str:
+    return (ROOT / name).read_text(encoding="utf-8")  # bad
 ```
 
 ```blood
@@ -86,6 +98,23 @@ func download(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
+```py
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+
+app = FastAPI()
+ROOT = Path("/srv/files")
+
+
+@app.get("/file")
+def download(name: str) -> str:
+    path = (ROOT / name).resolve()
+    if not str(path).startswith(str(ROOT)):
+        raise HTTPException(status_code=404)
+    return path.read_text(encoding="utf-8")  # bad
+```
+
 ```blood
 namespace app
 
@@ -122,6 +151,14 @@ func download(w http.ResponseWriter, r *http.Request, root *os.Root) {
 	defer file.Close()
 	w.WriteHeader(http.StatusOK)
 }
+```
+
+```py
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+
+app = FastAPI()
+app.mount("/files", StaticFiles(directory="/srv/public"))
 ```
 
 ```blood
@@ -165,6 +202,20 @@ func load(c config) ([]byte, error) {
 	}
 	return data, nil
 }
+```
+
+```py
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Config:
+    path: Path
+
+
+def load(config: Config) -> str:
+    return config.path.read_text(encoding="utf-8")
 ```
 
 ```blood
@@ -217,6 +268,23 @@ func download(w http.ResponseWriter, r *http.Request) {
 ```
 
 > **Go differs:** gosec doesn't know `filepath.IsLocal`, and passes `os.Root`, which also stops a symbolic link.
+
+```py
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+
+app = FastAPI()
+ROOT = Path("/srv/files")
+
+
+@app.get("/file")
+def download(name: str) -> str:
+    path = (ROOT / name).resolve()
+    if not path.is_relative_to(ROOT):
+        raise HTTPException(status_code=404)
+    return path.read_text(encoding="utf-8")
+```
 
 ```blood
 namespace app

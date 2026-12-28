@@ -103,5 +103,5 @@ uv	0.14.0	amd64	https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_
 uv	0.14.0	arm64	https://github.com/astral-sh/uv/releases/download/0.14.0/uv-aarch64-unknown-linux-gnu.tar.gz	8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef	uv-aarch64-unknown-linux-gnu/uv
 ruff	0.17.8	amd64	https://github.com/astral-sh/ruff/releases/download/0.17.8/ruff-x86_64-unknown-linux-gnu.tar.gz	eb8f0373b712c82e328f85665d1db98ca3442c7e3a7bf6ba64bc9cbaaf94d5d5	ruff-x86_64-unknown-linux-gnu/ruff
 ruff	0.17.8	arm64	https://github.com/astral-sh/ruff/releases/download/0.17.8/ruff-aarch64-unknown-linux-gnu.tar.gz	331d7d3e4a1c2f2faf54336f796c5b77f31befd57fab370b9eeec02b29c46e19	ruff-aarch64-unknown-linux-gnu/ruff
-ty	1.1.0	amd64	https://github.com/astral-sh/ty/releases/download/1.1.0/ty-x86_64-unknown-linux-gnu.tar.gz	097a284d737e32e26cd7eed8b2677516edaa960a91a9dc961356af5cbc7bc4c1	ty-x86_64-unknown-linux-gnu/ty
-ty	1.1.0	arm64	https://github.com/astral-sh/ty/releases/download/1.1.0/ty-aarch64-unknown-linux-gnu.tar.gz	ebd8c491a0eb784df65fe1d43fb0c1d111ea4d112e780c15b96bbe1edcc7a655	ty-aarch64-unknown-linux-gnu/ty
+ty	1.5.0	amd64	https://github.com/astral-sh/ty/releases/download/1.5.0/ty-x86_64-unknown-linux-gnu.tar.gz	de0fbbcdecc1de7c6afc6f27719e342786113836ee1dc493c998b5a311e95e2e	ty-x86_64-unknown-linux-gnu/ty
+ty	1.5.0	arm64	https://github.com/astral-sh/ty/releases/download/1.5.0/ty-aarch64-unknown-linux-gnu.tar.gz	c36bc9968dcc9dd8788bd220eef0b3d988e9e160cb4326ef43fb2796466eddd2	ty-aarch64-unknown-linux-gnu/ty

@@ -1,6 +1,13 @@
 """ty checks nothing that has no type, so the profile asks for the types."""
 
 import collections.abc
+import enum
+
+
+class State(enum.Enum):
+    OPEN = 1
+    PAID = 2
+    LOST = 3
 
 
 def total(prices, *, rate: int = 1) -> int:  # want ANN001
@@ -19,12 +26,18 @@ def label(number: int) -> str:
     return "order " + number  # want unsupported-operator
 
 
+def report(state: State) -> None:
+    match state:  # want non-exhaustive-match
+        case State.OPEN | State.PAID:
+            label(1)
+
+
 async def save() -> None:
     return None
 
 
 async def close() -> None:
-    save()  # want unused-awaitable
+    save()  # want unused-coroutine
 
 
 def ignored(value: int) -> str:

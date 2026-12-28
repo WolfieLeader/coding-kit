@@ -98,8 +98,11 @@ rules:
     why: "The condition has one answer, because the thing it tests is always true: a function that nobody called, an iterator, an awaitable."
     rules: [redundant-condition, truthiness-test-of-callable, truthiness-test-of-iterable]
   - state: on
+    why: "A `match` that misses a value does nothing for it, such as a new member of an enum. `case _` says that the rest is left out on purpose."
+    rules: [non-exhaustive-match]
+  - state: on
     why: "A coroutine that nobody awaits never runs."
-    rules: [unused-awaitable]
+    rules: [unused-coroutine]
   - state: on
     why: "The library says that it will go away."
     rules: [deprecated]
@@ -146,7 +149,7 @@ rules:
     why: "A class that type() makes from a variable base works, and ty only can't follow it."
     rules: [unsupported-dynamic-base]
   - state: off
-    why: "Preview in 1.1.0: it needs ty's uv integration, which is not stable either."
+    why: "Preview in 1.5.0: it needs ty's uv integration, which is not stable either."
     rules: [missing-direct-dependency]
   - state: off
     why: "It reports nothing unless a project sets strict-generic-narrowing."

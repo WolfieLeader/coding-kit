@@ -109,6 +109,7 @@ missing-typed-dict-key error
 missing-union-attribute error
 no-matching-overload error
 non-callable-init-subclass error
+non-exhaustive-match ignore
 non-literal-typed-dict-key error
 not-callable error
 not-iterable error
@@ -156,7 +157,7 @@ unsupported-base warn
 unsupported-bool-conversion error
 unsupported-dynamic-base ignore
 unsupported-operator error
-unused-awaitable warn
+unused-coroutine warn
 unused-ignore-comment warn
 unused-type-ignore-comment warn
 useless-overload-body warn

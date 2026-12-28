@@ -5,7 +5,7 @@ The Python toolchain at 3.15, the libraries that do each common job, and what th
 ## Snapshot
 
 - Date: 2026-12-28, for versions, upload dates, downloads, advisories and fetched pages.
-- Reference versions: CPython 3.15.3, uv 0.14.0, Ruff 0.17.8, ty 1.1.0, Opengrep 2.2.0 and OSV-Scanner 2.8.1. These six were installed and run.
+- Reference versions: CPython 3.15.3, uv 0.14.0, Ruff 0.17.8, ty 1.5.0, Opengrep 2.2.0 and OSV-Scanner 2.8.1. These six were installed and run.
 
 ## Numbers
 
@@ -14,7 +14,7 @@ The Python toolchain at 3.15, the libraries that do each common job, and what th
 | 980 | Entries of `ruff rule --all` at 0.17.8: 815 stable, 148 in preview, 17 removed. |
 | 407 | Ruff rules that run with no configuration at 0.17.8. Three of them are from `flake8-bandit`. |
 | 73 | `flake8-bandit` (`S`) rules in Ruff: 58 stable, 13 in preview, 2 removed. |
-| 163 | Rules of ty 1.1.0: 110 are errors by default, 33 warnings, 20 ignored. |
+| 164 | Rules of ty 1.5.0: 110 are errors by default, 33 warnings, 21 ignored. |
 | 37 | Libraries compared in [picks.md](picks.md) by version, license, downloads and advisories. |
 | 1 of 5 | Type checkers in [toolchain.md](toolchain.md#type-checkers) that stopped taking features: basedpyright, in November 2026. |
 

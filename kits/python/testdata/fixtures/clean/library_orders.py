@@ -1,12 +1,27 @@
 """A library: it raises, and logs to a logger that the program sets up."""
 
+import enum
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 
-__all__ = ["Order", "load"]
+__all__ = ["Order", "State", "is_open", "load"]
 
 logger = logging.getLogger(__name__)
+
+
+class State(enum.Enum):
+    OPEN = 1
+    PAID = 2
+    LOST = 3
+
+
+def is_open(state: State) -> bool:
+    match state:
+        case State.OPEN:
+            return True
+        case _:
+            return False
 
 
 @dataclass(frozen=True, slots=True)

@@ -4,7 +4,7 @@ A check only protects us when the code stops on a no. Alone on its line, it comp
 
 Checked by `no-dropped-check` (TypeScript), `droppedcheck` (Go) and `dropped-check` or `unused_pure_result` (Blood).
 
-> **No Python case:** ty's `unused-awaitable` reports a check that nobody awaited, and nothing reports a dropped answer yet.
+> **No Python case:** ty's `unused-coroutine` reports a check that nobody awaited, and nothing reports a dropped answer yet.
 
 ## Bad: the signature is compared, and the code goes on
 
