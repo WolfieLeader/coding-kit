@@ -2,13 +2,9 @@
 
 Every new value of a metric label is a new time series, so an ID there grows without end. Traces are searched with fewer access checks than the database, so an email or a secret doesn't belong on a span. An ID does: it is how you find the trace.
 
-Checked by `safe-telemetry-keys` (TypeScript) and `telemetrykeys` (Go).
-
-> **No Python case:** its kit has no rule to compare yet.
+Checked by `safe-telemetry-keys` (TypeScript), `telemetrykeys` (Go), `telemetry-keys` (Python) and `telemetry-keys` (Rust).
 
 > **No Blood case:** `metric-label` reads the labels of a metric, and nothing reads the names on a span yet.
-
-> **No Rust case:** the Rust kit has no dedicated rule for this invariant yet.
 
 ## Bad: personal data on a span
 
@@ -34,6 +30,27 @@ func tag(span trace.Span, email, phone string) {
 	span.SetAttributes(attribute.String("user.email", email))            // bad
 	span.SetAttributes(attribute.String("userEmail", email))             // bad
 	span.SetAttributes(attribute.String("customer.phone_number", phone)) // bad
+}
+```
+
+```py
+from opentelemetry.trace import Span
+
+
+def tag(span: Span, email: str, phone: str) -> None:
+    span.set_attribute("user.email", email)  # bad
+    span.set_attribute("userEmail", email)  # bad
+    span.set_attribute("customer.phone_number", phone)  # bad
+```
+
+```rs
+use opentelemetry::KeyValue;
+use opentelemetry::trace::Span;
+
+pub fn tag(span: &mut impl Span, email: String, phone: String) {
+    span.set_attribute(KeyValue::new("user.email", email.clone())); // bad
+    span.set_attribute(KeyValue::new("userEmail", email)); // bad
+    span.set_attribute(KeyValue::new("customer.phone_number", phone)); // bad
 }
 ```
 
@@ -74,6 +91,37 @@ func tag(span trace.Span, value string) {
 }
 ```
 
+```py
+from opentelemetry.trace import Span
+
+
+def tag(span: Span, value: str) -> None:
+    span.set_attribute("password", value)  # bad
+    span.set_attribute("session_cookie", value)  # bad
+    span.set_attribute("access_token", value)  # bad
+    span.set_attribute("token_value", value)  # bad
+    span.set_attribute("api_key", value)  # bad
+    span.set_attribute("http.request.header.authorization", value)  # bad
+    span.set_attribute("jwt", value)  # bad
+    span.set_attribute("card.number", value)  # bad
+```
+
+```rs
+use opentelemetry::KeyValue;
+use opentelemetry::trace::Span;
+
+pub fn tag(span: &mut impl Span, value: String) {
+    span.set_attribute(KeyValue::new("password", value.clone())); // bad
+    span.set_attribute(KeyValue::new("session_cookie", value.clone())); // bad
+    span.set_attribute(KeyValue::new("access_token", value.clone())); // bad
+    span.set_attribute(KeyValue::new("token_value", value.clone())); // bad
+    span.set_attribute(KeyValue::new("api_key", value.clone())); // bad
+    span.set_attribute(KeyValue::new("http.request.header.authorization", value.clone())); // bad
+    span.set_attribute(KeyValue::new("jwt", value.clone())); // bad
+    span.set_attribute(KeyValue::new("card.number", value)); // bad
+}
+```
+
 ## Bad: a URL with its query on a span
 
 ```ts
@@ -99,6 +147,25 @@ func tag(span trace.Span, url, query string) {
 }
 ```
 
+```py
+from opentelemetry.trace import Span
+
+
+def tag(span: Span, url: str, query: str) -> None:
+    span.set_attribute("url.full", url)  # bad
+    span.set_attribute("url.query", query)  # bad
+```
+
+```rs
+use opentelemetry::KeyValue;
+use opentelemetry::trace::Span;
+
+pub fn tag(span: &mut impl Span, url: String, query: String) {
+    span.set_attribute(KeyValue::new("url.full", url)); // bad
+    span.set_attribute(KeyValue::new("url.query", query)); // bad
+}
+```
+
 ## Bad: a visitor's address on a span
 
 ```ts
@@ -121,6 +188,25 @@ import (
 func tag(span trace.Span, ip string) {
 	span.SetAttributes(attribute.String("client.address", ip)) // bad
 	span.SetAttributes(attribute.String("client_ip", ip))      // bad
+}
+```
+
+```py
+from opentelemetry.trace import Span
+
+
+def tag(span: Span, ip: str) -> None:
+    span.set_attribute("client.address", ip)  # bad
+    span.set_attribute("client_ip", ip)  # bad
+```
+
+```rs
+use opentelemetry::KeyValue;
+use opentelemetry::trace::Span;
+
+pub fn tag(span: &mut impl Span, ip: String) {
+    span.set_attribute(KeyValue::new("client.address", ip.clone())); // bad
+    span.set_attribute(KeyValue::new("client_ip", ip)); // bad
 }
 ```
 
@@ -155,6 +241,29 @@ func labels(id string) []metric.MeasurementOption {
 }
 ```
 
+```py
+from metrics import request_counter
+
+
+def count(one: str) -> None:
+    request_counter.add(1, {"user_id": one})  # bad
+    request_counter.add(1, {"orderId": one})  # bad
+    request_counter.add(1, {"device.id": one})  # bad
+    request_counter.add(1, {"client_ip": one})  # bad
+```
+
+```rs
+use opentelemetry::KeyValue;
+use opentelemetry::metrics::Counter;
+
+pub fn count(requests: &Counter<u64>, id: String) {
+    requests.add(1, &[KeyValue::new("user_id", id.clone())]); // bad
+    requests.add(1, &[KeyValue::new("orderId", id.clone())]); // bad
+    requests.add(1, &[KeyValue::new("device.id", id.clone())]); // bad
+    requests.add(1, &[KeyValue::new("client_ip", id)]); // bad
+}
+```
+
 ## Good: a metric label with a few values
 
 ```ts
@@ -173,6 +282,23 @@ import (
 
 func labels(status string) metric.MeasurementOption {
 	return metric.WithAttributes(attribute.String("route", "/orders/{id}"), attribute.String("status", status))
+}
+```
+
+```py
+from metrics import request_counter
+
+
+def count(status: str) -> None:
+    request_counter.add(1, {"route": "/orders/{id}", "status": status})
+```
+
+```rs
+use opentelemetry::KeyValue;
+use opentelemetry::metrics::Counter;
+
+pub fn count(requests: &Counter<u64>, status: String) {
+    requests.add(1, &[KeyValue::new("route", String::from("/orders/{id}")), KeyValue::new("status", status)]);
 }
 ```
 
@@ -197,6 +323,25 @@ import (
 
 func tag(span trace.Span, id string) {
 	span.SetAttributes(attribute.String("user.id", id), attribute.String("order_id", id))
+}
+```
+
+```py
+from opentelemetry.trace import Span
+
+
+def tag(span: Span, one: str) -> None:
+    span.set_attribute("user.id", one)
+    span.set_attribute("order_id", one)
+```
+
+```rs
+use opentelemetry::KeyValue;
+use opentelemetry::trace::Span;
+
+pub fn tag(span: &mut impl Span, id: String) {
+    span.set_attribute(KeyValue::new("user.id", id.clone()));
+    span.set_attribute(KeyValue::new("order_id", id));
 }
 ```
 
@@ -237,6 +382,35 @@ func tag(span trace.Span, value string, length int) {
 }
 ```
 
+```py
+from opentelemetry.trace import Span
+
+
+def tag(span: Span, value: str, length: int) -> None:
+    span.set_attribute("email.verified", value)
+    span.set_attribute("email.domain", value)
+    span.set_attribute("email_hash", value)
+    span.set_attribute("password_reset", value)
+    span.set_attribute("secret.name", value)
+    span.set_attribute("server.ip_address", value)
+    span.set_attribute("password.length", length)
+```
+
+```rs
+use opentelemetry::KeyValue;
+use opentelemetry::trace::Span;
+
+pub fn tag(span: &mut impl Span, value: String, length: i64) {
+    span.set_attribute(KeyValue::new("email.verified", value.clone()));
+    span.set_attribute(KeyValue::new("email.domain", value.clone()));
+    span.set_attribute(KeyValue::new("email_hash", value.clone()));
+    span.set_attribute(KeyValue::new("password_reset", value.clone()));
+    span.set_attribute(KeyValue::new("secret.name", value.clone()));
+    span.set_attribute(KeyValue::new("server.ip_address", value));
+    span.set_attribute(KeyValue::new("password.length", length));
+}
+```
+
 ## Look-alike: a token that opens nothing
 
 ```ts
@@ -263,5 +437,26 @@ func tag(span trace.Span, cursor string, count int) {
 		attribute.Int("token_count", count),
 		attribute.Int("time_to_first_token", count),
 	)
+}
+```
+
+```py
+from opentelemetry.trace import Span
+
+
+def tag(span: Span, cursor: str, count: int) -> None:
+    span.set_attribute("next_page_token", cursor)
+    span.set_attribute("token_count", count)
+    span.set_attribute("time_to_first_token", count)
+```
+
+```rs
+use opentelemetry::KeyValue;
+use opentelemetry::trace::Span;
+
+pub fn tag(span: &mut impl Span, cursor: String, count: i64) {
+    span.set_attribute(KeyValue::new("next_page_token", cursor));
+    span.set_attribute(KeyValue::new("token_count", count));
+    span.set_attribute(KeyValue::new("time_to_first_token", count));
 }
 ```

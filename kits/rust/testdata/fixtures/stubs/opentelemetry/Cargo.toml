@@ -1,0 +1,5 @@
+[package]
+name = "opentelemetry"
+version = "0.33.1"
+edition = "2024"
+license = "MIT"
