@@ -21,7 +21,8 @@ import {
 const ENV_HOSTS = ["process", "Bun", "Deno"] as const;
 const ENV_IMPORT_MODULES = new Set(["node:process", "process", "cloudflare:workers"]);
 /** A test sets the environment of what it runs. `isTestFile` knows the other names. */
-const TEST_PLACE = /(?:^|[\\/])__tests__[\\/]|\.e2e\.[cm]?[jt]sx?$/i;
+const TEST_DIR_RE = /(?:^|[\\/])__tests__[\\/]/i;
+const E2E_FILE_RE = /\.e2e\.[cm]?[jt]sx?$/i;
 const CONFIG_FILE_RE = /(?:^|[\\/])[^\\/]+\.config\.[cm]?[tj]sx?$/i;
 const WORKERS_SECRET_KEY_RE = /(?:_SECRET|_TOKEN|_PASSWORD|_PRIVATE_KEY|_API_KEY|_SIGNING_KEY)$/;
 const VITE_BUILTIN_ENV_KEYS = new Set(["MODE", "DEV", "PROD", "SSR", "BASE_URL"]);
@@ -246,7 +247,12 @@ export const envOnlyInConfig: RuleModule = {
     ],
   },
   create(context) {
-    if (CONFIG_FILE_RE.test(context.filename) || TEST_PLACE.test(context.filename) || isTestFile(context)) {
+    if (
+      CONFIG_FILE_RE.test(context.filename) ||
+      TEST_DIR_RE.test(context.filename) ||
+      E2E_FILE_RE.test(context.filename) ||
+      isTestFile(context)
+    ) {
       return {};
     }
     const opts = (context.options?.[0] ?? {}) as EnvOnlyInConfigOptions;
