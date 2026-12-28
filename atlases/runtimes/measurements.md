@@ -83,6 +83,14 @@ hyperfine 2.0.0: `-N --warmup 3 --runs 30`, with `EXIT_ON_LISTEN=1` so each serv
 - A database or any other I/O. Each route answers from memory.
 - Node with a bundle (all dependencies in one file), and Node's startup snapshot.
 
+## Notes on load tests with a database
+
+Read on 2026-12-28, for a service that isn't the one above. The numbers are the authors' own, and none was run again here.
+
+- **Hold the load for five minutes or more.** PostgreSQL's docs: "never believe any test that runs for only a few seconds" ([pgbench](https://www.postgresql.org/docs/18/pgbench.html)). A checkpoint comes every five minutes by default ([`checkpoint_timeout`](https://www.postgresql.org/docs/18/runtime-config-wal.html)), so a shorter run may see none. In one test of a job queue, two indexes were nearly equal for 30 seconds. At 2,000 jobs a second for 15 minutes, one kept up and the other fell to 1,204 ([Şafak, 2026-09-16](https://sade.dev/en/notes/sizing-a-postgres-queue-table-by-its-live-set/)).
+- **Test on a database that has aged.** A table that was just loaded and vacuumed has its visibility map set, and an index-only scan then reads no table page. After updates it does, until vacuum runs ([index-only scans](https://www.postgresql.org/docs/18/indexes-index-only-scans.html)): `EXPLAIN (ANALYZE)` counts them as `Heap Fetches`. In the queue test above, 1.75 million dead rows weren't enough to start autovacuum on a table of 10 million.
+- **Check the load generator's own limits first.** Each open connection takes a file descriptor (`ulimit -n`) and, to one address, a local port of its own: at most about 65,000, and fewer in the default range. k6 lists the Linux settings ([running large tests](https://grafana.com/docs/k6/latest/testing-guides/running-large-tests/)). pgbench "can itself become the bottleneck" too. A generator at its limit looks like a slow server.
+
 ## Reproduce
 
 <details>
