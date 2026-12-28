@@ -31,10 +31,10 @@ The test helpers use Vitest. The workflow test imports the [workflow checker](..
 
 ## Using the helpers
 
-- Run `node scripts/local.ts ports` to read a reservation or preview the preferred ports without binding sockets or writing locks. Use `reserveWorktreePorts` to start services. Supply current, locked, recent and busy flags to the cleanup planner. Call `triggerScheduled(port, crons)` to run local schedules once.
+- Run `node scripts/local.ts ports` to read a reservation or preview the next free ports without binding sockets or writing locks. `reserved` says which of the two it is. Use `reserveWorktreePorts` to start services. Supply current, locked, recent and busy flags to the cleanup planner. Call `triggerScheduled(port, crons)` to run local schedules once.
 - In [`bundle-budget.ts`](testing/bundle-budget.ts), pass facade suffixes to `routeBudgetProblem` for initial and incremental second-stage budgets. Pass stable and first-party module patterns to `vendorProblem`. Use `eventualClosure` with the entry's static files to follow a route's lazy features.
 - Use [`patchPrototype`](testing/prototype-patch.ts) before spying on a temporary property in a sequential test. It restores spies before restoring descriptors, including under shuffled suites with `restoreMocks`.
-- Pair each Java model with `Model.cfg` or one or more `Model.variant.cfg` files. Set `VERIFY_TLA_BASE` to select changed specs and configs. Unknown bases run everything. Use `--download-tlc` to opt into a SHA-256 checked Java jar cache.
+- Pair each Java model with `Model.cfg` or one or more `Model.variant.cfg` files. Set `VERIFY_TLA_BASE` to select changed specs and configs. Unknown bases run everything, and so does a changed helper or a module that another spec uses. Use `--download-tlc` to opt into a SHA-256 checked Java jar cache.
 - In a headless Playwright probe, use [`openPhoneContext(browser)`](verification/phone-context.ts), take the screenshot and call `finishRecording(context, page)` in `finally`. With `--record`, the verifier requires a fresh viewport-sized video. Use `--before-url=<url>` alongside `--base-url=<url>` for separate proof folders and per-probe verdicts. Skipped or missing comparisons are inconclusive. Keep recordings local and use synthetic data.
 
 ## Runtime Helpers (`ts/`)

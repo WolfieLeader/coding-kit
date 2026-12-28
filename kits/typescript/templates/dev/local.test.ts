@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
   existsSync,
@@ -76,15 +77,33 @@ describe("the lockfiles of worktree ports", () => {
   });
 
   it("inspects without creating a directory, reserving a slot or moving an existing assignment", async () => {
-    expect(inspectWorktreePorts(mine, { lockDir })).toStrictEqual(portsOf(mine));
+    expect(inspectWorktreePorts(mine, { lockDir })).toStrictEqual({ ...portsOf(mine), reserved: false });
     expect(existsSync(lockDir)).toBe(false);
     const first = await reserve();
     writeFileSync(first.lockFile, "/workspace/other");
     const second = await reserve();
     expect(second.ports).not.toStrictEqual(first.ports);
     rmSync(first.lockFile);
-    expect(inspectWorktreePorts(mine, { lockDir })).toStrictEqual(second.ports);
+    expect(inspectWorktreePorts(mine, { lockDir })).toStrictEqual({ ...second.ports, reserved: true });
     expect(readdirSync(lockDir)).toStrictEqual([path.basename(second.lockFile)]);
+  });
+
+  it("previews the slot that a reservation would take, and not one that another checkout has", async () => {
+    const first = await reserve();
+    writeFileSync(first.lockFile, "/workspace/other");
+    const preview = inspectWorktreePorts(mine, { lockDir });
+    expect(preview.reserved).toBe(false);
+    expect(preview.slot).not.toBe(first.ports.slot);
+    const { ports } = await reserve();
+    expect(preview).toStrictEqual({ ...ports, reserved: false });
+    expect(inspectWorktreePorts(mine, { lockDir })).toStrictEqual({ ...ports, reserved: true });
+  });
+
+  it("prints whether the ports are reserved", () => {
+    const env = { ...process.env, XDG_RUNTIME_DIR: folder };
+    const script = path.join(import.meta.dirname, "local.ts");
+    const { stdout } = spawnSync(process.execPath, [script, "ports"], { cwd: folder, encoding: "utf8", env });
+    expect(JSON.parse(stdout)).toMatchObject({ reserved: false });
   });
 
   it("takes a slot that its owner gives back while this one reads who has it", async () => {

@@ -1,7 +1,7 @@
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
@@ -134,6 +134,7 @@ describe("Java models", () => {
       });
     try {
       git("init", "-q", "-b", "main");
+      for (const file of ["Orders.tla", "Users.tla", "Other.tla"]) writeFileSync(join(dir, file), "");
       writeFileSync(join(dir, "Orders.cfg"), "SPECIFICATION Spec");
       git("add", ".");
       git("commit", "-qm", "test: base");
@@ -142,6 +143,85 @@ describe("Java models", () => {
       const specs = ["Orders.tla", "Users.tla", "Accounts.tla.ts", "Other.tla"].map((file) => join(dir, file));
       expect(specsToRun(specs, changedFilesSince("main", dir))).toStrictEqual(specs.slice(0, 3));
       expect(changedFilesSince("missing", dir)).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // Git prints a changed path from the top folder, and an untracked one from the folder that it runs in.
+  it("finds a changed model from a subfolder of the repository", () => {
+    const top = mkdtempSync(join(tmpdir(), "models-"));
+    const dir = join(top, "packages/formal");
+    const script = join(top, "scripts/verify-tla.ts");
+    const git = (...args: string[]) =>
+      execFileSync("git", args, {
+        cwd: dir,
+        stdio: "pipe",
+        env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", EMAIL: "test" },
+      });
+    const checked = (cwd: string, folder: string) => {
+      const env = { ...process.env, VERIFY_TLA_BASE: "main" };
+      const { stdout } = spawnSync(process.execPath, [script, `--dir=${folder}`], { cwd, encoding: "utf8", env });
+      return stdout.match(/\w+\.tla$/gm);
+    };
+    try {
+      for (const folder of [dir, dirname(script), join(top, "node_modules/.bin")])
+        mkdirSync(folder, { recursive: true });
+      for (const file of ["Orders.tla", "Orders.cfg", "Users.tla", "Users.cfg"]) writeFileSync(join(dir, file), "");
+      writeFileSync(script, readFileSync(join(import.meta.dirname, "verify-tla.ts")));
+      writeFileSync(join(top, "node_modules/.bin/tla"), "#!/bin/sh\n", { mode: 0o755 });
+      git("init", "-q", "-b", "main", top);
+      git("add", ".", "../../scripts");
+      git("commit", "-qm", "test: base");
+      expect(checked(dir, ".")).toBeNull();
+
+      writeFileSync(join(dir, "Orders.tla"), "changed");
+      expect(changedFilesSince("main", dir)).toStrictEqual([join(dir, "Orders.tla")]);
+      expect(checked(dir, ".")).toStrictEqual(["Orders.tla"]);
+      expect(checked(top, "packages/formal")).toStrictEqual(["Orders.tla"]);
+      expect(checked(tmpdir(), dir)).toStrictEqual(["Orders.tla"]);
+
+      // The script itself is in another folder than the models.
+      writeFileSync(script, `${readFileSync(script, "utf8")}\n`);
+      expect(checked(dir, ".")).toStrictEqual(["Orders.tla", "Users.tla"]);
+    } finally {
+      rmSync(top, { recursive: true, force: true });
+    }
+  });
+
+  it("runs the models that use a changed module, and all of them for a file that is no model", () => {
+    const dir = mkdtempSync(join(tmpdir(), "model-"));
+    try {
+      const files = {
+        "Alone.tla": "EXTENDS Naturals",
+        "Alone.cfg": "",
+        "Base.tla": "EXTENDS Naturals",
+        "Base.cfg": "",
+        "Lists.tla": "",
+        "Orders.tla": "EXTENDS Naturals,\n  Base",
+        "Orders.cfg": "",
+        "Queue.tla": "L == INSTANCE Lists WITH n <- 1",
+        "Queue.cfg": "",
+        "Retry.tla.ts": "",
+        "Send.tla.ts": 'import { retry } from "./Retry.tla.ts";',
+      };
+      for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);
+      const specs = findTlaSpecs(dir);
+      const runs = (...names: string[]) =>
+        specsToRun(
+          specs,
+          names.map((name) => join(dir, name)),
+        ).map((spec) => basename(spec));
+
+      // A module that a model takes in is no model of its own, so it needs no config.
+      const all = ["Alone.tla", "Base.tla", "Orders.tla", "Queue.tla", "Retry.tla.ts", "Send.tla.ts"];
+      expect(specs.map((spec) => basename(spec))).toStrictEqual(all);
+      expect(runs("Alone.tla")).toStrictEqual(["Alone.tla"]);
+      // Its config says how to check it alone, and changes nothing for whoever extends it.
+      expect(runs("Base.cfg")).toStrictEqual(["Base.tla"]);
+      for (const file of ["Base.tla", "Lists.tla", "Retry.tla.ts", "helper.ts", "Gone.tla"]) {
+        expect({ file, runs: runs(file) }).toStrictEqual({ file, runs: all });
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

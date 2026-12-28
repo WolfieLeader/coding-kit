@@ -114,11 +114,13 @@ export async function ensureTlaJar(
   return path;
 }
 
+/** The files in `cwd` and below it that changed, with their full paths. */
 export function changedFilesSince(base: string, cwd = process.cwd()): readonly string[] | undefined {
   if (base === "") return undefined;
   const paths: string[] = [];
   for (const args of [
-    ["diff", "-z", "--name-only", "--no-renames", "--merge-base", base, "--"],
+    // `--relative` starts each path at `cwd`, as `ls-files` does, and not at the top of the repository.
+    ["diff", "-z", "--name-only", "--relative", "--no-renames", "--merge-base", base, "--"],
     ["ls-files", "-z", "--others", "--exclude-standard"],
   ]) {
     const result = spawnSync("git", args, { cwd, encoding: "utf8" });
@@ -133,26 +135,57 @@ export function changedFilesSince(base: string, cwd = process.cwd()): readonly s
   return paths;
 }
 
-/** Module.cfg and Module.variant.cfg both belong to Module.tla. */
-function modelOf(config: string): string {
-  return join(dirname(config), basename(config).split(".")[0] + ".tla");
+/** Module.tla, Module.cfg, Module.variant.cfg and Module.tla.ts all belong to Module. */
+function moduleOf(file: string): string {
+  return basename(file).split(".")[0] ?? "";
 }
 
+function modelOf(config: string): string {
+  return join(dirname(config), `${moduleOf(config)}.tla`);
+}
+
+/** `EXTENDS A, B` and `INSTANCE A` in TLA+, and `from "./A.tla.ts"` in TypeScript. */
+const USES_RE =
+  /\b(?:EXTENDS|INSTANCE)\s+(\w+(?:\s*,\s*\w+)*)|\b(?:from|import)\s*(?:\(\s*)?["']\.[^"']*\/([^"'/]+)["']/g;
+
+/** The modules that any of these files takes in. */
+function usedModules(files: readonly string[]): ReadonlySet<string> {
+  const uses = files.flatMap((file) => [...readFileSync(file, "utf8").matchAll(USES_RE)]);
+  return new Set(uses.flatMap(([, names, path]) => names?.split(/\s*,\s*/) ?? moduleOf(path ?? "")));
+}
+
+/**
+ * The changed models. All of them run when the change can reach others: a module that a model takes in, or any other
+ * file beside them, such as a helper or a model that is gone.
+ */
 export function specsToRun(specs: readonly string[], changed: readonly string[] | undefined): readonly string[] {
   if (!changed || changed.some((path) => basename(path) === "verify-tla.ts")) return specs;
-  const paths = new Set(changed.map((file) => resolve(file.endsWith(".cfg") ? modelOf(file) : file)));
-  return specs.filter((spec) => paths.has(resolve(spec)));
+  const known = new Set(specs.map((spec) => resolve(spec)));
+  const folders = new Set([...known].map((spec) => dirname(spec)));
+  const used = usedModules(specs);
+  const selected = new Set<string>();
+  for (const file of changed.map((path) => resolve(path))) {
+    const spec = file.endsWith(".cfg") ? modelOf(file) : file;
+    const isAlone = known.has(spec) && (file !== spec || !used.has(moduleOf(spec)));
+    if (!isAlone && folders.has(dirname(file))) return specs;
+    selected.add(spec);
+  }
+  return specs.filter((spec) => selected.has(resolve(spec)));
 }
 
+/** Every model of a folder. A module without a config that a model takes in is checked with that model. */
 export function findTlaSpecs(dir: string): readonly string[] {
   const files = readdirSync(dir)
     .toSorted()
     .map((entry) => join(dir, entry));
   const specs = files.filter((file) => file.endsWith(".tla") || file.endsWith(".tla.ts"));
-  for (const file of files) {
-    if (file.endsWith(".cfg") && !specs.includes(modelOf(file))) throw new Error(`Orphan config: ${file}`);
+  const configs = files.filter((file) => file.endsWith(".cfg"));
+  for (const file of configs) {
+    if (!specs.includes(modelOf(file))) throw new Error(`Orphan config: ${file}`);
   }
-  return specs;
+  const models = new Set(configs.map(modelOf));
+  const used = usedModules(specs);
+  return specs.filter((spec) => spec.endsWith(".ts") || models.has(spec) || !used.has(moduleOf(spec)));
 }
 
 export function evaluateTlaTsOutput(
@@ -229,7 +262,10 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const specs = specsToRun(all, changedFilesSince(process.env["VERIFY_TLA_BASE"] ?? ""));
+  // This script can be in another folder than the models, and a change of it counts for all of them.
+  const base = process.env["VERIFY_TLA_BASE"] ?? "";
+  const changes = [targetDir, import.meta.dirname].map((dir) => changedFilesSince(base, dir));
+  const specs = specsToRun(all, changes.every((files) => files !== undefined) ? changes.flat() : undefined);
   if (specs.length === 0) {
     console.log("verify-tla: no changed models");
     return;

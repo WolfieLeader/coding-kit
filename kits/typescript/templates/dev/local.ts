@@ -37,6 +37,14 @@ function hasBrowserBlockedPort(ports: WorktreePorts): boolean {
   return [ports.web, ports.api, ports.db, ports.cache, ports.otel].some((port) => BROWSER_BLOCKED_PORTS.has(port));
 }
 
+/** Every slot that a browser can use, from this one on and around. */
+function* browserSafeSlots(from: number, basePort: number): Generator<WorktreePorts> {
+  for (let offset = 0; offset < 800; offset += 1) {
+    const candidate = portsForSlot((from + offset) % 800, basePort);
+    if (!hasBrowserBlockedPort(candidate)) yield candidate;
+  }
+}
+
 /**
  * Compute a deterministic candidate port slot for any git worktree path while avoiding
  * WHATWG Fetch browser-blocked ports (such as `6679` or `10080`).
@@ -53,16 +61,8 @@ export function portsOf(worktreePath: string, basePort: number = 10_000): Worktr
   const digest = createHash("sha256").update(normalized).digest();
   // 800 deterministic slots spaced by 10 ports each (basePort .. basePort + 7999)
   const rawSlot = digest.readUInt16BE(0) % 800;
-
-  let slot = rawSlot;
-  for (let attempts = 0; attempts < 800; attempts += 1) {
-    const candidate = portsForSlot(slot, basePort);
-    if (!hasBrowserBlockedPort(candidate)) {
-      return candidate;
-    }
-    slot = (slot + 1) % 800;
-  }
-
+  const [first] = browserSafeSlots(rawSlot, basePort);
+  if (first) return first;
   throw new Error(`Unable to allocate browser-safe ports starting from ${String(basePort)}`);
 }
 
@@ -143,33 +143,41 @@ function readHolder(lockFile: string): string | undefined {
   }
 }
 
-/** Read the actual assignment after a collision, or preview the preferred ports without claiming them. */
+export type InspectedWorktreePorts = WorktreePorts & {
+  /** Whether this worktree holds the slot. If not, it is the next one that no other worktree holds. */
+  readonly reserved: boolean;
+};
+
+/**
+ * Read the worktree's reservation, or preview the slot that it would get, without claiming it. It opens no socket, so
+ * `reserveWorktreePorts()` can still pass over a previewed slot in which some other program listens.
+ */
 export function inspectWorktreePorts(
   worktreePath: string,
   options: Pick<ReservePortsOptions, "basePort" | "lockDir"> = {},
-): WorktreePorts {
+): InspectedWorktreePorts {
   const base = options.basePort ?? 10_000;
   const preferred = portsOf(worktreePath, base);
   const dir = options.lockDir ?? defaultLockDir();
-  let files: string[];
+  let files: string[] = [];
   try {
     files = readdirSync(dir);
   } catch (error) {
-    if (codeOf(error) === "ENOENT") return preferred;
-    throw error;
+    if (codeOf(error) !== "ENOENT") throw error;
   }
+  const held = new Set<number>();
   for (const file of files) {
     const match = /^slot-(\d+)-(\d+)\.lock$/.exec(file);
-    if (
-      match &&
-      Number(match[1]) === base &&
-      Number(match[2]) < 800 &&
-      readHolder(path.join(dir, file)) === path.resolve(worktreePath)
-    ) {
-      return portsForSlot(Number(match[2]), base);
-    }
+    const slot = Number(match?.[2]);
+    if (Number(match?.[1]) !== base || slot >= 800) continue;
+    const holder = readHolder(path.join(dir, file));
+    if (holder === path.resolve(worktreePath)) return { ...portsForSlot(slot, base), reserved: true };
+    if (holder !== undefined) held.add(slot);
   }
-  return preferred;
+  for (const candidate of browserSafeSlots(preferred.slot, base)) {
+    if (!held.has(candidate.slot)) return { ...candidate, reserved: false };
+  }
+  throw new Error(`Every slot from port ${String(base)} is reserved`);
 }
 
 /** Takes a slot: it is `new`, or this worktree's `own` from before, or `held` by another one. */
@@ -216,12 +224,8 @@ export async function reserveWorktreePorts(
   const normalized = path.resolve(worktreePath);
   mkdirSync(lockDir, { recursive: true, mode: 0o700 });
 
-  for (let offset = 0; offset < 800; offset += 1) {
-    const slot = (preferred.slot + offset) % 800;
-    const candidate = portsForSlot(slot, basePort);
-    if (hasBrowserBlockedPort(candidate)) continue;
-
-    const lockFile = path.join(lockDir, `slot-${String(basePort)}-${String(slot)}.lock`);
+  for (const candidate of browserSafeSlots(preferred.slot, basePort)) {
+    const lockFile = path.join(lockDir, `slot-${String(basePort)}-${String(candidate.slot)}.lock`);
     const lock = takeLock(lockFile, normalized);
     if (lock === "held") continue;
 
