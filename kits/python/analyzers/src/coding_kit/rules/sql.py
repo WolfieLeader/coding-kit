@@ -7,7 +7,7 @@ tokens, so a word in a comment, a text or a subquery is never taken for one of t
 import ast
 import re
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from enum import Enum, auto
 from pathlib import PurePath
 
@@ -255,10 +255,9 @@ def _asks_for_no_row(rest: list[_Token]) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class _Write:
-    """An UPDATE or a DELETE in a statement: its table, and what stands after it at its own depth."""
+    """An UPDATE or a DELETE in a statement: what stands after its table, at its own depth."""
 
     is_update: bool
-    table: _Token
     rest: list[_Token]
 
 
@@ -281,10 +280,8 @@ def _writes(tokens: list[_Token]) -> Iterator[_Write]:
         # `ON CONFLICT DO UPDATE SET` and `ON UPDATE SET NULL` name no table.
         if not _at(tokens, at).is_name() or _at(tokens, at).is_word("SET"):
             continue
-        table = _at(tokens, at)
         at += 1
         while _at(tokens, at).is_sign("."):
-            table = _at(tokens, at + 1)
             at += 2
         if _at(tokens, at).is_word("AS"):
             at += 1
@@ -295,30 +292,12 @@ def _writes(tokens: list[_Token]) -> Iterator[_Write]:
         is_update = token.is_word("UPDATE")
         if is_update and not _at(tokens, at).is_word("SET"):
             continue
-        yield _Write(is_update, table, _rest(tokens, at, token.depth))
+        yield _Write(is_update, _rest(tokens, at, token.depth))
 
 
-# They end in an "s", and one row can be all that the table holds.
-_ONE_ROW = ("SS", "US", "IS", "SETTINGS", "PREFERENCES", "OPTIONS", "STATS")
-
-
-def _holds_rows(table: _Token) -> bool:
-    """Says whether a table is named for its many rows: `users`, and not `local_site`, `sync_state` or a hole."""
-    return (
-        table.kind in {"word", "name"}
-        and table.text.endswith("S")
-        and not table.text.endswith(_ONE_ROW)
-    )
-
-
-def _changes_every_row(tokens: list[_Token], is_open: bool) -> bool:
-    """Says whether a statement has a write with no WHERE. A part that the code puts there may be one.
-
-    An open text shows that some rows were meant. In another one, only the name of the table can say so.
-    """
+def _changes_every_row(tokens: list[_Token]) -> bool:
+    """Says whether a statement has a write with no WHERE. A part that the code puts there may be one."""
     for write in _writes(tokens):
-        if not is_open and not _holds_rows(write.table):
-            continue
         is_limited = False
         for before, token in zip([_END, *write.rest], write.rest, strict=False):
             if token.depth > write.rest[0].depth:
@@ -447,16 +426,9 @@ class _Text:
     text: str
     place: ast.expr
     holes: tuple[ast.expr, ...] = ()
-    # Whether only one branch adds a part to it.
-    is_open: bool = False
 
     def plus(self, other: _Text) -> _Text:
-        return _Text(
-            self.text + other.text,
-            self.place,
-            self.holes + other.holes,
-            self.is_open or other.is_open,
-        )
+        return _Text(self.text + other.text, self.place, self.holes + other.holes)
 
 
 def _key(node: ast.AST) -> str | None:
@@ -742,8 +714,6 @@ class _Names:
                     else _Text(_HOLE, node, (node,))
                 )
                 found = [one.plus(more) for one in found]
-            else:
-                found = [replace(one, is_open=True) for one in found]
         return found
 
 
@@ -862,12 +832,12 @@ def _is_setup(path: str) -> bool:
 
 
 def _wrong_texts(
-    names: _Names, is_wrong: Callable[[list[_Token], bool], bool]
+    names: _Names, is_wrong: Callable[[list[_Token]], bool]
 ) -> Iterator[ast.expr]:
     """Gives the place of each query of a function, or of the module, that a rule calls wrong."""
     ran = [text for query in names.queries() for text in query.texts]
     for text in (*ran, *_loose_texts(names)):
-        if any(is_wrong(tokens, text.is_open) for tokens in _statements(text.text)):
+        if any(is_wrong(tokens) for tokens in _statements(text.text)):
             yield text.place
 
 
@@ -888,7 +858,7 @@ def _select_columns(source: Source) -> Iterator[Report]:
         "name the columns that the code uses"
     )
     for names in _all_names(source):
-        for place in _wrong_texts(names, lambda tokens, _: _reads_every_column(tokens)):
+        for place in _wrong_texts(names, _reads_every_column):
             yield source.at(place, message)
 
 

@@ -80,7 +80,7 @@ fn stop(conn: &mut PgConnection, id: i64) -> QueryResult<usize> {
 
 Reports a `DELETE FROM` or an `UPDATE ... SET` with no `WHERE` of its own, also inside a CTE. The `WHERE` of a subquery, of a text or of a comment is none. When a write means every row, `WHERE true` says so.
 
-One row can be all that a table holds, and then a `WHERE` adds nothing. So a table counts when its name is a plural, such as `users` or `order_items`, and `local_site`, `sync_state`, `site_settings` and a name that this file doesn't show pass. The same holds for Diesel's `update(local_site::table)`. SeaORM names an entity and no table, so `Site::update_many()` is reported. A filter that only one branch adds is reported on every table, because it shows that some rows were meant.
+It reports every table, whatever its name is: `user`, `status` and `site_settings` as much as `users`. One file can't show that a table holds a single row. For the rare one that does, allow the report and give the reason: `// coding-kit: allow[write-needs-where] -- site_settings holds one row`.
 
 A function with `all` or `clear` in its name passes when it gets nothing but what runs the query: `delete_all(pool)`, and not `delete_all(pool, team)`.
 

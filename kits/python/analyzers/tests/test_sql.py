@@ -178,6 +178,16 @@ def test_leaves_the_queries_of_tests_and_migrations_alone(run: Run, name: str) -
         "BEGIN; DELETE FROM users; COMMIT",
         "UPDATE OR IGNORE users SET name = 'a'",
         'DELETE FROM "app"."order_items"',
+        # No name of a table says that it holds one row.
+        "DELETE FROM user",
+        "DELETE FROM person",
+        "DELETE FROM people",
+        "DELETE FROM business",
+        "DELETE FROM address",
+        "DELETE FROM audit_log",
+        "UPDATE status SET active = false",
+        "UPDATE app.local_site SET users = $1",
+        "UPDATE site_settings SET theme = 'a'",
     ],
 )
 def test_reports_a_write_of_every_row(run: Run, query: str) -> None:
@@ -202,11 +212,6 @@ def test_reports_a_write_of_every_row(run: Run, query: str) -> None:
         "UPDATE a JOIN b ON a.id = b.id SET a.c = 1",
         "DO $body$ DELETE FROM users $body$",
         "TRUNCATE users",
-        # One row can be all that such a table holds.
-        "DELETE FROM search_state",
-        "UPDATE app.local_site SET users = $1",
-        "UPDATE site_settings SET theme = 'a'",
-        "UPDATE sync_status SET done = true",
     ],
 )
 def test_passes_a_write_that_says_which_rows(run: Run, query: str) -> None:
@@ -218,17 +223,8 @@ def test_passes_a_write_that_says_which_rows(run: Run, query: str) -> None:
     ("body", "reported"),
     [
         # Text.
-        ('self.db.execute(f"DELETE FROM {a}")', []),
-        ('self.db.execute(f"DELETE FROM {a}.{b}")', []),
-        ('self.db.execute(f"DELETE FROM {a}.users")', [3]),
-        (
-            'q = "DELETE FROM local_site"\nif a:\n    q += " WHERE a"\nself.db.execute(q)',
-            [3],
-        ),
-        (
-            'q = f"DELETE FROM {a}"\nif b:\n    q += " WHERE b"\nself.db.execute(q)',
-            [3],
-        ),
+        ('self.db.execute(f"DELETE FROM {a}")', [3]),
+        ('self.db.execute(f"DELETE FROM {a}.{b}")', [3]),
         ('self.db.execute(f"DELETE FROM {a} {b}")', []),
         ('self.db.execute(f"UPDATE users SET a = {a}")', [3]),
         ('self.db.execute(f"UPDATE users SET {a}")', []),

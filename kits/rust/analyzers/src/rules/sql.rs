@@ -412,10 +412,9 @@ fn asks_for_no_row(tokens: &[Token], start: usize, depth: isize) -> bool {
         })
 }
 
-/// An UPDATE or a DELETE in a statement: its table, and what stands after it.
+/// An UPDATE or a DELETE in a statement: what stands after its table.
 struct Write<'t> {
     is_update: bool,
-    table: &'t Token,
     depth: isize,
     rest: &'t [Token],
 }
@@ -447,7 +446,6 @@ fn writes(tokens: &[Token]) -> Vec<Write<'_>> {
         }
         let mut start = table + 1;
         while at(tokens, start).is_sign(&["."]) {
-            table = start + 1;
             start += 2;
         }
         if at(tokens, start).is_word(&["AS"]) {
@@ -466,7 +464,6 @@ fn writes(tokens: &[Token]) -> Vec<Write<'_>> {
             .unwrap_or(tokens.len());
         Some(Write {
             is_update,
-            table: at(tokens, table),
             depth: token.depth,
             rest: &tokens[start..end],
         })
@@ -474,23 +471,9 @@ fn writes(tokens: &[Token]) -> Vec<Write<'_>> {
     tokens.iter().enumerate().filter_map(read).collect()
 }
 
-/// Whether a table is named for its many rows: `users`, and not `local_site` or `sync_state`.
-fn holds_rows(table: &str) -> bool {
-    // They end in an "s", and one row can be all that the table holds.
-    #[rustfmt::skip]
-    const ONE_ROW: &[&str] = &["SS", "US", "IS", "SETTINGS", "PREFERENCES", "OPTIONS", "STATS"];
-    table.ends_with('S') && !ONE_ROW.iter().any(|end| table.ends_with(end))
-}
-
 /// Whether a statement has a write with no WHERE. A part that the code puts there may be one.
-///
-/// An open text shows that some rows were meant. In another one, only the name of the table can say so.
-fn changes_every_row(tokens: &[Token], is_open: bool) -> bool {
+fn changes_every_row(tokens: &[Token]) -> bool {
     writes(tokens).iter().any(|write| {
-        let is_named = matches!(write.table.sort, Sort::Word | Sort::Name);
-        if !is_open && !(is_named && holds_rows(&write.table.text)) {
-            return false;
-        }
         !write.rest.iter().enumerate().any(|(i, token)| {
             let is_value =
                 before(write.rest, i).is_sign(&["=", "+", "-", "*", "/", "|", "::", "<", ">"]);
@@ -895,8 +878,6 @@ struct Text {
     text: String,
     span: Span,
     holes: Vec<Expr>,
-    /// Whether only one branch adds a part to it.
-    is_open: bool,
 }
 
 impl Text {
@@ -905,14 +886,12 @@ impl Text {
             text: HOLE.to_string(),
             span: value.span(),
             holes: vec![value.clone()],
-            is_open: false,
         }
     }
 
     fn plus(mut self, other: Self) -> Self {
         self.text += &other.text;
         self.holes.extend(other.holes);
-        self.is_open |= other.is_open;
         self
     }
 }
@@ -1122,7 +1101,6 @@ impl<'a> Names<'a> {
                     text: text.value(),
                     span: text.span(),
                     holes: Vec::new(),
-                    is_open: false,
                 }],
                 _ => Vec::new(),
             },
@@ -1198,7 +1176,6 @@ impl<'a> Names<'a> {
                 text,
                 span: node.span(),
                 holes,
-                is_open: false,
             };
         }
         match <[Text; 1]>::try_from(self.texts_in(node, seen)) {
@@ -1222,7 +1199,6 @@ impl<'a> Names<'a> {
             text: String::new(),
             span: format.text.span(),
             holes: Vec::new(),
-            is_open: false,
         };
         let text = format.text.value();
         let mut rest = text.as_str();
@@ -1285,8 +1261,6 @@ impl<'a> Names<'a> {
                     .into_iter()
                     .map(|one| one.plus(more.clone()))
                     .collect();
-            } else {
-                found.iter_mut().for_each(|one| one.is_open = true);
             }
             seen.pop();
         }
@@ -1805,13 +1779,12 @@ fn mentions(source: &Source, listed: &[&str]) -> bool {
 fn wrong_texts(
     module: &Module,
     all: &[Names<'_>],
-    is_wrong: fn(&[Token], bool) -> bool,
+    is_wrong: fn(&[Token]) -> bool,
     message: &str,
 ) -> Vec<Report> {
     let mut found = Vec::new();
     let mut check = |text: &Text| {
-        let mut found_in = statements(&text.text).into_iter();
-        if found_in.any(|tokens| is_wrong(&tokens, text.is_open)) {
+        if statements(&text.text).iter().any(|tokens| is_wrong(tokens)) {
             found.push(Report::at(text.span, message));
         }
     };
@@ -1838,7 +1811,6 @@ fn literal(node: &Expr) -> Option<Text> {
         text,
         span: inner(node).span(),
         holes: Vec::new(),
-        is_open: false,
     })
 }
 
@@ -1853,7 +1825,7 @@ fn select_columns(source: &Source) -> Vec<Report> {
     wrong_texts(
         &module,
         &all_names(&functions, &module),
-        |tokens, _| reads_every_column(tokens),
+        reads_every_column,
         "this reads every column, also the ones that someone adds later, such as a password hash: \
          name the columns that the code uses",
     )
@@ -1877,7 +1849,7 @@ fn write_needs_where(source: &Source) -> Vec<Report> {
                 .iter()
                 .any(|one| EXECUTES.contains(&one.name.as_str()) && !one.given.is_empty())
         });
-        let writes = runs.filter_map(|chain| names.bare_write(chain, false));
+        let writes = runs.filter_map(|chain| names.bare_write(chain));
         found.extend(writes.map(|span| Report::at(span, WRITE)));
     }
     found
@@ -1896,28 +1868,13 @@ impl Names<'_> {
     }
 
     /// The `User::delete_many()` or `diesel::delete(users::table)` of a chain with no filter, or with one that can be
-    /// left out. An open chain gets a filter in one branch, so some rows were meant.
-    fn bare_write(&self, chain: &Chain, is_open: bool) -> Option<Span> {
+    /// left out.
+    fn bare_write(&self, chain: &Chain) -> Option<Span> {
         if self.has_filter(chain) {
             return None;
         }
         if let Some((path, given)) = chain.function() {
-            let is_table = |one: &Expr| {
-                let Expr::Path(path) = inner(one) else {
-                    return false;
-                };
-                let mut parts = path
-                    .path
-                    .segments
-                    .iter()
-                    .rev()
-                    .map(|one| name_of(&one.ident));
-                parts.next().is_some_and(|last| last == "table")
-                    && (is_open
-                        || parts
-                            .next()
-                            .is_some_and(|name| holds_rows(&name.to_uppercase())))
-            };
+            let is_table = |one: &Expr| matches!(inner(one), Expr::Path(path) if path.path.segments.last().is_some_and(|last| last.ident == "table"));
             let is_bare = match path.last()?.as_str() {
                 "delete_many" | "update_many" => given.is_empty(),
                 "delete" | "update" => given.len() == 1 && is_table(&given[0]),
@@ -1927,14 +1884,12 @@ impl Names<'_> {
         }
         let name = key(&chain.root)?;
         let used = place(&chain.root);
-        let held = self.reach(&name, &used);
-        let is_open = is_open || held.iter().any(|one| one.how != How::Is);
         let mut found = None;
-        for given in held {
+        for given in self.reach(&name, &used) {
             let value = Chain::new(&given.value);
             if given.how == How::Is {
                 // A value that names itself is one that changes.
-                found = found.or_else(|| self.bare_write(&value, is_open));
+                found = found.or_else(|| self.bare_write(&value));
             } else if self.has_filter(&value) && self.always(given, &name, &used) {
                 return None;
             }

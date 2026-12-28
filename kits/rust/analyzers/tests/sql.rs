@@ -292,6 +292,16 @@ fn reports_a_write_of_every_row() {
         "BEGIN; DELETE FROM users; COMMIT",
         "UPDATE OR IGNORE users SET name = 'a'",
         "DELETE FROM `app`.`order_items`",
+        // No name of a table says that it holds one row.
+        "DELETE FROM user",
+        "DELETE FROM person",
+        "DELETE FROM people",
+        "DELETE FROM business",
+        "DELETE FROM address",
+        "DELETE FROM audit_log",
+        "UPDATE status SET active = false",
+        "UPDATE app.local_site SET users = $1",
+        "UPDATE site_settings SET theme = 'a'",
     ];
     check_queries("write-needs-where", &queries, &[2]);
 }
@@ -313,11 +323,6 @@ fn passes_a_write_that_says_which_rows() {
         "UPDATE a JOIN b ON a.id = b.id SET a.c = 1",
         "DO $body$ DELETE FROM users $body$",
         "TRUNCATE users",
-        // One row can be all that such a table holds.
-        "DELETE FROM search_state",
-        "UPDATE app.local_site SET users = $1",
-        "UPDATE site_settings SET theme = 'a'",
-        "UPDATE sync_status SET done = true",
     ];
     check_queries("write-needs-where", &queries, &[]);
 }
@@ -327,17 +332,8 @@ fn follows_the_text_of_a_write() {
     check(
         "write-needs-where",
         &[
-            ("sqlx::query(&format!(\"DELETE FROM {a}\"));", &[]),
-            ("sqlx::query(&format!(\"DELETE FROM {a}.{b}\"));", &[]),
-            ("sqlx::query(&format!(\"DELETE FROM {a}.users\"));", &[2]),
-            (
-                "let mut q = String::from(\"DELETE FROM local_site\");\nif a { q.push_str(\" WHERE a\"); }\nsqlx::query(&q);",
-                &[2],
-            ),
-            (
-                "let mut q = format!(\"DELETE FROM {a}\");\nif b { q += \" WHERE b\"; }\nsqlx::query(&q);",
-                &[2],
-            ),
+            ("sqlx::query(&format!(\"DELETE FROM {a}\"));", &[2]),
+            ("sqlx::query(&format!(\"DELETE FROM {a}.{b}\"));", &[2]),
             ("sqlx::query(&format!(\"DELETE FROM {a} {b}\"));", &[]),
             ("sqlx::query(&format!(\"UPDATE users SET a = {a}\"));", &[2]),
             ("sqlx::query(&format!(\"UPDATE users SET {a}\"));", &[]),
@@ -493,12 +489,8 @@ fn follows_a_write_of_a_library() {
                 &[],
             ),
             ("diesel::update(&user).set(b).execute(c)?;", &[]),
-            // One row can be all that such a table holds.
-            ("diesel::update(local_site::table).set(b).execute(c)?;", &[]),
-            (
-                "let mut q = diesel::delete(local_site::table).into_boxed();\nif a { q = q.filter(a); }\nq.execute(c)?;",
-                &[2],
-            ),
+            ("diesel::delete(user::table).execute(c)?;", &[2]),
+            ("diesel::update(status::table).set(b).execute(c)?;", &[2]),
             (
                 "a.b().execute(c)?; a[0].execute(c)?; remove(users::table).execute(c)?;",
                 &[],
