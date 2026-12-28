@@ -16,6 +16,9 @@
 //                    container image is the same for that image repository.
 //   timeout-minutes  Every job of a workflow sets `timeout-minutes`, except a job that
 //                    calls a reusable workflow (`uses:`), where GitHub refuses the key.
+//   cache-key-arch   Cache keys and restore prefixes distinguish CPU architectures.
+//   caller-permissions A local reusable workflow stays within the caller's grants.
+//   secret-variable  No workflow reads a name as both a secret and a variable.
 //   update-bot       No .github/dependabot.y*ml: the kit's pick for update pull requests
 //                    is Renovate.
 //
@@ -274,61 +277,176 @@ function parsePins(lines: readonly string[], file: string, pins: Map<string, Occ
   }
 }
 
-// checkTimeouts reports each job of a workflow that neither sets timeout-minutes nor
-// calls a reusable workflow. Only the keys at a job's own indent count, so a comment,
-// a block scalar's text or a deeper mapping never sets one.
-function checkTimeouts(lines: readonly string[], file: string, findings: Finding[]): void {
+type Permissions = Map<string, string>;
+
+type Job = {
+  name: string;
+  line: number;
+  permissions?: Permissions;
+  called?: string;
+  exempt?: boolean;
+};
+
+function permissions(lines: readonly string[], index: number, value: string): Permissions {
+  if (value === "read-all" || value === "write-all") return new Map([["*", value.split("-")[0]!]]);
+  const entries = new Map<string, string>();
+  const indent = indentOf(lines[index]!);
+  let text = value;
+  for (const line of lines.slice(index + 1)) {
+    if (isBlankOrComment(line)) continue;
+    if (indentOf(line) <= indent) break;
+    text += " " + line.trim().replace(/\s+#.*$/, "");
+  }
+  for (const [, scope, level] of text.matchAll(/([\w-]+)["']?\s*:\s*["']?(read|write|none)\b/g)) {
+    if (scope && level) entries.set(scope, level);
+  }
+  return entries;
+}
+
+/** Job permissions replace the entire workflow map, including scopes left out. */
+function workflowJobs(lines: readonly string[]): Job[] {
+  let defaults: Permissions | undefined;
   let inJobs = false;
   let jobIndent = -1;
   let keyIndent = -1;
-  let job: { name: string; line: number; exempt: boolean } | undefined;
-
-  const finish = (): void => {
-    if (job && !job.exempt) {
-      findings.push({ file, line: job.line, rule: "timeout-minutes", message: `job "${job.name}" ${TIMEOUT_MESSAGE}` });
-    }
-    job = undefined;
-  };
-
+  let job: Job | undefined;
+  const jobs: Job[] = [];
   for (const [i, raw] of lines.entries()) {
-    if (isBlankOrComment(raw)) {
-      continue;
-    }
-
-    const indent = indentOf(raw);
+    if (isBlankOrComment(raw)) continue;
     const entry = readEntry(raw);
-
+    const indent = indentOf(raw);
     if (indent === 0) {
-      finish();
-      inJobs = entry?.key === "jobs" && entry.value === "";
+      if (entry?.key === "permissions") defaults = permissions(lines, i, entry.value);
+      inJobs = entry?.key === "jobs";
       jobIndent = -1;
-      continue;
-    }
-    if (!inJobs) {
-      continue;
-    }
-
-    if (jobIndent < 0) {
-      jobIndent = indent;
-    }
-
-    if (indent === jobIndent) {
-      finish();
-      // A job that is an alias or a flow mapping is not read here (see the header).
-      if (entry !== undefined && /^(?:&\S+)?$/.test(entry.value)) {
-        job = { name: entry.key, line: i + 1, exempt: false };
-      }
-      keyIndent = -1;
-    } else if (job && indent > jobIndent) {
-      if (keyIndent < 0) {
-        keyIndent = indent;
-      }
-      if (indent === keyIndent && entry?.isItem === false && ["timeout-minutes", "uses"].includes(entry.key)) {
-        job.exempt = true;
+    } else if (inJobs) {
+      if (jobIndent < 0) jobIndent = indent;
+      if (indent === jobIndent) {
+        job = entry && /^(?:&\S+)?$/.test(entry.value) ? { name: entry.key, line: i + 1 } : undefined;
+        if (job) jobs.push(job);
+        keyIndent = -1;
+      } else if (job && entry) {
+        if (keyIndent < 0) keyIndent = indent;
+        if (indent !== keyIndent || entry.isItem) continue;
+        if (entry.key === "timeout-minutes" || entry.key === "uses") job.exempt = true;
+        if (entry.key === "permissions") job.permissions = permissions(lines, i, entry.value);
+        if (entry.key === "uses" && /^[.$]\/\.github\/workflows\/[^/]+$/.test(entry.value))
+          job.called = basename(entry.value);
       }
     }
   }
-  finish();
+  for (const item of jobs) {
+    if (defaults) item.permissions ??= defaults;
+  }
+  return jobs;
+}
+
+function checkNames(lines: readonly string[], file: string, findings: Finding[]): void {
+  const seen = new Map<string, Set<string>>();
+  const code = lines.map((line) => line.replace(/(?:^|\s)#.*$/, "")).join("\n");
+  for (const expression of code.matchAll(/\$\{\{[\s\S]*?\}\}|^[ \t]*(?:-[ \t]+)?if:.*$/gm)) {
+    for (const match of expression[0].matchAll(/\b(secrets|vars)(?:\.(\w+)|\[['"](\w+)['"]\])/gi)) {
+      const name = (match[2] ?? match[3])!.toUpperCase();
+      const contexts = seen.get(name) ?? new Set<string>();
+      if (contexts.size === 2) continue;
+      contexts.add(match[1]!.toLowerCase());
+      seen.set(name, contexts);
+      if (contexts.size === 2) {
+        findings.push({
+          file,
+          line: code.slice(0, expression.index + match.index).split("\n").length,
+          rule: "secret-variable",
+          message: `${name} is read as both a secret and a variable`,
+        });
+      }
+    }
+  }
+}
+
+function checkCache(lines: readonly string[], file: string, findings: Finding[], sourceCache?: string): void {
+  let scalarIndent = -1;
+  for (const [i, line] of lines.entries()) {
+    if (isBlankOrComment(line)) continue;
+    if (scalarIndent >= 0 && indentOf(line) > scalarIndent) continue;
+    const entry = readEntry(line);
+    scalarIndent = entry && /^[|>][-+\d]*$/.test(entry.value) ? indentOf(line) + (entry.isItem ? 2 : 0) : -1;
+    if (entry?.key !== "uses" || !/^actions\/cache(?:\/(?:restore|save))?@/i.test(entry.value)) continue;
+    const indent = indentOf(line) + (entry.isItem ? 2 : 0);
+    const inputs: { name: string; value: string; line: number }[] = [];
+    let block = -1;
+    let key = "";
+    for (let j = i + 1; j < lines.length; j++) {
+      const raw = lines[j]!;
+      if (isBlankOrComment(raw)) continue;
+      const depth = indentOf(raw);
+      if (depth < indent || (depth === indent && raw.trimStart().startsWith("- "))) break;
+      if (depth > block && block >= 0) {
+        inputs.push({ name: key, value: raw.trim(), line: j + 1 });
+        continue;
+      }
+      block = -1;
+      const input = readEntry(raw);
+      if (!input || depth <= indent) continue;
+      key = input.key;
+      if (/^[|>][-+\d]*$/.test(input.value)) block = depth;
+      else inputs.push({ name: key, value: input.value, line: j + 1 });
+    }
+    const paths = inputs.filter(({ name }) => name === "path");
+    if (sourceCache && paths.length === 1 && paths[0]?.value === sourceCache) continue;
+    for (const input of inputs) {
+      if (input.name !== "key" && input.name !== "restore-keys") continue;
+      if (/\brunner\.arch\b|^\$\{\{\s*steps\.[\w-]+\.outputs\.cache-primary-key\s*\}\}$/.test(input.value)) continue;
+      findings.push({
+        file,
+        line: input.line,
+        rule: "cache-key-arch",
+        message: `${input.name} must include runner.arch`,
+      });
+    }
+  }
+}
+
+/** Local calls are resolved only against files already collected, never paths read from YAML. */
+export function workflowContracts(
+  sources: ReadonlyMap<string, string>,
+  sourceCache?: string,
+  checkTimeouts = false,
+): Finding[] {
+  const findings: Finding[] = [];
+  const workflows = new Map<string, Job[]>();
+  for (const [file, text] of sources) {
+    const lines = text.split(/\r?\n/);
+    checkNames(lines, file, findings);
+    checkCache(lines, file, findings, sourceCache);
+    workflows.set(file, workflowJobs(lines));
+  }
+  const byName = new Map([...workflows].map(([file, jobs]) => [basename(file), jobs]));
+  const levels = ["none", "read", "write"];
+  for (const [file, jobs] of workflows) {
+    for (const job of jobs) {
+      if (checkTimeouts && !job.exempt)
+        findings.push({
+          file,
+          line: job.line,
+          rule: "timeout-minutes",
+          message: `job "${job.name}" ${TIMEOUT_MESSAGE}`,
+        });
+      if (!job.called) continue;
+      for (const inner of byName.get(job.called) ?? []) {
+        for (const [scope, level] of inner.permissions ?? []) {
+          const granted = job.permissions?.get(scope) ?? job.permissions?.get("*") ?? "none";
+          if (levels.indexOf(level) <= levels.indexOf(granted)) continue;
+          findings.push({
+            file,
+            line: job.line,
+            rule: "caller-permissions",
+            message: `job ${job.name} must grant ${scope}: ${level} for ${job.called} job ${inner.name}`,
+          });
+        }
+      }
+    }
+  }
+  return findings;
 }
 
 function checkParity(pins: Map<string, Occurrence[]>, findings: Finding[]): void {
@@ -445,18 +563,31 @@ async function main(): Promise<void> {
     }
   }
 
+  const workflows = new Map<string, string>();
   for (const file of files) {
-    const lines = readFileSync(file, "utf8").split(/\r?\n/);
+    const text = readFileSync(file, "utf8");
+    const lines = text.split(/\r?\n/);
     parsePins(lines, display(file), pins, findings);
     if (dirname(file) === join(targetDir, "workflows")) {
-      checkTimeouts(lines, display(file), findings);
+      workflows.set(display(file), text);
+    } else {
+      checkCache(lines, display(file), findings);
     }
   }
 
+  if (files.length === 0 && findings.length === 0) {
+    console.error(`${targetDir}:1: no-input: no workflow or action files found`);
+    process.exit(1);
+  }
+  const sourceCache = process.argv
+    .slice(3)
+    .find((arg) => arg.startsWith("--source-cache="))
+    ?.slice("--source-cache=".length);
+  findings.push(...workflowContracts(workflows, sourceCache, true));
   checkParity(pins, findings);
 
   report(findings);
   console.log(`ok: ${String(files.length)} workflow and action files checked`);
 }
 
-await main();
+if (import.meta.main) await main();

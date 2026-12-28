@@ -82,6 +82,26 @@ function prePush(dir: string, sha: string, hook?: string, env?: NodeJS.ProcessEn
 }
 
 describe("pre-push", () => {
+  it("checks HEAD and ancestors only, even with several updates", () => {
+    const { dir, sha } = repo("feat: start");
+    git(dir, "commit", "--allow-empty", "-m", "fix: next");
+    const next = git(dir, "rev-parse", "HEAD");
+    expect(prePush(dir, sha).stderr).toContain(NO_VERIFY);
+    git(dir, "switch", "-q", "--detach", sha);
+    const refs = [sha, next].map((id) => "refs/heads/feature " + id + " refs/heads/feature " + NONE);
+    expect(pushRefs(dir, refs).stderr).toContain("ancestor");
+  });
+
+  it("refuses staged and unstaged changes to tracked files", () => {
+    const { dir, sha } = repo("feat: start");
+    writeFileSync(join(dir, "file"), "one");
+    git(dir, "add", "file");
+    expect(prePush(dir, sha).stderr).toContain("uncommitted");
+    git(dir, "commit", "-m", "feat: file");
+    writeFileSync(join(dir, "file"), "two");
+    expect(prePush(dir, sha).stderr).toContain("uncommitted");
+  });
+
   // git commit -n skips commit-msg, so pre-push reads each message again.
   it("refuses a commit whose message commit-msg would refuse", () => {
     const { dir, sha } = repo("wip");

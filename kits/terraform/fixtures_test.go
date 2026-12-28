@@ -633,3 +633,13 @@ func TestValidate(t *testing.T) {
 		})
 	}
 }
+
+func TestNoTerraformFiles(t *testing.T) {
+	t.Parallel()
+	for _, files := range []map[string]string{{}, {"README.md": "", "testdata/main.tf": ""}} {
+		found := checkTerraform(t, project(t, files), "--engine=terraform")
+		if len(found) != 1 || !strings.Contains(found[0].message, "no tracked Terraform files") {
+			t.Errorf("empty scan: %v", found)
+		}
+	}
+}

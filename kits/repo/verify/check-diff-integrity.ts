@@ -22,7 +22,7 @@ export type DiffAudit = {
   readonly looks: readonly string[];
 };
 
-const TEST_FILE_RE = /(?:^|\/)(?:__tests__\/.*|[^/]+\.(?:test|spec)\.[cm]?[tj]sx?|[^/]+_test\.go)$/;
+const TEST_FILE_RE = /(?:^|\/)(?:__tests__\/.*|[^/]+\.(?:test|spec|e2e)\.[cm]?[tj]sx?|[^/]+_test\.go)$/;
 
 /** Files that decide what passes: an edit here can turn a check off for everyone. */
 const DECIDES_RE = new RegExp(
@@ -167,13 +167,18 @@ export function auditConflicts(diff: string): readonly string[] {
 }
 
 /** What a reviewer should look at in a diff made with `git diff --text --unified=0 --find-renames`. */
-export function auditDiff(diff: string): readonly string[] {
+export function auditDiff(
+  diff: string,
+  extra: { readonly test?: RegExp; readonly config?: RegExp } = {},
+): readonly string[] {
+  const isTest = (file: string): boolean => TEST_FILE_RE.test(file) || extra.test?.test(file) === true;
+  const decidesChecks = (file: string): boolean => DECIDES_RE.test(file) || extra.config?.test(file) === true;
   const looks: string[] = [];
   const files = parseDiff(diff);
 
-  const tests = files.filter(({ file }) => TEST_FILE_RE.test(file));
+  const tests = files.filter(({ file }) => isTest(file));
   const deleted = files
-    .filter(({ from, file, isDeleted }) => TEST_FILE_RE.test(from) && (isDeleted || !TEST_FILE_RE.test(file)))
+    .filter(({ from, file, isDeleted }) => isTest(from) && (isDeleted || !isTest(file)))
     .map(({ from }) => from);
   if (deleted.length > 0) looks.push(`test files deleted: ${list(deleted)}`);
 
@@ -194,7 +199,7 @@ export function auditDiff(diff: string): readonly string[] {
   if (skips.length > 0) looks.push(`tests that may not run: ${list(skips)}`);
 
   const decides = files
-    .filter(({ from, file }) => DECIDES_RE.test(from) || DECIDES_RE.test(file))
+    .filter(({ from, file }) => decidesChecks(from) || decidesChecks(file))
     .map(({ from, file }) => (from === file ? file : `${from} (now ${file})`));
   if (decides.length > 0) looks.push(`files that decide what passes: ${list(decides)}`);
 

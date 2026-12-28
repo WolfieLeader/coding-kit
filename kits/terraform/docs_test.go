@@ -21,6 +21,11 @@ func TestDocs(t *testing.T) {
 		t.Run(e.Name, func(t *testing.T) {
 			t.Parallel()
 
+			// The clean state example shows only the ignore file. Give the checker a module too.
+			if _, ok := e.Files[".gitignore"]; ok {
+				e.Files["main.tf"] = "terraform {}\n"
+			}
+
 			var got []string
 			for _, f := range checkTerraform(t, project(t, e.Files), "--engine=tofu") {
 				got = append(got, f.rule)

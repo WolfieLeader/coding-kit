@@ -109,3 +109,9 @@ To make this a standing rule, add one line to the repository's `AGENTS.md`:
 ```markdown
 - When `coding-kit` reports a false positive or misses a universal bug or check, remove every private name, path and secret, and draft an anonymized issue or red-first PR for `WolfieLeader/coding-kit` (ask a maintainer before posting).
 ```
+
+## 9. Optional local friction loop
+
+Only when the project opts in, offer zero to two brief complaints at task end. Name the step, expected outcome and what got in the way. Skip routine noise and omit the section entirely when there is nothing worth reporting. Participation is voluntary. Keep notes local with no telemetry, automatic uploads or scheduled runs.
+
+On an explicit request to post, anonymize as above, search open `friction` issues by cause, then add evidence to a match or label one new issue per cause. On a maintainer's request, batch triage only once at least three distinct issues are open. Deduplicate first, group small safe fixes and prove each with a failing case. Hold changes to guards, security, releases or architecture for a maintainer's decision.

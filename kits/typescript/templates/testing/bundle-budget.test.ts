@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { firstLoadBudgetProblem, firstPartyChunkCycleProblem } from "./bundle-budget.ts";
+import {
+  staticClosure,
+  eventualClosure,
+  vendorProblem,
+  routeBudgetProblem,
+  firstLoadBudgetProblem,
+  firstPartyChunkCycleProblem,
+} from "./bundle-budget.ts";
 
 describe("bundle-budget", () => {
   it("fails on first-party chunk import cycles and allows upstream-only cycles", () => {
@@ -115,5 +122,58 @@ describe("bundle-budget", () => {
 
     const ok = await firstLoadBudgetProblem(chunks, 50_000);
     expect(ok).toBeUndefined();
+  });
+});
+
+describe("split routes", () => {
+  const chunk = (
+    fileName: string,
+    imports: string[] = [],
+    dynamicImports: string[] = [],
+    moduleIds: string[] = [],
+  ) => ({
+    fileName,
+    imports,
+    dynamicImports,
+    moduleIds,
+    isEntry: fileName === "entry",
+    facadeModuleId: "/src/" + fileName,
+    code: "x",
+  });
+  const entry = chunk("entry", ["vendor"], ["orders", "users"]);
+  const vendor = chunk("vendor", ["shared"], [], ["node_modules/ui/library.js"]);
+  const shared = chunk("shared", [], [], ["src/icon.svg?url", "src/icon.svg?x&transform-only"]);
+  const orders = chunk("orders", ["shared", "entry"], ["details"]);
+  const details = chunk("details", ["vendor"], ["orders"]);
+  const built = [entry, vendor, shared, orders, details, chunk("users")];
+  const chunks = new Map(built.map((item) => [item.fileName, item]));
+  it("counts shared chunks once and follows lazy edges without walking into sibling routes", () => {
+    const first = staticClosure([entry, orders], chunks);
+    expect(first.map((c) => c.fileName).toSorted()).toStrictEqual(["entry", "orders", "shared", "vendor"]);
+    const eventual = eventualClosure([orders], chunks, new Set(["entry", "shared", "vendor"]));
+    expect(eventual.map((c) => c.fileName).toSorted()).toStrictEqual([
+      "details",
+      "entry",
+      "orders",
+      "shared",
+      "vendor",
+    ]);
+  });
+  it("proves vendor isolation through transitive edges, ignoring only asset references", () => {
+    const check = (items: typeof built) => vendorProblem(items, /node_modules\/ui\//, /^src\//);
+    expect(check(built)).toBeUndefined();
+    expect(check(built.filter((c) => c !== vendor))).toContain("No stable");
+    expect(
+      check(built.map((c) => (c === shared ? { ...shared, moduleIds: ["src/orders.ts?urlBuilder"] } : c))),
+    ).toContain("src/orders.ts");
+  });
+  it("requires all roots and budgets only new second-stage bytes", async () => {
+    const budget = { routes: ["orders"], maxGzipBytes: 200, secondStage: { routes: ["details"], maxGzipBytes: 30 } };
+    await expect(routeBudgetProblem(built, budget)).resolves.toBeUndefined();
+    await expect(routeBudgetProblem(built, { ...budget, routes: ["orders", "gone"] })).resolves.toContain("gone");
+    await expect(routeBudgetProblem(built.slice(0, 4), budget)).resolves.toContain("details");
+    await expect(routeBudgetProblem(built, { ...budget, maxGzipBytes: 1 })).resolves.toContain("4 chunks");
+    const over = await routeBudgetProblem(built, { ...budget, secondStage: { routes: ["details"], maxGzipBytes: 1 } });
+    expect(over).toMatch(/second stage.*1 chunk.*Largest: details/);
   });
 });

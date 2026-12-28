@@ -5,6 +5,18 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import { workflowContracts } from "../../../github-actions/scripts/check-workflows.ts";
+
+/** Pass the tracked paths and both real selectors, including root files read by multiple packages. */
+export function installFilterDrift(
+  paths: readonly string[],
+  installs: (path: string) => boolean,
+  verifies: (path: string) => boolean,
+): string[] {
+  if (paths.length === 0) throw new Error("No tracked paths to compare");
+  return paths.filter((path) => installs(path) !== verifies(path));
+}
+
 /**
  * Copy-and-adapt CI workflow billing, speed, and determinism guard.
  *
@@ -372,46 +384,11 @@ export function checkWorkflowContract(yaml: string, contract: WorkflowContract):
     }
   }
 
-  // Every actions/cache key and restore-keys block must include runner.arch.
-  const lines = yaml.split(/\r?\n/);
-  let inCacheStep = false;
-  let inRestoreKeys = false;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
-    if (/^\s*-\s/.test(line)) {
-      inCacheStep = false;
-      inRestoreKeys = false;
-    }
-    if (/uses:\s*actions\/cache@/.test(line)) {
-      inCacheStep = true;
-      continue;
-    }
-    if (!inCacheStep) continue;
-
-    if (/^\s+key:\s*\S/.test(line)) {
-      inRestoreKeys = false;
-      if (!line.includes("runner.arch")) {
-        violations.push({
-          rule: "cache-key-arch",
-          detail: `line ${String(i + 1)}: actions/cache key must include \${{ runner.arch }}`,
-        });
-      }
-      continue;
-    }
-    if (/^\s+restore-keys:\s*\|/.test(line)) {
-      inRestoreKeys = true;
-      continue;
-    }
-    if (inRestoreKeys) {
-      if (/^\s+[a-zA-Z0-9_-]+:/.test(line)) {
-        inRestoreKeys = false;
-      } else if (line.trim().length > 0 && !line.trim().startsWith("#") && !line.includes("runner.arch")) {
-        violations.push({
-          rule: "cache-restore-key-arch",
-          detail: `line ${String(i + 1)}: actions/cache restore-keys entry must include \${{ runner.arch }}`,
-        });
-      }
-    }
+  for (const finding of workflowContracts(new Map([["workflow.yml", yaml]]))) {
+    violations.push({
+      rule: finding.message.startsWith("restore-keys ") ? "cache-restore-key-arch" : finding.rule,
+      detail: `line ${finding.line}: ${finding.message}`,
+    });
   }
 
   return violations;
@@ -831,5 +808,91 @@ jobs:
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("workflow inputs", () => {
+  it.each(["cache", "cache/restore", "cache/save"])("checks actions/%s and its restore prefixes", (action) => {
+    const yaml = [
+      "jobs:",
+      "  test:",
+      "    steps:",
+      "      - uses: actions/" + action + "@v6",
+      "        with:",
+      "          key: tools",
+      "          restore-keys: |",
+      "            tools-",
+      `            tools-\${{ runner.arch }}-`,
+    ].join("\n");
+    const check = (source: string) =>
+      checkWorkflowContract(source, { expectedJobs: ["test"], expectedTriggers: [], allowedRunners: [] }).map(
+        (v) => v.rule,
+      );
+    expect(check(yaml)).toStrictEqual(["cache-key-arch", "cache-restore-key-arch"]);
+    expect(
+      check(
+        yaml
+          .replace("key: tools", `key: tools-\${{ runner.arch }}`)
+          .replace("tools-\n", `tools-\${{ runner.arch }}-\n`),
+      ),
+    ).toStrictEqual([]);
+  });
+
+  it("reads only cache steps and limits a source exemption to one exact path", () => {
+    const example = "steps:\n  - run: |\n      uses: actions/cache@v6\n      with:\n        key: example";
+    const cache = "steps:\n  - uses: actions/cache/restore@v6\n    with:\n      path: sources\n      key: sources";
+    const check = (yaml: string) => workflowContracts(new Map([["orders.yml", yaml]]), "sources");
+    expect(check(example)).toStrictEqual([]);
+    expect(check(cache)).toStrictEqual([]);
+    expect(check(cache.replace("path: sources", "path: |\n        sources\n        bin"))).toHaveLength(1);
+  });
+
+  it("checks job overrides, inline permissions and the local workflow it calls", () => {
+    const caller = "permissions: read-all\njobs:\n  call:\n    uses: ./.github/workflows/build.yml\n";
+    const build = "permissions: {}\njobs:\n  build:\n    permissions:\n      contents: write\n";
+    const check = (source: string) =>
+      workflowContracts(
+        new Map([
+          ["ci.yml", source],
+          ["build.yml", build],
+        ]),
+      );
+    expect(check(caller)).toMatchObject([{ rule: "caller-permissions" }]);
+    expect(check(caller)[0]?.message).toContain("contents: write");
+    expect(check(caller + "    permissions: { contents: write }")).toStrictEqual([]);
+    expect(check(caller.replace("read-all", "write-all") + "    permissions: {}")).toHaveLength(1);
+  });
+
+  it("keeps secret and variable names distinct within one workflow", () => {
+    const secret = `env:\n  A: \${{ secrets.ORDERS }}\n`;
+    const variable = `  B: \${{ vars.orders }}\n`;
+    const check = (source: string) =>
+      workflowContracts(
+        new Map([
+          ["a.yml", secret + source],
+          ["b.yml", "env:\n" + variable],
+        ]),
+      );
+    expect(check(variable.replace("vars.orders", "\n    vars.orders\n  "))).toMatchObject([
+      { rule: "secret-variable" },
+    ]);
+    expect(check(variable)).toMatchObject([{ rule: "secret-variable" }]);
+    expect(check("# " + variable)).toStrictEqual([]);
+  });
+
+  it("compares CI install filters with local verification over tracked paths", () => {
+    const paths = ["README.md", "src/index.ts", "packages/orders/schema.json"];
+    const installed = (path: string) => !path.endsWith(".md");
+    const checked = (path: string) => path.endsWith(".ts");
+    expect(installFilterDrift(paths, installed, checked)).toStrictEqual(["packages/orders/schema.json"]);
+    expect(installFilterDrift(paths, installed, (path) => /\.(ts|json)$/.test(path))).toStrictEqual([]);
+    expect(() => installFilterDrift([], installed, checked)).toThrow(/paths/);
+  });
+
+  it("runs online audits on ARM with the kit settings", () => {
+    const file = new URL("../../../github-actions/templates/security.yml", import.meta.url);
+    const text = readFileSync(file, "utf8");
+    expect(text).toContain("runs-on: ubuntu-24.04-arm");
+    expect(text).toMatch(/zizmor --config zizmor.yml --persona=auditor --no-ignores/);
   });
 });

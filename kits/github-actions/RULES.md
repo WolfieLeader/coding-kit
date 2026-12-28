@@ -122,6 +122,92 @@ updates:
 }
 ```
 
+## cache-key-arch
+
+A binary restored on another architecture may fail to start. Include the architecture in the key and every restore prefix.
+
+❌
+
+```yaml
+jobs:
+  test:
+    timeout-minutes: 5
+    steps:
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tools
+          key: tools-all
+```
+
+✅
+
+```yaml
+jobs:
+  test:
+    timeout-minutes: 5
+    steps:
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tools
+          key: tools-${{ runner.arch }}
+```
+
+## caller-permissions
+
+A called workflow cannot raise its caller’s permissions. A job-level map replaces the workflow defaults.
+
+❌
+
+```yaml
+# .github/workflows/ci.yml
+jobs:
+  call:
+    permissions: {}
+    uses: ./.github/workflows/build.yml
+# .github/workflows/build.yml
+jobs:
+  build:
+    timeout-minutes: 5
+    permissions:
+      contents: read
+```
+
+✅
+
+```yaml
+# .github/workflows/ci.yml
+jobs:
+  call:
+    permissions: { contents: read }
+    uses: ./.github/workflows/build.yml
+# .github/workflows/build.yml
+jobs:
+  build:
+    timeout-minutes: 5
+    permissions:
+      contents: read
+```
+
+## secret-variable
+
+A variable can appear unmasked in logs. Give each secret a distinct name.
+
+❌
+
+```yaml
+env:
+  KEY: ${{ secrets.ORDER_KEY }}
+  MODE: ${{ vars.ORDER_KEY }}
+```
+
+✅
+
+```yaml
+env:
+  KEY: ${{ secrets.ORDER_KEY }}
+  MODE: ${{ vars.ORDER_MODE }}
+```
+
 ## Rules of other tools
 
 | Tool | On or off, and why | What each rule means |

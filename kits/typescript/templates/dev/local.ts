@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { closeSync, constants, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, constants, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -143,6 +143,35 @@ function readHolder(lockFile: string): string | undefined {
   }
 }
 
+/** Read the actual assignment after a collision, or preview the preferred ports without claiming them. */
+export function inspectWorktreePorts(
+  worktreePath: string,
+  options: Pick<ReservePortsOptions, "basePort" | "lockDir"> = {},
+): WorktreePorts {
+  const base = options.basePort ?? 10_000;
+  const preferred = portsOf(worktreePath, base);
+  const dir = options.lockDir ?? defaultLockDir();
+  let files: string[];
+  try {
+    files = readdirSync(dir);
+  } catch (error) {
+    if (codeOf(error) === "ENOENT") return preferred;
+    throw error;
+  }
+  for (const file of files) {
+    const match = /^slot-(\d+)-(\d+)\.lock$/.exec(file);
+    if (
+      match &&
+      Number(match[1]) === base &&
+      Number(match[2]) < 800 &&
+      readHolder(path.join(dir, file)) === path.resolve(worktreePath)
+    ) {
+      return portsForSlot(Number(match[2]), base);
+    }
+  }
+  return preferred;
+}
+
 /** Takes a slot: it is `new`, or this worktree's `own` from before, or `held` by another one. */
 function takeLock(lockFile: string, worktree: string): "held" | "new" | "own" {
   // Its holder can give it back between the two steps. A slot that keeps changing hands is somebody's.
@@ -244,6 +273,10 @@ export type WorktreeState = {
   readonly project: string;
   readonly existsOnDisk: boolean;
   readonly mergedIntoMain: boolean;
+  readonly current: boolean;
+  readonly locked: boolean;
+  readonly recent: boolean;
+  readonly busy: boolean;
   /**
    * `git -C <path> status --porcelain --untracked-files=normal` prints something. Without the option, a repository with
    * `status.showUntrackedFiles=no` shows no untracked files, and Git removes them unasked. It does so with ignored ones
@@ -264,6 +297,10 @@ export type GcAction = {
   readonly reason: string;
 };
 
+function inUse(state: WorktreeState): boolean {
+  return state.current || state.locked || state.recent || state.busy;
+}
+
 /** Any count but 0 is work, also `NaN` or a negative one from a caller that failed to read it. */
 function holdsWork(state: WorktreeState): boolean {
   return state.dirty || state.unpushedCommits !== 0;
@@ -281,13 +318,14 @@ function holdsWork(state: WorktreeState): boolean {
  * may hold work holds it back. `git worktree repair <new path>` finds a folder that moved, and `git worktree lock <path>`
  * keeps one on a drive that isn't mounted.
  *
- * The plan can't see a process that runs in a worktree (`lsof +D <path>`, from outside it, lists them), or that a
- * worktree is new: with no commits of its own, it looks merged and without work.
+ * Mark the current checkout (including its subdirectories), locked worktrees, recent checkouts and
+ * those with active processes before planning. A fresh branch can already look merged.
  */
 export function planWorktreeGc(states: readonly WorktreeState[]): readonly GcAction[] {
   const actions: GcAction[] = [];
 
   for (const state of states) {
+    if (inUse(state)) continue;
     if (!state.existsOnDisk) {
       actions.push({
         kind: "compose-down",
@@ -317,7 +355,7 @@ export function planWorktreeGc(states: readonly WorktreeState[]): readonly GcAct
   }
 
   const missing = states.filter((state) => !state.existsOnDisk);
-  if (missing.length > 0 && !missing.some(holdsWork)) {
+  if (missing.length > 0 && !missing.some((state) => inUse(state) || holdsWork(state))) {
     actions.push({
       kind: "worktree-prune",
       target: "git-worktrees",
@@ -349,4 +387,24 @@ export function isOwnedProcess(recorded: RecordedPid, liveCommandLine: string | 
     return false;
   }
   return liveCommandLine.includes(recorded.expectedCommandFragment);
+}
+
+/** Run a local worker's schedules on demand. No timer or background server is started. */
+export async function triggerScheduled(
+  port: number,
+  crons: readonly string[],
+  send: (url: URL) => Promise<Response> = (url) =>
+    fetch(url, { signal: AbortSignal.timeout(10_000), redirect: "error" }),
+): Promise<void> {
+  for (const cron of crons) {
+    const url = new URL(`http://127.0.0.1:${String(port)}/cdn-cgi/local/scheduled`);
+    url.searchParams.set("cron", cron);
+    const response = await send(url);
+    await response.body?.cancel();
+    if (!response.ok) throw new Error(`Local cron ${cron} failed with HTTP ${String(response.status)}`);
+  }
+}
+
+if (import.meta.main && process.argv[2] === "ports") {
+  console.log(JSON.stringify(inspectWorktreePorts(process.cwd())));
 }

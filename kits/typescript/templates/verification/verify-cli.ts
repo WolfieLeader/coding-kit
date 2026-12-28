@@ -24,6 +24,7 @@ export type ProbeResult = {
   readonly durationMs: number;
   readonly detail: string;
   readonly artifactPath?: string;
+  readonly videoPath?: string;
 };
 
 export type VerificationSummary = {
@@ -43,7 +44,14 @@ export type RunVerificationOptions = {
   readonly baseUrl: string;
   readonly outDir: string;
   readonly dryRun?: boolean;
+  readonly record?: boolean;
 };
+
+export function comparisonVerdict(before: ProbeStatus | undefined, after: ProbeStatus | undefined) {
+  if (!before || !after || before === "skipped" || after === "skipped") return "inconclusive";
+  if (after === "failed") return before === "passed" ? "regressed" : "still failing";
+  return before === "failed" ? "fixed" : "unchanged";
+}
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_BODY_BYTES = 256 * 1024;
@@ -244,30 +252,45 @@ function runCliProbe(featureId: string, probe: CliProbe, outDir: string): ProbeR
   };
 }
 
-function runBrowserProbe(featureId: string, probe: BrowserProbe, baseUrl: string, outDir: string): ProbeResult {
+function runBrowserProbe(
+  featureId: string,
+  probe: BrowserProbe,
+  baseUrl: string,
+  outDir: string,
+  record: boolean,
+): ProbeResult {
   const started = Date.now();
   const safeScreenshot = assertSafeSegment(probe.screenshotFile, "screenshot file");
   const screenshotPath = join(outDir, safeScreenshot);
   // Remove any stale screenshot from a previous run so only fresh output counts.
   rmSync(screenshotPath, { force: true });
   const targetUrl = new URL(probe.path, baseUrl).toString();
+  const env = minimalBrowserEnv(targetUrl, screenshotPath);
+  const videoPath = record ? join(outDir, safeScreenshot + ".webm") : undefined;
+  if (videoPath) {
+    rmSync(videoPath, { force: true });
+    env["VERIFY_VIDEO_PATH"] = videoPath;
+  }
 
   const res = spawnSync(probe.command, probe.args, {
     encoding: "utf8",
     timeout: probe.timeoutMs ?? 30_000,
     maxBuffer: MAX_BODY_BYTES,
-    env: minimalBrowserEnv(targetUrl, screenshotPath),
+    env,
   });
 
   const screenshotSize = statSync(screenshotPath, { throwIfNoEntry: false })?.size ?? 0;
-  const ok = res.error === undefined && res.status === 0 && screenshotSize > 0;
+  const videoOK = !videoPath || (statSync(videoPath, { throwIfNoEntry: false })?.size ?? 0) > 0;
+  const ok = res.error === undefined && res.status === 0 && screenshotSize > 0 && videoOK;
   const detail = ok
     ? `screenshot ${String(screenshotSize)} bytes`
     : res.error !== undefined
       ? res.error.message
       : res.status !== 0
         ? `browser command exited ${String(res.status)}`
-        : `missing or empty fresh screenshot at ${screenshotPath}`;
+        : !videoOK
+          ? "missing or empty fresh video"
+          : `missing or empty fresh screenshot at ${screenshotPath}`;
 
   return {
     featureId,
@@ -278,6 +301,7 @@ function runBrowserProbe(featureId: string, probe: BrowserProbe, baseUrl: string
     durationMs: Date.now() - started,
     detail,
     artifactPath: screenshotPath,
+    ...(videoPath && videoOK ? { videoPath } : {}),
   };
 }
 
@@ -330,7 +354,7 @@ export async function runVerification(options: RunVerificationOptions): Promise<
       } else if (probe.kind === "cli") {
         results.push(runCliProbe(feature.id, probe, featureDir));
       } else {
-        results.push(runBrowserProbe(feature.id, probe, options.baseUrl, featureDir));
+        results.push(runBrowserProbe(feature.id, probe, options.baseUrl, featureDir, options.record === true));
       }
     }
 
@@ -401,7 +425,25 @@ async function main(): Promise<void> {
     }
   }
 
-  const summary = await runVerification({ featureIds, baseUrl, outDir, dryRun });
+  const beforeUrl = args.find((arg) => arg.startsWith("--before-url="))?.slice("--before-url=".length);
+  const options = { featureIds, dryRun, record: args.includes("--record") };
+  const before = beforeUrl
+    ? await runVerification({ ...options, baseUrl: beforeUrl, outDir: join(outDir, "before") })
+    : undefined;
+  const summary = await runVerification({ ...options, baseUrl, outDir: before ? join(outDir, "after") : outDir });
+  if (before) {
+    const comparisons = summary.results.map(({ featureId, probeName, kind, status }) => {
+      const previous = before.results.find(
+        (r) => r.featureId === featureId && r.probeName === probeName && r.kind === kind,
+      );
+      const verdict = comparisonVerdict(previous?.status, status);
+      console.log(`${featureId}/${probeName}: ${verdict}`);
+      return { featureId, probeName, kind, verdict };
+    });
+    const file = dryRun ? "dry-run-comparison.json" : "comparison.json";
+    writeFileSync(join(outDir, file), JSON.stringify(comparisons, null, 2) + "\n");
+    if (comparisons.some(({ verdict }) => verdict === "inconclusive")) process.exitCode = 1;
+  }
   for (const result of summary.results) {
     const tag = result.status === "passed" ? "ok  " : result.status === "skipped" ? "SKIP" : "FAIL";
     console.log(`${tag}  ${result.featureId}/${result.probeName} (${result.kind}) — ${result.detail}`);

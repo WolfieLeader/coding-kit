@@ -26,7 +26,7 @@ Templates marked **CI-tested** below execute directly in this repository's `pnpm
 | [`verify/check-diff-integrity.ts`](verify/check-diff-integrity.ts) | CI-tested (`check-diff-integrity.test.ts`) | Stops a strict compiler option turned off with no reason and an Oxlint baseline that grows, and lists for the reviewer what else a branch takes away: tests, assertions, new skips, switches of a mock that nothing sets any more, and files that decide what passes, changed or renamed: linter settings, hooks, workflows, and what agents and reviewers are told. `verify.ts` runs it, and CI adds the list to the job summary | `scripts/check-diff-integrity.ts` |
 | [`betterleaks.toml`](betterleaks.toml) | CI-tested (this repository's `.betterleaks.toml` links to it) | Secret scan policy: provider tokens and private keys fail anywhere; generic passwords, keys and credential URLs fail outside tests, fixtures, docs, `.example` and compose files | `.betterleaks.toml` |
 | [`githooks/commit-msg`](githooks/commit-msg) | CI-tested (`hooks.test.ts`), `shellcheck` + `shfmt` | POSIX `sh` hook enforcing feature branches (only the first commit of a new repository may land on `main`), Conventional Commits, and no AI attribution | `.githooks/commit-msg` |
-| [`githooks/pre-push`](githooks/pre-push) | CI-tested (`hooks.test.ts`), `shellcheck` + `shfmt` | POSIX `sh` hook blocking direct `main` pushes (but not the one that creates `main` on a remote with no branch), messages `commit-msg` refuses (`git commit -n` skips it), local-path/private-term leaks (in merge commits too), and failing checks: `node --run verify`, or `make verify` without a `package.json`, which needs `.PHONY: verify` beside a file or folder of that name. A push that only deletes branches runs none. The checks run without the variables that tell git which repository a hook is about, so a test that runs git can't change yours | `.githooks/pre-push` |
+| [`githooks/pre-push`](githooks/pre-push) | CI-tested (`hooks.test.ts`), `shellcheck` + `shfmt` | Requires a clean tracked tree and pushes only HEAD or its ancestors. POSIX `sh` hook blocking direct `main` pushes (but not the one that creates `main` on a remote with no branch), messages `commit-msg` refuses (`git commit -n` skips it), local-path/private-term leaks (in merge commits too), and failing checks: `node --run verify`, or `make verify` without a `package.json`, which needs `.PHONY: verify` beside a file or folder of that name. A push that only deletes branches runs none. The checks run without the variables that tell git which repository a hook is about, so a test that runs git can't change yours | `.githooks/pre-push` |
 | [`tools/`](tools/README.md) | `sh tools/check.sh` in CI | Pinned, SHA-256-verified installers for every tool the kits run, on macOS (`macos.sh`, `Brewfile`) and Ubuntu (`ubuntu.sh`), listed in `tools.tsv` | `tools/` |
 
 ## What it stops
@@ -94,3 +94,15 @@ Suites that run at once fill the caches and flood the system's file watcher with
 | The changed files hold. `--full` checks them all | That the change does what was asked. A reviewer decides that, with `verify-cli.ts` as proof |
 
 On your computer, a check whose tool isn't installed prints `skip`. In CI and with `--full` it fails.
+
+## Copied checks
+
+The verifier detects `scripts/check-migrations.sh`, `scripts/check-workflows.ts`, `scripts/check-docker.ts` and `scripts/check-terraform.ts`. Terraform is the default engine. Set `TF_ENGINE=tofu` for OpenTofu. Put `zizmor.yml` at the root. An empty CI diff runs checks and unit tests. Failures print together in step order and the first failure sets the exit code.
+
+`auditDiff` includes `.e2e.ts` and `.e2e.tsx`. Extend the defaults with the second argument, for example `{ test: /^cases\//, config: /^policy\// }`.
+
+## Optional friction reports
+
+Opt in locally if repeated tool problems cost time. At the end of a task, offer zero to two short complaints, each with the command or step, expected result and actual obstacle. Skip the section when nothing stood out. Reporting is voluntary and sends no telemetry.
+
+Keep notes local. Only on request, anonymize them and search open issues labeled `friction` before posting. Add evidence to the existing issue or file one per new cause. Once at least three distinct issues are open, a maintainer can request a single triage pass. Group duplicates, fix small independent papercuts with regression tests and leave guards, security, releases and architecture for maintainer decisions. Nothing runs or posts automatically.

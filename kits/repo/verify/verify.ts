@@ -537,7 +537,7 @@ function withOmitted(text: string, lines: number): string {
 }
 
 /** `show`: print the text also with --quiet. */
-type StepResult = { readonly ok: boolean; readonly show: boolean; readonly text: string };
+type StepResult = { readonly code: number; readonly show: boolean; readonly text: string };
 
 /** A closed terminal sends SIGHUP to its own processes only, and a step in its own group is none of them. */
 const STOP_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
@@ -570,12 +570,12 @@ async function runStep(step: Step, env: NodeJS.ProcessEnv, running: Set<ChildPro
   if (!commandExists(step.program)) {
     return step.optional === true
       ? {
-          ok: true,
+          code: 0,
           show: true,
           text: `skip  ${step.name}: nothing checked this, since ${step.program} isn't installed`,
         }
       : {
-          ok: false,
+          code: 1,
           show: true,
           text: `FAIL  ${step.name}\n  missing required tool: ${step.program}`,
         };
@@ -611,11 +611,11 @@ async function runStep(step: Step, env: NodeJS.ProcessEnv, running: Set<ChildPro
       .split("\n");
     const shown = lines.slice(-MAX_FAILURE_LINES);
     const omitted = out.omitted + err.omitted + lines.length - shown.length;
-    return { ok: false, show: true, text: `FAIL  ${title}\n${indent(withOmitted(shown.join("\n"), omitted))}` };
+    return { code: status ?? 1, show: true, text: `FAIL  ${title}\n${indent(withOmitted(shown.join("\n"), omitted))}` };
   }
   const said = step.speaks === true ? withOmitted(out.text.trimEnd(), out.omitted) : "";
   return {
-    ok: true,
+    code: 0,
     show: said !== "",
     text: `ok    ${title}${said === "" ? "" : `\n${indent(said)}`}`,
   };
@@ -625,6 +625,7 @@ type RunOptions = {
   readonly quiet: boolean;
   readonly env: NodeJS.ProcessEnv;
   readonly limit?: number;
+  readonly onFailure?: (name: string, code: number) => void;
 };
 
 /**
@@ -637,6 +638,7 @@ export async function runSteps(
   {
     quiet,
     env,
+    onFailure,
     limit = env["CI"] === undefined ? localGoPackages() : Math.max(2, Math.floor(availableParallelism() / 3)),
   }: RunOptions,
 ): Promise<number> {
@@ -666,9 +668,10 @@ export async function runSteps(
     void Promise.all(Array.from({ length: limit }, work));
 
     let failed = 0;
-    for (const { promise } of results) {
-      const { ok, show, text } = await promise;
-      if (!ok) {
+    for (const [index, { promise }] of results.entries()) {
+      const { code, show, text } = await promise;
+      if (code !== 0) {
+        onFailure?.(steps[index]!.name, code);
         failed += 1;
         console.error(text);
       } else if (show || !quiet) {
@@ -694,8 +697,38 @@ export async function runSuiteSteps(
   } catch (error) {
     if (!(error instanceof SuiteLockTimeout)) throw error;
     console.error(`FAIL  ${steps.map(({ name }) => name).join(", ")}\n  ${error.message}`);
+    for (const step of steps) options.onFailure?.(step.name, 1);
     return steps.length;
   }
+}
+
+/** Print one summary after both phases, in plan order even when steps finished out of order. */
+export async function runChecks(
+  steps: readonly Step[],
+  options: RunOptions,
+  disableViolations: readonly string[],
+): Promise<number> {
+  const failures: { name: string; code: number }[] = [];
+  const onFailure = (name: string, code: number): void => {
+    failures.push({ name, code });
+  };
+  if (disableViolations.length > 0) {
+    console.error("FAIL  locked disable directives");
+    for (const violation of disableViolations) console.error(`  ${violation}`);
+    onFailure("locked disable directives", 1);
+  }
+  const locked = (step: Step): boolean => step.heavy === true || step.suite === true;
+  const suite = steps.filter(locked);
+  await runSteps(
+    steps.filter((step) => !locked(step)),
+    { quiet: options.quiet, env: options.env, onFailure },
+  );
+  if (suite.length > 0) await runSuiteSteps(SUITE_LOCK, suite, { ...options, onFailure });
+  if (failures.length === 0) return 0;
+  const total = steps.length + Number(disableViolations.length > 0);
+  console.error(`\nverify: ${failures.length} of ${total} checks failed`);
+  for (const { name, code } of failures) console.error(`  ${name} (exit ${code})`);
+  return failures[0]!.code;
 }
 
 /**
@@ -740,11 +773,9 @@ function workflowSteps(matches: (re: RegExp) => boolean): readonly Step[] {
       args: [
         "--offline",
         "--persona=auditor",
-        "--min-severity",
-        "medium",
+        ...(existsSync("zizmor.yml") ? ["--config", "zizmor.yml"] : []),
         "--strict-collection",
         "--no-ignores",
-        "--no-config",
         ".github",
       ],
     });
@@ -752,12 +783,20 @@ function workflowSteps(matches: (re: RegExp) => boolean): readonly Step[] {
   return steps;
 }
 
-function buildSteps(options: VerifyOptions): readonly Step[] {
-  const detected = options.full
-    ? { fallbackFull: true, files: [] as readonly string[] }
-    : detectChangedFiles(options.baseRef);
-  const runFull = options.full || detected.fallbackFull;
-  const files = detected.files;
+function kitChecks(): Step[] {
+  const steps: Step[] = [];
+  for (const name of ["migrations", "workflows", "docker", "terraform"]) {
+    const shell = name === "migrations";
+    const file = `scripts/check-${name}.${shell ? "sh" : "ts"}`;
+    if (!existsSync(file)) continue;
+    const args = name === "terraform" ? [file, `--engine=${process.env["TF_ENGINE"] ?? "terraform"}`] : [file];
+    steps.push({ name, program: shell ? "sh" : "node", args });
+  }
+
+  return steps;
+}
+
+function buildSteps(options: VerifyOptions, files: readonly string[], runFull: boolean): readonly Step[] {
   const matches = (re: RegExp): boolean => runFull || files.some((file) => re.test(file));
   /** The files a tool reads: every tracked one of `globs` in a full run, and the changed ones that match `re` otherwise. */
   const select = (re: RegExp, ...globs: readonly string[]): readonly string[] =>
@@ -803,6 +842,8 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
       speaks: true,
     });
   }
+
+  steps.push(...kitChecks());
 
   const mdFiles = select(/\.md$/, "*.md");
   if (mdFiles.length > 0) {
@@ -863,11 +904,11 @@ function buildSteps(options: VerifyOptions): readonly Step[] {
   }
 
   if (existsSync("turbo.json") && matches(SCRIPT_INPUT_RE)) {
-    const turboArgs = options.full
+    const turboArgs = runFull
       ? ["exec", "turbo", "run", "typecheck", "lint", "test"]
       : ["exec", "turbo", "run", "typecheck", "lint", "test", "--affected"];
     steps.push({
-      name: options.full ? "turbo (full)" : "turbo (affected)",
+      name: runFull ? "turbo (full)" : "turbo (affected)",
       program: "pnpm",
       args: turboArgs,
       heavy: options.full,
@@ -929,8 +970,9 @@ async function main(): Promise<void> {
   const detected = options.full
     ? { fallbackFull: true, files: [] as readonly string[] }
     : detectChangedFiles(options.baseRef);
+  const runFull = detected.fallbackFull || (process.env["CI"] !== undefined && detected.files.length === 0);
   const scripts = (
-    options.full || detected.fallbackFull
+    runFull
       ? [
           ...new Set([
             ...trackedFiles("*.ts", "*.tsx", "*.js", "*.jsx", "*.mts", "*.mjs", "*.cts", "*.cjs", "*.astro"),
@@ -940,39 +982,21 @@ async function main(): Promise<void> {
       : detected.files.filter((file) => DISABLE_SCAN_RE.test(file))
   ).filter((file) => existsSync(file));
   const disableViolations = scripts.flatMap((file) => findDisallowedDisables(file, readFileSync(file, "utf8")));
-  if (disableViolations.length > 0) {
-    console.error("FAIL  locked disable directives");
-    for (const violation of disableViolations) {
-      console.error(`  ${violation}`);
-    }
-    process.exit(1);
-  }
-
   const stepEnv = buildStepEnv(process.env, options);
-  const allSteps = buildSteps(options).filter((step) => !(options.fast && step.heavy === true));
+  const allSteps = buildSteps(options, detected.files, runFull).filter(
+    (step) => !(options.fast && step.heavy === true),
+  );
   const selection = selectStepsByPart(allSteps, options.part);
   if (selection.error !== undefined) {
+    for (const violation of disableViolations) console.error(violation);
     console.error(selection.error);
     process.exit(2);
   }
-  const steps = selection.matched;
-  const lightSteps = steps.filter((step) => step.heavy !== true && step.suite !== true);
-  const lockedSteps = steps.filter((step) => step.heavy === true || step.suite === true);
-
-  let failed = await runSteps(lightSteps, { quiet: options.quiet, env: stepEnv });
-
-  if (lockedSteps.length > 0) {
-    failed += await runSuiteSteps(SUITE_LOCK, lockedSteps, {
-      quiet: options.quiet,
-      env: stepEnv,
-      limit: 1,
-    });
-  }
-
-  if (failed > 0) {
-    console.error(`\nverify: ${String(failed)} of ${String(steps.length)} checks failed`);
-    process.exit(1);
-  }
+  process.exitCode = await runChecks(
+    selection.matched,
+    { quiet: options.quiet, env: stepEnv, limit: 1 },
+    disableViolations,
+  );
 }
 
 if (import.meta.main) {

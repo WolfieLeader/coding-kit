@@ -768,3 +768,77 @@ describe("a computer without the tools", () => {
     }
   });
 });
+
+describe("copied checks", () => {
+  const repo = (): string => {
+    const dir = mkdtempSync(join(tmpdir(), "verify-steps-"));
+    git(dir, ["init", "-b", "main"]);
+    mkdirSync(join(dir, "scripts"));
+    return dir;
+  };
+  const run = (cwd: string, part: string, ci?: string) =>
+    spawnSync(process.execPath, [join(import.meta.dirname, "verify.ts"), "--base=main", "--quiet", "--part=" + part], {
+      cwd,
+      encoding: "utf8",
+      env: { ...process.env, CI: ci },
+    });
+
+  it("lists failures in step order and returns the first code", () => {
+    const dir = repo();
+    try {
+      writeFileSync(join(dir, "scripts/check-migrations.sh"), "exit 7");
+      writeFileSync(join(dir, "scripts/check-workflows.ts"), "process.exit(3)");
+      writeFileSync(join(dir, "scripts/check-docker.ts"), "process.exit(0)");
+      writeFileSync(
+        join(dir, "scripts/check-terraform.ts"),
+        "process.exit(process.argv.includes('--engine=terraform') ? 0 : 1)",
+      );
+      const result = run(dir, "migrations,workflows,docker,terraform");
+      expect(result.status, result.stderr).toBe(7);
+      expect(result.stderr).toMatch(/2 of 4 checks failed\s+migrations \(exit 7\)\s+workflows \(exit 3\)\s*$/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("runs checks and units for an empty CI diff only", () => {
+    const dir = repo();
+    try {
+      writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: { lint: "true", test: "true" } }));
+      git(dir, ["add", "."]);
+      git(dir, ["commit", "-m", "feat: start"]);
+      expect(run(dir, "none").stderr).not.toContain("pnpm test");
+      expect(run(dir, "none", "true").stderr).toContain("pnpm lint, pnpm test");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("runs the auditor with the copied config and no severity cutoff", () => {
+    const dir = repo();
+    try {
+      mkdirSync(join(dir, ".github/workflows"), { recursive: true });
+      writeFileSync(join(dir, ".github/workflows/build.yml"), "");
+      writeFileSync(join(dir, "zizmor.yml"), "");
+      const tool = join(dir, "zizmor");
+      writeFileSync(tool, '#!/bin/sh\necho "$@" >args\n', { mode: 0o755 });
+      const result = spawnSync(
+        process.execPath,
+        [join(import.meta.dirname, "verify.ts"), "--full", "--quiet", "--part=zizmor"],
+        {
+          cwd: dir,
+          encoding: "utf8",
+          env: { ...process.env, PATH: dir + ":" + process.env["PATH"] },
+        },
+      );
+      expect(result.status, result.stderr).toBe(0);
+      const args = readFileSync(join(dir, "args"), "utf8");
+      expect(args).toContain("--config zizmor.yml");
+      expect(args).toContain("--persona=auditor");
+      expect(args).toContain("--no-ignores");
+      expect(args).not.toMatch(/--min-severity|--no-config/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

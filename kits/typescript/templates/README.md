@@ -2,7 +2,7 @@
 
 Copy-and-adapt TypeScript scaffolding for strict TypeScript (Node 26 + `tsrs`): runtime helpers, tests, formal models, runtime verification and stack starters.
 
-Every template is self-contained and dependency-free at runtime, except the two files in `testing/effect/`, which test an `effect` app (`ui-ssr.test.ts` also needs `happy-dom`). Templates marked **CI-tested** below execute directly in this repository's `pnpm verify --full`; templates marked **Scaffold** are typechecked/linted in CI and run once copied into a target app with its runtime services or browser/mobile stack. The verifier, hooks and agent files every repository gets are in [`kits/repo/`](../../repo/README.md); the workflows are in [`kits/github-actions/templates/`](../../github-actions/README.md#workflow-templates).
+The test helpers use Vitest. The workflow test imports the [workflow checker](../../github-actions/scripts/check-workflows.ts). The two files in `testing/effect/` test an `effect` app (`ui-ssr.test.ts` also needs `happy-dom`). Templates marked **CI-tested** below execute directly in this repository's `pnpm verify --full`; templates marked **Scaffold** are typechecked/linted in CI and run once copied into a target app with its runtime services or browser/mobile stack. The verifier, hooks and agent files every repository gets are in [`kits/repo/`](../../repo/README.md); the workflows are in [`kits/github-actions/templates/`](../../github-actions/README.md#workflow-templates).
 
 ## Contents
 
@@ -28,6 +28,14 @@ Every template is self-contained and dependency-free at runtime, except the two 
 | [`testing/effect/body-limit.test.ts`](testing/effect/body-limit.test.ts)   | CI-tested                                                                          | `effect/http` body limit wired with `Layer.provideMerge` (`Layer.provide` is silently ignored): `limit + 1` bytes → `413`, `limit` bytes → `200`                                                          | `tests/body-limit.test.ts`                                            |
 | [`testing/effect/ui-ssr.test.ts`](testing/effect/ui-ssr.test.ts)           | CI-tested (`happy-dom`)                                                            | `effect/ui` page through `ssr()`, failing with `SsrError` on hydration mismatches that are silent in production                                                                                           | `tests/ssr.test.ts`                                                   |
 | [`setups/`](setups/README.md)                                              | Typechecked (`queues.ts` & `auth.ts` CI-tested; DB/Valkey/Hono/TanStack scaffolds) | Recommended stack starters: PG 19 + Valkey 9 compose, Drizzle TLS pool, Hono + Effect bridge, TanStack Start + Query, Valkey cache, fenced queues, auth/JWT, `op://` `env.tpl`                            | repo root / `src/`                                                    |
+
+## Using the helpers
+
+- Run `node scripts/local.ts ports` to read a reservation or preview the preferred ports without binding sockets or writing locks. Use `reserveWorktreePorts` to start services. Supply current, locked, recent and busy flags to the cleanup planner. Call `triggerScheduled(port, crons)` to run local schedules once.
+- In [`bundle-budget.ts`](testing/bundle-budget.ts), pass facade suffixes to `routeBudgetProblem` for initial and incremental second-stage budgets. Pass stable and first-party module patterns to `vendorProblem`. Use `eventualClosure` with the entry's static files to follow a route's lazy features.
+- Use [`patchPrototype`](testing/prototype-patch.ts) before spying on a temporary property in a sequential test. It restores spies before restoring descriptors, including under shuffled suites with `restoreMocks`.
+- Pair each Java model with `Model.cfg` or one or more `Model.variant.cfg` files. Set `VERIFY_TLA_BASE` to select changed specs and configs. Unknown bases run everything. Use `--download-tlc` to opt into a SHA-256 checked Java jar cache.
+- In a headless Playwright probe, use [`openPhoneContext(browser)`](verification/phone-context.ts), take the screenshot and call `finishRecording(context, page)` in `finally`. With `--record`, the verifier requires a fresh viewport-sized video. Use `--before-url=<url>` alongside `--base-url=<url>` for separate proof folders and per-probe verdicts. Skipped or missing comparisons are inconclusive. Keep recordings local and use synthetic data.
 
 ## Runtime Helpers (`ts/`)
 

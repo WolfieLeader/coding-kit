@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { FeatureSpec } from "./feature-map.ts";
-import { runVerification } from "./verify-cli.ts";
+import { comparisonVerdict, runVerification } from "./verify-cli.ts";
 
 describe("runVerification", () => {
   it("marks dry-run probes as skipped (0 passed) and writes dry-run-summary.json separately", async () => {
@@ -182,6 +182,93 @@ describe("runVerification", () => {
       await expect(runVerification({ features: bad, baseUrl: "http://127.0.0.1:3000", outDir })).rejects.toThrow(
         RangeError,
       );
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("phone proof", () => {
+  it("records at the mobile viewport size and saves only after closing", async () => {
+    const { openPhoneContext, finishRecording } = await import("./phone-context.ts");
+    const events: string[] = [];
+    const context = {
+      close: async () => {
+        events.push("close");
+      },
+    };
+    const browser = {
+      newContext: async (options: { userAgent: string }) => {
+        const viewport = { width: 390, height: 844 };
+        expect(options.userAgent).toContain("Mobile");
+        expect(options).toMatchObject({
+          viewport,
+          isMobile: true,
+          hasTouch: true,
+          recordVideo: { size: viewport, dir: "proof" },
+        });
+        return context;
+      },
+    };
+    const page = {
+      video: () => ({
+        saveAs: async (file: string) => {
+          events.push(file);
+        },
+        delete: async () => {
+          events.push("delete");
+        },
+      }),
+    };
+    await finishRecording(await openPhoneContext(browser, "proof/order.webm"), page, "proof/order.webm");
+    expect(events).toStrictEqual(["close", "proof/order.webm", "delete"]);
+    await expect(finishRecording(context, { video: () => null }, "missing.webm")).rejects.toThrow(/recording/);
+    expect(events.at(-1)).toBe("close");
+    await openPhoneContext({
+      newContext: async (options) => {
+        expect(options).not.toHaveProperty("recordVideo");
+        return context;
+      },
+    });
+  });
+
+  it.each([
+    ["failed", "passed", "fixed"],
+    ["passed", "failed", "regressed"],
+    ["passed", "passed", "unchanged"],
+    ["failed", "failed", "still failing"],
+    ["skipped", "passed", "inconclusive"],
+    ["failed", "skipped", "inconclusive"],
+    [undefined, "passed", "inconclusive"],
+  ] as const)("compares %s to %s", (before, after, expected) => {
+    expect(comparisonVerdict(before, after)).toBe(expected);
+  });
+
+  it("requires fresh video only when recording is requested", async () => {
+    const outDir = mkdtempSync(join(tmpdir(), "phone-proof-"));
+    try {
+      const features: FeatureSpec[] = [
+        {
+          id: "orders",
+          title: "Orders",
+          owner: "web",
+          routes: ["/"],
+          artifacts: [],
+          probes: [
+            {
+              kind: "browser",
+              name: "orders",
+              path: "/",
+              screenshotFile: "orders.png",
+              command: "node",
+              args: ["-e", "require('node:fs').writeFileSync(process.env.VERIFY_SCREENSHOT_PATH, 'screen')"],
+            },
+          ],
+        },
+      ];
+      const options = { features, baseUrl: "http://127.0.0.1", outDir };
+      expect((await runVerification(options)).passed).toBe(1);
+      expect((await runVerification({ ...options, record: true })).failed).toBe(1);
     } finally {
       rmSync(outDir, { recursive: true, force: true });
     }

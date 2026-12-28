@@ -1,0 +1,20 @@
+# path: .github/workflows/caller.yml
+# with: .github/workflows/called.yml
+name: Check
+
+on:
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  call:
+    permissions:
+      contents: read
+    uses: $/.github/workflows/called.yml
+    with:
+      mode: fast

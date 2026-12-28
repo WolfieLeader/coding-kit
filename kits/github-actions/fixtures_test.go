@@ -600,3 +600,14 @@ jobs:
 		}
 	}
 }
+
+func TestNoWorkflowFiles(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, ".github"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if got := joined(checkWorkflows(t, dir)); !strings.Contains(got, "no workflow or action files") {
+		t.Errorf("empty scan: %q", got)
+	}
+}

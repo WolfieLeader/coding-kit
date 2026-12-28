@@ -29,6 +29,12 @@ Read the full diff and inspect surrounding context for every modified file:
    - Flag unused exports, unreachable branches, leftover debug code, redundant wrappers, or speculative abstractions unrelated to the task.
    - Check for new lint disables, type casts, or skips added to silence a check instead of fixing the cause.
 
+## Before reporting
+
+Try to disprove each finding against the caller, guards and tests. Distinguish code you read from runs you observed and name who ran them. Trace both the end user's path and the administrator's path through empty, refused and recovery states. Check security, privacy, legal obligations, cost at scale and whether a smaller change covers the same risk.
+
+For a cross-provider review, form your verdict from the diff and evidence before reading the other verdict. Resolve disagreements with a concrete case and a line of code.
+
 ## Output Format (Mandatory)
 
 Lead with a one-line verdict: **`APPROVE`**, **`CHANGES_REQUESTED`**, or **`NEEDS_DECISION`**.

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -5,7 +6,15 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { evaluateTlaTsOutput, findTlaSpecs, resolveTlcCommand, runTlcSpec } from "./verify-tla.ts";
+import {
+  changedFilesSince,
+  ensureTlaJar,
+  specsToRun,
+  evaluateTlaTsOutput,
+  findTlaSpecs,
+  resolveTlcCommand,
+  runTlcSpec,
+} from "./verify-tla.ts";
 
 describe("verify-tla", () => {
   it("discovers both .tla and .tla.ts specs in sorted order", () => {
@@ -111,5 +120,78 @@ describe("verify-tla", () => {
       expect(source).toContain(from);
       expect(check(source.replace(from, to)).ok).toBe(false);
     });
+  });
+});
+
+describe("Java models", () => {
+  it("selects both sides of renames and untracked models, falling back on Git errors", () => {
+    const dir = mkdtempSync(join(tmpdir(), "models-"));
+    const git = (...args: string[]) =>
+      execFileSync("git", args, {
+        cwd: dir,
+        stdio: "pipe",
+        env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", EMAIL: "test" },
+      });
+    try {
+      git("init", "-q", "-b", "main");
+      writeFileSync(join(dir, "Orders.cfg"), "SPECIFICATION Spec");
+      git("add", ".");
+      git("commit", "-qm", "test: base");
+      git("mv", "Orders.cfg", "Users.cfg");
+      writeFileSync(join(dir, "Accounts.tla.ts"), "");
+      const specs = ["Orders.tla", "Users.tla", "Accounts.tla.ts", "Other.tla"].map((file) => join(dir, file));
+      expect(specsToRun(specs, changedFilesSince("main", dir))).toStrictEqual(specs.slice(0, 3));
+      expect(changedFilesSince("missing", dir)).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("validates cached bytes, repairs corruption and rejects a mismatched download", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "model-"));
+    try {
+      const path = join(dir, "cache/tools.jar");
+      const pin = {
+        url: "https://example.com/tools.jar",
+        sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+      };
+      let calls = 0;
+      const download = async () => new Response(++calls === 1 ? "abc" : "bad");
+      expect(await ensureTlaJar(pin, path, download)).toBe(path);
+      expect(await ensureTlaJar(pin, path, download)).toBe(path);
+      expect(calls).toBe(1);
+      writeFileSync(path, "corrupt");
+      await expect(ensureTlaJar(pin, path, download)).rejects.toThrow(/checksum/i);
+      expect(readFileSync(path, "utf8")).toBe("corrupt");
+      await ensureTlaJar(pin, path, async () => new Response("abc"));
+      expect(readFileSync(path, "utf8")).toBe("abc");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("runs every matching config and rejects orphans before selection", () => {
+    const dir = mkdtempSync(join(tmpdir(), "model-"));
+    try {
+      for (const file of ["Order.tla", "Order.small.cfg", "Order.large.cfg", "Other.tla.ts"])
+        writeFileSync(join(dir, file), "");
+      const specs = findTlaSpecs(dir);
+      const model = join(dir, "Order.tla");
+      expect(specsToRun(specs, [join(dir, "Order.large.cfg")])).toStrictEqual([model]);
+      expect(specsToRun(specs, [join(dir, "Other.tla.ts")])).toStrictEqual([join(dir, "Other.tla.ts")]);
+      expect(specsToRun(specs, ["README.md"])).toStrictEqual([]);
+      expect(specsToRun(specs, ["scripts/verify-tla.ts"])).toStrictEqual(specs);
+      expect(specsToRun(specs, undefined)).toStrictEqual(specs);
+      const result = runTlcSpec(
+        { kind: "tlc", program: "sh", baseArgs: ["-c", 'echo "$@"; case "$*" in *large.cfg*) exit 1;; esac', "_"] },
+        model,
+      );
+      expect(result.ok).toBe(false);
+      expect(result.output).toMatch(/Order.large.cfg[\s\S]*Order.small.cfg/);
+      writeFileSync(join(dir, "Unknown.cfg"), "");
+      expect(() => findTlaSpecs(dir)).toThrow("Unknown.cfg");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -18,6 +18,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BROWSER_BLOCKED_PORTS,
   composeProjectOf,
+  inspectWorktreePorts,
+  triggerScheduled,
   isOwnedProcess,
   planWorktreeGc,
   portsOf,
@@ -73,6 +75,18 @@ describe("the lockfiles of worktree ports", () => {
     }
   });
 
+  it("inspects without creating a directory, reserving a slot or moving an existing assignment", async () => {
+    expect(inspectWorktreePorts(mine, { lockDir })).toStrictEqual(portsOf(mine));
+    expect(existsSync(lockDir)).toBe(false);
+    const first = await reserve();
+    writeFileSync(first.lockFile, "/workspace/other");
+    const second = await reserve();
+    expect(second.ports).not.toStrictEqual(first.ports);
+    rmSync(first.lockFile);
+    expect(inspectWorktreePorts(mine, { lockDir })).toStrictEqual(second.ports);
+    expect(readdirSync(lockDir)).toStrictEqual([path.basename(second.lockFile)]);
+  });
+
   it("takes a slot that its owner gives back while this one reads who has it", async () => {
     const { lockFile, ports } = await reserve();
     writeFileSync(lockFile, "/workspace/other\n");
@@ -121,6 +135,7 @@ describe("the lockfiles of worktree ports", () => {
 });
 
 describe("worktree local dev isolation", () => {
+  const idle = { current: false, locked: false, recent: false, busy: false };
   it("allocates deterministic, collision-resistant ports and skips browser-blocked port 10080", () => {
     const a = portsOf("/workspace/repo/.worktrees/feat-a");
     const aAgain = portsOf("/workspace/repo/.worktrees/feat-a");
@@ -154,6 +169,7 @@ describe("worktree local dev isolation", () => {
         mergedIntoMain: false,
         dirty: false,
         unpushedCommits: 0,
+        ...idle,
       },
       {
         path: "/workspace/wt-gone",
@@ -162,6 +178,7 @@ describe("worktree local dev isolation", () => {
         mergedIntoMain: false,
         dirty: false,
         unpushedCommits: 0,
+        ...idle,
       },
       {
         path: "/workspace/wt-merged",
@@ -170,6 +187,7 @@ describe("worktree local dev isolation", () => {
         mergedIntoMain: true,
         dirty: false,
         unpushedCommits: 0,
+        ...idle,
       },
     ]);
 
@@ -186,7 +204,7 @@ describe("worktree local dev isolation", () => {
     }
   });
 
-  const noWork = { dirty: false, unpushedCommits: 0 };
+  const noWork = { ...idle, dirty: false, unpushedCommits: 0 };
   const merged = { path: "/workspace/wt", project: "app-1", existsOnDisk: true, mergedIntoMain: true, ...noWork };
   const gone = { path: "/workspace/gone-a", project: "app-a", existsOnDisk: false, mergedIntoMain: false, ...noWork };
   const work = [
@@ -212,6 +230,27 @@ describe("worktree local dev isolation", () => {
       "compose-down:app-a",
       "compose-down:app-m",
     ]);
+  });
+
+  it.each(["current", "locked", "recent", "busy"])("protects a %s checkout, including missing worktrees", (flag) => {
+    expect(
+      planWorktreeGc([
+        { ...merged, [flag]: true },
+        { ...gone, [flag]: true },
+      ]),
+    ).toStrictEqual([]);
+  });
+
+  it("triggers each configured cron on loopback and reports failed requests", async () => {
+    const calls: URL[] = [];
+    const send = async (url: URL) => {
+      calls.push(url);
+      return new Response(null, { status: calls.length === 2 ? 503 : 200 });
+    };
+    const crons = ["*/5 * * * *", "0 1 * * *"];
+    await expect(triggerScheduled(8080, crons, send)).rejects.toThrow("503");
+    expect(calls.map((url) => url.searchParams.get("cron"))).toStrictEqual(crons);
+    expect(calls.map((url) => url.origin)).toStrictEqual(["http://127.0.0.1:8080", "http://127.0.0.1:8080"]);
   });
 
   it("removes a merged worktree that holds no work", () => {
