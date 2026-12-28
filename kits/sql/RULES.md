@@ -84,7 +84,7 @@ CREATE INDEX CONCURRENTLY users_email_idx ON users (email);
 
 ## drizzle-transaction
 
-Drizzle runs all new migrations in one transaction, and has no way to leave it.
+Drizzle runs all new migrations in one transaction, and its migrator has no way to leave it.
 
 ❌ PostgreSQL refuses this, and the deploy fails:
 
@@ -102,6 +102,16 @@ CREATE INDEX CONCURRENTLY users_email_idx ON users (email);
 SET LOCAL lock_timeout = '1s';
 SET LOCAL statement_timeout = '5s';
 CREATE INDEX users_email_idx ON users (email);
+```
+
+✅ Or mark the file on its first line, when your migrate job runs such a file itself. Drizzle's own migrator reads no mark ([README](README.md#a-drizzle-migration-outside-a-transaction)):
+
+```sql
+-- 20261201120000_users_email/migration.sql
+-- coding-kit: no-transaction
+SET lock_timeout = 0;
+SET statement_timeout = 0;
+CREATE INDEX CONCURRENTLY users_email_idx ON users (email);
 ```
 
 ## no-transaction
@@ -258,7 +268,7 @@ SELECT id, customer_id FROM orders WHERE status = 'open';
 
 ## all-rows
 
-A `DELETE` or an `UPDATE` with no `WHERE` changes every row, and no later migration brings the old values back. `TRUNCATE` says so in its name, so it passes.
+A `DELETE` or an `UPDATE` with no `WHERE` changes every row, and no later migration brings the old values back. [`truncate`](#truncate) reports the statement that empties a table.
 
 ❌ Meant for the orders with no status, and it reopens the closed ones too:
 
@@ -277,6 +287,172 @@ SET LOCAL lock_timeout = '1s';
 SET LOCAL statement_timeout = '5s';
 UPDATE orders SET status = 'open' WHERE status IS NULL;
 DELETE FROM drafts WHERE true;
+```
+
+## definer-search-path
+
+A `SECURITY DEFINER` function has its owner's rights, and looks for tables where its caller says. A caller who makes a table with the same name first gets the function to use theirs.
+
+❌ It reads whichever `sessions` the caller puts first:
+
+```sql
+-- +goose Up
+SET LOCAL lock_timeout = '1s';
+SET LOCAL statement_timeout = '5s';
+CREATE FUNCTION end_sessions(who bigint) RETURNS void LANGUAGE sql SECURITY DEFINER
+AS $$ DELETE FROM sessions WHERE user_id = who $$;
+```
+
+✅ Set the `search_path` on the function, and write the schema of every name:
+
+```sql
+-- +goose Up
+SET LOCAL lock_timeout = '1s';
+SET LOCAL statement_timeout = '5s';
+CREATE FUNCTION end_sessions(who bigint) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = ''
+AS $$ DELETE FROM shop.sessions WHERE user_id = who $$;
+```
+
+## grant-to-public
+
+`PUBLIC` is every role in the database, and every role that somebody adds later.
+
+❌ The role for reports can now read the users too:
+
+```sql
+-- +goose Up
+SET LOCAL lock_timeout = '1s';
+SET LOCAL statement_timeout = '5s';
+GRANT SELECT ON users TO PUBLIC;
+```
+
+✅ Name the role that needs it:
+
+```sql
+-- +goose Up
+SET LOCAL lock_timeout = '1s';
+SET LOCAL statement_timeout = '5s';
+GRANT SELECT ON users TO app_user;
+```
+
+## truncate
+
+`TRUNCATE` asks no row-level security policy, runs no `DELETE` trigger, and locks the table until the migration ends.
+
+❌ The audit trigger on `drafts` never hears about it:
+
+```sql
+-- +goose Up
+SET LOCAL lock_timeout = '1s';
+SET LOCAL statement_timeout = '5s';
+TRUNCATE drafts;
+```
+
+✅ Delete the rows, and say which:
+
+```sql
+-- +goose Up
+SET LOCAL lock_timeout = '1s';
+SET LOCAL statement_timeout = '5s';
+DELETE FROM drafts WHERE created_at < '2026-01-01';
+```
+
+## role-bypasses-rls
+
+A role with `BYPASSRLS` sees every row of every table, whatever the policies say, also of the tables you add next year.
+
+❌ Reports needed one table, and got all of them:
+
+```sql
+-- +goose Up
+SET LOCAL lock_timeout = '1s';
+SET LOCAL statement_timeout = '5s';
+CREATE ROLE reports LOGIN BYPASSRLS;
+```
+
+✅ Let a policy open that table:
+
+```sql
+-- +goose Up
+SET LOCAL lock_timeout = '1s';
+SET LOCAL statement_timeout = '5s';
+CREATE ROLE reports LOGIN NOBYPASSRLS;
+CREATE POLICY reports_read ON orders FOR SELECT TO reports USING (true);
+```
+
+## locks-whole-table
+
+`LOCK TABLE` stops every reader and writer until the migration ends. `SET LOGGED` and `SET UNLOGGED` also write the whole table again under that lock.
+
+❌ The shop stops while this runs:
+
+```sql
+-- +goose Up
+SET LOCAL lock_timeout = '1s';
+SET LOCAL statement_timeout = '5s';
+LOCK TABLE orders IN ACCESS EXCLUSIVE MODE;
+ALTER TABLE orders ADD COLUMN note text;
+```
+
+✅ `ALTER TABLE` takes the lock it needs by itself:
+
+```sql
+-- +goose Up
+SET LOCAL lock_timeout = '1s';
+SET LOCAL statement_timeout = '5s';
+ALTER TABLE orders ADD COLUMN note text;
+```
+
+## unread-sql
+
+These checks read the SQL in the file. They cannot read SQL that a `DO` block puts together, a rule that changes other statements, or who may see the rows of a materialized view, which has no row-level security.
+
+❌ The policy is gone, and no check saw it:
+
+```sql
+-- +goose Up
+SET LOCAL lock_timeout = '1s';
+SET LOCAL statement_timeout = '5s';
+DO $$
+BEGIN
+    EXECUTE 'DROP POLICY own_orders ON orders';
+END
+$$;
+```
+
+✅ Write the statement out, so that each check reads it:
+
+```sql
+-- +goose Up
+SET LOCAL lock_timeout = '1s';
+SET LOCAL statement_timeout = '5s';
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'reports') THEN
+        CREATE ROLE reports NOLOGIN;
+    END IF;
+END
+$$;
+```
+
+❌ Everyone who may read this sees the orders of every customer:
+
+```sql
+-- +goose Up
+SET LOCAL lock_timeout = '1s';
+SET LOCAL statement_timeout = '5s';
+CREATE MATERIALIZED VIEW order_totals AS
+SELECT customer_id, sum(total) AS total FROM orders GROUP BY customer_id;
+```
+
+✅ A view asks the policies of the user who reads it:
+
+```sql
+-- +goose Up
+SET LOCAL lock_timeout = '1s';
+SET LOCAL statement_timeout = '5s';
+CREATE VIEW order_totals WITH (security_invoker = true) AS
+SELECT customer_id, sum(total) AS total FROM orders GROUP BY customer_id;
 ```
 
 ## write-needs-where

@@ -1,5 +1,5 @@
 // Package sql holds the SQL kit: its decision on every squawk rule, and the
-// checks of goose migrations that scripts/check-migrations.sh runs.
+// checks of goose and Drizzle migrations that scripts/check-migrations.sh runs.
 // PostgreSQL only.
 package sql
 
