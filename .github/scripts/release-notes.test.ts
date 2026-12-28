@@ -70,6 +70,21 @@ describe(".github/scripts/release-notes.ts", () => {
     expect(() => releaseNotes({ tag: "1.0.0", version: "1.0.0", changelog: fixture })).toThrow("does not match");
   });
 
+  // The workflows put the version in a tag, a Git pattern and $GITHUB_OUTPUT.
+  it.each(["1.2", "v1.0.0", "01.0.0", "1.0.0-", "1.0.0-01", "*", "", "1.0.0 ", "1.0.0\nmodule=x", "Unreleased"])(
+    "refuses %j, which is no semantic version, also when it has notes",
+    (version) => {
+      const notes = `## ${version}\n\n- Entry.\n`;
+      expect(() => releaseNotes({ tag: `v${version}`, version, changelog: notes })).toThrow(
+        "is not a semantic version",
+      );
+    },
+  );
+
+  it.each(["1.0.0-rc.1", "1.0.0+build-5", "10.20.30-0a.b-c+1"])("takes %s", (version) => {
+    expect(releaseNotes({ tag: `v${version}`, version, changelog: `## ${version}\n\n- Entry.\n` })).toBe("- Entry.\n");
+  });
+
   it("prints the notes from the CLI and fails on a mismatched tag", () => {
     const run = (tag: string) =>
       spawnSync("node", [".github/scripts/release-notes.ts", tag], { cwd: root, encoding: "utf8" });
@@ -144,7 +159,10 @@ describe(".github/scripts/release-notes.ts", () => {
     [
       "refuses a manifest with no version",
       "kits/blood/v0.4.0",
-      { "package.blood": 'Package {\n    toolchain: "0.0.22"\n}\n', "CHANGELOG.md": bloodChangelog },
+      {
+        "package.blood": 'Package {\n    toolchain: "0.0.22"\n}\n',
+        "CHANGELOG.md": bloodChangelog,
+      },
       "",
       "kits/blood/package.blood has no version.\n",
     ],

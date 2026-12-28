@@ -60,7 +60,7 @@ Copy-and-adapt workflows that pass this kit's checks. They install the pinned to
 | Template | Verification | Purpose | Copy To |
 | --- | --- | --- | --- |
 | [`templates/verify.yml`](templates/verify.yml) | `actionlint` + `zizmor` + `workflows.unit.test.ts` | Hardened ARM64 PR/push CI workflow (SHA-pinned, checks drafts too, clean-worktree gate) | `.github/workflows/verify.yml` |
-| [`templates/publish-npm.yml`](templates/publish-npm.yml) | `actionlint` + `zizmor` + `release-workflows.test.ts` | Secretless ARM64 npm release workflow for a pushed `v*.*.*` tag (OIDC `--provenance`, Node 26). It unpacks the tarball and scans it with `betterleaks` before anyone else can get it, and refuses an env file or a `node_modules`, which `betterleaks` doesn't read. It also writes the GitHub Release from `CHANGELOG.md` | `.github/workflows/publish-npm.yml` |
+| [`templates/publish-npm.yml`](templates/publish-npm.yml) | `actionlint` + `zizmor` + `release-workflows.test.ts` | Secretless ARM64 npm release workflow that you run by hand on `main` (OIDC `--provenance`, Node 26). It unpacks the tarball and scans it with `betterleaks` before anyone else can get it, and refuses an env file or a `node_modules`, which `betterleaks` doesn't read. It publishes the version in `package.json`, then creates the tag and the GitHub Release from `CHANGELOG.md` | `.github/workflows/publish-npm.yml` |
 | [`templates/image.yml`](templates/image.yml) | `actionlint` + `zizmor` + `workflows.unit.test.ts` | ARM64 PR/push workflow that builds the Dockerfile, fails on vulnerabilities its distribution has fixed, starts the image read-only, non-root and with no capabilities until its health route answers, and fuzzes its OpenAPI operations with Schemathesis; on `main` it pushes the tested image to GHCR and signs its build provenance with `actions/attest` (private repositories need GitHub Enterprise Cloud) | `.github/workflows/image.yml` |
 | [`templates/security.yml`](templates/security.yml) | `actionlint` + `zizmor` | Weekly + PR `betterleaks`, `osv-scanner`, npm registry signatures, online `zizmor`, Opengrep taint rules, and `knip` dead-code workflow | `.github/workflows/security.yml` |
 | [`templates/codeql.yml`](templates/codeql.yml) | `actionlint` + `zizmor` | ARM64 PR, `main` and weekly CodeQL code scanning with the `security-extended` queries (free on public repositories; private ones need GitHub Code Security) | `.github/workflows/codeql.yml` |
@@ -69,10 +69,10 @@ Copy-and-adapt workflows that pass this kit's checks. They install the pinned to
 
 ### Before the first npm release
 
-With `publish-npm.yml` a pushed tag is a release, so first decide who may push one:
+With `publish-npm.yml` a run on `main` is a release, and whoever can write to the repository can start one. So first decide who has to approve it:
 
-1. **Tags:** add a tag ruleset for `v*` that restricts creations, updates and deletions, with only the roles that release on its bypass list. [This repository's](../../.github/rulesets/release-tags.json) is an example to import.
-2. **Environment:** make the environment `npm`, and let only the tags `v*.*.*` deploy to it. Add a [required reviewer](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#required-reviewers): the workflow then waits until a person approves, so nobody and no agent can publish with a tag alone. Who works alone names themselves, and leaves **Prevent self-review** off. A private repository needs GitHub Enterprise for it.
+1. **Tags:** add a tag ruleset for `v*` that restricts updates and deletions and blocks force pushes, so a released tag stays where it is. Don't restrict creations: the workflow's own token creates the tag. [This repository's](../../.github/rulesets/release-tags.json) is an example to import.
+2. **Environment:** make the environment `npm`, and let only the branch `main` deploy to it. A run from another branch uses that branch's copy of the workflow, where the checks can be gone, and this setting is what stops it. Add a [required reviewer](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#required-reviewers): the workflow then waits until a person approves, so nobody and no agent can publish by starting it alone. Who works alone names themselves, and leaves **Prevent self-review** off. A private repository needs GitHub Enterprise for it.
 3. **npm:** tell npm to trust the workflow. The package has to be on npm already, and your account needs two-factor authentication. The repository has to be public, and `repository.url` in `package.json` has to name it exactly: npm [checks both](https://docs.npmjs.com/trusted-publishers#troubleshooting) when it publishes.
 
    ```sh
@@ -80,7 +80,7 @@ With `publish-npm.yml` a pushed tag is a release, so first decide who may push o
      --file publish-npm.yml --env npm --allow-publish
    ```
 
-4. **Release within two days,** or [npm forgets that setting](https://docs.npmjs.com/trusted-publishers#trusted-publisher-configuration-expiry): push the tag of a commit that is on `main`, such as `v0.1.0`.
+4. **Release within two days,** or [npm forgets that setting](https://docs.npmjs.com/trusted-publishers#trusted-publisher-configuration-expiry): merge the version and its `## X.Y.Z` notes in `CHANGELOG.md`, then run `gh workflow run publish-npm.yml --ref main`.
 5. **After it worked,** choose **Require two-factor authentication and disallow tokens** in the package's settings on npm.
 
 npm refuses a version that is older than another release, so nobody goes back to it by accident. Don't set `publishConfig.tag` in `package.json`: it turns that check off.

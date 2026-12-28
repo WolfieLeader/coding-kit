@@ -247,7 +247,7 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 
 | | |
 | --- | --- |
-| 🔏 **Signed releases** | npm Trusted Publishing with provenance ([`publish.yml`](./.github/workflows/publish.yml)); each release tag must sit on `main` and have changelog notes |
+| 🔏 **Signed releases** | npm Trusted Publishing with provenance ([`publish.yml`](./.github/workflows/publish.yml)); a release runs by hand on `main`, needs changelog notes, and its tag can't move afterwards |
 | 📦 **Zero runtime dependencies** | The npm package declares peers only. Nothing extra lands in your tree |
 | ⚖️ **Every rule decided** | 843 upstream Oxlint rules, and every rule of every kit's tools, each on or off with a reason. A test fails when a tool release adds a rule with no decision |
 | 🧪 **Proved on code** | Every custom rule has its own tests on code it must flag and code it must pass, and a test fails when one has none. Each kit runs its decided configs over bad and good fixtures |
@@ -274,7 +274,7 @@ To make this a standing rule, add this line to your repository's `AGENTS.md` (op
 
 ## Releases 🏷️
 
-A merge to `main` releases nothing. Each artifact releases only when a maintainer pushes its tag, and its workflow refuses a tag whose commit is not on `main` or whose changelog has no `## X.Y.Z` section. Each workflow writes a GitHub Release: `coding-kit@X.Y.Z`, `coding-kit-go@vX.Y.Z`, `coding-kit-validate-go@vX.Y.Z` or `coding-kit-blood@vX.Y.Z`.
+A merge to `main` releases nothing. Each artifact releases only when a maintainer runs its workflow by hand on `main`. The workflow refuses a version that is already released or whose changelog has no `## X.Y.Z` section, and tests the commit. Then it creates the tag with a GitHub Release: `coding-kit@X.Y.Z`, `coding-kit-go@vX.Y.Z`, `coding-kit-validate-go@vX.Y.Z` or `coding-kit-blood@vX.Y.Z`.
 
 | Artifact | Tag | Published to | Changelog |
 | --- | --- | --- | --- |

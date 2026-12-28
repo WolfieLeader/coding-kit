@@ -1,17 +1,18 @@
 name: Publish npm
 
 # Copy to .github/workflows/publish-npm.yml.
-# Secretless OIDC publishing, in three jobs:
+# Secretless OIDC publishing of the version in package.json. You run it by hand on main, and it has three jobs:
 # - `build` runs repository code and `npm pack` with zero secrets, environment, or OIDC token, and refuses a
-#   tag that has no `## <version>` section in CHANGELOG.md, and a package with a secret, an env file or node_modules in it.
+#   version that npm or a tag already has, or that has no `## <version>` section in CHANGELOG.md, and a package with
+#   a secret, an env file or node_modules in it.
 # - `publish` waits for the required reviewer of the `npm` environment (you add one in its settings), runs with `id-token: write`, NEVER checks out
 #   repository code or runs package scripts, verifies the packed tarball manifest as data,
 #   and publishes directly via npm Trusted Publishing (--provenance).
-# - `release` writes the GitHub Release for the tag from that changelog section.
+# - `release` writes the GitHub Release from that changelog section, which creates the tag `v<version>`.
+# Whoever runs it from another branch runs that branch's copy of this file, so the `if:` below stops mistakes. What
+# stops an attacker is the `npm` environment: let only `main` deploy to it.
 on:
-  push:
-    tags:
-      - "v*.*.*"
+  workflow_dispatch:
 
 permissions: {}
 
@@ -26,34 +27,66 @@ defaults:
 jobs:
   build:
     name: Build and pack tarball
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     permissions:
       contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
+      - name: Refuse any ref but main
+        run: |
+          if [ "${GITHUB_REF:-}" != "refs/heads/main" ]; then
+            echo "::error::Refusing to release from ${GITHUB_REF:-an unknown ref}: run this workflow on main."
+            exit 1
+          fi
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Verify tagged commit is on main
+      - name: Read the version and its release notes
+        id: version
         run: |
-          if [ "${GITHUB_REF_TYPE:-}" != "tag" ]; then
-            echo "::error::Publish workflow must run from a release tag (got ${GITHUB_REF_TYPE:-unknown})."
+          IFS=$'\t' read -r name version < <(jq -r '[.name, .version] | @tsv' package.json)
+          number='(0|[1-9][0-9]*)'
+          suffix='[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*'
+          semver="^$number\.$number\.$number(-$suffix)?(\+$suffix)?$"
+          if [ -z "$name" ] || [[ ! "$version" =~ $semver ]]; then
+            echo "::error::package.json needs a name and a semantic version (got $name@$version)."
             exit 1
           fi
-          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::Refusing to publish tag ${GITHUB_REF_NAME}: commit ${GITHUB_SHA} is not on origin/main."
-            exit 1
-          fi
-      - name: Read the release notes
-        run: |
-          version="${GITHUB_REF_NAME#v}"
           mkdir -p "$RUNNER_TEMP/pack"
           awk -v title="## $version" '/^## /{found = $0 == title; next} found' CHANGELOG.md > "$RUNNER_TEMP/pack/notes.md"
           if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/pack/notes.md"; then
             echo "::error::CHANGELOG.md has nothing under \"## $version\"."
+            exit 1
+          fi
+          {
+            echo "name=$name"
+            echo "version=$version"
+          } >> "$GITHUB_OUTPUT"
+      - name: Refuse a version that is already released
+        env:
+          NAME: ${{ steps.version.outputs.name }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # npm fails with E404 for a version it doesn't have. Any other failure is no answer, so it stops the release.
+          if found=$(npm view "$NAME@$VERSION" version 2> "$RUNNER_TEMP/npm-view.log"); then
+            if [ -n "$found" ]; then
+              echo "::error::npm already has $NAME@$VERSION."
+              exit 1
+            fi
+          elif ! grep -q 'code E404' "$RUNNER_TEMP/npm-view.log"; then
+            cat "$RUNNER_TEMP/npm-view.log"
+            echo "::error::npm didn't say whether it has $NAME@$VERSION."
+            exit 1
+          fi
+          # For a tag that exists GitHub ignores the release's target, so the release would name another commit.
+          existing=$(git ls-remote --tags origin "refs/tags/v$VERSION")
+          if [ -n "$existing" ]; then
+            echo "::error::The tag v$VERSION already exists."
             exit 1
           fi
       - name: Install pinned toolchain
@@ -121,11 +154,14 @@ jobs:
   publish:
     name: Publish tarball via OIDC
     needs: build
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     environment: npm
     permissions:
       id-token: write # Required for npm OIDC Trusted Publishing and provenance attestation.
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
     steps:
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -139,8 +175,8 @@ jobs:
           path: ${{ runner.temp }}/package
       - name: Inspect tarball manifest as data
         run: |
-          if [ "${GITHUB_REF_TYPE:-}" != "tag" ]; then
-            echo "::error::Publish job must run from a release tag (got ${GITHUB_REF_TYPE:-unknown})."
+          if [ "${GITHUB_REF:-}" != "refs/heads/main" ]; then
+            echo "::error::Refusing to publish from ${GITHUB_REF:-an unknown ref}."
             exit 1
           fi
           tarball=$(find "$RUNNER_TEMP/package" -maxdepth 1 -name '*.tgz' -print -quit)
@@ -149,10 +185,15 @@ jobs:
             tar -xzOf "$tarball" package/package.json |
               jq -r '[.name, .version, ((.scripts // {}) | (has("preinstall") or has("install") or has("postinstall")))] | @tsv'
           )
-          [ -n "$pkg_name" ] && [ -n "$pkg_version" ] || { echo "::error::Invalid package.json in tarball."; exit 1; }
-          tag_version="${GITHUB_REF_NAME#v}"
-          if [ "$tag_version" != "$pkg_version" ]; then
-            echo "::error::Release tag ${GITHUB_REF_NAME} does not match tarball package.json version ${pkg_version}."
+          number='(0|[1-9][0-9]*)'
+          suffix='[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*'
+          semver="^$number\.$number\.$number(-$suffix)?(\+$suffix)?$"
+          if [ -z "$pkg_name" ] || [[ ! "$pkg_version" =~ $semver ]]; then
+            echo "::error::Unexpected package manifest: $pkg_name@$pkg_version."
+            exit 1
+          fi
+          if [ "$pkg_version" != "$VERSION" ]; then
+            echo "::error::The tarball's version $pkg_version does not match the built version $VERSION."
             exit 1
           fi
           # npm runs `node-gyp rebuild` on install when a package has a .gyp file, with no script to show for it.
@@ -165,11 +206,10 @@ jobs:
       - name: Publish with OIDC provenance
         run: |
           tarball=$(find "$RUNNER_TEMP/package" -maxdepth 1 -name '*.tgz' -print -quit)
-          tag_version="${GITHUB_REF_NAME#v}"
           args=(--provenance --access public)
           # Without a tag npm makes the version `latest`, and refuses one that is older than another release.
           # With `--tag latest` it would not refuse, and everybody would install the older one.
-          if [[ "${tag_version%%+*}" == *-* ]]; then
+          if [[ "${VERSION%%+*}" == *-* ]]; then
             args+=(--tag next)
           fi
           printf 'registry=https://registry.npmjs.org/\n' > "$RUNNER_TEMP/npmrc"
@@ -177,11 +217,14 @@ jobs:
 
   release:
     name: Write GitHub Release from changelog
-    needs: publish
+    needs: [build, publish]
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     permissions:
-      contents: write # Required to create or edit the GitHub Release for this tag.
+      contents: write # Required to create the tag, and to create or edit its GitHub Release.
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
     steps:
       - name: Download release notes
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -193,14 +236,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          tag_version="${GITHUB_REF_NAME#v}"
-          args=(--verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/package/notes.md")
-          if [[ "${tag_version%%+*}" == *-* ]]; then
+          tag="v$VERSION"
+          args=(--target "$GITHUB_SHA" --title "$tag" --notes-file "$RUNNER_TEMP/package/notes.md")
+          if [[ "${VERSION%%+*}" == *-* ]]; then
             args+=(--prerelease)
           fi
           # A re-run edits the release it already made instead of failing.
-          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release edit "$GITHUB_REF_NAME" "${args[@]}"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release edit "$tag" "${args[@]}"
           else
-            gh release create "$GITHUB_REF_NAME" "${args[@]}"
+            gh release create "$tag" "${args[@]}"
           fi
