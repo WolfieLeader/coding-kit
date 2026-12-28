@@ -227,7 +227,7 @@ function joinedText(
  * The text a string expression builds, with a mark for each part that the code doesn't fix. Where a part comes from
  * takes far longer to find out than what the text says, so a caller that only wants the words gives its own `mark`.
  */
-function builtText(
+export function builtText(
   node: AstNode | null | undefined,
   context: RuleContext,
   mark: typeof originMark = originMark,
@@ -319,14 +319,35 @@ function isRawExecuteArgument(firstArg: AstNode, sqlTags: ReadonlySet<string>): 
   );
 }
 
+/** The text of a query: of `client.query({ text })` and `client.cursor({ sql })` too. */
+function queryText(query: AstNode): AstNode | undefined {
+  const target = unwrapExpression(query);
+  if (target?.type !== "ObjectExpression") return target;
+  const text = (getObjectProperty(target, "text") ?? getObjectProperty(target, "sql"))?.value;
+  return isAstNode(text) ? unwrapExpression(text) : undefined;
+}
+
+/** Whether this file writes the whole text of a query, or binds its values with a tag. */
+function isStaticText(query: AstNode, sqlTags: ReadonlySet<string>, context: RuleContext): boolean {
+  // `client.query(new Cursor(text))`.
+  const made = query.type === "NewExpression" ? resolveConstExpr(query.arguments?.[0], context) : query;
+  const text = made === undefined ? undefined : queryText(made);
+  if (text === undefined) return false;
+  if (isSqlTaggedExpression(resolveConstExpr(text, context), sqlTags)) return true;
+  return !builtText(text, context, () => OPEN).includes(OPEN);
+}
+
 /** `client.query(`…`)` and `client.query({ text: `…` })`. */
 function isOpenPgQuery(firstArg: AstNode, sqlTags: ReadonlySet<string>, context: RuleContext): boolean {
   if (isSqlTaggedExpression(firstArg, sqlTags)) return false;
-  const target = unwrapExpression(firstArg);
-  const text = target?.type === "ObjectExpression" ? getObjectProperty(target, "text")?.value : target;
-  const query = isAstNode(text) ? unwrapExpression(text) : undefined;
+  const query = queryText(firstArg);
   const isBuilt = query?.type === "TemplateLiteral" || query?.type === "BinaryExpression";
   return isBuilt && letsInputIn(builtText(query, context));
+}
+
+interface NoRawSqlSinksOptions {
+  /** Report each text of a Postgres driver that this file doesn't write, also when nothing shows where it is from. */
+  readonly requireStaticDriverText?: boolean;
 }
 
 export const noRawSqlSinks: RuleModule = {
@@ -345,12 +366,17 @@ export const noRawSqlSinks: RuleModule = {
         "Passing a raw string to `.execute()` runs unparameterized SQL; pass an inline `sql\\`...\\`` tagged template instead.",
       dynamicDriverQuery:
         "Passing a dynamic query string to the Postgres driver enables SQL injection; pass a static query string and bind values via parameters.",
+      nonStaticText:
+        "This query's text comes from somewhere else, so nobody can see here what it runs. Write the text in the call or in a `const` of this file, and bind the values as parameters.",
       interpolatedSql:
         "Do not interpolate runtime values into a raw SQL template string; use a parameterized sql`...` tagged template or bound query parameters. A table or column name can't be a parameter: first check it against a list of the allowed ones (`if (!COLUMNS.has(sort)) return`).",
     },
-    schema: [],
+    schema: [
+      { type: "object", properties: { requireStaticDriverText: { type: "boolean" } }, additionalProperties: false },
+    ],
   },
   create(context) {
+    const { requireStaticDriverText = false } = (context.options?.[0] ?? {}) as NoRawSqlSinksOptions;
     const sqlTags = new Set<string>(["sql"]);
     const sqlRawAliases = new Set<string>();
     const sqlIdentifierAliases = new Set<string>();
@@ -400,6 +426,17 @@ export const noRawSqlSinks: RuleModule = {
         reported.add(text);
         context.report({ node: text, messageId: "interpolatedSql" });
       }
+    };
+
+    /** Whether the text that a Postgres driver gets has a report of its own. */
+    const reportsDriverText = (node: AstNode, method: string, query: AstNode): boolean => {
+      const takesText = PG_DRIVER_METHODS.has(method);
+      const isOpen = takesText && isOpenPgQuery(query, sqlTags, context);
+      const isUnwritten =
+        requireStaticDriverText && (takesText || method === "cursor") && !isStaticText(query, sqlTags, context);
+      if (!isOpen && !isUnwritten) return false;
+      context.report({ node, messageId: isOpen ? "dynamicDriverQuery" : "nonStaticText" });
+      return true;
     };
 
     return {
@@ -515,15 +552,7 @@ export const noRawSqlSinks: RuleModule = {
           context.report({ node, messageId: "rawExecute" });
           return;
         }
-        if (
-          usesPgDriver &&
-          method !== undefined &&
-          PG_DRIVER_METHODS.has(method) &&
-          isOpenPgQuery(resolvedFirst, sqlTags, context)
-        ) {
-          context.report({ node, messageId: "dynamicDriverQuery" });
-          return;
-        }
+        if (usesPgDriver && reportsDriverText(node, method ?? "", resolvedFirst)) return;
         if (isQuerySinkCall(node)) checkInterpolatedArg(firstArg);
         else if (STATEMENT_METHODS.has(method ?? "")) checkInterpolatedArg(firstArg, false);
       },

@@ -38,6 +38,7 @@ export interface AstNode {
   readonly shorthand?: boolean;
   readonly async?: boolean;
   readonly generator?: boolean;
+  readonly declare?: boolean;
   readonly delegate?: boolean;
   readonly object?: AstNode | null;
   readonly property?: AstNode | null;
@@ -80,6 +81,7 @@ export interface AstNode {
   readonly elementType?: AstNode | null;
   readonly attributes?: readonly AstNode[];
   readonly openingElement?: AstNode | null;
+  readonly children?: readonly AstNode[];
   readonly test?: AstNode | null;
   readonly consequent?: AstNode | readonly AstNode[] | null;
   readonly alternate?: AstNode | null;
@@ -227,7 +229,7 @@ function nearestFolderWith(names: readonly string[], folder: string): string | u
 }
 
 /** Each entry is a file, a folder (`src/core/schemas`) or a glob of either (`src/core/schemas/**`, `src/*\/schemas`). */
-function matchesAllowPath(relPath: string, allowPaths: readonly string[]): boolean {
+export function matchesAllowPath(relPath: string, allowPaths: readonly string[]): boolean {
   return allowPaths.some((entry) => {
     const clean = entry
       .replaceAll("\\", "/")

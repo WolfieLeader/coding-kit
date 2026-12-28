@@ -341,9 +341,12 @@ forms("no-type-predicates", {
 });
 forms("no-type-predicates", {
   options: [{ disallowIsHelpers: true }],
-  invalid: { isHelper: ["const isDate = (value: unknown) => value instanceof Date;"] },
+  invalid: { isHelper: ['const isDate = (value: unknown) => value instanceof Date || typeof value === "string";'] },
   valid: [
     "const isDate = (value: unknown): value is Date => value instanceof Date;",
+    // Says less than the predicate above, and proves as much.
+    "const isDate = (value: unknown) => value instanceof Date;",
+    "const isDate = function (value: unknown) { return value instanceof Date; };",
     "function isDate(value: unknown): value is Date { return value instanceof Date; }",
   ],
 });
@@ -354,7 +357,6 @@ forms("no-type-predicates", {
     isHelper: [
       'function isText(value: unknown) { return typeof value === "string"; }',
       "const isList = (value: unknown) => Array.isArray(value);",
-      "const isDate = function (value: unknown) { return value instanceof Date; };",
       'const isPoint = (value: object) => "x" in value && "y" in value;',
       "const isSlug = (text: string) => /^[a-z-]+$/.test(text) && !text.includes(`--`);",
       'function isShape(value) { if (typeof value !== "object") return false; if (value === null) { return false; } return "sides" in value; }',
@@ -596,9 +598,9 @@ forms("effect-error-channel", {
     ],
     allOfMap: [effect("export const a = Effect.all(ids.map((id) => load(id)));")],
     onExitOnlyOnFailure: [
-      effect("export const a = Effect.onExit(load, (exit) => (Exit.isSuccess(exit) ? Effect.void : log(exit)));"),
+      effect("export const a = Effect.onExit(load, (exit) => (Exit.isSuccess(exit) ? Effect.void : log()));"),
       effect(
-        "export const a = load.pipe(Effect.onExit((exit) => { return Exit.isSuccess(exit) ? Effect.void : log(exit); }));",
+        "export const a = load.pipe(Effect.onExit((exit) => { return Exit.isSuccess(exit) ? Effect.void : log(); }));",
       ),
     ],
     floatingEffect: [effect('Effect.log("on");'), effect('Effect.log("on").pipe(Effect.delay("1 second"));')],

@@ -19,6 +19,10 @@
 //     stored or sent. So is a named string (assert.Equal(t, "template:info",
 //     cacheKey)), a key or name others read, and two named constants, which
 //     must agree. Constants of package time name units, not values.
+//
+// An assertion in a loop over a slice that may be empty is not reported. Most
+// such loops go over a table that the test writes out, and for the others a
+// check of the length often stands in a helper, which one function cannot show.
 package unfailabletest
 
 import (

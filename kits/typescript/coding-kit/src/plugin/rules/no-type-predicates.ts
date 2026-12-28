@@ -1,10 +1,14 @@
 import {
   asNodeList,
+  enclosingFunction,
+  findVariable,
+  FUNCTION_TYPES,
   getIdentifierName,
   getMemberPropertyName,
   isAllowedRelativePath,
   isAstNode,
   onlyReturnedValue,
+  resolveConstExpr,
   unwrapExpression,
   type AstNode,
   type RuleContext,
@@ -13,7 +17,7 @@ import {
 
 interface NoTypePredicatesOptions {
   readonly allowPaths?: readonly string[];
-  /** When true, also flag sync single-arg `isFoo(x)` helpers whose body is purely type/pattern checks. */
+  /** When true, also flag sync single-arg `isFoo(x)` helpers that only check a type, a pattern or fixed values. */
   readonly disallowIsHelpers?: boolean;
 }
 
@@ -70,11 +74,8 @@ function inspectPureTypeOrPatternExpr(raw: AstNode | null | undefined, depth = 0
       const right = inspectPureTypeOrPatternExpr(node.right, depth + 1);
       return {
         pure: left.pure && right.pure,
-        hasTypeOrPatternSignal:
-          left.hasTypeOrPatternSignal ||
-          right.hasTypeOrPatternSignal ||
-          node.operator === "instanceof" ||
-          node.operator === "in",
+        // The program proves `value instanceof Error`, and no schema says it better.
+        hasTypeOrPatternSignal: left.hasTypeOrPatternSignal || right.hasTypeOrPatternSignal || node.operator === "in",
       };
     }
     case "LogicalExpression": {
@@ -137,6 +138,76 @@ function isPureTypeCheckFunction(fnNode: AstNode): boolean {
   return hasReturn && hasSignal;
 }
 
+/** A text, a number, or a name that the module fixes: `"GET"`, `LIMIT` and `hosts.production`. */
+function isModuleConstant(node: AstNode | null | undefined, context: RuleContext): boolean {
+  const target = unwrapExpression(node);
+  if (target?.type === "MemberExpression") return target.computed !== true && isModuleConstant(target.object, context);
+  if (target?.type !== "Identifier") return target?.type === "Literal";
+  const declared = findVariable(target, context)?.defs?.[0]?.node;
+  // A parameter is declared by its function, which stands at module scope itself.
+  return declared === undefined || (!FUNCTION_TYPES.has(declared.type) && enclosingFunction(declared) === undefined);
+}
+
+const WRITTEN_COLLECTIONS = new Set(["Set", "Map"]);
+
+/** `["a", "b"]`, `new Set(["a"])` and `{ a: 1 }`, in place or in a const of this file. */
+function isWrittenList(node: AstNode | null | undefined, context: RuleContext): boolean {
+  const list = resolveConstExpr(node, context);
+  if (list?.type === "ArrayExpression") return (list.elements ?? []).some((el) => el !== null);
+  if (list?.type === "ObjectExpression") return (list.properties?.length ?? 0) > 0;
+  if (list?.type === "NewExpression") {
+    const ctor = getIdentifierName(unwrapExpression(list.callee));
+    if (ctor === undefined || !WRITTEN_COLLECTIONS.has(ctor)) return false;
+    const init = resolveConstExpr(list.arguments?.[0], context);
+    return init?.type === "ArrayExpression" && (init.elements ?? []).some((el) => el !== null);
+  }
+  return false;
+}
+
+/** Whether an expression only holds the parameter `name` against fixed values: `method === "GET" || method === "HEAD"`. */
+function onlyCompares(node: AstNode | null | undefined, name: string, context: RuleContext): boolean {
+  const target = unwrapExpression(node);
+  const isParam = (part: AstNode | null | undefined): boolean => getIdentifierName(unwrapExpression(part)) === name;
+  switch (target?.type) {
+    case "UnaryExpression":
+      return target.operator === "!" && onlyCompares(target.argument, name, context);
+    case "LogicalExpression":
+      return onlyCompares(target.left, name, context) && onlyCompares(target.right, name, context);
+    case "BinaryExpression": {
+      if (!isParam(target.left)) return false;
+      if (target.operator === "in") return isWrittenList(target.right, context);
+      return /^[!=]==?$/.test(target.operator ?? "") && isModuleConstant(target.right, context);
+    }
+    case "CallExpression": {
+      const callee = unwrapExpression(target.callee);
+      const method = getMemberPropertyName(callee);
+      const checked = target.arguments?.at(-1);
+      if (method === "hasOwn") return isParam(checked) && isWrittenList(target.arguments?.[0], context);
+      // `names.some((each) => each === name)`.
+      const isEach = method === "some" && checked !== undefined && comparesEach(checked, isParam);
+      const isAsked = isEach || ((method === "includes" || method === "has") && isParam(checked));
+      return isAsked && isWrittenList(callee?.object, context);
+    }
+    default:
+      return false;
+  }
+}
+
+function comparesEach(callback: AstNode, isParam: (part: AstNode | null | undefined) => boolean): boolean {
+  const compared = onlyReturnedValue(callback);
+  const item = getIdentifierName(callback.params?.[0]);
+  return compared?.operator === "===" && getIdentifierName(compared.left) === item && isParam(compared.right);
+}
+
+/** `(host) => host === hosts.production`, which a schema of the allowed values says too. */
+function isConstantComparison(fn: AstNode, context: RuleContext): boolean {
+  const [param, ...others] = fn.params ?? [];
+  const name = getIdentifierName(param);
+  return (
+    fn.async !== true && others.length === 0 && name !== undefined && onlyCompares(onlyReturnedValue(fn), name, context)
+  );
+}
+
 /**
  * The classes that a predicate names, or undefined when it claims more than `instanceof` can show: a `Map` may be one
  * of anything, so `value is Map<string, User>` does, and `value is Promise<unknown>` doesn't.
@@ -191,7 +262,8 @@ function isInstanceofGuard(predicate: AstNode | null | undefined, context: RuleC
 
 /** A function that only looks at a type, and doesn't prove what it says as `isInstanceofGuard` does. */
 function isTypeHelper(fn: AstNode, context: RuleContext): boolean {
-  return isPureTypeCheckFunction(fn) && !isInstanceofGuard(fn.returnType?.typeAnnotation, context);
+  const isCheck = isPureTypeCheckFunction(fn) || isConstantComparison(fn, context);
+  return isCheck && !isInstanceofGuard(fn.returnType?.typeAnnotation, context);
 }
 
 export const noTypePredicates: RuleModule = {

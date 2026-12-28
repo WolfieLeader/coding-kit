@@ -21,6 +21,7 @@ import { envOnlyInConfig } from "./rules/env-only-in-config.ts";
 import { fetchBodyConsumed } from "./rules/fetch-body-consumed.ts";
 import { honoSecurityAndRpc } from "./rules/hono-security-and-rpc.ts";
 import { importBoundaries } from "./rules/import-boundaries.ts";
+import { isolateNames } from "./rules/isolate-names.ts";
 import { nextjsSecurity } from "./rules/nextjs-security.ts";
 import { noAppendOnlyWrites } from "./rules/no-append-only-writes.ts";
 import { noArbitraryValues } from "./rules/no-arbitrary-values.ts";
@@ -48,6 +49,7 @@ import { noModuleState } from "./rules/no-module-state.ts";
 import { noPendingDisabled } from "./rules/no-pending-disabled.ts";
 import { noPlainHttp } from "./rules/no-plain-http.ts";
 import { noPlainSecretCompare } from "./rules/no-plain-secret-compare.ts";
+import { noPooledSessionState } from "./rules/no-pooled-session-state.ts";
 import { noProtoMerge } from "./rules/no-proto-merge.ts";
 import { noPublicCacheWithCookie } from "./rules/no-public-cache-with-cookie.ts";
 import { noPublicEnvSecret } from "./rules/no-public-env-secret.ts";
@@ -88,6 +90,7 @@ import { requireSecureCookieFlags } from "./rules/require-secure-cookie-flags.ts
 import { requireSelectColumns } from "./rules/require-select-columns.ts";
 import { requireServerInputValidation } from "./rules/require-server-input-validation.ts";
 import { requireTokenChecks } from "./rules/require-token-checks.ts";
+import { reuseIntl } from "./rules/reuse-intl.ts";
 import { safeFileMode } from "./rules/safe-file-mode.ts";
 import { safeRedirect } from "./rules/safe-redirect.ts";
 import { safeTelemetryKeys } from "./rules/safe-telemetry-keys.ts";
@@ -218,6 +221,9 @@ const rawCodingKitRules: Readonly<Record<string, RuleModule>> = {
   "import-boundaries": importBoundaries,
   "no-public-env-secret": noPublicEnvSecret,
   "no-restricted-import-names": noRestrictedImportNames,
+  "reuse-intl": reuseIntl,
+  "isolate-names": isolateNames,
+  "no-pooled-session-state": noPooledSessionState,
 };
 
 export const codingKitRules: Readonly<Record<string, RuleModule>> = Object.fromEntries(

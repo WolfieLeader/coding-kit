@@ -54,3 +54,9 @@ Two tests of one block that are the same but for their names are reported, becau
 `resultShapeOnly: true` also reports a test whose every check is `toBeDefined()`, `toBeTruthy()`, `not.toThrow()` or a bare `toHaveBeenCalled()`: a wrong result passes it.
 
 A length, a count or a size is never below zero, so `expect(list.length).toBeGreaterThanOrEqual(0)` can't fail, and neither can `.toBeGreaterThan(-1)` or a value held against itself, `expect(total).toBe(total)`.
+
+Three more options are off at first:
+
+- `strictMatchers: true` reads more matchers than `resultShapeOnly` does. It reports a test whose every check also passes for many wrong results: `toBeInstanceOf()`, `toBeFalsy()`, `not.toBeNull()`, `toHaveProperty("id")` without a value, `toEqual(expect.anything())`, a length above 0, or the same call on both sides. One exact check beside them is enough.
+- `checkEmptyEvery: true` reports `expect(rows.every(isOpen)).toBe(true)`, which passes for no rows at all. It passes when the list is written out, or when the test looks at its length first.
+- `allowPinnedConstants: true` lets a test hold a constant to its value of today, for a price list or a version that others rely on.

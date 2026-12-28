@@ -16,7 +16,7 @@ interface NamedRule {
   readonly rule: RuleModule;
 }
 
-/** One rule as the plugin ships it, without loading the other 99. */
+/** One rule as the plugin ships it, without loading the other 102. */
 export async function getRule(name: string): Promise<NamedRule> {
   const module = (await import(`../../src/plugin/rules/${name}.ts`)) as Readonly<Record<string, RuleModule>>;
   const rule = module[name.replaceAll(/-([a-z\d])/g, (_, letter: string) => letter.toUpperCase())];

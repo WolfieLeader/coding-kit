@@ -20,8 +20,9 @@ const ASSERTIONS = new Set(["assert", "expect"]);
 const PATTERN_GLUE =
   /\\([^\w\s])|\bclass(?:Name)?=|\[\^[^[\]]*\][*+]?\??|\\[bBsS][*+?]?|\.[*+]\??|\(\?(?:[:=!]|<[=!])|[\^$|()"']/g;
 
+/** `@media`, `.card:hover` and `.sheet[data-closing]`, also with the escapes of a regex. */
 const STYLESHEET_SYNTAX =
-  /@(?:keyframes|media|container|layer|starting-style)\b|\.[a-z][\w-]*:(?:hover|focus|active|before|after)/i;
+  /@(?:keyframes|media|container|layer|starting-style)\b|\.[a-z][\w-]*:(?:hover|focus|active|before|after)|(?<![\w)\]])\.[a-z][\w-]*\\?\[(?:aria|data)-/i;
 /**
  * `color: red;`, and neither `Error: no name; try again` on a page nor `id: string;` in generated code. For that reason
  * a property that is a common word, such as `content` or `order`, isn't in the list.

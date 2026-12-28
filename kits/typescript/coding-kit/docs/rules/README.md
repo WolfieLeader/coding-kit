@@ -2,7 +2,7 @@
 
 # Rules
 
-The kit's own 100 rules, by stack. Each page says why, with a bad and a good example. The tests run every example, so a page can't be wrong about its rule.
+The kit's own 103 rules, by stack. Each page says why, with a bad and a good example. The tests run every example, so a page can't be wrong about its rule.
 
 - **Severity:** how bad one mistake is, [in four steps](https://github.com/WolfieLeader/coding-kit/blob/main/kits/README.md#severity).
 - **Always:** in every file.
@@ -30,6 +30,7 @@ The kit's own 100 rules, by stack. Each page says why, with a bad and a good exa
 | [`prefer-lookup-object`](prefer-lookup-object.md) | ⚪ Low | Use a table for a long `switch` that only turns one value into another. | Opt-in (Style) |
 | [`require-catch-binding`](require-catch-binding.md) | 🟡 Medium | Do something with an error that you catch. | Always |
 | [`require-readable-spacing`](require-readable-spacing.md) | ⚪ Low | Leave a blank line after the imports and around large declarations. | Opt-in (autofix) |
+| [`reuse-intl`](reuse-intl.md) | ⚪ Low | Make an `Intl` formatter once, and use it for every value. | Opt-in (prod) |
 
 **From other tools:** [Oxlint: JavaScript](../tools/eslint.md) (68 on), [Oxlint: TypeScript](../tools/typescript.md) (61 on), [Oxlint: Oxc's own](../tools/oxc.md) (19 on), [Oxlint: Unicorn](../tools/unicorn.md) (29 on), [Oxlint: imports](../tools/import.md) (8 on), [Oxlint: promises](../tools/promise.md) (5 on), [Oxlint: JSDoc](../tools/jsdoc.md) (0 on), [eslint-plugin-regexp](../tools/regexp.md) (13 on)
 
@@ -45,6 +46,7 @@ The kit's own 100 rules, by stack. Each page says why, with a bad and a good exa
 | [`no-invisible-characters`](no-invisible-characters.md) | 🟠 High | Refuses characters that you can't see in the source. | Always |
 | [`no-plain-http`](no-plain-http.md) | 🟠 High | Call other machines over `https://` and `wss://`. | Prod only |
 | [`no-plain-secret-compare`](no-plain-secret-compare.md) | 🟠 High | Compare a secret with `crypto.timingSafeEqual`, not with `===`. | Prod only |
+| [`no-pooled-session-state`](no-pooled-session-state.md) | 🟠 High | Keep nothing on a Postgres connection that a pooler shares. | Opt-in (Backend) |
 | [`no-proto-merge`](no-proto-merge.md) | 🟠 High | Don't copy the key `__proto__` in a deep merge. | Prod only |
 | [`no-public-cache-with-cookie`](no-public-cache-with-cookie.md) | 🟠 High | Don't let a shared cache keep an answer that was made for one visitor. | Prod only |
 | [`no-public-env-secret`](no-public-env-secret.md) | 🔴 Critical | Don't give a secret a public prefix. | Web App (prod) |
@@ -118,6 +120,7 @@ The kit's own 100 rules, by stack. Each page says why, with a bad and a good exa
 
 | Rule | Severity | In one line | Runs |
 | --- | --- | --- | --- |
+| [`isolate-names`](isolate-names.md) | ⚪ Low | Isolate a name that someone typed inside Hebrew or Arabic text. | Opt-in (prod) |
 | [`no-dynamic-member-write`](no-dynamic-member-write.md) | 🟠 High | Don't write to a property that the caller names. | Browser / React (prod) |
 | [`no-pending-disabled`](no-pending-disabled.md) | 🟡 Medium | Don't disable the button that was just pressed. | React (prod) |
 | [`no-static-element-id`](no-static-element-id.md) | 🟡 Medium | Make an `id` with `useId()` where the page can hold the element twice. | React (prod) |
@@ -173,7 +176,7 @@ The kit's own 100 rules, by stack. Each page says why, with a bad and a good exa
 | [`require-select-columns`](require-select-columns.md) | 🟡 Medium | Ask the database for the columns you use. | Backend (prod) |
 | [`schema-table-exports`](schema-table-exports.md) | ⚪ Low | Keep queries and helpers out of the schema files. | Opt-in (Drizzle) |
 
-**Also for Drizzle:** [`no-module-state`](no-module-state.md), [`no-raw-sql-sinks`](no-raw-sql-sinks.md), [`no-tls-verify-off`](no-tls-verify-off.md)
+**Also for Drizzle:** [`no-module-state`](no-module-state.md), [`no-pooled-session-state`](no-pooled-session-state.md), [`no-raw-sql-sinks`](no-raw-sql-sinks.md), [`no-tls-verify-off`](no-tls-verify-off.md)
 
 ## Zod
 
@@ -191,6 +194,8 @@ The kit's own 100 rules, by stack. Each page says why, with a bad and a good exa
 | [`no-inline-styles`](no-inline-styles.md) | ⚪ Low | Style with classes, not with a `style` prop. | Opt-in (Design System) |
 | [`no-raw-colors`](no-raw-colors.md) | ⚪ Low | Use the theme's color names, not colors. | Opt-in (Design System) |
 | [`require-image-dimensions`](require-image-dimensions.md) | ⚪ Low | Say how big an image is before it loads. | Web App (prod) |
+
+**Also for Design system:** [`isolate-names`](isolate-names.md)
 
 **From other tools:** [Stylelint (CSS)](../tools/stylelint.md) (50 on), [html-validate (HTML)](../tools/html-validate.md) (64 on)
 

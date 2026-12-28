@@ -63,6 +63,8 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
           "error",
           { paths: [{ name: "effect", importNames: ["ServiceMap"], message: "Use Context.Service." }] },
         ];
+      } else if (ruleName === "isolate-names") {
+        rules[`coding-kit/${ruleName}`] = ["error", { names: ["customerName"] }];
       } else if (ruleName === "import-boundaries") {
         rules[`coding-kit/${ruleName}`] = [
           "error",
@@ -101,7 +103,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     }
   });
 
-  it("loads coding-kit plugin in real oxlint and flags all 100 rules with exact IDs", () => {
+  it("loads coding-kit plugin in real oxlint and flags all 103 rules with exact IDs", () => {
     const badFile = join(tempDir, "violations.tsx");
     const e2eBadFile = join(tempDir, "e2e", "journey.spec.ts");
     const routeBadFile = join(tempDir, "src", "routes", "orders.ts");
@@ -211,6 +213,8 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "  Effect.try(() => JSON.parse(url));",
         "  Effect.tryPromise({ try: async () => schema.parse(url), catch: () => new Error('bad') });",
         '  console.log("debug");',
+        "  helper(`שלום ${customerName}`, new Intl.NumberFormat().format(url));",
+        "  await db.execute(sql`SET search_path TO orders`);",
         "  logger.info(`user ${url}`);",
         "  logger.info({ accessToken: url });",
         "  try { helper(); } catch {}",
@@ -244,7 +248,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     expect(missing, "every coding-kit rule must fire in real oxlint").toEqual([]);
   });
 
-  it("reports zero false positives on clean code using safe patterns for all 100 rules", () => {
+  it("reports zero false positives on clean code using safe patterns for all 103 rules", () => {
     const cleanFile = join(tempDir, "clean.tsx");
     writeFileSync(
       cleanFile,

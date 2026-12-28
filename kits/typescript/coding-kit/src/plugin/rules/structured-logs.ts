@@ -148,6 +148,8 @@ const PAGE_METHODS = new Set(["error", "warn"]);
 interface StructuredLogsOptions {
   readonly allowConsole?: boolean;
   readonly allowStructuredConsole?: boolean;
+  /** Hold a page's `console.error` and `console.warn` to the same, for a page that sends its console to a log. */
+  readonly checkPages?: boolean;
   /** Fields that every structured console log writes. */
   readonly requiredFields?: readonly string[];
   /** Fields that every log of an error writes: `logger.error`, `logger.fatal` and a structured `console.error`. */
@@ -183,6 +185,7 @@ export const structuredLogs: RuleModule = {
         properties: {
           allowConsole: { type: "boolean" },
           allowStructuredConsole: { type: "boolean" },
+          checkPages: { type: "boolean" },
           requiredFields: { type: "array", items: { type: "string" } },
           requiredOnError: { type: "array", items: { type: "string" } },
         },
@@ -208,7 +211,8 @@ export const structuredLogs: RuleModule = {
         return;
       }
       if (reader === "unread") reader = program === undefined ? undefined : readerOf(program, context);
-      if (reader === "command" || (reader === "page" && PAGE_METHODS.has(method))) return;
+      if (reader === "command") return;
+      if (reader === "page" && PAGE_METHODS.has(method) && options.checkPages !== true) return;
       context.report({ node, messageId: "noConsole", data: { method } });
     };
 

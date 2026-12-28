@@ -518,7 +518,7 @@ tsTester.run("effect-error-channel wave-2 depth parity", getRule("effect-error-c
       errors: [{ messageId: "yieldInLoop" }],
     },
     {
-      code: 'import { Effect } from "effect"; const x = Effect.onExit(eff, (exit) => Exit.isSuccess(exit) ? Effect.void : cleanup(exit));',
+      code: 'import { Effect } from "effect"; const x = Effect.onExit(eff, (exit) => Exit.isSuccess(exit) ? Effect.void : cleanup());',
       errors: [{ messageId: "onExitOnlyOnFailure" }],
     },
   ],

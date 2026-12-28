@@ -7,10 +7,13 @@ import {
   HOLE,
   type ClassToken,
 } from "../class-lists.ts";
+import { allowedInFile, fileExceptionsSchema, type FileException } from "../file-exceptions.ts";
 
 const BRACKET_VALUE = /^[^[]*\[([^\]]+)\]/;
 const THEME_EXPR = /(?:var\(--[\w-]+(?:\s*,[^)]+)?\)|--spacing\([^)]+\)|env\(safe-area-inset-[a-z]+\))/g;
 const CUSTOM_PROP_DECL = /^--[\w-]+:/;
+/** What `var(--gap,13px)` gives when nobody sets `--gap`. */
+const FALLBACK = /var\(--[\w-]+\s*,(.*)/;
 const HAS_DIGIT = /\d/;
 /**
  * `13px`, `1.5rem`, `.5em`, `30ch` and `86dvh`, in any unit of length. Not `0px`, which is the same in every theme, nor
@@ -26,21 +29,36 @@ interface NoArbitraryValuesOptions {
   readonly classFunctions?: readonly string[];
   readonly allowKeywordProperties?: boolean;
   readonly allowValues?: readonly string[];
+  /** Hold a custom property to the same scale: `[--turn:200ms]` and `[--columns:3]` too, and not only a size. */
+  readonly checkCustomProperties?: boolean;
+  readonly allow?: readonly FileException<"value">[];
 }
 
-function isDisallowedArbitraryUtility(utility: string, allowKeywordProperties: boolean): boolean {
+function isDisallowedArbitraryUtility(
+  utility: string,
+  { allowKeywordProperties, checkCustomProperties }: NoArbitraryValuesOptions,
+): boolean {
   const match = BRACKET_VALUE.exec(utility);
   if (match === null) return false;
   // Any number can fill a hole.
-  const inside = (match[1] ?? "").replaceAll(HOLE, "1");
+  const declared = (match[1] ?? "").replaceAll(HOLE, "1");
+  const inside = declared.replace(CUSTOM_PROP_DECL, "");
   const stripped = inside.replace(THEME_EXPR, "");
-  // A custom property may hold any value, such as a count or a side. Only a size has a scale to come from.
-  if (CUSTOM_PROP_DECL.test(inside)) return SIZE.test(stripped);
+  if (SIZE.test(FALLBACK.exec(inside)?.[1] ?? "")) return true;
+  if (inside !== declared) {
+    // A custom property may hold any value, such as a count or a side. Only a size has a scale to come from.
+    if (checkCustomProperties !== true) return SIZE.test(stripped);
+    if (/^0(?:px)?$/.test(inside)) return false;
+  }
 
   const hadThemeExpr = stripped !== inside;
   if (hadThemeExpr && !HAS_DIGIT.test(stripped)) return false;
 
-  if (allowKeywordProperties && !HAS_DIGIT.test(inside.replace(/(?:^|[\s_,(])\d+fr\b/g, "")) && !inside.includes("#")) {
+  if (
+    allowKeywordProperties === true &&
+    !HAS_DIGIT.test(inside.replace(/(?:^|[\s_,(])\d+fr\b/g, "")) &&
+    !inside.includes("#")
+  ) {
     return false;
   }
 
@@ -65,6 +83,8 @@ export const noArbitraryValues: RuleModule = {
           classFunctions: { type: "array", items: { type: "string" } },
           allowKeywordProperties: { type: "boolean" },
           allowValues: { type: "array", items: { type: "string" } },
+          checkCustomProperties: { type: "boolean" },
+          allow: fileExceptionsSchema("value"),
         },
         additionalProperties: false,
       },
@@ -72,15 +92,14 @@ export const noArbitraryValues: RuleModule = {
   },
   create(context) {
     const options = (context.options?.[0] ?? {}) as NoArbitraryValuesOptions;
-    const allowKeywordProperties = options.allowKeywordProperties === true;
-    const allowValues = new Set<string>(options.allowValues ?? []);
+    const allowValues = new Set([...(options.allowValues ?? []), ...allowedInFile(context, options.allow, "value")]);
     const follow = followConsts(context);
 
     const inspectTokens = (tokens: readonly ClassToken[]): void => {
       for (const token of tokens) {
         if (!token.utility.includes("[")) continue;
         if (allowValues.has(token.utility) || allowValues.has(token.raw)) continue;
-        if (isDisallowedArbitraryUtility(token.utility, allowKeywordProperties)) {
+        if (isDisallowedArbitraryUtility(token.utility, options)) {
           context.report({ node: token.node, messageId: "arbitraryValue", data: { cls: token.raw } });
         }
       }

@@ -293,6 +293,9 @@ export const OPT_IN_KIT_RULES: readonly string[] = [
   "coding-kit/require-route-security-test",
   "coding-kit/require-readable-spacing",
   "coding-kit/import-boundaries",
+  "coding-kit/reuse-intl",
+  "coding-kit/isolate-names",
+  "coding-kit/no-pooled-session-state",
 ];
 
 // Not regexp/no-invalid-regexp, no-empty-character-class or no-useless-backreference: the base layer turns on

@@ -223,7 +223,7 @@ afterAll(() => {
 });
 for (const file of ["src/routes/tests/orders.security.test.ts", "src/routes/admin/tests/audit.security.test.ts"]) {
   mkdirSync(dirname(join(root, file)), { recursive: true });
-  writeFileSync(join(root, file), "", "utf8");
+  writeFileSync(join(root, file), 'it("refuses a stranger", check);', "utf8");
 }
 const route = (file: string) => ({ code: "export const handler = () => true;", filename: join(root, file) });
 const elsewhere = [{ testsDir: "test/sec" }];

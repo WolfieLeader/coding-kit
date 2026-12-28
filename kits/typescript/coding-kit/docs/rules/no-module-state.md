@@ -64,3 +64,13 @@ The kit sets `socketClients` for `cloudflare-workers`, where a socket belongs to
 Refuse server state at module scope that one request leaves for the next: a variable, an object, a map or a `globalThis` property that keeps a caller's data, a collection that gains an entry per caller and loses none, and a shared TanStack `QueryClient`. On `cloudflare-workers`, also Postgres, MySQL and Redis clients made there.
 
 An entry belongs to a caller when its key or its value is named for one (`userId`, `member`, `order.user`). The name of a field or a type says nothing: `{ handler, auth: true }` is a route. Code that only reads the collection, such as `return seen`, `[...seen]` or `c.json(seen)`, doesn't bound it. An empty object is a collection too: `seen[userId] = true` adds to `const seen = {}`. A ring buffer (`ring[slot % 8] = user`) never grows, and passes. The rule says nothing when the file looks at its size, takes entries out (`seen.delete(id)`, `delete seen[id]`), or hands the collection to another function, which may.
+
+`strict: true` refuses all state at module scope, whoever's it is, for a server that keeps none: each `let` and `var`, an object, a list or a map that a function changes, an exported `Map` or `Set` that no type calls `Readonly…`, a write to `globalThis`, and an instance of any class. `allowedClasses` names the classes that keep nothing between requests, as the code writes them, and `allowedGlobalWrites` the properties:
+
+```json
+{
+  "strict": true,
+  "allowedClasses": ["Hono", "TextEncoder", "Intl.NumberFormat"],
+  "allowedGlobalWrites": ["__registry"]
+}
+```

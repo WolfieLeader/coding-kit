@@ -17,8 +17,8 @@ import {
 const PLAYWRIGHT_TARGETS = new Set(["page", "context", "browserContext"]);
 const E2E_FOLDER_RE = /(?:^|[\\/])(?:e2e|journeys)[\\/]/i;
 const E2E_NAME_RE = /[._-]e2e\.[cm]?[tj]sx?$/i;
-/** `**\/api/orders`, and neither a page about the API, `/docs/api/orders`, nor files, `/assets/api/`. */
-const DEFAULT_API_RE = /(?:^|(?<!(?:^|\/)(?:assets|docs|static))\/)api(?:\/|$|\?)|\/_serverFn(?:\/|$)/i;
+/** `**\/api/orders`, a regex's `/api\b` and `/api(?:/|$)`, and neither a page about the API, `/docs/api/orders`, nor files, `/assets/api/`. */
+const DEFAULT_API_RE = /(?:^|(?<!(?:^|\/)(?:assets|docs|static))\/)api(?:[/?([]|$|\\b)|\/_serverFn(?:\/|$)/i;
 /**
  * A file that the site serves, and no answer of its API: `/api/logo.png`. A `.ts` isn't one: a dev server serves the
  * app's own API client by that name, and another file in its place answers every call. Nor is `.js*`: that is `.json` too.
@@ -38,9 +38,47 @@ function isExternalThirdPartyUrl(pattern: string, isRegExp: boolean): boolean {
 }
 
 interface NoMockedApiOptions {
-  /** Substring path prefixes for internal API URLs that must never be mocked in E2E journeys. */
+  /** What the URL of an internal API holds: a part of its path, or a regular expression for one. */
   readonly apiPrefixes?: readonly string[];
 }
+
+const prefixPatterns = new Map<string, RegExp | undefined>();
+
+/** `"/(?:orders|accounts)"` as a pattern. A glob (`"**\/rpc/*"`, `"/rpc/*"`) or invalid regex only counts as text. */
+function prefixPattern(prefix: string): RegExp | undefined {
+  if (!prefixPatterns.has(prefix)) {
+    let compiled: RegExp | undefined;
+    if (!prefix.includes("*")) {
+      try {
+        compiled = new RegExp(prefix);
+      } catch {
+        compiled = undefined;
+      }
+    }
+    prefixPatterns.set(prefix, compiled);
+  }
+  return prefixPatterns.get(prefix);
+}
+
+/** What stands before a path: the `**` of a glob, or a site. */
+const BEFORE_PATH = /^(?:\*\*|\^?https?:\/\/[^/]*)/;
+
+/** Whether a route is under a configured prefix, which may start at the path: `"^/users"`. */
+function hasPrefix(route: string, prefix: string): boolean {
+  const pattern = prefixPattern(prefix);
+  return (
+    route.includes(prefix) || pattern?.test(route) === true || pattern?.test(route.replace(BEFORE_PATH, "")) === true
+  );
+}
+
+/** The pattern in `new RegExp("/api/")` and `RegExp("/api/")`. */
+function madePattern(node: AstNode | undefined): AstNode | undefined {
+  const isMade = node?.type === "NewExpression" || node?.type === "CallExpression";
+  return isMade && getIdentifierName(unwrapExpression(node.callee)) === "RegExp" ? node.arguments?.[0] : undefined;
+}
+
+/** `/\/api\/v1\.0/` is about the path `/api/v1.0`. A `\w` stays one. */
+const withoutEscapes = (source: string): string => source.replaceAll(/\\([^\w])/g, "$1");
 
 /** The text of a route pattern, with `*` for each part that this file doesn't show. */
 function routePatternText(node: AstNode | null | undefined, context: RuleContext, depth = 6): string | undefined {
@@ -49,8 +87,12 @@ function routePatternText(node: AstNode | null | undefined, context: RuleContext
   if (pattern === undefined || text !== undefined || depth === 0) return text;
   const partText = (part: AstNode | null | undefined): string => routePatternText(part, context, depth - 1) ?? "*";
   if (pattern.type === "Literal" && pattern.value instanceof RegExp) {
-    // `/\/api\/v1\.0/` is about the path `/api/v1.0`. A `\w` stays one.
-    return pattern.value.source.replaceAll(/\\([^\w])/g, "$1");
+    return withoutEscapes(pattern.value.source);
+  }
+  const made = madePattern(pattern);
+  if (made !== undefined) {
+    const source = routePatternText(made, context, depth - 1);
+    return source === undefined ? undefined : withoutEscapes(source);
   }
   if (pattern.type === "TemplateLiteral") {
     const parts = (pattern.expressions ?? []).map((part) => partText(part));
@@ -102,8 +144,12 @@ function isAllowedFulfill(call: AstNode, routeName: string, context: RuleContext
     const value = getObjectProperty(options, name)?.value;
     return isAstNode(value) ? value : undefined;
   };
-  const status = resolveConstExpr(option("status"), context)?.value;
-  if (typeof status === "number" && status >= 400) return true;
+  const status = resolveConstExpr(option("status"), context);
+  if (typeof status?.value === "number" && status.value >= 400) return true;
+  // `for (const status of [500, 503])` and `fault.status`: a success needs no name for its status.
+  let name = status;
+  while (name?.type === "MemberExpression") name = unwrapExpression(name.object);
+  if (name?.type === "Identifier" && findVariable(name, context) !== undefined) return true;
   if (option("response") === undefined) return false;
   return ["response", "status", "json", "body", "path"]
     .map((name) => option(name))
@@ -202,13 +248,13 @@ export const noMockedApiInJourneys: RuleModule = {
         const pattern = resolveConstExpr(node.arguments?.[0], context);
         const patternText = routePatternText(pattern, context);
         if (patternText === undefined) return;
-        const isRegExp = pattern?.value instanceof RegExp;
+        const isRegExp = pattern?.value instanceof RegExp || madePattern(pattern) !== undefined;
+        const isExternal = isExternalThirdPartyUrl(patternText, isRegExp);
         const matchesApi =
-          customPrefixes.length > 0
-            ? customPrefixes.some((p) => patternText.includes(p))
-            : !isExternalThirdPartyUrl(patternText, isRegExp) &&
-              DEFAULT_API_RE.test(patternText) &&
-              !isStaticFile(patternText, isRegExp);
+          !isStaticFile(patternText, isRegExp) &&
+          (customPrefixes.length > 0
+            ? customPrefixes.some((prefix) => (!isExternal || prefix.includes("://")) && hasPrefix(patternText, prefix))
+            : !isExternal && DEFAULT_API_RE.test(patternText));
         if (!matchesApi) return;
         if (isAllowedHandler(node.arguments?.[1], context)) return;
 
