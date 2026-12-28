@@ -259,7 +259,12 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
   // are planted bugs, so the scan leaves their folder out.
   const opengrepRules = "kits/typescript/coding-kit/opengrep";
   if (matches(/^kits\/typescript\/coding-kit\/opengrep\//)) {
-    steps.push({ name: "opengrep rules", program: "opengrep", args: ["test", opengrepRules] });
+    steps.push({
+      name: "opengrep rules",
+      program: "opengrep",
+      suite: true,
+      args: ["test", "--timeout=30", opengrepRules],
+    });
   }
   if (matches(/(?:\.[cm]?[jt]sx?$|^kits\/typescript\/coding-kit\/opengrep\/)/)) {
     steps.push({

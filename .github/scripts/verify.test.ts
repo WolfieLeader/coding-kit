@@ -272,6 +272,7 @@ describe("selectSteps", () => {
       "templates typecheck",
       "templates tests",
       "formal models (tla-ts)",
+      "opengrep rules",
       "opengrep",
       "blood test",
       "invariants",
