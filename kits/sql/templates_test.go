@@ -19,9 +19,19 @@ var postgresImages = map[string]string{
 // templateSchema is a project the templates pass on: a runtime role that
 // reads and writes the rows of a table another role owns, with a timeout for
 // this database that wins over the one for all of them, and an index for its
-// query.
+// query. The policies of billing.notices let everyone read, limit nothing, or
+// open the rows to a role that the runtime role is not in. The runtime role makes no temporary objects, and two roles that are
+// no superuser run the posture test: migrator, which makes roles, and auditor,
+// which makes nothing. An extension's views, a NOT ENFORCED constraint and a
+// large object of the runtime role's are no finding.
 const templateSchema = `
 CREATE ROLE owner NOLOGIN;
+CREATE ROLE migrator LOGIN CREATEROLE;
+CREATE ROLE auditor LOGIN;
+REVOKE TEMPORARY ON DATABASE app FROM PUBLIC;
+GRANT CREATE, TEMPORARY ON DATABASE app TO migrator;
+GRANT TEMPORARY ON DATABASE app TO auditor;
+CREATE EXTENSION pg_stat_statements;
 CREATE ROLE app LOGIN;
 ALTER ROLE app SET TimeZone = 'UTC';
 ALTER ROLE app SET statement_timeout = 0;
@@ -37,8 +47,54 @@ CREATE TABLE shop.orders (
 CREATE INDEX orders_account_idx ON shop.orders (account_id);
 GRANT USAGE ON SCHEMA shop TO app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON shop.orders TO app;
+ALTER TABLE shop.orders ADD CONSTRAINT orders_made_later CHECK (made > '2000-01-01') NOT ENFORCED;
+CREATE FUNCTION shop.latest() RETURNS bigint LANGUAGE sql SECURITY DEFINER SET search_path = ''
+    AS 'SELECT max(id) FROM shop.orders';
+REVOKE ALL ON FUNCTION shop.latest() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION shop.latest() TO app;
+CREATE VIEW shop.own_orders WITH (security_invoker = true) AS SELECT id FROM shop.orders;
 RESET ROLE;
+CREATE SCHEMA billing AUTHORIZATION owner;
+SET ROLE owner;
+CREATE TABLE billing.invoices (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    account_id bigint NOT NULL,
+    note text NOT NULL DEFAULT ''
+);
+CREATE INDEX invoices_account_idx ON billing.invoices (account_id, id);
+ALTER TABLE billing.invoices ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+CREATE POLICY own_account ON billing.invoices USING (account_id = (SELECT current_setting('app.account_id')::bigint));
+CREATE TABLE billing.notices (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY);
+ALTER TABLE billing.notices ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+CREATE POLICY anyone_reads ON billing.notices FOR SELECT USING (true);
+CREATE POLICY no_limit ON billing.notices AS RESTRICTIVE USING (true) WITH CHECK (true);
+CREATE POLICY owner_writes ON billing.notices TO owner USING (true) WITH CHECK (true);
+GRANT USAGE ON SCHEMA billing TO app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON billing.invoices TO app;
+RESET ROLE;
+SELECT lo_create(4242);
+ALTER LARGE OBJECT 4242 OWNER TO app;
 ` + gooseDefault + gooseRenamed
+
+// md5Password is a password as PostgreSQL stored it before SCRAM.
+const md5Password = "0123456789abcdef0123456789abcdef"
+
+// skewedInvoices is what a project adds to query-plans-cost.sql: many small
+// accounts and a large one, and its query in fresh and in stale statistics.
+const skewedInvoices = `
+BEGIN;
+INSERT INTO billing.invoices (account_id) SELECT 1 + n / 10 FROM generate_series(0, 19999) AS n;
+INSERT INTO billing.invoices (account_id) SELECT 1000000 FROM generate_series(1, 50000);
+ANALYZE billing.invoices;
+SET LOCAL ROLE app;
+SET LOCAL app.account_id = 1000000;
+SELECT pg_temp.kit_check_cost('SELECT id, note FROM billing.invoices ORDER BY id DESC LIMIT 20', max_rows => 100, max_pages => 100);
+RESET ROLE;
+SELECT pg_temp.kit_stale_statistics('billing', 'invoices', 'account_id');
+SET LOCAL ROLE app;
+SELECT pg_temp.kit_check_cost('SELECT id, note FROM billing.invoices ORDER BY id DESC LIMIT 20', max_rows => 100, max_pages => 100);
+ROLLBACK;
+`
 
 // The table that goose makes, under its own name and under one that a project
 // gave it with -table: its tstamp is a timestamp, and no option changes that
@@ -105,32 +161,160 @@ func TestTemplates(t *testing.T) {
 					"roles.sql", "postgres",
 					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
 					"",
-					"GRANT TRUNCATE ON shop.orders TO app", "REVOKE TRUNCATE ON shop.orders FROM app", "TRUNCATE on shop.orders",
+					"GRANT TRUNCATE ON shop.orders TO app", "REVOKE TRUNCATE ON shop.orders FROM app",
+					"TRUNCATE on shop.orders",
 				},
 				{
 					"roles.sql", "postgres",
 					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
 					"",
-					"GRANT owner TO app", "REVOKE owner FROM app", "member of the owner of, shop.orders",
+					"GRANT owner TO app", "REVOKE owner FROM app",
+					"member of the owner of, function shop.latest(), ",
 				},
 				{
 					"roles.sql", "postgres",
 					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
 					"",
-					"CREATE ROLE support BYPASSRLS ROLE app", "DROP ROLE support", "member of a privileged role: support",
+					"CREATE ROLE support BYPASSRLS ROLE app", "DROP ROLE support",
+					"member of a privileged role: support",
 				},
 				{
 					"roles.sql", "postgres",
 					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
 					"",
-					"ALTER ROLE app IN DATABASE app SET idle_in_transaction_session_timeout = 0",
-					"ALTER ROLE app IN DATABASE app RESET idle_in_transaction_session_timeout",
+					"ALTER ROLE app IN DATABASE app SET idle_in_transaction_session_timeout = 0", "ALTER ROLE app IN DATABASE app RESET idle_in_transaction_session_timeout",
 					"no idle_in_transaction_session_timeout of its own",
 				},
 				{
-					"query-plans.sql", "app", nil,
-					"SELECT pg_temp.kit_check_plan('SELECT id FROM shop.orders WHERE account_id = $1', 'orders_account_idx');\n",
-					"DROP INDEX shop.orders_account_idx", "CREATE INDEX orders_account_idx ON shop.orders (account_id)", "is not served by orders_account_idx",
+					"roles.sql", "postgres",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"",
+					"ALTER ROLE app PASSWORD 'md5" + md5Password + "'", "ALTER ROLE app PASSWORD NULL",
+					"an MD5 password",
+				},
+				{
+					"roles.sql", "migrator",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"",
+					"GRANT REFERENCES ON shop.orders TO app", "REVOKE REFERENCES ON shop.orders FROM app",
+					"REFERENCES on shop.orders",
+				},
+				{
+					"roles.sql", "auditor",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"",
+					"GRANT TRIGGER ON shop.orders TO app", "REVOKE TRIGGER ON shop.orders FROM app",
+					"TRIGGER on shop.orders",
+				},
+				{
+					"roles.sql", "migrator",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"",
+					"GRANT MAINTAIN ON shop.orders TO PUBLIC", "REVOKE MAINTAIN ON shop.orders FROM PUBLIC",
+					"MAINTAIN on shop.orders",
+				},
+				{
+					"roles.sql", "migrator",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"",
+					"CREATE TYPE shop.mood AS ENUM ('ok'); ALTER TYPE shop.mood OWNER TO app", "DROP TYPE shop.mood",
+					"owns, or is a member of the owner of, type shop.mood",
+				},
+				{
+					"roles.sql", "migrator",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"",
+					"ALTER FUNCTION shop.latest() RESET search_path", "ALTER FUNCTION shop.latest() SET search_path = ''",
+					"SECURITY DEFINER with no fixed search_path: shop.latest()",
+				},
+				{
+					"roles.sql", "postgres",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"",
+					"GRANT EXECUTE ON FUNCTION shop.latest() TO PUBLIC", "REVOKE EXECUTE ON FUNCTION shop.latest() FROM PUBLIC",
+					"SECURITY DEFINER that PUBLIC may call: shop.latest()",
+				},
+				{
+					"roles.sql", "auditor",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"",
+					"ALTER VIEW shop.own_orders SET (security_invoker = false)", "ALTER VIEW shop.own_orders SET (security_invoker = true)",
+					"views without security_invoker: shop.own_orders",
+				},
+				{
+					"roles.sql", "postgres",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"",
+					"CREATE MATERIALIZED VIEW shop.totals AS SELECT 1 AS n", "DROP MATERIALIZED VIEW shop.totals",
+					"materialized views: shop.totals",
+				},
+				{
+					"roles.sql", "migrator",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"",
+					"CREATE RULE keep AS ON DELETE TO shop.orders DO INSTEAD NOTHING", "DROP RULE keep ON shop.orders",
+					"rules: keep on shop.orders",
+				},
+				{
+					"roles.sql", "auditor",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"",
+					"ALTER TABLE shop.orders ADD CONSTRAINT positive CHECK (account_id > 0) NOT VALID", "ALTER TABLE shop.orders DROP CONSTRAINT positive",
+					"constraints left NOT VALID: positive on shop.orders",
+				},
+				{
+					"roles.sql", "migrator",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app -c kit.rls_schemas=billing"},
+					"",
+					"ALTER TABLE billing.invoices NO FORCE ROW LEVEL SECURITY", "ALTER TABLE billing.invoices FORCE ROW LEVEL SECURITY",
+					"tables without ENABLE and FORCE ROW LEVEL SECURITY: billing.invoices",
+				},
+				{
+					"roles.sql", "postgres",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app -c kit.rls_schemas=billing"},
+					"",
+					"ALTER SCHEMA billing RENAME TO billing_old", "ALTER SCHEMA billing_old RENAME TO billing",
+					"no schema named billing",
+				},
+				{
+					"roles.sql", "migrator",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app -c kit.rls_schemas=billing"},
+					"",
+					"CREATE POLICY every_row ON billing.invoices USING (true)", "DROP POLICY every_row ON billing.invoices",
+					"policies that open every row for more than reading: every_row on billing.invoices",
+				},
+				{
+					"roles.sql", "postgres",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app -c kit.rls_schemas=billing"},
+					"",
+					"CREATE POLICY any_change ON billing.invoices FOR UPDATE TO app USING (account_id = 1) WITH CHECK (('t'::boolean))", "DROP POLICY any_change ON billing.invoices",
+					"policies that open every row for more than reading: any_change on billing.invoices",
+				},
+				{
+					"roles.sql", "auditor",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app -c kit.rls_schemas=billing"},
+					"",
+					"CREATE ROLE support ROLE app; CREATE POLICY any_delete ON billing.invoices FOR DELETE TO owner, support USING (true)", "DROP POLICY any_delete ON billing.invoices; DROP ROLE support",
+					"policies that open every row for more than reading: any_delete on billing.invoices",
+				},
+				{
+					"query-plans.sql", "postgres", nil,
+					"SET ROLE app;\nSELECT pg_temp.kit_check_plan('SELECT id FROM shop.orders WHERE account_id = $1', 'orders_account_idx');\n",
+					"DROP INDEX shop.orders_account_idx", "CREATE INDEX orders_account_idx ON shop.orders (account_id)",
+					"is not served by orders_account_idx",
+				},
+				{
+					"query-plans.sql", "postgres", nil,
+					"SET ROLE app;\nSET app.account_id = 1;\nSELECT pg_temp.kit_check_plan('SELECT id FROM billing.invoices ORDER BY id LIMIT 20', 'invoices_account_idx');\n",
+					"DROP POLICY own_account ON billing.invoices; CREATE POLICY own_account ON billing.invoices USING (note = current_setting('app.account_id'))", "DROP POLICY own_account ON billing.invoices; CREATE POLICY own_account ON billing.invoices USING (account_id = (SELECT current_setting('app.account_id')::bigint))",
+					"is not served by invoices_account_idx",
+				},
+				{
+					"query-plans-cost.sql", "postgres",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					skewedInvoices,
+					"DROP INDEX billing.invoices_account_idx", "CREATE INDEX invoices_account_idx ON billing.invoices (account_id, id)",
+					"KIT01",
 				},
 			} {
 				data, err := os.ReadFile(filepath.Join("templates", tt.template))

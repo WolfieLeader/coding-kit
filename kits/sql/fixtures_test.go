@@ -207,7 +207,7 @@ func TestMigrationVersions(t *testing.T) {
 // TestDrizzleMigrations holds that a Drizzle migration runs in one
 // transaction: an index build that locks passes, since CONCURRENTLY cannot run
 // there, and a statement PostgreSQL refuses in a transaction fails, whatever
-// goose annotation the file holds.
+// goose annotation the file holds. The mark on its first line takes it out.
 func TestDrizzleMigrations(t *testing.T) {
 	t.Parallel()
 
@@ -223,10 +223,59 @@ func TestDrizzleMigrations(t *testing.T) {
 		{"goose annotation", "-- +goose NO TRANSACTION\nCREATE INDEX CONCURRENTLY orders_at ON orders (at);\n", []string{"drizzle-transaction"}},
 		{"vacuum", "VACUUM orders;\n", []string{"drizzle-transaction"}},
 		{"index of a schema", "REINDEX SCHEMA public;\n", []string{"drizzle-transaction"}},
+		{"marked concurrent index", "-- coding-kit: no-transaction\n" + timeouts + "CREATE INDEX CONCURRENTLY orders_at ON orders (at);\n", nil},
+		{"marked concurrent index, the other name", "-- squawk: no-transaction\r\n" + timeouts + "CREATE INDEX CONCURRENTLY orders_at ON orders (at);\n", nil},
+		{"marked locking index", "-- coding-kit: no-transaction\n" + timeouts + "CREATE INDEX orders_at ON orders (at);\n", []string{"no-transaction", "require-concurrent-index-creation"}},
+		{"marked, with two statements", "-- coding-kit: no-transaction\n" + timeouts + "CREATE INDEX CONCURRENTLY a ON orders (at);\nCREATE INDEX CONCURRENTLY b ON orders (id);\n", []string{"no-transaction"}},
+		{"marked after the first line", timeouts + "-- coding-kit: no-transaction\nCREATE INDEX CONCURRENTLY orders_at ON orders (at);\n", []string{"drizzle-transaction"}},
+		{"a comment that names the mark", "-- not coding-kit: no-transaction\n" + timeouts + "CREATE INDEX CONCURRENTLY orders_at ON orders (at);\n", []string{"drizzle-transaction"}},
 	} {
-		got := runScript(t, "", map[string]string{"20260101000000_orders/migration.sql": timeouts + tt.sql})
+		if !strings.Contains(tt.sql, timeouts) {
+			tt.sql = timeouts + tt.sql
+		}
+
+		got := runScript(t, "", map[string]string{"20260101000000_orders/migration.sql": tt.sql})
 		if !slices.Equal(got, tt.want) {
 			t.Errorf("%s: broke %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+// TestEmptyMigration holds that an empty file has no finding, and gives the
+// shell nothing to complain about: runScript fails on any other line.
+func TestEmptyMigration(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"20260101000000_empty/migration.sql", "001_empty.sql"} {
+		if got := runScript(t, "", map[string]string{name: ""}); len(got) > 0 {
+			t.Errorf("%s: broke %v, want none", name, got)
+		}
+	}
+}
+
+// TestLockModes holds that locks-whole-table reports a lock that writers wait
+// for, and passes one they don't: the modes that conflict with ROW EXCLUSIVE,
+// which every INSERT, UPDATE and DELETE takes (PostgreSQL 18 docs, 13.3.1).
+func TestLockModes(t *testing.T) {
+	t.Parallel()
+
+	blocks := []string{"locks-whole-table"}
+
+	for sql, want := range map[string][]string{
+		"LOCK orders":                                                         blocks,
+		"LOCK TABLE orders NOWAIT":                                            blocks,
+		"LOCK TABLE orders IN SHARE MODE":                                     blocks,
+		"LOCK TABLE orders IN SHARE ROW EXCLUSIVE MODE":                       blocks,
+		"LOCK TABLE orders IN EXCLUSIVE MODE":                                 blocks,
+		"LOCK TABLE orders IN ACCESS EXCLUSIVE MODE":                          blocks,
+		"LOCK TABLE orders IN ACCESS SHARE MODE":                              nil,
+		"LOCK TABLE orders IN ROW SHARE MODE":                                 nil,
+		"LOCK TABLE orders IN ROW EXCLUSIVE MODE":                             nil,
+		"LOCK TABLE ONLY orders, carts IN SHARE UPDATE EXCLUSIVE MODE NOWAIT": nil,
+		"LOCK TABLE a IN ROW SHARE MODE; LOCK TABLE b":                        blocks,
+	} {
+		if got := runScript(t, "", map[string]string{"001_a.sql": "-- +goose Up\nSET LOCAL lock_timeout = '1s';\nSET LOCAL statement_timeout = '5s';\n" + sql + ";\n"}); !slices.Equal(got, want) {
+			t.Errorf("%s: broke %v, want %v", sql, got, want)
 		}
 	}
 }
@@ -336,7 +385,23 @@ func TestDoBlock(t *testing.T) {
 		{"the second block", "DO $$ BEGIN PERFORM 1; END $$;\nDO $$ BEGIN DROP SCHEMA shop; END $$;\n", []string{"ban-drop-schema"}},
 		{"a role that may be there", "DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'app') THEN CREATE ROLE app NOLOGIN; END IF; END $$;\n", nil},
 		{"a type that may be there", "DO $$ BEGIN CREATE TYPE status AS ENUM ('open', 'paid'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;\n", nil},
-		{"words that are no statement", "DO $$ BEGIN RAISE NOTICE 'x; DROP TABLE a;'; /* DROP TABLE b; */ PERFORM CASE WHEN true THEN 1 ELSE 2 END; END $$;\n", nil},
+		{"a grant and a lock", "DO $$ BEGIN GRANT SELECT ON orders TO PUBLIC; LOCK TABLE orders; END $$;\n", []string{"grant-to-public", "locks-whole-table"}},
+		{"a function made in it", "DO $$ BEGIN CREATE FUNCTION f() RETURNS int LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'; END $$;\n", []string{"definer-search-path"}},
+		{"a role made in it", "DO $$ BEGIN CREATE ROLE app BYPASSRLS; END $$;\n", []string{"role-bypasses-rls"}},
+		{"a grant to a role", "DO $$ BEGIN GRANT EXECUTE ON FUNCTION total(bigint) TO app; END $$;\n", nil},
+		{"SQL from a string", "do $x$ begin if true then execute format('DROP TABLE %I; x', 'a') using 1; end if; end $x$;\n", []string{"unread-sql"}},
+		{"SQL from a string in a loop", "DO $$ DECLARE r record; BEGIN FOR r IN EXECUTE 'DELETE FROM a RETURNING id' LOOP NULL; END LOOP; END $$;\n", []string{"unread-sql"}},
+		{"SQL from a string behind a cursor", "DO $$ DECLARE c refcursor; BEGIN OPEN c FOR EXECUTE 'SELECT 1'; END $$;\n", []string{"unread-sql"}},
+		{"another language", "DO LANGUAGE plperl $$ spi_exec_query('ALTER TABLE a DISABLE ROW LEVEL SECURITY'); $$;\n", []string{"unread-sql"}},
+		{"another language after a body that reads like PL/pgSQL", "DO $$ BEGIN; DROP TABLE a; $$ LANGUAGE \"plpython3u\";\n", []string{"unread-sql"}},
+		{"another language in quotes", "DO LANGUAGE 'plperl' $$ 1; $$;\n", []string{"unread-sql"}},
+		{"PL/pgSQL by a quoted name", "DO LANGUAGE 'plpgsql' $$ BEGIN DROP TABLE a; END $$;\n", []string{"ban-drop-table"}},
+		{"PL/pgSQL in capitals, after the body", "DO $$ BEGIN PERFORM 1; END $$ LANGUAGE PLpgSQL;\n", nil},
+		{"a body in Unicode escapes", `DO U&'BEGIN \0044ROP TABLE a; END';` + "\n", []string{"unread-sql"}},
+		{"a body in Unicode escapes of its own", `DO U&'BEGIN !0044ROP TABLE a; END' UESCAPE '!';` + "\n", []string{"unread-sql"}},
+		{"a block that is read after one that is not", "DO LANGUAGE plperl $$ 1; $$;\nDO $$ BEGIN DROP TABLE a; EXECUTE 'x'; END $$;\n", []string{"ban-drop-table", "unread-sql"}},
+		{"a lock that lets others write", "DO $$ BEGIN LOCK TABLE a IN ROW EXCLUSIVE MODE; END $$;\n", nil},
+		{"words that are no statement", "DO $$ BEGIN RAISE NOTICE 'x; DROP TABLE a; EXECUTE b;'; /* DROP TABLE b; EXECUTE c; */ PERFORM CASE WHEN true THEN 1 ELSE 2 END; END $$;\n", nil},
 	} {
 		if got := runScript(t, "", map[string]string{"001_do.sql": up + tt.sql}); !slices.Equal(got, tt.want) {
 			t.Errorf("%s: broke %v, want %v", tt.name, got, tt.want)
@@ -350,6 +415,14 @@ func TestDoBlock(t *testing.T) {
 		}
 	}
 
+	// Each EXECUTE and each block that is not read is named, on its own line.
+	out, _ = execScript(t, "", map[string]string{"001_do.sql": up + "DO LANGUAGE plperl $$ 1; $$;\nDO $$ BEGIN\n  EXECUTE 'x';\nEND $$;\n"})
+	for _, want := range []string{"migrations/001_do.sql:4: unread-sql: ", "migrations/001_do.sql:6: unread-sql: "} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
+	}
+
 	// A DO block still counts as a statement of a NO TRANSACTION file.
 	alone := "-- +goose NO TRANSACTION\n-- +goose Up\nSET lock_timeout = '1s';\nSET statement_timeout = '5s';\nVACUUM a;\nDO $$ BEGIN PERFORM 1; END $$;\n"
 	if got := runScript(t, "", map[string]string{"001_do.sql": alone}); !slices.Equal(got, []string{"no-transaction"}) {
@@ -357,18 +430,100 @@ func TestDoBlock(t *testing.T) {
 	}
 }
 
-// TestCreatedHere holds that row level security and REVOKE pass on an object
-// the same file creates, which no client uses yet, and on no other.
+// TestPrivilegeChecks holds that the privilege checks read a name as
+// PostgreSQL does, in lower case unless it is quoted (gram.y, RoleSpec and
+// AlterOptRoleElem), and a function's own settings alone.
+func TestPrivilegeChecks(t *testing.T) {
+	t.Parallel()
+
+	const definer = "CREATE FUNCTION f(\"search_path\" text) RETURNS int LANGUAGE sql SECURITY DEFINER%s AS $$ SELECT 1 $$;\n"
+
+	path, public, bypass, open := []string{"definer-search-path"}, []string{"grant-to-public"}, []string{"role-bypasses-rls"}, []string{"open-rls-policy"}
+
+	for _, tt := range []struct {
+		sql  string
+		want []string
+	}{
+		{fmt.Sprintf(definer, ""), path},
+		{fmt.Sprintf(definer, " SET lock_timeout = '1s'"), path},
+		{fmt.Sprintf(definer, " SET search_path TO DEFAULT"), path},
+		{fmt.Sprintf(definer, " SET app.search_path = 'x'"), path},
+		{fmt.Sprintf(definer, " SET search_path.app = 'x'"), path},
+		{fmt.Sprintf(definer, " SET \"app.search_path\" = 'x'"), path},
+		{fmt.Sprintf(definer, " SET search_path = '' SET lock_timeout TO DEFAULT"), nil},
+		{fmt.Sprintf(definer, " SET search_path = '' SET app.search_path TO DEFAULT"), nil},
+		{fmt.Sprintf(definer, " SET \"Search_Path\" TO shop, pg_temp"), nil},
+		{fmt.Sprintf(definer, " SET search_path FROM CURRENT"), nil},
+		{fmt.Sprintf(definer, " SET SCHEMA 'shop'"), nil},
+		{"CREATE PROCEDURE p() LANGUAGE sql EXTERNAL SECURITY DEFINER AS $$ SELECT 1 $$;\n", path},
+		{"GRANT SELECT ON orders TO GROUP Public WITH GRANT OPTION;\n", public},
+		{"GRANT SELECT ON orders TO \"public\";\n", public},
+		{"GRANT SELECT ON orders TO \"PUBLIC\", \"public orders\";\n", nil},
+		{"ALTER DEFAULT PRIVILEGES FOR ROLE migrator IN SCHEMA shop GRANT EXECUTE ON FUNCTIONS TO PUBLIC;\n", public},
+		{"CREATE SCHEMA shop GRANT USAGE ON SEQUENCE numbers TO PUBLIC;\n", public},
+		{"CREATE USER helper PASSWORD NULL bypassrls;\n", bypass},
+		{"CREATE GROUP helpers superuser;\n", bypass},
+		{"CREATE ROLE bypassrls;\n", nil},
+		{"CREATE ROLE helper IN ROLE superuser;\n", nil},
+		{"CREATE POLICY p ON orders USING ((TRUE));\n", open},
+		{"CREATE POLICY p ON orders FOR ALL TO app, Public USING (true) WITH CHECK (id = 1);\n", open},
+		{"CREATE POLICY p ON orders AS PERMISSIVE FOR INSERT WITH CHECK (true);\n", open},
+		{"CREATE POLICY p ON orders FOR DELETE TO \"public\" USING (true);\n", open},
+		{"CREATE POLICY p ON orders FOR SELECT USING (true);\n", nil},
+		{"CREATE POLICY p ON orders TO CURRENT_USER USING (true);\n", nil},
+		{"CREATE POLICY p ON orders TO \"PUBLIC\" USING (true);\n", nil},
+		{"CREATE POLICY p ON orders AS RESTRICTIVE USING (true) WITH CHECK (id = 1);\n", nil},
+		{"CREATE POLICY p ON orders USING (open = true) WITH CHECK (coalesce(open, true));\n", nil},
+	} {
+		if got := runScript(t, "", map[string]string{"001_a.sql": "-- +goose Up\nSET LOCAL lock_timeout = '1s';\nSET LOCAL statement_timeout = '5s';\n" + tt.sql}); !slices.Equal(got, tt.want) {
+			t.Errorf("%s: broke %v, want %v", strings.TrimSpace(tt.sql), got, tt.want)
+		}
+	}
+}
+
+// TestOneOwner holds that one statement breaks one rule, squawk's or the kit's,
+// so a reviewed one needs one exception. squawk reports TRUNCATE only with
+// CASCADE, and a role's options only in ALTER ROLE.
+func TestOneOwner(t *testing.T) {
+	t.Parallel()
+
+	for sql, want := range map[string]string{
+		"TRUNCATE orders":                                          "truncate",
+		"TRUNCATE orders RESTRICT":                                 "truncate",
+		"TRUNCATE orders CASCADE":                                  "ban-truncate-cascade",
+		"TRUNCATE orders, carts RESTART IDENTITY CASCADE":          "ban-truncate-cascade",
+		"CREATE ROLE app BYPASSRLS":                                "role-bypasses-rls",
+		"CREATE ROLE app SUPERUSER":                                "role-bypasses-rls",
+		"CREATE ROLE app SUPERUSER BYPASSRLS":                      "role-bypasses-rls",
+		"ALTER ROLE app BYPASSRLS":                                 "ban-alter-role-options",
+		"ALTER ROLE app SUPERUSER":                                 "ban-alter-role-options",
+		"ALTER USER app WITH SUPERUSER BYPASSRLS":                  "ban-alter-role-options",
+		"CREATE POLICY p ON orders USING (true) WITH CHECK (true)": "open-rls-policy",
+		"ALTER POLICY p ON orders USING (true)":                    "ban-alter-policy-condition",
+	} {
+		out, err := execScript(t, "", map[string]string{"001_a.sql": "-- +goose Up\nSET LOCAL lock_timeout = '1s';\nSET LOCAL statement_timeout = '5s';\n" + sql + ";\n"})
+
+		m := finding.FindStringSubmatch(out)
+		if err == nil || m == nil || m[1] != want || strings.Count(out, "\n") != 1 {
+			t.Errorf("%s: want one finding, %s, got:\n%s", sql, want, out)
+		}
+	}
+}
+
+// TestCreatedHere holds that row level security, REVOKE and ENABLE ALWAYS
+// TRIGGER pass on an object the same file creates, which no client uses yet,
+// and on no other.
 func TestCreatedHere(t *testing.T) {
 	t.Parallel()
 
 	const (
-		up    = "-- +goose Up\nSET LOCAL lock_timeout = '1s';\nSET LOCAL statement_timeout = '5s';\n"
-		table = "CREATE TABLE shop.\"orders\" (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY);\n"
-		purge = "FUNCTION purge() RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $$ DELETE FROM shop.sessions WHERE ended $$;\n"
+		up      = "-- +goose Up\nSET LOCAL lock_timeout = '1s';\nSET LOCAL statement_timeout = '5s';\n"
+		table   = "CREATE TABLE shop.\"orders\" (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY);\n"
+		purge   = "FUNCTION purge() RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $$ DELETE FROM shop.sessions WHERE ended $$;\n"
+		trigger = "CREATE TRIGGER kept BEFORE UPDATE ON shop.orders FOR EACH ROW EXECUTE FUNCTION shop.refuse();\n"
 	)
 
-	rls, revoke := []string{"ban-alter-row-level-security"}, []string{"ban-revoke"}
+	rls, revoke, always := []string{"ban-alter-row-level-security"}, []string{"ban-revoke"}, []string{"ban-disable-trigger"}
 
 	for _, tt := range []struct {
 		name, sql string
@@ -385,10 +540,18 @@ func TestCreatedHere(t *testing.T) {
 		{"turned off again", table + "ALTER TABLE shop.orders DISABLE ROW LEVEL SECURITY;\n", rls},
 		{"a table that may be there", strings.Replace(table, "TABLE", "TABLE IF NOT EXISTS", 1) + "ALTER TABLE shop.orders ENABLE ROW LEVEL SECURITY;\n", rls},
 		{"a table made after", "ALTER TABLE shop.orders ENABLE ROW LEVEL SECURITY;\n" + table, rls},
-		{"a policy with the name of a table", "CREATE POLICY orders ON orders USING (true);\nALTER TABLE orders ENABLE ROW LEVEL SECURITY;\n", rls},
+		{"a policy with the name of a table", "CREATE POLICY orders ON orders USING (id = 1);\nALTER TABLE orders ENABLE ROW LEVEL SECURITY;\n", rls},
 		{"one of two tables", table + "REVOKE ALL ON shop.orders, shop.users FROM PUBLIC;\n", revoke},
 		{"a function that is replaced", "CREATE OR REPLACE " + purge + "REVOKE ALL ON FUNCTION purge() FROM PUBLIC;\n", revoke},
 		{"a role", "CREATE SCHEMA shop;\nREVOKE shop FROM app;\n", revoke},
+		{"an always-on trigger", trigger + "ALTER TABLE shop.orders ENABLE ALWAYS TRIGGER kept;\n", nil},
+		{"an always-on trigger with row level security", table + trigger + "ALTER TABLE shop.orders ENABLE ROW LEVEL SECURITY, ENABLE ALWAYS TRIGGER \"kept\";\n", nil},
+		{"an always-on trigger on another table", trigger + "ALTER TABLE shop.users ENABLE ALWAYS TRIGGER kept;\n", always},
+		{"another trigger", trigger + "ALTER TABLE shop.orders ENABLE ALWAYS TRIGGER kept, ENABLE ALWAYS TRIGGER old;\n", always},
+		{"a trigger that is replaced", strings.Replace(trigger, "CREATE", "CREATE OR REPLACE", 1) + "ALTER TABLE shop.orders ENABLE ALWAYS TRIGGER kept;\n", always},
+		{"a trigger turned off", trigger + "ALTER TABLE shop.orders DISABLE TRIGGER kept;\n", always},
+		{"a trigger for replicas alone", trigger + "ALTER TABLE shop.orders ENABLE REPLICA TRIGGER kept;\n", always},
+		{"an old table's row level security beside a new trigger", trigger + "ALTER TABLE shop.orders ENABLE ALWAYS TRIGGER kept, ENABLE ROW LEVEL SECURITY;\n", append(rls, always...)},
 	} {
 		if got := runScript(t, "", map[string]string{"001_new.sql": up + tt.sql}); !slices.Equal(got, tt.want) {
 			t.Errorf("%s: broke %v, want %v", tt.name, got, tt.want)
@@ -396,7 +559,10 @@ func TestCreatedHere(t *testing.T) {
 	}
 }
 
-var migrationChecks = []string{"squawk-ignore", "no-down", "transaction", "no-transaction", "table-rewrite", "postgres-19", "set-expression", "view-security-invoker", "all-rows"}
+var migrationChecks = []string{
+	"squawk-ignore", "no-down", "transaction", "no-transaction", "table-rewrite", "postgres-19", "set-expression", "view-security-invoker", "all-rows",
+	"definer-search-path", "grant-to-public", "truncate", "role-bypasses-rls", "open-rls-policy", "locks-whole-table", "unread-sql",
+}
 
 // TestMigrationHistory runs the script the way CI runs it: in a repository
 // whose origin/main holds the merged migrations, with the history check on.
@@ -417,6 +583,7 @@ func TestMigrationHistory(t *testing.T) {
 		arg    string
 		base   string
 		env    string
+		option string
 		want   string // a line of the output when the script fails, "" when it passes
 	}{
 		{name: "unchanged"},
@@ -433,6 +600,17 @@ func TestMigrationHistory(t *testing.T) {
 		{name: "edited, with CDPATH set", change: write("svc/migrations/9_b.sql", fmt.Sprintf(table, "edited")), env: "CDPATH=.:/nonexistent", want: "svc/migrations/9_b.sql: modified"},
 		{name: "older than a migration main merged since", change: mainMovesOn("svc/migrations/20_m.sql", "svc/migrations/10_c.sql", fmt.Sprintf(table, "m")), want: "svc/migrations/10_c.sql: sorts before or equal to svc/migrations/20_m.sql"},
 		{name: "the migration main merged since, on the branch too", change: mainMovesOn("svc/migrations/20_m.sql", "svc/migrations/20_m.sql", fmt.Sprintf(table, "m"))},
+		{name: "folded without the flag", change: all(remove("svc/migrations/8_a.sql"), remove("svc/migrations/9_b.sql"), write("svc/migrations/10_base.sql", fmt.Sprintf(table, "a"))), want: "svc/migrations/9_b.sql: removed"},
+		{name: "folded", change: all(remove("svc/migrations/8_a.sql"), remove("svc/migrations/9_b.sql"), write("svc/migrations/10_base.sql", fmt.Sprintf(table, "a"))), env: "ALLOW_BASELINE_FOLD=1"},
+		{name: "folded, by option", change: all(remove("svc/migrations/8_a.sql"), remove("svc/migrations/9_b.sql"), write("svc/migrations/10_base.sql", fmt.Sprintf(table, "a")), write("svc/migrations/11_more.sql", fmt.Sprintf(table, "b"))), option: "--baseline-fold"},
+		{name: "folded in part", change: all(remove("svc/migrations/8_a.sql"), write("svc/migrations/10_base.sql", fmt.Sprintf(table, "a"))), env: "ALLOW_BASELINE_FOLD=1", want: "svc/migrations/: not a baseline fold: svc/migrations/9_b.sql is still there"},
+		{name: "folded into an old version", change: all(remove("svc/migrations/8_a.sql"), remove("svc/migrations/9_b.sql"), write("svc/migrations/7_base.sql", fmt.Sprintf(table, "a"))), env: "ALLOW_BASELINE_FOLD=1", want: "svc/migrations/7_base.sql: sorts before or equal to svc/migrations/9_b.sql"},
+		{name: "folded into a merged file", change: all(remove("svc/migrations/8_a.sql"), write("svc/migrations/9_b.sql", fmt.Sprintf(table, "a"))), env: "ALLOW_BASELINE_FOLD=1", want: "svc/migrations/9_b.sql: modified"},
+		{name: "folded with no baseline", change: all(remove("svc/migrations/8_a.sql"), remove("svc/migrations/9_b.sql"), write("svc/migrations/other/1_x.sql", fmt.Sprintf(table, "a"))), env: "ALLOW_BASELINE_FOLD=1", want: "svc/migrations/: not a baseline fold: no new migration replaces"},
+		{name: "folded without a migration main merged since", change: all(mainMovesOn("svc/migrations/20_m.sql", "svc/migrations/30_base.sql", fmt.Sprintf(table, "m")), remove("svc/migrations/8_a.sql"), remove("svc/migrations/9_b.sql")), env: "ALLOW_BASELINE_FOLD=1", want: "svc/migrations/: not a baseline fold: origin/main also has svc/migrations/20_m.sql"},
+		{name: "edited, with the fold flag", change: write("svc/migrations/9_b.sql", fmt.Sprintf(table, "edited")), env: "ALLOW_BASELINE_FOLD=1", want: "svc/migrations/9_b.sql: modified"},
+		{name: "unchanged, with the fold flag", env: "ALLOW_BASELINE_FOLD=1"},
+		{name: "an unknown option", option: "--fold", want: "unknown option: --fold"},
 		{name: "linked folder outside the repository", change: outside("svc/out", "1_x.sql", fmt.Sprintf(table, "x")), arg: "svc/out", want: "svc/out is outside the repository"},
 	} {
 		root := historyRepo(t, fmt.Sprintf(table, "a"), fmt.Sprintf(table, "b"))
@@ -445,7 +623,12 @@ func TestMigrationHistory(t *testing.T) {
 			arg = root + arg
 		}
 
-		cmd := exec.CommandContext(t.Context(), "sh", script, arg)
+		args := []string{script, arg}
+		if tt.option != "" {
+			args = []string{script, tt.option, arg}
+		}
+
+		cmd := exec.CommandContext(t.Context(), "sh", args...)
 		cmd.Dir = filepath.Join(root, tt.cwd)
 		cmd.Env = append(os.Environ(), "BASE_REF="+cmp.Or(tt.base, "origin/main"), "SQUAWK_REPORTER=gcc")
 		if tt.env != "" {
@@ -455,6 +638,129 @@ func TestMigrationHistory(t *testing.T) {
 
 		if (err != nil) != (tt.want != "") || !strings.Contains(string(out), tt.want) {
 			t.Errorf("%s: got %v, want %q:\n%s", tt.name, err, tt.want, out)
+		}
+	}
+}
+
+// TestHistoryOnly holds that the history check runs alone, with no squawk on
+// the PATH, on migrations that are not PostgreSQL's.
+func TestHistoryOnly(t *testing.T) {
+	t.Parallel()
+
+	script, err := filepath.Abs(filepath.Join("scripts", "check-migrations.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const table = "CREATE TABLE `%s` (`id` integer PRIMARY KEY AUTOINCREMENT);\n"
+
+	for _, tt := range []struct {
+		name   string
+		change func(t *testing.T, root string)
+		args   []string
+		env    []string
+		want   string
+	}{
+		{name: "unchanged", env: []string{"HISTORY_ONLY=1"}},
+		{name: "a new migration, by option", args: []string{"--history-only"}, change: write("svc/migrations/10_c.sql", "DROP TABLE `a`;\n")},
+		{name: "edited", env: []string{"HISTORY_ONLY=1"}, change: write("svc/migrations/9_b.sql", "SELECT 1;\n"), want: "svc/migrations/9_b.sql: modified"},
+		{name: "older version", args: []string{"--history-only"}, change: write("svc/migrations/7_a.sql", "SELECT 1;\n"), want: "sorts before or equal to"},
+		{name: "folded", args: []string{"--history-only", "--baseline-fold"}, change: all(remove("svc/migrations/8_a.sql"), remove("svc/migrations/9_b.sql"), write("svc/migrations/10_c.sql", "SELECT 1;\n"))},
+		{name: "nothing to run", env: []string{"HISTORY_ONLY=1", "SKIP_HISTORY_CHECK=1"}, want: "leave nothing to check"},
+		{name: "the linter it leaves out", want: "squawk is not installed"},
+	} {
+		root := historyRepo(t, fmt.Sprintf(table, "a"), fmt.Sprintf(table, "b"))
+		if tt.change != nil {
+			tt.change(t, root)
+		}
+
+		cmd := exec.CommandContext(t.Context(), "sh", append(append([]string{script}, tt.args...), "svc/migrations")...)
+		cmd.Dir = root
+		cmd.Env = append([]string{"PATH=/usr/bin:/bin", "BASE_REF=origin/main"}, tt.env...)
+
+		out, err := cmd.CombinedOutput()
+		if (err != nil) != (tt.want != "") || !strings.Contains(string(out), tt.want) {
+			t.Errorf("%s: got %v, want %q:\n%s", tt.name, err, tt.want, out)
+		}
+	}
+}
+
+// TestExceptions holds that an entry of the exceptions file excuses one rule on
+// one exact statement of one migration, and fails once it excuses nothing.
+func TestExceptions(t *testing.T) {
+	t.Parallel()
+
+	script, err := filepath.Abs(filepath.Join("scripts", "check-migrations.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const (
+		up  = "-- +goose Up\nSET LOCAL lock_timeout = '1s';\nSET LOCAL statement_timeout = '5s';\n"
+		sql = "TRUNCATE\n    drafts;\nTRUNCATE carts;\n" +
+			"ALTER TABLE orders\n    ADD COLUMN note text,\n    DROP COLUMN old_note;\n/* 日本語 */ ALTER TABLE orders DROP COLUMN ref;\n" +
+			"DO $$ BEGIN EXECUTE 'SELECT ' || 1; END $$;\nDO 'BEGIN DROP POLICY own ON orders; END';\nDO LANGUAGE plperl $$ 1; $$;\n"
+		every = "# Reviewed: nobody reads these tables yet.\n\n" +
+			"migrations/001_a.sql | truncate | TRUNCATE drafts;\n" +
+			"migrations/001_a.sql | truncate | TRUNCATE carts\n" +
+			"migrations/001_a.sql | ban-drop-column | ALTER TABLE orders ADD COLUMN note text, DROP COLUMN old_note\n" +
+			"migrations/001_a.sql | ban-drop-column | ALTER TABLE orders DROP COLUMN ref\n" +
+			"migrations/001_a.sql | unread-sql | EXECUTE 'SELECT ' || 1\n" +
+			"migrations/001_a.sql | ban-drop-policy | DROP POLICY own ON orders\n" +
+			"migrations/001_a.sql | unread-sql | DO LANGUAGE plperl $$ 1; $$\n"
+	)
+
+	for _, tt := range []struct {
+		name, exceptions string
+		want             []string // parts of the output's lines, one each, none when the script passes
+	}{
+		{"every finding", every, nil},
+		{
+			"none", "# nothing\n",
+			[]string{"001_a.sql:4: truncate", "001_a.sql:6: truncate", "001_a.sql:13: unread-sql", "001_a.sql:11: unread-sql", "001_a.sql:9:5: warning: ban-drop-column", "001_a.sql:10:36: warning: ban-drop-column", "001_a.sql:12:11: warning: ban-drop-policy"},
+		},
+		{"one of two statements", strings.Replace(every, "migrations/001_a.sql | truncate | TRUNCATE carts\n", "", 1), []string{"001_a.sql:6: truncate"}},
+		{"one of two of squawk's", strings.Replace(every, "migrations/001_a.sql | ban-drop-column | ALTER TABLE orders DROP COLUMN ref\n", "", 1), []string{"001_a.sql:10:36: warning: ban-drop-column"}},
+		{"another statement", every + "migrations/001_a.sql | truncate | TRUNCATE orders\n", []string{"reviewed.txt:10: this exception"}},
+		{"another rule", every + "migrations/001_a.sql | ban-drop-table | TRUNCATE carts\n", []string{"reviewed.txt:10: this exception"}},
+		{"another migration", every + "migrations/002_b.sql | truncate | TRUNCATE carts\n", []string{"reviewed.txt:10: this exception"}},
+		{"the same entry twice", every + "migrations/001_a.sql | truncate | TRUNCATE carts\n", []string{"reviewed.txt:10: this exception"}},
+		{"no statement", every + "migrations/001_a.sql | truncate\n", []string{"reviewed.txt:10: want"}},
+	} {
+		for _, reporter := range []string{"gcc", "tty"} {
+			if reporter == "tty" && tt.name == "none" {
+				continue // squawk's own report, several lines a finding
+			}
+
+			root := t.TempDir()
+			write("migrations/001_a.sql", up+sql)(t, root)
+			write("migrations/002_b.sql", up+"ALTER TABLE orders ADD COLUMN note text;\n")(t, root)
+			write("reviewed.txt", tt.exceptions)(t, root)
+
+			// The option in one run, and the variable in the other.
+			args, env := []string{script, "--exceptions", "reviewed.txt", "migrations"}, "SQUAWK_REPORTER=gcc"
+			if reporter == "tty" {
+				args, env = []string{script, "migrations"}, "MIGRATION_EXCEPTIONS_FILE=reviewed.txt"
+			}
+
+			cmd := exec.CommandContext(t.Context(), "sh", args...)
+			cmd.Dir = root
+			cmd.Env = append(os.Environ(), "SKIP_HISTORY_CHECK=1", env)
+
+			out, err := cmd.CombinedOutput()
+			// squawk's tty report says so when a file has no finding.
+			lines := slices.DeleteFunc(strings.Split(string(out), "\n"), func(line string) bool {
+				return line == "" || strings.HasPrefix(line, "Found 0 issues")
+			})
+
+			ok := (err != nil) == (len(tt.want) > 0) && len(lines) == len(tt.want)
+			for i := 0; ok && i < len(lines); i++ {
+				ok = strings.Contains(lines[i], tt.want[i])
+			}
+
+			if !ok {
+				t.Errorf("%s, %s: got %v, want %q:\n%s", tt.name, reporter, err, tt.want, out)
+			}
 		}
 	}
 }
@@ -505,6 +811,17 @@ func write(name, content string) func(*testing.T, string) {
 
 		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+// all makes each change in turn.
+func all(changes ...func(*testing.T, string)) func(*testing.T, string) {
+	return func(t *testing.T, root string) {
+		t.Helper()
+
+		for _, change := range changes {
+			change(t, root)
 		}
 	}
 }

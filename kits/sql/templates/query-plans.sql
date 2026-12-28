@@ -6,6 +6,12 @@
 --
 --   psql -v ON_ERROR_STOP=1 -f query-plans.sql
 --
+-- Run the queries as the role the application uses, so that the policies of
+-- row-level security are in the plan: an administrator's plan has none, and can
+-- use an index the application's cannot. Connect as that role, or, when it may
+-- not make temporary objects, as one that may SET ROLE to it. Set what the
+-- policies read, too: with no value for it, there is no plan.
+--
 -- A query keeps its $1 parameters as written: EXPLAIN (GENERIC_PLAN) plans it
 -- without values. Sequential scans are turned off for the check, so the plan
 -- uses an index whenever one can serve the query, also on an empty test
@@ -57,4 +63,6 @@ $$;
 
 -- The project's queries, one a line:
 --
+--   SET ROLE app;
+--   SET app.account_id = 1;
 --   SELECT pg_temp.kit_check_plan('SELECT id FROM orders WHERE account_id = $1', 'orders_account_idx');

@@ -14,10 +14,16 @@ sh scripts/check-migrations.sh migrations
 
 What `scripts/check-migrations.sh` runs:
 
-- Runs `squawk` v2.77.0 with `--config /dev/null` and this kit's decided rules from [squawk.yaml](squawk.yaml) (`--assume-in-transaction` unless a goose file declares `-- +goose NO TRANSACTION`). A Drizzle migration (`<dir>/<timestamp>_<name>/migration.sql`) always runs in a transaction, so `squawk`'s `require-concurrent-*` rules are off for it. Set `PG_VERSION=19.0` once every database runs PostgreSQL 19 (default `18.0`), and `SQUAWK_REPORTER=gcc` for one line per finding.
+- Runs `squawk` v2.77.0 with `--config /dev/null` and this kit's decided rules from [squawk.yaml](squawk.yaml) (`--assume-in-transaction` unless a goose file declares `-- +goose NO TRANSACTION`). A Drizzle migration (`<dir>/<timestamp>_<name>/migration.sql`) runs in a transaction, so `squawk`'s `require-concurrent-*` rules are off for it, unless [its first line takes it out](#a-drizzle-migration-outside-a-transaction). Set `PG_VERSION=19.0` once every database runs PostgreSQL 19 (default `18.0`), and `SQUAWK_REPORTER=gcc` for one line per finding.
 - Runs the kit's own migration checks below on `squawk`'s parse of each file (`squawk --debug parse`), so a string or a comment never reads as a statement.
-- Reads the statements in a `DO` block like any other, and passes `ENABLE ROW LEVEL SECURITY` and `REVOKE` on an object the same file creates, which no client uses yet.
+- Reads the statements in a `DO` block like any other, and passes `ENABLE ROW LEVEL SECURITY`, `REVOKE` and `ENABLE ALWAYS TRIGGER` on an object the same file creates, which no client uses yet.
 - Verifies migration immutability against `origin/main` (or `origin/$GITHUB_BASE_REF` in GitHub Actions, configurable via `BASE_REF`): fails if a merged migration was modified or deleted, or if a new migration sorts before the latest merged one in its folder.
+
+| Option | Variable | Does |
+| --- | --- | --- |
+| `--exceptions <file>` | `MIGRATION_EXCEPTIONS_FILE` | passes the findings that somebody [reviewed](#reviewed-exceptions) |
+| `--baseline-fold` | `ALLOW_BASELINE_FOLD=1` | passes the one pull request that [folds the merged migrations into a baseline](#folding-migrations-into-a-baseline) |
+| `--history-only` | `HISTORY_ONLY=1` | runs the immutability and order checks alone, without `squawk`, for [migrations of another database](#migrations-of-another-database) |
 
 To run `squawk` directly on a single file:
 
@@ -33,6 +39,58 @@ squawk --config /dev/null --pg-version 18.0 --assume-in-transaction \
 - **Go services (goose):** validate migrations offline with `goose -env none -dir migrations validate` and apply them in Go using `goose.NewProvider(goose.DialectPostgres, db, fsys, goose.WithSessionLocker(locker))` with `lock.NewPostgresSessionLocker` so two deploys cannot race.
 - **TypeScript services (Drizzle):** generate SQL migrations with `drizzle-kit generate`, lint them with `scripts/check-migrations.sh drizzle`, and apply them with Drizzle's migrator (`migrate()` from `drizzle-orm/<driver>/migrator`, or `drizzle-kit migrate`) in one migrate job per deploy, never at replica startup. Never `drizzle-kit push`.
 
+### Reviewed exceptions
+
+Some findings are right and the statement is still wanted. List it in a file, and pass that file with `--exceptions`:
+
+```text
+# Nobody reads drafts yet: checked on 2026-03-02.
+migrations/00012_drafts.sql | truncate | TRUNCATE drafts
+drizzle/20260302090000_notes/migration.sql | ban-drop-column | ALTER TABLE orders DROP COLUMN note
+```
+
+- An entry is `<migration> | <rule> | <statement>`: the path and the rule as the script prints them, and the whole statement. Spaces, line breaks and the last `;` don't count. For a statement in a `DO` block write that statement, and for `unread-sql` the `EXECUTE` with its string, or the whole `DO` when the block itself is what the checks cannot read.
+- It excuses one rule, one of this kit's or one of `squawk`'s, on that statement alone. No entry turns a rule off.
+- **An entry that excuses nothing fails.** When the statement changes, somebody reads it again.
+- A finding on a whole file (`squawk-ignore`, `no-down`, `migration-version`, the history checks) takes no exception.
+
+### A Drizzle migration outside a transaction
+
+`CREATE INDEX CONCURRENTLY` needs a file that runs in no transaction. Mark it on its **first line**, with `-- coding-kit: no-transaction` (or `-- squawk: no-transaction`):
+
+```sql
+-- coding-kit: no-transaction
+SET lock_timeout = 0;
+SET statement_timeout = 0;
+CREATE INDEX CONCURRENTLY orders_account_idx ON orders (account_id);
+```
+
+The script then holds the file to what a goose `NO TRANSACTION` file may hold: `SET` and one statement that a transaction refuses.
+
+**Drizzle's own migrator ignores the mark**, and fails on this file. Use it only when your migrate job reads it: the job runs the file's statements one at a time on one connection, outside a transaction, and then adds the file to Drizzle's history table. Without such a job, build the index with a lock, or outside the migrations.
+
+### Folding migrations into a baseline
+
+A new service can end up with a hundred migrations that nobody needs to read again. To replace them with one, in one pull request:
+
+1. Delete every merged migration of the folder, and add the baseline, with a version after the newest one that was merged.
+2. Run the script with `--baseline-fold` in that pull request alone. It passes only when nothing merged is left in the folder, `BASE_REF` has nothing this branch lacks, and the baseline sorts after all it replaces.
+3. On each database that ran the old migrations, record the baseline as applied instead of running it.
+
+Three things break in silence:
+
+- ⚠️ **The baseline builds another database.** Build one database from the old migrations and one from the baseline, and compare their catalogs before you merge: `pg_dump --schema-only` of each, with functions, triggers, policies, grants and settings. A generated baseline lacks all that somebody wrote by hand.
+- ⚠️ **A test that searches a whole file now proves nothing.** "This file has `SET search_path`" was true of one function, and in a baseline any other function makes it true. Ask the parsed statement or the database, as `definer-search-path` and [roles.sql](templates/roles.sql) do.
+- ⚠️ **A test that names a file reads an old version.** One that reads a function's body from its first migration misses each later `CREATE OR REPLACE`. Read the function from the database, with `pg_get_functiondef`.
+
+### Migrations of another database
+
+This kit lints PostgreSQL alone (decision 9). A merged SQLite or D1 migration must not change either, so run the history checks on their folder, with no `squawk` installed:
+
+```sh
+sh scripts/check-migrations.sh --history-only sqlite/migrations
+```
+
 ## Decisions
 
 | # | Decision | Why |
@@ -42,10 +100,10 @@ squawk --config /dev/null --pg-version 18.0 --assume-in-transaction \
 | 3 | **No down migrations.** A `-- +goose Down` section fails `no-down`. | A Down section is code no test runs, and running one on a database with data loses what was written since the Up section ran. |
 | 4 | **`timestamptz` and `bigint`**, in SQL (`squawk`'s `prefer-timestamp-tz`, `prefer-bigint-over-int`, `prefer-bigint-over-smallint`) and in Drizzle schemas (the TypeScript kit's `coding-kit/drizzle-column-types`). | A timestamp without a zone stores a wall-clock time from no known zone, and a 32-bit key runs out; catching it in the schema avoids rewriting generated SQL. |
 | 5 | **`squawk` is the only migration linter.** Every one of its 79 rules is decided in [squawk.yaml](squawk.yaml). | One owner per finding. |
-| 6 | **Database tests are templates** (UTC, role posture, query plans), each of which plants its violations first and fails unless it catches them. | 0 of 28 surveyed repos assert their runtime role or session time zone ([atlas](../../atlases/sql/README.md)). |
+| 6 | **Database tests are templates** (UTC, role posture, query plans and their cost, Drizzle schema drift), each of which plants its violations first and fails unless it catches them. | 0 of 28 surveyed repos assert their runtime role or session time zone ([atlas](../../atlases/sql/README.md)). |
 | 7 | **Migration lint stays offline.** The DB invariant templates run in the project's own database tests. | A static lint check that needs a live database gives a different answer on each machine. |
 | 8 | **No query linter.** `sqlc` checks Go queries (`sqlc vet` with the kit's [sqlc.yaml](templates/sqlc.yaml)), and Drizzle builds TypeScript queries from the schema. | Both read the schema the migrations make, which a text linter does not. |
-| 9 | **PostgreSQL only.** | Every rule above is PostgreSQL's. |
+| 9 | **PostgreSQL only.** `--history-only` lints nothing. | Every rule above is PostgreSQL's. |
 | 10 | **One migrator at a time.** Go services apply migrations with goose's `Provider` and a session lock (the Go analyzers' `gooselock`). TypeScript services run Drizzle's migrator once per deploy, in a single migrate job, never at the start of each replica. | `goose`'s package functions take no lock; `goose.WithSessionLocker` ([provider_options.go:74](https://github.com/pressly/goose/blob/v3.30.2/provider_options.go#L74)) with `lock.NewPostgresSessionLocker` ([lock/postgres.go:71](https://github.com/pressly/goose/blob/v3.30.2/lock/postgres.go#L71)) does. Drizzle's migrator takes no lock (`drizzle-orm/up-migrations/pg-program.js` at 1.0.0-rc.6). |
 | 11 | **PostgreSQL 18 is the floor, 19 is opt-in.** Target PostgreSQL 18 by default (`PG_VERSION=18.0`), and switch to `19.0` once every database runs 19. | Only one managed service ran 19 in production on 2026-12-15, and 19's `REPACK` is a syntax error on 18 ([postgres-18-19.md](../../atlases/sql/postgres-18-19.md#managed-services)). |
 | 12 | **Files `sqlc` reads use PostgreSQL 18 syntax, and not 19's.** `sqlc`'s own syntax error enforces it, also when `PG_VERSION` is `19.0`. | `sqlc` v1.32.0 parses with PostgreSQL 18's parser ([oliphant](https://github.com/sqlc-dev/oliphant/tree/v0.2.1)). It reads `RETURNING OLD/NEW`, `VIRTUAL`, `WITHOUT OVERLAPS` and `NOT NULL ... NOT VALID`, and refuses 19's `ON CONFLICT DO SELECT` and `REPACK`. `TestSqlcSyntax` runs each. |
@@ -61,14 +119,21 @@ The kit's own checks are in [checks.yaml](checks.yaml), and [RULES.md](RULES.md)
 | [`squawk-ignore`](RULES.md#squawk-ignore) | an inline `squawk-ignore` comment |
 | [`no-down`](RULES.md#no-down) | a `-- +goose Down` section, in any case, as goose reads it |
 | [`transaction`](RULES.md#transaction) | a statement PostgreSQL refuses in a transaction block (`CONCURRENTLY`, `VACUUM`, `ALTER SYSTEM`, ...) in a goose file that runs in one |
-| [`drizzle-transaction`](RULES.md#drizzle-transaction) | the same statements in a Drizzle migration, which always runs in one transaction |
-| [`no-transaction`](RULES.md#no-transaction) | a `NO TRANSACTION` file with anything other than `SET` and one non-transactional statement |
+| [`drizzle-transaction`](RULES.md#drizzle-transaction) | the same statements in a Drizzle migration, which runs in one transaction unless its first line says otherwise |
+| [`no-transaction`](RULES.md#no-transaction) | a `NO TRANSACTION` file, or a Drizzle file marked `no-transaction`, with anything other than `SET` and one non-transactional statement |
 | [`migration-version`](RULES.md#migration-version) | two files in a folder with the same goose version |
 | [`table-rewrite`](RULES.md#table-rewrite) | `VACUUM FULL` or `CLUSTER` on PostgreSQL 18 (`squawk`'s `prefer-repack` reports them from 19) |
 | [`postgres-19`](RULES.md#postgres-19) | `REPACK` when targeting PostgreSQL 18 |
 | [`set-expression`](RULES.md#set-expression) | `ALTER COLUMN ... SET EXPRESSION` |
 | [`view-security-invoker`](RULES.md#view-security-invoker) | a `CREATE VIEW` without `WITH (security_invoker = true)`, or an `ALTER` that turns it off, which checks the view owner's permissions and row-level security instead of the caller's |
 | [`all-rows`](RULES.md#all-rows) | a `DELETE` or an `UPDATE` with no `WHERE` of its own, also inside a `WITH` or a `DO` block. Write `WHERE true` when every row is meant |
+| [`definer-search-path`](RULES.md#definer-search-path) | a `SECURITY DEFINER` function or procedure with no `SET search_path` of its own (`SET app.search_path` is another setting). Each function is read alone, so one that has it hides no other |
+| [`grant-to-public`](RULES.md#grant-to-public) | a `GRANT ... TO PUBLIC`, also in `ALTER DEFAULT PRIVILEGES` |
+| [`truncate`](RULES.md#truncate) | `TRUNCATE` with no `CASCADE` (`squawk`'s `ban-truncate-cascade` reports the rest) |
+| [`role-bypasses-rls`](RULES.md#role-bypasses-rls) | `CREATE ROLE` (or `USER`, `GROUP`) with `SUPERUSER` or `BYPASSRLS` (`squawk`'s `ban-alter-role-options` reports `ALTER ROLE`) |
+| [`open-rls-policy`](RULES.md#open-rls-policy) | a `CREATE POLICY` with `USING (true)` or `WITH CHECK (true)` for every role: no `TO`, or `TO PUBLIC`. `FOR SELECT` and `AS RESTRICTIVE` pass |
+| [`locks-whole-table`](RULES.md#locks-whole-table) | `LOCK TABLE` with no mode or in one that stops writes (`SHARE`, `SHARE ROW EXCLUSIVE`, `EXCLUSIVE`, `ACCESS EXCLUSIVE`), and `ALTER TABLE ... SET LOGGED` or `SET UNLOGGED` |
+| [`unread-sql`](RULES.md#unread-sql) | what the checks cannot read: `EXECUTE` in a `DO` block, a `DO` block in another language or in a `U&''` string, `CREATE RULE`, `CREATE MATERIALIZED VIEW` |
 
 The linters a project already runs hold the rest of the decisions, in its code:
 
@@ -84,6 +149,7 @@ No tool checks for `drizzle-kit push` in scripts and CI; decision 1 rules it out
 ## Calls a project may notice
 
 - **A Drizzle migration builds an index with a lock.** Drizzle's migrator runs every migration in one transaction, where `CONCURRENTLY` fails, so `require-concurrent-index-creation`, `-index-deletion`, `-partition-detach` and `-reindex` are off for Drizzle files. An index build on a large table blocks writes until it ends.
+- **A materialized view fails.** It has no row-level security, and shows rows as its owner reads them. When each of its readers may see every row, list it as a [reviewed exception](#reviewed-exceptions).
 - **A concurrent build has no timeout.** For a `CONCURRENTLY` statement in a `NO TRANSACTION` file, set `lock_timeout` and `statement_timeout` to `0`: the build blocks no reads or writes, and a timeout that interrupts it leaves an `INVALID` index behind.
 - **`prefer-robust-stmts` is off.** Its fix, `IF NOT EXISTS`, keeps the `INVALID` index a failed concurrent build left, so a retry reports success with no usable index.
 - **`prefer-text-field` is off.** Its fix drops the length limit, and 3 of 5 surveyed configs turn it off.
@@ -124,19 +190,42 @@ Drizzle 1.0.0-rc.6 has no helper for three of them:
 
 ## Database invariant templates
 
-[templates/](templates) holds three SQL files to copy into your project's database tests and run with `psql -v ON_ERROR_STOP=1 -f` after applying migrations. Each plants its violations inside a rolled-back block and fails unless it catches them, then checks the live database. A failure raises SQLSTATE `KIT01`.
+[templates/](templates) holds files to copy into your project's database tests. Run each SQL file with `psql -v ON_ERROR_STOP=1 -f` after applying migrations. Each plants its violations inside a rolled-back block and fails unless it catches them, then checks the live database. A failure raises SQLSTATE `KIT01`.
 
 | Template | Run as | Fails when |
 | --- | --- | --- |
-| [utc.sql](templates/utc.sql) | the application's role | the session time zone is not UTC, or a column is `timestamp without time zone` (the `tstamp` of goose's own table passes) |
-| [roles.sql](templates/roles.sql) | an administrator, with `PGOPTIONS='-c kit.runtime_role=<role>'` | the role is `SUPERUSER`, `BYPASSRLS`, `CREATEROLE`, `CREATEDB`, or `REPLICATION`, or a member of a role that is; reads or writes every table or the server's files; owns a table or is a member of its owner; has `TRUNCATE`, or `CREATE` on a schema or the database; has an MD5 password; or lacks its own `TimeZone`, `statement_timeout`, or `idle_in_transaction_session_timeout` (`0` in any unit is none, and what `ALTER ROLE … IN DATABASE` sets for this database wins) |
-| [query-plans.sql](templates/query-plans.sql) | any role that reads the tables | a listed query's generic plan, with sequential scans off, does not use the index named for it |
+| [utc.sql](templates/utc.sql) | the application's role, also one with no `TEMPORARY` | the session time zone is not UTC, or a column is `timestamp without time zone` (the `tstamp` of goose's own table passes) |
+| [roles.sql](templates/roles.sql) | a superuser in CI, and any role with `TEMPORARY` on a live database, with `PGOPTIONS='-c kit.runtime_role=<role>'` | the role can do more than read and write rows, or the database gives a way around its privileges ([below](#what-rolessql-checks)) |
+| [query-plans.sql](templates/query-plans.sql) | **the application's role**, directly or with `SET ROLE` | a listed query's generic plan, with sequential scans off, does not use the index named for it |
+| [query-plans-cost.sql](templates/query-plans-cost.sql) | an administrator, with `PGOPTIONS='-c kit.runtime_role=<role>'`; the queries run as that role | a listed query reads too many rows or pages for a tenant of 50,000 rows, or returns far more rows than the planner expected |
+| [drizzle-schema-drift.test.ts](templates/drizzle-schema-drift.test.ts) | a role that may make databases, on a test server | the database that the migrations build is not the one that the Drizzle schema describes |
 
-`KIT_POSTGRES=1 go test -run TestTemplates ./kits/sql/` tests all three against PostgreSQL 18.7 and 19.0 in Docker (images pinned by digest).
+`KIT_POSTGRES=1 go test -run TestTemplates ./kits/sql/` tests the four SQL files against PostgreSQL 18.7 and 19.0 in Docker (images pinned by digest).
+
+### What roles.sql checks
+
+- **The role's attributes and memberships:** it is `SUPERUSER`, `BYPASSRLS`, `CREATEROLE`, `CREATEDB`, or `REPLICATION`, or a member of a role that is; or it reads or writes every table or the server's files.
+- **What the role owns:** any object, such as a table, function, type or schema, itself or through a role it is a member of. Large objects are data, and pass.
+- **What the role was granted:** `TRUNCATE`, `REFERENCES`, `TRIGGER` or `MAINTAIN` on a table, which `GRANT ALL` gives, or `CREATE` on a schema or the database.
+- **The role's settings:** an MD5 password, or no `TimeZone`, `statement_timeout`, or `idle_in_transaction_session_timeout` of its own (`0` in any unit is none, and what `ALTER ROLE … IN DATABASE` sets for this database wins).
+- **The database, outside extensions:** a `SECURITY DEFINER` function with no fixed `search_path`, or that `PUBLIC` may call; a view without `security_invoker`, a materialized view, or a rule; a constraint left `NOT VALID`.
+- **Row-level security, when you ask:** with `-c kit.rls_schemas=shop,billing`, a table in those schemas without both `ENABLE` and `FORCE ROW LEVEL SECURITY`, or a permissive policy there with `USING (true)` or `WITH CHECK (true)`, for more than `SELECT`, that applies to `PUBLIC`, the role, or a role it is a member of. Keep the migrations' own table in another schema.
+
+It reads `pg_roles`, so the role that migrates can run it on a live database. Such a role may not plant every violation, or read passwords: a `WARNING` names what was not planted, and a `NOTICE` says that MD5 was not checked. Run it as a superuser in CI, where nothing is left out.
+
+### Which query test to use
+
+- **Every query on a large table goes in `query-plans.sql`.** It is fast, and needs no rows. Run it as the application's role: an administrator skips row-level security, so the plan it sees is not the one your users get. Set what the policies read first (`SET app.account_id = 1`).
+- **The few that run most, or serve your largest tenants, go in `query-plans-cost.sql` too.** With an index that fits, a query can still read 50,000 rows to return 20. It makes many small tenants and a large one, and measures what `EXPLAIN (ANALYZE, BUFFERS)` counted.
+- **Check each of those in stale statistics.** Right after `ANALYZE` the planner knows about the large tenant. In production it may still think that every tenant has one row, and choose a loop that reads the table once per row. `kit_stale_statistics` puts it in that state.
+
+### Drizzle verification
+
+`drizzle-kit check` and `drizzle-kit generate` compare the schema with Drizzle's own snapshots. Neither reads the SQL, so an edit to a `migration.sql` by hand goes unseen. [drizzle-schema-drift.test.ts](templates/drizzle-schema-drift.test.ts) builds one database from the migrations and one from `drizzle-kit export`, and compares the tables, columns, constraints, indexes, policies, views and enums that PostgreSQL has in each. It runs in Vitest and needs `psql`.
 
 ## Known limits
 
-- The script does not read SQL that a `DO` block runs from a string with `EXECUTE`, or the body of a function.
+- The script does not read the body of a function. It reports SQL that a `DO` block runs from a string, and a `DO` block that is not plain PL/pgSQL (`unread-sql`), and cannot check what is in them.
 - `goose`'s command line runs a `NO TRANSACTION` file's statements on a connection pool (`migration_sql.go` at v3.30.2), so a session `SET` may in theory reach a different connection than the statement after it. `goose.Provider` runs them on one connection.
 - `squawk` v2.77.0 knows PostgreSQL 19 (`prefer-repack`) and parses its syntax. What it misses: no rule checks that a statement exists in the declared release (covered for `REPACK` by `postgres-19`), and `adding-not-nullable-field` names the `CHECK` path rather than 18's `NOT NULL ... NOT VALID`.
 

@@ -24,13 +24,14 @@ INTEGRATION_TAGS    ?= integration
 TEST_TIMEOUT        ?= 2m
 INTEGRATION_TIMEOUT ?= 5m
 FUZZ_TIME           ?= 60s
+MIGRATIONS          ?= migrations
 
 MAKEFLAGS += -j$(JOBS) -k --no-print-directory
 
 .DEFAULT_GOAL := verify
 
 .PHONY: all verify full fix fuzz clean prepare
-.PHONY: lint coding-kit tagged-tests test tidy betterleaks actionlint zizmor
+.PHONY: lint coding-kit tagged-tests test tidy betterleaks actionlint zizmor migrations sqlc
 .PHONY: test-shuffle bench integration deadcode go-fix govulncheck docker
 
 all: verify
@@ -39,7 +40,7 @@ all: verify
 prepare:
 	@go test -exec=true ./...
 
-verify: lint coding-kit tagged-tests test tidy betterleaks actionlint zizmor
+verify: lint coding-kit tagged-tests test tidy betterleaks actionlint zizmor migrations sqlc
 
 full: verify test-shuffle bench integration deadcode go-fix govulncheck docker
 
@@ -85,8 +86,22 @@ betterleaks:
 actionlint:
 	@if [ -d .github/workflows ]; then actionlint; fi
 
+# The most cautious persona also reports what the GitHub Actions kit calls clean. The kit's script keeps of each audit
+# what the kit decided, and without the script the severity has to do. The script fails when zizmor prints no JSON.
+ZIZMOR_CONFIG := $(firstword $(wildcard .github/zizmor.yml zizmor.yml))
+ZIZMOR        := zizmor --offline $(if $(ZIZMOR_CONFIG),--config $(ZIZMOR_CONFIG) )--persona=auditor --no-ignores --strict-collection
+
 zizmor:
-	@if [ -d .github ]; then zizmor --offline --strict-collection .github; fi
+	@if [ ! -d .github ]; then :; \
+	elif [ -f scripts/check-workflows.ts ]; then $(ZIZMOR) --no-exit-codes --format=json .github | node scripts/check-workflows.ts --zizmor; \
+	else $(ZIZMOR) --min-severity=medium .github; fi
+
+# The SQL kit's migration checks, once the project has the script. MIGRATIONS names the folders.
+migrations:
+	@if [ -f scripts/check-migrations.sh ]; then sh scripts/check-migrations.sh $(MIGRATIONS); fi
+
+sqlc:
+	@if [ -f sqlc.yaml ]; then sqlc vet; fi
 
 test-shuffle: prepare
 	go test -race -shuffle=on -count=1 -timeout=$(TEST_TIMEOUT) ./...

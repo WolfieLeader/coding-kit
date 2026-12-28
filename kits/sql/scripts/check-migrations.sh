@@ -2,28 +2,46 @@
 # Standalone PostgreSQL migration checker from the SQL kit.
 #
 # Copy into your repository (for example scripts/check-migrations.sh) and run:
-#   sh scripts/check-migrations.sh [migration-dir ...]
+#   sh scripts/check-migrations.sh [option ...] [migration-dir ...]
 #
 # What it checks:
 #   1. Runs squawk with the SQL kit's decided ruleset (kits/sql/squawk.yaml),
 #      passing --assume-in-transaction unless a goose file declares
 #      "-- +goose NO TRANSACTION". A Drizzle migration
-#      (<dir>/<timestamp>_<name>/migration.sql) always runs in one transaction,
-#      where CONCURRENTLY fails, so squawk's require-concurrent-* rules are
-#      off for it.
+#      (<dir>/<timestamp>_<name>/migration.sql) runs in one transaction, where
+#      CONCURRENTLY fails, so squawk's require-concurrent-* rules are off for
+#      it, unless its first line is "-- coding-kit: no-transaction" or
+#      "-- squawk: no-transaction": your migrate job runs that file itself,
+#      outside a transaction, which Drizzle's migrator does not.
 #   2. Runs the kit's own checks (kits/sql/checks.yaml) on squawk's parse of
 #      each file: no squawk-ignore and no Down section, nothing a transaction
 #      refuses in a file that runs in one, one such statement alone in a NO
 #      TRANSACTION file, no two files with one goose version, security_invoker
-#      views, no SET EXPRESSION, no DELETE or UPDATE without a WHERE, and no
-#      table rewrite before PostgreSQL 19.
-#      Both read the statements in a DO block like any other, but not those
-#      EXECUTE runs from a string. ENABLE ROW LEVEL SECURITY and REVOKE pass on
-#      an object the same file creates: no client uses it yet.
+#      views, no SET EXPRESSION, no DELETE or UPDATE without a WHERE, no table
+#      rewrite before PostgreSQL 19, a search_path on every SECURITY DEFINER
+#      function, no grant to PUBLIC, no TRUNCATE, no new role with SUPERUSER
+#      or BYPASSRLS, no policy that opens every row to every role, no lock
+#      that stops every write to a table, and no SQL these checks cannot read.
+#      TRUNCATE ... CASCADE and ALTER ROLE are squawk's to report.
+#      Both read the statements in a DO block like any other. ENABLE ROW LEVEL
+#      SECURITY, REVOKE and ENABLE ALWAYS TRIGGER pass on an object the same
+#      file creates: no client uses it yet.
 #   3. Checks migration immutability against BASE_REF (default: origin/main,
 #      or origin/$GITHUB_BASE_REF in GitHub Actions): fails if an already-merged
 #      migration was edited or deleted, or if a new migration sorts before the
 #      latest merged migration in the same directory.
+#
+# Options, each with a variable that does the same:
+#   --exceptions <file>  MIGRATION_EXCEPTIONS_FILE=<file>
+#       Reviewed findings that pass, one a line, # for a comment:
+#         migrations/00003_x.sql | truncate | TRUNCATE drafts
+#       An entry excuses one rule on one exact statement, and fails when it
+#       excuses nothing. A file with entries is reported as SQUAWK_REPORTER=gcc.
+#   --baseline-fold      ALLOW_BASELINE_FOLD=1
+#       Passes a folder where new migrations, which sort after the merged ones,
+#       replace every one of them. For the one pull request that folds them.
+#   --history-only       HISTORY_ONLY=1
+#       Runs check 3 alone, without squawk: for migrations of another database.
 #
 # Environment variables:
 #   PG_VERSION          oldest PostgreSQL the migrations run on (default: 18.0)
@@ -54,16 +72,51 @@ SQUAWK_EXCLUDE="ban-concurrent-index-creation-in-transaction,dropping-foreign-ke
 squawk_ignore="squawk-ignore is not allowed: fix the migration, or turn the rule off in your copy of this script and say why"
 no_down="a migration has no Down section: remove it, and undo a change with a new migration that goes forward"
 transaction="this statement cannot run in a transaction: move it to a file of its own that starts with -- +goose Up and -- +goose NO TRANSACTION"
-drizzle_transaction="Drizzle's migrator runs every migration in one transaction, and PostgreSQL refuses this statement in one: write it without CONCURRENTLY, or run it outside the migrations"
-no_transaction="a NO TRANSACTION file holds SET statements and one statement that cannot run in a transaction, and nothing else: move the rest to a file goose runs in a transaction"
+drizzle_transaction="Drizzle's migrator runs every migration in one transaction, and PostgreSQL refuses this statement in one: write it without CONCURRENTLY, or give it a migration whose first line is -- coding-kit: no-transaction, which your migrate job runs outside a transaction"
+no_transaction="a NO TRANSACTION file holds SET statements and one statement that cannot run in a transaction, and nothing else: move the rest to a file that runs in a transaction"
 migration_version="two migrations in this folder have the same version: give this one a version after the folder's newest"
 table_rewrite="VACUUM FULL and CLUSTER block reads and writes for the whole rewrite: take it out of the migrations, or set PG_VERSION=19.0 and write REPACK (CONCURRENTLY) in a NO TRANSACTION file"
 postgres_19="REPACK needs PostgreSQL 19: set PG_VERSION=19.0 once every database the migrations run on is 19"
 set_expression="SET EXPRESSION changes what existing clients read: add a new generated column with the new expression and move the readers to it"
 view_security_invoker="set security_invoker = true on the view, WITH (security_invoker = true) before AS in CREATE VIEW, so it enforces the caller's permissions and row-level security"
 all_rows="this changes every row of the table: add a WHERE, or write WHERE true when every row is meant"
+definer_search_path="a SECURITY DEFINER function runs with its owner's rights and its caller's search_path: write SET search_path = '' on the function, and name the schema of all it uses"
+grant_to_public="PUBLIC is every role, also the ones made later: grant to the roles that need it"
+truncate_message="TRUNCATE empties the table past row-level security and its DELETE triggers: write DELETE with a WHERE, or WHERE true when every row is meant"
+role_bypasses_rls="a role with SUPERUSER or BYPASSRLS reads and writes every row whatever the policies say: write a policy for the role instead"
+open_rls_policy="this policy opens every row to every role, for more than reading: write the condition a row must meet, or name the one role that needs every row in TO, and write FOR SELECT when anyone may read the table"
+locks_whole_table="every write to the table waits until the migration commits, and in ACCESS EXCLUSIVE mode, the default, every read too: let each statement take the lock it needs, and make an UNLOGGED table as a new one"
+unread_sql="these checks cannot see what this runs or shows: write a DO block's statements out in PL/pgSQL, with no EXECUTE and no U&'' string, a trigger instead of a rule, and a view with security_invoker = true or a table instead of a materialized view"
 
-if ! command -v squawk >/dev/null 2>&1; then
+while [ "$#" -gt 0 ]; do
+	case $1 in
+	--exceptions)
+		if [ "$#" -lt 2 ]; then
+			echo "error: --exceptions needs a file" >&2
+			exit 1
+		fi
+		MIGRATION_EXCEPTIONS_FILE=$2
+		shift
+		;;
+	--baseline-fold) ALLOW_BASELINE_FOLD=1 ;;
+	--history-only) HISTORY_ONLY=1 ;;
+	-*)
+		echo "error: unknown option: $1" >&2
+		exit 1
+		;;
+	*) break ;;
+	esac
+	shift
+done
+exceptions=${MIGRATION_EXCEPTIONS_FILE:-}
+fold=${ALLOW_BASELINE_FOLD:-0}
+history_only=${HISTORY_ONLY:-0}
+
+if [ "$history_only" = 1 ] && [ "${SKIP_HISTORY_CHECK:-0}" = 1 ]; then
+	echo "error: HISTORY_ONLY and SKIP_HISTORY_CHECK leave nothing to check" >&2
+	exit 1
+fi
+if [ "$history_only" != 1 ] && ! command -v squawk >/dev/null 2>&1; then
 	echo "error: squawk is not installed (see kits/repo/tools/tools.tsv for the pinned release)" >&2
 	exit 1
 fi
@@ -76,11 +129,9 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 all_files="$work/all_files.txt"
-in_tx_files="$work/in_tx.txt"
-no_tx_files="$work/no_tx.txt"
 : >"$all_files"
-: >"$in_tx_files"
-: >"$no_tx_files"
+: >"$work/entries"
+: >"$work/used"
 
 for dir in "$@"; do
 	clean_dir=$(printf '%s\n' "$dir" | sed 's|^\./||; s|/*$||')
@@ -101,6 +152,35 @@ sort -u "$all_files" -o "$all_files"
 
 failed=0
 major=${PG_VERSION%%.*}
+
+# The reviewed exceptions, each as its line, migration, rule and statement.
+if [ -n "$exceptions" ] && [ "$history_only" != 1 ]; then
+	if [ ! -f "$exceptions" ]; then
+		echo "error: exceptions file not found: $exceptions" >&2
+		exit 1
+	fi
+	awk -v entries="$work/entries" -v name="$exceptions" '
+		/^[ \t\r]*(#|$)/ { next }
+		{
+			at = index($0, "|")
+			rest = substr($0, at + 1)
+			end = index(rest, "|")
+			part[1] = at ? substr($0, 1, at - 1) : ""
+			part[2] = end ? substr(rest, 1, end - 1) : ""
+			part[3] = substr(rest, end + 1)
+			for (i = 1; i <= 3; i++) {
+				gsub(/[ \t\r]+/, " ", part[i])
+				gsub(/^ | $/, "", part[i])
+			}
+			sub(/^\.\//, "", part[1])
+			sub(/ ?;$/, "", part[3])
+			if (part[1] == "" || part[2] == "" || part[3] == "") {
+				printf "%s:%d: want <migration> | <rule> | <statement>\n", name, NR
+				bad = 1
+			} else print NR "\t" part[1] "\t" part[2] "\t" part[3] >entries
+		}
+		END { exit bad }' "$exceptions" || failed=1
+fi
 
 # annotations prints the lines of a file's NO TRANSACTION and Down
 # annotations, 0 for none, read as goose v3.30.2 reads them: any line that
@@ -146,11 +226,40 @@ text='
 # unwrap prints a file with each DO block replaced by the statements in it
 # that change the schema or its rows, each at its own place:
 #   DO $$ BEGIN DROP TABLE a; END $$;   ->   DO'';       DROP TABLE a;
+# It writes where each DO block it cannot read, one in another language or in
+# Unicode escapes, and each EXECUTE of a string starts and ends to dynamics.
 unwrap() {
-	# The blocks' bodies alone, for squawk to split into words.
 	LC_ALL=C awk -v file="$1" "$text"'
+		function flush() {
+			if (unread) print began "\t" ended
+			unread = 0
+		}
 		BEGIN { src = slurp(file) }
-		/^  [A-Z_]+@/ { block = $1 ~ /^DO@/ }
+		/^  [A-Z_]+@/ {
+			flush()
+			block = $1 ~ /^DO@/
+			began = span($1)
+			ended = at[2]
+		}
+		!block { next }
+		/^    [A-Z_]+@/ { language = $1 ~ /^DO_LANGUAGE@/ }
+		/^    SEMICOLON@/ { ended = span($1) }
+		/^      UNICODE_ESC_STRING@/ { unread = 1 }
+		language && /^      (LANGUAGE_REF|LITERAL)@/ {
+			from = span($1)
+			if (tolower(substr(src, from + 1, at[2] - from)) !~ /^["\047]?(plpgsql|sql)["\047]?$/) unread = 1
+		}
+		END { flush() }' "$work/parse" >"$work/dynamics"
+	# The bodies of the other blocks alone, for squawk to split into words.
+	LC_ALL=C awk -v file="$1" -v dynamics="$work/dynamics" "$text"'
+		BEGIN {
+			src = slurp(file)
+			while ((getline line <dynamics) > 0) {
+				sub(/\t.*/, "", line)
+				unread[line] = 1
+			}
+		}
+		/^  [A-Z_]+@/ { block = $1 ~ /^DO@/ && !(span($1) in unread) }
 		block && $1 ~ /^(DOLLAR_QUOTED_|ESC_)?STRING@/ {
 			from = span($1)
 			body = substr(src, from + 1, at[2] - from)
@@ -178,7 +287,7 @@ unwrap() {
 			printf "%s", src
 		}' "$work/parse" >"$work/bodies.sql"
 	squawk --pg-version "$PG_VERSION" --debug parse "$work/bodies.sql" >"$work/words"
-	LC_ALL=C awk -v file="$1" -v bodies="$work/bodies.sql" "$text"'
+	LC_ALL=C awk -v file="$1" -v bodies="$work/bodies.sql" -v dynamics="$work/dynamics" "$text"'
 		BEGIN {
 			src = slurp(file)
 			body = slurp(bodies)
@@ -196,6 +305,11 @@ unwrap() {
 			from = span($1)
 			word = toupper(substr($2, 2, length($2) - 2))
 		}
+		dynamic {
+			if (word != ";" && word != "LOOP") next
+			print executed "\t" from >>dynamics
+			dynamic = 0
+		}
 		inside {
 			# PL/pgSQL keeps what a statement returns, or loops over it.
 			if (word == "(") deep++
@@ -208,7 +322,12 @@ unwrap() {
 			first = 1
 			next
 		}
-		first && $1 ~ /^(ALTER|CLUSTER|CREATE|DELETE|DROP|MERGE|REINDEX|REVOKE|TRUNCATE|UPDATE|WITH)_KW@/ {
+		$1 ~ /^EXECUTE_KW@/ && (first || last ~ /^(FOR|QUERY)$/) {
+			executed = from
+			dynamic = 1
+			next
+		}
+		first && $1 ~ /^(ALTER|CLUSTER|CREATE|DELETE|DROP|GRANT|LOCK|MERGE|REINDEX|REVOKE|TRUNCATE|UPDATE|WITH)_KW@/ {
 			start = from
 			inside = 1
 			deep = selects = 0
@@ -222,9 +341,10 @@ unwrap() {
 		END { printf "%s", src }' "$work/parse" "$work/words"
 }
 
-# settled prints a file without its ENABLE and FORCE ROW LEVEL SECURITY and
-# its REVOKE on an object it creates itself, for squawk, which reports them as
-# a change for clients that object does not have yet.
+# settled prints a file without its ENABLE and FORCE ROW LEVEL SECURITY, its
+# REVOKE and its ENABLE ALWAYS TRIGGER on an object it creates itself, for
+# squawk, which reports them as a change for clients that object does not have
+# yet.
 settled() {
 	LC_ALL=C awk -v file="$1" "$text"'
 		BEGIN { src = slurp(file) }
@@ -247,6 +367,7 @@ settled() {
 			begin = span($1)
 			end = at[2]
 			named = objects = 0
+			trigger = ""
 			next
 		}
 		statement ~ /^CREATE_(TABLE|TABLE_AS|VIEW|MATERIALIZED_VIEW|SEQUENCE|FUNCTION|PROCEDURE|SCHEMA|TYPE)@/ && !named {
@@ -256,17 +377,27 @@ settled() {
 				created[key($1)] = 1
 			}
 		}
+		statement ~ /^CREATE_TRIGGER@/ {
+			if ($1 ~ /^OR_REPLACE@/) named = 1
+			if ($1 ~ /^TRIGGER@/) trigger = key($1)
+			if ($1 ~ /^RELATION_NAME_REF@/ && !named) {
+				named = 1
+				created[trigger " on " key($1)] = 1
+			}
+		}
 		statement ~ /^ALTER_TABLE@/ {
-			if ($1 ~ /^TABLE_NAME_REF@/) refer($1)
-			if (/^    [A-Z_]+@/ && $2 == "" && $1 !~ /^(TABLE_RELATION_NAME|IF_EXISTS|ENABLE_RLS|FORCE_RLS)@/) other = 1
+			if ($1 ~ /^TABLE_NAME_REF@/) table = key($1)
+			if ($1 ~ /^(ENABLE|FORCE)_RLS@/) refer(table)
+			if ($1 ~ /^TRIGGER_REF@/) refer(key($1) " on " table)
+			if (/^    [A-Z_]+@/ && $2 == "" && $1 !~ /^(TABLE_RELATION_NAME|IF_EXISTS|ENABLE_RLS|FORCE_RLS|ENABLE_ALWAYS_TRIGGER)@/) other = 1
 		}
 		statement ~ /^REVOKE@/ {
 			if (/^    [A-Z_]+@/) objects = $1 ~ /^ON_PRIVILEGE_OBJECTS_CLAUSE@/
-			if (objects && $1 ~ /^([A-Z]+_NAME|SCHEMA|SEQUENCE)_REF@/) refer($1)
+			if (objects && $1 ~ /^([A-Z]+_NAME|SCHEMA|SEQUENCE)_REF@/) refer(key($1))
 		}
-		function refer(node) {
+		function refer(object) {
 			names = 1
-			if (!(key(node) in created)) other = 1
+			if (!(object in created)) other = 1
 		}
 		END {
 			flush()
@@ -275,13 +406,17 @@ settled() {
 }
 
 # statements runs the checks on squawk's parse of a file's Up section, one
-# node or token a line, where a statement is a node of the first depth.
+# node or token a line, where a statement is a node of the first depth. It
+# prints each finding for excuse.
 statements() {
 	LC_ALL=C awk -v file="$1" -v notx="$2" -v down="$3" -v major="$major" \
 		-v m_transaction="$transaction" -v m_no_transaction="$no_transaction" \
 		-v drizzle="$4" -v m_drizzle_transaction="$drizzle_transaction" \
 		-v m_table_rewrite="$table_rewrite" -v m_postgres_19="$postgres_19" \
-		-v m_set_expression="$set_expression" -v m_view="$view_security_invoker" -v m_all_rows="$all_rows" '
+		-v m_set_expression="$set_expression" -v m_view="$view_security_invoker" -v m_all_rows="$all_rows" \
+		-v m_definer="$definer_search_path" -v m_public="$grant_to_public" \
+		-v m_truncate="$truncate_message" -v m_bypass="$role_bypasses_rls" -v m_open="$open_rls_policy" \
+		-v m_locks="$locks_whole_table" -v m_unread="$unread_sql" -v dynamics="$work/dynamics" '
 		BEGIN {
 			while ((getline text <file) > 0) {
 				lines++
@@ -289,8 +424,18 @@ statements() {
 				offset += length(text) + 1
 			}
 		}
+		# report names the statement the check is reading, from began to ended.
 		function report(at, rule, message) {
-			printf "%s:%d: %s: %s\n", file, at, rule, message
+			printf "%s\t%s\t%s\t%s:%d: %s: %s\n", began, ended, rule, file, at, rule, message
+		}
+		# ident reads an identifier as PostgreSQL does: in lower case, unless it is quoted.
+		function ident(name) {
+			name = $0
+			sub(/^[^"]*"/, "", name)
+			sub(/"$/, "", name)
+			if (!sub(/^\\"/, "", name)) return tolower(name)
+			sub(/\\"$/, "", name)
+			return name
 		}
 		function line_at(from, at) {
 			for (at = lines; at > 1 && start[at] > from; at--)
@@ -314,17 +459,28 @@ statements() {
 			if (notx && kind !~ /^(SET|RESET)(_|$)/) {
 				work++
 				workline = line
+				workbegan = began
+				workended = ended
 				workoutside = outside
 			}
 			if (setexpression) report(line, "set-expression", m_set_expression)
 			if ((kind == "CREATE_VIEW" && invoker != "on") || (kind == "ALTER_TABLE" && invoker == "off")) report(line, "view-security-invoker", m_view)
 			if (major < 19 && kind == "REPACK") report(line, "postgres-19", m_postgres_19)
 			if (major < 19 && (kind == "CLUSTER" || (kind == "VACUUM" && full))) report(line, "table-rewrite", m_table_rewrite)
+			if (kind ~ /^CREATE_(FUNCTION|PROCEDURE)$/ && definer && !pinned) report(line, "definer-search-path", m_definer)
+			if (public) report(line, "grant-to-public", m_public)
+			if (kind == "TRUNCATE" && !cascade) report(line, "truncate", m_truncate)
+			if (bypass && kind ~ /^CREATE_/) report(line, "role-bypasses-rls", m_bypass)
+			if (kind == "CREATE_POLICY" && always && everyone && !reads && !restrictive) report(line, "open-rls-policy", m_open)
+			if ((kind == "LOCK" && !shares) || (kind == "ALTER_TABLE" && logged)) report(line, "locks-whole-table", m_locks)
+			if (kind ~ /^CREATE_(RULE|MATERIALIZED_VIEW)$/) report(line, "unread-sql", m_unread)
 			kind = ""
 		}
 		NF == 1 {
 			match($0, /^ */)
 			leave(RLENGTH)
+			up[RLENGTH] = $1
+			sub(/@.*/, "", up[RLENGTH])
 			if ($1 ~ /^WHERE_/ && writes && RLENGTH == depth[writes] + 2) some[writes] = 1
 			if ($1 ~ /^(DELETE|UPDATE)@/) {
 				depth[++writes] = RLENGTH
@@ -339,15 +495,54 @@ statements() {
 			split($1, node, "@")
 			if (node[1] == "WHITESPACE" || node[1] == "COMMENT") next
 			kind = node[1]
-			split(node[2], span, ".")
-			line = line_at(span[1] + 0)
+			split(node[2], span, /\.\./)
+			began = span[1]
+			ended = span[2]
+			line = line_at(began + 0)
+			definer = pinned = public = bypass = logged = shares = cascade = 0
+			always = reads = restrictive = 0
+			everyone = 1 # A policy with no TO is for PUBLIC.
 			concurrent = whole = full = setexpression = watch = 0
 			invoker = previous = options = ""
 			next
 		}
-		kind == "" || NF < 2 { next }
+		kind == "" { next }
+		$1 ~ /^SECURITY_DEFINER_FUNC_OPTION@/ { definer = 1 }
+		$1 ~ /^SET_SCHEMA_VALUE@/ { pinned = 1 }
+		$1 ~ /^SET_(UN)?LOGGED@/ { logged = 1 }
+		# The modes that let others write: the rest conflict with the ROW EXCLUSIVE lock of every write.
+		$1 ~ /^(ACCESS_SHARE|ROW_SHARE|ROW_EXCLUSIVE|SHARE_UPDATE_EXCLUSIVE)@/ { shares = 1 }
+		$1 ~ /^CASCADE@/ { cascade = 1 }
+		$1 ~ /^POLICY_ROLES@/ { everyone = 0 }
+		$1 ~ /^POLICY_COMMAND_SELECT@/ { reads = 1 }
+		NF < 2 { next }
 		{ split($1, token, "@") }
 		token[1] == "WHITESPACE" || token[1] == "COMMENT" { next }
+		# The ; is no part of the statement an exception names.
+		/^    SEMICOLON@/ { ended = token[2] + 0 }
+		token[1] == "IDENT" {
+			match($0, /^ */)
+			if (up[RLENGTH - 6] == "CONFIG_PARAMETER_REF") {
+				# The end of a dotted name, app.search_path, is a setting of an application.
+				parameter = previous == "DOT" ? "" : tolower(ident())
+				if (parameter == "search_path") pinned = 1
+			}
+			if (up[RLENGTH - 2] == "ROLE_OPTION_GENERIC" && ident() ~ /^(superuser|bypassrls)$/) bypass = 1
+			if (up[RLENGTH - 2] == "AS_POLICY_TYPE" && ident() == "restrictive") restrictive = 1
+			if (up[RLENGTH - 6] == "ROLE_REF_LIST" && up[RLENGTH - 8] ~ /^GRANT/ && ident() == "public") public = 1
+			if (up[RLENGTH - 8] == "POLICY_ROLES" && ident() == "public") everyone = 1
+		}
+		token[1] == "TRUE_KW" {
+			# USING (true) or WITH CHECK (true), in any number of brackets.
+			match($0, /^ */)
+			for (deep = RLENGTH - 4; up[deep] == "PAREN_EXPR"; deep -= 2) continue
+			if (up[deep] ~ /^(USING|WITH_CHECK)_EXPR_CLAUSE$/) always = 1
+		}
+		token[1] == "DEFAULT_KW" && parameter == "search_path" {
+			# SET search_path TO DEFAULT takes the setting off the function.
+			match($0, /^ */)
+			if (up[RLENGTH - 2] == "TO_CONFIG_VALUE") pinned = 0
+		}
 		token[1] == "CONCURRENTLY_KW" { concurrent = 1 }
 		token[1] ~ /^(SYSTEM|DATABASE|SCHEMA)_KW$/ { whole = 1 }
 		token[1] == "FULL_KW" { full = 1 }
@@ -372,7 +567,17 @@ statements() {
 		END {
 			leave(0)
 			flush()
+			while ((getline text <dynamics) > 0) {
+				split(text, span, "\t")
+				began = span[1]
+				ended = span[2]
+				line = line_at(began + 0)
+				if (!(down && line > down)) report(line, "unread-sql", m_unread)
+			}
+			began = workbegan
+			ended = workended
 			if (notx && work != 1) {
+				began = ended = ""
 				report(notx, "no-transaction", "the file holds " work + 0 " statements other than SET: " m_no_transaction)
 			} else if (notx && !workoutside) {
 				report(workline, "no-transaction", "this statement can run in a transaction: " m_no_transaction)
@@ -380,10 +585,69 @@ statements() {
 		}' "$work/parse"
 }
 
+# located gives each line of squawk's gcc report the form of a finding of
+# statements: the statement it is in, its rule and its text. squawk v2.77.0
+# counts lines and columns from 0; editors and this script count from 1.
+located() {
+	LC_ALL=C awk -v parse="$work/parse" -v file="$1" "$text"'
+		BEGIN {
+			src = slurp(file)
+			while ((getline text <parse) > 0) {
+				if (text !~ /^  [A-Z_]+@/) {
+					if (text ~ /^    SEMICOLON@/) to[count] = span(text)
+					continue
+				}
+				from[++count] = span(text)
+				to[count] = at[2]
+			}
+			lines = split(src, line, "\n")
+			for (i = 1; i <= lines; i++) {
+				start[i] = offset
+				offset += length(line[i]) + 1
+			}
+		}
+		match($0, /:[0-9]+:[0-9]+: /) {
+			split(substr($0, RSTART + 1, RLENGTH - 3), place, ":")
+			said = substr($0, RSTART + RLENGTH)
+			$0 = substr($0, 1, RSTART) (place[1] + 1) ":" (place[2] + 1) ": " said
+			split(said, word, " ")
+			offset = start[place[1] + 1] + place[2]
+			for (i = count; i > 1 && from[i] > offset; i--) continue
+			print from[i] "\t" to[i] "\t" word[2] "\t" $0
+			next
+		}
+		{ print "\t\t\t" $0 }'
+}
+
+# excuse prints the text of each finding that no reviewed exception names, and
+# notes the lines of the exceptions that name one.
+excuse() {
+	LC_ALL=C awk -F '\t' -v file="$1" -v allowed="$work/allowed" -v used="$work/used" "$text"'
+		BEGIN {
+			src = slurp(file)
+			while ((getline text <allowed) > 0) {
+				split(text, entry, "\t")
+				if (!((entry[3], entry[4]) in at_line)) at_line[entry[3], entry[4]] = entry[1]
+			}
+		}
+		{
+			statement = substr(src, $1 + 1, $2 - $1)
+			gsub(/[ \t\r\n]+/, " ", statement)
+			gsub(/^ | $/, "", statement)
+			if ($2 != "" && ($3, statement) in at_line) print at_line[$3, statement] >>used
+			else print substr($0, length($1 $2 $3) + 4)
+		}'
+}
+
 finding() {
 	printf '%s:%s: %s: %s\n' "$1" "$2" "$3" "$4"
 	failed=1
 }
+
+lint_files=$all_files
+if [ "$history_only" = 1 ]; then
+	lint_files=/dev/null
+fi
 
 while IFS= read -r file; do
 	ignore=$(awk '/squawk-ignore/ { print NR; exit }' "$file")
@@ -395,9 +659,9 @@ while IFS= read -r file; do
 	down=${marks#* }
 	drizzle=0
 	case $file in */migration.sql)
-		# Drizzle's migrator reads no goose annotation.
+		# Drizzle's migrator reads no goose annotation, and this mark is the kit's.
 		drizzle=1
-		notx=0
+		notx=$(awk 'NR == 1 { sub(/[ \t\r]+$/, ""); marked = /^-- (coding-kit|squawk): no-transaction$/ } END { print marked + 0 }' "$file")
 		;;
 	esac
 	if [ "$down" -gt 0 ]; then
@@ -411,11 +675,14 @@ while IFS= read -r file; do
 	esac
 	squawk --pg-version "$PG_VERSION" --debug parse "$path" >"$work/parse"
 	cat "$path" >"$work/file.sql"
+	: >"$work/dynamics"
+	awk -F '\t' -v file="$file" '$2 == file' "$work/entries" >"$work/allowed"
 	if grep '^  DO@' "$work/parse" >/dev/null; then
 		unwrap "$path" >"$work/file.sql"
 		squawk --pg-version "$PG_VERSION" --debug parse "$work/file.sql" >"$work/parse"
 	fi
-	own=$(statements "$file" "$notx" "$down" "$drizzle")
+	statements "$file" "$notx" "$down" "$drizzle" >"$work/findings"
+	own=$(excuse "$path" <"$work/findings")
 	if [ -n "$own" ]; then
 		printf '%s\n' "$own"
 		failed=1
@@ -423,7 +690,7 @@ while IFS= read -r file; do
 
 	tx=--assume-in-transaction
 	exclude=$SQUAWK_EXCLUDE
-	if [ "$drizzle" -eq 1 ]; then
+	if [ "$drizzle" -eq 1 ] && [ "$notx" -eq 0 ]; then
 		exclude="$exclude,require-concurrent-index-creation,require-concurrent-index-deletion,require-concurrent-partition-detach,require-concurrent-reindex"
 	fi
 	if [ "$notx" -gt 0 ]; then
@@ -435,26 +702,42 @@ while IFS= read -r file; do
 		fi
 	fi
 	settled "$work/file.sql" >"$work/lint.sql"
+	reporter=$SQUAWK_REPORTER
+	if [ -s "$work/allowed" ]; then
+		reporter=gcc
+	fi
+	status=0
 	report=$(squawk \
 		--config /dev/null \
 		--pg-version "$PG_VERSION" \
-		--reporter "$SQUAWK_REPORTER" \
+		--reporter "$reporter" \
 		"$tx" \
 		--include "$SQUAWK_INCLUDE" \
 		--exclude "$exclude" \
-		--stdin-filepath="$file" <"$work/lint.sql") || failed=1
-	if [ "$SQUAWK_REPORTER" = gcc ]; then
-		# squawk v2.77.0's gcc report counts lines and columns from 0; editors
-		# and this script's own findings count from 1.
-		report=$(printf '%s\n' "$report" | awk 'match($0, /:[0-9]+:[0-9]+: /) {
-			split(substr($0, RSTART + 1, RLENGTH - 3), at, ":")
-			$0 = substr($0, 1, RSTART) (at[1] + 1) ":" (at[2] + 1) substr($0, RSTART + RLENGTH - 2)
-		} { print }')
+		--stdin-filepath="$file" <"$work/lint.sql") || status=1
+	if [ "$reporter" = gcc ] && [ -n "$report" ]; then
+		printf '%s\n' "$report" >"$work/report"
+		located "$work/file.sql" <"$work/report" >"$work/findings"
+		report=$(excuse "$path" <"$work/findings")
+		if [ -z "$report" ]; then
+			status=0
+		fi
+	fi
+	if [ "$status" -ne 0 ]; then
+		failed=1
 	fi
 	if [ -n "$report" ]; then
 		printf '%s\n' "$report"
 	fi
-done <"$all_files"
+done <"$lint_files"
+
+# An exception that names no finding is gone from the migrations, or was never right.
+while IFS='	' read -r line _; do
+	if ! grep -x "$line" "$work/used" >/dev/null; then
+		echo "$exceptions:$line: this exception names no finding: remove it, or correct its migration, rule or statement"
+		failed=1
+	fi
+done <"$work/entries"
 
 # goose reads a version from the number before the first underscore of a file
 # name, so 001_a.sql and 1_b.sql share version 1, and it refuses such a folder.
@@ -471,7 +754,7 @@ LC_ALL=C awk '{
 		for (key in count)
 			for (i = 1; count[key] > 1 && i <= count[key]; i++)
 				print name[key, i]
-	}' "$all_files" | sort >"$work/versions"
+	}' "$lint_files" | sort >"$work/versions"
 while IFS= read -r file; do
 	finding "$file" 1 migration-version "$migration_version"
 done <"$work/versions"
@@ -503,6 +786,41 @@ order() {
 sql_blobs() {
 	git -c core.quotePath=false ls-tree -r --full-tree "$1" -- "${2:-.}" >"$work/tree" || return 1
 	awk -F '\t' '$1 ~ / blob / && $2 ~ /\.sql$/ { split($1, meta, " "); print $2 "\t" meta[3] }' "$work/tree"
+}
+
+# folded prints the merged migrations of each folder that new ones replace, and
+# says of a folder that lost only some of them, or has nothing new, why it is
+# no baseline fold.
+folded() {
+	order <"$work/current" >"$work/current_order"
+	awk -F '\t' -v base="$BASE_REF" -v merged="$work/merged" -v current="$work/current" '
+		BEGIN {
+			while ((getline name <merged) > 0) {
+				sub(/\t.*/, "", name)
+				was[name] = 1
+			}
+			while ((getline name <current) > 0) is[name] = 1
+		}
+		NR == FNR {
+			if (!($3 in seen)) {
+				seen[$3] = 1
+				if (!($3 in was)) ahead[$1] = $3
+				else if ($3 in is) kept[$1] = $3
+				else gone[$1] = gone[$1] $3 "\n"
+			}
+			next
+		}
+		!($3 in seen) { added[$1] = 1 }
+		END {
+			for (folder in gone) {
+				why = ""
+				if (folder in kept) why = kept[folder] " is still there, and a baseline replaces every merged migration"
+				else if (!(folder in added)) why = "no new migration replaces the ones removed"
+				else if (folder in ahead) why = base " also has " ahead[folder] ": merge it, and fold it too"
+				if (why == "") printf "%s", gone[folder]
+				else print folder ": not a baseline fold: " why | "cat >&2"
+			}
+		}' "$work/merged_order" "$work/current_order"
 }
 
 check_history() {
@@ -544,8 +862,16 @@ check_history() {
 	done
 	sort -u "$work/merged" -o "$work/merged"
 
+	cut -f1 "$work/merged" "$work/latest" | order >"$work/merged_order"
+	: >"$work/folded"
+	if [ "$fold" = 1 ]; then
+		folded >"$work/folded"
+	fi
+
 	while IFS='	' read -r merged hash; do
-		if [ ! -f "$top/$merged" ]; then
+		if grep -Fxe "$merged" "$work/folded" >/dev/null; then
+			continue
+		elif [ ! -f "$top/$merged" ]; then
 			echo "$merged: removed, but $BASE_REF already has it; add a new forward migration instead" >&2
 			failed=1
 		elif [ "$(git hash-object "$top/$merged")" != "$hash" ]; then
@@ -558,7 +884,6 @@ check_history() {
 	# BASE_REF too: goose refuses one older than the database's newest
 	# (up.go), and Drizzle's migrator runs it after the newer ones, an order a
 	# fresh database never sees (migrator.utils.js, getMigrationsToRun).
-	cut -f1 "$work/merged" "$work/latest" | order >"$work/merged_order"
 	cut -f1 "$work/merged" "$work/latest" | sort -u | comm -13 - "$work/current" | order |
 		awk -F '\t' -v base="$BASE_REF" 'NR == FNR { if (!($1 in last) || $2 > last[$1]) { last[$1] = $2; name[$1] = $3 } next }
 			($1 in last) && $2 <= last[$1] {

@@ -1,5 +1,4 @@
--- Views that check the caller's permissions and row-level security, and a
--- materialized view, which has no security_invoker option.
+-- Views that check the caller's permissions and row-level security.
 -- +goose Up
 SET LOCAL lock_timeout = '1s';
 SET LOCAL statement_timeout = '5s';
@@ -9,5 +8,3 @@ CREATE OR REPLACE VIEW open_orders WITH (security_invoker = on) AS
 SELECT id FROM orders WHERE status = 'open';
 CREATE VIEW paid_orders WITH (security_invoker) AS
 SELECT id FROM orders WHERE status = 'paid';
-CREATE MATERIALIZED VIEW daily_orders AS
-SELECT count(*) AS n FROM orders;

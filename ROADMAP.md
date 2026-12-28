@@ -142,7 +142,7 @@ First check whether `kube-linter`, TFLint, Trivy or `hadolint` has it. A rule en
 - [ ] **Kubernetes, the rest:** a namespace with `pod-security.kubernetes.io/enforce: privileged`, and a values file outside the chart
 - [ ] **Terraform:** a GitHub OIDC trust with a wildcard (`repo:acme/*`), a public bucket, and `0.0.0.0/0` to a database port
 - [ ] **Docker:** `ports:` in Compose that open on every address, `cap_add: [SYS_ADMIN]`, and a byte order mark before `# syntax=`
-- [ ] **SQL:** `CREATE POLICY … USING (true)`, `SECURITY DEFINER` without a fixed `search_path`, and `set_config(…, false)` for a tenant, which stays on a pooled connection
+- [ ] **SQL:** `set_config(…, false)` for a tenant, which stays on a pooled connection
 
 ### Agent settings and supply chain
 
