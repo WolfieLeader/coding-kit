@@ -1,6 +1,6 @@
 # Opengrep rules
 
-The two rules in [`request-input.yaml`](../opengrep/request-input.yaml). They follow what a user sends through functions and files, to the call that misuses it. An Oxlint rule can't, because it reads one file at a time.
+The three rules in [`request-input.yaml`](../opengrep/request-input.yaml). They follow what a user sends through functions and files, to the call that misuses it. An Oxlint rule can't, because it reads one file at a time.
 
 Each example is a case that `opengrep test` runs. The [README](../README.md#opengrep-taint-rules-) says how to run them, and what counts as input.
 
@@ -17,7 +17,7 @@ function proxy(target: string) {
 app.get("/proxy", (c) => proxy(c.req.query("url") ?? ""));
 ```
 
-✅ Check the host against a list:
+✅ Check the host against a list. To refuse one address (`if (url.hostname === "169.254.169.254")`) is no check: a thousand others are left.
 
 ```ts
 app.get("/checked", async (c) => {
@@ -52,3 +52,31 @@ app.get("/checked-file", async (c) => {
   return c.body(await readFile(file));
 });
 ```
+
+## coding-kit.sql-injection
+
+A value that is part of the text of a query can end that text and add its own. `' OR 1=1 --` then reads every row.
+
+❌ The query is built in another function, with the value in it:
+
+```ts
+function orderById(id: string) {
+  return "SELECT * FROM orders WHERE id = '" + id + "'";
+}
+app.get("/orders/:id", async (c) => {
+  const { rows } = await pool.query(orderById(c.req.param("id")));
+  return c.json(rows);
+});
+```
+
+✅ Send the value beside the text:
+
+```ts
+const orderQuery = (id: string) => ({ text: "SELECT id FROM orders WHERE id = $1", values: [id] });
+app.get("/bound/:id", async (c) => {
+  const { rows } = await pool.query(orderQuery(c.req.param("id")));
+  return c.json(rows);
+});
+```
+
+A column or a direction can't go beside the text: take it from a list you wrote (`ORDERS[sort] ?? "id"`), or check it with `COLUMNS.has(sort)`. A tag such as Drizzle's `` sql`…` `` sends its values beside the text, and `sql.raw(…)` doesn't. Two gaps: `db.execute(build(input))` is not reported, because such a function nearly always returns a bound query, and a helper in another file is only read with `--enable-interfile`.

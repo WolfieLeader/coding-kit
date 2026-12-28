@@ -333,6 +333,11 @@ app.get("/narrowed/:id", async (c) => {
   return c.body(await readFile(path.join("/srv/files", body["file"])));
 });
 
+app.get("/resolved/:name", async (c) => {
+  // ok: coding-kit.path-traversal
+  return c.body(await readFile(await resolveInside("/srv/files", c.req.param("name"))));
+});
+
 app.get("/slug/:slug", async (c) => {
   const slug = c.req.param("slug");
   if (!/^[a-z0-9-]{1,64}$/.test(slug)) return c.notFound();
@@ -430,3 +435,239 @@ type Handlers = {
     f: (args: { params: { id: string; url: string }; query: { url: string }; payload: { url: string } }) => unknown,
   ): Handlers;
 };
+
+app.get("/assigned-host", (c) => {
+  const url = new URL("https://rates.example.com/v1/latest");
+  const host = c.req.query("host") ?? "";
+  Object.assign(url, { host });
+  // ruleid: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/assigned-hostname", (c) => {
+  const url = new URL("https://rates.example.com/v1/latest");
+  Object.assign(url, { protocol: "https:", hostname: c.req.query("host") });
+  // ruleid: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/assigned-body", async (c) => {
+  const url = new URL("https://rates.example.com/v1/latest");
+  const parts = await c.req.json();
+  Object.assign(url, parts);
+  // ruleid: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/assigned-path", (c) => {
+  const url = new URL("https://rates.example.com/v1/latest");
+  Object.assign(url, { pathname: c.req.query("path"), search: c.req.query("search") });
+  // ok: coding-kit.ssrf
+  return fetch(url);
+});
+
+// One refused host leaves every other one: `localhost`, `10.0.0.1` and `[::ffff:a9fe:a9fe]`, which is the same address.
+app.get("/one-refused", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (url.hostname === "169.254.169.254") return c.text("not allowed", 400);
+  // ruleid: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/two-refused", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (url.hostname === "169.254.169.254" || url.hostname === "localhost") {
+    return c.text("not allowed", 400);
+  }
+  // ruleid: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/refused-throws", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (url.host === "169.254.169.254") {
+    throw new Error("not allowed");
+  }
+  // ruleid: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/refused-around", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (url.hostname !== "169.254.169.254") {
+    // ruleid: coding-kit.ssrf
+    return fetch(url);
+  }
+  return c.text("not allowed", 400);
+});
+
+app.get("/refused-text", (c) => {
+  const target = c.req.query("u") ?? "";
+  if (new URL(target).hostname === "169.254.169.254") return c.text("not allowed", 400);
+  // ruleid: coding-kit.ssrf
+  return fetch(target);
+});
+
+app.get("/one-allowed", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (url.hostname !== "hooks.example.com") return c.text("not allowed", 400);
+  // ok: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/one-allowed-around", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (url.hostname === "hooks.example.com") {
+    // ok: coding-kit.ssrf
+    return fetch(url);
+  }
+  return c.text("not allowed", 400);
+});
+
+app.get("/refused-and-allowed", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (url.hostname === "old.example.com") return c.text("gone", 410);
+  if (!ALLOWED_HOSTS.has(url.hostname)) return c.text("not allowed", 400);
+  // ok: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/allowed-else", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (!ALLOWED_HOSTS.has(url.hostname)) {
+    return c.text("not allowed", 400);
+  } else {
+    // ok: coding-kit.ssrf
+    return fetch(url);
+  }
+});
+
+app.get("/one-allowed-else", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (url.origin !== PARTNER) {
+    return c.text("not allowed", 400);
+  } else {
+    // ok: coding-kit.ssrf
+    return fetch(url);
+  }
+});
+
+app.get("/own-domain", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (url.protocol !== "https:" || !url.hostname.endsWith(".example.com")) return c.text("not allowed", 400);
+  // ok: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/checked-around", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (isAllowedHost(url.hostname)) {
+    // ok: coding-kit.ssrf
+    return fetch(url);
+  }
+  return c.text("not allowed", 400);
+});
+
+app.get("/allowed-text", (c) => {
+  const target = c.req.query("u") ?? "";
+  if (new URL(target).hostname !== "hooks.example.com") return c.text("not allowed", 400);
+  // ok: coding-kit.ssrf
+  return fetch(target);
+});
+
+declare const db: Database;
+declare const pool: Pool;
+declare const COLUMNS: Set<string>;
+declare const ORDERS: Record<string, string>;
+
+// The query is built in another function, and its text holds what the user sent.
+function orderById(id: string) {
+  return "SELECT * FROM orders WHERE id = '" + id + "'";
+}
+app.get("/orders/:id", async (c) => {
+  // ruleid: coding-kit.sql-injection
+  const { rows } = await pool.query(orderById(c.req.param("id")));
+  return c.json(rows);
+});
+
+function sortedUsers(col: string) {
+  // ruleid: coding-kit.sql-injection
+  return db.execute(sql.raw(`SELECT id, name FROM users ORDER BY ${col}`));
+}
+app.get("/users", async (c) => c.json(await sortedUsers(c.req.query("sort") ?? "id")));
+
+app.get("/sql", async (c) => {
+  const name = c.req.query("name") ?? "";
+  const text = `SELECT id FROM users WHERE name = '${name}'`;
+  // ruleid: coding-kit.sql-injection
+  await pool.query(text);
+  // ruleid: coding-kit.sql-injection
+  await pool.query({ text, values: [] });
+  // ruleid: coding-kit.sql-injection
+  await db.query("SELECT id FROM users WHERE name = '" + name + "' AND active = $1", [true]);
+  // ruleid: coding-kit.sql-injection
+  await db.prepare(text).all();
+  // ruleid: coding-kit.sql-injection
+  await sql.unsafe(text);
+  // ruleid: coding-kit.sql-injection
+  await prisma.$queryRawUnsafe(text);
+  // ruleid: coding-kit.sql-injection
+  await this.db.execute(text);
+  // ruleid: coding-kit.sql-injection
+  await c.env.DB.prepare(text).first();
+  // The value goes beside the text, so it can't change the query.
+  // ok: coding-kit.sql-injection
+  await pool.query("SELECT id FROM users WHERE name = $1", [name]);
+  // ok: coding-kit.sql-injection
+  await pool.query({ text: "SELECT id FROM users WHERE name = $1", values: [name] });
+  // ok: coding-kit.sql-injection
+  await db.execute(sql`SELECT id FROM users WHERE name = ${name}`);
+  // ok: coding-kit.sql-injection
+  await sql.unsafe("SELECT id FROM users WHERE name = $1", [name]);
+  // ok: coding-kit.sql-injection
+  await db.prepare("SELECT id FROM users WHERE name = ?").bind(name).all();
+  // ok: coding-kit.sql-injection
+  await db.execute(sql`SELECT id FROM users ORDER BY ${sql.identifier(name)}`);
+  // A builder from another file: these return a bound query, and `sql.raw(…)` in one is reported there.
+  // ok: coding-kit.sql-injection
+  await tx.execute(auditInsert(c, { target: name }));
+  // An HTTP request of Effect.
+  // ok: coding-kit.sql-injection
+  await client.execute(HttpClientRequest.post("https://api.example.com/search")(name));
+  // Not a database.
+  // ok: coding-kit.sql-injection
+  await search.query(name);
+  // ok: coding-kit.sql-injection
+  await job.execute(name);
+  // ok: coding-kit.sql-injection
+  return c.json(await client.query({ query: SEARCH, variables: { name } }));
+});
+
+const orderQuery = (id: string) => ({ text: "SELECT id FROM orders WHERE id = $1", values: [id] });
+app.get("/bound/:id", async (c) => {
+  // ok: coding-kit.sql-injection
+  const { rows } = await pool.query(orderQuery(c.req.param("id")));
+  return c.json(rows);
+});
+
+app.get("/sorted", async (c) => {
+  const sort = c.req.query("sort") ?? "id";
+  // ok: coding-kit.sql-injection
+  await db.query(`SELECT id FROM orders ORDER BY ${ORDERS[sort] ?? "id"}`);
+  // ok: coding-kit.sql-injection
+  await db.query(`SELECT id FROM orders LIMIT ${Number(c.req.query("limit"))}`);
+  // ok: coding-kit.sql-injection
+  await db.query(`SELECT id FROM orders ORDER BY id ${c.req.query("dir") === "desc" ? "DESC" : "ASC"}`);
+  if (!COLUMNS.has(sort)) {
+    return c.text("unknown column", 400);
+  }
+  // ok: coding-kit.sql-injection
+  const { rows } = await db.query(`SELECT id FROM orders ORDER BY ${sort}`);
+  return c.json(rows);
+});
+
+export const findOrder = createServerFn({ method: "POST" }).handler(async ({ data }) => {
+  // ruleid: coding-kit.sql-injection
+  const { rows } = await pool.query(orderById(data.id));
+  return rows;
+});

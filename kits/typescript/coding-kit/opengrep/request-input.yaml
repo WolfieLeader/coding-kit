@@ -1,6 +1,6 @@
 # Taint rules for request input that the per-file Oxlint rules cannot follow: they track a value
 # from the request it came in on, through functions and files, to the call that misuses it.
-# Both rules share one model of request input (the `sources` anchor) for the kit's servers: Hono,
+# The rules share one model of request input (the `sources` anchor) for the kit's servers: Hono,
 # Effect's HttpApi, TanStack Start server functions, and any web `Request` named `req` or `request`
 # (Next.js, Astro, Workers, Bun, node:http).
 #
@@ -183,14 +183,29 @@ rules:
               metavariable: $PART
               regex: ^(?:pathname|search|hash)$
           - focus-metavariable: $X
-      # Code that branches on the URL's host checked it.
+      # Code that branches on the URL's host checked it. `if (url.hostname === "169.254.169.254") return`
+      # didn't: every other host, and another way to write this address, still gets through.
       - patterns:
           - pattern-either:
+              # `if (!ALLOWED.has(url.hostname)) return`, `if (!url.hostname.endsWith(".example.com")) return`
               - pattern-inside: |
-                  if (<... $U.$PART ...>) { ... }
+                  if (<... $F(..., $U.$PART, ...) ...>) { ... }
                   ...
               - pattern-inside: |
-                  if (<... $U.$PART ...>) { ... }
+                  if (<... $U.$PART.$M(...) ...>) { ... }
+                  ...
+              - patterns:
+                  - pattern-inside: |
+                      if (<... $U.$PART !== $V ...>) { ... }
+                      ...
+                  # Here too, so that the next line asks about the use, and not about all that follows the check.
+                  - pattern: $U
+                  - pattern-not-inside: |
+                      if (<... $U.$PART !== $V ...>) { ... }
+              - pattern-inside: |
+                  if (<... $U.$PART === $V ...>) { ... }
+              - pattern-inside: |
+                  if (<... $U.$PART !== $V ...>) { ... return ...; } else { ... }
           - metavariable-regex: &host-part
               metavariable: $PART
               regex: ^(?:host|hostname|origin)$
@@ -199,10 +214,22 @@ rules:
       - patterns:
           - pattern-either:
               - pattern-inside: |
-                  if (<... new URL($TEXT).$PART ...>) { ... }
+                  if (<... $F(..., new URL($TEXT).$PART, ...) ...>) { ... }
                   ...
               - pattern-inside: |
-                  if (<... new URL($TEXT).$PART ...>) { ... }
+                  if (<... new URL($TEXT).$PART.$M(...) ...>) { ... }
+                  ...
+              - patterns:
+                  - pattern-inside: |
+                      if (<... new URL($TEXT).$PART !== $V ...>) { ... }
+                      ...
+                  - pattern: $TEXT
+                  - pattern-not-inside: |
+                      if (<... new URL($TEXT).$PART !== $V ...>) { ... }
+              - pattern-inside: |
+                  if (<... new URL($TEXT).$PART === $V ...>) { ... }
+              - pattern-inside: |
+                  if (<... new URL($TEXT).$PART !== $V ...>) { ... return ...; } else { ... }
           - metavariable-regex: *host-part
           - pattern: $TEXT
       - patterns:
@@ -210,6 +237,20 @@ rules:
           - metavariable-regex:
               metavariable: $F
               regex: ^(?:safe|allowed|assertAllowed|assertSafe|toSafe)(?:Url|Origin|Host)$
+    pattern-propagators:
+      # `Object.assign(url, { host })` writes the host, and `Object.assign(url, body)` can.
+      - patterns:
+          - pattern: 'Object.assign($URL, ..., { ..., $PART: $X, ... }, ...)'
+          - metavariable-regex:
+              metavariable: $PART
+              regex: ^(?:host|hostname|href)$
+        from: $X
+        to: $URL
+      - patterns:
+          - pattern: Object.assign($URL, ..., $X, ...)
+          - pattern-not: 'Object.assign($URL, ..., { ... }, ...)'
+        from: $X
+        to: $URL
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -354,3 +395,62 @@ rules:
               - pattern: Bun.file($P, ...)
               - pattern: Bun.write($P, ...)
           - focus-metavariable: $P
+
+  - id: coding-kit.sql-injection
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Request input becomes part of this SQL text (SQL injection), so a caller can read or change
+      any row. Send the value beside the text (`query("... WHERE id = $1", [id])`, or Drizzle's
+      `` sql`... ${id}` ``), and take a column or a direction from a list that you wrote
+      (`COLUMNS[sort]`, or `if (!COLUMNS.has(sort)) return`).
+    metadata:
+      category: security
+      cwe: "CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"
+    mode: taint
+    options: *options
+    pattern-sources: *sources
+    pattern-sanitizers:
+      - *number
+      - *table-key
+      - *narrow-schema
+      - *listed
+      - *whole-word
+      # `{ text, values: [id] }`: these go beside the text.
+      - patterns:
+          - pattern-inside: '{ ..., values: $VALUES, ... }'
+          - pattern: $VALUES
+      # A tag binds its values, and `sql.raw(…)` in one is a sink of its own.
+      - pattern: sql`...`
+      - pattern: sql.identifier(...)
+      - patterns:
+          - pattern-either:
+              - pattern: $F(...)
+              - pattern: $O.$F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(?:escapeId|escapeIdentifier|escapeLiteral|quoteIdent|quoteLiteral)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - patterns:
+                          - pattern: $DB.$RUN($Q, ...)
+                          - pattern-not: '$DB.$RUN({ ... }, ...)'
+                          # `tx.execute(auditInsert(input))`: these builders return a bound query, and
+                          # `sql.raw(…)` in one is a sink of its own.
+                          - pattern-not: $DB.execute($BUILD(...), ...)
+                      # `pool.query({ text, values })`, and not `client.query({ query, variables })` of GraphQL
+                      - pattern: '$DB.$RUN({ ..., text: $Q, ... }, ...)'
+                  - metavariable-regex:
+                      metavariable: $DB
+                      regex: (?i)^(?:.*\.)?(?:\w*(?:db|pool|sqlite|database)|client|conn|connection|knex|mysql|pg|tx|trx)$
+                  - metavariable-regex:
+                      metavariable: $RUN
+                      regex: ^(?:exec|execute|prepare|query|raw)$
+              - pattern: sql.raw($Q)
+              - pattern: $SQL.unsafe($Q, ...)
+              - pattern: $PRISMA.$queryRawUnsafe($Q, ...)
+              - pattern: $PRISMA.$executeRawUnsafe($Q, ...)
+          - focus-metavariable: $Q
