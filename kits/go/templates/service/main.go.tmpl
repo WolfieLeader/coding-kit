@@ -83,7 +83,9 @@ func run(parent context.Context, logger *slog.Logger) error {
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      writeTimeout,
-		IdleTimeout:       60 * time.Second,
+		// Longer than the 60 s of a load balancer (AWS ALB, nginx). The side that closes first must be the
+		// balancer: it answers 502 when it sends a request on a connection that this server just closed.
+		IdleTimeout: 75 * time.Second,
 	}
 
 	errCh := make(chan error, 1)

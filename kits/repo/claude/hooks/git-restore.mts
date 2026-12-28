@@ -13,11 +13,12 @@
  * edited, or when `git checkout -m` or `git stash pop` made the conflict, the file holds work that no commit has.
  *
  * It also stops what the deny rules can only match as text, however it is spelled (`git -c a.b=c push -uf`): a forced
- * `git push`, `git switch` or `git clean`, `git reset --hard`, `git stash drop` and `clear`, and a `git config` that
- * changes `include.path` or `includeIf.*.path`, which can turn the repository's hooks off. Reading those keys passes.
+ * `git push`, `git switch` or `git clean`, `git reset --hard`, `git stash drop` and `clear`, a `git config` that
+ * changes `include.path` or `includeIf.*.path`, which can turn the repository's hooks off (reading those keys passes),
+ * and broad process kills (`pkill`, `killall`, `kill -1`, `kill 0`; single-PID `kill "$pid"` and `kill -0 "$pid"` pass).
  *
- * It reads the command as typed. It can't see a git command that only the shell puts together: one inside a string
- * (`sh -c "…"`, `eval "…"`), a heredoc that a shell runs (`bash <<'EOF'`), a variable (`$g restore a.ts`), an alias of
+ * It reads the command as typed. It can't see a command that only the shell puts together: one inside a string
+ * (`sh -c "…"`, `eval "…"`, `env -S "…"`), a heredoc that a shell runs (`bash <<'EOF'`), a variable (`$g restore a.ts`), an alias of
  * the shell or of git, or a script that runs it. What `git checkout "$name"` or `xargs git checkout` gets could
  * be a branch as well, so those pass, and `xargs git checkout --` doesn't.
  *
@@ -536,6 +537,212 @@ const LOSSES: Readonly<
   ],
 };
 
+const PROCESS_KILL_BROAD =
+  'pkill and killall can stop unrelated apps on this machine (editors, Docker, agents). Record the PID you started (pid=$!) and stop only that PID with kill "$pid".';
+
+const KILL_ALL_PROCESSES =
+  'kill with -1 or 0 signals every process in the session or user account. Stop only a single PID you started with kill "$pid".';
+
+const SHELL_PREFIX_WORDS = new Set([
+  "!",
+  "{",
+  "if",
+  "then",
+  "else",
+  "elif",
+  "while",
+  "until",
+  "do",
+  "nohup",
+  "builtin",
+]);
+
+type WrapperSpec = {
+  readonly takesValue: ReadonlySet<string>;
+  readonly operands?: number;
+  readonly assigns?: boolean;
+};
+
+const WRAPPERS: ReadonlyMap<string, WrapperSpec> = new Map([
+  ["time", { takesValue: new Set() }],
+  ["exec", { takesValue: new Set(["-a"]) }],
+  ["nice", { takesValue: new Set(["-n", "--adjustment"]) }],
+  [
+    "env",
+    {
+      takesValue: new Set(["-u", "-C", "-S", "--unset", "--chdir", "--split-string"]),
+      assigns: true,
+    },
+  ],
+  [
+    "timeout",
+    {
+      takesValue: new Set(["-k", "-s", "--kill-after", "--signal"]),
+      operands: 1,
+    },
+  ],
+  [
+    "xargs",
+    {
+      takesValue: new Set([
+        "-a",
+        "-d",
+        "-E",
+        "-I",
+        "-J",
+        "-L",
+        "-n",
+        "-P",
+        "-R",
+        "-s",
+        "--arg-file",
+        "--delimiter",
+        "--eof",
+        "--max-args",
+        "--max-chars",
+        "--max-lines",
+        "--max-procs",
+        "--process-slot-var",
+        "--replace",
+      ]),
+    },
+  ],
+  [
+    "sudo",
+    {
+      takesValue: new Set([
+        "-C",
+        "-D",
+        "-g",
+        "-h",
+        "-p",
+        "-r",
+        "-R",
+        "-t",
+        "-T",
+        "-u",
+        "-U",
+        "--chdir",
+        "--chroot",
+        "--close-from",
+        "--command-timeout",
+        "--group",
+        "--host",
+        "--other-user",
+        "--prompt",
+        "--role",
+        "--type",
+        "--user",
+      ]),
+    },
+  ],
+]);
+
+const FIND_EXEC_FLAGS = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
+const ENV_ASSIGN_RE = /^[A-Za-z_]\w*=/;
+const BROAD_KILL_BIN_RE = /(?:^|[\\/`])(?:pkill|killall)(?:\.exe)?$/;
+const KILL_BIN_RE = /(?:^|[\\/`])kill(?:\.exe)?$/;
+const KILL_SIGNAL_FLAG_RE = /^-(?:[A-Za-z][A-Za-z0-9_]*|\d+)$/;
+
+function basenameOf(word: string): string {
+  const slash = Math.max(word.lastIndexOf("/"), word.lastIndexOf("\\"));
+  return (slash === -1 ? word : word.slice(slash + 1)).replace(/\.exe$/i, "");
+}
+
+function skipWrapper(words: readonly string[], from: number, spec: WrapperSpec): number {
+  let at = from;
+  while (at < words.length) {
+    const arg = words[at] ?? "";
+    if (arg === "--") {
+      at += 1;
+      break;
+    }
+    if (spec.assigns === true && ENV_ASSIGN_RE.test(arg)) {
+      at += 1;
+      continue;
+    }
+    if (!arg.startsWith("-")) break;
+    at += spec.takesValue.has(arg) ? 2 : 1;
+  }
+  return at + (spec.operands ?? 0);
+}
+
+/** Index of the executed program in `words`, past assignments and common wrappers (`env`, `nice`, `timeout`, `xargs`, `find -exec`). */
+function executedAt(words: readonly string[]): number {
+  let at = 0;
+  while (at < words.length) {
+    const word = words[at] ?? "";
+    if (ENV_ASSIGN_RE.test(word) || SHELL_PREFIX_WORDS.has(word)) {
+      at += 1;
+      continue;
+    }
+    const base = basenameOf(word);
+    if (base === "command") {
+      at += 1;
+      while (words[at]?.startsWith("-") === true) {
+        if (words[at] === "-v" || words[at] === "-V") return words.length;
+        at += 1;
+        if (words[at - 1] === "--") break;
+      }
+      continue;
+    }
+    if (base === "find") {
+      const execFlag = words.findIndex((item, index) => index > at && FIND_EXEC_FLAGS.has(item));
+      if (execFlag === -1) return at;
+      at = execFlag + 1;
+      continue;
+    }
+    const spec = WRAPPERS.get(base);
+    if (spec === undefined) break;
+    at = skipWrapper(words, at + 1, spec);
+  }
+  return at;
+}
+
+/** Whether `kill` targets `-1` (every user process) or `0` (the whole process group), while leaving single-PID kills open. */
+function isBroadKill(args: readonly string[]): boolean {
+  let at = 0;
+  let hasSignal = false;
+  while (at < args.length) {
+    const arg = args[at] ?? "";
+    if (arg === "--") {
+      at += 1;
+      break;
+    }
+    if (arg === "-l" || arg === "-L" || arg === "--list" || arg === "--table" || arg === "-h" || arg === "--help") {
+      return false;
+    }
+    if (!hasSignal && (arg === "-s" || arg === "-n" || arg === "--signal")) {
+      hasSignal = true;
+      at += 2;
+      continue;
+    }
+    if (!hasSignal && arg.startsWith("--signal=")) {
+      hasSignal = true;
+      at += 1;
+      continue;
+    }
+    // `-1` alone has no PID after it; `-1 12345` is SIGHUP to PID 12345, and `-0 12345` is a liveness check.
+    if (!hasSignal && KILL_SIGNAL_FLAG_RE.test(arg)) {
+      if (arg === "-1" && at === args.length - 1) return true;
+      hasSignal = true;
+      at += 1;
+      continue;
+    }
+    break;
+  }
+  return args.slice(at).some((pid) => pid === "-1" || pid === "0");
+}
+
+function processKillLoss(words: readonly string[]): string | undefined {
+  const at = executedAt(words);
+  const program = words[at];
+  if (program === undefined) return undefined;
+  if (BROAD_KILL_BIN_RE.test(program)) return PROCESS_KILL_BROAD;
+  if (KILL_BIN_RE.test(program) && isBroadKill(words.slice(at + 1))) return KILL_ALL_PROCESSES;
+  return undefined;
+}
+
 /** Why a command must not run. */
 function lossOf(command: string, cwd: string): string | undefined {
   // Each folder that a `cd` may lead to, from any other: it can fail, or end with its `(…)`.
@@ -549,6 +756,8 @@ function lossOf(command: string, cwd: string): string | undefined {
   // Whether a `cd` went to a folder that can't be found from here, or a variable may send git to another one.
   let isLost = false;
   for (const words of commandsOf(command)) {
+    const killLoss = processKillLoss(words);
+    if (killLoss !== undefined) return killLoss;
     const target = cdTarget(words);
     isLost ||= words.some((word) => word === "pushd" || word === "popd" || word.startsWith("GIT_"));
     if (target !== undefined) {
@@ -603,5 +812,5 @@ try {
   const loss = lossOf(command, cwd);
   if (loss !== undefined) stop(loss);
 } catch (error) {
-  stop(`The hook that reads git commands can't read this command, so it doesn't run. ${String(error)}`);
+  stop(`The safety hook can't read this command, so it doesn't run. ${String(error)}`);
 }

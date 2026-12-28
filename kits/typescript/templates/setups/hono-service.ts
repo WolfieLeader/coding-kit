@@ -9,6 +9,8 @@ import { errorResponse, jsonResponse } from "../ts/respond.ts";
  * - Register `bodyLimit` (from `hono/body-limit`) and `secureHeaders` (from `hono/secure-headers`) on all routes.
  * - Register `createErrorHandler(logger)` via `app.onError(...)`.
  * - Expose `/healthz` (process alive) and `/readyz` (dependencies reachable).
+ * - On Node, set `server.keepAliveTimeout = 75_000` on what `serve()` returns. Its default of 5 s is shorter than
+ *   the 60 s of a load balancer (AWS ALB, nginx), which then answers 502 (`atlases/runtimes/dependencies.md`).
  * - Use `runEffectHandler` (or `ManagedRuntime` in full-Effect services) to run Effect 4 inside Hono routes.
  */
 

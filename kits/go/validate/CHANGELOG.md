@@ -2,6 +2,10 @@
 
 All notable changes to the `validate` Go module (`github.com/WolfieLeader/coding-kit/kits/go/validate`) are documented in this file. A tag `kits/go/validate/vX.Y.Z` releases the `## X.Y.Z` section.
 
+## 0.5.0
+
+**No change to the code.** This is 0.4.1 under the version that all of `coding-kit` now has, so there is no need to hurry.
+
 ## 0.4.1
 
 **Upgrade if you parse into a list of lists, or a map of lists.** The rules of the structs inside never ran, so a bad body passed.

@@ -5,7 +5,7 @@
 # GitHub's digest for the asset and the publisher's checksum file (ast-grep publishes none). squawk's rows
 # use its static musl builds: the glibc ones need glibc 2.34 or newer. They match GitHub's digests; squawk
 # publishes no checksum file. The Terraform, OpenTofu, TFLint and TFLint ruleset rows were added on 2026-12-15
-# from the publishers' checksum files (terraform_1.17.3_SHA256SUMS, tofu_1.13.13_SHA256SUMS and each
+# from the publishers' checksum files (terraform_1.17.3_SHA256SUMS, tofu_1.13.14_SHA256SUMS and each
 # release's checksums.txt). The helm and kubeconform rows match the publishers' checksum files
 # (get.helm.sh/*.sha256sum, kubeconform's CHECKSUMS); kube-linter publishes none, and its rows match
 # GitHub's digests for the assets. All three were checked on 2026-12-15.
@@ -27,6 +27,8 @@
 # and were computed from the downloads.
 # The cargo-deny, cargo-nextest, cargo-llvm-cov and cargo-machete rows (added 2026-12-28) use static musl Linux
 # builds and match GitHub's asset digests and the downloaded tarballs.
+# The opentofu rows were moved to 1.13.14 on 2026-12-28 for GHSA-9jm2-7fph-28cr: each sha256 matches
+# tofu_1.13.14_SHA256SUMS and GitHub's digest for the asset.
 go	go1.27.5	amd64	https://go.dev/dl/go1.27.5.linux-amd64.tar.gz	174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91	go
 go	go1.27.5	arm64	https://go.dev/dl/go1.27.5.linux-arm64.tar.gz	6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb	go
 ripgrep	16.0.0	amd64	https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz	54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0	ripgrep-16.0.0-x86_64-unknown-linux-musl/rg
@@ -87,8 +89,8 @@ kube-linter	v0.8.3	amd64	https://github.com/stackrox/kube-linter/releases/downlo
 kube-linter	v0.8.3	arm64	https://github.com/stackrox/kube-linter/releases/download/v0.8.3/kube-linter-linux_arm64	9c39d35252e0dcafb16b26197b9e93ba578e44eb402c3c6660fc94e08f94094f	
 terraform	1.17.3	amd64	https://releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_linux_amd64.zip	c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510	terraform
 terraform	1.17.3	arm64	https://releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_linux_arm64.zip	f776c79bfd8ab9c2ddef36a2a2c27b8b44f9cd0ab56f7e6ce1e39e5884a985db	terraform
-opentofu	1.13.13	amd64	https://github.com/opentofu/opentofu/releases/download/v1.13.13/tofu_1.13.13_linux_amd64.tar.gz	a3abfbe70027d0fe860b3c47d8fb4cdc7c306a74cc7ffaf1761cd7a99234088f	tofu
-opentofu	1.13.13	arm64	https://github.com/opentofu/opentofu/releases/download/v1.13.13/tofu_1.13.13_linux_arm64.tar.gz	379df860e3b0961bb78d25762a6ef2b670a461cf40df4da9684221b4d9625a8e	tofu
+opentofu	1.13.14	amd64	https://github.com/opentofu/opentofu/releases/download/v1.13.14/tofu_1.13.14_linux_amd64.tar.gz	6edc1135bf241ebed97821e0e818fdc0ce4e374e1650af6591002811b3a8b09c	tofu
+opentofu	1.13.14	arm64	https://github.com/opentofu/opentofu/releases/download/v1.13.14/tofu_1.13.14_linux_arm64.tar.gz	e266cf6a58b8e03c4ea49c1a8e56b764864f95ce2235cfbd56bf67478bf112fa	tofu
 tflint	0.66.0	amd64	https://github.com/terraform-linters/tflint/releases/download/v0.66.0/tflint_linux_amd64.zip	22be11cadc25cd02401e94c0ccc91aa63467debb8485c2a755d98f4c0a9d1e2e	tflint
 tflint	0.66.0	arm64	https://github.com/terraform-linters/tflint/releases/download/v0.66.0/tflint_linux_arm64.zip	1105a0a5ddee7cdac7957a3475571a946b839192ea1bc0c722c6c4686001067e	tflint
 tflint-ruleset-aws	0.50.0	amd64	https://github.com/terraform-linters/tflint-ruleset-aws/releases/download/v0.50.0/tflint-ruleset-aws_linux_amd64.zip	cdd433fdbc0929e7b9f9709dd9e72237fdfe1fc235674445c284b1e4b94a5c26	tflint-ruleset-aws

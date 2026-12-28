@@ -41,7 +41,7 @@ Each kit decides every rule of its tools, on or off, with a one-sentence reason.
 > Let your agent do it. Install the skill, then tell your agent: **"Adopt coding-kit in this repo."**
 
 ```bash
-npx skills add WolfieLeader/coding-kit@v0.4.3 --skill coding-kit
+npx skills add WolfieLeader/coding-kit@v0.5.0 --skill coding-kit
 ```
 
 The [`coding-kit`](./skills/coding-kit/SKILL.md) skill finds your stack, sets up each product that fits it, and plants a bug to prove the checks catch it before it calls the job done. The command installs into Claude Code, Codex, Cursor, Copilot and [other agents](https://www.skills.sh/agent); commit the `skills-lock.json` it writes. [Other ways to install](./SKILLS.md#install-the-coding-kit-skill).
@@ -90,7 +90,7 @@ Run Effect type-aware diagnostics with `pnpm exec effect-tsgo tsrs --noEmit` (or
 
 ```bash
 cp kits/go/profiles/service.golangci.yml .golangci.yml
-go get -tool github.com/WolfieLeader/coding-kit/kits/go/analyzers/cmd/coding-kit@v0.4.2
+go get -tool github.com/WolfieLeader/coding-kit/kits/go/analyzers/cmd/coding-kit@v0.5.0
 go tool coding-kit ./...
 ```
 
@@ -105,7 +105,7 @@ Copy the kit's files from a tagged commit into your repository and run its tools
 
 | Kit | First check | All steps |
 | --- | --- | --- |
-| Python | `ruff check .` | [Quick start](./kits/python/README.md#quick-start) |
+| Python | `ruff check .`, and `uvx coding-kit .` for the [Python analyzers](./kits/python/analyzers/README.md) | [Quick start](./kits/python/README.md#quick-start) |
 | SQL | `sh scripts/check-migrations.sh migrations` | [Quick start](./kits/sql/README.md#quick-start) |
 | GitHub Actions | `actionlint` | [Quick start](./kits/github-actions/README.md#quick-start) |
 | Docker | `hadolint --config .hadolint.yaml Dockerfile` | [Quick start](./kits/docker/README.md#quick-start) |
@@ -121,9 +121,11 @@ Copy the kit's files from a tagged commit into your repository and run its tools
 sh kits/rust/scripts/install-rust.sh
 cp kits/rust/profiles/service/{rust-toolchain.toml,rustfmt.toml,clippy.toml,deny.toml} .
 cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo install --locked cargo-coding-kit
+cargo coding-kit .
 ```
 
-[Kit docs](./kits/rust/README.md) · [Rules](./kits/rust/RULES.md)
+[Kit docs](./kits/rust/README.md) · [Rules](./kits/rust/RULES.md) · [Rust analyzers](./kits/rust/analyzers/README.md)
 
 </details>
 
@@ -131,7 +133,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 <summary><b>By hand: Blood</b></summary>
 
 ```bash
-blood pkg add https://github.com/WolfieLeader/coding-kit.git --tag kits/blood/v0.4.2 \
+blood pkg add https://github.com/WolfieLeader/coding-kit.git --tag kits/blood/v0.5.0 \
   --path kits/blood --name coding_kit --test --caps Clock,Env,Fs,Process,Stdio
 ```
 
@@ -183,7 +185,7 @@ Without the check, this call can hang a request forever, or follow a redirect an
 
 ### What it catches, by stack
 
-One example each, from the 104 custom TypeScript rules, the 41 custom Go analyzers and the other kits' own checks. Each link leads to bad and good code for every one of them, and the tests run all of it:
+One example each, from the 104 custom TypeScript rules, the 41 custom Go analyzers, the 30 Python and 30 Rust rules, and the other kits' own checks. Each link leads to bad and good code for every one of them, and the tests run all of it:
 
 | Stack | A bug it stops |
 | --- | --- |
@@ -214,6 +216,8 @@ One example each, from the 104 custom TypeScript rules, the 41 custom Go analyze
 | 🟦 | [**TypeScript, HTML & CSS**](./kits/typescript/coding-kit/README.md) | 843 decided Oxlint rules, 104 custom Oxlint rules, 3 Opengrep taint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | `pnpm add -D coding-kit` |
 | 🐹 | [**Go analyzers**](./kits/go/analyzers/README.md) | 43 `go/analysis` passes (41 custom Go analyzers, 2 upstream), run as `go tool coding-kit`, plus `golangci-lint` profiles for services, libraries and CLIs | `go get -tool` |
 | 🐹 | [**Go input validation**](./kits/go/validate/README.md) | Untrusted JSON, XML, YAML, TOML or TOON into a typed value, checked by your go-playground/validator: unknown or repeated keys, missing fields and oversized bodies are errors, and errors are safe to log | `go get` (`validate`) |
+| 🐍 | [**Python analyzers**](./kits/python/analyzers/README.md) | 30 rules for mistakes that Ruff and ty accept, run as `coding-kit`, on PyPI | `uv add --dev coding-kit` |
+| 🦀 | [**Rust analyzers**](./kits/rust/analyzers/README.md) | 30 rules for mistakes that `rustc` and Clippy accept, run as `cargo coding-kit`, on crates.io | `cargo install --locked cargo-coding-kit` |
 | 🧰 | [**Kits**](#kits-) | SQL, GitHub Actions, Docker, Kubernetes, Terraform, Python, Rust and Blood: every rule decided, copyable configs and checks | Copy |
 | 🔧 | [**CLI tools**](./kits/repo/tools/README.md) | Pinned, SHA-256-verified installers for the tools the kits run, on macOS and Ubuntu | `sh kits/repo/tools/macos.sh` |
 
@@ -225,7 +229,7 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 | --- | --- | --- | --- |
 | [**TypeScript, HTML & CSS**](./kits/typescript/README.md) | TypeScript 7 (`tsrs`), Oxlint, oxfmt, Stylelint, `html-validate` | 843 decided Oxlint rules, 104 custom Oxlint rules, 3 Opengrep taint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | npm package `coding-kit` |
 | [**Go**](./kits/go/README.md) | Go 1.27, `golangci-lint` 2.16 | `service`, `library` and `cli` profiles; [Go analyzers](./kits/go/analyzers/README.md) (`go tool coding-kit`) with 43 `go/analysis` passes (41 custom Go analyzers, 2 upstream); [`validate`](./kits/go/validate/README.md) for typed, checked JSON, XML, YAML, TOML and TOON; route and architecture test templates | Go modules `kits/go/analyzers` and `validate`, plus a copied profile |
-| [**Python**](./kits/python/README.md) *(experimental)* | Python 3.15, uv 0.14, Ruff 0.17, ty 1.5, Opengrep | Every Ruff and ty rule decided, `service`, `library` and `cli` profiles for `pyproject.toml`, 6 Opengrep rules, a module-boundary test, and a FastAPI starter | Copy |
+| [**Python**](./kits/python/README.md) *(experimental)* | Python 3.15, uv 0.14, Ruff 0.17, ty 1.5, Opengrep | Every Ruff and ty rule decided, `service`, `library` and `cli` profiles for `pyproject.toml`, 7 Opengrep rules, [Python analyzers](./kits/python/analyzers/README.md) (`coding-kit`) with 30 rules, a module-boundary test, and a FastAPI starter | PyPI package `coding-kit`, plus a copied profile |
 | [**Repo**](./kits/repo/README.md) | Any stack | `AGENTS.md`, `CLAUDE.md`, Claude Code `settings.json`, diff-aware `verify.ts` and its guards, git hooks, pinned CLI installers | Copy |
 | [**SQL**](./kits/sql/README.md) | PostgreSQL 18 / 19, `squawk`, `sqlc`, `goose`, Drizzle | Every `squawk` rule decided, migration immutability check, database invariant templates (`utc`, `roles`, `indexes`, `query-plans`) | Copy |
 | [**GitHub Actions**](./kits/github-actions/README.md) | `actionlint`, `zizmor` | Every audit decided, `zizmor.yml`, `check-workflows.ts` for pin parity, job timeouts and the update bot | Copy |
@@ -233,7 +237,7 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 | [**Kubernetes**](./kits/kubernetes/README.md) *(experimental)* | Kubernetes 1.38, Helm 4, `kubeconform`, `kube-linter` | Pod Security restricted checks, Helm values and graceful-drain test templates | Copy |
 | [**Terraform**](./kits/terraform/README.md) *(experimental)* | OpenTofu 1.13 / Terraform 1.17, TFLint 0.66 (`aws`, `google`, `azurerm`) | Decided rules, copyable `tflint/*.hcl`, `check-terraform.ts` for lock files, pins, state locking and secrets | Copy |
 | [**Blood**](./kits/blood/README.md) *(experimental)* | Blood 0.0.23 | A Blood package with 33 checks for what the compiler and linter accept: SQL (a `DELETE` with no `WHERE`, a misspelled column), attacks (a redirect to any site, a reset link from the `Host` header) and secrets, a comparison for rewrites, every `blood lint` rule decided, pinned installer | `blood pkg add` |
-| [**Rust**](./kits/rust/README.md) | Rust 1.101.0 (Edition 2024), Clippy 0.1.101, `cargo-deny`, `cargo-nextest`, `cargo-llvm-cov`, `cargo-machete`, Opengrep | 258 `rustc` and 841 Clippy lints decided, `service`/`library`/`cli` profiles (`Cargo.lints.toml`, `clippy.toml`, `deny.toml`, `rustfmt.toml`, `rust-toolchain.toml`, `.cargo/config.toml`), 6 Opengrep security/reliability checks, Axum starter, pinned installer | Copy |
+| [**Rust**](./kits/rust/README.md) | Rust 1.101.0 (Edition 2024), Clippy 0.1.101, `cargo-deny`, `cargo-nextest`, `cargo-llvm-cov`, `cargo-machete`, Opengrep | 258 `rustc` and 841 Clippy lints decided, `service`/`library`/`cli` profiles (`Cargo.lints.toml`, `clippy.toml`, `deny.toml`, `rustfmt.toml`, `rust-toolchain.toml`, `.cargo/config.toml`), 6 Opengrep security/reliability checks, [Rust analyzers](./kits/rust/analyzers/README.md) (`cargo coding-kit`) with 30 rules, Axum starter, pinned installer | crate `cargo-coding-kit`, plus a copied profile |
 
 ## What It Is, and What It Isn't 🧭
 
@@ -253,8 +257,8 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 | 🧪 **Proved on code** | Every custom rule has its own tests on code it must flag and code it must pass, and a test fails when one has none. Each kit runs its decided configs over bad and good fixtures |
 | 📌 **Pinned tools** | CLI installers verify SHA-256 checksums, and CI pins every action to a commit |
 | 📚 **Sourced** | [Dated, facts-only research atlases](./atlases/README.md) behind each decision |
-| 🎯 **Measured** | [Every report the TypeScript and Go rules make on 15 public repositories](./corpus/README.md), labeled, with a [score for each rule](./corpus/SCORES.md) |
-| 🤝 **One line for every language** | [Each rule that kits share](./invariants/README.md), from SQL injection to a missing `WHERE`, is written once, with the cases that TypeScript, Go, Python, Rust and Blood must agree on |
+| 🎯 **Measured** | [Every report the TypeScript, Go, Python and Rust rules make on 29 public repositories](./corpus/README.md), labeled, with a [score for each rule](./corpus/SCORES.md) |
+| 🤝 **One line for every language** | [Each of the 38 rules that kits share](./invariants/README.md), from SQL injection to a missing `WHERE`, is written once, with the cases that up to five languages (TypeScript, Go, Python, Rust and Blood) must agree on |
 | 🧾 **MIT** | Fork it, vendor it, change it |
 
 ## For Coding Agents 🤖
@@ -263,7 +267,7 @@ If you are a coding agent working with `coding-kit`:
 
 1. **To adopt it,** follow [`skills/coding-kit/SKILL.md`](./skills/coding-kit/SKILL.md). In a TypeScript repo, the same file ships in the npm package at `node_modules/coding-kit/skills/coding-kit/SKILL.md`.
 2. **When a check fails, fix the cause.** The message names the fix. A lint disable needs `-- <reason>`, and the locked security rules refuse one.
-3. **Before you hand work back, run the repo's verify** (`pnpm verify`, or `make verify` in Go) and report what failed.
+3. **Before you hand work back, run the repo's verify** (`pnpm verify`, or `make verify` in Go, Python and Rust) and report what failed.
 4. **On a false positive or a missed bug,** draft an anonymized report with the [feedback steps](./skills/coding-kit/SKILL.md#8-report-what-the-kit-gets-wrong) of the same skill, and ask a maintainer before you post it.
 
 To make this a standing rule, add this line to your repository's `AGENTS.md` (optional, zero telemetry):
@@ -282,8 +286,8 @@ A merge to `main` releases nothing. Each artifact releases only when a maintaine
 | Go analyzers (`kits/go/analyzers` module) | `kits/go/analyzers/vX.Y.Z` | proxy.golang.org ([`release-go.yml`](./.github/workflows/release-go.yml)) | [CHANGELOG.md](./kits/go/analyzers/CHANGELOG.md) |
 | `validate` (Go module) | `kits/go/validate/vX.Y.Z` | proxy.golang.org ([`release-go.yml`](./.github/workflows/release-go.yml)) | [CHANGELOG.md](./kits/go/validate/CHANGELOG.md) |
 | Blood kit (`coding_kit` package) | `kits/blood/vX.Y.Z` | the tag itself, which `blood pkg add` reads ([`release-blood.yml`](./.github/workflows/release-blood.yml)) | [CHANGELOG.md](./kits/blood/CHANGELOG.md) |
-| Python analyzers (`coding-kit`), not released yet | `kits/python/analyzers/vX.Y.Z` | PyPI, with attestations ([`release-python.yml`](./.github/workflows/release-python.yml)) | [CHANGELOG.md](./kits/python/analyzers/CHANGELOG.md) |
-| Rust analyzers (`cargo-coding-kit`), not released yet | `kits/rust/analyzers/vX.Y.Z` | crates.io ([`release-rust.yml`](./.github/workflows/release-rust.yml)) | [CHANGELOG.md](./kits/rust/analyzers/CHANGELOG.md) |
+| Python analyzers (`coding-kit`) | `kits/python/analyzers/vX.Y.Z` | PyPI, with attestations ([`release-python.yml`](./.github/workflows/release-python.yml)) | [CHANGELOG.md](./kits/python/analyzers/CHANGELOG.md) |
+| Rust analyzers (`cargo-coding-kit`) | `kits/rust/analyzers/vX.Y.Z` | crates.io ([`release-rust.yml`](./.github/workflows/release-rust.yml)) | [CHANGELOG.md](./kits/rust/analyzers/CHANGELOG.md) |
 
 The npm, PyPI and crates.io workflows publish with OIDC Trusted Publishing, so no registry token is stored. Before the first Python or Rust release, a maintainer sets that up once, as the comment at the top of the workflow says: a pending publisher on PyPI, and one publish by hand on crates.io.
 
@@ -294,7 +298,7 @@ The copy-and-adapt kits, templates and skills ship no package: copy them from a 
 `coding-kit` enforces every invariant on the **strongest layer that holds it**:
 
 1. **Types & architecture** — strict TypeScript 7 (`tsrs`), Go 1.27 packages, deep modules, single config/error boundaries
-2. **Linters & custom AST rules** — 843 upstream Oxlint rules explicitly decided across 14 plugins (46 Vue deferred) and completeness-tested, plus 104 custom Oxlint rules, 3 Opengrep taint rules (request input to SSRF, path traversal and SQL injection, across files) and 41 custom Go analyzers
+2. **Linters & custom AST rules** — 843 upstream Oxlint rules explicitly decided across 14 plugins (46 Vue deferred) and completeness-tested, plus 104 custom Oxlint rules, 3 Opengrep taint rules (request input to SSRF, path traversal and SQL injection, across files), 41 custom Go analyzers, and 30 rules each for Python and Rust
 3. **Automated tests & formal checks** — unit, fixture, consumer E2E, property-based (a seeded starter without a dependency), and TLA+ models (`tla-ts`)
 4. **Prose last** — lean `AGENTS.md`, focused size-checked skills, and read-only fresh-context reviewers only for judgment calls tools cannot check
 

@@ -1,16 +1,22 @@
-import { check, sleep } from "k6";
+import { check } from "k6";
 // Copy-and-adapt k6 load, latency-SLO, and rate-limit smoke script.
-// Run: BASE_URL=http://127.0.0.1:8787 k6 run kits/typescript/templates/testing/load.k6.js
+// Run: BASE_URL=http://127.0.0.1:8787 READ_PATH=/api/items k6 run kits/typescript/templates/testing/load.k6.js
 import http from "k6/http";
 
 const BASE_URL = __ENV.BASE_URL || "http://127.0.0.1:8787";
+// A route that reads the database. /healthz asks nothing, so it stays fast while requests queue for a connection.
+const READ_PATH = __ENV.READ_PATH || "/api/items";
 
 export const options = {
   scenarios: {
     steady_read: {
-      executor: "constant-vus",
-      vus: Number(__ENV.VUS || 10),
+      // Requests start on time, however slow the answers are. With `constant-vus` a slow server gets fewer
+      // requests, and the wait that users would have never shows ("coordinated omission").
+      executor: "constant-arrival-rate",
+      rate: Number(__ENV.RATE || 50),
+      timeUnit: "1s",
       duration: __ENV.DURATION || "30s",
+      preAllocatedVUs: Number(__ENV.VUS || 50),
       exec: "steadyRead",
     },
     abuse_burst: {
@@ -22,6 +28,8 @@ export const options = {
     },
   },
   thresholds: {
+    // A request that found no free VU was never sent, so no other number here counts it.
+    "dropped_iterations{scenario:steady_read}": ["count==0"],
     "http_req_failed{scenario:steady_read}": ["rate<0.01"],
     "http_req_failed{scenario:abuse_burst}": ["rate<0.01"],
     "http_req_duration{scenario:steady_read}": ["p(95)<200", "p(99)<500"],
@@ -29,12 +37,11 @@ export const options = {
 };
 
 export function steadyRead() {
-  const res = http.get(`${BASE_URL}/healthz`, { timeout: "5s" });
+  const res = http.get(`${BASE_URL}${READ_PATH}`, { timeout: "5s" });
   check(res, {
-    "healthz status is 200": (r) => r.status === 200,
-    "healthz returns json": (r) => String(r.headers["Content-Type"] || "").includes("application/json"),
+    "read status is 200": (r) => r.status === 200,
+    "read returns json": (r) => String(r.headers["Content-Type"] || "").includes("application/json"),
   });
-  sleep(0.2);
 }
 
 export function abuseBurst() {

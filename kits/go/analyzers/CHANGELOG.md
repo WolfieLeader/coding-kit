@@ -2,6 +2,24 @@
 
 All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-kit/kits/go/analyzers`) are documented in this file. A tag `kits/go/analyzers/vX.Y.Z` releases the `## X.Y.Z` section.
 
+## 0.5.0
+
+**Three new analyzers, and more code is read,** so a project that passed 0.4.2 can get new reports.
+
+### Added
+- **`ginabort`** reports a Gin middleware that refuses a request and doesn't stop it.
+- **`regexloop`** reports a pattern that is compiled again on each turn of a loop.
+- **`pooledsession`** reports a setting, a lock or a `LISTEN` that stays behind on a connection of the pool. `-pooledsession.strict` asks more.
+
+### Changed
+- **`tokencheck`** asks `golang-jwt` for the methods, the issuer and the audience that you accept.
+- **`secretequal`** reads the hash of a PIN or a code, access keys and private keys, and lists of secrets from the environment, also through `os.LookupEnv`, `cmp.Or` and `strings.Trim`.
+- **`slogsafe`** reads `r.Header["Authorization"][0]`, request bodies and sign-in codes.
+- **`sharedcache`** reads `CDN-Cache-Control`.
+- **`boundedio`** reads `FormFile` and `ParseMultipartForm`.
+- **`txscope`** follows a handle under another name, and callbacks of your own helpers.
+- **`origincheck`** follows a comparison in a loop.
+
 ## 0.4.2
 
 ### Highlights

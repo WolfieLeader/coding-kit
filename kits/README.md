@@ -9,14 +9,14 @@ Every kit lives here, one folder per stack, with its decisions, its configs and 
 | [Repo](repo/README.md) | What every repository gets, whatever its stack: `AGENTS.md`, `CLAUDE.md`, Claude Code `settings.json`, the diff-aware `verify.ts` and its guards, git hooks, and the pinned, checksum-verified CLI installers (`tools/`) |
 | [TypeScript, HTML & CSS](typescript/README.md) | The `coding-kit` npm package (Oxlint rules and configs, `tsconfig` bases, Stylelint, `html-validate`), and [TypeScript templates](typescript/templates/README.md): runtime helpers, tests, TLA+ models and stack starters |
 | [Go](go/README.md) | `golangci-lint` profiles (`service`, `library`, `cli`), [Go analyzers](go/analyzers/README.md) (43 `go/analysis` passes), the [`validate`](go/validate/README.md) module, completeness/fixture tests, parallel `Makefile`, route, architecture and `buf` templates |
-| [Python](python/README.md) | Every Ruff and ty rule decided, `pyproject.toml` profiles (`service`, `library`, `cli`), one pick per job, 6 Opengrep rules, completeness/fixture tests, parallel `Makefile`, a module-boundary test, and a FastAPI starter |
+| [Python](python/README.md) | Every Ruff and ty rule decided, `pyproject.toml` profiles (`service`, `library`, `cli`), one pick per job, 7 Opengrep rules, [Python analyzers](python/analyzers/README.md) (30 rules, on PyPI as `coding-kit`), completeness/fixture tests, parallel `Makefile`, a module-boundary test, and a FastAPI starter |
 | [SQL](sql/README.md) | PostgreSQL 18/19 `squawk` decisions, completeness/fixture tests, standalone migration-check script, and database invariant SQL templates (`utc.sql`, `roles.sql`, `indexes.sql`, `query-plans.sql`) |
 | [GitHub Actions](github-actions/README.md) | Every `zizmor` audit and `actionlint` check decided, fixtures, copyable `zizmor.yml`, and the `check-workflows.ts` script for pin parity, job timeouts and the update bot |
 | [Docker](docker/README.md) | `hadolint`, ShellCheck, BuildKit, and Compose decisions, fixtures, copyable `.hadolint.yaml`, the `check-docker.ts` script for pinning, users, UTC, `.dockerignore` and Compose security, and distroless Go, Rust, Node.js, Bun & Python Dockerfile templates |
 | [Kubernetes](kubernetes/README.md) | `kubeconform`, `kube-linter`, and Pod Security Admission decisions, fixtures, and Helm drain-budget test template |
 | [Terraform](terraform/README.md) | OpenTofu/Terraform and TFLint (4 rulesets) decisions, copyable `tflint/*.hcl`, the `check-terraform.ts` script, and fixtures |
 | [Blood](blood/README.md) | The `coding_kit` Blood package: 33 checks for what Blood 0.0.23 itself accepts, for SQL, attacks and secrets, and a comparison for programs being rewritten. Every `blood lint` rule decided, a pinned installer, and fixtures |
-| [Rust](rust/README.md) | Rust 1.101.0 (Edition 2024) profiles (`service`, `library`, `cli`) with all 258 `rustc` and 841 Clippy lints decided, `cargo-deny` and `clippy.toml` picks, 6 Opengrep security/reliability checks, Axum starter, pinned installer, and fixtures |
+| [Rust](rust/README.md) | Rust 1.101.0 (Edition 2024) profiles (`service`, `library`, `cli`) with all 258 `rustc` and 841 Clippy lints decided, `cargo-deny` and `clippy.toml` picks, 6 Opengrep security/reliability checks, [Rust analyzers](rust/analyzers/README.md) (30 rules, on crates.io as `cargo-coding-kit`), Axum starter, pinned installer, and fixtures |
 
 ## What every kit ships
 
@@ -51,4 +51,4 @@ How bad one real mistake is. Each page of a kit's own check says it. [Scores](..
 - **High signal, actionable fixes.** A rule stays on only when its finding is nearly always right and its remediation message produces correct code when applied literally.
 - **One owner per finding.** When two checks overlap completely, one stays on.
 - **One pick per job.** Alternatives are banned with messages naming the pick; projects record narrow exceptions with written reasons.
-- **Native tooling.** Every kit exports standard configs, scripts, or standalone analyzers (`coding-kit` for Go and TypeScript) that plug into a repository's own fast verification loop rather than locking projects into a monolithic wrapper CLI.
+- **Native tooling.** Every kit exports standard configs, scripts, or standalone analyzers (`coding-kit` for TypeScript, Go and Python, `cargo coding-kit` for Rust) that plug into a repository's own fast verification loop rather than locking projects into a monolithic wrapper CLI.

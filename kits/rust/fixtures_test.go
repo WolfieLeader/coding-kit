@@ -438,3 +438,14 @@ func TestCargoDenyPicks(t *testing.T) {
 		}
 	}
 }
+
+// TestOpengrepCases runs the cases beside the rules, as `opengrep test` does.
+func TestOpengrepCases(t *testing.T) {
+	t.Parallel()
+	needTool(t, "opengrep")
+
+	out, err := runIn(t, "opengrep", "opengrep", "test", "--config", "request-input.yaml", "request-input.rs")
+	if err != nil || !strings.Contains(out, "All tests passed") {
+		t.Errorf("opengrep test: %v\n%s", err, out)
+	}
+}

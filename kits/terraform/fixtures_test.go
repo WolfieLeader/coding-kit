@@ -729,7 +729,7 @@ func TestExposureInJSON(t *testing.T) {
 
 // TestDynamoDBLock covers dynamodb_table, which locks S3 state under both
 // engines. OpenTofu keeps it (website/docs/language/settings/backends/s3.mdx:24
-// at v1.13.13) and Terraform deprecated it
+// at v1.13.14) and Terraform deprecated it
 // (internal/backend/remote-state/s3/backend.go:151-155 at v1.15.0).
 func TestDynamoDBLock(t *testing.T) {
 	t.Parallel()

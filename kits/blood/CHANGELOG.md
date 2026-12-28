@@ -2,6 +2,15 @@
 
 All notable changes to the Blood kit (the Blood package `coding_kit` in `kits/blood`) are documented in this file. A tag `kits/blood/vX.Y.Z` releases the `## X.Y.Z` section.
 
+## 0.5.0
+
+**Still for Blood `0.0.23`.** Three checks read more code, so a project that passed 0.4.2 can get new reports.
+
+### Changed
+- **`sql-text` reads SQL that your own function builds for `bsqlite`,** when a value stands between quotes in it.
+- **A `DELETE` or an `UPDATE` with no `WHERE` is also reported in `sql.unsafe_raw(…)`,** such as `tx.exec(sql.unsafe_raw("DELETE FROM tasks"))`.
+- **Recovery, TOTP, two-factor and one-time codes count as secrets.**
+
 ## 0.4.2
 
 **Still for Blood `0.0.23`.** Four checks and the host headers read more code, so a project that passed 0.4.1 can get new reports.

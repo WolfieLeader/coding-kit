@@ -20,13 +20,14 @@ JOBS ?= 2
 endif
 
 OPENGREP_RULES ?= opengrep/request-input.yaml
+CODING_KIT ?= .venv/bin/coding-kit
 
 MAKEFLAGS += -j$(JOBS) -k --no-print-directory
 
 .DEFAULT_GOAL := verify
 
 .PHONY: all verify full fix clean prepare
-.PHONY: lint format types test opengrep betterleaks actionlint zizmor
+.PHONY: lint format types test coding-kit opengrep betterleaks actionlint zizmor
 .PHONY: vulnerabilities docker
 
 all: verify
@@ -36,7 +37,7 @@ all: verify
 prepare:
 	@uv sync --locked --quiet
 
-verify: lint format types test opengrep betterleaks actionlint zizmor
+verify: lint format types test coding-kit opengrep betterleaks actionlint zizmor
 
 full: verify vulnerabilities docker
 
@@ -60,6 +61,11 @@ types: prepare
 # tests/test_architecture.py is one of them.
 test: prepare
 	uv run --no-sync pytest
+
+# The analyzers of the kit, for what Ruff and ty accept: only the project's own binary, not another kit's on PATH.
+coding-kit: prepare
+	@if [ -x "$(CODING_KIT)" ]; then "$(CODING_KIT)" .; \
+	else echo "coding-kit: not installed, so its rules did NOT run. Install it: uv add --dev coding-kit" >&2; fi
 
 opengrep:
 	opengrep scan --config $(OPENGREP_RULES) --enable-interfile --no-rewrite-rule-ids --error --quiet .

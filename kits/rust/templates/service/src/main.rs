@@ -1,3 +1,4 @@
+use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,6 +11,7 @@ use axum::http::StatusCode;
 use axum::routing::get;
 use tokio::net::TcpListener;
 use tokio::signal;
+use tokio::sync::oneshot;
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::{DefaultOnResponse, TraceLayer};
@@ -59,6 +61,36 @@ async fn drain(ready: &AtomicBool, delay: Duration) {
     ready.store(false, Ordering::Relaxed);
     tracing::info!("shutdown signal received, draining active requests");
     tokio::time::sleep(delay).await;
+}
+
+/// Serves until `shutdown` ends, then lets the answers under way finish, for at most `limit`.
+///
+/// `TimeoutLayer` starts once a request's header is in, and `axum::serve` 0.8 sets no limit on the
+/// header (<https://github.com/tokio-rs/axum/pull/3478> will). Without `limit`, one client that
+/// sends half a header holds the process until Kubernetes kills it.
+async fn serve(
+    listener: TcpListener,
+    app: Router,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+    limit: Duration,
+) -> io::Result<()> {
+    let (drain_done, draining) = oneshot::channel();
+    let server = axum::serve(listener, app).with_graceful_shutdown(async move {
+        shutdown.await;
+        drain_done.send(()).ok();
+    });
+    let overdue = async move {
+        draining.await.ok();
+        tokio::time::sleep(limit).await;
+    };
+
+    tokio::select! {
+        result = server.into_future() => result,
+        () = overdue => {
+            tracing::warn!("connections still open at the time limit, closing them");
+            Ok(())
+        }
+    }
 }
 
 async fn shutdown_signal() {
@@ -111,11 +143,12 @@ async fn main() -> anyhow::Result<()> {
 
     let ready = Arc::new(AtomicBool::new(true));
 
-    axum::serve(listener, router(Arc::clone(&ready)))
-        .with_graceful_shutdown(async move {
-            shutdown_signal().await;
-            drain(&ready, DRAIN_DELAY).await;
-        })
+    let app = router(Arc::clone(&ready));
+    let shutdown = async move {
+        shutdown_signal().await;
+        drain(&ready, DRAIN_DELAY).await;
+    };
+    serve(listener, app, shutdown, REQUEST_TIMEOUT)
         .await
         .context("serve HTTP")?;
 
@@ -125,6 +158,9 @@ async fn main() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use tokio::net::TcpStream;
+    use tokio::time::{Instant, timeout};
     use tower::ServiceExt as _;
 
     use super::*;
@@ -159,5 +195,80 @@ mod tests {
         let ready = Arc::new(AtomicBool::new(true));
 
         assert_eq!(status(&ready, request).await, StatusCode::PAYLOAD_TOO_LARGE);
+    }
+
+    /// Connects to `app`, whose drain takes at most `limit`. The sender starts the shutdown.
+    async fn start(
+        app: Router,
+        limit: Duration,
+    ) -> (
+        SocketAddr,
+        oneshot::Sender<()>,
+        impl Future<Output = io::Result<()>>,
+    ) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (stop, stopped) = oneshot::channel();
+        let shutdown = async move { stopped.await.unwrap() };
+        let server = tokio::spawn(serve(listener, app, shutdown, limit));
+        (addr, stop, async move { server.await.unwrap() })
+    }
+
+    async fn send(addr: SocketAddr, text: &str) -> TcpStream {
+        let mut stream = TcpStream::connect(addr).await.unwrap();
+        stream.write_all(text.as_bytes()).await.unwrap();
+        stream
+    }
+
+    #[tokio::test]
+    async fn a_half_sent_header_does_not_hold_the_shutdown() {
+        let limit = Duration::from_millis(200);
+        let (addr, stop, server) = start(router(Arc::default()), limit).await;
+
+        let _half = send(addr, "GET /readyz HTTP/1.1\r\nhost:").await;
+        // The server accepts in order, so once this one has its answer it has read the half above.
+        let mut whole = send(
+            addr,
+            "GET /readyz HTTP/1.1\r\nhost: a\r\nconnection: close\r\n\r\n",
+        )
+        .await;
+        whole.read_to_end(&mut Vec::new()).await.unwrap();
+
+        let start = Instant::now();
+        stop.send(()).unwrap();
+        timeout(Duration::from_secs(5), server)
+            .await
+            .expect("the shutdown never ends")
+            .unwrap();
+        assert!(start.elapsed() >= limit, "nothing held the drain");
+    }
+
+    #[tokio::test]
+    async fn an_answer_under_way_outlives_the_signal() {
+        let (entered, started) = oneshot::channel();
+        let entered = Arc::new(std::sync::Mutex::new(Some(entered)));
+        let app = Router::new().route(
+            "/slow",
+            get(async move || {
+                entered.lock().unwrap().take().unwrap().send(()).unwrap();
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                "done"
+            }),
+        );
+        let limit = Duration::from_secs(60);
+        let (addr, stop, server) = start(app, limit).await;
+
+        let mut slow = send(addr, "GET /slow HTTP/1.1\r\nhost: a\r\n\r\n").await;
+        started.await.unwrap();
+        stop.send(()).unwrap();
+
+        let mut answer = String::new();
+        slow.read_to_string(&mut answer).await.unwrap();
+        assert!(answer.ends_with("done"), "{answer}");
+        // It stops when the last answer is out, long before the limit.
+        timeout(Duration::from_secs(5), server)
+            .await
+            .expect("an idle server waits for the limit")
+            .unwrap();
     }
 }

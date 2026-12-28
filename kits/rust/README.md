@@ -10,10 +10,11 @@ Targets Rust `1.101.0`, Edition `2024`, Clippy `0.1.101`, `rustfmt`, `cargo-deny
 | [`picks.yaml`](picks.yaml) | One pick per job, rendering `deny.toml` crate bans and `clippy.toml` `disallowed-*` bans. |
 | [`checks.yaml`](checks.yaml) | The kit's 6 Opengrep security and reliability checks with severities and rationales. |
 | [`opengrep/request-input.yaml`](opengrep/request-input.yaml) | Opengrep 2.2.0 rules for SQL injection, command injection, SSRF, path traversal, TLS verification off, and unbounded HTTP clients. |
+| [`analyzers/`](analyzers/README.md) | The Rust analyzers, `cargo coding-kit`: 30 rules for what `rustc` and Clippy accept, [a page for each](analyzers/docs/README.md). On crates.io as `cargo-coding-kit`. |
 | `profiles/{service,library,cli}/` | Generated `Cargo.lints.toml`, `clippy.toml`, `deny.toml`, `rustfmt.toml`, `rust-toolchain.toml`, and `.cargo/config.toml` per role. |
 | [`RULES.md`](RULES.md) | Severity, rationale, bad code, and good code for each kit check, verified by `docs_test.go`. |
 | [`templates/Makefile`](templates/Makefile) | Copy-and-adapt verification `Makefile` (`make verify`, `make full`, `make fix`). |
-| [`templates/service/`](templates/service/src/main.rs) | Minimal Axum 0.8.9 starter with `RequestBodyLimitLayer`, `TimeoutLayer`, `/readyz`, structured `tracing`, and graceful `SIGTERM`/`Ctrl+C` shutdown. |
+| [`templates/service/`](templates/service/src/main.rs) | Minimal Axum 0.8.9 starter with `RequestBodyLimitLayer`, `TimeoutLayer`, `/readyz`, structured `tracing`, and a graceful `SIGTERM`/`Ctrl+C` shutdown that ends within 20 s. In public, run it [behind a reverse proxy](#known-limits). |
 | [`scripts/install-rust.sh`](scripts/install-rust.sh) | SHA-256-verified standalone Rust `1.101.0` installer for Linux and macOS (`amd64` and `arm64`). |
 
 ## Quick start
@@ -23,6 +24,7 @@ Targets Rust `1.101.0`, Edition `2024`, Clippy `0.1.101`, `rustfmt`, `cargo-deny
    ```sh
    sh kits/rust/scripts/install-rust.sh
    sh kits/repo/tools/macos.sh   # or: sh kits/repo/tools/ubuntu.sh
+   cargo install --locked cargo-coding-kit
    ```
 
 2. **Copy a profile** (`service`, `library`, or `cli`) into your workspace root:
@@ -58,6 +60,7 @@ Targets Rust `1.101.0`, Edition `2024`, Clippy `0.1.101`, `rustfmt`, `cargo-deny
    cargo deny check bans licenses sources
    cargo machete
    opengrep scan --config opengrep/request-input.yaml --no-rewrite-rule-ids --error --quiet .
+   cargo coding-kit .
    ```
 
    For release or full checks (`make full`), also run:
@@ -83,7 +86,7 @@ Targets Rust `1.101.0`, Edition `2024`, Clippy `0.1.101`, `rustfmt`, `cargo-deny
 | [`rust-ssrf`](RULES.md#rust-ssrf) | 🟠 High | Axum request extractor (`Query`, `Path`, `Json`, `Form`) or headers/URI flowing to the URL of a call that ends in `.send()`, or of a receiver named as an HTTP client | Fixed origin (`format!("https://api.example.com/orders/{id}")`) or host allowlist check |
 | [`rust-path-traversal`](RULES.md#rust-path-traversal) | 🟠 High | Axum request extractor reaching `std::fs` or `tokio::fs` paths, also through `format!("uploads/{name}")` and `push_str` | `Path::new(&input).file_name()` or `canonicalize()` + `starts_with(root)` |
 | [`rust-tls-verify-off`](RULES.md#rust-tls-verify-off) | 🔴 Critical | `danger_accept_invalid_certs(true)`, `danger_accept_invalid_hostnames(true)`, or the same with `tls_danger_` | `add_root_certificate(cert)` with verification enabled |
-| [`rust-unbounded-client`](RULES.md#rust-unbounded-client) | 🟠 High | `reqwest::get`, `reqwest::Client::new()`, or `Client::builder().build()` with no `.timeout(...)` | `reqwest::Client::builder().timeout(...).connect_timeout(...).build()` |
+| [`rust-unbounded-client`](RULES.md#rust-unbounded-client) | 🟠 High | `reqwest::get`, `reqwest::Client::new()`, `reqwest::Client::default()`, or `Client::builder().build()` with no `.timeout(...)` | `reqwest::Client::builder().timeout(...).connect_timeout(...).build()` |
 
 ### Compiler, Clippy, and supply-chain layers
 
@@ -117,5 +120,6 @@ Targets Rust `1.101.0`, Edition `2024`, Clippy `0.1.101`, `rustfmt`, `cargo-deny
 - `cargo-deny check advisories` and `osv-scanner` require network access (or a cached advisory DB) and run in `make full`, while `cargo deny check bans licenses sources` runs fully offline in `make verify`.
 - `cargo-nextest` does not execute doctests; `make verify` pairs `cargo nextest run` with `cargo test --doc`, and skips the second in a workspace with no library.
 - `rust-sql-injection` reads a receiver's name to tell a database from a cache: `pool`, `conn`, `tx`, `db` and `client` are databases, `redis` and `cache` are not.
+- **The starter needs a reverse proxy in public.** `axum::serve` 0.8.9 sets no time limit on a request's header, so a client that sends half of one holds its connection. Run it behind a proxy that reads the whole header first and has a header timeout, such as nginx (`client_header_timeout`), until axum releases [#3478](https://github.com/tokio-rs/axum/pull/3478). The shutdown has its own limit, so such a client can't hold a deploy.
 - Unstable `rustc` lints (16 in Rust 1.101.0) are decided in `rustc-lints.yaml` with `unstable: true` and omitted from stable `Cargo.lints.toml` to avoid `unknown_lints` warnings on stable toolchains.
 - The facts behind these decisions live in [atlases/rust/](../../atlases/rust/README.md).

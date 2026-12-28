@@ -34,6 +34,13 @@ Ruff reads one file at a time and doesn't follow a value from one function to an
 | Area | Fact | Source |
 | --- | --- | --- |
 | XML | The entity attacks need an Expat older than 2.7.2. Run: CPython 3.15.3 from uv has 2.11.0. | [docs](https://docs.python.org/3/library/xml.html#xml-security) |
-| `tarfile` | Since 3.14, `extractall` uses the `data` filter, which refuses a path outside the folder. | [docs](https://docs.python.org/3/library/tarfile.html#extraction-filters) |
+| `tarfile` | Since 3.14, `extractall` uses the `data` filter, which refuses a path outside the folder. `filter="fully_trusted"` turns that off. | [docs](https://docs.python.org/3/library/tarfile.html#extraction-filters) |
 | Text files | Since 3.15, `open` reads and writes UTF-8 whatever the system's locale says. | [What's New](https://docs.python.org/3/whatsnew/3.15.html) |
+| Startup files | Since 3.15, a file `<name>.start` in `site-packages` names functions (`pkg.mod:callable`) that run each time Python starts, whether the program imports the package or not. `-S` turns that off. A line in a `.pth` file that starts with `import` still runs too, unless a `.start` file of the same name is there. So an installed package can run code before yours: look for both in a new dependency. | [What's New](https://docs.python.org/3/whatsnew/3.15.html#pep-829-package-startup-configuration-files), [`site`](https://docs.python.org/3/library/site.html) |
 | Template strings | A function that takes a t-string gets the text and the values apart. psycopg 3.3 runs `cursor.execute(t"... WHERE id = {id}")` with `id` as a parameter. | [psycopg](https://www.psycopg.org/psycopg3/docs/basic/tstrings.html) |
+
+## Uvicorn's timeouts
+
+- Uvicorn 0.58.0 has no option for how long a request's header may take (`uvicorn/main.py:255-335`). `--timeout-keep-alive`, 5 seconds by default, counts only while a connection waits for its next request.
+- Run: a client that sent `GET /healthz HTTP/1.1` and half a header still had its connection 20 seconds later, with a keep-alive of 5 seconds. A public service needs a reverse proxy in front that buffers the request and has a header timeout, such as nginx's [`client_header_timeout`](https://nginx.org/en/docs/http/ngx_http_core_module.html#client_header_timeout).
+- The keep-alive has to outlast the one of the load balancer: 60 seconds in an [AWS ALB](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/edit-load-balancer-attributes.html) and in [nginx](https://nginx.org/en/docs/http/ngx_http_upstream_module.html#keepalive_timeout). AWS: "We also recommend that you configure the idle timeout of your application to be larger than the idle timeout configured for the load balancer."

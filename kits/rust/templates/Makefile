@@ -1,7 +1,7 @@
 # Rust verification Makefile — copy to your workspace root and adapt.
 #
 # Targets:
-#   make verify  — fast offline checks (fmt, clippy, nextest, doctests, deny, machete, opengrep, betterleaks)
+#   make verify  — fast offline checks (fmt, clippy, nextest, doctests, coding-kit, deny, machete, opengrep, betterleaks)
 #   make full    — verify + llvm-cov coverage, cargo-deny advisories, osv-scanner, docker
 #   make fix     — safe mechanical fixes (cargo fmt, cargo clippy --fix)
 #   make clean   — remove target artifacts
@@ -12,12 +12,12 @@ OPENGREP_CONFIG ?= opengrep/request-input.yaml
 .DEFAULT_GOAL := verify
 
 .PHONY: all verify full fix clean
-.PHONY: fmt clippy test doctest deny machete opengrep betterleaks actionlint zizmor
+.PHONY: fmt clippy test doctest coding-kit deny machete opengrep betterleaks actionlint zizmor
 .PHONY: coverage advisories osv docker
 
 all: verify
 
-verify: fmt clippy test doctest deny machete opengrep betterleaks actionlint zizmor
+verify: fmt clippy test doctest coding-kit deny machete opengrep betterleaks actionlint zizmor
 
 full: verify coverage advisories osv docker
 
@@ -41,6 +41,11 @@ test:
 doctest:
 	@meta="$$(cargo metadata --no-deps --format-version 1)" || exit; \
 	case "$$meta" in *'"doctest":true'*) cargo test --doc --workspace --locked ;; esac
+
+# The analyzers of the kit, for what rustc and Clippy accept.
+coding-kit:
+	@if command -v cargo-coding-kit >/dev/null; then cargo coding-kit .; \
+	else echo "coding-kit: not installed, so its rules did NOT run. Install it: cargo install --locked cargo-coding-kit" >&2; fi
 
 deny:
 	cargo deny check bans licenses sources

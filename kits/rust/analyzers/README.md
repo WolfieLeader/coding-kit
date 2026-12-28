@@ -8,10 +8,10 @@ It runs on stable Rust 1.101. It only reads your code, and never builds it.
 
 ## Quick start
 
-It isn't on crates.io yet. Install it from a clone of this repository, then run it in your project:
+Install it once, then run it in your project:
 
 ```sh
-cargo install --locked --path <clone>/kits/rust/analyzers
+cargo install --locked cargo-coding-kit
 cargo coding-kit .
 ```
 

@@ -358,10 +358,12 @@ rules:
       - pattern: reqwest::Client::builder()
       - pattern: reqwest::ClientBuilder::new()
       - pattern: reqwest::Client::new()
+      - pattern: reqwest::Client::default()
       - pattern: reqwest::get(...)
     pattern-sanitizers:
       - pattern: $B.timeout(...)
     pattern-sinks:
       - pattern: $B.build()
       - pattern: reqwest::Client::new()
+      - pattern: reqwest::Client::default()
       - pattern: reqwest::get(...)

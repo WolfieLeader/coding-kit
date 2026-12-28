@@ -39,6 +39,13 @@ Opengrep 2.2.0 (LGPL-2.1 fork of Semgrep) ships first-class tree-sitter Rust par
 - **TLS verification disabled**: `danger_accept_invalid_certs(true)` / `danger_accept_invalid_hostnames(true)` and their `tls_danger_*` names (defense in depth alongside `clippy.toml` and covering custom/other builders).
 - **Unbounded `reqwest::Client::builder()`**: `Client::builder()...build()` without `.timeout(...)`.
 
+## Header timeouts (`axum` 0.8.9)
+
+- `axum::serve` gives hyper no timer (`src/serve/mod.rs:391`), so hyper's `header_read_timeout` never runs. `tower-http`'s `TimeoutLayer` starts once the header is in.
+- Run on 2026-12-28: one client that sent `GET / HTTP/1.1` and half a header kept `with_graceful_shutdown` from ending, with no limit.
+- [#3478](https://github.com/tokio-rs/axum/pull/3478), merged into `main` on 2025-09-16, sets a timer for HTTP/1 (30 s by default). It is a breaking change, and 0.8.9 (2026-04-14), the newest release, doesn't have it.
+- Until a release has it, a public service needs a reverse proxy in front that buffers the request and has a header timeout, such as nginx's [`client_header_timeout`](https://nginx.org/en/docs/http/ngx_http_core_module.html#client_header_timeout) (60 s by default).
+
 ## Vulnerability scanning (`osv-scanner` 2.8.1)
 
 `osv-scanner scan --lockfile Cargo.lock` cross-checks `Cargo.lock` against OSV (including RustSec, GHSA, and NVD) using the same scanner binary already pinned in `kits/repo/tools/tools.tsv`.
