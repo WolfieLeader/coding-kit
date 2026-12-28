@@ -560,6 +560,9 @@ describe("the template that publishes to npm", () => {
     ["refuses a token in a build", { "dist/index.js": `export const token = "${token}";\n` }, "github"],
     ["refuses an env file, whatever it holds", { ".env": "PORT=5432\n" }, ".env"],
     ["refuses an env file in a folder", { "dist/.env.production": "PORT=5432\n" }, ".env.production"],
+    // betterleaks reads no node_modules, so a secret in there would pass.
+    ["refuses bundled dependencies", { "node_modules/accounts/index.js": `"${token}"\n` }, "node_modules"],
+    ["refuses dependencies in a build", { "dist/node_modules/accounts/index.js": `"${token}"\n` }, "node_modules"],
   ])("%s", (_name, files, refusal) => {
     const temp = mkdtempSync(join(tmpdir(), "scan-"));
     try {

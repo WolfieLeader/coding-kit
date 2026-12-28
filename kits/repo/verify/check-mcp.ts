@@ -36,12 +36,11 @@ const isPythonPinned = (spec: string): boolean =>
   spec.includes("://") ? /@[0-9a-f]{40}(?:#|$)/.test(spec) : PYTHON_EXACT_RE.test(spec);
 /** Without a version, `go run` takes the one in go.mod. */
 const isGoPinned = (spec: string): boolean => !spec.includes("@") || /@v\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/.test(spec);
-/** `:1` and `:main` move as `:latest` does, and no tag is `:latest`. */
-const isImagePinned = (image: string): boolean => {
-  if (/@sha256:[0-9a-f]{64}$/.test(image)) return true;
-  const tag = /:([^:/]+)$/.exec(image)?.[1] ?? "latest";
-  return /\d/.test(tag) && !/^v?\d+(?:\.\d+)?$/.test(tag);
-};
+/** `:1.2.3`, a date or a commit. `:1`, `:1-alpine` and `:main` move as `:latest` does, and no tag is `:latest`. */
+const FULL_TAG_RE =
+  /^v?\d+\.\d+\.\d+|(?:^|\D)20\d{2}(-?)(?:0[1-9]|1[0-2])\1(?:0[1-9]|[12]\d|3[01])(?!\d)|(?:^|-)(?=[a-f]*\d)[0-9a-f]{7,40}$/;
+const isImagePinned = (image: string): boolean =>
+  /@sha256:[0-9a-f]{64}$/.test(image) || FULL_TAG_RE.test(/:([^:/]+)$/.exec(image)?.[1] ?? "latest");
 
 interface Runner {
   /** The words after the command that make it run a package: `dlx` of `pnpm dlx`. */
@@ -70,7 +69,13 @@ const NPX = {
   ),
   local: ["--no", "--no-install"],
 };
-const DLX = { ...NPM, values: list("--allow-build --cpu --os --libc --env-file -C --dir --registry") };
+const DLX = {
+  ...NPM,
+  values: list(
+    "--allow-build --cpu --os --libc --env-file -C --dir --registry -F --filter --loglevel --reporter " +
+      "--store-dir --state-dir --npmrc-auth-file --workspace-concurrency --cwd --config",
+  ),
+};
 // From `uvx --help` and `uv run --help` of uv 0.14.
 const UV = {
   also: ["-w", "--with"],
@@ -125,6 +130,37 @@ function takesNext(option: string): boolean {
   return letters.length === 1;
 }
 
+/** The options that take a value before the subcommand, of `docker --help` and podman(1). */
+const DOCKER_VALUES = list(
+  "--config -c --context -H --host -l --log-level --tlscacert --tlscert --tlskey --cdi-spec-dir --cgroup-manager " +
+    "--conmon --connection --events-backend --hooks-dir --identity --imagestore --module --network-config-dir --out " +
+    "--root --runroot --runtime --runtime-flag --ssh --storage-driver --storage-opt --tls-ca --tls-cert " +
+    "--tls-details --tls-key --tmpdir --url --volumepath",
+);
+
+/**
+ * The options before a subcommand's words and between them, and what comes after: `npm --silent exec orders` gives
+ * `--silent` and `orders`. Nothing when the words aren't there.
+ */
+function subcommand(
+  words: readonly string[],
+  values: readonly string[],
+  args: readonly string[],
+): { readonly options: readonly string[]; readonly rest: readonly string[] } | undefined {
+  const options: string[] = [];
+  let at = 0;
+  for (const word of words) {
+    for (let arg = args[at]; arg?.startsWith("-"); arg = args[at]) {
+      const next = at + (values.includes(arg) ? 2 : 1);
+      options.push(...args.slice(at, next));
+      at = next;
+    }
+    if (args[at] !== word) return undefined;
+    at += 1;
+  }
+  return { options, rest: args.slice(at) };
+}
+
 function imageOf(args: readonly string[]): string | undefined {
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i] ?? "";
@@ -166,7 +202,8 @@ function isLoopback(host: string): boolean {
 
 function checkUrl(url: string): readonly string[] {
   // A host from a variable is some other computer, as far as anyone can read here.
-  const { protocol = "", hostname = "" } = URL.parse(url.replaceAll(/\$\{\w+\}/g, "variable")) ?? {};
+  const { protocol = "", hostname = "" } =
+    URL.parse(url.replaceAll(/:\$\{[^}]*\}/g, ":1").replaceAll(/\$\{[^}]*\}/g, "variable")) ?? {};
   const isPlain = protocol === "http:" || protocol === "ws:";
   return isPlain && !isLoopback(hostname)
     ? [`"${url}" sends every message and token in plain text, and whoever is in between can answer: use https`]
@@ -174,6 +211,8 @@ function checkUrl(url: string): readonly string[] {
 }
 
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "fish"]);
+/** `API_KEY=x` and `API_KEY="$(cat key)"` before a command. */
+const ASSIGNMENTS_RE = /^\s*(?:\w+=(?:\$\([^)]*\)|"[^"]*"|'[^']*'|[^\s"'$]|\$(?!\())*\s+)+/;
 
 /** What is wrong with a command line, also with one inside it. */
 function checkCommand([command = "", ...args]: readonly string[]): readonly string[] {
@@ -186,7 +225,7 @@ function checkCommand([command = "", ...args]: readonly string[]): readonly stri
     const script = at === -1 ? "" : (args[at + 1] ?? "");
     return script
       .split(/&&|\|\||[;|&\n]/)
-      .flatMap((line) => checkCommand(line.replaceAll(/["']/g, "").trim().split(/\s+/)));
+      .flatMap((line) => checkCommand(line.replace(ASSIGNMENTS_RE, "").replaceAll(/["']/g, "").trim().split(/\s+/)));
   }
   if (name === "cmd") return checkCommand(args.slice(args.findIndex((arg) => /^\/c$/i.test(arg)) + 1));
   if (name === "exec") return checkCommand(args);
@@ -196,20 +235,24 @@ function checkCommand([command = "", ...args]: readonly string[]): readonly stri
   }
 
   if (name === "docker" || name === "podman") {
-    const rest = args[0] === "container" ? args.slice(1) : args;
-    const image = rest[0] === "run" ? imageOf(rest.slice(1)) : undefined;
+    const run = subcommand(["run"], DOCKER_VALUES, args) ?? subcommand(["container", "run"], DOCKER_VALUES, args);
+    const image = run && imageOf(run.rest);
     return image === undefined || isImagePinned(image)
       ? []
       : [`"${image}" is another image whenever its author pushes one: name a full version, or its @sha256: digest`];
   }
 
-  const runner = RUNNERS[name]?.find(({ words }) => words.every((word, i) => args[i] === word));
-  if (runner === undefined) {
+  const [call] = (RUNNERS[name] ?? []).flatMap((runner) => {
+    const found = subcommand(runner.words, [...runner.values, ...(runner.from ?? []), ...(runner.also ?? [])], args);
+    return found ? [{ runner, args: [...found.options, ...found.rest] }] : [];
+  });
+  if (call === undefined) {
     // `op run -- npx …`, and others that run what comes after it.
     const start = args.indexOf("--");
     return RUNNERS[name] !== undefined || start === -1 ? [] : checkCommand(args.slice(start + 1));
   }
-  const packages = packagesOf(runner, args.slice(runner.words.length));
+  const { runner } = call;
+  const packages = packagesOf(runner, call.args);
   return [
     ...packages
       .filter((spec) => !LOCAL_RE.test(spec) && !runner.isPinned(spec))

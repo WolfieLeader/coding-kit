@@ -30,12 +30,16 @@
 -- kit_rls_reach runs a statement as a role and a tenant, rolls it back, and
 -- returns how many rows it reached. A refusal is 0. A constraint that failed
 -- is 1, because PostgreSQL checks one only on a row that the policies let by.
+-- With no tenant (NULL) it leaves the setting as it is.
 CREATE FUNCTION pg_temp.kit_rls_reach(role name, setting text, tenant text, statement text) RETURNS bigint
 LANGUAGE plpgsql AS $$
 DECLARE
     reached bigint;
 BEGIN
-    PERFORM set_config(setting, tenant, true), set_config('role', role, true);
+    IF tenant IS NOT NULL THEN
+        PERFORM set_config(setting, tenant, true);
+    END IF;
+    PERFORM set_config('role', role, true);
     EXECUTE statement;
     GET DIAGNOSTICS reached = ROW_COUNT;
     RAISE EXCEPTION USING ERRCODE = 'KIT03', MESSAGE = 'roll the statement back';
@@ -46,16 +50,26 @@ EXCEPTION
 END
 $$;
 
+-- kit_rls_read is a query for a row of tenant a. A role that may not read the
+-- tenant's column can't ask for it by name, so it takes any row: tenant b has
+-- none, so what it gets is somebody else's.
+CREATE FUNCTION pg_temp.kit_rls_read(role name, tbl oid, col name, a text) RETURNS text
+LANGUAGE sql AS $$
+    SELECT format('SELECT FROM %s', tbl::regclass) || CASE WHEN has_column_privilege(role, tbl, col::text, 'SELECT') THEN format(' WHERE %I = %L', col, a) ELSE '' END || ' LIMIT 1'
+$$;
+
 -- kit_check_rls raises KIT01 with every table that a tenant can cross: one
 -- whose row-level security is off, or not forced, which leaves its owner out,
--- and one where the policies let tenant b reach a row, or let tenant a give a
--- row away. A table it has no row to test with fails too.
+-- and one where the policies let tenant b reach a row, let a session with no
+-- tenant read one, or let tenant a give a row away. A table it has no row to
+-- test with fails too, and so does each view that reads past the policies.
 CREATE FUNCTION pg_temp.kit_check_rls(role name, schemas text[], col name, setting text, a text, b text) RETURNS void
 LANGUAGE plpgsql AS $$
 DECLARE
     problems text[] := '{}';
     missing text;
     t record;
+    read text;
     updated name;
     reached bigint;
     tables int := 0;
@@ -70,6 +84,35 @@ BEGIN
     IF missing IS NOT NULL OR cardinality(schemas) = 0 THEN
         RAISE EXCEPTION USING ERRCODE = 'KIT01', MESSAGE = format('no schema named %s: set kit.tenant_schemas', missing);
     END IF;
+
+    -- A view reads as its owner unless it says otherwise, and a materialized one keeps rows of its own.
+    -- What an extension brought is not the project's.
+    SELECT problems || coalesce(array_agg(
+               CASE c.relkind
+                   WHEN 'm' THEN format('the materialized view %I.%I holds the rows of every tenant, and has no policies: take SELECT on it from %I', n.nspname, c.relname, role)
+                   ELSE format('the view %I.%I reads as its owner, not as %I: set security_invoker = true', n.nspname, c.relname, role)
+               END ORDER BY n.nspname, c.relname), '{}') INTO problems
+    FROM pg_class AS c JOIN pg_namespace AS n ON n.oid = c.relnamespace
+    WHERE c.relkind IN ('v', 'm') AND n.nspname = ANY (schemas) AND has_any_column_privilege(role, c.oid, 'SELECT')
+      AND NOT EXISTS (SELECT FROM pg_options_to_table(c.reloptions)
+                      WHERE CASE WHEN option_name = 'security_invoker' THEN option_value::boolean END)
+      AND NOT EXISTS (SELECT FROM pg_depend WHERE classid = 'pg_class'::regclass AND objid = c.oid AND deptype = 'e');
+
+    -- A new connection has no setting at all. This comes first, because once a transaction
+    -- has set one, it is '' for the rest of the session, and never NULL again.
+    FOR t IN
+        SELECT c.oid, format('%I.%I', n.nspname, c.relname) AS name
+        FROM pg_class AS c
+        JOIN pg_namespace AS n ON n.oid = c.relnamespace
+        JOIN pg_attribute AS k ON k.attrelid = c.oid AND k.attname = col AND NOT k.attisdropped
+        WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition AND n.nspname = ANY (schemas)
+          AND has_any_column_privilege(role, c.oid, 'SELECT')
+        ORDER BY 2
+    LOOP
+        IF pg_temp.kit_rls_reach(role, setting, NULL, pg_temp.kit_rls_read(role, t.oid, col, a)) > 0 THEN
+            problems := array_append(problems, format('a session with no %s reads the rows of %s', setting, t.name));
+        END IF;
+    END LOOP;
 
     FOR t IN
         SELECT c.oid, format('%I.%I', n.nspname, c.relname) AS name, c.relispartition, c.relrowsecurity, c.relforcerowsecurity
@@ -101,13 +144,17 @@ BEGIN
             CONTINUE;
         END IF;
 
-        IF has_table_privilege(role, t.oid, 'SELECT') THEN
+        IF has_any_column_privilege(role, t.oid, 'SELECT') THEN
+            read := pg_temp.kit_rls_read(role, t.oid, col, a);
             -- Without this, a policy that reads another setting would hide every row and pass.
-            IF pg_temp.kit_rls_reach(role, setting, a, format('SELECT FROM %s WHERE %I = %L LIMIT 1', t.name, col, a)) = 0 THEN
+            IF pg_temp.kit_rls_reach(role, setting, a, read) = 0 THEN
                 problems := array_append(problems, format('tenant %s cannot read its own rows in %s: is %s the setting its policies read?', a, t.name, setting));
             END IF;
-            IF pg_temp.kit_rls_reach(role, setting, b, format('SELECT FROM %s WHERE %I = %L LIMIT 1', t.name, col, a)) > 0 THEN
+            IF pg_temp.kit_rls_reach(role, setting, b, read) > 0 THEN
                 problems := array_append(problems, format('tenant %s reads the rows of tenant %s in %s', b, a, t.name));
+            END IF;
+            IF pg_temp.kit_rls_reach(role, setting, '', read) > 0 THEN
+                problems := array_append(problems, format('a session with an empty %s reads the rows of %s', setting, t.name));
             END IF;
         END IF;
 
@@ -179,6 +226,11 @@ BEGIN
             ['ALTER POLICY own ON kit_planted.orders WITH CHECK (true)', 'gives its rows'],
             ['ALTER POLICY own ON kit_planted.orders USING (false)', 'cannot read its own rows'],
             ['ALTER ROLE kit_planted BYPASSRLS', 'reads the rows of'],
+            ['ALTER POLICY own ON kit_planted.orders USING (current_setting(''kit_planted.tenant'') IN ('''', tenant_id::text))', 'with an empty kit_planted.tenant'],
+            ['REVOKE SELECT ON kit_planted.orders FROM kit_planted; GRANT SELECT (id) ON kit_planted.orders TO kit_planted;
+              CREATE POLICY wide ON kit_planted.orders FOR SELECT USING (true)', 'tenant 2 reads the rows of'],
+            ['CREATE VIEW kit_planted.v AS SELECT * FROM kit_planted.orders; GRANT SELECT (id) ON kit_planted.v TO kit_planted', 'view kit_planted.v reads as its owner'],
+            ['CREATE MATERIALIZED VIEW kit_planted.m AS SELECT * FROM kit_planted.orders; GRANT SELECT ON kit_planted.m TO kit_planted', 'materialized view kit_planted.m'],
             ['DELETE FROM kit_planted.orders', 'no row of tenant'],
             ['INSERT INTO kit_planted.orders VALUES (2, 2)', 'tenant 2 has rows']
         ] LOOP

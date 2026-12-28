@@ -9,7 +9,7 @@ import (
 )
 
 // TestRenovateTemplate holds templates/renovate.json to its promise: a release
-// waits 7 days, one from npm too, and a security fix doesn't wait.
+// waits 7 days, one from npm too, and a security fix or a pin doesn't wait.
 func TestRenovateTemplate(t *testing.T) {
 	t.Parallel()
 
@@ -48,6 +48,11 @@ func TestRenovateTemplate(t *testing.T) {
 		return slices.Equal(r.Datasources, []string{"npm"}) && slices.Equal(r.Updates, []string{"major", "minor", "patch"}) && r.Age != nil && *r.Age == config.Age
 	}) {
 		t.Error("no rule gives npm 7 days, so the 3 days of config:best-practices win")
+	}
+
+	// It says which build an action or an image in use has, and brings no other one.
+	if !slices.ContainsFunc(config.Rules, func(r rule) bool { return slices.Contains(r.Updates, "pinDigest") && r.Age == nil }) {
+		t.Error("a pin to a digest waits 7 days, and until then the tag can move")
 	}
 
 	if !config.Alerts.Enabled || config.Alerts.Age != nil {

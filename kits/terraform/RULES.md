@@ -316,6 +316,51 @@ resource "google_iam_workload_identity_pool_provider" "github" {
 }
 ```
 
+❌ The organization changed its subject, and this one names only the owner:
+
+```hcl
+data "aws_iam_policy_document" "deploy" {
+  statement {
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+    principals {
+      type        = "Federated"
+      identifiers = ["arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"]
+    }
+    condition {
+      test     = "StringLike"
+      variable = "token.actions.githubusercontent.com:sub"
+      values   = ["repository_owner:acme:*"]
+    }
+  }
+}
+```
+
+❌ Each side of an `||` lets tokens in, and the second one names no repository:
+
+```hcl
+resource "google_iam_workload_identity_pool_provider" "github" {
+  workload_identity_pool_id          = "github"
+  workload_identity_pool_provider_id = "github"
+  attribute_condition                = "assertion.repository == 'acme/api' || assertion.ref == 'refs/heads/main'"
+  oidc {
+    issuer_uri = "https://token.actions.githubusercontent.com"
+  }
+}
+```
+
+❌ `matches()` looks anywhere in the text, so without `^` and `$` this takes `acme/api-test` too:
+
+```hcl
+resource "google_iam_workload_identity_pool_provider" "github" {
+  workload_identity_pool_id          = "github"
+  workload_identity_pool_provider_id = "github"
+  attribute_condition                = "assertion.repository.matches('acme/api')"
+  oidc {
+    issuer_uri = "https://token.actions.githubusercontent.com"
+  }
+}
+```
+
 ✅ One repository and one environment. A branch works too, such as `repo:acme/api:ref:refs/heads/main`:
 
 ```hcl

@@ -164,6 +164,11 @@ describe("walkRoutes", () => {
       // Styles are something else, and WebAssembly has a word of its own.
       "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
       "default-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'",
+      // With any of these three a browser ignores 'unsafe-inline', which is there for old ones.
+      "script-src 'nonce-abc' 'unsafe-inline'; frame-ancestors 'none'",
+      "script-src 'unsafe-inline' 'sha256-n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg='; frame-ancestors 'none'",
+      "script-src 'strict-dynamic' 'unsafe-inline' https:; frame-ancestors 'none'",
+      "default-src 'nonce-abc' 'unsafe-inline'; frame-ancestors 'none'",
       // A browser holds a page to each policy that it gets.
       "script-src 'self' 'unsafe-inline'; frame-ancestors 'none', script-src 'self'",
     ].map((policy) => ({
@@ -356,6 +361,12 @@ describe("walkRoutes", () => {
       ["Default-Src 'self'; Script-Src 'self' 'UNSAFE-INLINE'", "'unsafe-inline'"],
       ["script-src 'self'; script-src-elem 'self' 'unsafe-inline'", "'unsafe-inline'"],
       ["script-src 'self'; script-src-attr 'unsafe-inline'", "'unsafe-inline'"],
+      // A nonce counts in its own directive, and never against 'unsafe-eval'.
+      ["script-src 'nonce-abc'; script-src-attr 'unsafe-inline'", "'unsafe-inline'"],
+      ["default-src 'nonce-abc'; script-src 'self' 'unsafe-inline'", "'unsafe-inline'"],
+      ["script-src 'nonce-abc' 'unsafe-inline' 'unsafe-eval'", "'unsafe-eval'"],
+      ["script-src 'sha512-abc' 'unsafe-eval'", "'unsafe-eval'"],
+      ["script-src 'nonce-' 'unsafe-inline'", "'unsafe-inline'"],
       ["script-src 'unsafe-inline', script-src 'self' 'unsafe-inline'", "'unsafe-inline'"],
       // Without either directive a browser runs every script.
       ["img-src 'self'", "'unsafe-inline' and 'unsafe-eval'"],

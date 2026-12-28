@@ -27,3 +27,25 @@ resource "aws_vpc_security_group_ingress_rule" "orders" {
   to_port                      = 5432
   ip_protocol                  = "tcp"
 }
+
+data "aws_iam_policy_document" "release" {
+  statement {
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+
+    principals {
+      type        = "Federated"
+      identifiers = ["arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"]
+    }
+
+    condition {
+      test     = "StringLike"
+      variable = "token.actions.githubusercontent.com:sub"
+      values   = ["repository_owner:acme:repository:acme/api:*"]
+    }
+  }
+}
+
+resource "aws_iam_role" "release" {
+  name               = "release"
+  assume_role_policy = data.aws_iam_policy_document.release.json
+}

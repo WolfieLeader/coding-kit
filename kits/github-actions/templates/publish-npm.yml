@@ -3,7 +3,7 @@ name: Publish npm
 # Copy to .github/workflows/publish-npm.yml.
 # Secretless OIDC publishing, in three jobs:
 # - `build` runs repository code and `npm pack` with zero secrets, environment, or OIDC token, and refuses a
-#   tag that has no `## <version>` section in CHANGELOG.md, and a package with a secret or an env file in it.
+#   tag that has no `## <version>` section in CHANGELOG.md, and a package with a secret, an env file or node_modules in it.
 # - `publish` waits for the required reviewer of the `npm` environment (you add one in its settings), runs with `id-token: write`, NEVER checks out
 #   repository code or runs package scripts, verifies the packed tarball manifest as data,
 #   and publishes directly via npm Trusted Publishing (--provenance).
@@ -100,6 +100,12 @@ jobs:
           env_files=$(find . -name '.env*' ! -name '.env.example' -print)
           if [ -n "$env_files" ]; then
             echo "::error::The package holds an env file: ${env_files//$'\n'/ }"
+            exit 1
+          fi
+          # betterleaks passes over node_modules, so bundled dependencies would go out unread.
+          modules=$(find . -name node_modules -prune -print)
+          if [ -n "$modules" ]; then
+            echo "::error::The package holds dependencies that no scan reads: ${modules//$'\n'/ }"
             exit 1
           fi
           betterleaks filesystem --no-banner --no-color --redact --no-allow-signatures \

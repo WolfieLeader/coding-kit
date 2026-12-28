@@ -401,8 +401,10 @@ func (db postgres) run(t *testing.T, user string, env []string, script string) {
 	}
 }
 
-// rlsSchema is a project the row-level security template passes on: two
-// tables of tenant 1, whose policy lets a tenant at its own rows alone.
+// rlsSchema is a project the row-level security template passes on: tables of
+// tenant 1, whose policy lets a tenant at its own rows alone, one of which the
+// role reads two columns of, and not the tenant's; a view that reads as its
+// caller; and three that don't: two the role can't read, and an extension's.
 const rlsSchema = `
 CREATE ROLE app_user LOGIN;
 CREATE SCHEMA shop;
@@ -412,8 +414,19 @@ CREATE TABLE shop.orders (id bigint PRIMARY KEY, tenant_id bigint NOT NULL REFER
 INSERT INTO shop.accounts VALUES (1), (2);
 INSERT INTO shop.users VALUES (1, 1), (2, 2);
 INSERT INTO shop.orders VALUES (1, 1, 1), (2, 2, 2);
+CREATE TABLE shop.invoices (id bigint, tenant_id bigint NOT NULL, total bigint);
+INSERT INTO shop.invoices VALUES (1, 1, 10);
+CREATE VIEW shop.recent_orders WITH (security_invoker = on, check_option = local) AS SELECT * FROM shop.orders;
+CREATE VIEW shop.all_orders AS SELECT * FROM shop.orders;
+CREATE MATERIALIZED VIEW shop.order_counts AS SELECT tenant_id, count(*) FROM shop.orders GROUP BY tenant_id;
+CREATE EXTENSION pg_stat_statements SCHEMA shop;
 GRANT USAGE ON SCHEMA shop TO app_user;
 GRANT SELECT, INSERT, UPDATE, DELETE ON shop.users, shop.orders TO app_user;
+GRANT SELECT ON shop.recent_orders TO app_user;
+GRANT SELECT (id, total) ON shop.invoices TO app_user;
+ALTER TABLE shop.invoices ENABLE ROW LEVEL SECURITY;
+ALTER TABLE shop.invoices FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON shop.invoices USING (tenant_id = current_setting('app.tenant_id')::bigint);
 ALTER TABLE shop.users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE shop.users FORCE ROW LEVEL SECURITY;
 ALTER TABLE shop.orders ENABLE ROW LEVEL SECURITY;
@@ -497,6 +510,37 @@ func TestRlsTemplate(t *testing.T) {
 					"a policy that lets a tenant write another one's rows", "",
 					"DROP POLICY tenant ON shop.orders; CREATE POLICY tenant ON shop.orders USING (" + owned + ") WITH CHECK (true)",
 					restore, "gives its rows in shop.orders to another tenant",
+				},
+				{
+					"a table that the role reads some columns of", "",
+					"CREATE POLICY wide ON shop.invoices FOR SELECT USING (true)", "DROP POLICY wide ON shop.invoices",
+					"tenant 99 reads the rows of tenant 1 in shop.invoices",
+				},
+				{
+					"a view that reads as its owner", "",
+					"GRANT SELECT ON shop.all_orders TO app_user", "REVOKE SELECT ON shop.all_orders FROM app_user",
+					"the view shop.all_orders reads as its owner",
+				},
+				{
+					"a view that says it reads as its owner, with a column granted", "",
+					"ALTER VIEW shop.recent_orders SET (security_invoker = false); REVOKE SELECT ON shop.recent_orders FROM app_user; GRANT SELECT (id) ON shop.recent_orders TO app_user",
+					"ALTER VIEW shop.recent_orders SET (security_invoker = true); GRANT SELECT ON shop.recent_orders TO app_user",
+					"the view shop.recent_orders reads as its owner",
+				},
+				{
+					"a materialized view, which has no policies", "",
+					"GRANT SELECT ON shop.order_counts TO app_user", "REVOKE SELECT ON shop.order_counts FROM app_user",
+					"the materialized view shop.order_counts holds the rows of every tenant",
+				},
+				{
+					"a policy that is open while the setting is empty", "",
+					"ALTER POLICY tenant ON shop.orders USING (current_setting('app.tenant_id', true) IN ('', tenant_id::text))", restore,
+					"a session with an empty app.tenant_id reads the rows of shop.orders",
+				},
+				{
+					"a policy that is open until the setting is there", "",
+					"ALTER POLICY tenant ON shop.orders USING (coalesce(current_setting('app.tenant_id', true), tenant_id::text) = tenant_id::text)", restore,
+					"a session with no app.tenant_id reads the rows of shop.orders",
 				},
 				{
 					"a role that row-level security passes over", "",

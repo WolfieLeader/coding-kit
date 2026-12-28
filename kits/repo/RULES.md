@@ -197,6 +197,12 @@ An MCP server runs on your computer with your rights. Without an exact version, 
 { "mcpServers": { "orders": { "command": "docker", "args": ["run", "-i", "--rm", "mcp/orders"] } } }
 ```
 
+❌ `:1-alpine` is another image after each release:
+
+```json
+{ "mcpServers": { "orders": { "command": "docker", "args": ["run", "-i", "--rm", "mcp/orders:1-alpine"] } } }
+```
+
 ❌ Anyone on the way can read this and answer it:
 
 ```json

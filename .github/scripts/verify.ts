@@ -452,6 +452,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
           "kits/repo/verify/check-deps.test.ts",
           "kits/repo/verify/profile-typecheck.test.ts",
           "kits/repo/verify/check-peer-ranges.test.ts",
+          "kits/repo/verify/check-mcp.test.ts",
           "kits/repo/verify/check-diff-integrity.test.ts",
           "kits/typescript/templates/evals/decoy-harness.test.ts",
           "kits/typescript/templates/dev/local.test.ts",

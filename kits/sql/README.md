@@ -228,7 +228,9 @@ It reads `pg_roles`, so the role that migrates can run it on a live database. Su
 [templates/rls.sql](templates/rls.sql) proves that one tenant can't reach another one's rows. Run it as a superuser on a test database, once each table with a tenant column has a row of one tenant. Its first lines list the settings. It fails when:
 
 - a table with the tenant's column has row-level security off, or not forced, which lets its owner past it. That goes for each partition too;
-- a second tenant reads, updates or deletes a row that isn't its own, or a tenant can give its rows to another one;
+- the role reads a view that has no `security_invoker = true`, or a materialized view. The first reads as its owner, and the second has no policies. A view from an extension passes;
+- a session that never set the tenant, or left it empty, reads a row;
+- a second tenant reads, updates or deletes a row that isn't its own, also where the role may read some of the columns, or a tenant can give its rows to another one;
 - it would prove nothing: a table with no row to test with, a schema or a column that isn't there, or a setting that the policies don't read.
 
 It tries the writes with no `WHERE`. With one, PostgreSQL applies the `SELECT` policies too, and these hide an `UPDATE` or `DELETE` policy that is open to everyone. `KIT_POSTGRES=1 go test -run TestRlsTemplate ./kits/sql/` runs it on PostgreSQL 18.7 and 19.0.

@@ -72,8 +72,8 @@ In addition to the TFLint rulesets in [`rules/`](rules), [`check-terraform.ts`](
 | [`state-in-git`](RULES.md#state-in-git) | Tracked state files, state backups, or anything under `.terraform/`. |
 | [`inline-suppression`](RULES.md#inline-suppression) | `tflint-ignore`, `trivy:ignore`, `tfsec:ignore`, `checkov:skip`, `bridgecrew:skip`, `cortex:skip`, and `kics-scan` comments. |
 | [`tofu-files`](RULES.md#tofu-files) | `.tofu`, `.tofu.json`, and `.tofutest.hcl` files, which `tflint` does not read. |
-| [`oidc-wildcard-sub`](RULES.md#oidc-wildcard-sub) | A role that trusts GitHub Actions (`token.actions.githubusercontent.com`) on AWS, Google Cloud or Azure with no condition on the token's `sub`, or with one that another repository matches: `repo:acme/*`, `repo:acme/api*`. A condition on `repository`, `repository_id` or `job_workflow_ref` counts too. |
-| [`public-database-port`](RULES.md#public-database-port) | A firewall rule of AWS, Google Cloud or Azure that opens the port of a database or a message broker to `0.0.0.0/0`, `::/0` or `*`, by itself or in a range. |
+| [`oidc-wildcard-sub`](RULES.md#oidc-wildcard-sub) | A role that trusts GitHub Actions (`token.actions.githubusercontent.com`) on AWS, Google Cloud or Azure with no condition on the token's `sub`, or with one that another repository matches: `repo:acme/*`, `repo:acme/api*`. A condition on `repository`, `repository_id` or `job_workflow_ref` counts too. A subject of an owner alone (`repository_owner:acme:*`) doesn't, and on Google Cloud each side of an `\|\|` has to name one, with both `^` and `$` in a `matches()`. |
+| [`public-database-port`](RULES.md#public-database-port) | A firewall rule of AWS, Google Cloud or Azure that opens the port of a database or a message broker to `0.0.0.0/0`, `::/0` or `*`, by itself or in a range. A `/1`, which is half of the internet, counts too. |
 
 The engine's own `validate` (quick start step 4) fails on errors and warnings. It needs `init`'s providers, so it runs beside the script, not in it.
 
@@ -110,6 +110,7 @@ The `inline-suppression` check already bans all candidate suppression comments (
 - AWS, Azure, and Google TFLint rulesets validate against their bundled provider SDK versions; newer resource attributes may flag until the ruleset is bumped.
 - Archive module sources (HTTP, S3, GCS) are not checked for pins.
 - `oidc-wildcard-sub` and `public-database-port` read what the resource says, and pass over a variable, a local and what a module gets. A Google Cloud condition on `repository_owner` alone passes, because the bindings of the service account can still name the repository: check those yourself. AWS itself refuses a role that trusts GitHub with no `sub`.
+- `public-database-port` leaves `aws_network_acl` and `aws_network_acl_rule` alone. A network ACL keeps no state, so it has to let the answers in on ports 1024 to 65535, which holds every database port: the security group is what closes them. It also doesn't add up ranges smaller than a `/1`.
 - A folder with no `backend`, `cloud` or `provider` block reads as a module: one that you apply with a provider set up from the environment alone is not reported.
 - `terraform test` / `tofu test` is not run by static checks because real providers create infrastructure.
 

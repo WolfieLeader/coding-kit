@@ -16,8 +16,8 @@
       "minimumReleaseAge": "7 days"
     },
     {
-      "description": "Renovate knows no release time for these, so with a wait they would never come.",
-      "matchUpdateTypes": ["bump", "lockFileMaintenance", "lockfileUpdate", "pin", "replacement", "rollback"],
+      "description": "Renovate knows no release time for these, so with a wait they would never come. And pinDigest pins what already runs: until it does, whoever owns the tag can move it.",
+      "matchUpdateTypes": ["bump", "lockFileMaintenance", "lockfileUpdate", "pin", "pinDigest", "replacement", "rollback"],
       "minimumReleaseAge": null
     }
   ],

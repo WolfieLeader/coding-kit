@@ -530,6 +530,10 @@ func TestOIDCWildcardSub(t *testing.T) {
 		azr  = "resource \"azurerm_federated_identity_credential\" \"github\" {\n  issuer = \"https://token.actions.githubusercontent.com\"\n"
 	)
 
+	google := func(condition string) string {
+		return gcp + "  attribute_condition = \"" + condition + "\"\n}\n"
+	}
+
 	heredoc := func(subject string) string {
 		return "resource \"aws_iam_role\" \"deploy\" {\n  assume_role_policy = <<-JSON\n    {\n      \"Statement\": {\n        \"Effect\": \"Allow\",\n" +
 			"        \"Principal\": {\"Federated\": \"${aws_iam_openid_connect_provider.github.arn}\"},\n        \"Action\": [\"sts:AssumeRoleWithWebIdentity\"],\n" +
@@ -558,6 +562,42 @@ func TestOIDCWildcardSub(t *testing.T) {
 		{"Azure with a wide expression", flex + "\"claims['sub'] matches 'repo:acme/*' and claims['repository_owner_id'] eq '123456'\"\n}\n", 3},
 		{"Azure with a wide subject", azr + "  subject = \"repo:acme/*\"\n}\n", 3},
 
+		{"a subject that names the owner alone", oidcRole("Condition = { StringLike = { " + sub + "\"repository_owner:acme:*\" } }"), 7},
+		{"a subject of an owner and an environment", oidcRole("Condition = { StringEquals = { " + sub + "\"environment:prod:repository_owner:acme\" } }"), 7},
+		{"a subject of an owner's ID and every repository", oidcRole("Condition = { StringLike = { " + sub + "\"repository_owner_id:123456:repository:acme/*\" } }"), 7},
+		{"Google with a branch of any repository", google("assertion.ref == 'refs/heads/main'"), 5},
+		{"Google with a condition that always holds", google("true"), 5},
+		{"Google with every repository but one", google("assertion.repository != 'acme/web'"), 5},
+		{"Google with a negated condition", google("!(assertion.repository == 'acme/web')"), 5},
+		{"Google with a claim that is only there", google("has(assertion.repository) && assertion.repository.endsWith('/api')"), 5},
+		{"Google with one wide branch", google("assertion.repository == 'acme/api' || assertion.ref == 'refs/heads/main'"), 5},
+		{"Google with one wide branch in brackets", google("assertion.ref == 'refs/heads/main' && (assertion.repository == 'acme/api' || assertion.actor == 'octocat')"), 5},
+		{"Google with a wide branch of a subject", google("assertion.repository == 'acme/api' || assertion.sub.startsWith('repo:acme/')"), 5},
+		{"Google with a pattern that starts anywhere", google("assertion.repository.matches('acme/api$')"), 5},
+		{"Google with a pattern that ends anywhere", google("assertion.repository.matches('^acme/api')"), 5},
+		{"Google with one anchor for each half of a pattern", google("assertion.repository.matches('^acme/api|acme/web$')"), 5},
+		{"Google with a pattern of every repository", google("assertion.repository.matches('^acme/[^/]+$')"), 5},
+		{"Google with an owner's prefix", google("assertion.repository_owner.startsWith('acme')"), 5},
+		{"Google with an attribute that holds the branch", google("attribute.source == 'refs/heads/main'\"\n  attribute_mapping = { \"attribute.source\" = \"assertion.ref\" }\n  description = \""), 5},
+		{"Google with one key in brackets that is not the repository", google("assertion['ref'] == 'refs/heads/main'"), 5},
+
+		{"a subject that names the owner and the repository", oidcRole("Condition = { StringLike = { " + sub + "\"repository_owner:acme:repository:acme/api:*\" } }"), 0},
+		{"a subject that names the owner and a workflow", oidcRole("Condition = { StringLike = { " + sub + "\"repository_owner:acme:job_workflow_ref:acme/deploy/.github/workflows/deploy.yml@*\" } }"), 0},
+		{"a subject whose end is a variable", oidcRole("Condition = { StringLike = { " + sub + "\"repository_owner:acme:${var.rest}\" } }"), 0},
+		{"Google with a key in brackets", google("assertion['repository'] == 'acme/api'"), 0},
+		{"Google with a key in brackets and double quotes", google("assertion[\\\"repository\\\"] == \\\"acme/api\\\""), 0},
+		{"Google with a value first", google("'acme/api' == assertion.repository"), 0},
+		{"Google with a list of repositories", google("assertion.repository in ['acme/api', 'acme/web']"), 0},
+		{"Google with two narrow branches", google("(assertion.repository == 'acme/api' && assertion.ref == 'refs/heads/main') || assertion.repository_id == '1296269'"), 0},
+		{"Google with a wide term beside a narrow one", google("assertion.ref != 'refs/heads/dev' && assertion.repository == 'acme/api'"), 0},
+		{"Google with an owner's ID in a branch", google("assertion.repository_owner_id == '123456' || assertion.repository == 'acme/api'"), 0},
+		{"Google with a whole pattern", google("assertion.sub.matches('^repo:acme/(?:api|web):ref:refs/heads/.*$')"), 0},
+		{"Google with a workflow", google("assertion.job_workflow_ref == 'acme/deploy/.github/workflows/deploy.yml@refs/heads/main'"), 0},
+		{"Google with a value that has the operators in it", google("assertion.repository == 'acme/api' && assertion.workflow == 'a || b'"), 0},
+		{"Google with an attribute that holds the repository", google("attribute.source == 'acme/api'\"\n  attribute_mapping = { \"attribute.source\" = \"assertion.repository\" }\n  description = \""), 0},
+		{"Google with a condition from a variable", google("${var.condition} && assertion.ref == 'refs/heads/main'"), 0},
+		{"Google with repositories from a variable", google("assertion.repository in ${jsonencode(var.repositories)}"), 0},
+		{"Google with a function of the claim", google("assertion.repository.lowerAscii() == 'acme/api'"), 0},
 		{"a branch", oidcRole("Condition = { StringEquals = { " + aud + ", " + sub + "\"repo:acme/api:ref:refs/heads/main\" } }"), 0},
 		{"an environment", oidcRole("Condition = { StringEquals = { " + sub + "\"repo:acme/api:environment:prod\" } }"), 0},
 		{"one repository, whatever runs in it", oidcRole("Condition = { StringLike = { " + sub + "\"repo:acme/api:*\" } }"), 0},
@@ -638,6 +678,10 @@ func TestPublicDatabasePort(t *testing.T) {
 		{"Azure from the internet, in a range", azure("Allow", "destination_port_ranges = [\"443\", \"5000-6000\"]", "source_address_prefix = \"Internet\""), 1},
 		{"Azure inline", "resource \"azurerm_network_security_group\" \"db\" {\n  security_rule {\n    direction = \"Inbound\"\n    access = \"Allow\"\n    protocol = \"*\"\n    destination_port_range = \"*\"\n    source_address_prefix = \"0.0.0.0/0\"\n  }\n}\n", 2},
 
+		{"half of the internet, twice", ingress("5432", "5432", "tcp", "cidr_blocks = [\"0.0.0.0/1\", \"128.0.0.0/1\"]"), 2},
+		{"half of the internet over IPv6", ingress("5432", "5432", "tcp", "ipv6_cidr_blocks = [\"8000::/1\"]"), 2},
+
+		{"a network whose size starts with 1", ingress("5432", "5432", "tcp", "cidr_blocks = [\"10.0.0.0/16\"]"), 0},
 		{"a web server", ingress("443", "443", "tcp", world), 0},
 		{"ports that many other servers use", inline("  ingress {\n    from_port = 8080\n    to_port = 8123\n    protocol = \"tcp\"\n    " + world + "\n  }\n  ingress {\n    from_port = 9000\n    to_port = 9000\n    protocol = \"tcp\"\n    " + world + "\n  }\n  ingress {\n    from_port = 80\n    to_port = 80\n    protocol = \"tcp\"\n    " + world + "\n  }\n"), 0},
 		{"the database's own network", ingress("5432", "5432", "tcp", "cidr_blocks = [\"10.0.0.0/8\"]"), 0},

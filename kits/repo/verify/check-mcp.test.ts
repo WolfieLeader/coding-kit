@@ -57,6 +57,31 @@ describe("check-mcp", () => {
     ["docker run -ie TOKEN registry.example.com:5000/orders", "registry.example.com:5000/orders"],
     ["podman run --rm mcp/orders:main", "mcp/orders:main"],
     ["docker container run mcp/orders:1", "mcp/orders:1"],
+    ...[
+      "1-alpine",
+      "1.2-alpine",
+      "latest-arm64",
+      "py3",
+      "24-slim",
+      "v2",
+      "main-1",
+      "1.2-node24.1.0",
+      "stable-2026",
+    ].map((tag): [string, string] => [`docker run --rm mcp/orders:${tag}`, `mcp/orders:${tag}`]),
+    // Options before the subcommand, and between its words.
+    ["npm --silent exec -y -- orders-mcp", "orders-mcp"],
+    ["npm --prefix tools exec orders-mcp", "orders-mcp"],
+    ["npm --package=orders-mcp exec orders", "orders-mcp"],
+    ["pnpm --silent dlx orders-mcp", "orders-mcp"],
+    ["pnpm -C tools --filter web dlx orders-mcp", "orders-mcp"],
+    ["yarn --cwd tools dlx orders-mcp", "orders-mcp"],
+    ["bun --silent x orders-mcp", "orders-mcp"],
+    ["uv -q tool run orders-mcp", "orders-mcp"],
+    ["uv tool --offline run orders-mcp", "orders-mcp"],
+    ["uv --directory tools run --with httpx server.py", "httpx"],
+    ["docker --context x run mcp/orders", "mcp/orders"],
+    ["docker -H tcp://10.0.0.8:2376 --debug container run mcp/orders", "mcp/orders"],
+    ["podman --log-level=error run mcp/orders", "mcp/orders"],
   ])("refuses %s", (line, named) => {
     expect(messages(command(line))).toStrictEqual([expect.stringContaining(`"${named}"`)]);
   });
@@ -87,7 +112,20 @@ describe("check-mcp", () => {
     "docker run -i --rm mcp/orders:1.2.3",
     `docker run -i --rm registry.example.com:5000/mcp/orders@${DIGEST}`,
     "docker run --rm -p 127.0.0.1:3000:3000 -it --env=TOKEN mcp/orders:v1.2.3 latest",
+    "docker run --rm mcp/orders:1.2.3-alpine",
+    "docker run --rm mcp/orders:RELEASE.2026-12-15T08-15-23Z",
+    "docker run --rm mcp/orders:noble-20261215",
+    "docker run --rm mcp/orders:sha-4f2d1c9",
+    `docker run --rm mcp/orders:${SHA}`,
+    `docker run --rm mcp/orders:latest@${DIGEST}`,
+    "docker --context x run mcp/orders:1.2.3",
+    "docker --context run ps",
     "docker compose up mcp",
+    "npm --silent exec orders-mcp@1.2.3",
+    "npm --no exec orders-mcp",
+    "npm --silent run exec",
+    "pnpm --filter dlx run mcp",
+    "uv -q tool run orders-mcp==1.2.3",
     "node tools/mcp.ts",
     "orders-mcp serve",
   ])("passes %s", (line) => {
@@ -101,11 +139,27 @@ describe("check-mcp", () => {
   });
 
   it.each([
+    "API_KEY=x npx -y orders-mcp",
+    "cd tools && API_KEY=x LOG_LEVEL= npx -y orders-mcp",
+    "API_KEY='a key' npx -y orders-mcp",
+    'API_KEY="$(cat key.txt)" npx -y orders-mcp',
+    "API_KEY=$(op read op://dev/orders/key) exec npx -y orders-mcp",
+  ])("reads the command after the variables that a shell sets: %s", (script) => {
+    expect(messages({ command: "sh", args: ["-c", script] })).toStrictEqual([expect.stringContaining('"orders-mcp"')]);
+    expect(messages({ command: "sh", args: ["-c", script.replace("orders-mcp", "orders-mcp@1.2.3")] })).toStrictEqual(
+      [],
+    );
+  });
+
+  it.each([
     "http://mcp.example.com/mcp",
     "HTTP://10.0.0.8:3000/sse",
     "ws://mcp.example.com",
     "http://localhost.example.com/mcp",
     `http://\${MCP_HOST}/mcp`,
+    `http://\${input:host}/mcp`,
+    `http://\${env:HOST}/mcp`,
+    `http://mcp.example.com:\${input:port}/mcp`,
     `\${MCP_URL:-http://mcp.example.com}/mcp`,
   ])("refuses the plain address %s", (url) => {
     expect(messages({ type: "http", url })).toStrictEqual([expect.stringContaining("https")]);
@@ -121,6 +175,9 @@ describe("check-mcp", () => {
     "http://[::1]:3000/mcp",
     // What it holds is known only when it runs.
     `\${MCP_URL}/mcp`,
+    `\${input:url}`,
+    `https://\${input:host}/mcp`,
+    `http://localhost:\${env:PORT}/mcp`,
   ])("passes the address %s", (url) => {
     expect(messages({ type: "http", url })).toStrictEqual([]);
   });

@@ -38,7 +38,8 @@
 //   oidc-wildcard-sub   A role that trusts GitHub Actions (token.actions.githubusercontent.com), on
 //                       AWS, Google Cloud or Azure, names the repository in the token's sub, or in its
 //                       repository, repository_id or job_workflow_ref: no sub at all, repo:acme/* and
-//                       repo:acme/api* let another repository in.
+//                       repo:acme/api* let another repository in. So does a condition on Google Cloud
+//                       with one side of an || that names no repository or owner.
 //   public-database-port  No firewall rule of AWS, Google Cloud or Azure opens the port of a database
 //                       or a message broker to every address, by itself or in a range.
 // To turn a check off, remove it from CHECKS in your copy and say why beside it.
@@ -152,10 +153,13 @@ const IDENTITY_CLAIMS = ["sub", "subject", "repository", "repository_id", "job_w
 // The operators that a value has to match, and not the ones it must not (StringNotEquals).
 const POSITIVE_TEST_RE = /^(?:for(?:any|all)values?:)?string(?:equals|like)/i;
 const WEB_IDENTITY_RE = /^(?:sts:(?:assumerolewithwebidentity|\*)|\*)$/i;
-const GOOGLE_CLAIM_RE = new RegExp(
-  String.raw`\.(${IDENTITY_CLAIMS.join("|")})\b\s*(?:(==|\.startsWith\(|\.matches\()\s*(['"])(.*?)\3)?`,
-  "g",
-);
+const OWNER_CLAIMS = ["repository_owner", "repository_owner_id"];
+// A subject that an organization made its own is claim:value:claim:value. One of an owner names no
+// repository, unless another claim in it does.
+const OWNER_SUBJECT_RE = /(?:^|:)repository_owner(?:_id)?:[^:]*/;
+const NAMED_SUBJECT_RE =
+  /(?:^|:)(?:\$|repository_id:[^:*?]+|(?:repo|repository|job_workflow_ref|workflow_ref):(?:\$|[^:/*?]+\/[^:/*?]+))(?=[:/@]|$)/;
+const CEL_STRING_RE = /r?(["'])((?:\\.|(?!\1)[^\\])*)\1/g;
 const AZURE_CLAIM_RE = /claims\['(\w+)'\]\s+(?:eq|matches)\s+'([^']*)'/g;
 const AZURE_CREDENTIALS = [
   "azurerm_federated_identity_credential",
@@ -175,7 +179,8 @@ const DATABASE_PORTS: readonly (readonly [number, string])[] = [
   [9200, "OpenSearch or Elasticsearch"],
   [11211, "Memcached"],
 ];
-const PUBLIC_SOURCE_RE = /^(?:.*\/0|\*|any|internet)$/i;
+// Two /1 ranges are the whole internet, and one is half of it.
+const PUBLIC_SOURCE_RE = /^(?:.*\/[01]|\*|any|internet)$/i;
 
 type Finding = {
   readonly file: string;
@@ -810,14 +815,37 @@ type Claim = { readonly name: string; readonly values: readonly string[]; readon
 
 // matchesOthers says whether a claim's value has a wildcard where the repository's name is, so that
 // another repository matches it too.
-function matchesOthers({ name }: Claim, value: string): boolean {
+function matchesOthers(name: string, value: string): boolean {
   if (name !== "sub" && name !== "subject") {
     return /[*?]/.test(value.split("/").slice(0, 2).join("/"));
   }
   // repo:acme@*/api@* names the repository, and leaves its immutable IDs open.
   const subject = value.replaceAll("@*", "");
+  if (OWNER_SUBJECT_RE.test(subject)) {
+    return !NAMED_SUBJECT_RE.test(subject.replace(OWNER_SUBJECT_RE, ""));
+  }
   const [kind = "", repository = ""] = subject.split(":", 2);
   return kind === "repo" ? /[*?]/.test(repository) : !kind.startsWith(UNKNOWN) && /[*?]/.test(kind);
+}
+
+function everyRepository(add: Add, file: string, line: number, what: string, lack: string): void {
+  add(
+    "oidc-wildcard-sub",
+    file,
+    line,
+    `${what} takes GitHub's token with ${lack}, so every repository on GitHub gets in: ` +
+      "name yours, such as repo:acme/api:ref:refs/heads/main",
+  );
+}
+
+function someRepositories(add: Add, file: string, line: number, what: string, wide: readonly string[]): void {
+  add(
+    "oidc-wildcard-sub",
+    file,
+    line,
+    `${what} takes GitHub's token from ${wide.join(" and ")}, which more than one repository matches: ` +
+      "name one, such as repo:acme/api:ref:refs/heads/main",
+  );
 }
 
 // trust reports claims that let a repository in which nobody named. All of them have to hold, so one
@@ -827,23 +855,11 @@ function trust(add: Add, file: string, line: number, what: string, claims: reado
     return;
   }
   const named = claims.filter((claim) => IDENTITY_CLAIMS.includes(claim.name));
-  const wide = named.map((claim) => claim.values.find((value) => matchesOthers(claim, value)));
+  const wide = named.map((claim) => claim.values.find((value) => matchesOthers(claim.name, value)));
   if (named.length === 0) {
-    add(
-      "oidc-wildcard-sub",
-      file,
-      line,
-      `${what} takes GitHub's token with no condition on its sub, so every repository on GitHub gets in: ` +
-        "name yours, such as repo:acme/api:ref:refs/heads/main",
-    );
+    everyRepository(add, file, line, what, "no condition on its sub");
   } else if (wide.every((value) => value !== undefined)) {
-    add(
-      "oidc-wildcard-sub",
-      file,
-      named[0]?.line ?? line,
-      `${what} takes GitHub's token from ${wide.join(" and ")}, which more than one repository matches: ` +
-        "name one, such as repo:acme/api:ref:refs/heads/main",
-    );
+    someRepositories(add, file, named[0]?.line ?? line, what, wide);
   }
 }
 
@@ -946,37 +962,117 @@ function awsTrust(add: Add, file: string, what: string, statements: readonly Sta
   }
 }
 
+// dotted writes a claim in brackets with a dot: assertion['repository'] is assertion.repository.
+function dotted(text: string): string {
+  return text.replaceAll(/\b(assertion|attribute)\[\s*(["'])(\w+)\2\s*\]/g, "$1.$3");
+}
+
+// splitTop splits an expression at a mark that is in no string and no brackets.
+function splitTop(text: string, mark: string): readonly string[] {
+  const found: string[] = [];
+  let depth = 0;
+  let quote = "";
+  let start = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i] ?? "";
+    if (c === "\\") {
+      i += 1;
+    } else if (quote !== "") {
+      quote = c === quote ? "" : quote;
+    } else if (c === '"' || c === "'") {
+      quote = c;
+    } else if ("([{".includes(c)) {
+      depth += 1;
+    } else if (")]}".includes(c)) {
+      depth -= 1;
+    } else if (depth === 0 && text.startsWith(mark, i)) {
+      found.push(text.slice(start, i));
+      start = i + mark.length;
+      i = start - 1;
+    }
+  }
+  return [...found, text.slice(start)];
+}
+
+// patternValues writes a regular expression the way the other values are, with a * for what is open.
+// Google's matches() looks anywhere in the text, so each side needs its anchor.
+function patternValues(pattern: string): readonly string[] {
+  return splitTop(pattern, "|").map((side) =>
+    side.startsWith("^") && side.endsWith("$")
+      ? side
+          .slice(1, -1)
+          .replaceAll("(?:", "(")
+          .replaceAll(/(?:\\[dwDWS]|\[[^\]]+\]|(?<!\\)\.)(?:[*+]|\{[\d,]+\})/g, "*")
+          .replaceAll("?", "")
+      : `*${side}*`,
+  );
+}
+
+// googleWide returns undefined for a condition that holds the token to a repository or an owner, or
+// that nobody can read here. For any other it returns the values that are too wide, or none when it
+// asks for no claim that says who.
+function googleWide(text: string): readonly string[] | undefined {
+  const condition = text.trim();
+  const branches = splitTop(condition, "||");
+  if (branches.length > 1) {
+    return branches.map(googleWide).find((wide) => wide !== undefined);
+  }
+  const terms = splitTop(condition, "&&");
+  if (terms.length > 1) {
+    const wide = terms.map(googleWide);
+    return wide.includes(undefined) ? undefined : wide.flatMap((values) => values ?? []);
+  }
+  if (condition.startsWith("(") && condition.endsWith(")")) {
+    return googleWide(condition.slice(1, -1));
+  }
+  const strings = [...condition.matchAll(CEL_STRING_RE)].map(([, , value = ""]) => value.replaceAll("\\\\", "\\"));
+  const code = condition.replaceAll(CEL_STRING_RE, "''");
+  if (code.includes(UNKNOWN)) {
+    return undefined;
+  }
+  // A condition on the owner alone leaves the repository to the bindings of the service account.
+  const name = [...code.matchAll(/\b(?:assertion|attribute|google)\.(\w+)/g)]
+    .map(([, claim = ""]) => claim)
+    .find((claim) => IDENTITY_CLAIMS.includes(claim) || OWNER_CLAIMS.includes(claim));
+  if (name === undefined || /^!|^has\(|!=|\.(?:endsWith|contains|size)\(/.test(code)) {
+    return [];
+  }
+  const values = /\bmatches\(/.test(code)
+    ? strings.flatMap(patternValues)
+    : strings.map((value) => (code.includes(".startsWith(") ? `${value}*` : value));
+  const wide = values.filter((value) =>
+    OWNER_CLAIMS.includes(name) ? value.includes("*") : matchesOthers(name, value),
+  );
+  return wide.length > 0 ? wide : undefined;
+}
+
 function googleTrust(add: Add, file: string, what: string, block: Block): void {
   if (!parts(block.body, "oidc").some(({ body }) => setting(body, "issuer_uri").includes(GITHUB_ISSUER))) {
     return;
   }
-  const condition = setting(block.body, "attribute_condition");
+  // The provider maps the token's claims to names of its own, such as attribute.repo.
+  const mapping = block.body.attrs.get("attribute_mapping")?.node;
+  const mapped = new Map(
+    (mapping?.kind === "object" ? mapping.entries : [])
+      .map(([name, node]) => [name, dotted(texts(node)[0] ?? "")] as const)
+      .filter(([, claim]) => /^assertion\.\w+$/.test(claim)),
+  );
+  const condition = dotted(setting(block.body, "attribute_condition")).replaceAll(
+    /\b(?:attribute|google)\.\w+/g,
+    (name) => mapped.get(name) ?? name,
+  );
   const line = block.body.attrs.get("attribute_condition")?.line ?? block.line;
-  const claims = [...condition.matchAll(GOOGLE_CLAIM_RE)].map(([, name = "", operator, , value = ""]): Claim => {
-    switch (operator) {
-      case "==":
-        return { name, values: [value], line };
-      case ".startsWith(":
-        return { name, values: [`${value}*`], line };
-      case ".matches(":
-        // A regular expression, whose .* is what a * is elsewhere.
-        return {
-          name,
-          values: [
-            value
-              .replace(/^\^/, "")
-              .replaceAll("?", "")
-              .replaceAll(/\.[*+]/g, "*"),
-          ],
-          line,
-        };
-      default:
-        return { name: UNKNOWN, values: [], line };
-    }
-  });
-  // A condition on the owner alone leaves the repository to the bindings of the service account.
-  if (condition === "" || claims.length > 0) {
-    trust(add, file, line, what, claims);
+  const wide = googleWide(condition);
+  if (wide?.length === 0) {
+    everyRepository(
+      add,
+      file,
+      line,
+      what,
+      condition === "" ? "no condition on its sub" : "a condition that some other repository passes too",
+    );
+  } else if (wide) {
+    someRepositories(add, file, line, what, wide);
   }
 }
 

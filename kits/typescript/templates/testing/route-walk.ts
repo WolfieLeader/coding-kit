@@ -15,6 +15,7 @@
  *   Where the app takes a cookie and a bearer token, use the cookie: a browser adds that one for another site too.
  * - A public route still needs a body limit, and a page its headers: a Content-Security-Policy whose scripts are held
  *   too, so with no 'unsafe-inline' or 'unsafe-eval' in `script-src`, or in `default-src` when it stands in for it.
+ *   'unsafe-inline' beside a nonce, a hash or 'strict-dynamic' is fine: only browsers that know none of them read it.
  *
  * It sees what `app.routes` lists. Not there: what answers before Hono does, the routes inside an app behind
  * `mount()`, which counts as one route, and the files that a `serveStatic` in `app.use("*", …)` finds. Add a Hono app
@@ -68,6 +69,9 @@ function realPath(pattern: string): string {
   );
 }
 
+/** With one of these in its list, a browser ignores 'unsafe-inline': https://www.w3.org/TR/CSP3/#allow-all-inline */
+const HOLDS_INLINE = /^'(?:nonce-[^']+|sha(?:256|384|512)-[^']+|strict-dynamic)'$/;
+
 /**
  * The ways to run any script that a page's policies leave open. A browser holds the page to each policy it gets, and
  * a header joins them with commas, so all of them have to allow one. With no script-src and no default-src, a policy
@@ -76,7 +80,12 @@ function realPath(pattern: string): string {
 function openScripts(header: string): string[] {
   const policies = header.split(",").map((policy) => {
     const directives = policy.split(";").map((directive) => directive.trim().toLowerCase().split(/\s+/));
-    const sources = (name: string): readonly string[] | undefined => directives.find(([first]) => first === name);
+    const sources = (name: string): readonly string[] | undefined => {
+      const list = directives.find(([first]) => first === name);
+      return list?.some((source) => HOLDS_INLINE.test(source))
+        ? list.filter((source) => source !== "'unsafe-inline'")
+        : list;
+    };
     const scripts = sources("script-src") ?? sources("default-src") ?? ["'unsafe-inline'", "'unsafe-eval'"];
     return [...scripts, ...(sources("script-src-elem") ?? []), ...(sources("script-src-attr") ?? [])];
   });
