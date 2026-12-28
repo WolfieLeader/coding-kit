@@ -15,6 +15,7 @@ import smtplib
 import socket
 import ssl
 import subprocess
+import tarfile
 import urllib.request
 from collections.abc import Sequence
 from pathlib import Path
@@ -744,3 +745,20 @@ async def a_row(db_session: Repo, repo: Repo, key: int) -> None:
 async def a_cookie(request: Request) -> None:
     # ok: python-http-timeout
     request.session.get("user")
+
+
+def unpack(archive: tarfile.TarFile, member: tarfile.TarInfo) -> None:
+    # ruleid: python-tar-fully-trusted
+    archive.extractall("/srv/files", filter="fully_trusted")
+    # ruleid: python-tar-fully-trusted
+    archive.extract(member, "/srv/files", filter="fully_trusted")
+    # ruleid: python-tar-fully-trusted
+    archive.extractall("/srv/files", filter=tarfile.fully_trusted_filter)
+    # ruleid: python-tar-fully-trusted
+    shutil.unpack_archive("files.tar", "/srv/files", filter="fully_trusted")
+    # ok: python-tar-fully-trusted
+    archive.extractall("/srv/files")
+    # ok: python-tar-fully-trusted
+    archive.extractall("/srv/files", filter="data")
+    # ok: python-tar-fully-trusted
+    archive.extract(member, "/srv/files", filter="tar")

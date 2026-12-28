@@ -22,6 +22,9 @@ rules:
   - rule: python-path-traversal
     state: on
     why: "`ROOT / name` is /etc/passwd when the name is \"/etc/passwd\", and no Ruff rule follows a value."
+  - rule: python-tar-fully-trusted
+    state: on
+    why: "Since Python 3.14 extracting refuses a file that leaves the folder, and `fully_trusted` turns that off; Ruff's S202 reports every extractall(), the safe ones too, and is off."
   - rule: python-tls-verify-off
     state: on
     beside: [S323, S501]

@@ -249,6 +249,34 @@ def show(name: str) -> str:
     return path.read_text(encoding="utf-8")
 ```
 
+## python-tar-fully-trusted
+
+**Severity:** 🟠 High
+
+Whoever packed an archive chose the path of each file in it, and `../../etc/cron.d/job` is one. Since Python 3.14 `tarfile` refuses such a path, unless the code asks for the filter that trusts everything.
+
+❌ The check is turned off:
+
+```python
+import tarfile
+
+
+def unpack(file: str) -> None:
+    with tarfile.open(file) as archive:
+        archive.extractall("/srv/files", filter="fully_trusted")
+```
+
+✅ Python's default, the filter `data`:
+
+```python
+import tarfile
+
+
+def unpack(file: str) -> None:
+    with tarfile.open(file) as archive:
+        archive.extractall("/srv/files")
+```
+
 ## python-tls-verify-off
 
 **Severity:** 🟠 High

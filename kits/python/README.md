@@ -1,6 +1,6 @@
 # Python kit
 
-What it is: every rule of Ruff and ty decided, one pick per job, six Opengrep rules of its own, and a FastAPI starter that passes all of it.
+What it is: every rule of Ruff and ty decided, one pick per job, seven Opengrep rules of its own, and a FastAPI starter that passes all of it.
 Why: Python runs whatever you write, so a missing type, a query built from text or a call without a deadline shows only when a user meets it.
 The one rule: copy a profile whole, and change a rule in your copy with a comment that says why.
 
@@ -22,7 +22,10 @@ ty check
 # 4. The kit's own rules (Opengrep 2.2.0)
 opengrep scan --config opengrep/request-input.yaml --enable-interfile --no-rewrite-rule-ids --error .
 
-# 5. The tests, test_architecture.py among them
+# 5. The Python analyzers: 30 rules for what Ruff and ty accept (first: uv add --dev coding-kit)
+uv run --no-sync coding-kit .
+
+# 6. The tests, test_architecture.py among them
 uv run --no-sync pytest
 ```
 
@@ -37,6 +40,7 @@ A new service starts from [templates/app](templates/app): copy the folder with i
 | Ruff 0.17.8 | Bugs, security holes, missing annotations and banned imports, one file at a time: 275 of its 980 rules are on for a service | [ruff.yaml](ruff.yaml) |
 | ty 1.5.0 | What the types say can't work: 146 of its 164 rules are errors, and none is a warning | [ty.yaml](ty.yaml) |
 | The kit's Opengrep rules | A value from outside that reaches a query, a shell, an address or a path, and the TLS and deadline switches that Ruff doesn't see | [checks.yaml](checks.yaml) |
+| [The Python analyzers](analyzers/README.md) | What a value is for: a token made with `random`, a check whose answer nobody reads, an `UPDATE` with no `WHERE`. 30 rules | [their pages](analyzers/docs/README.md) |
 | [test_architecture.py](templates/test_architecture.py) | A module that imports another one, shared code that imports a module, and code in no declared folder | The policy at its top |
 
 The kit's own rules. [RULES.md](RULES.md) shows bad and good code for each:
@@ -47,6 +51,7 @@ The kit's own rules. [RULES.md](RULES.md) shows bad and good code for each:
 | [`python-command-injection`](RULES.md#python-command-injection) | 🔴 Critical | the same inside a script for `sh -c`, `create_subprocess_shell()` or `exec_command()` |
 | [`python-ssrf`](RULES.md#python-ssrf) | 🟠 High | a request's value that chooses the host of an outbound call |
 | [`python-path-traversal`](RULES.md#python-path-traversal) | 🟠 High | a request's value, or an upload's file name, in the path of a file |
+| [`python-tar-fully-trusted`](RULES.md#python-tar-fully-trusted) | 🟠 High | `extractall()` and `extract()` with `filter="fully_trusted"`, which lets a file of the archive land outside the folder |
 | [`python-tls-verify-off`](RULES.md#python-tls-verify-off) | 🟠 High | `CERT_NONE`, `check_hostname = False`, `session.verify = False`, and `verify=VERIFY` where `VERIFY = False` |
 | [`python-http-timeout`](RULES.md#python-http-timeout) | 🟡 Medium | a call on a client, a socket or a mail server that waits forever |
 
@@ -101,6 +106,7 @@ The last two are bans of the `library` profile alone.
 - **The four rules that follow a value go by names where they can't see types:** a client is called `client`, `http` or `..._client`, where `redis_client`, `cache_client` and other stores are left alone, and a body model from another file ends in `In`, `Create`, `Update`, `Body`, `Request` or the like. What a lookup such as `repo.find(id)` gives back counts as yours, so an address that a user saved earlier isn't followed. RULES.md has the forms of [a shell command](RULES.md#python-command-injection) and [a TLS switch](RULES.md#python-tls-verify-off) that no rule sees.
 - **`python-sql-injection` leaves migrations alone,** and a parameter that is called `where`, `query` or `..._sql`: whoever builds that text is reported instead.
 - **ty needs the packages.** Without `uv sync` it reports each import. It reports an argument that Pydantic drops only when Pydantic is installed.
+- **The starter needs a reverse proxy in public.** Uvicorn has no time limit for a request's header, so a client that sends half of one holds its connection. The proxy reads the whole header first.
 - **Ruff knows `httpx` and not `httpx2`,** its fork, which Starlette's `TestClient` now asks for. Its timeout, TLS and async rules are silent on `httpx2`, so the starter has it for tests alone.
 
 ## Upgrades

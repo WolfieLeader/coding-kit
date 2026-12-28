@@ -31,6 +31,10 @@ pub fn unbounded_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder().build() // want rust-unbounded-client
 }
 
+pub fn default_client() -> reqwest::Client {
+    reqwest::Client::default() // want rust-unbounded-client
+}
+
 pub fn typed_query(order: &str) -> sqlx::Query {
     let query = format!("SELECT id FROM users ORDER BY {order}");
     sqlx::query_as::<_, User>(&query) // want rust-sql-injection

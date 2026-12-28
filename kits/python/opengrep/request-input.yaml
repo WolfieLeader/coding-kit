@@ -594,6 +594,20 @@ rules:
                       regex: ^(?:copy|copy_into|move|move_into)$
           - focus-metavariable: $FILE
 
+  - id: python-tar-fully-trusted
+    languages: [python]
+    severity: ERROR
+    message: >-
+      An archive names the place of each of its files, and `fully_trusted` lets one land outside your
+      folder, as `../../etc/cron.d/job` does. Leave `filter` out: Python's own default, `data`,
+      refuses such a file.
+    metadata:
+      category: security
+      cwe: "CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"
+    pattern-either:
+      - pattern: $CALL(..., filter="fully_trusted", ...)
+      - pattern: $CALL(..., filter=tarfile.fully_trusted_filter, ...)
+
   - id: python-tls-verify-off
     languages: [python]
     severity: ERROR
