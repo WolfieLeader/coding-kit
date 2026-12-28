@@ -268,7 +268,7 @@ SELECT id, customer_id FROM orders WHERE status = 'open';
 
 ## all-rows
 
-A `DELETE` or an `UPDATE` with no `WHERE` changes every row, and no later migration brings the old values back. [`truncate`](#truncate) reports the statement that empties a table.
+A `DELETE` or an `UPDATE` with no `WHERE` changes every row, and no later migration brings the old values back. It runs on SQLite too, with `--sqlite`. [`truncate`](#truncate) reports the statement that empties a table.
 
 ❌ Meant for the orders with no status, and it reopens the closed ones too:
 
@@ -477,6 +477,50 @@ SET LOCAL lock_timeout = '1s';
 SET LOCAL statement_timeout = '5s';
 CREATE VIEW order_totals WITH (security_invoker = true) AS
 SELECT customer_id, sum(total) AS total FROM orders GROUP BY customer_id;
+```
+
+## sqlite-drop-table
+
+With `--sqlite`, for SQLite and D1. The table's rows are gone, and the last release may still read them. A rebuild passes: SQLite can't change most of a table in place, so its docs give [12 steps](https://sqlite.org/lang_altertable.html#otheralter) that copy the rows first.
+
+❌ The rows go with it:
+
+```sql
+DROP TABLE drafts;
+```
+
+❌ The new table takes the old one's name, and none of its rows:
+
+```sql
+CREATE TABLE new_orders (id INTEGER PRIMARY KEY, total INTEGER NOT NULL);
+DROP TABLE orders;
+ALTER TABLE new_orders RENAME TO orders;
+```
+
+✅ Copy the rows before the old table goes, all in one migration:
+
+```sql
+CREATE TABLE new_orders (id INTEGER PRIMARY KEY, total INTEGER NOT NULL);
+INSERT INTO new_orders (id, total) SELECT id, total FROM orders;
+DROP TABLE orders;
+ALTER TABLE new_orders RENAME TO orders;
+```
+
+## sqlite-drop-column
+
+With `--sqlite`, for SQLite and D1. The values are gone, and the last release still asks for the column until the deploy ends. SQLite reads `DROP note` as `DROP COLUMN note`.
+
+❌ Every query that names the column fails:
+
+```sql
+ALTER TABLE orders DROP COLUMN note;
+```
+
+✅ Release the code that no longer reads it first. Then drop it, with a [reviewed exception](README.md#reviewed-exceptions). Until then:
+
+```sql
+ALTER TABLE orders ADD COLUMN comment TEXT;
+UPDATE orders SET comment = note WHERE note IS NOT NULL;
 ```
 
 ## write-needs-where

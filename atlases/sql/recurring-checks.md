@@ -121,6 +121,17 @@ All but `drizzle-kit generate` and `makemigrations --check --dry-run` need a dat
 - "If no policy exists for the table, a default-deny policy is used"; "the table's owner is typically not subject to row security policies"; "Superusers and roles with the `BYPASSRLS` attribute always bypass the row security system" unless the owner sets `FORCE ROW LEVEL SECURITY` ([PostgreSQL docs, row security](https://www.postgresql.org/docs/19/ddl-rowsecurity.html)).
 - Supabase: "Enable RLS on every table in an exposed schema"; `service_role` "bypasses RLS, so keep it server-side"; "Views bypass RLS by default because they are usually created with the `postgres` user"; wrap `auth.uid()` in `(select ...)` for performance ([Supabase RLS](https://supabase.com/docs/guides/database/postgres/row-level-security)).
 - Least privilege after incidents: Linear, "No user on the production databases should have `TRUNCATE` privileges"; Resend, "No accessible user role should have write privileges on the production database"; Cloudflare's outage started with a grant change ([incidents.md](incidents.md)).
+- **Where the subselect goes.** Run on 2026-12-28, on 18.7 and 19.0: `count(*)` over 300,000 rows with an index on `account_id`, `jit` off, no parallel workers, best of 7. A subselect around a setting runs once (`InitPlan`). One around a column runs for each row (`SubPlan`), and no index serves it:
+
+  | Policy | 18.7 | 19.0 | Plan |
+  | --- | ---: | ---: | --- |
+  | `current_setting('app.admin', true) = 'on' OR account_id = (…)` | 15.4 ms | 14.1 ms | reads the setting for each row |
+  | `(SELECT current_setting('app.admin', true)) = 'on' OR account_id = (…)` | 7.1 ms | 5.8 ms | `InitPlan`, and a text comparison for each row |
+  | `(SELECT current_setting('app.admin', true) = 'on') OR account_id = (…)` | 5.9 ms | 5.0 ms | `InitPlan`, and one boolean for each row |
+  | `account_id = (SELECT current_setting('app.account_id')::bigint)` | 0.07 ms | 0.08 ms | `InitPlan`, then the index |
+  | `(SELECT account_id = current_setting('app.account_id')::bigint)` | 33.6 ms | 27.3 ms | 300,000 `SubPlan` runs |
+
+  The first three read the whole table: a flag joined with `OR` keeps the index from serving the other half.
 - **Tools.** pgTAP `policies_are()`, `policy_roles_are()`, `policy_cmd_is()`, `table_privs_are()`, `is_superuser()`; splinter 0007, 0008, 0010, 0011; pgspot PS003-PS004 for `SECURITY DEFINER` without a safe `search_path`. supabase/dbdev runs pgTAP in CI.
 - No surveyed repo asserts in CI that its runtime role lacks `BYPASSRLS` or owner rights.
 
@@ -130,6 +141,9 @@ All but `drizzle-kit generate` and `makemigrations --check --dry-run` need a dat
 - `sqlc vet` rules can read `postgresql.explain`, for example `node_type == 'Seq Scan'`, with a database configured ([tools.md](tools.md#sqlc-vet)).
 - pgTAP `performs_ok()` and `performs_within()` time a query.
 - `enable_seqscan = off` makes the planner avoid sequential scans when it can; it proves an index is usable, not that the planner picks it on real data.
+- **`<>` and a B-tree index.** The planner considers one for `<`, `<=`, `=`, `>=` and `>` ([index types](https://www.postgresql.org/docs/18/indexes-types.html#INDEXES-TYPES-BTREE)). A partial index serves the rows that are left: "One major reason for using a partial index is to avoid indexing common values" ([partial indexes](https://www.postgresql.org/docs/18/indexes-partial.html)). Run on 2026-12-28, on 18.7 and 19.0, with 1% of 300,000 rows other than `done`: `WHERE kind <> 'done'` reads the whole table beside an index on `kind` (257 pages), also with `enable_seqscan = off`, and uses `(id) WHERE kind <> 'done'` (11 pages).
+- **JIT in a plan.** "For short queries the added overhead of performing JIT compilation will often be higher than the time it can save" ([when to JIT](https://www.postgresql.org/docs/18/jit-decision.html)). `EXPLAIN (ANALYZE, FORMAT JSON)` returns an array, whose first item has a `JIT` object when the query was compiled.
+- **JIT in a function.** Run on 2026-12-28, on 18.7 and 19.0: `EXPLAIN ANALYZE SELECT f()` shows one `Result` and no `JIT` while the query inside the PL/pgSQL function is compiled. `auto_explain.log_nested_statements`, which only a superuser sets ([auto_explain](https://www.postgresql.org/docs/18/auto-explain.html)), logs the inner plan. After `ALTER FUNCTION f() SET jit = off` that plan has no `JIT`. The planner no longer inlines a `LANGUAGE sql` function that has a `SET` ([wiki](https://wiki.postgresql.org/wiki/Inlining_of_SQL_functions)).
 
 ## 10. N+1 and query counts
 
@@ -142,6 +156,7 @@ All but `drizzle-kit generate` and `makemigrations --check --dry-run` need a dat
 - GitLab: "the transaction block should finish as fast as possible"; keep network requests, Sidekiq jobs and emails out of transactions ([transaction guidelines](https://docs.gitlab.com/development/database/transaction_guidelines/)). Migrations are "a single transaction" by default ([style guide](https://docs.gitlab.com/development/migration_style_guide/)).
 - PostgreSQL: it is "a bad idea for applications to hold transactions open for long periods" ([explicit locking](https://www.postgresql.org/docs/19/explicit-locking.html)); `transaction_timeout` caps a whole transaction, and if it "is shorter or equal to `idle_in_transaction_session_timeout` or `statement_timeout` then the longer timeout is ignored" ([runtime config](https://www.postgresql.org/docs/19/runtime-config-client.html)).
 - Migration runners differ: goose runs each file in its own transaction unless marked; Drizzle's migrator runs all pending migrations in one ([picks atlas](../picks/data-and-infra.md#2-migrations)). A file with `CREATE INDEX CONCURRENTLY` cannot run in a transaction block; convoy's check and the kit's goose handling exist for that.
+- **A transaction in a pipeline.** When a statement of a pipelined `BEGIN … COMMIT` fails, the server skips the rest, `COMMIT` included, and "the session remains in an aborted transaction state at the end of the pipeline" ([pipeline mode](https://www.postgresql.org/docs/18/libpq-pipeline-mode.html#LIBPQ-PIPELINE-ERRORS)). Without the explicit `BEGIN`, the pipeline is one implicit transaction, and is rolled back. Run on 2026-12-28 with psql's `\startpipeline`, on 18.7 and 19.0: after a duplicate key in the pipeline, the next query on the connection fails with "current transaction is aborted, commands ignored until end of transaction block" until a `ROLLBACK`. On a pooled connection the next query is another request's.
 - pgls `requireIdleInTransactionTimeout` and squawk `transaction-nesting` check the file.
 
 ## 12. Query style

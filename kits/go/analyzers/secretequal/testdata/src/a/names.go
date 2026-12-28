@@ -1,7 +1,9 @@
 package a
 
 import (
+	"cmp"
 	_ "net/http"
+	"os"
 	"slices"
 	"strings"
 )
@@ -73,6 +75,70 @@ func badListOfWords(v vault, text, given string) bool {
 	tokens = v.tokens
 
 	return slices.Contains(tokens, given) // want "compare secrets in constant time"
+}
+
+// The secrets of the environment are secrets, whatever cuts them apart.
+func badListOfEnv(given string) bool {
+	tokens := strings.Split(os.Getenv("API_TOKENS"), ",")
+	secrets := strings.Fields(strings.TrimSpace(os.Getenv("WEBHOOK_SECRETS")))
+	raw := os.Getenv("API_KEYS")
+	apiKeys := strings.FieldsFunc(raw, func(r rune) bool { return r == ',' })
+	passwords := strings.Split(os.Getenv("OLD_PASSWORD"), ",")
+
+	return slices.Contains(tokens, given) || // want "compare secrets in constant time"
+		slices.Index(secrets, given) >= 0 || // want "compare secrets in constant time"
+		slices.Contains(apiKeys, given) || // want "compare secrets in constant time"
+		passwords[0] == given // want "compare secrets in constant time"
+}
+
+// Neither how the variable is read, nor a default, nor what trims it makes them a text.
+func badListOfEnvInSteps(given string) bool {
+	raw, ok := os.LookupEnv("API_TOKENS")
+	if !ok {
+		raw = "dev"
+	}
+	tokens := strings.Split(raw, ",")
+	secrets := strings.Split(strings.Trim(os.Getenv("WEBHOOK_SECRETS"), ","), ",")
+	passwords := strings.Fields(cmp.Or(os.Getenv("OLD_PASSWORDS"), "dev"))
+	trimmed := os.Getenv("API_KEYS")
+	trimmed = strings.TrimSpace(trimmed)
+	apiKeys := strings.Split(trimmed, ",")
+
+	return slices.Contains(tokens, given) || // want "compare secrets in constant time"
+		slices.Contains(secrets, given) || // want "compare secrets in constant time"
+		slices.Contains(passwords, given) || // want "compare secrets in constant time"
+		slices.Contains(apiKeys, given) // want "compare secrets in constant time"
+}
+
+var admin, _ = os.LookupEnv("ADMIN_TOKEN")
+
+func badLookupEnv(given string) bool {
+	want, ok := os.LookupEnv("WEBHOOK_SECRET")
+
+	return ok && given == want || // want "compare secrets in constant time"
+		given == admin // want "compare secrets in constant time"
+}
+
+func goodOtherLists(given string) bool {
+	origins := strings.Split(os.Getenv("ALLOWED_ORIGINS"), ",")
+	levels := strings.Fields(os.Getenv("LOG_LEVELS"))
+	flags, _ := os.LookupEnv("FEATURE_FLAGS")
+	tokens := strings.Split(flags, ",")
+	reused := os.Getenv("API_TOKENS")
+	reused = os.Getenv("STOP_WORDS")
+	secrets := strings.Split(reused, ",")
+
+	return slices.Contains(origins, given) || slices.Contains(levels, given) || slices.Contains(tokens, given) ||
+		slices.Contains(secrets, given) || flags == given
+}
+
+func goodListOfEnv(word string) bool {
+	tokens := strings.Split(os.Getenv("STOP_WORDS"), ",")
+	raw := os.Getenv("GREETING")
+	secrets := strings.Fields(raw)
+	apiKeys := strings.Split(os.Getenv("API_KEY_PATH"), "/")
+
+	return slices.Contains(tokens, word) || slices.Contains(secrets, word) || slices.Contains(apiKeys, word)
 }
 
 func badSwitch(v vault, given, other string) bool {

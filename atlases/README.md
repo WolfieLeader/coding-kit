@@ -14,7 +14,7 @@ An atlas holds facts only. It makes no recommendation and records no decision.
 | [typescript](typescript/README.md) | Type checking, linting, formatting and agent practice in TypeScript, and the facts behind the first slice's open picks | 2026-12-13 (React Compiler, Vite+ and Rolldown 2026-12-24) |
 | [html-css](html-css/README.md) | Linting, validation, formatting, accessibility and browser-compatibility checks for HTML (with htmx and templates) and CSS (with Tailwind CSS v4) | 2026-12-13 |
 | [picks](picks/README.md) | One library, service or tool per job: data and infra clients, service providers, application libraries | 2026-12-14 (Cloudflare limits 2026-12-24) |
-| [sql](sql/README.md) | Linting, checking and testing SQL migrations and queries, PostgreSQL first, and the decisions the SQL kit needs | 2026-12-15 |
+| [sql](sql/README.md) | Linting, checking and testing SQL migrations and queries, PostgreSQL first, and the decisions the SQL kit needs | 2026-12-15 (policies, JIT, partial indexes and pipelines measured 2026-12-28) |
 | [agent-sdlc](agent-sdlc/README.md) | Agentic software engineering, harness engineering, software factories, empirical build field reports and recurring practices | 2026-12-18 (lab guidance 2026-12-25) |
 | [skills](skills/README.md) | Agent Skills specification, distribution tooling, public skill repositories, security scanners and evaluation evidence | 2026-12-18 |
 | [ui-ux](ui-ux/README.md) | Mobile platform guidelines (Apple HIG, One UI, Material 3), interface writing, RTL mechanics, mobile browser quirks, and UI/motion libraries | 2026-12-18 |

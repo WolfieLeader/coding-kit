@@ -4,7 +4,7 @@ How public projects lint, check and test SQL migrations and queries: the tools a
 
 ## Snapshot
 
-- Date: 2026-12-15, for release tags, repository commits, star counts, code search totals and fetched pages.
+- Date: 2026-12-15, for release tags, repository commits, star counts, code search totals and fetched pages. What [recurring-checks.md](recurring-checks.md) says was run on 2026-12-28 is of that day.
 - Reference versions:
   - squawk v2.75.0 (the kit's pin at the snapshot);
   - sqlfluff 4.6.0 and sqruff v0.44.0;
@@ -50,7 +50,7 @@ How public projects lint, check and test SQL migrations and queries: the tools a
 
 ## Coverage limits
 
-- No tool was run. Offline behaviour and network use come from source and docs.
+- No migration tool was run. Offline behaviour and network use come from source and docs.
 - Code search counts files, caps results and ranks by relevance; the sample favours large, active projects.
 - A check called from a script outside the files read, or from CI outside the repository, is not seen. GitLab's checks come from its docs and its cop directory, not a CI run.
 - The django-migration-linter false-positive count could not be searched: the repository moved and the search API refused the query.

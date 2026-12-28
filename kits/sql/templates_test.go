@@ -96,6 +96,26 @@ SELECT pg_temp.kit_check_cost('SELECT id, note FROM billing.invoices ORDER BY id
 ROLLBACK;
 `
 
+// compiledInvoices adds a query that PostgreSQL compiles with JIT, as its
+// caller allows. PostgreSQL 19 has jit off by default, so it turns it on.
+const compiledInvoices = `
+BEGIN;
+SET LOCAL jit = on;
+SET LOCAL jit_above_cost = 0;
+SET LOCAL ROLE app;
+SET LOCAL app.account_id = 1000000;
+DO $$
+DECLARE
+    plan jsonb;
+BEGIN
+    EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON) SELECT id FROM billing.invoices' INTO plan;
+    ASSERT plan #> '{0,JIT}' IS NOT NULL, 'the query was not compiled';
+END
+$$;
+SELECT pg_temp.kit_check_cost('SELECT id FROM billing.invoices', NULL, NULL, NULL, allow_jit => true);
+ROLLBACK;
+`
+
 // The table that goose makes, under its own name and under one that a project
 // gave it with -table: its tstamp is a timestamp, and no option changes that
 // (https://github.com/pressly/goose/blob/v3.30.2/internal/dialects/postgres.go#L20-L28).
@@ -315,6 +335,13 @@ func TestTemplates(t *testing.T) {
 					skewedInvoices,
 					"DROP INDEX billing.invoices_account_idx", "CREATE INDEX invoices_account_idx ON billing.invoices (account_id, id)",
 					"KIT01",
+				},
+				{
+					"query-plans-cost.sql", "postgres",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					compiledInvoices + skewedInvoices,
+					"ALTER DATABASE app SET jit = on; ALTER DATABASE app SET jit_above_cost = 0", "ALTER DATABASE app RESET jit; ALTER DATABASE app RESET jit_above_cost",
+					"functions with JIT, want none",
 				},
 			} {
 				data, err := os.ReadFile(filepath.Join("templates", tt.template))
@@ -577,6 +604,115 @@ func TestRlsTemplate(t *testing.T) {
 
 			// Every write it tried is gone.
 			db.run(t, "postgres", nil, "DO $$ BEGIN ASSERT (SELECT count(*) FROM shop.orders) = 2 AND (SELECT count(*) FROM shop.users) = 2; END $$")
+		})
+	}
+}
+
+// indexesSchema is a project that indexes.sql passes on: indexes that only look
+// like another one, a unique index of the primary key and more that a foreign
+// key or the replica identity uses, and a partitioned table, whose partitions
+// each have a copy of its indexes.
+const indexesSchema = `
+CREATE SCHEMA shop;
+CREATE EXTENSION btree_gist SCHEMA shop;
+CREATE COLLATION shop.any_case (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+CREATE TABLE shop.orders (id bigint PRIMARY KEY, account_id bigint NOT NULL, status text NOT NULL, at timestamptz NOT NULL, span tstzrange);
+CREATE INDEX orders_at_idx ON shop.orders (at);
+CREATE INDEX orders_at_desc_idx ON shop.orders (at DESC);
+CREATE INDEX orders_at_brin ON shop.orders USING brin (at);
+CREATE INDEX orders_at_open_idx ON shop.orders (at) WHERE status = 'open';
+CREATE INDEX orders_at_paid_idx ON shop.orders (at) WHERE status = 'paid';
+CREATE INDEX orders_at_status_idx ON shop.orders (at) INCLUDE (status);
+CREATE INDEX orders_status_idx ON shop.orders (status);
+CREATE INDEX orders_status_like_idx ON shop.orders (status text_pattern_ops);
+CREATE INDEX orders_status_lower_idx ON shop.orders (lower(status));
+CREATE INDEX orders_status_upper_idx ON shop.orders (upper(status));
+CREATE UNIQUE INDEX orders_account_status_key ON shop.orders (account_id, status) INCLUDE (id);
+ALTER TABLE shop.orders ADD CONSTRAINT orders_account_key UNIQUE (account_id, id),
+    ADD CONSTRAINT orders_no_overlap EXCLUDE USING gist (account_id WITH =, span WITH &&),
+    ADD CONSTRAINT orders_no_gap EXCLUDE USING gist (account_id WITH =, span WITH -|-);
+CREATE TABLE shop.lines (order_id bigint, account_id bigint, FOREIGN KEY (account_id, order_id) REFERENCES shop.orders (account_id, id));
+CREATE TABLE shop.codes (code text PRIMARY KEY, account_id bigint NOT NULL);
+CREATE UNIQUE INDEX codes_any_case_key ON shop.codes (code COLLATE shop.any_case);
+CREATE UNIQUE INDEX codes_replica_key ON shop.codes (account_id, code);
+ALTER TABLE shop.codes REPLICA IDENTITY USING INDEX codes_replica_key;
+CREATE TABLE shop.events (id bigint, at timestamptz NOT NULL, PRIMARY KEY (id, at)) PARTITION BY RANGE (at);
+CREATE TABLE shop.events_1 PARTITION OF shop.events FOR VALUES FROM ('2026-01-01') TO ('2027-01-01');
+CREATE TABLE shop.events_2 PARTITION OF shop.events FOR VALUES FROM ('2027-01-01') TO ('2028-01-01');
+CREATE INDEX events_at_idx ON shop.events (at);
+CREATE TABLE shop.no_key (id bigint);
+CREATE UNIQUE INDEX no_key_id_key ON shop.no_key (id);
+`
+
+// TestIndexesTemplate runs indexes.sql on PostgreSQL 18 and 19: it passes on a
+// project with no redundant index, and names the one a project adds, unless a
+// list says that somebody looked at it. It needs docker, and runs when
+// KIT_POSTGRES is set.
+func TestIndexesTemplate(t *testing.T) {
+	t.Parallel()
+
+	if os.Getenv("KIT_POSTGRES") == "" {
+		t.Skip("set KIT_POSTGRES=1 to run the template on PostgreSQL 18 and 19 in docker")
+	}
+
+	data, err := os.ReadFile(filepath.Join("templates", "indexes.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const redundant = " holds the whole primary key: its uniqueness is redundant with the primary key"
+
+	for major, image := range postgresImages {
+		t.Run("PostgreSQL "+major, func(t *testing.T) {
+			t.Parallel()
+
+			db := startPostgres(t, image)
+			db.run(t, "postgres", nil, indexesSchema)
+
+			for _, tt := range []struct {
+				name, index string // the index, or statements, that the project adds
+				allowed     string
+				want        string // the whole message, "" when it passes
+			}{
+				{"nothing", "", "", ""},
+				{"the same column", "CREATE INDEX extra ON shop.orders (at)", "", "shop.extra and shop.orders_at_idx on shop.orders are the same index"},
+				{"the same expression", "CREATE INDEX extra ON shop.orders (lower(status))", "", "shop.extra and shop.orders_status_lower_idx on shop.orders are the same index"},
+				{"the same predicate", "CREATE INDEX extra ON shop.orders (at) WHERE status = 'open'", "", "shop.extra and shop.orders_at_open_idx on shop.orders are the same index"},
+				{"the same access method", "CREATE INDEX extra ON shop.orders USING brin (at)", "", "shop.extra and shop.orders_at_brin on shop.orders are the same index"},
+				{"a plain index beside a unique one", "CREATE INDEX extra ON shop.no_key (id)", "", "shop.extra and shop.no_key_id_key on shop.no_key are the same index"},
+				{
+					"an index of a partitioned table, once", "CREATE INDEX extra ON shop.events (at)", "",
+					"shop.events_at_idx and shop.extra on shop.events are the same index",
+				},
+				{
+					"an index of one partition", "CREATE INDEX extra ON shop.events_1 (at)", "",
+					"shop.events_1_at_idx and shop.extra on shop.events_1 are the same index",
+				},
+				{"the primary key and more", "CREATE UNIQUE INDEX extra ON shop.orders (status, id)", "", "shop.extra on shop.orders" + redundant},
+				{"the primary key and more, of some rows", "CREATE UNIQUE INDEX extra ON shop.orders (status, id) WHERE status = 'open'", "", "shop.extra on shop.orders" + redundant},
+				{"a primary key of two columns", "CREATE UNIQUE INDEX extra ON shop.events (at, id)", "", "shop.extra on shop.events" + redundant},
+				{"a plain index of the primary key and more", "CREATE INDEX extra ON shop.orders (status, id)", "", ""},
+				{"half of the primary key", "CREATE UNIQUE INDEX extra ON shop.events_1 (id)", "", ""},
+				{
+					"the columns of a WITHOUT OVERLAPS primary key, compared the other way round",
+					"CREATE TABLE shop.shifts (a int4range, b int4range, PRIMARY KEY (a, b WITHOUT OVERLAPS), UNIQUE (b, a WITHOUT OVERLAPS))", "", "",
+				},
+				{"a duplicate that is allowed", "CREATE INDEX extra ON shop.orders (at)", "shop.extra", ""},
+				{"both allowed", "CREATE INDEX extra ON shop.orders (at); CREATE UNIQUE INDEX more ON shop.orders (status, id)", "shop.more, shop.orders_at_idx", ""},
+				{"one of two allowed", "CREATE INDEX extra ON shop.orders (at); CREATE UNIQUE INDEX more ON shop.orders (status, id)", "shop.extra", "shop.more on shop.orders" + redundant},
+				{"a name that excuses nothing", "", "shop.orders_at_idx", "kit.allowed_indexes names what is not redundant: shop.orders_at_idx"},
+			} {
+				var env []string
+				if tt.allowed != "" {
+					env = []string{"PGOPTIONS=-c kit.allowed_indexes=" + strings.ReplaceAll(tt.allowed, " ", `\ `)}
+				}
+
+				// The project's change rolls back with the connection.
+				out, err := db.psql(t, "postgres", env, "BEGIN;\n"+tt.index+";\n"+string(data))
+				if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(out, "ERROR:  KIT01: "+tt.want+"\n")) {
+					t.Errorf("%s: %v, want %q\n%s", tt.name, err, tt.want, out)
+				}
+			}
 		})
 	}
 }

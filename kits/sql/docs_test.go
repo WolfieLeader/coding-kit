@@ -39,7 +39,12 @@ func TestDocs(t *testing.T) {
 				postgres = "19"
 			}
 
-			if got := runScript(t, postgres, e.Files); !slices.Equal(got, e.Want) {
+			var args []string
+			if strings.HasPrefix(e.Rule, "sqlite-") {
+				args = []string{"--sqlite"}
+			}
+
+			if got := runScript(t, postgres, e.Files, args...); !slices.Equal(got, e.Want) {
 				t.Errorf("got %v, want %v", got, e.Want)
 			}
 		})

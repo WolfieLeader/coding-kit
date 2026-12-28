@@ -8,13 +8,29 @@ export type ClientIpInput = {
   readonly isTrustedProxy?: TrustedProxyMatcher;
 };
 
+/** The 8 groups of an IPv6 address, in hexadecimal and with no zone (`%eth0`). */
+function ipv6Groups(address: string): string[] {
+  // A URL holds the one short form of an address.
+  const short = new URL(`https://[${address.replace(/%.*/, "")}]`).hostname.slice(1, -1);
+  const [left = [], right = []] = short.split("::").map((side) => (side === "" ? [] : side.split(":")));
+  return [...left, ...Array.from({ length: 8 - left.length - right.length }, () => "0"), ...right];
+}
+
+/** Reads an IPv4-mapped address, `::ffff:192.0.2.1` or `::ffff:c000:201`, as the IPv4 address. */
 function normalizeIp(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (trimmed.length === 0) {
-    return null;
+  const address = raw.trim();
+  if (isIP(address) !== 6) {
+    return isIP(address) === 4 ? address : null;
   }
-  const unmapped = trimmed.toLowerCase().startsWith("::ffff:") ? trimmed.slice("::ffff:".length) : trimmed;
-  return isIP(unmapped) !== 0 ? unmapped : null;
+  const groups = ipv6Groups(address);
+  if (groups.slice(0, 6).join(":") !== "0:0:0:0:0:ffff") {
+    return address;
+  }
+  return groups
+    .slice(6)
+    .map((group) => Number.parseInt(group, 16))
+    .flatMap((pair) => [pair >> 8, pair & 255])
+    .join(".");
 }
 
 function parseIpv4ToUint32(ip: string): number | null {
@@ -124,4 +140,17 @@ export function extractClientIp(input: ClientIpInput): string | null {
   }
 
   return lastValid;
+}
+
+/**
+ * The key to count an address's requests under: an IPv4 address as it is, and the /64 network of an IPv6 one. One
+ * customer gets a /64 at least, so by whole address a client has 2^64 keys. Many get a /56, which is 256 of these:
+ * limit sign-in by account too. An IPv4-mapped address, `::ffff:192.0.2.1`, counts as the IPv4 address.
+ */
+export function rateLimitKey(ip: string): string {
+  const address = normalizeIp(ip);
+  if (address === null) {
+    throw new RangeError(`Invalid IP: ${JSON.stringify(ip)}`);
+  }
+  return isIP(address) === 4 ? address : `${ipv6Groups(address).slice(0, 4).join(":")}::/64`;
 }

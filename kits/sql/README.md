@@ -24,6 +24,7 @@ What `scripts/check-migrations.sh` runs:
 | `--exceptions <file>` | `MIGRATION_EXCEPTIONS_FILE` | passes the findings that somebody [reviewed](#reviewed-exceptions) |
 | `--baseline-fold` | `ALLOW_BASELINE_FOLD=1` | passes the one pull request that [folds the merged migrations into a baseline](#folding-migrations-into-a-baseline) |
 | `--history-only` | `HISTORY_ONLY=1` | runs the immutability and order checks alone, without `squawk`, for [migrations of another database](#migrations-of-another-database) |
+| `--sqlite` | `SQLITE_MIGRATIONS=1` | for [SQLite and D1](#sqlite-and-d1): runs those two, and fails a new migration that throws data away, also without `squawk` |
 
 To run `squawk` directly on a single file:
 
@@ -52,6 +53,7 @@ drizzle/20260302090000_notes/migration.sql | ban-drop-column | ALTER TABLE order
 - An entry is `<migration> | <rule> | <statement>`: the path and the rule as the script prints them, and the whole statement. Spaces, line breaks and the last `;` don't count. For a statement in a `DO` block write that statement, and for `unread-sql` the `EXECUTE` with its string, or the whole `DO` when the block itself is what the checks cannot read.
 - It excuses one rule, one of this kit's or one of `squawk`'s, on that statement alone. No entry turns a rule off.
 - **An entry that excuses nothing fails.** When the statement changes, somebody reads it again.
+- With `--sqlite`, an entry for a merged migration may stay: it did its work.
 - A finding on a whole file (`squawk-ignore`, `no-down`, `migration-version`, the history checks) takes no exception.
 
 ### A Drizzle migration outside a transaction
@@ -85,11 +87,31 @@ Three things break in silence:
 
 ### Migrations of another database
 
-This kit lints PostgreSQL alone (decision 9). A merged SQLite or D1 migration must not change either, so run the history checks on their folder, with no `squawk` installed:
+`squawk` parses PostgreSQL alone (decision 9). A merged migration of another database must not change either, so run the history checks on their folder, with no `squawk` installed:
 
 ```sh
-sh scripts/check-migrations.sh --history-only sqlite/migrations
+sh scripts/check-migrations.sh --history-only mysql/migrations
 ```
+
+### SQLite and D1
+
+`--sqlite` runs the same history checks, and reads each migration that `BASE_REF` doesn't have yet:
+
+```sh
+sh scripts/check-migrations.sh --sqlite d1/migrations
+```
+
+| Check | Fails on |
+| --- | --- |
+| [`sqlite-drop-table`](RULES.md#sqlite-drop-table) | a `DROP TABLE`, other than of a table that the same migration made |
+| [`sqlite-drop-column`](RULES.md#sqlite-drop-column) | `ALTER TABLE ... DROP COLUMN`, also without the word `COLUMN` |
+| [`all-rows`](RULES.md#all-rows) | a `DELETE` or an `UPDATE` with no `WHERE` of its own. Write `WHERE true` when every row is meant |
+
+- **A table rebuild passes,** the one that SQLite's docs give and that `drizzle-kit` writes, in one migration and in this order: `CREATE TABLE new`, `INSERT INTO new SELECT ... FROM old`, `DROP TABLE old`, `ALTER TABLE new RENAME TO old`. It doesn't compare the columns, or read a `WHERE` in the copy, so a rebuild that leaves something behind passes too.
+- ⚠️ **A rebuild can empty the tables that refer to the old one.** With foreign keys on, `DROP TABLE` first deletes every row, and `ON DELETE CASCADE` [deletes theirs too](https://sqlite.org/foreignkeys.html#fk_schemacommands). `PRAGMA foreign_keys=OFF` does [nothing inside a transaction](https://sqlite.org/pragma.html#pragma_foreign_keys), so run it before the `BEGIN`. The check can't see how your migrator runs the file.
+- **What isn't run by the migration passes:** a `-- +goose Down` section, the body of a trigger, and what a string, a comment or a quoted name says.
+- **When you mean it,** list the statement as a [reviewed exception](#reviewed-exceptions).
+- With `SKIP_HISTORY_CHECK=1` it can't tell which migrations are merged, and reads them all.
 
 ## Decisions
 
@@ -100,10 +122,10 @@ sh scripts/check-migrations.sh --history-only sqlite/migrations
 | 3 | **No down migrations.** A `-- +goose Down` section fails `no-down`. | A Down section is code no test runs, and running one on a database with data loses what was written since the Up section ran. |
 | 4 | **`timestamptz` and `bigint`**, in SQL (`squawk`'s `prefer-timestamp-tz`, `prefer-bigint-over-int`, `prefer-bigint-over-smallint`) and in Drizzle schemas (the TypeScript kit's `coding-kit/drizzle-column-types`). | A timestamp without a zone stores a wall-clock time from no known zone, and a 32-bit key runs out; catching it in the schema avoids rewriting generated SQL. |
 | 5 | **`squawk` is the only migration linter.** Every one of its 79 rules is decided in [squawk.yaml](squawk.yaml). | One owner per finding. |
-| 6 | **Database tests are templates** (UTC, role posture, query plans and their cost, Drizzle schema drift), each of which plants its violations first and fails unless it catches them. | 0 of 28 surveyed repos assert their runtime role or session time zone ([atlas](../../atlases/sql/README.md)). |
+| 6 | **Database tests are templates** (UTC, role posture, indexes, query plans and their cost, Drizzle schema drift), each of which plants its violations first and fails unless it catches them. | 0 of 28 surveyed repos assert their runtime role or session time zone ([atlas](../../atlases/sql/README.md)). |
 | 7 | **Migration lint stays offline.** The DB invariant templates run in the project's own database tests. | A static lint check that needs a live database gives a different answer on each machine. |
 | 8 | **No query linter.** `sqlc` checks Go queries (`sqlc vet` with the kit's [sqlc.yaml](templates/sqlc.yaml)), and Drizzle builds TypeScript queries from the schema. | Both read the schema the migrations make, which a text linter does not. |
-| 9 | **PostgreSQL only.** `--history-only` lints nothing. | Every rule above is PostgreSQL's. |
+| 9 | **PostgreSQL only,** but for `--sqlite`, which looks for lost data and nothing else. `--history-only` lints nothing. | Every rule above is PostgreSQL's. A dropped table is gone in SQLite too, and `squawk` can't parse its SQL. |
 | 10 | **One migrator at a time.** Go services apply migrations with goose's `Provider` and a session lock (the Go analyzers' `gooselock`). TypeScript services run Drizzle's migrator once per deploy, in a single migrate job, never at the start of each replica. | `goose`'s package functions take no lock; `goose.WithSessionLocker` ([provider_options.go:74](https://github.com/pressly/goose/blob/v3.30.2/provider_options.go#L74)) with `lock.NewPostgresSessionLocker` ([lock/postgres.go:71](https://github.com/pressly/goose/blob/v3.30.2/lock/postgres.go#L71)) does. Drizzle's migrator takes no lock (`drizzle-orm/up-migrations/pg-program.js` at 1.0.0-rc.6). |
 | 11 | **PostgreSQL 18 is the floor, 19 is opt-in.** Target PostgreSQL 18 by default (`PG_VERSION=18.0`), and switch to `19.0` once every database runs 19. | Only one managed service ran 19 in production on 2026-12-15, and 19's `REPACK` is a syntax error on 18 ([postgres-18-19.md](../../atlases/sql/postgres-18-19.md#managed-services)). |
 | 12 | **Files `sqlc` reads use PostgreSQL 18 syntax, and not 19's.** `sqlc`'s own syntax error enforces it, also when `PG_VERSION` is `19.0`. | `sqlc` v1.32.0 parses with PostgreSQL 18's parser ([oliphant](https://github.com/sqlc-dev/oliphant/tree/v0.2.1)). It reads `RETURNING OLD/NEW`, `VIRTUAL`, `WITHOUT OVERLAPS` and `NOT NULL ... NOT VALID`, and refuses 19's `ON CONFLICT DO SELECT` and `REPACK`. `TestSqlcSyntax` runs each. |
@@ -197,10 +219,11 @@ Drizzle 1.0.0-rc.6 has no helper for three of them:
 | [utc.sql](templates/utc.sql) | the application's role, also one with no `TEMPORARY` | the session time zone is not UTC, or a column is `timestamp without time zone` (the `tstamp` of goose's own table passes) |
 | [roles.sql](templates/roles.sql) | a superuser in CI, and any role with `TEMPORARY` on a live database, with `PGOPTIONS='-c kit.runtime_role=<role>'` | the role can do more than read and write rows, or the database gives a way around its privileges ([below](#what-rolessql-checks)) |
 | [query-plans.sql](templates/query-plans.sql) | **the application's role**, directly or with `SET ROLE` | a listed query's generic plan, with sequential scans off, does not use the index named for it |
-| [query-plans-cost.sql](templates/query-plans-cost.sql) | an administrator, with `PGOPTIONS='-c kit.runtime_role=<role>'`; the queries run as that role | a listed query reads too many rows or pages for a tenant of 50,000 rows, or returns far more rows than the planner expected |
+| [query-plans-cost.sql](templates/query-plans-cost.sql) | an administrator, with `PGOPTIONS='-c kit.runtime_role=<role>'`; the queries run as that role | a listed query reads too many rows or pages for a tenant of 50,000 rows, returns far more rows than the planner expected, or is compiled with JIT |
+| [indexes.sql](templates/indexes.sql) | a role that may make a schema and temporary objects | a table has the same index twice, or a unique index holds the whole primary key ([below](#what-indexessql-reports)) |
 | [drizzle-schema-drift.test.ts](templates/drizzle-schema-drift.test.ts) | a role that may make databases, on a test server | the database that the migrations build is not the one that the Drizzle schema describes |
 
-`KIT_POSTGRES=1 go test -run TestTemplates ./kits/sql/` tests the four SQL files against PostgreSQL 18.7 and 19.0 in Docker (images pinned by digest).
+`KIT_POSTGRES=1 go test -run 'TestTemplates|TestIndexesTemplate' ./kits/sql/` tests the five SQL files against PostgreSQL 18.7 and 19.0 in Docker (images pinned by digest).
 
 ### What roles.sql checks
 
@@ -218,6 +241,15 @@ It reads `pg_roles`, so the role that migrates can run it on a live database. Su
 - **Every query on a large table goes in `query-plans.sql`.** It is fast, and needs no rows. Run it as the application's role: an administrator skips row-level security, so the plan it sees is not the one your users get. Set what the policies read first (`SET app.account_id = 1`).
 - **The few that run most, or serve your largest tenants, go in `query-plans-cost.sql` too.** With an index that fits, a query can still read 50,000 rows to return 20. It makes many small tenants and a large one, and measures what `EXPLAIN (ANALYZE, BUFFERS)` counted.
 - **Check each of those in stale statistics.** Right after `ANALYZE` the planner knows about the large tenant. In production it may still think that every tenant has one row, and choose a loop that reads the table once per row. `kit_stale_statistics` puts it in that state.
+- **A query that PostgreSQL compiles with JIT fails.** Compiling can take longer than a short query runs, and the planner decides by its cost estimate, which can be far off. PostgreSQL 18 has `jit` on by default, and 19 has it off. Pass `allow_jit => true` for a report that reads a lot.
+- **`EXPLAIN` doesn't look inside a PL/pgSQL function.** The plan of `SELECT latest_orders(1)` is one `Result` with no `JIT` in it, also when every query in the function is compiled. Give `kit_check_cost` the query from its body, and on 18 turn JIT off for a function that runs often: `ALTER FUNCTION latest_orders(bigint) SET jit = off`. Leave a `LANGUAGE sql` function without it: one with a `SET` is no longer inlined ([wiki](https://wiki.postgresql.org/wiki/Inlining_of_SQL_functions)).
+
+### What indexes.sql reports
+
+- **The same index twice:** one table, access method and `WHERE`, and the same columns or expressions in the same order, with the same operator classes, collations and directions. Every write pays for both. One of them may do more, by being unique for example: keep that one.
+- **A unique index with the whole primary key in it,** such as `UNIQUE (status, id)` beside `PRIMARY KEY (id)`. Its uniqueness is redundant with the primary key: no two rows have the same `id` anyway. One that a foreign key or the replica identity uses passes.
+
+⚠️ **That is no order to drop the index.** It may serve reads, where a plain index does the same, or an `ON CONFLICT (status, id)` may name it. List each one that you keep, by schema and name: `PGOPTIONS='-c kit.allowed_indexes=shop.orders_status_id_key'`. A name that excuses nothing fails.
 
 ### Drizzle verification
 
@@ -237,6 +269,7 @@ It tries the writes with no `WHERE`. With one, PostgreSQL applies the `SELECT` p
 
 ## Known limits
 
+- With `--sqlite` it does not parse SQLite's whole grammar: it splits a file into tokens, and looks for these three alone.
 - The script does not read the body of a function. It reports SQL that a `DO` block runs from a string, and a `DO` block that is not plain PL/pgSQL (`unread-sql`), and cannot check what is in them.
 - `goose`'s command line runs a `NO TRANSACTION` file's statements on a connection pool (`migration_sql.go` at v3.30.2), so a session `SET` may in theory reach a different connection than the statement after it. `goose.Provider` runs them on one connection.
 - `squawk` v2.77.0 knows PostgreSQL 19 (`prefer-repack`) and parses its syntax. What it misses: no rule checks that a statement exists in the declared release (covered for `REPACK` by `postgres-19`), and `adding-not-nullable-field` names the `CHECK` path rather than 18's `NOT NULL ... NOT VALID`.

@@ -42,6 +42,11 @@
 #       replace every one of them. For the one pull request that folds them.
 #   --history-only       HISTORY_ONLY=1
 #       Runs check 3 alone, without squawk: for migrations of another database.
+#   --sqlite             SQLITE_MIGRATIONS=1
+#       For SQLite and D1 migrations: runs check 3 and, on each migration that
+#       BASE_REF does not have yet, looks for a DROP TABLE, a DROP COLUMN, and a
+#       DELETE or UPDATE without a WHERE, all without squawk. A table rebuild
+#       passes, and so do a trigger's body and a goose Down section.
 #
 # Environment variables:
 #   PG_VERSION          oldest PostgreSQL the migrations run on (default: 18.0)
@@ -87,6 +92,8 @@ role_bypasses_rls="a role with SUPERUSER or BYPASSRLS reads and writes every row
 open_rls_policy="this policy opens every row to every role, for more than reading: write the condition a row must meet, or name the one role that needs every row in TO, and write FOR SELECT when anyone may read the table"
 locks_whole_table="every write to the table waits until the migration commits, and in ACCESS EXCLUSIVE mode, the default, every read too: let each statement take the lock it needs, and make an UNLOGGED table as a new one"
 unread_sql="these checks cannot see what this runs or shows: write a DO block's statements out in PL/pgSQL, with no EXECUTE and no U&'' string, a trigger instead of a rule, and a view with security_invoker = true or a table instead of a materialized view"
+sqlite_drop_table="DROP TABLE deletes the table's rows for good: take it out, or list it as a reviewed exception once nothing reads the table. A rebuild passes, in one migration and this order: CREATE TABLE new, INSERT INTO new SELECT from old, DROP TABLE old, ALTER TABLE new RENAME TO old"
+sqlite_drop_column="DROP COLUMN deletes the column's values for good, and fails the code that still reads it: take it out, or list it as a reviewed exception once nothing does"
 
 while [ "$#" -gt 0 ]; do
 	case $1 in
@@ -100,6 +107,7 @@ while [ "$#" -gt 0 ]; do
 		;;
 	--baseline-fold) ALLOW_BASELINE_FOLD=1 ;;
 	--history-only) HISTORY_ONLY=1 ;;
+	--sqlite) SQLITE_MIGRATIONS=1 ;;
 	-*)
 		echo "error: unknown option: $1" >&2
 		exit 1
@@ -111,12 +119,17 @@ done
 exceptions=${MIGRATION_EXCEPTIONS_FILE:-}
 fold=${ALLOW_BASELINE_FOLD:-0}
 history_only=${HISTORY_ONLY:-0}
+sqlite=${SQLITE_MIGRATIONS:-0}
+postgres=1
+if [ "$history_only" = 1 ] || [ "$sqlite" = 1 ]; then
+	postgres=0
+fi
 
-if [ "$history_only" = 1 ] && [ "${SKIP_HISTORY_CHECK:-0}" = 1 ]; then
+if [ "$history_only" = 1 ] && [ "$sqlite" != 1 ] && [ "${SKIP_HISTORY_CHECK:-0}" = 1 ]; then
 	echo "error: HISTORY_ONLY and SKIP_HISTORY_CHECK leave nothing to check" >&2
 	exit 1
 fi
-if [ "$history_only" != 1 ] && ! command -v squawk >/dev/null 2>&1; then
+if [ "$postgres" = 1 ] && ! command -v squawk >/dev/null 2>&1; then
 	echo "error: squawk is not installed (see kits/repo/tools/tools.tsv for the pinned release)" >&2
 	exit 1
 fi
@@ -132,6 +145,7 @@ all_files="$work/all_files.txt"
 : >"$all_files"
 : >"$work/entries"
 : >"$work/used"
+: >"$work/known"
 
 for dir in "$@"; do
 	clean_dir=$(printf '%s\n' "$dir" | sed 's|^\./||; s|/*$||')
@@ -154,7 +168,7 @@ failed=0
 major=${PG_VERSION%%.*}
 
 # The reviewed exceptions, each as its line, migration, rule and statement.
-if [ -n "$exceptions" ] && [ "$history_only" != 1 ]; then
+if [ -n "$exceptions" ] && { [ "$postgres" = 1 ] || [ "$sqlite" = 1 ]; }; then
 	if [ ! -f "$exceptions" ]; then
 		echo "error: exceptions file not found: $exceptions" >&2
 		exit 1
@@ -639,13 +653,190 @@ excuse() {
 		}'
 }
 
+# sqlite_statements reads a SQLite migration up to its Down section, and prints
+# each finding for excuse. squawk reads PostgreSQL alone, so this splits the file
+# into SQLite's tokens (sqlite.org/lang_keywords.html, lang_comment.html): what a
+# string, a comment or a quoted name holds never reads as a keyword.
+sqlite_statements() {
+	LC_ALL=C awk -v file="$1" -v down="$2" -v m_table="$sqlite_drop_table" \
+		-v m_column="$sqlite_drop_column" -v m_all_rows="$all_rows" '
+		function report(rule, message) {
+			found[++findings] = began "\t" ended "\t" rule "\t" file ":" line ": " rule ": " message
+		}
+		# rest holds the next characters of a line alone, 250 or more until its end:
+		# each step copies and searches all of it, which takes minutes on a long line.
+		function fill() {
+			if (length(rest) < 250 && taken < size_of_line) {
+				rest = rest substr($0, taken + 1, 500)
+				taken += 500
+			}
+		}
+		function step(size) {
+			rest = substr(rest, size + 1)
+			at += size
+			fill()
+		}
+		# table reads the name of a table from the word at i on, and sets i to the
+		# word after it. SQLite tells no names apart by case, quoted or not.
+		function table(name) {
+			name = tolower(value[i++])
+			if (value[i] == "." && !word[i]) {
+				name = (name == "main" ? "" : name ".") tolower(value[i + 1])
+				i += 2
+			}
+			return name
+		}
+		# token adds one to the statement: word is its keyword, "" for a quoted name
+		# or a sign. Only those outside brackets count, but what a SELECT reads
+		# counts anywhere.
+		function token(text, keyword, from) {
+			if (!tokens++) {
+				began = from
+				line = NR
+			}
+			ended = at
+			if (text == "(" && !keyword && !quoted) deep++
+			if (text == ")" && !keyword && !quoted) deep--
+			if (last ~ /^(FROM|JOIN)$/) reading = 1
+			else if (text != "." && before != ".") reading = 0
+			if (reading && text != ".") reads[tolower(text)] = 1
+			if (!deep && text !~ /^[(),]$/) {
+				value[++count] = text
+				word[count] = keyword
+				if (keyword == "TRIGGER" && word[1] == "CREATE" && (count == 2 || word[2] ~ /^TEMP(ORARY)?$/ && count == 3)) trigger = 1
+			}
+			ends = closed && keyword == "END"
+			closed = 0
+			before = text
+			last = keyword
+		}
+		function semicolon() {
+			# The body of a trigger has statements of its own, up to an END right after one.
+			if (trigger && !ends) closed = 1
+			else statement()
+		}
+		function statement(verb, name, to, source, some, k) {
+			verb = 1
+			if (word[1] == "WITH") while (verb < count && word[verb] !~ /^(DELETE|UPDATE|INSERT|REPLACE|SELECT|VALUES)$/) verb++
+			i = 2
+			if (trigger) {
+				# It runs later, on the rows of a write.
+			} else if (word[1] == "CREATE") {
+				while (word[i] ~ /^(TEMP|TEMPORARY|VIRTUAL)$/) i++
+				if (word[i++] == "TABLE") {
+					some = word[i] == "IF"
+					if (some) i += 3
+					name = table()
+					made[name] = ++tables
+					fresh[tables] = !some
+				}
+			} else if (word[verb] ~ /^(INSERT|REPLACE)$/) {
+				for (i = verb; i < count && word[i] != "INTO"; i++) continue
+				i++
+				name = table()
+				if (name in made) for (source in reads) copied[made[name], source] = 1
+			} else if (word[1] == "DROP" && word[2] == "TABLE") {
+				i = word[3] == "IF" ? 5 : 3
+				name = table()
+				# One that this migration made held nothing before it.
+				if (!(name in made) || !fresh[made[name]]) {
+					report("sqlite-drop-table", m_table)
+					dropped[findings] = name
+					for (k = 1; k <= tables; k++) if ((k, name) in copied) copy[findings, k] = 1
+				}
+				delete made[name]
+			} else if (word[1] == "ALTER" && word[2] == "TABLE") {
+				i = 3
+				name = table()
+				if (word[i] == "DROP" && word[i + 1] != "CONSTRAINT") report("sqlite-drop-column", m_column)
+				if (word[i] == "RENAME" && word[i + 1] == "TO") {
+					i += 2
+					to = table()
+					# The last step of a rebuild: the copy takes the name of the table it was made from.
+					if (name in made) for (k in dropped) if (dropped[k] == to && ((k, made[name]) in copy)) delete found[k]
+					delete made[name]
+				}
+			} else if (word[verb] ~ /^(DELETE|UPDATE)$/) {
+				for (i = verb; i <= count; i++) if (word[i] == "WHERE") some = 1
+				if (!some) report("all-rows", m_all_rows)
+			}
+			split("", value)
+			split("", word)
+			split("", reads)
+			tokens = count = deep = reading = trigger = closed = ends = 0
+			before = last = ""
+		}
+		down && NR >= down { exit }
+		{
+			rest = ""
+			taken = 0
+			size_of_line = length($0)
+			at = offset
+			offset += size_of_line + 1
+			fill()
+			if (NR == 1 && substr(rest, 1, 3) == "\357\273\277") step(3)
+		}
+		{
+			while (rest != "") {
+				first = substr(rest, 1, 1)
+				if (closing) {
+					end = index(rest, closing)
+					more = taken < size_of_line
+					text = text (end ? substr(rest, 1, end - 1) : more ? rest : rest "\n")
+					# The * of a */ can be the last character at hand.
+					step(end ? end + length(closing) - 1 : length(rest) - (more && closing == "*/"))
+					if (!end) continue
+					# Two quotes are one inside a quoted name or a string.
+					if (closing !~ /[]*]/ && substr(rest, 1, 1) == closing) {
+						text = text closing
+						step(1)
+						continue
+					}
+					if (closing != "*/") {
+						quoted = 1
+						token(text, "", opened)
+						quoted = 0
+					}
+					closing = ""
+				} else if (match(rest, /^[ \t\r\f]+/)) step(RLENGTH)
+				else if (rest ~ /^--/) {
+					# Drizzle splits a file here, with a semicolon before it or not.
+					if (rest ~ /^--> statement-breakpoint/) statement()
+					rest = ""
+					taken = size_of_line
+				} else if (rest ~ /^\/\*/) {
+					closing = "*/"
+					step(2)
+				} else if (first ~ /[\047"`[]/) {
+					closing = first == "[" ? "]" : first
+					text = ""
+					opened = at
+					step(1)
+				} else if (match(rest, /^[^] \t\r\f!"#%&\047()*+,.\/:;<=>?@[\\^`{|}~-]+/)) {
+					text = substr(rest, 1, RLENGTH)
+					opened = at
+					step(RLENGTH)
+					token(text, toupper(text), opened)
+				} else {
+					step(1)
+					if (first == ";") semicolon()
+					else token(first, "", at - 1)
+				}
+			}
+		}
+		END {
+			statement()
+			for (k = 1; k <= findings; k++) if (k in found) print found[k]
+		}' "$3"
+}
+
 finding() {
 	printf '%s:%s: %s: %s\n' "$1" "$2" "$3" "$4"
 	failed=1
 }
 
 lint_files=$all_files
-if [ "$history_only" = 1 ]; then
+if [ "$postgres" != 1 ]; then
 	lint_files=/dev/null
 fi
 
@@ -730,14 +921,6 @@ while IFS= read -r file; do
 		printf '%s\n' "$report"
 	fi
 done <"$lint_files"
-
-# An exception that names no finding is gone from the migrations, or was never right.
-while IFS='	' read -r line _; do
-	if ! grep -x "$line" "$work/used" >/dev/null; then
-		echo "$exceptions:$line: this exception names no finding: remove it, or correct its migration, rule or statement"
-		failed=1
-	fi
-done <"$work/entries"
 
 # goose reads a version from the number before the first underscore of a file
 # name, so 001_a.sql and 1_b.sql share version 1, and it refuses such a folder.
@@ -862,7 +1045,8 @@ check_history() {
 	done
 	sort -u "$work/merged" -o "$work/merged"
 
-	cut -f1 "$work/merged" "$work/latest" | order >"$work/merged_order"
+	cut -f1 "$work/merged" "$work/latest" | sort -u >"$work/known"
+	order <"$work/known" >"$work/merged_order"
 	: >"$work/folded"
 	if [ "$fold" = 1 ]; then
 		folded >"$work/folded"
@@ -884,7 +1068,7 @@ check_history() {
 	# BASE_REF too: goose refuses one older than the database's newest
 	# (up.go), and Drizzle's migrator runs it after the newer ones, an order a
 	# fresh database never sees (migrator.utils.js, getMigrationsToRun).
-	cut -f1 "$work/merged" "$work/latest" | sort -u | comm -13 - "$work/current" | order |
+	comm -13 "$work/known" "$work/current" | order |
 		awk -F '\t' -v base="$BASE_REF" 'NR == FNR { if (!($1 in last) || $2 > last[$1]) { last[$1] = $2; name[$1] = $3 } next }
 			($1 in last) && $2 <= last[$1] {
 				printf "%s: sorts before or equal to %s, the latest migration on %s; give it a newer version\n", $3, name[$1], base
@@ -896,5 +1080,35 @@ check_history() {
 if ! check_history "$@"; then
 	failed=1
 fi
+
+if [ "$sqlite" = 1 ]; then
+	while IFS= read -r file; do
+		awk -F '\t' -v file="$file" '$2 == file' "$work/entries" >"$work/allowed"
+		# A merged migration has run, and cannot change. Its exceptions did their work.
+		if [ -s "$work/known" ] && grep -Fxe "$(repo_path "$file")" "$work/known" >/dev/null; then
+			cut -f1 "$work/allowed" >>"$work/used"
+			continue
+		fi
+		case $file in
+		/*) path=$file ;;
+		*) path=./$file ;;
+		esac
+		marks=$(annotations "$path")
+		sqlite_statements "$file" "${marks#* }" "$path" >"$work/findings"
+		own=$(excuse "$path" <"$work/findings")
+		if [ -n "$own" ]; then
+			printf '%s\n' "$own"
+			failed=1
+		fi
+	done <"$all_files"
+fi
+
+# An exception that names no finding is gone from the migrations, or was never right.
+while IFS='	' read -r line _; do
+	if ! grep -x "$line" "$work/used" >/dev/null; then
+		echo "$exceptions:$line: this exception names no finding: remove it, or correct its migration, rule or statement"
+		failed=1
+	fi
+done <"$work/entries"
 
 exit "$failed"

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // migrationFixture is a goose migration of testdata/fixtures, the rules its
@@ -75,10 +76,10 @@ var finding = regexp.MustCompile(`^migrations/[^:]+:[0-9]+:(?:[0-9]+: [a-z]+:)? 
 // their copy, and returns the rules it reports. It fails the test when the
 // script's exit status disagrees with its findings, or prints a line that is
 // not a finding.
-func runScript(t *testing.T, postgres string, files map[string]string) []string {
+func runScript(t *testing.T, postgres string, files map[string]string, args ...string) []string {
 	t.Helper()
 
-	out, err := execScript(t, postgres, files)
+	out, err := execScript(t, postgres, files, args...)
 
 	var rules []string
 
@@ -104,7 +105,7 @@ func runScript(t *testing.T, postgres string, files map[string]string) []string 
 
 // execScript runs scripts/check-migrations.sh on the files in a folder named
 // migrations, with squawk's gcc report and no history check.
-func execScript(t *testing.T, postgres string, files map[string]string) (string, error) {
+func execScript(t *testing.T, postgres string, files map[string]string, args ...string) (string, error) {
 	t.Helper()
 
 	script, err := filepath.Abs(filepath.Join("scripts", "check-migrations.sh"))
@@ -128,7 +129,7 @@ func execScript(t *testing.T, postgres string, files map[string]string) (string,
 		}
 	}
 
-	cmd := exec.CommandContext(t.Context(), "sh", script, "migrations")
+	cmd := exec.CommandContext(t.Context(), "sh", slices.Concat([]string{script}, args, []string{"migrations"})...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "SKIP_HISTORY_CHECK=1", "SQUAWK_REPORTER=gcc")
 	if postgres != "" {
@@ -763,6 +764,184 @@ func TestExceptions(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestSQLiteMigrations holds what --sqlite reports in a SQLite or D1 migration,
+// with no squawk on the PATH, and what only looks like it.
+func TestSQLiteMigrations(t *testing.T) {
+	t.Parallel()
+
+	const (
+		table, column, rows = "sqlite-drop-table", "sqlite-drop-column", "all-rows"
+
+		// drizzle-kit writes a rebuild like this one.
+		rebuild = "PRAGMA foreign_keys=OFF;--> statement-breakpoint\n" +
+			"CREATE TABLE `__new_users` (\n\t`id` integer PRIMARY KEY,\n\t`name` text DEFAULT ';' NOT NULL\n);\n--> statement-breakpoint\n" +
+			"INSERT INTO `__new_users`(\"id\", \"name\") SELECT \"id\", \"name\" FROM `users`;--> statement-breakpoint\n" +
+			"DROP TABLE `users`;--> statement-breakpoint\n" +
+			"ALTER TABLE `__new_users` RENAME TO `users`;--> statement-breakpoint\nPRAGMA foreign_keys=ON;\n"
+	)
+
+	for _, tt := range []struct {
+		name, sql string
+		want      []string // the line and the rule of each finding
+	}{
+		{"a table", "DROP TABLE users;\n", []string{"1 " + table}},
+		{"a table, if there", "drop table if exists main.users", []string{"1 " + table}},
+		{"tables in every kind of quotes", "DROP TABLE `a`;\nDROP TABLE \"b\";\nDROP TABLE [c d];\nDROP TABLE 'e';\n", []string{"1 " + table, "2 " + table, "3 " + table, "4 " + table}},
+		{"a table after a byte order mark", "\ufeffDROP TABLE users;\n", []string{"1 " + table}},
+		{"tables with a breakpoint alone between them", "DROP TABLE a\n--> statement-breakpoint\nDROP TABLE b\n", []string{"1 " + table, "3 " + table}},
+		{"a comment inside the statement", "/* one\ntwo */ DROP -- three\n  TABLE /* four */ users;\n", []string{"2 " + table}},
+		{"a column", "ALTER TABLE users DROP COLUMN name;\n", []string{"1 " + column}},
+		{"a column, with no COLUMN", "ALTER TABLE main.[my users] DROP `name`;\n", []string{"1 " + column}},
+		{"every row deleted", "DELETE FROM users;\n", []string{"1 " + rows}},
+		{"every row deleted, and returned", "DELETE FROM users RETURNING id;\n", []string{"1 " + rows}},
+		{"every row updated", "UPDATE OR IGNORE users SET name = (SELECT n FROM old WHERE old.id = users.id);\n", []string{"1 " + rows}},
+		{"every row, after a WITH", "WITH gone AS (SELECT id FROM old WHERE id > 1)\nDELETE FROM users;\n", []string{"1 " + rows}},
+		{"a WHERE in a string, a name and a comment", "UPDATE users SET \"where\" = ' WHERE it''s'; -- WHERE id = 1\n", []string{"1 " + rows}},
+		{"a string of two lines, then every row", "INSERT INTO notes VALUES ('one\n; two');\nDELETE FROM notes;\n", []string{"3 " + rows}},
+		{"after a trigger", "CREATE TRIGGER t AFTER INSERT ON a BEGIN DELETE FROM b; END;\nDELETE FROM b;\n", []string{"2 " + rows}},
+		{"before a Down section", "-- +goose Up\nDROP TABLE users;\n-- +goose Down\nDROP TABLE orders;\n", []string{"2 " + table}},
+
+		{"a rebuild", rebuild, nil},
+		{"two rebuilds, of one table", rebuild + rebuild, nil},
+		{"a rebuild in other quotes and cases", "CREATE TABLE IF NOT EXISTS \"New Users\" (id);\nINSERT OR IGNORE INTO [new users] SELECT u.id FROM main.Users AS u;\nDROP TABLE IF EXISTS USERS;\nALTER TABLE 'NEW USERS' RENAME TO users;\n", nil},
+		{"a rebuild from a joined table", "CREATE TABLE n (id);\nINSERT INTO n WITH x AS (SELECT o.id FROM a JOIN users o) SELECT id FROM x;\nDROP TABLE users;\nALTER TABLE n RENAME TO users;\n", nil},
+		{"a rebuild that copies nothing", strings.Replace(rebuild, "INSERT INTO `__new_users`(\"id\", \"name\") SELECT \"id\", \"name\" FROM `users`;", "", 1), []string{"8 " + table}},
+		{"a rebuild that copies another table", strings.Replace(rebuild, "FROM `users`", "FROM `admins`", 1), []string{"8 " + table}},
+		{"a rebuild that copies too late", "CREATE TABLE n (id);\nDROP TABLE users;\nINSERT INTO n SELECT id FROM users;\nALTER TABLE n RENAME TO users;\n", []string{"2 " + table}},
+		{"a rebuild with no rename", strings.Replace(rebuild, "ALTER TABLE `__new_users` RENAME TO `users`;", "", 1), []string{"8 " + table}},
+		{"a rebuild under another name", strings.Replace(rebuild, "RENAME TO `users`", "RENAME TO `members`", 1), []string{"8 " + table}},
+		{"a rebuild, then one that copies nothing", rebuild + "CREATE TABLE __new_users (id);\nDROP TABLE users;\nALTER TABLE __new_users RENAME TO users;\n", []string{"12 " + table}},
+		{"a rebuild, and another table", rebuild + "DROP TABLE orders;\n", []string{"11 " + table}},
+
+		{"a table of this migration", "CREATE TEMP TABLE t AS SELECT id FROM users;\nDROP TABLE t;\n", nil},
+		{"a table that may be older than this migration", "CREATE TABLE IF NOT EXISTS t (id);\nDROP TABLE t;\n", []string{"2 " + table}},
+		{"some rows", "DELETE FROM users WHERE id = 1;\nUPDATE users SET a = 1 FROM b WHERE b.id = users.id;\nWITH x AS (SELECT 1) UPDATE users SET a = 1 WHERE true;\n", nil},
+		{"an upsert, and what a foreign key does", "INSERT INTO a (id) VALUES (1) ON CONFLICT DO UPDATE SET id = 2;\nCREATE TABLE b (a REFERENCES a ON DELETE CASCADE ON UPDATE CASCADE);\nREPLACE INTO a VALUES (1);\n", nil},
+		{"a constraint", "ALTER TABLE a DROP CONSTRAINT positive;\nALTER TABLE a ALTER COLUMN b DROP NOT NULL;\nALTER TABLE a RENAME COLUMN b TO c;\nDROP INDEX i;\nDROP VIEW v;\nDROP TRIGGER t;\n", nil},
+		{"strings", "INSERT INTO notes VALUES ('DROP TABLE users; DELETE FROM users;'), ('it''s; DROP TABLE a;');\nINSERT INTO notes VALUES (x'00', '\nDROP TABLE users;\n');\n", nil},
+		{"comments", "-- DROP TABLE users;\n/* DELETE FROM users;\nDROP TABLE users; */\nSELECT 1; -- it's; DELETE FROM users;\n", nil},
+		{"quoted names", "ALTER TABLE \"a; DROP TABLE b;\" ADD COLUMN `drop column` text;\nCREATE TABLE [delete from users;] (\"a\"\"; DROP TABLE b;\");\n", nil},
+		{"a trigger", "CREATE TEMP TRIGGER IF NOT EXISTS t AFTER DELETE ON a BEGIN\n  UPDATE b SET n = CASE n WHEN 1 THEN 0 END;\n  DELETE FROM c;\nEND;\nDELETE FROM a WHERE id = 1;\n", nil},
+		{"a Down section alone", "-- +goose Up\nCREATE TABLE a (id);\n-- +goose Down\nDROP TABLE b;\nDELETE FROM b;\n", nil},
+		{"lines that end as on Windows", "-- +goose Up\r\nCREATE TABLE a (id);\r\n-- +goose Down\r\nDROP TABLE a;\r\n", nil},
+		{"an empty file", "", nil},
+	} {
+		root := t.TempDir()
+		write("migrations/0001_a.sql", tt.sql)(t, root)
+
+		out, err := sqliteScript(t, root, "SKIP_HISTORY_CHECK=1", "--sqlite", "migrations")
+
+		var got []string
+		for line := range strings.Lines(out) {
+			place, _ := strings.CutPrefix(line, "migrations/0001_a.sql:")
+			at, rest, _ := strings.Cut(place, ": ")
+			rule, _, _ := strings.Cut(rest, ": ")
+			got = append(got, at+" "+rule)
+		}
+
+		if (err != nil) != (len(tt.want) > 0) || !slices.Equal(got, tt.want) {
+			t.Errorf("%s: got %v, %q, want %q:\n%s", tt.name, err, got, tt.want, out)
+		}
+	}
+}
+
+// TestSQLiteLongLines holds that a long line, such as a seed's, takes no
+// minutes, and that a token reads the same wherever in the line it starts.
+func TestSQLiteLongLines(t *testing.T) {
+	t.Parallel()
+
+	const statements = 600
+
+	var sql strings.Builder
+
+	sql.WriteString("INSERT INTO a VALUES (0, 'x')" + strings.Repeat(", (1, 'abc', 2.5, NULL)", 1000) + ";")
+
+	for i := range statements {
+		sql.WriteString("SELECT '" + strings.Repeat("x", i) + "''; DROP TABLE b;' /* DROP TABLE c; **/, \"d\"\"; DROP TABLE d;\"; DELETE FROM a;")
+	}
+
+	root := t.TempDir()
+	write("migrations/0001_a.sql", sql.String())(t, root)
+
+	start := time.Now()
+	out, err := sqliteScript(t, root, "SKIP_HISTORY_CHECK=1", "--sqlite", "migrations")
+
+	if got := strings.Count(out, "migrations/0001_a.sql:1: all-rows: "); err == nil || got != statements || strings.Count(out, "\n") != statements {
+		t.Errorf("got %v and %d of %d findings", err, got, statements)
+	}
+
+	if took := time.Since(start); took > 30*time.Second {
+		t.Errorf("a line of %d bytes took %v", sql.Len(), took)
+	}
+}
+
+// TestSQLiteHistory holds that --sqlite checks the history as well, reads the
+// migrations that are not merged yet, and takes the exceptions somebody reviewed.
+func TestSQLiteHistory(t *testing.T) {
+	t.Parallel()
+
+	const (
+		entry  = "svc/migrations/10_c.sql | sqlite-drop-table | DROP TABLE `a`\n"
+		merged = "svc/migrations/9_b.sql | sqlite-drop-table | DROP TABLE `old`\n"
+		drop   = "-- Nobody reads it.\nDROP TABLE\n  `a`;\n"
+	)
+
+	for _, tt := range []struct {
+		name   string
+		change func(*testing.T, string)
+		args   []string
+		env    string
+		want   string // a part of the output when the script fails, "" when it passes
+	}{
+		{name: "a merged migration", args: []string{"--sqlite"}},
+		{name: "a merged migration, with no history to tell", args: []string{"--sqlite"}, env: "SKIP_HISTORY_CHECK=1", want: "svc/migrations/9_b.sql:1: sqlite-drop-table: "},
+		{name: "a new one", args: []string{"--sqlite"}, change: write("svc/migrations/10_c.sql", drop), want: "svc/migrations/10_c.sql:2: sqlite-drop-table: "},
+		{name: "a new one, by variable", env: "SQLITE_MIGRATIONS=1", change: write("svc/migrations/10_c.sql", drop), want: "svc/migrations/10_c.sql:2: sqlite-drop-table: "},
+		{name: "a new one, with --history-only too", args: []string{"--history-only", "--sqlite"}, change: write("svc/migrations/10_c.sql", drop), want: "svc/migrations/10_c.sql:2: sqlite-drop-table: "},
+		{name: "a new one, with --history-only alone", args: []string{"--history-only"}, change: write("svc/migrations/10_c.sql", drop)},
+		{name: "a merged one, edited", args: []string{"--sqlite"}, change: write("svc/migrations/9_b.sql", "SELECT 1;\n"), want: "svc/migrations/9_b.sql: modified"},
+		{name: "an older version", args: []string{"--sqlite"}, change: write("svc/migrations/7_a.sql", "SELECT 1;\n"), want: "sorts before or equal to"},
+		{name: "reviewed", args: []string{"--sqlite", "--exceptions", "reviewed.txt"}, change: all(write("svc/migrations/10_c.sql", drop), write("reviewed.txt", "# Reviewed.\n"+merged+entry))},
+		{name: "reviewed, and one more", args: []string{"--sqlite", "--exceptions", "reviewed.txt"}, change: all(write("svc/migrations/10_c.sql", drop+"DROP TABLE b;\n"), write("reviewed.txt", entry)), want: "svc/migrations/10_c.sql:4: sqlite-drop-table: "},
+		{name: "reviewed under another rule", args: []string{"--sqlite", "--exceptions", "reviewed.txt"}, change: all(write("svc/migrations/10_c.sql", drop), write("reviewed.txt", strings.Replace(entry, "sqlite-drop-table", "all-rows", 1))), want: "reviewed.txt:1: this exception names no finding"},
+		{name: "reviewed, and gone", args: []string{"--sqlite", "--exceptions", "reviewed.txt"}, change: all(write("svc/migrations/10_c.sql", "SELECT 1;\n"), write("reviewed.txt", entry)), want: "reviewed.txt:1: this exception names no finding"},
+	} {
+		root := historyRepo(t, "CREATE TABLE `a` (`id` integer PRIMARY KEY);\n", "DROP TABLE `old`;\n")
+		if tt.change != nil {
+			tt.change(t, root)
+		}
+
+		out, err := sqliteScript(t, root, tt.env, append(slices.Clone(tt.args), "svc/migrations")...)
+		if (err != nil) != (tt.want != "") || !strings.Contains(out, tt.want) {
+			t.Errorf("%s: got %v, want %q:\n%s", tt.name, err, tt.want, out)
+		}
+	}
+}
+
+// sqliteScript runs scripts/check-migrations.sh in root with the system's own
+// tools alone, so with no squawk.
+func sqliteScript(t *testing.T, root, env string, args ...string) (string, error) {
+	t.Helper()
+
+	script, err := filepath.Abs(filepath.Join("scripts", "check-migrations.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.CommandContext(t.Context(), "sh", append([]string{script}, args...)...)
+	cmd.Dir = root
+	cmd.Env = append([]string{"PATH=/usr/bin:/bin", "BASE_REF=origin/main"}, env)
+
+	out, err := cmd.CombinedOutput()
+
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) {
+		t.Fatalf("check-migrations.sh: %v", err)
+	}
+
+	return string(out), err
 }
 
 // historyRepo makes a repository whose origin/main holds two merged

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createTrustedProxyMatcher, extractClientIp } from "../client-ip.ts";
+import { createTrustedProxyMatcher, extractClientIp, rateLimitKey } from "../client-ip.ts";
 
 describe("client-ip", () => {
   const isTrustedProxy = createTrustedProxyMatcher(["10.0.0.0/8", "127.0.0.1", "::1"]);
@@ -51,8 +51,35 @@ describe("client-ip", () => {
     expect(extractClientIp({ remoteAddress: "10.0.0.9", isTrustedProxy })).toBe("10.0.0.9");
   });
 
+  it("reads an IPv4 address inside an IPv6 one, in dots or in hexadecimal, as the IPv4 address", () => {
+    for (const client of ["::ffff:198.51.100.25", "::ffff:c633:6419", "0:0:0:0:0:FFFF:C633:6419"]) {
+      expect(extractClientIp({ remoteAddress: client })).toBe("198.51.100.25");
+      expect(extractClientIp({ remoteAddress: "::ffff:0a00:0001", xForwardedFor: client, isTrustedProxy })).toBe(
+        "198.51.100.25",
+      );
+    }
+  });
+
   it("validates trusted proxy configuration inputs", () => {
     expect(() => createTrustedProxyMatcher(["not-an-ip"])).toThrow(RangeError);
     expect(() => createTrustedProxyMatcher(["10.0.0.0/99"])).toThrow(RangeError);
+  });
+
+  it("counts every address of an IPv6 /64 under one key, and the next /64 under another", () => {
+    const key = "2001:db8:0:1::/64";
+    expect(rateLimitKey("2001:db8:0:1::1")).toBe(key);
+    expect(rateLimitKey("2001:0DB8:0000:0001:ffff:ffff:ffff:ffff")).toBe(key);
+    expect(rateLimitKey(" 2001:db8::1:0:0:192.0.2.1 ")).toBe(key);
+    expect(rateLimitKey("2001:db8:0:2::1")).toBe("2001:db8:0:2::/64");
+    expect(rateLimitKey("::1")).toBe("0:0:0:0::/64");
+    expect(rateLimitKey("fe80::1%eth0")).toBe("fe80:0:0:0::/64");
+  });
+
+  it("keeps an IPv4 address whole, also inside an IPv6 one, and refuses what is no address", () => {
+    expect(rateLimitKey("198.51.100.25")).toBe("198.51.100.25");
+    expect(rateLimitKey("::ffff:198.51.100.25")).toBe("198.51.100.25");
+    expect(rateLimitKey("0:0:0:0:0:FFFF:c633:6419")).toBe("198.51.100.25");
+    expect(() => rateLimitKey("example.com")).toThrow(RangeError);
+    expect(() => rateLimitKey("")).toThrow(RangeError);
   });
 });

@@ -24,7 +24,7 @@ The test helpers use Vitest. The workflow test imports the [workflow checker](..
 | [`testing/route-walk.ts`](testing/route-walk.ts)                           | CI-tested (`route-walk.test.ts`)                                                   | Knocks on every route of a Hono app: 401 without a session unless it is on the reviewed public list, 403 to another site's write, 413 over the body limit, no shared cache, page headers, no debug page   | `tests/route-walk.ts`                                                 |
 | [`testing/abuse.ts`](testing/abuse.ts)                                     | CI-tested (`abuse.test.ts`)                                                        | What no linter can see: another customer's record, one password after another, an answer that says who has an account, a negative amount, and twenty requests at once for one coupon                      | `tests/abuse.ts`                                                      |
 | [`testing/react-compiler-coverage.ts`](testing/react-compiler-coverage.ts) | CI-tested (`react-compiler-coverage.test.ts`)                                      | React Compiler coverage gate on `oxc-transform-react` 0.162.0 or later (`reportCompilationOutcomes: true`): fails on a component left uncompiled, `"use no memo"` too, and on no files                    | `tests/react-compiler-coverage.ts`                                    |
-| [`testing/bundle-budget.ts`](testing/bundle-budget.ts)                     | CI-tested (`bundle-budget.test.ts`)                                                | Vite 8 / Rolldown client build gates: fail on first-party `INEFFECTIVE_CHUNK_OPTIMIZATION` cycles (`onLog`), on cycles that Rolldown doesn't name, on entry gzip budgets, and on a build with no entry chunk                                          | `scripts/bundle-budget.ts`                                            |
+| [`testing/bundle-budget.ts`](testing/bundle-budget.ts)                     | CI-tested (`bundle-budget.test.ts`)                                                | Vite 8 / Rolldown client build gates: fail on first-party `INEFFECTIVE_CHUNK_OPTIMIZATION` cycles (`onLog`), on cycles that Rolldown doesn't name, on entry gzip budgets, on a build with no entry chunk, on image and font budgets, and on a release ID that changes more than the entry                                          | `scripts/bundle-budget.ts`                                            |
 | [`testing/effect/body-limit.test.ts`](testing/effect/body-limit.test.ts)   | CI-tested                                                                          | `effect/http` body limit wired with `Layer.provideMerge` (`Layer.provide` is silently ignored): `limit + 1` bytes → `413`, `limit` bytes → `200`                                                          | `tests/body-limit.test.ts`                                            |
 | [`testing/effect/ui-ssr.test.ts`](testing/effect/ui-ssr.test.ts)           | CI-tested (`happy-dom`)                                                            | `effect/ui` page through `ssr()`, failing with `SsrError` on hydration mismatches that are silent in production                                                                                           | `tests/ssr.test.ts`                                                   |
 | [`setups/`](setups/README.md)                                              | Typechecked (`queues.ts` & `auth.ts` CI-tested; DB/Valkey/Hono/TanStack scaffolds) | Recommended stack starters: PG 18 + Valkey 9 compose, Drizzle TLS pool, Hono + Effect bridge, TanStack Start + Query, Valkey cache, fenced queues, auth/JWT, `op://` `env.tpl`                            | repo root / `src/`                                                    |
@@ -33,9 +33,32 @@ The test helpers use Vitest. The workflow test imports the [workflow checker](..
 
 - Run `node scripts/local.ts ports` to read a reservation or preview the next free ports without binding sockets or writing locks. `reserved` says which of the two it is. Use `reserveWorktreePorts` to start services. Supply current, locked, recent and busy flags to the cleanup planner. Call `triggerScheduled(port, crons)` to run local schedules once.
 - In [`bundle-budget.ts`](testing/bundle-budget.ts), pass facade suffixes to `routeBudgetProblem` for initial and incremental second-stage budgets. Pass stable and first-party module patterns to `vendorProblem`. Use `eventualClosure` with the entry's static files to follow a route's lazy features.
+- Pass the images and fonts of one page to `assetBudgetProblem(assets, { images: 300_000, fonts: 100_000 })`. Leave out the one you don't limit.
+- To check that a deploy keeps the browser's cache, build one commit twice, with `RELEASE_ID=a` and `RELEASE_ID=b` or whatever your build reads, and give the chunks of both to `releaseHashProblem`. Only the entry may change.
+- Count requests by `rateLimitKey(ip)` from [`client-ip.ts`](ts/client-ip.ts), and not by the address: one IPv6 customer has 2^64 of them.
 - Use [`patchPrototype`](testing/prototype-patch.ts) before spying on a temporary property in a sequential test. It restores spies before restoring descriptors, including under shuffled suites with `restoreMocks`.
 - Pair each Java model with `Model.cfg` or one or more `Model.variant.cfg` files. Set `VERIFY_TLA_BASE` to select changed specs and configs. Unknown bases run everything, and so does a changed helper or a module that another spec uses. Use `--download-tlc` to opt into a SHA-256 checked Java jar cache.
 - In a headless Playwright probe, use [`openPhoneContext(browser)`](verification/phone-context.ts), take the screenshot and call `finishRecording(context, page)` in `finally`. With `--record`, the verifier requires a fresh viewport-sized video. Use `--before-url=<url>` alongside `--base-url=<url>` for separate proof folders and per-probe verdicts. Skipped or missing comparisons are inconclusive. Keep recordings local and use synthetic data.
+
+## Growth test
+
+A page that works with 10 rows can run a query for each of 1,000. No linter sees that, and a time limit is flaky. Count instead: the same request must cost as many queries, connections and outbound calls with 1,000 rows as with 10.
+
+```ts
+it.each(["/orders", "/customers"])("%s costs the same with 1,000 rows as with 10", async (path) => {
+  const cost = async (rows: number) => {
+    await seed(rows); // that many in all, each with its own customer
+    const before = { ...calls }; // { queries, connections, fetches }: count in the pool's and fetch's wrapper
+    expect((await app.request(`${path}?limit=${rows}`)).status).toBe(200);
+    return { queries: calls.queries - before.queries, connections: calls.connections - before.connections, fetches: calls.fetches - before.fetches };
+  };
+  const few = await cost(10);
+  expect(few.queries).toBeGreaterThan(0); // the counter works
+  expect(await cost(1000)).toStrictEqual(few);
+});
+```
+
+Ask for all the rows: a page of 20 costs the same however many there are.
 
 ## Runtime Helpers (`ts/`)
 
@@ -46,7 +69,7 @@ The test helpers use Vitest. The workflow test imports the [workflow checker](..
 | [`ts/logger.ts`](ts/logger.ts)               | Structured JSON logger with recursive redaction of secrets, tokens, cookies, and API keys by their key; personal data is yours to leave out | [`ts/tests/logger.test.ts`](ts/tests/logger.test.ts)               |
 | [`ts/lifecycle.ts`](ts/lifecycle.ts)         | Graceful `SIGINT`/`SIGTERM` coordinator with LIFO hooks and bounded drain timeout; your `onComplete` ends the process                       | [`ts/tests/lifecycle.test.ts`](ts/tests/lifecycle.test.ts)         |
 | [`ts/ids.ts`](ts/ids.ts)                     | Prefixed opaque external ID generator and validator backed by `crypto.getRandomValues`                                                      | [`ts/tests/ids.test.ts`](ts/tests/ids.test.ts)                     |
-| [`ts/client-ip.ts`](ts/client-ip.ts)         | Right-to-left trusted-proxy `X-Forwarded-For` parser using `node:net` `isIP`                                                                | [`ts/tests/client-ip.test.ts`](ts/tests/client-ip.test.ts)         |
+| [`ts/client-ip.ts`](ts/client-ip.ts)         | Right-to-left trusted-proxy `X-Forwarded-For` parser using `node:net` `isIP`, and `rateLimitKey`: an IPv6 address by its /64                 | [`ts/tests/client-ip.test.ts`](ts/tests/client-ip.test.ts)         |
 | [`ts/respond.ts`](ts/respond.ts)             | JSON HTTP response helper setting `Cache-Control: no-store` on sensitive payloads and errors, with 204 for `undefined`                      | [`ts/tests/respond.test.ts`](ts/tests/respond.test.ts)             |
 | [`ts/effect-logger.ts`](ts/effect-logger.ts) | Plain-object secret-key redaction wrapper for `Effect.log` / `Logger.consoleJson`                                                           | [`ts/tests/effect-logger.test.ts`](ts/tests/effect-logger.test.ts) |
 | [`ts/cli.ts`](ts/cli.ts)                     | Agent-safe CLI parser (`--json`, `--dry-run`/`--apply`, exit codes, bounded lines, JSONL undo journal)                                      | [`ts/tests/cli.test.ts`](ts/tests/cli.test.ts)                     |
