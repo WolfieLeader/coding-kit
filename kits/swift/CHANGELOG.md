@@ -1,8 +1,8 @@
 # Changelog
 
-All notable changes to the Swift kit and `coding-kit-swift` analyzers are documented in this file.
+All notable changes to the Swift kit are documented in this file. The analyzers, `coding-kit-swift`, have [their own changelog](analyzers/CHANGELOG.md).
 
-## 0.1.0
+## 0.6.0
 
 - Initial release targeting Swift `6.4.4` (`swift-6.4.4-RELEASE`), `swift-syntax 604.0.0`, `swift-format 604.0.0`, SwiftLint `0.65.1`, Opengrep `v2.2.0`, and OSV-Scanner `v2.8.1`.
 - Rendered 5 deterministic profiles (`service`, `mobile`, `native-module`, `library`, `cli`) plus `LINTERS.md` and `STACK.md` from YAML decision sources via `kits/swift/cmd/render`.

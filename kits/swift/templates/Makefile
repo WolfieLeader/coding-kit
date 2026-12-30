@@ -51,7 +51,7 @@ test:
 	swift test --force-resolved-versions
 
 coding-kit:
-	@command -v coding-kit-swift >/dev/null 2>&1 || { echo "coding-kit-swift is required; build kits/swift/analyzers first" >&2; exit 2; }
+	@command -v coding-kit-swift >/dev/null 2>&1 || { echo "coding-kit-swift is required; download it from the GitHub Release coding-kit-swift, or build kits/swift/analyzers" >&2; exit 2; }
 	coding-kit-swift --profile "$(PROFILE)" .
 
 opengrep:

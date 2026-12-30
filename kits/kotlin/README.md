@@ -69,11 +69,12 @@ Each layer has a clear primary owner (with two intentional defense-in-depth over
    cp kits/kotlin/profiles/mobile/lint.xml lint.xml
    ```
 
-3. **Build `coding-kit-kotlin` shadow JAR locally** (planned for GitHub Releases without Maven Central user tokens or GPG keys):
+3. **Download the analyzers,** one JAR, into the folder where the `Makefile` looks for it, and check it. To build it from a commit, see [`analyzers/`](analyzers/README.md#install-and-run).
 
    ```sh
-   (cd kits/kotlin/analyzers && gradle shadowJar)
-   java -jar kits/kotlin/analyzers/build/libs/coding-kit-kotlin-0.1.0-all.jar --profile service .
+   gh release download kits/kotlin/analyzers/v0.6.0 --repo WolfieLeader/coding-kit --dir tools
+   (cd tools && shasum -a 256 --check SHA256SUMS)
+   java -jar tools/coding-kit-kotlin-0.6.0.jar --profile service .
    ```
 
 4. **Copy the verification `Makefile`** and run `make verify` (offline) or `make full` (with coverage and OSV-Scanner on `gradle.lockfile` / `gradle/verification-metadata.xml`):
@@ -107,5 +108,5 @@ Each layer has a clear primary owner (with two intentional defense-in-depth over
 - **detekt `2.0.0-alpha.8`:** First release built against Kotlin `2.5.0` and Gradle `9.9.4` (K2 / Analysis API). Upgrade to `dev.detekt` `2.0.0` GA as soon as stable is published on Maven Central and passes type-resolution verification.
 - **ktlint `2.0.0` native binary on macOS arm64:** As recorded in the Kotlin atlas, ktlint `2.0.0`'s native macOS arm64 binary failed with a `NullPointerException`; `install-jdk-kotlin.sh` installs the cross-platform JVM `ktlint` executable JAR, which runs reliably on JDK 21 and JDK 25.
 - **Android Lint `9.5.3` IDs:** AGP `9.5.3` (`lint-checks 32.5.3`) replaced legacy `AllowBackup` with `DataExtractionRules` and `FullBackupContent`, validates cleartext traffic config via `InsecureBaseConfiguration`, and enforces WebView file-access defaults on API 30+ (deprecated `WebSettings.setAllowFileAccess*` setters are banned via detekt `ForbiddenMethodCall` in `mobile` and `native-module`).
-- **Release distribution:** `coding-kit-kotlin` is intended to ship as a standalone GitHub Release shadow JAR (`kits/kotlin/vX.Y.Z`) until Sonatype Central Portal supports OpenID Connect Trusted Publishing; build locally with `gradle shadowJar` until the release workflow lands.
+- **Release distribution:** `coding-kit-kotlin` ships as one JAR in a GitHub Release (`kits/kotlin/analyzers/vX.Y.Z`), and not on Maven Central until Sonatype Central Portal supports OpenID Connect Trusted Publishing.
 - **Supply-chain lockfiles:** `gradle/libs.versions.toml` is not read by OSV-Scanner; enable Gradle `dependencyLocking` (`gradle.lockfile`) and `gradle/verification-metadata.xml` (`sha256`) so OSV-Scanner audits resolved coordinates offline.

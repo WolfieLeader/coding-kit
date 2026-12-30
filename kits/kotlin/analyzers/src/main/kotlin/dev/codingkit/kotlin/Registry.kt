@@ -6,7 +6,7 @@ import java.io.PrintWriter
 import java.nio.file.Path
 
 object RuleRegistry {
-    const val VERSION: String = "0.1.0"
+    const val VERSION: String = "0.6.0"
 
     val all: List<RuleSpec> = CoreRules.rules + ServerSqlRules.rules + ServerWebRules.rules + MobileNativeRules.rules
 
