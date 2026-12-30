@@ -16,7 +16,6 @@ false	paperless-ngx/paperless-ngx/src/paperless/tests/settings/test_db_cache.py:
 real	polarsource/polar/sdk/python/tests/metering/queue/test_redis.py:683:15	waits out a limit cut to 100 ms, which can also cut the next flush short; the module's clock can be patched
 real	polarsource/polar/sdk/python/tests/outpost/test_client.py:1357:19	guesses 50 ms for the older flush to start; its entry in _flushing can be polled
 real	polarsource/polar/sdk/python/tests/outpost/test_client.py:1359:19	guesses 100 ms for the older flush to end, and races a 500 ms answer; an event can signal the end
-false	polarsource/polar/server/tests/customer_seat/test_service.py:1774:19	1 ms that only moves the clock; it can't fail, and removing it gains nothing
 real	polarsource/polar/server/tests/worker/test_asyncio_watchdog.py:117:9	guesses 30 ms for a first heartbeat; the file's _wait_for can poll for it
 real	simonw/datasette/tests/test_internals_database.py:648:11	execute_write already waited for the write, so the wait adds nothing
 real	simonw/datasette/tests/test_internals_database.py:665:11	guesses 100 ms for a queued write; the row can be polled

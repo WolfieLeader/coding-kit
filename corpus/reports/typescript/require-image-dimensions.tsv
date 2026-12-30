@@ -1,8 +1,4 @@
-false	anomalyco/nightmail/app/src/features/campaigns/CampaignAttachments.tsx:30:75	stylesheet fixes the thumbnail box at 32 by 32 pixels
 real	anomalyco/nightmail/app/src/features/operator/notes.tsx:122:114	height is automatic, so the form below drops when the screenshot loads
-false	anomalyco/nightmail/app/src/features/operator/notes.tsx:25:93	stylesheet fixes the thumbnail box at 52 by 30 pixels
 real	documenso/documenso/apps/remix/app/components/general/envelope-editor/envelope-editor-header.tsx:163:13	width is unknown until load, so the separator and title jump sideways
 real	documenso/documenso/apps/remix/app/components/general/envelope-signing/envelope-signer-header.tsx:38:13	width is unknown until load, so the separator and title jump sideways
-false	midday-ai/midday/apps/dashboard/src/components/invoice/email-preview.tsx:258:19	height is fixed by a class and it sits alone in its row
-false	midday-ai/midday/apps/website/src/components/mcp-cursor.tsx:135:17	height is fixed and the button sits alone, so nothing moves
 real	midday-ai/midday/packages/ui/src/components/animations/chat-demo-animation.tsx:867:5	remote keyboard picture has width only; the composer above jumps when it loads

@@ -1,0 +1,68 @@
+false	LemmyNet/lemmy/crates/apub/send/src/worker.rs:393:5	reports its result through a channel or a callback
+-	LemmyNet/lemmy/crates/diesel_utils/src/connection.rs:189:7
+false	LemmyNet/lemmy/crates/routes/src/middleware/idempotency.rs:77:5	ends by itself when the other side of its channel or its state is gone
+-	LemmyNet/lemmy/crates/server/src/lib.rs:327:3
+real	LemmyNet/lemmy/crates/server/src/lib.rs:393:3	an error that ends the server reaches nobody
+-	atuinsh/atuin/crates/atuin-ai/src/mcp.rs:624:13
+-	atuinsh/atuin/crates/atuin-ai/src/resume_tui/rebuild.rs:83:5
+false	atuinsh/atuin/crates/atuin-ai/src/resume_tui/worker.rs:130:5	ends by itself when the other side of its channel or its state is gone
+-	atuinsh/atuin/crates/atuin-ai/src/resume_tui/worker.rs:131:5
+false	atuinsh/atuin/crates/atuin-ai/src/resume_tui/worker.rs:132:5	ends by itself when the other side of its channel or its state is gone
+-	atuinsh/atuin/crates/atuin-daemon/src/components/search.rs:355:9
+-	atuinsh/atuin/crates/atuin-daemon/src/desktop_capture/supervisor/process.rs:93:13
+false	atuinsh/atuin/crates/atuin-daemon/src/grpc/ai/session/mod.rs:439:13	the caller asked for the import to run in the background
+false	atuinsh/atuin/crates/atuin-daemon/src/grpc/history/mod.rs:271:9	a comment says why it runs on by itself
+-	atuinsh/atuin/crates/atuin-daemon/src/interrupt/mod.rs:294:9
+-	atuinsh/atuin/crates/atuin-daemon/src/interrupt/mod.rs:868:9
+false	atuinsh/atuin/crates/atuin-daemon/src/lib.rs:281:9	runs as long as the program, and logs its own errors
+-	atuinsh/atuin/crates/atuin-daemon/src/lib.rs:304:5
+-	atuinsh/atuin/crates/atuin-daemon/src/octavo/client/active/mod.rs:411:9
+-	atuinsh/atuin/crates/atuin-daemon/src/server.rs:83:5
+-	atuinsh/atuin/crates/atuin-daemon/src/session_capture/mod.rs:1073:9
+-	atuinsh/atuin/crates/atuin-daemon/src/session_capture/recovery.rs:508:9
+-	atuinsh/atuin/crates/atuin-desktop-capture/src/platform/linux/test_bus.rs:64:9
+-	atuinsh/atuin/crates/atuin-domain/src/caps/client.rs:138:9
+-	atuinsh/atuin/crates/atuin-domain/src/caps/middleware.rs:85:17
+false	atuinsh/atuin/crates/atuin-pty-proxy/src/foreground.rs:135:9	ends by itself when the other side of its channel or its state is gone
+-	atuinsh/atuin/crates/atuin-pty-proxy/src/rex.rs:353:5
+-	atuinsh/atuin/crates/atuin-pty-proxy/src/runtime.rs:192:9
+-	atuinsh/atuin/crates/atuin-pty-proxy/src/runtime.rs:297:5
+-	atuinsh/atuin/crates/atuin-pty-proxy/src/runtime.rs:416:5
+-	atuinsh/atuin/crates/atuin-scripts/src/execution.rs:203:5
+false	atuinsh/atuin/crates/atuin-scripts/src/execution.rs:275:5	reports its result through a channel or a callback
+-	atuinsh/atuin/crates/atuin-server/src/bin/main.rs:73:17
+-	atuinsh/atuin/crates/atuin-wrapped-gfx/film/src/driver.rs:522:5
+false	atuinsh/atuin/crates/atuin-wrapped-gfx/film/src/driver.rs:523:5	ends by itself when the other side of its channel or its state is gone
+false	atuinsh/atuin/crates/atuin/src/command/client/config/smolqlite.rs:235:9	a comment says why it runs on by itself
+-	atuinsh/atuin/crates/atuin/src/command/client/daemon.rs:432:5
+-	atuinsh/atuin/crates/atuin/src/command/mod.rs:154:5
+-	dani-garcia/vaultwarden/src/api/identity.rs:696:9
+-	dani-garcia/vaultwarden/src/api/push.rs:204:5
+-	dani-garcia/vaultwarden/src/api/push.rs:222:9
+-	dani-garcia/vaultwarden/src/api/push.rs:240:9
+false	dani-garcia/vaultwarden/src/api/push.rs:259:9	a push notice that may get lost, and the function logs its own errors
+false	dani-garcia/vaultwarden/src/api/push.rs:313:9	a push notice that may get lost, and the function logs its own errors
+-	dani-garcia/vaultwarden/src/api/push.rs:331:9
+-	dani-garcia/vaultwarden/src/main.rs:601:13
+-	dani-garcia/vaultwarden/src/main.rs:626:5
+-	dani-garcia/vaultwarden/src/main.rs:646:5
+false	rust-lang/crates.io/src/metrics/collector.rs:20:5	runs as long as the program, and logs its own errors
+-	seanmonstar/reqwest/examples/connect_via_lower_priority_tokio_runtime.rs:113:13
+-	seanmonstar/reqwest/src/async_impl/h3_client/pool.rs:148:9
+-	seanmonstar/reqwest/src/async_impl/h3_client/pool.rs:226:9
+-	seanmonstar/reqwest/src/blocking/client.rs:1498:25
+false	tokio-rs/axum/axum/src/extract/ws.rs:407:9	reports its result through a channel or a callback
+-	tokio-rs/axum/axum/src/test_helpers/test_client.rs:23:5
+false	tokio-rs/axum/examples/http-proxy/src/main.rs:72:9	one task for each connection, which prints its own error
+-	tokio-rs/axum/examples/http-proxy/src/main.rs:90:9
+-	tokio-rs/axum/examples/low-level-native-tls/src/main.rs:52:9
+-	tokio-rs/axum/examples/low-level-openssl/src/main.rs:64:9
+-	tokio-rs/axum/examples/low-level-rustls/src/main.rs:56:9
+false	tokio-rs/axum/examples/prometheus-metrics/src/main.rs:94:5	runs as long as the program, and logs its own errors
+-	tokio-rs/axum/examples/reverse-proxy/src/main.rs:25:5
+-	tokio-rs/axum/examples/serve-with-hyper/src/main.rs:102:9
+-	tokio-rs/axum/examples/tls-graceful-shutdown/src/main.rs:46:5
+-	tokio-rs/axum/examples/tls-rustls/src/main.rs:42:5
+-	tokio-rs/axum/examples/unix-domain-socket/src/main.rs:50:9
+-	tokio-rs/axum/examples/unix-domain-socket/src/main.rs:60:9
+real	transact-rs/sqlx/examples/postgres/chat/src/main.rs:47:9	a database error ends the listener without a word, and the chat stands still

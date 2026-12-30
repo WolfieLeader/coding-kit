@@ -1,4 +1,5 @@
 real	anomalyco/nightmail/app/src/features/flows/FlowGraph.tsx:72:3	rebuilds the size observer on every animation frame while nodes glide
+-	anomalyco/nightmail/app/src/lib/shell-takeover.ts:26:94
 real	documenso/documenso/apps/remix/app/components/general/pdf-viewer/pdf-viewer.tsx:115:34	big file download in an effect goes on after the file changes
 false	midday-ai/midday/apps/dashboard/src/components/export-status.tsx:247:7	cleanup would cancel the final toast when the export result arrives
 real	midday-ai/midday/apps/dashboard/src/components/loading-transactions-event.tsx:54:7	closing within the second still clears the address parameters later

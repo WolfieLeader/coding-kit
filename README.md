@@ -288,6 +288,7 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 | 📌 **Pinned tools** | CLI installers verify SHA-256 checksums, and CI pins every action to a commit |
 | 📚 **Sourced** | [Dated, facts-only research atlases](./atlases/README.md) behind each decision |
 | 🎯 **Measured** | [Every report the TypeScript, Go, Python and Rust rules make on 31 public repositories](./corpus/README.md), labeled, with a [score for each rule](./corpus/SCORES.md) |
+| 🏆 **Used on real code** | [Fixes sent to other public projects](./TROPHIES.md) while building these kits |
 | 🤝 **One line for every language** | [Each of the 39 rules that kits share](./invariants/README.md), from SQL injection to a missing `WHERE`, is written once, with the cases that up to five languages (TypeScript, Go, Python, Rust and Blood) must agree on |
 | 🧾 **MIT** | Fork it, vendor it, change it |
 

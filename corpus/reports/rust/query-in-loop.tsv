@@ -1,0 +1,3 @@
+false	atuinsh/atuin/crates/atuin-octavo/src/queue/shares.rs:289:23	SQLite in the program itself, which another file opens; a query makes no round trip
+false	atuinsh/atuin/crates/atuin-octavo/src/queue/shares.rs:482:13	SQLite in the program itself, which another file opens; a query makes no round trip
+real	atuinsh/atuin/crates/atuin-server/src/db/mod.rs:415:13	a sync sends many records, and each one takes a trip to the database

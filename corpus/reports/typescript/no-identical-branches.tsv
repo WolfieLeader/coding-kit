@@ -1,4 +1,4 @@
-real	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1026:81	Buffer.from has an overload for string or number array, so one call does
+dropped	anomalyco/nightmail/api/scripts/rust-hosted-fixtures.ts:1026:81	Buffer.from has an overload for string or number array, so one call does; the same call after a type test is most often there for its overloads, which the rule can't see
 real	anomalyco/nightmail/api/src/campaigns/blocks.ts:428:100	paragraph and other nodes both go through textInline
 real	anomalyco/nightmail/api/src/campaigns/blocks.ts:432:80	paragraph and other nodes both go through textInline
 real	anomalyco/nightmail/app/src/features/home/tv/tv.tsx:111:99	row step is 18 with or without a heading

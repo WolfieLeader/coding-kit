@@ -1,30 +1,15 @@
-false	anomalyco/browse/cli/src/setup/dev-extension.ts:23:20	the next line checks the field it uses
-real	anomalyco/browse/cli/src/setup/environment.ts:122:12	reads any config file on the machine as any type
-false	anomalyco/browse/cli/src/setup/migrate.ts:233:24	each entry's type is checked right after
-real	anomalyco/browse/cli/src/update.ts:103:12	another release may have written this file
-real	anomalyco/browse/cli/src/update/auto-update.ts:161:12	the release before this one wrote this file
-false	anomalyco/browse/firefox-ext/src/content/main.ts:392:25	every entry's fields are checked by type right after
-false	anomalyco/nightmail/api/src/auth/oidc-resource.ts:290:19	the proof was verified before this line
-false	anomalyco/nightmail/api/src/campaigns/room.ts:63:20	the Worker itself writes this header; nobody outside can call the object
-false	anomalyco/nightmail/app/home-tv.ts:73:21	a file from the same repository, read by the build
-false	anomalyco/nightmail/app/src/features/newsletters/shared.ts:61:23	the number it uses is checked right after
-false	anomalyco/nightmail/support/src/conversation/store.ts:511:17	a column that the same code writes
-false	anomalyco/nightmail/support/src/tickets.ts:111:15	a column that the same code writes
-real	anomalyco/opencode/packages/client/src/promise/service.ts:118:12	file's pid is later sent SIGKILL without a check
-real	anomalyco/opencode/packages/tui/src/context/storage.tsx:67:24	state file outlives versions, wrong shape goes straight into the store
-real	anomalyco/opencode/packages/tui/src/prompt/frecency.tsx:18:16	another release may have written this file
-real	anomalyco/opencode/packages/tui/src/util/persistence.ts:9:10	reads any stored file as any type
-false	anomalyco/opencode/services/site/src/client/dom.ts:27:15	the server wrote it into the same page
-real	anomalyco/opencode/services/site/src/component/site/settings-panel.tsx:822:24	localStorage outlives releases, a stored null breaks the settings panel
-false	anomalyco/opencode/services/site/src/component/video-editor/server.ts:243:16	a local tool reads its own job file
-false	anomalyco/opencode/services/site/src/component/video-editor/server.ts:270:16	a local tool reads its own job file
-false	anomalyco/opencode/services/site/src/component/video-editor/server.ts:296:31	a local tool reads its own job file
-false	anomalyco/opencode/services/site/src/component/video-editor/server.ts:95:10	development-only editor reads files it saved itself
-real	kitlangton/motel/src/daemon.ts:201:11	another release of the daemon may have written the lock
-real	kitlangton/motel/src/httpListPolicy.ts:57:10	the cursor comes with the request, and nothing checks it
-real	kitlangton/motel/src/registry.ts:79:18	other versions write this registry, url and version are never checked
-false	kitlangton/motel/src/services/TelemetryStore.ts:231:18	a column that the same code writes
-real	midday-ai/midday/apps/dashboard/src/utils/columns.ts:25:43	the cookie outlives releases, and an order that is no list breaks the table
-real	midday-ai/midday/packages/cache/src/redis-client.ts:56:14	shared Redis values cast to any type, old shapes survive a deploy
-real	midday-ai/midday/packages/cli/src/config/store.ts:43:12	credentials file on disk may be old or edited, fields unchecked
-real	midday-ai/midday/packages/cli/src/config/store.ts:66:12	another release may have written this file
+dropped	anomalyco/browse/cli/src/setup/environment.ts:122:12	reads any config file on the machine as any type; another rule owns this now: `typescript/no-unsafe-type-assertion` reports a plain cast, and `no-unsafe-assignment` a declared type
+dropped	anomalyco/browse/cli/src/update.ts:103:12	another release may have written this file; another rule owns this now: `typescript/no-unsafe-type-assertion` reports a plain cast, and `no-unsafe-assignment` a declared type
+dropped	anomalyco/browse/cli/src/update/auto-update.ts:161:12	the release before this one wrote this file; another rule owns this now: `typescript/no-unsafe-type-assertion` reports a plain cast, and `no-unsafe-assignment` a declared type
+dropped	anomalyco/opencode/packages/client/src/promise/service.ts:118:12	file's pid is later sent SIGKILL without a check; another rule owns this now: `typescript/no-unsafe-type-assertion` reports a plain cast, and `no-unsafe-assignment` a declared type
+dropped	anomalyco/opencode/packages/tui/src/context/storage.tsx:67:24	state file outlives versions, wrong shape goes straight into the store; another rule owns this now: `typescript/no-unsafe-type-assertion` reports a plain cast, and `no-unsafe-assignment` a declared type
+dropped	anomalyco/opencode/packages/tui/src/prompt/frecency.tsx:18:16	another release may have written this file; another rule owns this now: `typescript/no-unsafe-type-assertion` reports a plain cast, and `no-unsafe-assignment` a declared type
+dropped	anomalyco/opencode/packages/tui/src/util/persistence.ts:9:10	reads any stored file as any type; another rule owns this now: `typescript/no-unsafe-type-assertion` reports a plain cast, and `no-unsafe-assignment` a declared type
+dropped	anomalyco/opencode/services/site/src/component/site/settings-panel.tsx:822:24	localStorage outlives releases, a stored null breaks the settings panel; another rule owns this now: `typescript/no-unsafe-type-assertion` reports a plain cast, and `no-unsafe-assignment` a declared type
+dropped	kitlangton/motel/src/daemon.ts:201:11	another release of the daemon may have written the lock; another rule owns this now: `typescript/no-unsafe-type-assertion` reports a plain cast, and `no-unsafe-assignment` a declared type
+dropped	kitlangton/motel/src/httpListPolicy.ts:57:10	the cursor comes with the request, and nothing checks it; another rule owns this now: `typescript/no-unsafe-type-assertion` reports a plain cast, and `no-unsafe-assignment` a declared type
+dropped	kitlangton/motel/src/registry.ts:79:18	other versions write this registry, url and version are never checked; another rule owns this now: `typescript/no-unsafe-type-assertion` reports a plain cast, and `no-unsafe-assignment` a declared type
+dropped	midday-ai/midday/apps/dashboard/src/utils/columns.ts:25:43	the cookie outlives releases, and an order that is no list breaks the table; another rule owns this now: `typescript/no-unsafe-type-assertion` reports a plain cast, and `no-unsafe-assignment` a declared type
+dropped	midday-ai/midday/packages/cache/src/redis-client.ts:56:14	shared Redis values cast to any type, old shapes survive a deploy; another rule owns this now: `typescript/no-unsafe-type-assertion` reports a plain cast, and `no-unsafe-assignment` a declared type
+dropped	midday-ai/midday/packages/cli/src/config/store.ts:43:12	credentials file on disk may be old or edited, fields unchecked; another rule owns this now: `typescript/no-unsafe-type-assertion` reports a plain cast, and `no-unsafe-assignment` a declared type
+dropped	midday-ai/midday/packages/cli/src/config/store.ts:66:12	another release may have written this file; another rule owns this now: `typescript/no-unsafe-type-assertion` reports a plain cast, and `no-unsafe-assignment` a declared type

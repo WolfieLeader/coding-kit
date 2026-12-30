@@ -9,11 +9,9 @@ real	anomalyco/browse/cli/src/execute.ts:347:32	a failed request for help says o
 -	anomalyco/browse/cli/src/mcp/session.ts:130:29
 -	anomalyco/browse/cli/src/mcp/session.ts:214:31
 -	anomalyco/browse/cli/src/relay.ts:503:49
--	anomalyco/browse/cli/src/relay/lifecycle.ts:43:1
 -	anomalyco/browse/cli/src/session-manager/execution.ts:155:9
 -	anomalyco/opencode/packages/ai/examples/compaction/checkpoint.effect.ts:14:72
 -	anomalyco/opencode/packages/ai/src/promise-api.ts:122:33
--	anomalyco/opencode/packages/ai/src/route/auth.ts:6:8
 -	anomalyco/opencode/packages/ai/src/testing.ts:123:17
 -	anomalyco/opencode/packages/ai/src/testing.ts:126:15
 -	anomalyco/opencode/packages/cli/dev/tui.ts:46:5
@@ -74,14 +72,12 @@ real	anomalyco/browse/cli/src/execute.ts:347:32	a failed request for help says o
 -	anomalyco/opencode/packages/cli/src/services/service-urls.ts:29:18
 -	anomalyco/opencode/packages/cli/src/services/standalone.ts:50:26
 -	anomalyco/opencode/packages/cli/src/services/updater.ts:156:38
--	anomalyco/opencode/packages/cli/src/services/updater.ts:20:8
 -	anomalyco/opencode/packages/cli/src/ui/prompt.ts:8:58
 -	anomalyco/opencode/packages/client/src/effect/service.ts:63:24
 real	anomalyco/opencode/packages/client/src/effect/service.ts:83:16	a failed clear says only "An unknown error occurred"
 -	anomalyco/opencode/packages/client/src/effect/service.ts:95:16
 -	anomalyco/opencode/packages/codemode/src/codemode/tool-runtime.ts:894:102
 -	anomalyco/opencode/packages/codemode/src/codemode/tool-runtime.ts:895:87
--	anomalyco/opencode/packages/codemode/src/codemode/tool-runtime.ts:928:20
 -	anomalyco/opencode/packages/codemode/src/codemode/tool-runtime.ts:949:35
 -	anomalyco/opencode/packages/core/src/artifact.ts:881:10
 -	anomalyco/opencode/packages/core/src/artifact.ts:916:10
@@ -101,20 +97,12 @@ real	anomalyco/opencode/packages/client/src/effect/service.ts:83:16	a failed cle
 -	anomalyco/opencode/packages/core/src/codemode/fetch.ts:74:27
 -	anomalyco/opencode/packages/core/src/codemode/fetch.ts:79:94
 -	anomalyco/opencode/packages/core/src/codemode/repl.ts:240:63
--	anomalyco/opencode/packages/core/src/codemode/tool.ts:1110:15
--	anomalyco/opencode/packages/core/src/codemode/tool.ts:1113:21
-false	anomalyco/opencode/packages/core/src/codemode/tool.ts:398:61	best effort, on a run that is being thrown away
-false	anomalyco/opencode/packages/core/src/codemode/tool.ts:441:90	best effort, on a run that is being thrown away
--	anomalyco/opencode/packages/core/src/codemode/tool.ts:499:15
 -	anomalyco/opencode/packages/core/src/codemode/tool.ts:566:70
--	anomalyco/opencode/packages/core/src/codemode/tool.ts:624:57
 -	anomalyco/opencode/packages/core/src/codemode/warmup.ts:18:35
 -	anomalyco/opencode/packages/core/src/database/migration/20260805200742_import_legacy_credentials.ts:62:11
 -	anomalyco/opencode/packages/core/src/database/migration/20261130201611_blob_catalog.ts:56:15
 -	anomalyco/opencode/packages/core/src/database/v1-migration.bun.ts:892:9
 -	anomalyco/opencode/packages/core/src/environment/index.ts:168:3
--	anomalyco/opencode/packages/core/src/filesystem/watcher.ts:323:23
--	anomalyco/opencode/packages/core/src/job.ts:725:31
 -	anomalyco/opencode/packages/core/src/job.ts:870:5
 -	anomalyco/opencode/packages/core/src/machine/identity.ts:94:23
 -	anomalyco/opencode/packages/core/src/machine/iroh.ts:125:13
@@ -125,10 +113,6 @@ false	anomalyco/opencode/packages/core/src/codemode/tool.ts:441:90	best effort, 
 -	anomalyco/opencode/packages/core/src/machine/iroh.ts:67:5
 -	anomalyco/opencode/packages/core/src/machine/iroh.ts:79:33
 -	anomalyco/opencode/packages/core/src/machine/link.ts:619:7
--	anomalyco/opencode/packages/core/src/machine/machines.ts:369:16
--	anomalyco/opencode/packages/core/src/machine/machines.ts:681:13
--	anomalyco/opencode/packages/core/src/machine/machines.ts:690:18
--	anomalyco/opencode/packages/core/src/machine/machines.ts:705:16
 -	anomalyco/opencode/packages/core/src/machine/mux.ts:1017:67
 -	anomalyco/opencode/packages/core/src/machine/mux.ts:1020:66
 -	anomalyco/opencode/packages/core/src/machine/mux.ts:1062:43
@@ -152,16 +136,11 @@ false	anomalyco/opencode/packages/core/src/codemode/tool.ts:441:90	best effort, 
 -	anomalyco/opencode/packages/core/src/models-dev.ts:1195:11
 -	anomalyco/opencode/packages/core/src/plugin.ts:122:37
 -	anomalyco/opencode/packages/core/src/plugin/goal.ts:272:17
-false	anomalyco/opencode/packages/core/src/plugin/identity.ts:26:15	a prompt that can't be tuned stays as it was
 -	anomalyco/opencode/packages/core/src/plugin/module.ts:212:46
 -	anomalyco/opencode/packages/core/src/plugin/module.ts:264:25
-false	anomalyco/opencode/packages/core/src/plugin/optimize.ts:134:17	a prompt that can't be tuned stays as it was
--	anomalyco/opencode/packages/core/src/plugin/provider/amazon-bedrock.ts:31:26
 -	anomalyco/opencode/packages/core/src/plugin/provider/bifrost.ts:323:65
 -	anomalyco/opencode/packages/core/src/plugin/provider/chatgpt.ts:422:25
 -	anomalyco/opencode/packages/core/src/plugin/provider/chatgpt.ts:464:23
-false	anomalyco/opencode/packages/core/src/plugin/provider/claude-agent/claude/websearch.ts:71:16	the failure is turned into a message a few lines below
--	anomalyco/opencode/packages/core/src/plugin/provider/claude-agent/claude/websearch.ts:94:30
 -	anomalyco/opencode/packages/core/src/plugin/provider/github-copilot.ts:517:31
 -	anomalyco/opencode/packages/core/src/plugin/provider/github-copilot.ts:591:23
 -	anomalyco/opencode/packages/core/src/plugin/provider/github-copilot.ts:650:23
@@ -185,9 +164,9 @@ real	anomalyco/opencode/packages/core/src/plugin/provider/xai.ts:193:14	reading 
 -	anomalyco/opencode/packages/core/src/project.ts:199:11
 -	anomalyco/opencode/packages/core/src/project.ts:222:9
 -	anomalyco/opencode/packages/core/src/project/icon.ts:242:9
--	anomalyco/opencode/packages/core/src/ripgrep.ts:78:8
 -	anomalyco/opencode/packages/core/src/ripgrep/binary.ts:129:24
 -	anomalyco/opencode/packages/core/src/ripgrep/binary.ts:141:39
+-	anomalyco/opencode/packages/core/src/ripgrep/binary.ts:159:11
 -	anomalyco/opencode/packages/core/src/ripgrep/binary.ts:59:11
 -	anomalyco/opencode/packages/core/src/ripgrep/binary.ts:68:45
 -	anomalyco/opencode/packages/core/src/rpc.ts:206:108
@@ -197,20 +176,12 @@ real	anomalyco/opencode/packages/core/src/plugin/provider/xai.ts:193:14	reading 
 -	anomalyco/opencode/packages/core/src/session/execution/restart.ts:1673:13
 -	anomalyco/opencode/packages/core/src/session/instruction-entry.ts:127:9
 -	anomalyco/opencode/packages/core/src/session/model-request.ts:678:47
--	anomalyco/opencode/packages/core/src/session/projector.ts:46:8
 -	anomalyco/opencode/packages/core/src/session/run-coordinator.ts:287:56
 -	anomalyco/opencode/packages/core/src/session/run-coordinator.ts:339:52
--	anomalyco/opencode/packages/core/src/shell.ts:1148:11
-real	anomalyco/opencode/packages/core/src/tool.ts:352:15	empty success branch disappears with Effect.onError, same behaviour on failure and interrupt
--	anomalyco/opencode/packages/core/src/tool.ts:355:21
--	anomalyco/opencode/packages/core/src/tool.ts:495:24
--	anomalyco/opencode/packages/core/src/tool/plugin/read.ts:171:19
+dropped	anomalyco/opencode/packages/core/src/tool.ts:352:15	empty success branch disappears with Effect.onError, same behaviour on failure and interrupt; the rule leaves this to taste now: both forms do the same
+-	anomalyco/opencode/packages/core/src/tool/plugin/read.ts:172:19
 dropped	anomalyco/opencode/packages/core/test/generate.test.ts:450:21	many stubs all die with bare "unused"; an Error would show which was hit. Tests may fail with any value
 dropped	anomalyco/opencode/packages/core/test/generate.test.ts:454:21	many stubs all die with bare "unused"; an Error would show which was hit. Tests may fail with any value
--	anomalyco/opencode/packages/data/core/src/migrate.ts:7:1
--	anomalyco/opencode/packages/data/core/src/r2-sql.ts:24:8
--	anomalyco/opencode/packages/data/core/src/stat-sync.ts:47:8
--	anomalyco/opencode/packages/http-recorder/src/cassette/store.ts:141:76
 -	anomalyco/opencode/packages/http-recorder/src/http/recorder.ts:96:26
 -	anomalyco/opencode/packages/http-recorder/src/replay/state.ts:74:33
 -	anomalyco/opencode/packages/http-recorder/src/websocket/recorder.ts:136:5
@@ -239,16 +210,16 @@ real	anomalyco/opencode/packages/http-recorder/src/websocket/recorder.ts:329:19	
 -	anomalyco/opencode/packages/plugin/src/promise/adapter.ts:54:57
 -	anomalyco/opencode/packages/plugin/src/promise/adapter.ts:552:104
 -	anomalyco/opencode/packages/plugin/src/promise/adapter.ts:781:63
--	anomalyco/opencode/packages/schema/src/tool.ts:226:13
--	anomalyco/opencode/packages/schema/src/tool.ts:229:19
 -	anomalyco/opencode/packages/sdk/src/internal/environment/promise.ts:79:10
 -	anomalyco/opencode/packages/sdk/src/internal/instances.ts:73:21
 -	anomalyco/opencode/packages/sdk/src/internal/promise.ts:27:48
 -	anomalyco/opencode/packages/server/script/workerd-machine-link.ts:268:20
+-	anomalyco/opencode/packages/server/script/workerd-machine-link.ts:271:71
+-	anomalyco/opencode/packages/server/script/workerd-machine-link.ts:281:83
 -	anomalyco/opencode/packages/server/script/workerd-machine-link.ts:287:30
 -	anomalyco/opencode/packages/server/script/workerd-machine-link.ts:302:28
 -	anomalyco/opencode/packages/server/src/handlers/persistent-pty-handoff.ts:40:14
-real	anomalyco/opencode/packages/server/src/handlers/persistent-pty-handoff.ts:68:5	`Exit.isFailure(exit) ? reset : Effect.void` in `onExit` is what `Effect.onError` does, without the empty branch
+dropped	anomalyco/opencode/packages/server/src/handlers/persistent-pty-handoff.ts:68:5	`Exit.isFailure(exit) ? reset : Effect.void` in `onExit` is what `Effect.onError` does, without the empty branch; the rule leaves this to taste now: both forms do the same
 -	anomalyco/opencode/packages/server/src/workerd.ts:183:36
 -	anomalyco/opencode/packages/server/src/workerd.ts:185:41
 dropped	anomalyco/opencode/packages/server/test/schema-error.test.ts:18:28	several stubs die with the same bare "unused"; an Error would show which. Tests may fail with any value
@@ -278,12 +249,9 @@ real	anomalyco/opencode/packages/simulation/src/frontend/actions.ts:286:14	clien
 -	anomalyco/opencode/packages/tui/src/app.tsx:235:24
 -	anomalyco/opencode/packages/tui/src/app.tsx:312:33
 -	anomalyco/opencode/packages/tui/src/app.tsx:325:14
--	anomalyco/opencode/packages/util/src/fs-util.ts:73:48
--	anomalyco/opencode/packages/util/src/fs-util.ts:78:48
 -	anomalyco/opencode/packages/util/src/global.ts:66:12
 -	anomalyco/opencode/packages/util/src/global.ts:67:7
 -	anomalyco/opencode/packages/util/src/heap-snapshot.ts:17:23
 -	anomalyco/opencode/packages/util/src/heap-snapshot.ts:20:12
 -	anomalyco/opencode/packages/util/src/heap-snapshot.ts:27:12
--	kitlangton/motel/src/locator.ts:4:8
 -	kitlangton/motel/src/services/TelemetryStore.ts:662:34

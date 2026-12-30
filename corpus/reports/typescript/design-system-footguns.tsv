@@ -17,6 +17,7 @@ real	documenso/documenso/apps/remix/app/routes/_share+/_layout.tsx:5:21	short ce
 real	documenso/documenso/apps/remix/app/routes/_unauthenticated+/_layout.tsx:8:21	short centered card: on a phone the address bar pushes it below the middle and adds a scroll
 dropped	documenso/documenso/apps/remix/app/routes/embed+/auth+/complete.tsx:52:20	a page under embed counts as shown in a frame; this one opens in a window, which its path does not say
 dropped	documenso/documenso/apps/remix/app/routes/embed+/auth+/popup.tsx:358:20	a page under embed counts as shown in a frame; this one opens in a window, which its path does not say
+-	documenso/documenso/packages/ui/components/document/document-read-only-fields.tsx:154:33
 real	documenso/documenso/packages/ui/primitives/sheet.tsx:100:16	as tall as 100vh, so its bottom hides behind phone toolbars
 real	documenso/documenso/packages/ui/primitives/sheet.tsx:75:16	as tall as 100vh, so its bottom hides behind phone toolbars
 real	midday-ai/midday/apps/dashboard/src/app/[locale]/(app)/mfa/verify/page.tsx:16:22	short centered card: on a phone the address bar pushes it below the middle and adds a scroll
@@ -39,11 +40,17 @@ real	midday-ai/midday/apps/dashboard/src/components/oauth/oauth-error-message.ts
 real	midday-ai/midday/apps/dashboard/src/components/onboarding/onboarding-page.tsx:451:20	as tall as 100vh, so its bottom hides behind phone toolbars
 real	midday-ai/midday/apps/dashboard/src/components/setup-mfa.tsx:60:22	short centered card: on a phone the address bar pushes it below the middle and adds a scroll
 real	midday-ai/midday/apps/dashboard/src/components/vault/empty-states.tsx:11:20	centred in 100vh, so off centre behind phone toolbars
+-	midday-ai/midday/apps/dashboard/src/components/widgets/quick-actions.tsx:32:3
 real	midday-ai/midday/apps/dashboard/src/components/widgets/widget-cards.tsx:20:17	only colours change on hover; transition-colors covers them
 real	midday-ai/midday/apps/website/src/app/compare/page.tsx:71:25	only colours change on hover; transition-colors covers them
 real	midday-ai/midday/apps/website/src/components/chat.tsx:106:23	only the opacity changes on hover; transition-opacity covers it
+-	midday-ai/midday/apps/website/src/components/header.tsx:1005:29
+-	midday-ai/midday/apps/website/src/components/header.tsx:1083:37
+-	midday-ai/midday/apps/website/src/components/header.tsx:857:25
+-	midday-ai/midday/apps/website/src/components/header.tsx:910:29
 real	midday-ai/midday/apps/website/src/components/integrations-grid.tsx:66:25	only colours change on hover; transition-colors covers them
 real	midday-ai/midday/apps/website/src/components/mcp.tsx:257:29	only the border colour changes on hover, and padding would animate on resize
+-	midday-ai/midday/apps/website/src/components/motion-primitives/morphing-dialog.tsx:489:21
 real	midday-ai/midday/apps/website/src/components/sections/features-grid-section.tsx:112:30	only the border colour changes on hover; transition-colors covers it
 real	midday-ai/midday/apps/website/src/components/sections/features-grid-section.tsx:133:30	only colours change on hover; transition-colors covers them
 real	midday-ai/midday/apps/website/src/components/sections/features-grid-section.tsx:154:30	only colours change on hover; transition-colors covers them
@@ -58,9 +65,20 @@ real	midday-ai/midday/apps/website/src/components/sections/testimonials-section.
 real	midday-ai/midday/apps/website/src/components/sections/testimonials-section.tsx:759:42	only colours change on hover; transition-colors covers them
 real	midday-ai/midday/apps/website/src/components/sections/time-savings-section.tsx:121:25	only the border colour changes on hover; transition-colors covers it
 real	midday-ai/midday/apps/website/src/components/sections/time-savings-section.tsx:172:25	only colours change on hover; transition-colors covers them
+-	midday-ai/midday/apps/website/src/components/time-tracking-calendar-animation.tsx:163:23
+-	midday-ai/midday/apps/website/src/components/time-tracking-calendar-animation.tsx:174:23
+-	midday-ai/midday/apps/website/src/components/time-tracking-calendar-animation.tsx:190:26
+-	midday-ai/midday/apps/website/src/components/time-tracking-calendar-animation.tsx:207:26
+-	midday-ai/midday/packages/ui/src/components/animations/bulk-reconciliation-animation.tsx:290:26
+-	midday-ai/midday/packages/ui/src/components/animations/bulk-reconciliation-animation.tsx:307:26
 dropped	midday-ai/midday/packages/ui/src/components/editor/extentions/bubble-menu/link-item.tsx:77:25	only colours should fade on hover, while the border width changes too. The rule names a narrower transition only when one covers every change
+-	midday-ai/midday/packages/ui/src/components/email-tag-input.tsx:106:25
+-	midday-ai/midday/packages/ui/src/components/multiple-selector.tsx:491:23
+-	midday-ai/midday/packages/ui/src/components/plan-cards.tsx:112:28
+-	midday-ai/midday/packages/ui/src/components/plan-cards.tsx:95:28
 dropped	midday-ai/midday/packages/ui/src/components/toast.tsx:25:3	only the swipe offset transitions; transition-transform covers it. The rule names a narrower transition only when one covers every change
 false	midday-ai/midday/packages/workbench/src/ui/components/app-sidebar.tsx:170:22	a tool that its team opens on a desktop
+-	midday-ai/midday/packages/workbench/src/ui/components/flows/flow-node.tsx:94:9
 false	midday-ai/midday/packages/workbench/src/ui/components/layout/shell.tsx:11:24	a tool that its team opens on a desktop
 false	midday-ai/midday/packages/workbench/src/ui/router.tsx:203:22	a tool that its team opens on a desktop
 false	midday-ai/midday/packages/workbench/src/ui/router.tsx:237:20	a tool that its team opens on a desktop

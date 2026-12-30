@@ -13,6 +13,8 @@ The one rule: a change to a rule commits its change to `reports/`, so review see
 | [noisy.tsv](noisy.tsv) | Why each noisy rule stays on, by kit: kit, rule, reason |
 | [repos.json](repos.json) | The repositories, their commits, and the kit settings each one gets: its packages, tests, scripts and config module, as its own team would write them. `exclude` names generated files and copies of other projects |
 
+[TROPHIES.md](../TROPHIES.md) lists fixes sent to other public projects.
+
 ## Change a rule
 
 ```sh

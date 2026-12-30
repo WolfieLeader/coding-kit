@@ -1,4 +1,53 @@
+-	e2b-dev/infra/packages/api/internal/handlers/admin.go:150:3
+-	e2b-dev/infra/packages/api/internal/handlers/admin_api_keys.go:48:3
+false	e2b-dev/infra/packages/api/internal/handlers/admin_api_keys.go:66:3	only an operator with the admin token calls this, and wants to know why it failed
+-	e2b-dev/infra/packages/api/internal/handlers/admin_api_keys.go:99:3
+-	e2b-dev/infra/packages/api/internal/handlers/apikey.go:126:3
+-	e2b-dev/infra/packages/api/internal/handlers/apikey.go:158:3
+-	e2b-dev/infra/packages/api/internal/handlers/apikey.go:57:3
+-	e2b-dev/infra/packages/api/internal/handlers/proxy_grpc.go:156:15
+-	e2b-dev/infra/packages/api/internal/handlers/proxy_grpc.go:168:15
+false	e2b-dev/infra/packages/api/internal/handlers/proxy_grpc.go:192:16	only the platform's own proxy calls this
+-	e2b-dev/infra/packages/api/internal/handlers/proxy_grpc.go:213:16
+-	e2b-dev/infra/packages/api/internal/handlers/proxy_grpc.go:315:15
+-	e2b-dev/infra/packages/api/internal/handlers/team_metrics.go:55:3
 false	e2b-dev/infra/packages/envd/internal/api/error.go:19:3	fallback after a failed write; the JSON body already sends this text on purpose
+false	e2b-dev/infra/packages/envd/internal/services/filesystem/dir.go:113:14	runs inside the caller's own sandbox, so the text names the caller's own files
+-	e2b-dev/infra/packages/envd/internal/services/filesystem/dir.go:127:10
+-	e2b-dev/infra/packages/envd/internal/services/filesystem/dir.go:180:15
+-	e2b-dev/infra/packages/envd/internal/services/filesystem/dir.go:69:15
+-	e2b-dev/infra/packages/envd/internal/services/filesystem/dir.go:82:15
+-	e2b-dev/infra/packages/envd/internal/services/filesystem/dir.go:87:15
+-	e2b-dev/infra/packages/envd/internal/services/filesystem/move.go:33:15
+-	e2b-dev/infra/packages/envd/internal/services/filesystem/move.go:38:15
+-	e2b-dev/infra/packages/envd/internal/services/filesystem/move.go:47:15
+-	e2b-dev/infra/packages/envd/internal/services/filesystem/remove.go:27:15
+-	e2b-dev/infra/packages/envd/internal/services/filesystem/utils.go:24:15
+-	e2b-dev/infra/packages/envd/internal/services/filesystem/watch.go:131:13
+-	e2b-dev/infra/packages/envd/internal/services/filesystem/watch.go:150:13
+-	e2b-dev/infra/packages/envd/internal/services/filesystem/watch.go:40:10
+-	e2b-dev/infra/packages/envd/internal/services/filesystem/watch.go:51:11
+-	e2b-dev/infra/packages/envd/internal/services/filesystem/watch.go:66:10
+-	e2b-dev/infra/packages/envd/internal/services/filesystem/watch.go:75:10
+-	e2b-dev/infra/packages/envd/internal/services/filesystem/watch.go:90:12
+-	e2b-dev/infra/packages/envd/internal/services/filesystem/watch_sync.go:111:19
+-	e2b-dev/infra/packages/envd/internal/services/filesystem/watch_sync.go:167:15
+-	e2b-dev/infra/packages/envd/internal/services/filesystem/watch_sync.go:178:16
+-	e2b-dev/infra/packages/envd/internal/services/filesystem/watch_sync.go:51:15
+-	e2b-dev/infra/packages/envd/internal/services/process/connect.go:119:14
+-	e2b-dev/infra/packages/envd/internal/services/process/connect.go:135:12
+-	e2b-dev/infra/packages/envd/internal/services/process/connect.go:187:10
+-	e2b-dev/infra/packages/envd/internal/services/process/connect.go:197:10
+-	e2b-dev/infra/packages/envd/internal/services/process/connect.go:54:10
+-	e2b-dev/infra/packages/envd/internal/services/process/connect.go:75:13
+-	e2b-dev/infra/packages/envd/internal/services/process/connect.go:94:13
+-	e2b-dev/infra/packages/envd/internal/services/process/input.go:80:15
+-	e2b-dev/infra/packages/envd/internal/services/process/signal.go:34:15
+-	e2b-dev/infra/packages/envd/internal/services/process/start.go:102:12
+-	e2b-dev/infra/packages/envd/internal/services/process/start.go:123:13
+-	e2b-dev/infra/packages/envd/internal/services/process/start.go:142:13
+-	e2b-dev/infra/packages/envd/internal/services/process/start.go:169:12
+-	e2b-dev/infra/packages/envd/internal/services/process/update.go:22:16
 false	e2b-dev/infra/packages/envd/main.go:487:5	only the authenticated orchestrator calls this, and it reports the text
 false	e2b-dev/infra/packages/envd/main.go:493:5	only the authenticated orchestrator calls this, and it reports the text
 false	e2b-dev/infra/packages/envd/main.go:500:4	only the authenticated orchestrator calls this, and it reports why the upgrade failed
@@ -7,3 +56,241 @@ real	livekit/livekit/pkg/service/whipservice.go:357:6	the helper encodes the tex
 real	livekit/livekit/pkg/service/whipservice.go:360:5	the helper encodes the text of an internal RPC error into the answer of a public endpoint
 real	livekit/livekit/pkg/service/whipservice.go:409:6	the helper encodes the text of an internal RPC error into the answer of a public endpoint
 real	livekit/livekit/pkg/service/whipservice.go:412:5	the helper encodes the text of an internal RPC error into the answer of a public endpoint
+false	openfga/openfga/pkg/server/errors/errors.go:60:9	the field holds the message that is meant for the caller
+-	usememos/memos/server/api/ai_service.go:53:15
+-	usememos/memos/server/api/ai_service.go:89:15
+-	usememos/memos/server/api/ai_service_embedding.go:30:15
+-	usememos/memos/server/api/ai_service_providers.go:46:15
+-	usememos/memos/server/api/ai_service_providers.go:75:10
+-	usememos/memos/server/api/attachment_media_metadata.go:77:15
+real	usememos/memos/server/api/attachment_service.go:145:16	sends the text of any store error to the caller of the API
+-	usememos/memos/server/api/attachment_service.go:174:15
+-	usememos/memos/server/api/attachment_service.go:209:11
+-	usememos/memos/server/api/attachment_service.go:230:10
+-	usememos/memos/server/api/attachment_service.go:260:10
+-	usememos/memos/server/api/attachment_service.go:263:10
+real	usememos/memos/server/api/attachment_service.go:297:15	sends the text of any store error to the caller of the API
+-	usememos/memos/server/api/attachment_service.go:335:15
+-	usememos/memos/server/api/attachment_service.go:346:16
+-	usememos/memos/server/api/attachment_service.go:365:15
+-	usememos/memos/server/api/attachment_service.go:393:15
+-	usememos/memos/server/api/attachment_service.go:400:15
+-	usememos/memos/server/api/attachment_service.go:431:15
+-	usememos/memos/server/api/attachment_service.go:461:15
+-	usememos/memos/server/api/attachment_service.go:470:15
+-	usememos/memos/server/api/attachment_service.go:488:15
+real	usememos/memos/server/api/attachment_service.go:518:16	sends the text of any store error to the caller of the API
+-	usememos/memos/server/api/attachment_service.go:551:17
+-	usememos/memos/server/api/attachment_service.go:603:16
+-	usememos/memos/server/api/attachment_service.go:640:10
+real	usememos/memos/server/api/attachment_service.go:676:10	sends the text of any store error to the caller of the API
+-	usememos/memos/server/api/attachment_service.go:76:15
+-	usememos/memos/server/api/attachment_service_replace.go:139:15
+-	usememos/memos/server/api/attachment_service_replace.go:143:15
+-	usememos/memos/server/api/attachment_service_replace.go:149:15
+real	usememos/memos/server/api/attachment_service_replace.go:211:15	sends the text of any store error to the caller of the API
+-	usememos/memos/server/api/attachment_service_replace.go:90:20
+-	usememos/memos/server/api/attachment_service_replace.go:97:20
+-	usememos/memos/server/api/attachment_upload.go:177:16
+-	usememos/memos/server/api/attachment_upload.go:193:15
+-	usememos/memos/server/api/attachment_upload.go:197:15
+-	usememos/memos/server/api/attachment_upload.go:203:15
+-	usememos/memos/server/api/auth_service.go:126:15
+-	usememos/memos/server/api/auth_service.go:34:16
+-	usememos/memos/server/api/auth_service.go:72:16
+real	usememos/memos/server/api/auth_service.go:87:16	sends the text of any store error to the caller of the API
+-	usememos/memos/server/api/auth_service_session.go:140:15
+-	usememos/memos/server/api/auth_service_session.go:152:15
+-	usememos/memos/server/api/auth_service_session.go:164:15
+-	usememos/memos/server/api/auth_service_session.go:178:15
+-	usememos/memos/server/api/auth_service_session.go:30:27
+-	usememos/memos/server/api/auth_service_session.go:48:27
+false	usememos/memos/server/api/auth_service_session.go:61:27	signing a token fails only on a wrong key type, and the text names nothing
+-	usememos/memos/server/api/auth_service_session.go:94:15
+-	usememos/memos/server/api/auth_service_sso.go:198:20
+-	usememos/memos/server/api/auth_service_sso.go:212:21
+-	usememos/memos/server/api/auth_service_sso.go:217:21
+-	usememos/memos/server/api/auth_service_sso.go:221:21
+-	usememos/memos/server/api/auth_service_sso.go:229:21
+-	usememos/memos/server/api/auth_service_sso.go:272:15
+-	usememos/memos/server/api/auth_service_sso.go:279:15
+-	usememos/memos/server/api/auth_service_sso.go:293:15
+-	usememos/memos/server/api/auth_service_sso.go:324:17
+-	usememos/memos/server/api/auth_service_sso.go:335:15
+-	usememos/memos/server/api/auth_service_sso.go:47:15
+-	usememos/memos/server/api/auth_service_sso.go:55:15
+-	usememos/memos/server/api/auth_service_sso.go:60:15
+-	usememos/memos/server/api/connect_handler.go:73:10
+-	usememos/memos/server/api/filter_access.go:18:10
+-	usememos/memos/server/api/filter_access.go:26:10
+-	usememos/memos/server/api/idp_service.go:113:15
+-	usememos/memos/server/api/idp_service.go:167:15
+-	usememos/memos/server/api/idp_service.go:175:15
+-	usememos/memos/server/api/idp_service.go:197:15
+-	usememos/memos/server/api/idp_service.go:207:15
+-	usememos/memos/server/api/idp_service.go:22:15
+-	usememos/memos/server/api/idp_service.go:49:15
+-	usememos/memos/server/api/idp_service.go:57:15
+-	usememos/memos/server/api/idp_service.go:78:15
+real	usememos/memos/server/api/idp_service.go:90:15	sends the text of any store error to the caller of the API
+real	usememos/memos/server/api/instance_service.go:156:15	sends the text of any store error to the caller of the API
+-	usememos/memos/server/api/instance_service.go:168:16
+-	usememos/memos/server/api/instance_service.go:183:15
+-	usememos/memos/server/api/instance_service.go:274:15
+-	usememos/memos/server/api/instance_service.go:291:10
+-	usememos/memos/server/api/instance_service.go:298:10
+-	usememos/memos/server/api/instance_service.go:331:15
+-	usememos/memos/server/api/instance_service.go:358:15
+-	usememos/memos/server/api/instance_service.go:368:16
+-	usememos/memos/server/api/instance_service.go:380:15
+real	usememos/memos/server/api/instance_service.go:46:15	sends the text of any store error to the caller of the API
+-	usememos/memos/server/api/instance_service.go:50:15
+-	usememos/memos/server/api/instance_service.go:60:15
+real	usememos/memos/server/api/instance_service.go:64:15	sends the text of any store error to the caller of the API
+-	usememos/memos/server/api/instance_service.go:80:16
+-	usememos/memos/server/api/instance_service_ai.go:30:10
+-	usememos/memos/server/api/instance_service_configuration.go:26:15
+-	usememos/memos/server/api/instance_service_configuration.go:36:15
+-	usememos/memos/server/api/instance_service_configuration.go:69:10
+-	usememos/memos/server/api/instance_service_configuration.go:79:10
+-	usememos/memos/server/api/instance_service_configuration.go:90:10
+-	usememos/memos/server/api/instance_service_usage_limits.go:25:16
+-	usememos/memos/server/api/instance_service_usage_limits.go:74:16
+real	usememos/memos/server/api/instance_stats.go:50:15	sends the text of any store error to the caller of the API
+-	usememos/memos/server/api/instance_stats.go:65:15
+-	usememos/memos/server/api/memo_access.go:193:10
+-	usememos/memos/server/api/memo_attachment_service.go:24:15
+-	usememos/memos/server/api/memo_attachment_service.go:256:10
+-	usememos/memos/server/api/memo_attachment_service.go:284:16
+-	usememos/memos/server/api/memo_attachment_service.go:496:15
+-	usememos/memos/server/api/memo_attachment_service.go:510:15
+-	usememos/memos/server/api/memo_create_helpers.go:69:15
+-	usememos/memos/server/api/memo_relation_service.go:115:15
+-	usememos/memos/server/api/memo_relation_service.go:18:15
+-	usememos/memos/server/api/memo_service.go:137:15
+-	usememos/memos/server/api/memo_service.go:192:15
+-	usememos/memos/server/api/memo_service.go:201:16
+-	usememos/memos/server/api/memo_service.go:275:15
+-	usememos/memos/server/api/memo_service.go:363:15
+-	usememos/memos/server/api/memo_service.go:445:17
+-	usememos/memos/server/api/memo_service.go:55:15
+-	usememos/memos/server/api/memo_service.go:586:16
+-	usememos/memos/server/api/memo_service.go:600:15
+-	usememos/memos/server/api/memo_service_semantic_search.go:100:15
+-	usememos/memos/server/api/memo_service_semantic_search.go:110:16
+-	usememos/memos/server/api/memo_service_semantic_search.go:118:15
+-	usememos/memos/server/api/memo_service_semantic_search.go:59:15
+-	usememos/memos/server/api/memo_service_semantic_search.go:77:15
+-	usememos/memos/server/api/reaction_service.go:108:15
+-	usememos/memos/server/api/reaction_service.go:26:15
+-	usememos/memos/server/api/reaction_service.go:75:15
+-	usememos/memos/server/api/space_service.go:138:15
+-	usememos/memos/server/api/space_service.go:146:16
+-	usememos/memos/server/api/space_service.go:22:15
+-	usememos/memos/server/api/space_service.go:257:15
+-	usememos/memos/server/api/space_service.go:285:15
+-	usememos/memos/server/api/space_service.go:340:15
+-	usememos/memos/server/api/space_service.go:347:16
+-	usememos/memos/server/api/space_service.go:363:15
+-	usememos/memos/server/api/space_service.go:37:20
+-	usememos/memos/server/api/space_service.go:405:15
+-	usememos/memos/server/api/space_service.go:412:16
+-	usememos/memos/server/api/space_service.go:428:15
+-	usememos/memos/server/api/space_service.go:44:20
+-	usememos/memos/server/api/space_service.go:453:30
+-	usememos/memos/server/api/space_service.go:460:30
+-	usememos/memos/server/api/space_service.go:467:30
+-	usememos/memos/server/api/space_service.go:480:30
+-	usememos/memos/server/api/space_service.go:595:15
+-	usememos/memos/server/api/space_service.go:602:16
+-	usememos/memos/server/api/space_service.go:616:15
+-	usememos/memos/server/api/space_service.go:644:30
+-	usememos/memos/server/api/space_service.go:658:30
+-	usememos/memos/server/api/space_service.go:82:10
+-	usememos/memos/server/api/upload_session.go:216:19
+-	usememos/memos/server/api/upload_session.go:220:19
+-	usememos/memos/server/api/upload_session.go:69:10
+-	usememos/memos/server/api/upload_session.go:77:10
+-	usememos/memos/server/api/upload_session.go:80:10
+-	usememos/memos/server/api/usage_limit.go:50:10
+-	usememos/memos/server/api/user_service.go:103:15
+-	usememos/memos/server/api/user_service.go:111:16
+-	usememos/memos/server/api/user_service.go:178:15
+-	usememos/memos/server/api/user_service.go:227:15
+-	usememos/memos/server/api/user_service.go:243:16
+-	usememos/memos/server/api/user_service.go:250:18
+-	usememos/memos/server/api/user_service.go:306:17
+-	usememos/memos/server/api/user_service.go:322:15
+-	usememos/memos/server/api/user_service.go:359:15
+-	usememos/memos/server/api/user_service.go:381:15
+-	usememos/memos/server/api/user_service.go:446:17
+-	usememos/memos/server/api/user_service.go:499:15
+-	usememos/memos/server/api/user_service.go:525:15
+-	usememos/memos/server/api/user_service.go:533:15
+-	usememos/memos/server/api/user_service.go:587:10
+-	usememos/memos/server/api/user_service.go:64:15
+-	usememos/memos/server/api/user_service_access_tokens.go:109:15
+-	usememos/memos/server/api/user_service_access_tokens.go:155:15
+-	usememos/memos/server/api/user_service_access_tokens.go:34:15
+-	usememos/memos/server/api/user_service_identities.go:100:15
+-	usememos/memos/server/api/user_service_identities.go:125:15
+-	usememos/memos/server/api/user_service_identities.go:138:15
+-	usememos/memos/server/api/user_service_identities.go:27:15
+-	usememos/memos/server/api/user_service_identities.go:47:15
+-	usememos/memos/server/api/user_service_identities.go:75:15
+-	usememos/memos/server/api/user_service_memo_transfer.go:116:10
+-	usememos/memos/server/api/user_service_memo_views.go:116:15
+real	usememos/memos/server/api/user_service_memo_views.go:163:15	sends the text of any store error to the caller of the API
+-	usememos/memos/server/api/user_service_memo_views.go:211:15
+-	usememos/memos/server/api/user_service_memo_views.go:232:15
+-	usememos/memos/server/api/user_service_memo_views.go:266:15
+-	usememos/memos/server/api/user_service_memo_views.go:65:10
+-	usememos/memos/server/api/user_service_memo_views.go:91:15
+-	usememos/memos/server/api/user_service_notifications.go:108:15
+-	usememos/memos/server/api/user_service_notifications.go:122:15
+-	usememos/memos/server/api/user_service_notifications.go:133:15
+-	usememos/memos/server/api/user_service_notifications.go:137:15
+-	usememos/memos/server/api/user_service_notifications.go:141:15
+-	usememos/memos/server/api/user_service_notifications.go:173:15
+-	usememos/memos/server/api/user_service_notifications.go:178:15
+-	usememos/memos/server/api/user_service_notifications.go:197:15
+-	usememos/memos/server/api/user_service_notifications.go:211:15
+-	usememos/memos/server/api/user_service_notifications.go:224:15
+-	usememos/memos/server/api/user_service_notifications.go:235:15
+-	usememos/memos/server/api/user_service_notifications.go:239:15
+-	usememos/memos/server/api/user_service_notifications.go:243:15
+-	usememos/memos/server/api/user_service_notifications.go:31:15
+-	usememos/memos/server/api/user_service_notifications.go:45:15
+-	usememos/memos/server/api/user_service_notifications.go:55:15
+-	usememos/memos/server/api/user_service_notifications.go:59:15
+-	usememos/memos/server/api/user_service_notifications.go:63:15
+real	usememos/memos/server/api/user_service_notifications.go:78:16	sends the text of any store error to the caller of the API
+-	usememos/memos/server/api/user_service_settings.go:196:15
+-	usememos/memos/server/api/user_service_settings.go:211:15
+-	usememos/memos/server/api/user_service_settings.go:226:15
+-	usememos/memos/server/api/user_service_settings.go:25:15
+-	usememos/memos/server/api/user_service_settings.go:262:15
+-	usememos/memos/server/api/user_service_settings.go:47:15
+-	usememos/memos/server/api/user_service_settings.go:67:15
+real	usememos/memos/server/api/user_service_settings.go:96:16	sends the text of any store error to the caller of the API
+-	usememos/memos/server/api/user_service_stats.go:108:16
+real	usememos/memos/server/api/user_service_stats.go:175:15	sends the text of any store error to the caller of the API
+-	usememos/memos/server/api/user_service_stats.go:207:15
+-	usememos/memos/server/api/user_service_stats.go:244:16
+-	usememos/memos/server/api/user_service_stats.go:299:16
+-	usememos/memos/server/api/user_service_stats.go:79:15
+-	usememos/memos/server/api/user_service_usage.go:24:15
+-	usememos/memos/server/api/user_service_usage.go:35:15
+-	usememos/memos/server/api/user_service_usage.go:49:15
+-	usememos/memos/server/api/user_service_webhooks.go:108:15
+real	usememos/memos/server/api/user_service_webhooks.go:127:15	sends the text of any store error to the caller of the API
+real	usememos/memos/server/api/user_service_webhooks.go:139:15	sends the text of any store error to the caller of the API
+-	usememos/memos/server/api/user_service_webhooks.go:207:15
+real	usememos/memos/server/api/user_service_webhooks.go:222:15	sends the text of any store error to the caller of the API
+-	usememos/memos/server/api/user_service_webhooks.go:234:15
+-	usememos/memos/server/api/user_service_webhooks.go:252:15
+-	usememos/memos/server/api/user_service_webhooks.go:274:15
+-	usememos/memos/server/api/user_service_webhooks.go:30:15
+-	usememos/memos/server/api/user_service_webhooks.go:41:15
+-	usememos/memos/server/api/user_service_webhooks.go:67:15
+-	usememos/memos/server/api/user_service_webhooks.go:92:16

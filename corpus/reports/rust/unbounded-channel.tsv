@@ -1,0 +1,23 @@
+false	LemmyNet/lemmy/crates/apub/send/src/lib.rs:57:42	each worker sends a small state now and then, and the reader takes it at once
+false	LemmyNet/lemmy/crates/apub/send/src/worker.rs:92:7	a setting limits how many sends run at once, and each one reports once
+false	atuinsh/atuin/crates/atuin-ai/src/resume_tui/terminal.rs:48:24	carries what one person types
+false	atuinsh/atuin/crates/atuin-ai/src/resume_tui/worker.rs:126:34	carries what one person types
+false	atuinsh/atuin/crates/atuin-ai/src/resume_tui/worker.rs:127:34	carries what one person types
+false	atuinsh/atuin/crates/atuin-ai/src/resume_tui/worker.rs:128:42	carries what one person types
+false	atuinsh/atuin/crates/atuin-ai/src/resume_tui/worker.rs:129:30	carries what one person types
+-	atuinsh/atuin/crates/atuin-common/src/fs/tree_watcher/backend.rs:15:20
+-	atuinsh/atuin/crates/atuin-common/src/fs/tree_watcher/builder.rs:159:30
+false	atuinsh/atuin/crates/atuin-daemon/src/desktop_capture/supervisor/mod.rs:105:36	carries a few commands, and the sender waits for the answer to each
+false	atuinsh/atuin/crates/atuin-daemon/src/lib.rs:193:34	carries empty notices, which take next to no memory
+false	atuinsh/atuin/crates/atuin-daemon/src/session_capture/mod.rs:1061:24	carries empty notices, which take next to no memory
+-	atuinsh/atuin/crates/atuin-daemon/src/session_capture/recovery.rs:366:24
+-	atuinsh/atuin/crates/atuin-desktop-capture/src/platform/macos.rs:111:34
+-	atuinsh/atuin/crates/atuin-wrapped-gfx/film/src/driver.rs:520:32
+-	atuinsh/atuin/crates/atuin-wrapped-gfx/film/src/driver.rs:521:39
+false	atuinsh/atuin/crates/atuin/src/command/client/setup.rs:127:32	carries the few steps of one setup run
+false	atuinsh/atuin/crates/atuin/src/command/client/setup.rs:128:38	carries the few steps of one setup run
+-	atuinsh/atuin/crates/atuin/src/command/client/setup/view.rs:104:29
+-	atuinsh/atuin/crates/atuin/src/command/client/setup/view.rs:105:29
+-	atuinsh/atuin/crates/atuin/src/command/client/wrapped/player/terminal.rs:165:30
+-	seanmonstar/reqwest/src/blocking/client.rs:1459:24
+-	transact-rs/sqlx/sqlx-postgres/src/listener.rs:64:34

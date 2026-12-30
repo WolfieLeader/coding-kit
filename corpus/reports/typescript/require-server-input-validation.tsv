@@ -1,12 +1,7 @@
 real	anomalyco/opencode/packages/data/app/src/component/model-compare-detail.tsx:121:40	unbounded list, each item recomputes stats over all rows
-false	anomalyco/opencode/packages/data/app/src/routes/[lab]/[model].tsx:66:39	public read, any text is a valid lookup, bad types just fail
-false	anomalyco/opencode/packages/data/app/src/routes/[lab]/[model].tsx:66:57	public read, any text is a valid lookup, bad types just fail
-false	anomalyco/opencode/packages/data/app/src/routes/[lab]/index.tsx:51:37	public read, any text is a valid lookup, bad types just fail
+-	anomalyco/opencode/packages/data/app/src/og/worker.ts:36:25
 real	anomalyco/opencode/services/legacy/src/share.ts:165:24	a body with no sessionID throws, and the client gets a 500
-false	anomalyco/opencode/services/site/src/lib/changelog.ts:49:43	page is clamped to range, a bad value returns no entries
-false	anomalyco/opencode/services/site/src/lib/changelog.ts:49:57	public read, filter only compared with known areas, bad types just fail
-false	anomalyco/opencode/services/site/src/lib/changelog.ts:56:44	tag is only compared with known release tags
-false	anomalyco/opencode/services/site/src/lib/changelog.ts:63:46	public read, filter only compared with known areas, bad types just fail
+false	documenso/documenso/packages/email/preview/app/routes/api.render.tsx:21:23	a preview tool on the machine of the developer who sends the request
 false	midday-ai/midday/apps/dashboard/src/actions/update-metrics-settings-action.ts:8:51	only the caller's own cookie, and its reader validates every item
 real	midday-ai/midday/apps/dashboard/src/actions/update-table-settings-action.ts:11:49	client picks any cookie name and value for the server to set
 real	midday-ai/midday/packages/workbench/src/api/router.ts:143:24	two fields are checked for being there, none for its type, and the whole body goes into the queue

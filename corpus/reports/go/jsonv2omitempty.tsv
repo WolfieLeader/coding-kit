@@ -93,7 +93,6 @@ real	kenn-io/agentsview/internal/db/session_export.go:240:32	export cursor is en
 -	kenn-io/agentsview/internal/db/sessions.go:522:15
 -	kenn-io/agentsview/internal/db/sessions.go:760:30
 -	kenn-io/agentsview/internal/db/usage.go:1985:50
--	kenn-io/agentsview/internal/insight/canned.go:138:25
 -	kenn-io/agentsview/internal/mcp/docs.go:42:19
 -	kenn-io/agentsview/internal/mcp/history.go:48:24
 -	kenn-io/agentsview/internal/mcp/history.go:49:24
@@ -153,7 +152,6 @@ real	kenn-io/agentsview/internal/rawarchive/archive.go:84:49	archive commands pr
 -	kenn-io/agentsview/internal/remotesync/types.go:90:31
 -	kenn-io/agentsview/internal/server/activity_report_tokens.go:35:28
 -	kenn-io/agentsview/internal/server/activity_report_tokens.go:36:28
--	kenn-io/agentsview/internal/server/artifact_exchange.go:23:16
 -	kenn-io/agentsview/internal/server/huma_routes_activity_sessions.go:28:40
 real	kenn-io/agentsview/internal/server/huma_routes_health.go:19:49	ping response is encoded with json/v2, so a missing pid is sent as 0
 -	kenn-io/agentsview/internal/server/huma_routes_sessions.go:195:17
@@ -172,15 +170,9 @@ real	kenn-io/agentsview/internal/server/server.go:58:36	version response is enco
 -	kenn-io/agentsview/internal/server/usage.go:129:23
 -	kenn-io/agentsview/internal/server/usage.go:132:29
 -	kenn-io/agentsview/internal/server/usage.go:40:34
--	kenn-io/agentsview/internal/service/analytics.go:25:26
-false	kenn-io/agentsview/internal/service/analytics.go:26:26	filter passed in memory and turned into query params; never encoded as JSON
--	kenn-io/agentsview/internal/service/analytics.go:39:16
--	kenn-io/agentsview/internal/service/compaction_summaries.go:27:28
 real	kenn-io/agentsview/internal/service/file_references.go:39:47	file references response is encoded with json/v2, so lookup_failed:false is sent
 -	kenn-io/agentsview/internal/service/recall_pagination.go:25:20
 -	kenn-io/agentsview/internal/service/service.go:168:35
--	kenn-io/agentsview/internal/service/service.go:183:20
--	kenn-io/agentsview/internal/service/service.go:184:20
 -	kenn-io/agentsview/internal/service/service.go:191:31
 -	kenn-io/agentsview/internal/service/service.go:201:27
 -	kenn-io/agentsview/internal/service/service.go:203:27
@@ -191,13 +183,6 @@ real	kenn-io/agentsview/internal/service/file_references.go:39:47	file reference
 -	kenn-io/agentsview/internal/service/service.go:230:13
 -	kenn-io/agentsview/internal/service/service.go:239:40
 -	kenn-io/agentsview/internal/service/service.go:245:26
--	kenn-io/agentsview/internal/service/service.go:267:29
--	kenn-io/agentsview/internal/service/service.go:268:29
--	kenn-io/agentsview/internal/service/service.go:296:29
--	kenn-io/agentsview/internal/service/service.go:297:29
--	kenn-io/agentsview/internal/service/service.go:298:29
--	kenn-io/agentsview/internal/service/service.go:299:29
--	kenn-io/agentsview/internal/service/service.go:302:21
 -	kenn-io/agentsview/internal/service/service.go:355:56
 -	kenn-io/agentsview/internal/service/service.go:356:56
 -	kenn-io/agentsview/internal/service/service.go:357:56
@@ -216,8 +201,6 @@ false	kenn-io/agentsview/internal/service/service.go:537:16	filter passed in mem
 -	kenn-io/agentsview/internal/service/service.go:565:27
 -	kenn-io/agentsview/internal/service/service.go:567:27
 -	kenn-io/agentsview/internal/service/service.go:581:27
--	kenn-io/agentsview/internal/service/service.go:643:22
--	kenn-io/agentsview/internal/service/service.go:644:22
 -	kenn-io/agentsview/internal/service/stats_types.go:12:34
 -	kenn-io/agentsview/internal/service/stats_types.go:13:34
 -	kenn-io/agentsview/internal/service/stats_types.go:18:34
@@ -263,10 +246,6 @@ real	kenn-io/agentsview/internal/sync/parsediff_report.go:165:21	the --json repo
 -	kenn-io/agentsview/internal/sync/progress.go:89:36
 -	kenn-io/agentsview/internal/sync/progress.go:95:17
 real	kenn-io/agentsview/internal/sync/watcher.go:59:25	renames travel in the worker result written with json/v2, so item_type:0 is sent
--	kenn-io/agentsview/internal/vector/manager.go:122:21
--	kenn-io/agentsview/internal/vector/manager.go:123:21
--	kenn-io/agentsview/internal/vector/manager.go:126:21
--	kenn-io/agentsview/internal/vector/manager.go:130:24
 -	kenn-io/agentsview/internal/vector/manager.go:166:16
 -	kenn-io/agentsview/internal/vector/manager.go:175:31
 -	kenn-io/agentsview/internal/vector/manager.go:176:31
@@ -296,12 +275,6 @@ real	kenn-io/agentsview/internal/sync/watcher.go:59:25	renames travel in the wor
 -	kenn-io/msgvault/internal/api/handlers.go:88:18
 -	kenn-io/msgvault/internal/api/handlers.go:92:30
 real	kenn-io/msgvault/internal/api/local_embeddings.go:29:23	status response is encoded with json/v2, so running:false is always sent
--	kenn-io/msgvault/internal/api/meetings.go:53:28
--	kenn-io/msgvault/internal/api/meetings.go:54:28
--	kenn-io/msgvault/internal/api/meetings.go:72:42
--	kenn-io/msgvault/internal/api/meetings.go:73:42
--	kenn-io/msgvault/internal/api/meetings.go:82:38
--	kenn-io/msgvault/internal/api/person_brief.go:120:17
 -	kenn-io/msgvault/internal/api/person_match_scoring.go:46:12
 -	kenn-io/msgvault/internal/calcontrol/service.go:111:41
 real	kenn-io/msgvault/internal/calcontrol/service.go:66:42	daemon client encodes the request with json/v2, so dry_run:false is included
@@ -406,28 +379,20 @@ real	kenn-io/roborev/internal/daemon/ci_discord.go:44:16	webhook payload is enco
 -	kenn-io/roborev/internal/daemon/errorlog.go:19:22
 -	kenn-io/roborev/internal/daemon/kata_publication.go:31:38
 -	kenn-io/roborev/internal/daemon/kata_publication.go:33:38
-false	kenn-io/roborev/internal/daemon/kata_publication.go:65:19	request body the daemon only decodes; the client sends its own generated type
--	kenn-io/roborev/internal/daemon/kata_publication.go:73:19
--	kenn-io/roborev/internal/daemon/maintenance.go:384:27
 -	kenn-io/roborev/internal/daemon/review_prompt_settings.go:18:43
 -	kenn-io/roborev/internal/daemon/runtime.go:150:17
--	kenn-io/roborev/internal/daemon/supplied_panel.go:54:40
 -	kenn-io/roborev/internal/daemon/types.go:35:44
 -	kenn-io/roborev/internal/daemon/types.go:379:32
 -	kenn-io/roborev/internal/daemon/types.go:44:44
 -	kenn-io/roborev/internal/daemon/types.go:521:25
-false	kenn-io/roborev/internal/daemon/types.go:566:19	reset body the daemon only decodes; the client sends a map
 -	kenn-io/roborev/internal/daemon/types.go:786:21
 -	kenn-io/roborev/internal/daemon/types.go:790:21
--	kenn-io/roborev/internal/daemon/types.go:894:40
 -	kenn-io/roborev/internal/daemon/web_projection.go:43:40
 real	kenn-io/roborev/internal/daemon/web_repositories.go:32:24	repository list response is encoded with json/v2, so no_commits:false is sent
--	kenn-io/roborev/internal/daemon/web_repositories.go:46:20
 -	kenn-io/roborev/internal/goalreview/result.go:15:16
 real	kenn-io/roborev/internal/kata/publication.go:76:28	thread roots are in a response encoded with json/v2, so edited:false is sent
 -	kenn-io/roborev/internal/mcpserver/tools.go:121:39
 -	kenn-io/roborev/internal/mcpserver/tools.go:122:39
--	kenn-io/roborev/internal/mcpserver/write_tools.go:27:25
 -	kenn-io/roborev/internal/storage/ci_panels.go:158:22
 -	kenn-io/roborev/internal/storage/export_ci.go:95:14
 real	kenn-io/roborev/internal/storage/export_ci_cost.go:59:24	cost cursor is encoded with json/v2, so legacy:false is in each cursor
