@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
+import { isTanstackPackage } from "../../src/plugin/ast.ts";
 import { createTester, getRule } from "./rule-tester.ts";
 
 const tester = createTester("tsx");
@@ -233,6 +234,29 @@ tester.run("require-route-security-test (a tests folder beside the route)", getR
     ...route(file),
     errors: [{ messageId: "missingSecurityTest" }],
   })),
+});
+
+describe("isTanstackPackage", () => {
+  it.each([
+    ["@tanstack/react-query", "query", true],
+    ["@tanstack/query-core", "query", true],
+    ["@tanstack/react-start", "start", true],
+    ["@tanstack/start", "start", true],
+    ["@tanstack/react-router", "start", false],
+    ["@tanstack/start/server", "start", false],
+    ["@tanstack/", "start", false],
+    ["other/@tanstack/start", "start", false],
+  ])("says of %s and %s: %s", (source, word, expected) => {
+    expect(isTanstackPackage(source, word)).toBe(expected);
+  });
+
+  it.each(["query", "start"])("reads a long name of %s in the time that its length takes", (word) => {
+    const source = `@tanstack/${word.repeat(40_000)}!`;
+    const start = performance.now();
+    expect(isTanstackPackage(source, word)).toBe(false);
+    // 10 times the text took 100 times as long.
+    expect(performance.now() - start).toBeLessThan(250);
+  });
 });
 
 describe("require-image-dimensions", () => {

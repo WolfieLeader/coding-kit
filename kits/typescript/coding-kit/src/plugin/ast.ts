@@ -291,6 +291,13 @@ export function isModuleNamed(source: string, wanted: string): boolean {
   return path === end || path?.endsWith(`/${end}`) === true;
 }
 
+/** Whether a module is a package of TanStack with this word in its name: `@tanstack/react-query` for `query`. */
+export function isTanstackPackage(source: string, word: string): boolean {
+  const [scope, name = "", ...rest] = source.split("/");
+  // One pattern for both, with the word in the middle, takes the square of the time that a long name should.
+  return scope === "@tanstack" && rest.length === 0 && name.includes(word) && /^[\w-]+$/.test(name);
+}
+
 /** Unwrap TypeScript type assertions, non-null assertions, and optional chain wrappers. */
 export function unwrapExpression(node: AstNode | null | undefined): AstNode | undefined {
   let current = node ?? undefined;

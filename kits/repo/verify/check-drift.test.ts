@@ -93,7 +93,7 @@ describe("checkDrift", () => {
     ["an override that changes nothing", manifest({ overrides: [{ ...OVERRIDE, here: OVERRIDE.kit }] }), "nothing"],
     [
       "an override that changes only line ends",
-      manifest({ overrides: [{ ...OVERRIDE, here: OVERRIDE.kit.replace("\n", "\r\n") }] }),
+      manifest({ overrides: [{ ...OVERRIDE, here: OVERRIDE.kit.replaceAll("\n", "\r\n") }] }),
       "nothing",
     ],
   ])("refuses a manifest with %s", (_, text, says) => {
@@ -153,6 +153,7 @@ const run = (cwd: string, ...args: readonly string[]): { readonly status: number
   const res = spawnSync(process.execPath, [join(import.meta.dirname, "check-drift.ts"), ...args], {
     cwd,
     encoding: "utf8",
+    timeout: 4000,
   });
   return { status: res.status, text: res.stdout + res.stderr };
 };
@@ -241,6 +242,7 @@ describe("the script, with a file that is no plain file of the project", () => {
   symlinkSync("nowhere", join(app, "broken.yaml"));
   symlinkSync("../elsewhere", join(app, "linked"));
   symlinkSync("folder", join(app, "alias"));
+  execFileSync("mkfifo", [join(app, "pipe")]);
   writeFileSync(join(app, "folder/plain.yaml"), ORIGINAL);
 
   const check = (file: string): ReturnType<typeof run> => {
@@ -254,6 +256,7 @@ describe("the script, with a file that is no plain file of the project", () => {
     ["a link to another copy", "in.yaml", "in.yaml is no regular file"],
     ["a link to nothing", "broken.yaml", "broken.yaml is no regular file"],
     ["a folder", "folder", "folder is no regular file"],
+    ["a pipe, which nobody writes to", "pipe", "pipe is no regular file"],
     ["a file in a folder that is a link out", "linked/secret.txt", "linked/secret.txt is outside"],
   ])("refuses %s", (_, file, text) => {
     const res = check(file);

@@ -8,6 +8,7 @@ import {
   getPropertyName,
   getStringValue,
   isAstNode,
+  isTanstackPackage,
   isUndefinedNode,
   nameOf,
   resolveConstExpr,
@@ -36,7 +37,6 @@ const QUERY_CALLERS = new Set([
   "useSuspenseInfiniteQuery",
   "useSuspenseQuery",
 ]);
-const QUERY_PACKAGE = /^@tanstack\/[a-z-]*query[a-z-]*$/;
 /** `fail()` of another file, which returns `never`. */
 const FAILS = /^(?:assertNever|fail|panic|raise|throw|unreachable)/i;
 
@@ -120,7 +120,7 @@ export const noTanstackQueryVoidQueryFn: RuleModule = {
     };
     return {
       ImportDeclaration(node) {
-        usesQuery ||= QUERY_PACKAGE.test(getStringValue(node.source) ?? "");
+        usesQuery ||= isTanstackPackage(getStringValue(node.source) ?? "", "query");
       },
       Property(node) {
         if (usesQuery && getPropertyName(node.key, node.computed) === "queryFn") check(node);

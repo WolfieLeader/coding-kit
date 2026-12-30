@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { posix, sep, win32 } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -56,6 +56,8 @@ const hash = (text: string): string => createHash("sha256").update(text).digest(
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+
+const codeOf = (error: unknown): unknown => (isRecord(error) ? error["code"] : undefined);
 
 function record(value: unknown, what: string, keys?: readonly string[]): Readonly<Record<string, unknown>> {
   if (!isRecord(value)) throw new Error(`${what} is no object`);
@@ -197,12 +199,33 @@ function headOf(kit: string): string {
 
 /** A copy, or undefined when it is gone. A link could lead to a file that nobody reviews here, so it's no copy. */
 function readCopy(file: string): string | undefined {
-  const stats = lstatSync(file, { throwIfNoEntry: false });
-  if (stats === undefined) return undefined;
-  if (!stats.isFile()) throw new Error(`${file} is no regular file: name the file itself in ${MANIFEST}`);
-  if (!realpathSync(file).startsWith(realpathSync(".") + sep))
-    throw new Error(`${file} is outside this project: a folder in its path is a link`);
-  return readFileSync(file, "utf8");
+  const noFile = `${file} is no regular file: name the file itself in ${MANIFEST}`;
+  let fd: number;
+  try {
+    // Opened first and then checked, so that nobody can swap it in between. A pipe would wait for a writer.
+    fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch (error) {
+    if (codeOf(error) === "ENOENT") return undefined;
+    if (codeOf(error) === "ELOOP") throw new Error(noFile, { cause: error });
+    throw error;
+  }
+  try {
+    if (!fstatSync(fd).isFile()) throw new Error(noFile);
+    if (!realpathSync(file).startsWith(realpathSync(".") + sep))
+      throw new Error(`${file} is outside this project: a folder in its path is a link`);
+    return readFileSync(fd, "utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function readManifest(): string {
+  try {
+    return readFileSync(MANIFEST, "utf8");
+  } catch (error) {
+    if (codeOf(error) !== "ENOENT") throw error;
+    throw new Error(`there is no ${MANIFEST} here, so nothing is checked`, { cause: error });
+  }
 }
 
 function recorded(source: string, commit: string, readKit: ReadKit): string {
@@ -218,8 +241,7 @@ function recorded(source: string, commit: string, readKit: ReadKit): string {
 
 function runCli(): void {
   const { values } = parseArgs({ options: { kit: { type: "string" }, record: { type: "boolean" } } });
-  if (!existsSync(MANIFEST)) throw new Error(`there is no ${MANIFEST} here, so nothing is checked`);
-  let source = readFileSync(MANIFEST, "utf8");
+  let source = readManifest();
 
   const { kit } = values;
   const head = kit === undefined ? undefined : headOf(kit);

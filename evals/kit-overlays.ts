@@ -11,18 +11,20 @@
 import { execFileSync } from "node:child_process";
 import { createHash, type Hash } from "node:crypto";
 import {
+  closeSync,
+  constants,
   copyFileSync,
   cpSync,
-  existsSync,
-  lstatSync,
+  fstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 
 import type { EvalLanguage } from "./schema.ts";
@@ -195,14 +197,25 @@ function writeExecutable(path: string, content: string): void {
 const NOT_SOURCE = new Set(["node_modules", "target", ".venv", "__pycache__", "testdata"]);
 const isSource = (path: string): boolean => !NOT_SOURCE.has(basename(path));
 
+/** What a file has, or undefined for a folder. It refuses a link. */
+function readUnlessFolder(path: string): Buffer | undefined {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    return fstatSync(fd).isDirectory() ? undefined : readFileSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
 function addFilesToHash(hash: Hash, root: string, path: string): void {
   if (!isSource(path)) return;
-  if (lstatSync(path).isDirectory()) {
+  const content = readUnlessFolder(path);
+  if (content === undefined) {
     for (const name of readdirSync(path).toSorted()) addFilesToHash(hash, root, join(path, name));
     return;
   }
   hash.update(`${relative(root, path)}\0`);
-  hash.update(readFileSync(path));
+  hash.update(content);
   hash.update("\0");
 }
 
@@ -228,8 +241,9 @@ export function computeKitToolsContentHash(sources: readonly string[] = TOOL_SOU
 /**
  * Copies a package and everything it needs into one flat `node_modules`. pnpm keeps a package's dependencies as links
  * beside it, each into a folder of its own, so this follows them. The copies are files, and no link leads back here.
+ * `copied` has the names that are there already.
  */
-function copyPackageClosure(packageLink: string, destination: string): void {
+function copyPackageClosure(packageLink: string, destination: string, copied: Set<string>): void {
   const source = realpathSync(packageLink);
   // From `.pnpm/<name>@<version>/node_modules/<name>` or `.../node_modules/@scope/<name>`.
   const beside = source.slice(0, source.lastIndexOf("/node_modules/") + "/node_modules".length);
@@ -237,11 +251,14 @@ function copyPackageClosure(packageLink: string, destination: string): void {
     name.startsWith("@") ? readdirSync(join(beside, name)).map((inner) => `${name}/${inner}`) : [name],
   );
   for (const name of names) {
-    const to = join(destination, name);
-    if (name === ".bin" || existsSync(to)) continue;
+    if (name === ".bin" || copied.has(name)) continue;
+    copied.add(name);
     const from = join(beside, name);
-    cpSync(realpathSync(from), to, { recursive: true, filter: (path) => basename(path) !== "node_modules" });
-    if (realpathSync(from) !== source) copyPackageClosure(from, destination);
+    cpSync(realpathSync(from), join(destination, name), {
+      recursive: true,
+      filter: (path) => basename(path) !== "node_modules",
+    });
+    if (realpathSync(from) !== source) copyPackageClosure(from, destination, copied);
   }
 }
 
@@ -285,8 +302,9 @@ const STAGE: Readonly<Record<EvalLanguage, (toolsDir: string) => void>> = {
     const tsDir = join(toolsDir, "ts");
     const packages = join(KITS_DIR, "typescript/coding-kit/node_modules");
     cpSync(join(KITS_DIR, "typescript/coding-kit/src"), join(tsDir, "src"), { recursive: true });
-    copyPackageClosure(join(packages, "oxlint"), join(tsDir, "node_modules"));
-    copyPackageClosure(join(packages, "eslint-plugin-regexp"), join(tsDir, "node_modules"));
+    const copied = new Set<string>();
+    for (const name of ["oxlint", "eslint-plugin-regexp"])
+      copyPackageClosure(join(packages, name), join(tsDir, "node_modules"), copied);
     writeFileSync(join(tsDir, "run-oxlint.mjs"), TS_RUNNER);
     writeExecutable(
       join(toolsDir, "bin/coding-kit-ts"),
@@ -310,7 +328,7 @@ const STAGE: Readonly<Record<EvalLanguage, (toolsDir: string) => void>> = {
     const version = /^version = "([^"]+)"/m.exec(readRepoFile("kits/python/analyzers/pyproject.toml"))?.[1];
     if (version === undefined) throw new Error("kits/python/analyzers/pyproject.toml has no version");
     const distInfo = join(lib, `coding_kit-${version}.dist-info`);
-    mkdirSync(distInfo);
+    mkdirSync(distInfo, { recursive: true });
     writeFileSync(join(distInfo, "METADATA"), `Metadata-Version: 2.1\nName: coding-kit\nVersion: ${version}\n`);
     writeExecutable(
       join(toolsDir, "bin/coding-kit-py"),
@@ -345,18 +363,24 @@ const STAGE: Readonly<Record<EvalLanguage, (toolsDir: string) => void>> = {
 
 /** Builds the kit's own tools for these languages into a directory, unless it already has them. */
 export function stageKitTools(toolsDir: string, languages: readonly EvalLanguage[]): void {
-  mkdirSync(join(toolsDir, "bin"), { recursive: true });
+  mkdirSync(join(toolsDir, "bin"), { recursive: true, mode: 0o700 });
+  const staged = new Set(readdirSync(toolsDir));
   for (const language of languages) {
-    const ready = join(toolsDir, `.ready-${language}`);
-    if (existsSync(ready)) continue;
+    const ready = `.ready-${language}`;
+    if (staged.has(ready)) continue;
     STAGE[language](toolsDir);
-    writeFileSync(ready, "");
+    writeFileSync(join(toolsDir, ready), "");
   }
 }
 
-/** The tools for runs on this machine, kept between runs under a name that follows their content. */
+/**
+ * The tools for runs on this machine, kept between runs under a name that follows their content. They run as you, so
+ * they are in your own cache folder: in the shared temp folder, somebody else could put theirs under that name first.
+ */
 export function prepareKitToolsDir(languages: readonly EvalLanguage[]): string {
-  const toolsDir = join(tmpdir(), `coding-kit-eval-tools-${computeKitToolsContentHash()}`);
+  // Empty counts as not set: https://specifications.freedesktop.org/basedir-spec/latest/
+  const cache = process.env["XDG_CACHE_HOME"] || join(homedir(), ".cache");
+  const toolsDir = join(cache, "coding-kit-eval-tools", computeKitToolsContentHash());
   stageKitTools(toolsDir, languages);
   return toolsDir;
 }

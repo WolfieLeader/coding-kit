@@ -3,7 +3,7 @@
  * staged tools, and attempts to forge a pass. CI runs it in the `evals` part, which has all four toolchains.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -154,19 +154,17 @@ describe("staged kit tools", () => {
     const toolsDir = prepareKitToolsDir(EVAL_LANGUAGES);
     const leaks: string[] = [];
     let files = 0;
-    const visit = (path: string): void => {
-      const stat = lstatSync(path);
-      if (stat.isDirectory()) {
-        for (const name of readdirSync(path)) visit(join(path, name));
-      } else if (stat.isSymbolicLink()) {
+    for (const entry of readdirSync(toolsDir, { recursive: true, withFileTypes: true })) {
+      const path = join(entry.parentPath, entry.name);
+      if (entry.isDirectory()) continue;
+      if (entry.isSymbolicLink()) {
         leaks.push(`${path} is a link`);
-      } else {
-        files += 1;
-        const content = readFileSync(path);
-        if (roots.some((root) => content.includes(root))) leaks.push(path);
+        continue;
       }
-    };
-    visit(toolsDir);
+      files += 1;
+      const content = readFileSync(path);
+      if (roots.some((root) => content.includes(root))) leaks.push(path);
+    }
     expect(files).toBeGreaterThan(100);
     for (const tool of ["coding-kit-ts", "coding-kit-go", "coding-kit-py", "cargo-coding-kit"]) {
       expect(existsSync(join(toolsDir, "bin", tool))).toBe(true);

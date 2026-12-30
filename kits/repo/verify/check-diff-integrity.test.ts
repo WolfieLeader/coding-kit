@@ -108,8 +108,9 @@ describe("auditMarkup", () => {
     ["with no reason", "<p><!-- [html-validate-disable-block no-inline-style] --></p>"],
     ["with a reason that says nothing", "<!--[html-validate-disable-next void-style: todo]-->"],
   ])("stops an html-validate comment %s", (_, comment) => {
+    const markup = comment.slice(comment.indexOf("<!--"), comment.indexOf("-->") + 3);
     expect(auditMarkup(change("web/index.html", `+${comment}`))).toStrictEqual([
-      `web/index.html turns html-validate off in "${/<!--.*-->/.exec(comment)?.[0] ?? ""}": name the rule, and say why after \` -- \``,
+      `web/index.html turns html-validate off in "${markup}": name the rule, and say why after \` -- \``,
     ]);
     expect(auditMarkup(change("web/index.html", `-${comment}`))).toStrictEqual([]);
     expect(auditMarkup(change("docs/html.md", `+${comment}`))).toStrictEqual([]);

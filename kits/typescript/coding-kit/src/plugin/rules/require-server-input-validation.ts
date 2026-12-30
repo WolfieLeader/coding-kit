@@ -15,6 +15,7 @@ import {
   hasUseServerDirective,
   importedName,
   isAstNode,
+  isTanstackPackage,
   isTransparentWrapper,
   isUndefinedNode,
   nameOf,
@@ -228,13 +229,11 @@ function handlerReadsData(handler: AstNode | undefined, context: RuleContext): b
   return readsData(functionOf(handler, context)?.params?.[0], context, new Set());
 }
 
-const START_MODULE = /^@tanstack\/[\w-]*start[\w-]*$/;
-
 /** Whether this is TanStack Start's `createServerFn` or `createMiddleware`, also by another name or in a namespace. */
 function isStartCall(callee: AstNode | undefined, name: string, context: RuleContext): boolean {
   const imported = importedName(callee, context);
   if (imported === undefined) return getIdentifierName(callee) === name;
-  return imported.name === name && START_MODULE.test(imported.from);
+  return imported.name === name && isTanstackPackage(imported.from, "start");
 }
 
 /** The builder before a call in a chain. `makeFn()` of this file stands for the chain that it returns. */
