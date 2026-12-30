@@ -1,6 +1,6 @@
 # The Blood kit's decisions. Blood is a pre-alpha: each release can change the language and the
 # rules, so everything here is about one version.
-blood: 0.0.23
+blood: 0.0.28
 
 # The checks of src/: mistakes that this version's `blood check` and `blood lint` both accept. A test
 # runs those two over testdata/fixtures/flagged, and fails on the day they report one.
@@ -11,6 +11,8 @@ checks:
     why: To the compiler a query is only text, so a misspelled column fails in production. Blood's own SQLite can read it now, with the tables that the code creates.
   - id: sql-all-rows
     why: A DELETE or an UPDATE with no WHERE changes the whole table, and a WHERE built only from sql.opt is no WHERE when each value is .None.
+  - id: sql-select-star
+    why: SELECT * and RETURNING * read every column from disk and send it over the network, including sensitive columns added later.
   - id: sql-null
     why: Nothing equals NULL, so = NULL matches no row, and an Option binds NULL when it is .None.
   - id: sql-not-in
@@ -35,6 +37,8 @@ checks:
     why: The Host header is whatever the caller writes, so a link that is built from it can lead to their site with a reset token in it.
   - id: origin-check
     why: http.CorsConfig compares the whole Origin and refuses a * with cookies. A check by hand with ends_with lets evil-example.com in, and a header that repeats the Origin lets everyone in.
+  - id: websocket-origin
+    why: CORS doesn't cover WebSocket handshakes, and http.Outcome.Upgrade / http.websocket_accept_key perform no Origin check on their own, so any web page can open the socket with the visitor's cookies.
   - id: shared-cache
     why: with_header takes any text, and a public answer that was made from a cookie goes to the next visitor.
   - id: raw-html
@@ -59,6 +63,8 @@ checks:
     why: silent_catch reports `catch { _ => true }`, and nothing reports a yes that comes from a default, such as ?? 0 before a count of bans is compared with 0. A rate limiter that lets callers through when its store is down is left out by its name.
   - id: dropped-check
     why: unused_pure_result knows only functions that ask for no service, and a check of who may do what asks the database.
+  - id: pattern-binding
+    why: Since Blood 0.0.26 (#7118), uppercase `{ CONST }` shorthand in struct and variant patterns always binds a new local variable instead of matching a constant or unit variant, and neither blood check nor blood lint warns when the local is used.
   - id: secret-type
     why: std.Redacted has no ==, prints <REDACTED>, and doesn't fit in a log field. A secret kept as str loses all three, and so does one that expose() or into_inner() puts in a log line, an answer or beside ==.
   - id: deadline-off
@@ -76,7 +82,7 @@ checks:
 lint:
   - state: on
     why: Each of these is a bug, or a test that can't fail.
-    rules: [assertless_test, blocking_sleep_in_task, conditional_assert, duplicate_match_arm, empty_catch_swallow, irrefutable_let_assert, is_and_fallthrough, silent_catch, silent_try_discard, sleep_in_test, unchecked_hash_mul, unsafe_text_push_byte, unused_closure_param, unused_local, unused_pure_result]
+    rules: [assertless_test, bare_interp_access, blocking_sleep_in_task, conditional_assert, diverging_binary_operand, duplicate_match_arm, empty_catch_swallow, irrefutable_let_assert, silent_catch, silent_try_discard, sleep_in_test, unchecked_hash_mul, unsafe_text_push_byte, unused_closure_param, unused_local, unused_pure_result]
   - state: on
     why: Code that nothing reaches, and notes left for later, read like finished work.
     rules: [todo_left_in_prod, unwired_export]
@@ -92,15 +98,12 @@ lint:
   - state: on
     why: A function marked to wrap that calls arithmetic which traps, or that wraps nothing, doesn't do what its mark says.
     rules: [checked_arith_in_wrap_helper, redundant_overflow_wrap]
-  - state: on
-    why: A button that holds no text has no name for a screen reader.
-    rules: [ui_empty_button_box]
   - state: "off"
     why: Two ways to write the same thing. Which one is a matter of taste, and neither has a bug that the other avoids.
-    rules: [indexed_for_mut, manual_for_else, redundant_is_before_match, ui_hoisted_style, ui_paired_open_end]
+    rules: [manual_for_else, redundant_is_before_match]
   - state: "off"
-    why: A rule about Blood's own source, chosen by the folder's name (compiler/, std/, pkg/). The same code is right in libs/ and wrong in pkg/.
-    rules: [ambient_libc, banned_knob_name, derive_output_concat, endian_suffix_missing, error_other_variant, feature_other, lex_banned_suffix, lex_make_constructor, lex_of_prefix, lex_stutter_error, lex_stutter_type, multi_letter_generic, retired_std_alias, wildcard_enum_match]
+    why: A rule for Blood's own source. Since 0.0.27 each asks for lexicon, blood_repo or cache_keys in blood-lint.json, so none of them reports anything without that. The names that lexicon refuses, such as NetCfg, are a matter of taste.
+    rules: [ambient_libc, banned_knob_name, cache_key_domain_literal, cache_key_duplicate_domain, cache_key_push_str_in_hash, cache_key_raw_blake3, cache_key_silent_some_pack, cache_key_sort_in_hash, cache_key_truncated_digest, cache_key_zero_hash_in_hash, derive_output_concat, endian_suffix_missing, error_other_variant, feature_other, lex_banned_suffix, lex_make_constructor, lex_of_prefix, lex_stutter_error, lex_stutter_type, multi_letter_generic, retired_std_alias, wildcard_enum_match]
   - state: "off"
-    why: The function it was about is gone from the standard library. The name stays only to keep the numbers of the others.
-    rules: [silent_vec_append]
+    why: Retired from blood lint; the rule IDs stay in Blood only to keep the append-only wire ordinals of the others.
+    rules: [indexed_for_mut, is_and_fallthrough, silent_vec_append, ui_empty_button_box, ui_hoisted_style, ui_paired_open_end]

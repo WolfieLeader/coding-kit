@@ -11,6 +11,7 @@ priv fn report_attacks(code: [Token], all: Vec<Arrival>, mut found: Vec<Report>)
             .Path | .Folder => (a.at, "file-path", "the caller names this file, and a `..` in the name leaves the folder: refuse a name with / or .., keep only its std.path.file_name, or match it with names of your own")
             .Address | .Location => (a.from, "request-url", "the caller picks the site that this server calls, or that its visitor is sent to: write the site here, or match it with sites of your own")
             .Reader => (a.from, "origin-check", "every site is allowed to read this answer: list yours in http.CorsConfig, and call req.apply_cors")
+            .WsUpgrade => (a.at, "websocket-origin", "CORS doesn't cover WebSockets, so any web page can open this socket with the visitor's cookies: check req.header(\"origin\") against your own allowed origins before upgrading")
             .Argument => (a.from, "program-option", "a value that starts with a - is an option of the program, and one like --upload-pack=... runs a command: put \"--\" before it")
             .Program => (a.from, "program-option", "the caller picks the program that runs: match the name with programs of your own")
             .Shell => (a.from, "shell-text", "the shell runs what is in this text as code: write \"$$1\" in the script and pass the value as an argument after it, or run the program with no shell")
@@ -25,6 +26,7 @@ priv fn report_attacks(code: [Token], all: Vec<Arrival>, mut found: Vec<Report>)
             .Body | .Flag | .NoValue | .NoFilter | .Yes => continue
         }
         if a.use == .Link && is_sent_back(code, at) { continue }
+        if a.use == .WsUpgrade && found.any({ r => r.check == "websocket-origin" }) { continue }
         let line = code[at].line
         if found.any({ r => r.line == line && r.check == check }) { continue }
         let detail = if a.text.is_empty() { "" } else if a.use == .Cookie { " (it has no ${a.text})" } else { " (it lets `${printed(a.text)}` through)" }
@@ -48,8 +50,13 @@ priv fn is_compared(code: [Token], i: u64) -> bool {
 /// `==` or `!=`.
 priv fn is_comparison(code: [Token], at: u64) -> bool { (is_at(code, at, "=") || is_at(code, at, "!")) && is_at(code, at + 1, "=") }
 
-/// Whether a text is only compared, or goes to a log, or back to the one who wrote the header, or into another
-/// text, which is looked at by itself.
+/// Whether a function with this name compares: `check_csrf` and the `same_origin` of `http`, and not `with_csrf`.
+priv fn is_origin_check(name: str) -> bool {
+    name == "same_origin" || ["check_", "verify_", "validate_", "is_"].any({ start => name.starts_with(start) }) && ["csrf", "origin"].any({ word => name.contains(word) })
+}
+
+/// Whether a text is only compared, also by a check of the origin, or goes to a log, or back to the one who wrote
+/// the header, or into another text, which is looked at by itself.
 priv fn is_sent_back(code: [Token], i: u64) -> bool {
     if is_compared(code, i) { return true }
     let open = i
@@ -63,6 +70,8 @@ priv fn is_sent_back(code: [Token], i: u64) -> bool {
         }
         if open == 0 || !(code[open - 1].kind is .Name) { continue }
         if ["print", "println", "eprint", "eprintln", "debug", "info", "warn", "error", "trace", "log"].any({ word => last_part(code[open - 1].text) == word }) { return true }
+        // `check_csrf(origin, "https://$host")` compares the two.
+        if is_origin_check(last_part(code[open - 1].text).clone()) { return true }
         if header_value(code, open - 1, "location") is .Some(to) && to.0 <= i && i < to.1 { return true }
     }
     if open < 3 || !is_at(code, open - 1, "=") || !is_at(code, open - 3, "let") { return false }

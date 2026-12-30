@@ -259,7 +259,7 @@ test "a cycle cannot hide a value in a query" {
     let known = Known { fixed: Set.new(), built: Set.new() }
     assert source(tokenize(code), known, tokenize("r")) is .Holds(_)
     provide { std.sys.SystemFs } {
-        assert found_in("Package { name: \"app\" toolchain: \"0.0.23\" }", code)? == ["app/main.blood:6: sql-text"]
+        assert found_in("Package { name: \"app\" toolchain: \"0.0.28\" }", code)? == ["app/main.blood:6: sql-text"]
     }
 }
 
@@ -484,6 +484,13 @@ test "a constant is read in its own namespace" {
 test "a variable with no value yet holds no secret" {
     let code = "fn f() -> str {\n    let signing_key: std.Redacted<str>\n    let session_secret: str\n    return \"k3JxfQz71LmXw0RtY5vNc2Bd9HsJp4Ga\"\n}"
     provide { std.sys.SystemFs } { assert !found_in("Package { name: \"app\" toolchain: \"0.0.19\" }", code)?.any({ f => f.ends_with("secret-in-code") }) }
+}
+
+/// `tests/worker/main.blood` is a program of a test. A folder such as `contests/` is none.
+test "a file in a folder of tests is a test" {
+    let code = "fn f() needs { sql.Db } { sql\"DELETE FROM users\".exec()? }"
+    let files = [File { path: path.clone(), text: code.clone() } for path in ["tests/worker/main.blood", "app/tests/b.blood", "contests/c.blood"]]
+    provide { std.sys.SystemFs } { assert places(check_files(files)?) == ["contests/c.blood:1: sql-all-rows"] }
 }
 
 /// SQLite can't read every query that PostgreSQL can.

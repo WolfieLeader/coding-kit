@@ -365,7 +365,7 @@ priv fn name_source(code: [Token], known: Known, name: str, mut trail: Trail) ->
         trail.cut = std.num.min(trail.cut, at + 1)
         return .Fixed
     }
-    if trail.settled.contains(name) { return trail.settled.get(name) ?? .Unknown }
+    if trail.settled.get_cloned(name) is .Some(found) { return found }
     let depth = trail.path.len()
     if depth == MAX_STEPS || trail.count == MAX_NAMES {
         trail.cut = 0
@@ -417,7 +417,12 @@ priv fn given_source(code: [Token], known: Known, name: str, mut trail: Trail) -
             }
         }
     }
-    if is_given || !(found is .Fixed) { found } else { .Unknown }
+    if is_given || !(found is .Fixed) { return found }
+    // `row.0`, of a row in a list of fixed ones.
+    let part = last_part(name)
+    if part.len() == name.len() || part.skip_bytes(0, { b => std.text.is_ascii_digit(b) }) < part.len() { return .Unknown }
+    let row = name[..name.len() - part.len() - 1].clone()
+    if name_source(code, known, row, mut trail) is .Fixed { .Fixed } else { .Unknown }
 }
 
 /// Says the name of the variable, and not of a value in the query that filled it.

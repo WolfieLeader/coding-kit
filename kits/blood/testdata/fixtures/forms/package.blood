@@ -1,8 +1,9 @@
 Package {
     name: "forms"
     version: "0.1.0"
-    toolchain: "0.0.23"
+    toolchain: "0.0.28"
     deps: [
+        Dep { name: "crypto", source: .Blood }
         Dep { name: "html", source: .Blood }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "jwt", source: .Blood }
@@ -10,8 +11,8 @@ Package {
         Dep { name: "sql", source: .Blood, caps: [.Clock] }
     ]
     grants: [
-        Grant { via: ["http", "schedule"], caps: [.Clock] }
-        Grant { via: ["http", "tls"], caps: [.Fs] }
-        Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }
+        Grant { source: .Blood, via: ["http", "schedule"], caps: [.Clock] }
+        Grant { source: .Blood, via: ["http", "tls"], caps: [.Fs] }
+        Grant { source: .Blood, via: ["http", "tls.io"], caps: [.Fs, .Net] }
     ]
 }

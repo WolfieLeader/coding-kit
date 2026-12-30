@@ -44,6 +44,10 @@ priv struct Program {
     /// The names of the fields and the functions that can come to nothing in a query: `Filter.owner`, which is an
     /// `Option`, and `only_mine()`, which gives a `sql.Query`.
     open: Set<str>
+    /// The structs that hold an `http.Request` or `http.At`, directly or in a field.
+    requests: Set<str>
+    /// Private functions called directly (never passed as a bare handler value) whose callers are checked.
+    ws_priv_helpers: Set<str>
     /// The functions that start a shell.
     shells: Set<str>
     /// The structs with no `exp`, so a token of one never ends.
@@ -167,7 +171,9 @@ priv fn read_program(move units: Vec<Unit>, move constant_names: Set<str>) -> Pr
             let _ = names.insert(move name)
         }
     }
-    let program = Program { known, functions, names, methods, guarded, in_tx, queried: Set.new(), units: move units, constants, fields, queries, open, shells: Set.new(), endless }
+    let requests = request_types(units, fields)
+    let ws_priv_helpers = direct_priv_helpers(units, functions)
+    let program = Program { known, functions, names, methods, guarded, in_tx, queried: Set.new(), units: move units, constants, fields, queries, open, requests, ws_priv_helpers, shells: Set.new(), endless }
     program.shells = shells_of(program)
     while add_texts(mut program) {}
     let queried: Set<str> = Set.new()
@@ -178,6 +184,125 @@ priv fn read_program(move units: Vec<Unit>, move constant_names: Set<str>) -> Pr
     }
     program.queried = queried
     program
+}
+
+/// Structs that hold an `http.Request` or `http.At` directly or in a nested struct field.
+priv fn request_types(units: Vec<Unit>, fields: Map<str, (u64, u64)>) -> Set<str> {
+    let found: Set<str> = Set.new()
+    let is_new = true
+    while is_new {
+        is_new = false
+        for entry in fields.entries() {
+            let field = last_part(entry.0)
+            let owner = entry.0[..entry.0.len() - field.len() - 1]
+            if found.contains(owner) { continue }
+            let inner = inner_type(units[entry.1.0].code, entry.1.1)
+            if is_request(inner) || found.contains(last_part(inner)) {
+                let _ = found.insert(owner.clone())
+                is_new = true
+            }
+        }
+    }
+    found
+}
+
+/// Private functions that are only called directly (never passed as a function value) and whose
+/// callers are all reachable from non-suppressed functions.
+priv fn direct_priv_helpers(units: Vec<Unit>, functions: Map<str, Function>) -> Set<str> {
+    let priv_by_short: Map<str, str> = Map.new()
+    let is_priv: Set<str> = Set.new()
+    for unit in units {
+        for part in unit.parts {
+            if part.name.is_empty() { continue }
+            let code = unit.code[part.from..part.to]
+            let at = keyword(code)
+            if !is_at(code, at, "fn") { continue }
+            let has_priv = code[..at].any({ t => t.kind is .Name && t.text == "priv" }) || (part.from > 0 && is_at(unit.code, part.from - 1, "priv"))
+            if !has_priv { continue }
+            if !functions.contains(part.name) { continue }
+            let _ = is_priv.insert(part.name.clone())
+            let short = last_part(part.name)
+            priv_by_short.insert(short.clone(), if priv_by_short.contains(short) { "" } else { part.name.clone() })
+        }
+    }
+    let callers: Map<str, Vec<str>> = Map.new()
+    let passed_as_value: Set<str> = Set.new()
+    for unit in units {
+        for part in unit.parts {
+            let code = unit.code[part.from..part.to]
+            if is_test(code) { continue }
+            for i in 0..code.len() {
+                if !(code[i].kind is .Name) || (i > 0 && is_at(code, i - 1, "fn")) { continue }
+                let short = last_part(code[i].text)
+                let target = priv_by_short.get(short) ?? continue
+                if target.is_empty() || target == part.name { continue }
+                if has_arguments(code, i) && !is_in_closure(code, i) {
+                    let list = callers.get_cloned(target) ?? []
+                    if !list.contains(part.name) { list.push(part.name.clone()) }
+                    callers.insert(target.clone(), list)
+                } else {
+                    let _ = passed_as_value.insert(target.clone())
+                }
+            }
+        }
+    }
+    // Only suppress a priv helper if it has direct callers, is never passed as a bare value,
+    // and is reachable from a root (non-suppressed) function so dead cycles aren't hidden.
+    let eligible: Set<str> = Set.new()
+    for name in is_priv.items() {
+        if !passed_as_value.contains(name) && !(callers.get_cloned(name) ?? []).is_empty() {
+            let _ = eligible.insert(name.clone())
+        }
+    }
+    let reached: Set<str> = Set.new()
+    let is_new = true
+    while is_new {
+        is_new = false
+        for name in eligible.items() {
+            if reached.contains(name) { continue }
+            let list = callers.get_cloned(name) ?? []
+            if list.any({ caller => !eligible.contains(caller) || reached.contains(caller) }) {
+                let _ = reached.insert(name.clone())
+                is_new = true
+            }
+        }
+    }
+    reached
+}
+
+/// Whether token `i` lies inside a closure (`{ ... => ... }` or `|...| ...`).
+priv fn is_in_closure(code: [Token], i: u64) -> bool {
+    let cur = i
+    while opening(code, cur) is .Some(open) {
+        if is_at(code, open, "{") {
+            if is_closure(code, open) { return true }
+            if head_of(code, open) is .None {
+                let k = open
+                while k > 0 {
+                    k -= 1
+                    if is_closer(code[k]) {
+                        k = opening(code, k) ?? break
+                        continue
+                    }
+                    if is_at(code, k, "|") && !(k > 0 && is_at(code, k - 1, "|")) && !is_at(code, k + 1, "|") { return true }
+                    if is_opener(code[k]) || is_at(code, k, ";") || is_at(code, k, ",") || is_at(code, k, "fn") { break }
+                }
+            }
+        } else if is_at(code, open, "(") {
+            let k = cur
+            while k > open + 1 {
+                k -= 1
+                if is_closer(code[k]) {
+                    k = opening(code, k) ?? break
+                    continue
+                }
+                if is_at(code, k, ",") { break }
+                if is_at(code, k, "|") && !(k > 0 && is_at(code, k - 1, "|")) && !is_at(code, k + 1, "|") { return true }
+            }
+        }
+        cur = open
+    }
+    false
 }
 
 /// The functions that give a script to a shell: with `std.sys.shell_command` and its like, or after the `-c` of a program that is one.
@@ -325,13 +450,13 @@ priv fn add_values(code: [Token], from: u64, to: u64, mut all: Vec<(u64, u64)>) 
     for (start, end) in results(code[from..to]) { add_values(code, from + start, from + end, mut all) }
 }
 
-/// Whether all that a function can return is a number or a fixed text.
+/// Whether all that a function can return is a number, a fixed text, or a list of fixed texts that is written out.
 priv fn gives_fixed(code: [Token], known: Known) -> bool {
     let arrow = body_start(code) + 1
     if !is_at(code, arrow, "-") { return false }
     if is_number(code, arrow + 2) { return true }
     let all = returned(code)
-    gives_text(code) && !all.is_empty() && all.all({ r => source(code, known, code[r.0..r.1]) is .Fixed })
+    !all.is_empty() && all.all({ r => (gives_text(code) || is_at(code, r.0, "[")) && source(code, known, code[r.0..r.1]) is .Fixed })
 }
 
 /// The functions that ask for the database and are only used in `provide { sql.InTx(...) }`, or in

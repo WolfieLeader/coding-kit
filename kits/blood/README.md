@@ -1,15 +1,15 @@
 # Blood kit
 
-**Experimental, and thin on purpose.** [Blood](https://blood-lang.org/) already has most of what a kit adds: a compiler that refuses hidden file, network and clock access, a linter, a test runner, a package manager, and a skill that ships with each release. This kit adds what Blood `0.0.23` misses, and it is a Blood package itself.
+**Experimental, and thin on purpose.** [Blood](https://blood-lang.org/) already has most of what a kit adds: a compiler that refuses hidden file, network and clock access, a linter, a test runner, a package manager, and a skill that ships with each release. This kit adds what Blood `0.0.28` misses, and it is a Blood package itself.
 
-**The one rule:** pin the compiler, and don't ship it to production yet. Blood calls itself "early pre-alpha", deletes old syntax without a deprecation, and says its own [TLS and cryptography are unaudited](https://github.com/anomalyco/blood/blob/a8c7ce6ff357d75f3cebb35ce35b2744b13e9bd6/.github/SECURITY.md#L36-L48). It tells you to put Caddy, nginx or Cloudflare in front of a server.
+**The one rule:** pin the compiler, and don't ship it to production yet. Blood calls itself "early pre-alpha", deletes old syntax without a deprecation, and says its own [TLS and cryptography are unaudited](https://github.com/anomalyco/blood/blob/c3b7430d145ebedb7248e0b92a86780d14c8c211/.github/SECURITY.md#L36-L48). It tells you to put Caddy, nginx or Cloudflare in front of a server.
 
 | What | What it does |
 | --- | --- |
-| [The package `coding_kit`](src/kit.blood) | 33 checks for mistakes that `blood check` and `blood lint` both accept: 10 in SQL, 18 more for attacks. Also holds a rewrite to the program it replaces |
-| [`blood-lint.json`](blood-lint.json) | Turns off the 20 lint rules that are about taste, or about Blood's own source |
+| [The package `coding_kit`](src/kit.blood) | 36 checks for mistakes that `blood check` and `blood lint` both accept: 11 in SQL, 19 more for attacks. Also holds a rewrite to the program it replaces |
+| [`blood-lint.json`](blood-lint.json) | Turns off the 30 lint rules that are about taste, retired, or about Blood's own source |
 | [`scripts/install-blood.sh`](scripts/install-blood.sh) | Installs the pinned release after checking its SHA-256: Linux x86-64 and arm64, macOS arm64 |
-| [`decisions.yaml`](decisions.yaml) | All 60 lint rules on or off, and the 33 checks, each with a reason |
+| [`decisions.yaml`](decisions.yaml) | All 70 lint rules on or off, and the 36 checks, each with a reason |
 
 ## Quick start
 
@@ -18,13 +18,13 @@
    ```sh
    sh scripts/install-blood.sh
    export PATH="$HOME/.local/bin:$PATH"
-   blood toolchain use 0.0.23
+   blood toolchain use 0.0.28
    ```
 
 2. The kit reads your queries with Blood's own SQLite. Allow that in `package.blood`, unless a `Grant` there already ends in `"bsqlite"`:
 
    ```text
-   grants: [Grant { via: ["coding_kit", "bsqlite"], caps: [.Clock, .Fs, .Stdio] }]
+   grants: [Grant { source: .Blood, via: ["coding_kit", "bsqlite"], caps: [.Clock, .Fs, .Random, .Stdio] }]
    ```
 
    Blood takes one `Grant` for each package. If you add `sql.sqlite` later, change this one to `via: ["sql.sqlite", "bsqlite"]`, which then covers the kit too.
@@ -32,11 +32,11 @@
 3. Add the kit. `--test` keeps it out of the program you ship, and `package.lock` holds the exact commit:
 
    ```sh
-   blood pkg add https://github.com/WolfieLeader/coding-kit.git --tag kits/blood/v0.5.0 \
-     --path kits/blood --name coding_kit --test --caps Clock,Env,Fs,Process,Stdio
+   blood pkg add https://github.com/WolfieLeader/coding-kit.git --tag kits/blood/v0.6.0 \
+     --path kits/blood --name coding_kit --test --caps Clock,Env,Fs,Process,Random,Stdio
    ```
 
-   A tag `kits/blood/vX.Y.Z` is a release of this kit, with its notes in [CHANGELOG.md](CHANGELOG.md). A tag of the npm package holds the kit as it was on that day, so `--tag v0.5.0` also works.
+   A tag `kits/blood/vX.Y.Z` is a release of this kit, with its notes in [CHANGELOG.md](CHANGELOG.md). Each release is for one version of Blood, which its notes name: `v0.5.0` is for `0.0.23`, and Blood `0.0.27` and later refuse it.
 
 4. Add one test, with your own namespace in the first line:
 
@@ -65,7 +65,7 @@
 
    ```sh
    mkdir -p .claude/skills
-   cp -R "$HOME/.local/blood-0.0.23/share/skill" .claude/skills/blood
+   cp -R "$HOME/.local/blood-0.0.28/share/skill" .claude/skills/blood
    ```
 
 To turn a check off, pass `["--allow", "secret-type"]` in place of `[]`, with a comment that says why. In one file only, name it too: `["--allow", "sql-required-column:src/db.blood"]`. That is the way for a migration that has already run, which Blood refuses once it changes.
@@ -79,6 +79,7 @@ To turn a check off, pass `["--allow", "secret-type"]` in place of `[]`, with a 
 | Check | [Severity](../README.md#severity) | Fails on | Write instead |
 | --- | --- | --- | --- |
 | [`sql-all-rows`](RULES.md#sql-all-rows) | 🔴 Critical | A `DELETE` or an `UPDATE` with no `WHERE`, or whose `WHERE` drops out when no filter is given | A `WHERE`. Write `WHERE true` when you mean every row |
+| [`sql-select-star`](RULES.md#sql-select-star) | 🟡 Medium | `SELECT *`, `SELECT u.*` or `RETURNING *`. `COUNT(*)` and `EXISTS (SELECT * ...)` are fine | The column names you need |
 | [`sql-text`](RULES.md#sql-text) | 🔴 Critical | A value inside the text of a query | `sql"... WHERE name = $name"`, which binds it |
 | [`sql-invalid`](RULES.md#sql-invalid) | 🟡 Medium | A query that Blood's own SQLite refuses with the tables that your code creates: a misspelled column, a missing table, a broken statement | The column that is there |
 | [`sql-null`](RULES.md#sql-null) | 🟡 Medium | `= NULL`, or `=` with an `Option` | `IS NULL`, `IS $value`, or `sql.opt` |
@@ -93,6 +94,7 @@ To turn a check off, pass `["--allow", "secret-type"]` in place of `[]`, with a 
 | [`request-url`](RULES.md#request-url) | 🟠 High | A caller who picks the site that `http.Client` calls, or that a `Location` header sends a visitor to | The site in the code, or `std.url.resolve` and a comparison of its `.origin()` |
 | [`host-link`](RULES.md#host-link) | 🟠 High | `"https://$host/..."`, where `host` is the `Host` header | The site from your settings |
 | [`origin-check`](RULES.md#origin-check) | 🟠 High | `origin.ends_with("example.com")`, and an `access-control-allow-origin` that repeats the request's own | `==`, the dot before the name, or `req.apply_cors` |
+| [`websocket-origin`](RULES.md#websocket-origin) | 🟠 High | A WebSocket upgrade (`http.Outcome.Upgrade` or `http.websocket_accept_key`) that accepts any `Origin` | Compare `req.header("origin")` against your own allowed origins before upgrading |
 | [`shared-cache`](RULES.md#shared-cache) | 🟠 High | `cache-control: public` on an answer that a cookie or a token was read for | `private, no-store` |
 | [`raw-html`](RULES.md#raw-html) | 🟠 High | A value in `raw_trusted`, or in a text that is sent as `text/html` | `html.Buffer`, whose `.text` and `.element` escape |
 | [`cookie-flags`](RULES.md#cookie-flags) | 🟠 High | `http_only: false` or `secure: false` | Nothing: both are `true` |
@@ -105,11 +107,12 @@ To turn a check off, pass `["--allow", "secret-type"]` in place of `[]`, with a 
 | [`token-expiry`](RULES.md#token-expiry) | 🟠 High | `require_exp = false`, and `jwt.sign` with claims that have no `exp` | An `exp` |
 | [`fail-open`](RULES.md#fail-open) | 🟠 High | A function such as `is_admin` or `can_edit` that says yes because a call in it failed: `?? true`, or `?? 0` before `bans == 0` | `?? return false` |
 | [`dropped-check`](RULES.md#dropped-check) | 🟠 High | `is_admin(id)` on a line of its own, and a response that no `return` sends | `if !is_admin(id) { return ... }` |
+| [`pattern-binding`](RULES.md#pattern-binding) | 🟠 High | Uppercase `{ CONST }` shorthand in a `match`, `is`, `catch`, `let ... else`, or `let assert` pattern, which silently binds a new local since Blood `0.0.26` (`#7118`) | `{ CONST: CONST }` to match the constant, or `{ CONST: value }` to bind |
 | [`secret-type`](RULES.md#secret-type) | 🟠 High | A `password`, `api_key`, `access_token` and the like of type `str`, and `expose()` or `into_inner()` in a log line, as a whole answer, or beside `==` | `std.Redacted<str>`, and `eq_str` to compare it |
 | [`deadline-off`](RULES.md#deadline-off) | 🟠 High | `http.ClientTimeout` with `total_ms: 0` and no `idle_ms` beside it | A limit, `ClientTimeout.streaming()`, or an `idle_ms` for a stream |
 | [`stop-signal`](RULES.md#stop-signal) | 🟡 Medium | `Signals.open` that has `.Int` and no `.Term` | `[.Int, .Term]` |
 | [`metric-label`](RULES.md#metric-label) | 🟡 Medium | A metric label such as `user_id` or `request_id` | A log field or a trace |
-| [`toolchain-pin`](RULES.md#toolchain-pin) | ⚪ Low | A project with no `toolchain` | `blood toolchain use 0.0.23` |
+| [`toolchain-pin`](RULES.md#toolchain-pin) | ⚪ Low | A project with no `toolchain` | `blood toolchain use 0.0.28` |
 | [`store-in-git`](RULES.md#store-in-git) | 🟡 Medium | Tracked files under `.blood/`, where Blood before `0.0.23` kept its store | `.blood/` in `.gitignore` |
 
 **The checks of attacks run your code, and don't guess from its words.** The kit gives each part of a request the texts that an attacker would send, and follows them through your conditions, loops and functions to the file, the address or the page. Only a text that gets through is a finding, and the report shows it. This one is a redirect that refuses `//` and `/\`, and forgot that a browser skips a tab:
@@ -133,7 +136,7 @@ Nothing happens for real: the kit reads the function step by step, and opens no 
 | An error caught and dropped, an unused result | `blood lint` |
 | A test filter that matches nothing | `blood test`: it exits 2 |
 
-`blood lint` exits 1 on a warning only. It prints advice and exits 0, so read its output. For an invisible character in the source, use the Repo kit's [`check-unicode.ts`](../repo/verify/check-unicode.ts).
+`blood lint` exits 1 on a warning only. It prints advice and exits 0, so read its output. The rules that Blood keeps for its own source ask for `"lexicon"`, `"blood_repo"` or `"cache_keys"` in `blood-lint.json`. `lexicon` works in any project: it reports names such as `NetCfg`, `RunCtx` and `make_port`. To use it, set `"lexicon": true` and take `banned_knob_name` and the `lex_` rules out of `allow`. For an invisible character in the source, use the Repo kit's [`check-unicode.ts`](../repo/verify/check-unicode.ts).
 
 ## Rewriting a program
 
@@ -143,10 +146,17 @@ Nothing happens for real: the kit reads the function step by step, and opens no 
 {
   "old": ["node", "$ROOT/old/cli.js"],
   "new": ["$ROOT/out/cli"],
+  "cheat": ["$ROOT/out/cli-broken"],
+  "passing": "passing.txt",
+  "normalize": [
+    { "part": "stdout", "pattern": "pid=[0-9]+", "replace": "pid=<PID>" }
+  ],
   "cases": [
     { "name": "sorts by size", "args": ["--sort=size", "."], "files": "cases/photos" },
     { "name": "refuses a bad flag", "args": ["--nope"], "differs": { "stderr": "Names the flag" } },
-    { "name": "reads a zip", "args": ["a.zip"], "files": "cases/zip", "refused": "zip is not supported yet" }
+    { "name": "reads a zip", "args": ["a.zip"], "files": "cases/zip", "refused": "zip is not supported yet" },
+    { "name": "stateful cli", "steps": [{ "args": ["init"] }, { "args": ["list"] }] },
+    { "name": "json-rpc", "args": ["mcp"], "turns": ["{\"id\":1,\"method\":\"ping\"}"] }
   ]
 }
 ```
@@ -154,19 +164,24 @@ Nothing happens for real: the kit reads the function step by step, and opens no 
 - **Different on purpose:** `differs` gives the reason for each part. When the part agrees again, the case fails until the reason goes.
 - **Not done yet:** `refused` passes only when the new program says so and changes nothing. A wrong answer or a crash never passes.
 - **Nothing compared:** an old program that answers differently each time, or the same to every case, is a finding.
+- **Passing-list ratchet:** `passing` names a file of case names that already pass, failing the run if any listed case regresses or reverts to `refused`. Run `coding-kit compare port.json --record-passing` to create or grow it after a clean pass.
+- **Planted-cheat self-check:** `cheat` (or `--self-check`, which falls back to a no-op cheat) runs a broken implementation against the suite and fails if the suite does not catch it.
+- **Volatile output filters:** top-level or per-case `normalize` rules redact timestamps, PIDs or temp paths via `line_prefix` or bounded linear-time Thompson NFA `pattern` before comparing, refusing overly broad patterns and failing any filter that masks all of a part's output.
+- **Stateful sessions:** `steps` runs a sequence of commands inside one shared workspace, and `turns` drives a persistent stdio server (such as MCP or JSON-RPC) turn by turn.
 
 Run it on every pull request until the old program is gone. In a Blood project a test does it: `assert coding_kit.run(".", ["compare", "port.json"]) == 0`. [`compare.blood`](src/compare.blood) has the details, and [blood-ports.md](../../atlases/craft-orgs/blood-ports.md) has the rewrites it learned from.
 
-## Traps in 0.0.23
+## Traps in 0.0.28
 
-Each is an open issue in safe code that compiles. Drop the line when the issue closes.
+Each compiles, in safe code. Drop a line when its issue closes.
 
 | Don't | Because | Issue |
 | --- | --- | --- |
 | Let the last use of a `Vec` be the C call that keeps its pointer | It is freed after its last use, not at the end of the scope | [#717](https://github.com/anomalyco/blood/issues/717) |
 | Pass `v` and `mut v` in one call, as in `f(v, g(mut v))` | `f` sees the changed `v`, with no error | [#917](https://github.com/anomalyco/blood/issues/917) |
 | Use `Map` for keys that a user chooses | Its hash is predictable, so a few chosen keys make it slow. `std.SecureMap` is for that | [#1482](https://github.com/anomalyco/blood/issues/1482) |
-| Read `requires` and `ensures` as proofs | They are checks at run time | [SECURITY.md](https://github.com/anomalyco/blood/blob/a8c7ce6ff357d75f3cebb35ce35b2744b13e9bd6/.github/SECURITY.md#L31) |
+| Let real secrets pass through `tls.Unaudited` or `crypto.Unaudited` | Blood calls both not for production. Behind a proxy that does TLS, `tls.Disabled` refuses every TLS connection. `tls.awslc` and `crypto.awslc` are AWS-LC, through a binding that nobody has audited either | [unaudited.blood](https://github.com/anomalyco/blood/blob/c3b7430d145ebedb7248e0b92a86780d14c8c211/pkg/crypto/unaudited.blood#L50-L54) |
+| Read `requires` and `ensures` as proofs | They are checks at run time | [SECURITY.md](https://github.com/anomalyco/blood/blob/c3b7430d145ebedb7248e0b92a86780d14c8c211/.github/SECURITY.md#L31) |
 
 ## Known limits
 
@@ -174,6 +189,7 @@ Each is an open issue in safe code that compiles. Drop the line when the issue c
 - They try 160 ways through a function, first those with an answer that is new, and go 10 functions deep. In a longer one, an attack that needs a rare mix of answers can stay unseen.
 - A function that isn't in your program counts as what its name says: `is_safe_name(x)` refuses, and `escape(x)` escapes.
 - `sql-text` reads what your own function builds for `bsqlite`, as in `db.exec(text_for(name))`, and reports a value between quotes only: there, a piece without quotes is often right.
+- `raw-html` also reports your own function that only passes its text on to `raw_trusted`, whoever calls it.
 - `raw-html` reads the first argument of `raw_trusted`. `html.Attr.raw_trusted(name, value)` and `html.Attrs.raw_trusted(name, value)` take the value second, so a value from the caller in an `onclick` passes.
 - They know what comes from an `http.Request`. A typed route hands its values over as plain parameters, which look like any other.
 - `sql-tx` reads one block at a time. It knows the block of `sql.tx` and any block that gets a `sql.Tx`, and not one of your own that gets only the number of the transaction.
@@ -184,9 +200,9 @@ Each is an open issue in safe code that compiles. Drop the line when the issue c
 - `shell-text` reads the script after the `-c` of a shell, also behind `docker exec` or `env`. It doesn't read what `ssh`, `python3 -c` or `cmd /c` gets.
 - `origin-check` goes by names such as `host` and `domain`. It also reports `host.ends_with("github.com")` where that only picks an icon: allow the check in that file.
 - `shared-cache` knows a cookie, a `Bearer` token and `public`. It doesn't know a header of your own, such as `x-api-key`, or `max-age` alone.
-- `request-url` knows Blood's `http.Client`, `http.FetchRequest`, `http.WsConn` and the `Location` header. An address from your own database counts as yours, also when a user wrote it.
+- `request-url` knows Blood's `http.Client`, `http.ClientRequest`, `http.WsConn` and the `Location` header. An address from your own database counts as yours, also when a user wrote it.
 - `stale-write` reads the database from your `package.blood`. With SQLite and PostgreSQL in one package, it takes it for PostgreSQL.
-- `weak-crypto` also reports SHA-256 inside a protocol that needs it, such as SPAKE2.
+- `weak-crypto` also reports a hash that a protocol or a file format asks for: SHA-256 in SPAKE2, SHA-1 in PBKDF2 for a browser, MD5 in an encrypted PDF.
 - `fail-open` and `dropped-check` go by the name of the function: `is_admin`, `can_edit`, `verify_token`. `body-struct` goes by the name of the field.
 - `fail-open` knows `can_` with what someone does, right after it (`can_edit`, `can_refund`) or after who does it (`can_user_edit`), and says nothing of `can_retry`, `can_register` or `can_parse_list`. No entry in a list or a map is an answer for it, so `blocked.get(ip) ?? false` passes.
 - `fail-open` reports a failure that is the last thing the function asks. What it asks afterwards can be the reason for the yes, so a lost ban check before a second question passes: `let banned = is_banned(id) ?? false`, then `!banned && is_member(id)`. `?? return false` is safe in both.
@@ -198,8 +214,9 @@ Each is an open issue in safe code that compiles. Drop the line when the issue c
 - `secret-type` goes by the name. A browser or a password manager has to hold a password as text, and allows that check.
 - `secret-type` follows `expose()` through a variable, and not into another function, nor through a longer text: `let header = "Bearer ${key.expose()}"` and then `header` in the log passes. In an answer, a token with a name passes, as in `{"access_token": ...}`: its owner has to get it once.
 - `secret-type` knows a secret beside `==` by its `std.Redacted`. The bytes of `std.crypto.hmac_sha256` are no `std.Redacted`, so compare those with `std.crypto.ct_eq`: the check says nothing there.
-- Files under `testdata/`, tests, and files that Git ignores aren't checked.
-- Nothing here checks the origin of a WebSocket upgrade.
+- `toolchain-pin` reads `package.blood` and `workspace.blood`. Blood doesn't read a `.blood-version`, so that file pins nothing.
+- No check reports `tls.Unaudited`. Its name says what it is, and none of the 30 public repositories that this release was run on uses it.
+- Files in a folder `testdata/` or `tests/`, files such as `store_tests.blood`, and files that Git ignores aren't checked.
 
 The facts behind this page are in [atlases/craft-orgs/blood.md](../../atlases/craft-orgs/blood.md).
 

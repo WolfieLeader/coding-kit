@@ -37,11 +37,11 @@ pub fn session_secret() -> Option<std.Redacted<str>> needs { std.sys.Env } {
     .Some(std.Redacted.new(move secret))
 }
 
-pub fn read_token(token: str, key: jwt.VerifyingKey, now: i64) -> jwt.Token fails { jwt.Error } {
+pub fn read_token(token: str, key: jwt.VerifyingKey, now: i64) -> jwt.Token needs { crypto.Crypto } fails { jwt.Error } {
     jwt.verify(token, key, jwt.Validation.new(.HS256, now))?
 }
 
-pub fn issue_token(user: str, now: i64, key: jwt.SigningKey) -> str fails { jwt.Error } {
+pub fn issue_token(user: str, now: i64, key: jwt.SigningKey) -> str needs { crypto.Crypto } fails { jwt.Error } {
     let claims = jwt.Claims { sub: .Some(user.clone()), exp: .Some(now + 900) }
     jwt.sign(jwt.Header { alg: .HS256 }, claims, key)?
 }
@@ -56,3 +56,21 @@ pub const PASSWORD_LABEL: str = "Password"
 pub const CSRF_TOKEN: str = "x-csrf-token"
 pub const DB_PASSWORD: str = "projects/app/secrets/db"
 pub const NEW_PASSWORD: str = "At least 12 characters"
+
+/// A public key is for everyone, as this one of Ed25519 that a release is checked with.
+pub const UPDATE_SIGNING_KEY: str = "MCowBQYDK2VwAyEAGb9ECWmEzf6FQbrBZ9w7lshQhqowtrbLDFw4rXAxZuE="
+/// The path of a program, and the key that the documentation of AWS shows.
+pub const TERMINAL_KEY: str = "app:shell:AppsFolder\\Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"
+pub const SAMPLE_ACCESS_KEY: str = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+
+/// The secret of one arm says nothing of the hash in another.
+pub fn answer(name: str, value: [u8]) -> Vec<u8> {
+    match name {
+        "sign" => {
+            let secret = value.to_vec()
+            secret.push(1)
+            secret
+        }
+        _ => std.crypto.sha1(value).to_vec()
+    }
+}

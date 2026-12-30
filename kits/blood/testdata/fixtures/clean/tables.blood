@@ -203,3 +203,8 @@ pub fn checks() -> Vec<sql.Migration> {
         sql.Migration { version: 1, name: "a", up: "ALTER TABLE tasks ADD COLUMN note TEXT CHECK (note IS NOT NULL OR title = '')" },
     ]
 }
+
+/// EXISTS reads no column, and arithmetic `*` is no wildcard.
+pub fn has_linked_tasks() -> sql.Query {
+    sql"SELECT p.id, p.id * 2 FROM people p WHERE EXISTS (SELECT * FROM tasks t WHERE t.parent_id = p.id) ORDER BY p.id LIMIT 50"
+}

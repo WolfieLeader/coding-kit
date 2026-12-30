@@ -113,7 +113,7 @@ priv fn eval_call(program: Program, code: [Token], i: u64, mut r: Run) -> Value 
     }
     if constant_value(program, owner, mut r) is .Some(value) { return call_method(program, code, i, "", value, args, mut r)? }
     mark_call(i, args, mut r)
-    take_call(code, i, args, mut r)
+    take_call(program, code, i, args, mut r)
     if r.quest.aim != .Attack && answer_by_name(method, false, r) is .Some(value) { return value }
     if find_name(program, r.home, name) is .Some(key) { return call_own(program, key, args, mut r)? }
     // `Paid(at)` and `Some(x)`.
@@ -141,7 +141,7 @@ priv fn call_method(program: Program, code: [Token], i: u64, path: str, value: V
     let whole: Vec<Argument> = [Argument { value: value.clone(), from: i, lent: path.clone() }]
     for arg in args { whole.push(arg.clone()) }
     mark_call(i, whole, mut r)
-    take_call(code, i, args, mut r)
+    take_call(program, code, i, args, mut r)
     if r.quest.aim != .Attack && answer_by_name(method, false, r) is .Some(answer) { return answer }
     let type_name = if value.what is .Parts { name, .. } { name.clone() } else { value.type_name.clone() }
     if !type_name.is_empty() && find_name(program, r.home, "$type_name.$method") is .Some(key) { return call_own(program, key, whole, mut r)? }
@@ -390,6 +390,7 @@ priv fn answer_call(i: u64, method: str, answer: Value, args: Vec<Argument>, mut
 priv fn read_request(program: Program, code: [Token], i: u64, method: str, args: Vec<Argument>, mut r: Run) -> Value {
     let what = if args.is_empty() { "" } else { shown(args[args.len() - 1].value).lower() }
     let place = "$method $what"
+    if r.quest.is_browser_ws && place.starts_with("bearer") { return nothing() }
     if is_login(place) { r.logins.push((place.clone(), r.stack.len())) }
     if !r.places.contains(place) { r.places.push(place.clone()) }
     let is_it = r.quest.aim == .Attack && (r.quest.place.is_empty() || r.quest.place == place)
@@ -418,7 +419,7 @@ priv fn program_of(path: str, r: Run) -> str {
 /// A call of a function that isn't in the program.
 priv fn call_known(program: Program, code: [Token], i: u64, name: str, args: Vec<Argument>, mut r: Run) -> Value fails { Left } {
     let method = last_part(name).clone()
-    let has_bad = args.any({ a => is_bad(a.value) })
+    let has_bad = args.any({ a => is_bad(a.value) }) || (r.quest.place == "header origin" && names_any(method, ["origin"]) && args.any({ a => is_request(a.value.type_name) || program.requests.contains(last_part(a.value.type_name)) }))
     if !args.is_empty() && is_request(args[0].value.type_name) && passes_text(name) && (method.contains("header") || method.contains("cookie") || method.contains("query") || method.contains("body") || method.contains("form")) { return read_request(program, code, i, method, args[1..].to_vec(), mut r) }
     for arg in args { if arg.value.type_name == "sql.Select" { return found_nothing(code, i, method) } }
     if name == "http.Cookie.get" && args.len() == 2 && is_login(args[0].value.place) { return Value { place: "${args[0].value.place} ${shown(args[1].value)}", ..args[0].value.clone() } }

@@ -22,7 +22,9 @@ pub fn ok_se3(is_plain: bool, scheme: str) -> http.ClientFetchConfig {
 pub fn ok_se4(setup: Setup) -> http.ClientFetchConfig { http.ClientFetchConfig { allow_http: !setup.is_dev && setup.is_cheap } }
 /// It lets the client go to a private address too, and still to every other one.
 pub fn se6() -> http.WsDialConfig { http.WsDialConfig { allow_insecure: true, allow_private_ips: true } } // want plain-http
-pub fn ok_se5() -> http.FetchRequest { http.FetchRequest { url: "http://localhost:8080/health", allow_http: true } }
+/// A struct that keeps its localhost URL beside allow_http.
+pub struct LocalTarget { url: str, allow_http: bool }
+pub fn ok_se5() -> LocalTarget { LocalTarget { url: "http://localhost:8080/health", allow_http: true } }
 
 // ---- cookie-flags: a flag that is worked out, and a cookie with a name that nobody knows here
 pub fn sc1(token: str, is_dev: bool) -> Option<str> { http.Cookie.format("session", token, http.CookieOptions { secure: is_dev }) } // want cookie-flags
@@ -30,9 +32,9 @@ pub fn sc2(name: str, value: str) -> Option<str> { http.Cookie.format(name, valu
 pub fn ok_sc1(token: str, is_https: bool) -> Option<str> { http.Cookie.format("session", token, http.CookieOptions { secure: is_https }) }
 pub fn ok_sc2(token: str, is_plain: bool) -> Option<str> { http.Cookie.format("session", token, http.CookieOptions { secure: !is_plain }) }
 
-// ---- request-url: a request that a pool sends
-pub fn su1(req: http.Request) -> http.FetchRequest { http.FetchRequest { url: req.header("x-target") ?? "" } } // want request-url
-pub fn ok_su1(req: http.Request) -> http.FetchRequest { http.FetchRequest { url: "https://img.example.com/${req.param(0) ?? ""}" } }
+// ---- request-url: a ClientRequest struct literal
+pub fn su1(req: http.Request) -> http.ClientRequest { http.ClientRequest { method: .Get, url: req.header("x-target") ?? "" } } // want request-url
+pub fn ok_su1(req: http.Request) -> http.ClientRequest { http.ClientRequest { method: .Get, url: "https://img.example.com/${req.param(0) ?? ""}" } }
 
 // ---- error-text: the answer comes from helpers only
 priv fn page_of(count: i64) -> http.Response { http.Response.ok("$count") }
@@ -98,3 +100,145 @@ pub fn ok_sn1(is_open: bool) -> i64 needs { sql.Db } fails { sql.Error } {
 
 /// A letter of two bytes, whose last one goes away.
 pub fn ok_sl1() -> http.Response { http.Response.ok(std.text.trim_bytes("né", { b => b == 169 })) }
+
+// ---- pattern-binding: the silent `{ CONST }` binding
+pub const LEVEL_ADMIN: u64 = 9
+@derive(Copy)
+pub struct Gate { pub LEVEL_ADMIN: u64, pub tag: u64 }
+@derive(Copy)
+pub enum GateEv { Open { LEVEL_ADMIN: u64 }, Closed }
+pub fn pb1(g: Gate) -> u64 {
+    match g {
+        Gate { LEVEL_ADMIN, tag } => LEVEL_ADMIN + tag // want pattern-binding
+    }
+}
+pub fn pb2(e: GateEv) -> u64 {
+    if e is GateEv.Open { LEVEL_ADMIN } { return LEVEL_ADMIN } // want pattern-binding
+    0
+}
+pub fn pb3(e: GateEv) -> u64 {
+    let GateEv.Open { LEVEL_ADMIN } = e else { return 0 } // want pattern-binding
+    LEVEL_ADMIN
+}
+@derive(Copy)
+pub enum DotEv { Reply { LEVEL_ADMIN: u64, tag: u64 }, Idle }
+pub fn pb4(e: DotEv) -> u64 {
+    if e is .Reply { LEVEL_ADMIN, .. } { return LEVEL_ADMIN } // want pattern-binding
+    0
+}
+pub fn pb5(flag: bool, e: DotEv) -> u64 {
+    if flag && e is .Reply { LEVEL_ADMIN, .. } { return LEVEL_ADMIN } // want pattern-binding
+    0
+}
+pub fn pb6(opt: Option<DotEv>) -> u64 {
+    if opt is .Some(.Reply { LEVEL_ADMIN, .. }) { return LEVEL_ADMIN } // want pattern-binding
+    0
+}
+pub fn ok_pb1(g: Gate) -> u64 {
+    match g {
+        Gate { LEVEL_ADMIN: LEVEL_ADMIN, tag } => tag
+        _ => 0
+    }
+}
+pub fn ok_pb2(g: Gate) -> Gate {
+    match g.tag {
+        0 => Gate { LEVEL_ADMIN, tag: 1 }
+        _ => g
+    }
+}
+@derive(Copy)
+pub struct PairXY { pub X: u64, pub Y: u64 }
+pub fn ok_pb3(e: GateEv) -> u64 {
+    if e is GateEv.Closed { LEVEL_ADMIN } else { 0 }
+}
+pub fn ok_pb4(e: GateEv) -> Gate {
+    let _is_closed = e is .Closed
+    Gate { LEVEL_ADMIN, tag: 1 }
+}
+pub fn ok_pb5(p: PairXY) -> u64 {
+    match p {
+        PairXY { X, Y } => X + Y
+    }
+}
+
+// ---- websocket-origin
+pub struct WsCtx { pub req: http.Request }
+priv fn finish_ws(req: http.Request) -> http.Outcome fails { http.InvalidHeader } {
+    let accept = http.websocket_accept_key(req.header("sec-websocket-key") ?? "")
+    let head = http.ResponseHead.new(101)
+        .with_header("Upgrade", "websocket")?
+        .with_header("Connection", "Upgrade")?
+        .with_header("Sec-WebSocket-Accept", accept)?
+    http.Outcome.Upgrade { head: move head }
+}
+pub fn ws1(req: http.Request) -> http.Outcome fails { http.InvalidHeader } {
+    let accept = http.websocket_accept_key(req.header("sec-websocket-key") ?? "")
+    let head = http.ResponseHead.new(101)
+        .with_header("Upgrade", "websocket")?
+        .with_header("Connection", "Upgrade")?
+        .with_header("Sec-WebSocket-Accept", accept)?
+    http.Outcome.Upgrade { head: move head } // want websocket-origin
+}
+pub fn ws2(req: http.Request) -> http.Response {
+    let accept = http.websocket_accept_key(req.header("sec-websocket-key") ?? "") // want websocket-origin
+    http.Response.status(101).with_header("Sec-WebSocket-Accept", accept)
+}
+pub fn ws3(ctx: WsCtx) -> http.Outcome fails { http.InvalidHeader } {
+    let accept = http.websocket_accept_key(ctx.req.header("sec-websocket-key") ?? "")
+    let head = http.ResponseHead.new(101)
+        .with_header("Upgrade", "websocket")?
+        .with_header("Connection", "Upgrade")?
+        .with_header("Sec-WebSocket-Accept", accept)?
+    http.Outcome.Upgrade { head: move head } // want websocket-origin
+}
+pub fn ws4(ctx: WsCtx) -> http.Outcome fails { http.InvalidHeader } {
+    finish_ws(ctx.req)? // want websocket-origin
+}
+pub fn ws5(req: http.Request) -> http.Outcome fails { http.InvalidHeader } {
+    let _ = req.header("authorization")
+    finish_ws(req)? // want websocket-origin
+}
+pub fn ok_ws1(req: http.Request) -> http.Outcome fails { http.InvalidHeader } {
+    if (req.header("origin") ?? "") != "https://app.example.com" { return http.Outcome.Reply(http.Response.status(403)) }
+    let accept = http.websocket_accept_key(req.header("sec-websocket-key") ?? "")
+    let head = http.ResponseHead.new(101)
+        .with_header("Upgrade", "websocket")?
+        .with_header("Connection", "Upgrade")?
+        .with_header("Sec-WebSocket-Accept", accept)?
+    http.Outcome.Upgrade { head: move head }
+}
+pub fn ok_ws2(req: http.Request, origins: Vec<str>) -> http.Outcome fails { http.InvalidHeader } {
+    if !origins.any({ one => one == (req.header("origin") ?? "") }) { return http.Outcome.Reply(http.Response.status(403)) }
+    let accept = http.websocket_accept_key(req.header("sec-websocket-key") ?? "")
+    let head = http.ResponseHead.new(101)
+        .with_header("Upgrade", "websocket")?
+        .with_header("Connection", "Upgrade")?
+        .with_header("Sec-WebSocket-Accept", accept)?
+    http.Outcome.Upgrade { head: move head }
+}
+pub fn ok_ws3(req: http.Request) -> http.Outcome fails { http.InvalidHeader } {
+    if req.bearer() is .None { return http.Outcome.Reply(http.Response.status(401)) }
+    finish_ws(req)?
+}
+pub fn ws6(req: http.Request) -> http.Outcome fails { http.InvalidHeader } {
+    if (req.header("authorization") ?? "").is_empty() { return http.Outcome.Reply(http.Response.status(401)) }
+    finish_ws(req)? // want websocket-origin
+}
+pub fn ok_ws5(req: http.Request) -> http.Outcome fails { http.InvalidHeader } {
+    if (req.header("origin") ?? "") != "https://app.example.com" { return http.Outcome.Reply(http.Response.status(403)) }
+    finish_ws(req)?
+}
+priv fn reply_ws(req: http.Request) -> http.Response {
+    let accept = http.websocket_accept_key(req.header("sec-websocket-key") ?? "") // want websocket-origin
+    http.Response.status(101).with_header("Sec-WebSocket-Accept", accept)
+}
+priv fn with_req(_req: http.Request, _f: (http.Request) -> http.Response) -> http.Response { http.Response.status(200) }
+pub fn ws7(req: http.Request) -> http.Response {
+    with_req(req, { r => reply_ws(r) })
+}
+priv fn ws_callback(req: http.Request) -> http.Response {
+    let accept = http.websocket_accept_key(req.header("sec-websocket-key") ?? "") // want websocket-origin
+    http.Response.status(101).with_header("Sec-WebSocket-Accept", accept)
+}
+priv fn mount_ws(_f: (http.Request) -> http.Response) {}
+pub fn register_ws() { mount_ws(ws_callback) }

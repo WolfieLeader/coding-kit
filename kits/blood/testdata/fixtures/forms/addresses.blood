@@ -20,7 +20,7 @@ pub fn u3(req: http.Request) -> u16 needs { http.Client } fails { http.ClientErr
 }
 pub fn u4(req: http.Request, cache: Map<str, u16>) -> u16 needs { http.Client } fails { http.ClientError } {
     let url = req.header("x-target") ?? ""
-    if cache.get_view(url) is .Some(hit) { return hit.to_owned() }
+    if cache.get_view(url) is .Some(hit) { return hit }
     http.Client.get(url)?.status // want request-url
 }
 priv fn save_link(url: str) needs { sql.Db } fails { sql.Error } {

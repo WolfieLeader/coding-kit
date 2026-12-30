@@ -15,7 +15,7 @@ Every kit lives here, one folder per stack, with its decisions, its configs and 
 | [Docker](docker/README.md) | `hadolint`, ShellCheck, BuildKit, and Compose decisions, fixtures, copyable `.hadolint.yaml`, the `check-docker.ts` script for pinning, users, UTC, `.dockerignore` and Compose security, and distroless Go, Rust, Node.js, Bun & Python Dockerfile templates |
 | [Kubernetes](kubernetes/README.md) | `kubeconform`, `kube-linter`, and Pod Security Admission decisions, fixtures, and Helm drain-budget test template |
 | [Terraform](terraform/README.md) | OpenTofu/Terraform and TFLint (4 rulesets) decisions, copyable `tflint/*.hcl`, the `check-terraform.ts` script, and fixtures |
-| [Blood](blood/README.md) | The `coding_kit` Blood package: 33 checks for what Blood 0.0.23 itself accepts, for SQL, attacks and secrets, and a comparison for programs being rewritten. Every `blood lint` rule decided, a pinned installer, and fixtures |
+| [Blood](blood/README.md) | The `coding_kit` Blood package: 36 checks for what Blood 0.0.26 itself accepts, for SQL, attacks, pattern bindings and secrets, and a comparison for programs being rewritten. Every `blood lint` rule decided, a pinned installer, and fixtures |
 | [Rust](rust/README.md) | Rust 1.101.0 (Edition 2024) profiles (`service`, `library`, `cli`) with all 258 `rustc` and 841 Clippy lints decided, `cargo-deny` and `clippy.toml` picks, 6 Opengrep security/reliability checks, [Rust analyzers](rust/analyzers/README.md) (30 rules, on crates.io as `coding-kit`), Axum starter, pinned installer, and fixtures |
 
 ## What every kit ships

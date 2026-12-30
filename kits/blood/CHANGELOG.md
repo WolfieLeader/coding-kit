@@ -2,6 +2,26 @@
 
 All notable changes to the Blood kit (the Blood package `coding_kit` in `kits/blood`) are documented in this file. A tag `kits/blood/vX.Y.Z` releases the `## X.Y.Z` section.
 
+## 0.6.0
+
+**Needs Blood `0.0.28`.** Blood `0.0.27` changed the manifest, so two lines of yours change too:
+
+- **Each `Grant` names its source,** and `bsqlite` now asks for `.Random`: `Grant { source: .Blood, via: ["coding_kit", "bsqlite"], caps: [.Clock, .Fs, .Random, .Stdio] }`.
+- **The kit asks for `Random` as well:** `--caps Clock,Env,Fs,Process,Random,Stdio`.
+
+### Added
+- **`sql-select-star`, `websocket-origin` and `pattern-binding`,** which make 36 checks. [RULES.md](RULES.md) shows each.
+- **`coding-kit compare` holds a longer rewrite:** a list of cases that already pass, a planted broken program that the cases have to catch, filters for a time or a process number, commands that share a folder, and a server that is asked turn by turn.
+- **`secret-type` and `secret-in-code` know five more names:** `encryption_key`, `credit_card`, `card_number`, `cvv` and `ssn`, as the other kits do. For the two names of a card, `secret-in-code` reports only a number of 12 to 19 digits or a random text, so `CARD_NUMBER = "Kartennummer"` passes.
+
+### Fixed
+The checks ran on 30 public repositories with 23,770 files of Blood, without a crash. These 8 reports were wrong, and are gone:
+- **`secret-in-code` reported a public key,** the path of a Windows program (`C:\…`, `\\server\…` or `AppsFolder\…`), and the key that the documentation of AWS shows, which ends in `EXAMPLE` or `EXAMPLEKEY`.
+- **`host-link` reported `check_csrf(origin, "https://$host")`,** which only compares the two. A function counts as such a check when its name starts with `check_`, `verify_`, `validate_` or `is_`, and has `csrf` or `origin` in it. So does `http.same_origin`.
+- **`weak-crypto` reported a SHA-1 for a secret in another arm of the `match`.** Only one arm runs. A secret in a block that has ended still counts, since the hash can get it through another variable.
+- **`sql-text` reported a text from a list that a function writes out,** as in `for row in rules()` and then `'${row.0}'`.
+- **Files in a folder `tests/` were read as the program.** They are tests.
+
 ## 0.5.0
 
 **Still for Blood `0.0.23`.** Three checks read more code, so a project that passed 0.4.2 can get new reports.

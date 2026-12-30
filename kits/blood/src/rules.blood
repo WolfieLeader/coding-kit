@@ -82,6 +82,7 @@ priv fn check_definition(code: [Token], program: Program, place: Place, all: Vec
                 check_secret_text(code, program, home, i, mut found)
                 check_token_end(code, program, home, i, mut found)
                 check_dropped(code, program, home, i, mut found)
+                check_pattern_binding(code, program, home, i, mut found)
             }
             .Other => check_compared(code, program, i, mut found)
         }
@@ -194,23 +195,27 @@ priv fn is_shell_name(name: str) -> bool {
 }
 
 /// The names that a secret goes by, also at the end of a longer name: `stripe_api_key`. A `cert_pem` is for everyone.
-priv const SECRETS: [str; 28] = [
+priv const SECRETS: [str; 33] = [
     "password", "passwd", "passphrase", "secret", "api_key", "apikey", "private_key", "secret_key",
     "access_token", "refresh_token", "auth_token", "bearer_token", "session_token", "api_token",
     "client_secret", "signing_key", "access_key", "otp", "otp_code", "passcode", "reset_code",
     "verification_code", "recovery_code", "totp_code", "two_factor_code", "one_time_code",
-    "private_key_pem", "signing_key_pem",
+    "private_key_pem", "signing_key_pem", "encryption_key", "credit_card", "card_number", "cvv", "ssn",
 ]
 
-/// `api_key2` is one more `api_key`.
-priv fn is_secret(name: str) -> bool {
+/// The names of these whose text is as often a label: `card_number: "Kartennummer"`.
+priv const CARDS: [str; 2] = ["credit_card", "card_number"]
+
+priv fn is_secret(name: str) -> bool { ends_in(name, SECRETS) }
+
+priv fn is_card(name: str) -> bool { ends_in(name, CARDS) }
+
+/// Whether a name is one of these, or ends in one. `api_key2` is one more `api_key`.
+priv fn ends_in(name: str, all: [str]) -> bool {
     let end = name.len()
     while end > 0 && std.text.is_ascii_digit(name.byte(end - 1)) { end -= 1 }
     let word = name[..if end > 0 && end < name.len() && name.byte(end - 1) == '_' { end - 1 } else { end }]
-    for secret in SECRETS {
-        if word == secret || word.ends_with("_$secret") { return true }
-    }
-    false
+    all.any({ one => word == one || word.ends_with("_$one") })
 }
 
 priv fn check_secret(code: [Token], i: u64, mut found: Vec<Report>) {
@@ -546,5 +551,197 @@ priv fn check_labels(code: [Token], program: Program, home: str, i: u64, mut fou
                 message: "each value of `$label` makes a new time series, which stays in memory: put it in a log or a trace",
             })
         }
+    }
+}
+
+/// Since Blood 0.0.26 (#7118), `{ CONST }` in struct and variant patterns always binds a new local variable
+/// instead of matching an in-scope constant or unit variant. Write `{ CONST: CONST }` to match one.
+priv fn check_pattern_binding(code: [Token], program: Program, home: str, i: u64, mut found: Vec<Report>) {
+    match code[i].text {
+        "match" => {
+            let open = condition_end(code, i)
+            if !is_at(code, open, "{") { return }
+            for (from, arrow, _) in arms(code, open) {
+                let guard = from
+                while guard < arrow && !is_at(code, guard, "if") { guard = after_group(code, guard) }
+                check_pattern_span(code, program, home, from, guard, mut found)
+            }
+        }
+        "catch" => {
+            if !is_at(code, i + 1, "{") { return }
+            for (from, arrow, _) in arms(code, i + 1) {
+                let guard = from
+                while guard < arrow && !is_at(code, guard, "if") { guard = after_group(code, guard) }
+                check_pattern_span(code, program, home, from, guard, mut found)
+            }
+        }
+        "is" => {
+            let in_branch_cond = is_in_branch_condition(code, i)
+            let k = i + 1
+            while k < code.len() {
+                let atom_end = scan_is_pattern_atom(code, k, in_branch_cond)
+                if atom_end <= k { break }
+                check_pattern_span(code, program, home, k, atom_end, mut found)
+                if atom_end < code.len() && is_at(code, atom_end, "|") && !is_at(code, atom_end + 1, "|") {
+                    k = atom_end + 1
+                    continue
+                }
+                break
+            }
+        }
+        "let" => {
+            let is_assert = is_at(code, i + 1, "assert")
+            let pat_from = if is_assert { i + 2 } else { i + 1 }
+            let eq = pat_from
+            while eq < code.len() && !is_at(code, eq, "=") {
+                if is_at(code, eq, ";") || is_at(code, eq, "}") { return }
+                eq = after_group(code, eq)
+            }
+            if !is_at(code, eq, "=") || is_at(code, eq + 1, "=") || is_at(code, eq + 1, ">") { return }
+            if is_assert || has_let_else(code, eq + 1, expression_end(code, eq + 1)) {
+                check_pattern_span(code, program, home, pat_from, eq, mut found)
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Whether `is` at `at` stands directly in an `if` or `while` condition (not inside parens/blocks).
+priv fn is_in_branch_condition(code: [Token], at: u64) -> bool {
+    let k = at
+    while k > 0 {
+        k -= 1
+        let t = code[k]
+        if is_closer(t) {
+            let open = opening(code, k) ?? return false
+            k = open
+            continue
+        }
+        if is_opener(t) { return false }
+        if t.kind is .Name {
+            match t.text {
+                "if" | "while" => return true
+                "let" | "return" | "match" | "for" | "loop" | "assert" | "fail" | "else" => return false
+                _ => {}
+            }
+        }
+        if t.kind is .Other && (t.text == ";" || t.text == ",") { return false }
+        if is_at(code, k, "=") && !(k > 0 && (is_at(code, k - 1, "=") || is_at(code, k - 1, "!") || is_at(code, k - 1, "<") || is_at(code, k - 1, ">"))) && !is_at(code, k + 1, "=") {
+            return false
+        }
+    }
+    false
+}
+
+/// Token that can legally follow a struct/variant pattern `{ ... }` inside an `if`/`while` header
+/// (as opposed to an `if`/`while` body `{ ... }`, which is followed by `else`, `}`, or a statement).
+priv fn follows_branch_is_pattern(code: [Token], after: u64) -> bool {
+    if after >= code.len() { return false }
+    if is_at(code, after, "{") || is_at(code, after, ")") || is_at(code, after, "]") || is_at(code, after, ",") { return true }
+    if is_at(code, after, "&") && is_at(code, after + 1, "&") { return true }
+    if is_at(code, after, "|") { return true }
+    if (is_at(code, after, "=") || is_at(code, after, "!")) && is_at(code, after + 1, "=") { return true }
+    if is_at(code, after, "=") && is_at(code, after + 1, ">") { return true }
+    false
+}
+
+/// Whether `{ ... }` at `open` looks like a struct/variant pattern rather than a statement block.
+priv fn is_pattern_brace(code: [Token], open: u64) -> bool {
+    let close = closing(code, open)
+    if close <= open || close >= code.len() { return false }
+    let k = open + 1
+    while k < close {
+        let t = code[k]
+        if is_opener(t) {
+            k = closing(code, k) + 1
+            continue
+        }
+        if t.kind is .Name {
+            match t.text {
+                "let" | "return" | "if" | "else" | "while" | "for" | "loop" | "match" | "fail" | "try" | "defer" | "assert" | "break" | "continue" => return false
+                _ => {}
+            }
+        }
+        if t.kind is .Other && (t.text == ";" || t.text == "=") { return false }
+        k += 1
+    }
+    true
+}
+
+/// Scans one pattern atom after `is`, returning its exclusive end index without spilling across lines.
+priv fn scan_is_pattern_atom(code: [Token], k: u64, in_branch_cond: bool) -> u64 {
+    if k >= code.len() { return k }
+    let head = if is_at(code, k, ".") && k + 1 < code.len() && code[k + 1].kind is .Name { k + 1 } else { k }
+    let t = code[head]
+    if is_at(code, head, "(") || is_at(code, head, "[") { return closing(code, head) + 1 }
+    if is_at(code, head, "-") && head + 1 < code.len() { return head + 2 }
+    if t.kind is .Text { return head + 1 }
+    if !(t.kind is .Name) { return k }
+    let next = head + 1
+    if next < code.len() && code[next].line == t.line {
+        if is_at(code, next, "(") { return closing(code, next) + 1 }
+        if is_at(code, next, "{") && is_capital(last_part(t.text)) && is_pattern_brace(code, next) {
+            let close = closing(code, next)
+            if !in_branch_cond || follows_branch_is_pattern(code, close + 1) { return close + 1 }
+        }
+    }
+    next
+}
+
+priv fn has_let_else(code: [Token], from: u64, to: u64) -> bool {
+    let k = from
+    while k < to {
+        if is_at(code, k, "if") {
+            k = construct_end(code, k)
+            continue
+        }
+        if is_at(code, k, "else") { return true }
+        k = after_group(code, k)
+    }
+    false
+}
+
+/// Whether `ident` is declared as a `const` in the same namespace or locally inside `code`.
+priv fn has_const_in_scope(code: [Token], program: Program, home: str, ident: str) -> bool {
+    if program.constants.contains(full_name(home, ident)) { return true }
+    for j in 0..code.len() {
+        if is_at(code, j, "const") && is_at(code, j + 1, ident) { return true }
+    }
+    false
+}
+
+/// Checks a pattern span `from..to` for uppercase shorthand struct/variant fields `{ CONST }`
+/// that shadow a `const` in scope.
+priv fn check_pattern_span(code: [Token], program: Program, home: str, from: u64, to: u64, mut found: Vec<Report>) {
+    let k = from
+    while k < to {
+        if code[k].kind is .Name && is_capital(last_part(code[k].text)) && k + 1 < to && is_at(code, k + 1, "{") {
+            for (f_from, f_to) in items(code, k + 1) {
+                if f_from >= f_to || is_at(code, f_from, ".") { continue }
+                let name_at = if is_at(code, f_from, "mut") || is_at(code, f_from, "move") || is_at(code, f_from, "view") { f_from + 1 } else { f_from }
+                if name_at + 1 < f_to && is_at(code, name_at + 1, ":") {
+                    check_pattern_span(code, program, home, name_at + 2, f_to, mut found)
+                } else if name_at + 1 == f_to && code[name_at].kind is .Name && !code[name_at].text.contains(".") && is_capital(code[name_at].text) && has_const_in_scope(code, program, home, code[name_at].text) {
+                    let ident = code[name_at].text
+                    let line = code[name_at].line
+                    if !found.any({ r => r.line == line && r.check == "pattern-binding" }) {
+                        found.push(Report {
+                            line,
+                            check: "pattern-binding",
+                            message: "`{ $ident }` in a pattern always binds a new local variable named `$ident` since Blood 0.0.26 instead of matching a constant or unit variant: write `{ $ident: $ident }` to match it, or rename the local (such as `{ $ident: value }`)",
+                        })
+                    }
+                }
+            }
+            k = closing(code, k + 1) + 1
+            continue
+        }
+        if is_at(code, k, "(") || is_at(code, k, "[") {
+            let end = closing(code, k)
+            check_pattern_span(code, program, home, k + 1, end, mut found)
+            k = end + 1
+            continue
+        }
+        k += 1
     }
 }

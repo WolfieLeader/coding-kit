@@ -2,9 +2,7 @@
 
 CORS doesn't cover WebSockets. A server that accepts every `Origin` lets any web page open the socket with the visitor's cookies.
 
-Checked by `websocket-server-security` (TypeScript), `websocketorigin` (Go), `websocket-origin` (Python) and `websocket-origin` (Rust).
-
-> **No Blood case:** the kit has no rule for it yet.
+Checked by `websocket-server-security` (TypeScript), `websocketorigin` (Go), `websocket-origin` (Python), `websocket-origin` (Blood) and `websocket-origin` (Rust).
 
 ## Bad: every origin is accepted
 
@@ -56,6 +54,19 @@ pub async fn socket(jar: CookieJar, ws: WebSocketUpgrade) -> Response {
 async fn greet(mut socket: WebSocket, session: Option<Cookie<'static>>) {
     let name = session.map(|cookie| cookie.value().to_owned()).unwrap_or_default();
     let _ = socket.send(format!("hello {name}").into()).await;
+}
+```
+
+```blood
+namespace app
+
+pub fn socket(req: http.Request) -> http.Outcome fails { http.InvalidHeader } {
+    let accept = http.websocket_accept_key(req.header("sec-websocket-key") ?? "")
+    let head = http.ResponseHead.new(101)
+        .with_header("Upgrade", "websocket")?
+        .with_header("Connection", "Upgrade")?
+        .with_header("Sec-WebSocket-Accept", accept)?
+    http.Outcome.Upgrade { head: move head } // bad
 }
 ```
 
@@ -134,6 +145,22 @@ async fn greet(mut socket: WebSocket, session: Option<Cookie<'static>>) {
 }
 ```
 
+```blood
+namespace app
+
+priv fn allow(_origin: str) -> bool { true }
+
+pub fn socket(req: http.Request) -> http.Outcome fails { http.InvalidHeader } {
+    if !allow(req.header("origin") ?? "") { return http.Outcome.Reply(http.Response.status(403)) }
+    let accept = http.websocket_accept_key(req.header("sec-websocket-key") ?? "")
+    let head = http.ResponseHead.new(101)
+        .with_header("Upgrade", "websocket")?
+        .with_header("Connection", "Upgrade")?
+        .with_header("Sec-WebSocket-Accept", accept)?
+    http.Outcome.Upgrade { head: move head } // bad
+}
+```
+
 ## Good: a list of our own origins
 
 ```ts
@@ -204,6 +231,23 @@ async fn greet(mut socket: WebSocket, session: Option<Cookie<'static>>) {
 }
 ```
 
+```blood
+namespace app
+
+priv const ORIGINS: [str; 1] = ["https://app.example.com"]
+
+pub fn socket(req: http.Request) -> http.Outcome fails { http.InvalidHeader } {
+    let origin = req.header("origin") ?? ""
+    if !ORIGINS.any({ one => one == origin }) { return http.Outcome.Reply(http.Response.status(403)) }
+    let accept = http.websocket_accept_key(req.header("sec-websocket-key") ?? "")
+    let head = http.ResponseHead.new(101)
+        .with_header("Upgrade", "websocket")?
+        .with_header("Connection", "Upgrade")?
+        .with_header("Sec-WebSocket-Accept", accept)?
+    http.Outcome.Upgrade { head: move head }
+}
+```
+
 ## Look-alike: the list comes from the settings
 
 ```ts
@@ -266,5 +310,20 @@ pub async fn socket(
 async fn greet(mut socket: WebSocket, session: Option<Cookie<'static>>) {
     let name = session.map(|cookie| cookie.value().to_owned()).unwrap_or_default();
     let _ = socket.send(format!("hello {name}").into()).await;
+}
+```
+
+```blood
+namespace app
+
+pub fn socket(req: http.Request, origins: Vec<str>) -> http.Outcome fails { http.InvalidHeader } {
+    let origin = req.header("origin") ?? ""
+    if !origins.contains(origin) { return http.Outcome.Reply(http.Response.status(403)) }
+    let accept = http.websocket_accept_key(req.header("sec-websocket-key") ?? "")
+    let head = http.ResponseHead.new(101)
+        .with_header("Upgrade", "websocket")?
+        .with_header("Connection", "Upgrade")?
+        .with_header("Sec-WebSocket-Accept", accept)?
+    http.Outcome.Upgrade { head: move head }
 }
 ```

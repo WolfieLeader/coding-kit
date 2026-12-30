@@ -165,3 +165,14 @@ pub fn q50(id: i64) needs { sql.Db } fails { sql.Error } {
         ok_credit(mut tx, id)?
     })?
 }
+
+// ---- sql-select-star
+pub fn q60() -> sql.Query { sql"SELECT * FROM users ORDER BY id LIMIT 10" } // want sql-select-star
+pub fn q61() -> sql.Query { sql"SELECT DISTINCT * FROM users ORDER BY id LIMIT 10" } // want sql-select-star
+pub fn q62() -> sql.Query { sql"SELECT u.id, p.* FROM users u JOIN profiles p ON p.user_id = u.id ORDER BY u.id LIMIT 10" } // want sql-select-star
+pub fn q63(name: str) -> sql.Query { sql"INSERT INTO users (name) VALUES ($name) RETURNING *" } // want sql-select-star
+pub fn q64() -> sql.Query { sql"SELECT DISTINCT ON (owner) * FROM shifts ORDER BY owner, id LIMIT 10" } // want sql-select-star
+pub fn ok_q60() -> sql.Query { sql"SELECT count(*) FROM users WHERE true" }
+pub fn ok_q61() -> sql.Query { sql"SELECT id, price * qty FROM items ORDER BY id LIMIT 10" }
+pub fn ok_q62() -> sql.Query { sql"SELECT id FROM users u WHERE EXISTS (SELECT * FROM visits v WHERE v.user_id = u.id) ORDER BY id LIMIT 10" }
+pub fn ok_q63() -> sql.Query { sql"SELECT (id + owner) * 2 FROM shifts ORDER BY id LIMIT 10" }
