@@ -83,7 +83,7 @@ func lock(ctx context.Context, tx *sql.Tx) error {
 | `SET LOCAL`, `SET TRANSACTION`, `SET CONSTRAINTS`, `set_config(…, true)`, `pg_advisory_xact_lock` | ✅ passes: it ends with the transaction |
 | `SET GLOBAL` of MySQL, `RESET`, `NOTIFY` | ✅ passes |
 
-**A connection of your own passes:** `*pgx.Conn`, `*pgxpool.Conn` and `*sql.Conn`, as in `AfterConnect`, a migration that holds its lock on one connection, or a listener. Take the setting back before you release it. It knows `database/sql`, `pgx`, `sqlx`, `bun` and GORM. A query on an interface of your own passes too, because it can be either. So does `database/sql` in a package that imports DuckDB, where most settings are those of the whole database. A temporary table passes in a package that opens SQLite, which has no `ON COMMIT DROP`.
+**A connection of your own passes:** `*pgx.Conn`, `*pgxpool.Conn` and `*sql.Conn`, as in `AfterConnect`, a migration that holds its lock on one connection, or a listener. Take the setting back before you release it. It knows `database/sql`, `pgx`, `sqlx`, `bun` and GORM. A query on an interface of your own passes too, because it can be either. So does `database/sql` in a package that imports DuckDB, where most settings are those of the whole database. A temporary table passes in a package that opens SQLite and names no other database, since SQLite has no `ON COMMIT DROP`. One on a pool of `pgx` never does, and a test that opens SQLite doesn't count. A table made `WITHOUT ROWID` passes everywhere, because only SQLite reads that.
 
 ### Strict: behind a transaction pooler
 

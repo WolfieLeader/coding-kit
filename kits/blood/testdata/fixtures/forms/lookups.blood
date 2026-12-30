@@ -1,0 +1,9 @@
+/// What a `secret_key` is, by what the file does with it.
+/// The end of a line names the mistake in it.
+namespace forms
+
+/// The key that a caller sent, which the code checks against the ones it knows. It is no name of a secret.
+pub struct Caller {
+    secret_key: str // want secret-type
+}
+pub fn is_known(valid_keys: Set<str>, r: Caller) -> bool { valid_keys.contains(r.secret_key) }

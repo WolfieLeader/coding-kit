@@ -109,7 +109,8 @@ func check(pass *analysis.Pass, s *httpreq.Scope, isStrict bool) {
 	isDuckDB := slices.ContainsFunc(pass.Pkg.Imports(), func(p *types.Package) bool { return strings.Contains(p.Path(), "duckdb") })
 
 	for call, fn := range s.Calls {
-		if isDuckDB && (fn.Pkg() == nil || !strings.HasPrefix(fn.Pkg().Path(), "github.com/jackc/pgx/")) {
+		isPgx := fn.Pkg() != nil && strings.HasPrefix(fn.Pkg().Path(), "github.com/jackc/pgx/")
+		if isDuckDB && !isPgx {
 			continue
 		}
 
@@ -140,7 +141,7 @@ func check(pass *analysis.Pass, s *httpreq.Scope, isStrict bool) {
 		}
 
 		for _, state := range states {
-			if !slices.ContainsFunc(queries, state.is) || state.what == tempTableName && namesSqlite(pass) {
+			if !slices.ContainsFunc(queries, state.is) || state.what == tempTableName && !isPgx && opensOnlySqlite(pass) {
 				continue
 			}
 
@@ -161,24 +162,32 @@ func check(pass *analysis.Pass, s *httpreq.Scope, isStrict bool) {
 	}
 }
 
-// sqlite is the import path of a driver of SQLite, or the name that sql.Open gets for one.
-var sqlite = regexp.MustCompile(`^"(?:[^" ]*[/-])?sqlite3?"$`)
+// drivers finds the kind of database in the import path of a driver, or in the name that sql.Open gets for one.
+var drivers = regexp.MustCompile(`^"(?:[^" ]*[/-])?(sqlite3?|pgx|pq|postgres(?:ql)?|cockroach(?:db)?|mysql|mariadb|mssql|sqlserver|oracle|godror)(?:/[^" ]*)?"$`)
 
-// namesSqlite reports a package that opens SQLite, which has no ON COMMIT DROP: the code there drops its temporary
-// tables by hand.
-func namesSqlite(pass *analysis.Pass) bool {
-	return slices.ContainsFunc(pass.Files, func(f *ast.File) bool {
-		isFound := false
+// opensOnlySqlite reports a package that names SQLite and no other database. SQLite has no ON COMMIT DROP: the code
+// there drops its temporary tables by hand. What a test opens says nothing of the package.
+func opensOnlySqlite(pass *analysis.Pass) bool {
+	hasSqlite, hasOther := false, false
+
+	for _, f := range pass.Files {
+		if typeutil.IsTestFile(pass, f) {
+			continue
+		}
 
 		ast.Inspect(f, func(n ast.Node) bool {
-			lit, ok := n.(*ast.BasicLit)
-			isFound = isFound || ok && sqlite.MatchString(lit.Value)
+			if lit, ok := n.(*ast.BasicLit); ok {
+				if found := drivers.FindStringSubmatch(lit.Value); found != nil {
+					isSqlite := strings.HasPrefix(found[1], "sqlite")
+					hasSqlite, hasOther = hasSqlite || isSqlite, hasOther || !isSqlite
+				}
+			}
 
-			return !isFound
+			return true
 		})
+	}
 
-		return isFound
-	})
+	return hasSqlite && !hasOther
 }
 
 // sentOn says where the declaration sends the batch that queue adds to: on a pool or in a transaction, or on a
@@ -317,7 +326,8 @@ func setsSession(query string) bool {
 
 var (
 	tempTable = regexp.MustCompile(`(?i)(?:^|;)\s*CREATE\s+(?:LOCAL\s+|GLOBAL\s+)?TEMP(?:ORARY)?\s+TABLE\b[^;]*`)
-	dropped   = regexp.MustCompile(`(?i)\bON\s+COMMIT\s+DROP\b`)
+	// Only SQLite reads WITHOUT ROWID, and it has no ON COMMIT DROP.
+	dropped = regexp.MustCompile(`(?i)\b(?:ON\s+COMMIT\s+DROP|WITHOUT\s+ROWID)\b`)
 )
 
 // makesTable reports a temporary table that outlives the transaction.

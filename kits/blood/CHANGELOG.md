@@ -18,7 +18,7 @@ All notable changes to the Blood kit (the Blood package `coding_kit` in `kits/bl
 
 ### Fixed
 The checks ran on 30 public repositories with 23,770 files of Blood, without a crash. These 9 reports were wrong, and are gone:
-- **`secret-type` reported a `secret_key` that a file only looks a secret up with,** `secrets.get(row.secret_key)`. There it is the name of one.
+- **`secret-type` reported a `secret_key` that a file only looks a secret up with,** `secrets.get(row.secret_key)`. There it is the name of one. In `valid_keys.contains(row.secret_key)` it is the key itself, which is still reported.
 - **`secret-in-code` reported a public key,** the path of a Windows program (`C:\…`, `\\server\…` or `AppsFolder\…`), and the key that the documentation of AWS shows, which ends in `EXAMPLE` or `EXAMPLEKEY`.
 - **`host-link` reported `check_csrf(origin, "https://$host")`,** which only compares the two. A function counts as such a check when its name starts with `check_`, `verify_`, `validate_` or `is_`, and has `csrf` or `origin` in it. So does `http.same_origin`.
 - **`weak-crypto` reported a SHA-1 for a secret in another arm of the `match`.** Only one arm runs. A secret in a block that has ended still counts, since the hash can get it through another variable.

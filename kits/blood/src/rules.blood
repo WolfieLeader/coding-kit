@@ -231,7 +231,8 @@ priv fn check_secret(code: [Token], file: [Token], i: u64, mut found: Vec<Report
     })
 }
 
-/// Whether the file uses a `secret_key` only to look a secret up: `secrets.get(row.secret_key)`. Then it is the name of one.
+/// Whether the file uses a `secret_key` only to look a secret up: `secrets.get(row.secret_key)`. Then it is the name of
+/// one. In `valid_keys.contains(row.secret_key)` it is the key itself.
 priv fn is_lookup_key(code: [Token], name: str) -> bool {
     if name != "secret_key" { return false }
     let is_used = false
@@ -240,8 +241,9 @@ priv fn is_lookup_key(code: [Token], name: str) -> bool {
         if !(code[i].kind is .Name) || !(text == name || text.contains(".$name")) || is_at(code, i + 1, ":") { continue }
         let is_argument = i > 1 && is_at(code, i - 1, "(") && is_at(code, i + 1, ")") && last_part(text) == name
         if !is_argument { return false }
-        match last_part(code[i - 2].text) {
-            "get" | "get_view" | "contains" | "contains_str" => {}
+        let call = code[i - 2].text
+        match (last_part(owner_of(call)), last_part(call)) {
+            ("secrets" | "secret_store" | "vault", "get" | "get_view" | "contains" | "contains_str") => {}
             _ => { return false }
         }
         is_used = true

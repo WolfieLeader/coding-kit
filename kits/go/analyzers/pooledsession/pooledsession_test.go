@@ -9,7 +9,7 @@ import (
 func TestAnalyzer(t *testing.T) {
 	t.Parallel()
 
-	analysistest.Run(t, analysistest.TestData(), Analyzer, "a", "duck", "lite")
+	analysistest.Run(t, analysistest.TestData(), Analyzer, "a", "duck", "lite", "litepg", "litepgx", "litetest")
 }
 
 // TestStrict also reads what runs on one connection that the code holds.
