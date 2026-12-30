@@ -14,7 +14,6 @@ const TYPESCRIPT_CONFIG = {
   style: "plain",
   schema: "zod",
   server: "hono",
-  database: "drizzle",
   rules: { "coding-kit/no-pooled-session-state": "error" },
 };
 
@@ -76,7 +75,7 @@ function ownReports({ stdout, stderr, code }: Output): Found[] {
 /** Oxlint with the kit's whole config, and Opengrep with its taint rules. */
 export async function typeScript(dir: string): Promise<Found[]> {
   const found = await Promise.all([
-    lintTypeScript(dir, TYPESCRIPT_CONFIG, false),
+    lintTypeScript(dir, TYPESCRIPT_CONFIG, { isOwn: false }),
     opengrep(dir, "typescript/coding-kit/opengrep/request-input.yaml"),
   ]);
   return found.flat();
@@ -163,11 +162,24 @@ export async function go(path: string): Promise<Found[]> {
   ];
 }
 
+/** Each release of the pre-alpha changes the package file and the lints, so another one fails far from the reason. */
+async function checkBloodVersion(): Promise<void> {
+  const installer = readFileSync(join(KITS, "blood/scripts/install-blood.sh"), "utf8");
+  const wanted = /^version=(.+)$/m.exec(installer)?.[1];
+  const { stdout } = await exec("blood", ["--version"]);
+  const version = /^blood (\S+)/.exec(stdout)?.[1];
+  if (version !== wanted)
+    throw new Error(
+      `This is Blood ${String(version)}, and the kit needs ${String(wanted)}: run sh kits/blood/scripts/install-blood.sh`,
+    );
+}
+
 /**
  * Blood's compiler and linter, and the kit's checks. `dir` is the Blood package that holds the cases.
  * A refused case never reaches the linter, so what the compiler refuses is reported and then left out.
  */
 export async function blood(dir: string): Promise<Found[]> {
+  await checkBloodVersion();
   const kit = join(dir, "../blood-kit");
   // A copy, because two runs in one Blood package stop each other, and `blood test` may run in the kit.
   for (const part of ["package.blood", "package.lock", "src"])

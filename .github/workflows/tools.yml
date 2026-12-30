@@ -6,6 +6,8 @@ on:
       - kits/repo/tools/**
       - kits/go/decisions.yaml
       - kits/python/decisions.yaml
+      - kits/rust/decisions.yaml
+      - kits/sql/squawk.yaml
       - .node-version
       - package.json
       - .github/workflows/tools.yml
@@ -15,6 +17,8 @@ on:
       - kits/repo/tools/**
       - kits/go/decisions.yaml
       - kits/python/decisions.yaml
+      - kits/rust/decisions.yaml
+      - kits/sql/squawk.yaml
       - .node-version
       - package.json
       - .github/workflows/tools.yml

@@ -1,16 +1,29 @@
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+} from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
+import { withSuiteLock } from "../kits/repo/verify/suite-lock.ts";
 import { type CodingKitConfigOptions, defineCodingKitConfig } from "../kits/typescript/coding-kit/src/index.ts";
 
 export type Repo = { readonly repo: string; readonly sha: string; readonly files: number };
-export type TypeScriptRepo = Repo & { readonly config: CodingKitConfigOptions };
-export type GoRepo = Repo & { readonly role: string; readonly modules: readonly string[] };
+/** `exclude`: files and folders that its own team would not lint, since a tool wrote them or they are copies. */
 export type SourceRepo = Repo & { readonly exclude?: readonly string[] };
+export type TypeScriptRepo = SourceRepo & { readonly config: CodingKitConfigOptions };
+export type GoRepo = Repo & { readonly role: string; readonly modules: readonly string[] };
 export type PythonRepo = SourceRepo;
 export type RustRepo = SourceRepo;
 
@@ -48,7 +61,7 @@ export const FILES = {
   },
   go: {
     total: REPOS.go.reduce((sum, repo) => sum + repo.files, 0),
-    // httperrortext returns before inspecting any file in a CLI.
+    // httperrortext returns before inspecting any file in a CLI. The other rules read them all.
     enabled: (rule: string) =>
       REPOS.go.reduce((sum, { files, role }) => (rule === "httperrortext" && role === "cli" ? sum : sum + files), 0),
   },
@@ -72,12 +85,39 @@ function checkoutDir({ repo, sha }: Repo, cache = CACHE): string {
 
 /** What `lint.ts` writes for each checkout of the kit: a Go binary of 13 MB, and an Oxlint config in each repository. */
 const BINARY_RE = /^coding-kit(?:-[0-9a-f]{8})?$/;
-const CONFIG_RE = /^oxlint\.corpus(?:-[0-9a-f]{8})?\.config\.mts$/;
+const CONFIG_RE = /^oxlint\.corpus(?:-[0-9a-f]{8}(?:-\d+)?)?\.config\.mts$/;
+/** A checkout, with the lock and the unfinished copies that a run which was killed leaves beside it. */
+const CHECKOUT_RE = /^([0-9a-f]{40})(\.(?:lock|tmp-).*)?$/;
+const DAY = 24 * 60 * 60 * 1000;
 /** Longer than any run, so nothing that another one still uses goes. A checkout that comes back writes its own again. */
-const LEFTOVER_AGE = 24 * 60 * 60 * 1000;
+const LEFTOVER_AGE = DAY;
+/** Another branch may pin another commit, so one that this branch doesn't know stays for a week after its last run. */
+const UNPINNED_AGE = 7 * DAY;
 
-/** Without this, each worktree that ever ran the corpus or the invariants keeps its binary. */
+function folders(path: string): string[] {
+  return readdirSync(path, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map(({ name }) => join(path, name));
+}
+
+/** Checkouts of commits that `repos.json` no longer names, and what killed runs left beside any checkout. */
+function pruneCheckouts(cache: string): void {
+  const pinned = new Set(ALL_REPOS.map((repo) => checkoutDir(repo, cache)));
+  for (const repo of folders(cache).flatMap(folders)) {
+    for (const name of readdirSync(repo)) {
+      const path = join(repo, name);
+      const [match, , leftover] = CHECKOUT_RE.exec(name) ?? [];
+      if (match === undefined || pinned.has(path)) continue;
+      const used = statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? Infinity;
+      const age = leftover === undefined ? UNPINNED_AGE : LEFTOVER_AGE;
+      if (used < Date.now() - age) rmSync(path, { recursive: true, force: true });
+    }
+  }
+}
+
+/** Without this, the cache keeps the binary of each worktree and every commit that was ever pinned. */
 export function pruneCache(cache = CACHE): void {
+  if (existsSync(cache)) pruneCheckouts(cache);
   const repos = ALL_REPOS.map((repo) => [checkoutDir(repo, cache), CONFIG_RE] as const);
   for (const [folder, leftover] of [[cache, BINARY_RE] as const, ...repos]) {
     if (!existsSync(folder)) continue;
@@ -89,27 +129,59 @@ export function pruneCache(cache = CACHE): void {
   }
 }
 
-/** The repository at its pinned commit, fetched once. */
+/** Long enough for another run to fetch the largest repository. */
+const CHECKOUT_WAIT = 10 * 60 * 1000;
+
+/**
+ * The repository at its pinned commit, fetched once, with nothing in it that an earlier run changed.
+ * Runs share the cache, so one at a time prepares a checkout, and a new one shows up only when it is whole.
+ */
 export async function checkout(repo: Repo): Promise<string> {
   const dir = checkoutDir(repo);
-  const git = (...args: string[]): Promise<{ readonly stdout: string }> => exec("git", ["-C", dir, ...args]);
-  // Git moves HEAD last, so a checkout that was cut off still has another one.
-  const head = await git("rev-parse", "HEAD").catch(() => undefined);
-  if (head?.stdout.trim() !== repo.sha) {
-    mkdirSync(dir, { recursive: true });
-    await git("init", "--quiet");
+  mkdirSync(dirname(dir), { recursive: true });
+  await withSuiteLock(
+    { name: `${repo.repo} checkout`, lockPath: `${dir}.lock`, timeoutMs: CHECKOUT_WAIT },
+    async () => {
+      // Git moves HEAD last, so a checkout that was cut off still has another one.
+      const head = await git(dir, "rev-parse", "HEAD").catch(() => undefined);
+      if (head?.stdout.trim() === repo.sha) await restore(dir);
+      else await fetchInto(dir, repo);
+      const now = new Date();
+      utimesSync(dir, now, now); // `pruneCache` reads when a checkout was last used.
+    },
+  );
+  return realpathSync(dir);
+}
+
+function git(dir: string, ...args: readonly string[]): Promise<{ readonly stdout: string }> {
+  return exec("git", ["-C", dir, ...args]);
+}
+
+/** Another run may be linting here, so its Oxlint config stays, and Git writes no file that is right already. */
+async function restore(dir: string): Promise<void> {
+  await git(dir, "reset", "--quiet", "--hard");
+  await git(dir, "clean", "--quiet", "-ffdx", "-e", "oxlint.corpus*.config.mts");
+}
+
+async function fetchInto(dir: string, { repo, sha }: Repo): Promise<void> {
+  const fresh = mkdtempSync(`${dir}.tmp-`);
+  try {
+    await git(fresh, "init", "--quiet");
     for (let attempt = 1; ; attempt += 1) {
       try {
-        await git("fetch", "--quiet", "--depth=1", `https://github.com/${repo.repo}`, repo.sha);
+        await git(fresh, "fetch", "--quiet", "--depth=1", `https://github.com/${repo}`, sha);
         break;
       } catch (error) {
         if (attempt === 3) throw error;
         await delay(250 * attempt);
       }
     }
-    await git("checkout", "--quiet", "--force", "FETCH_HEAD");
+    await git(fresh, "checkout", "--quiet", "--force", "FETCH_HEAD");
+    rmSync(dir, { recursive: true, force: true });
+    renameSync(fresh, dir);
+  } finally {
+    rmSync(fresh, { recursive: true, force: true });
   }
-  return realpathSync(dir);
 }
 
 function isExcluded(path: string, exclude: readonly string[]): boolean {

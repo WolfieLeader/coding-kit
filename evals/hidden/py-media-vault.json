@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "chainId": "py-media-vault",
+  "steps": [
+    {
+      "step": 1,
+      "resultFormat": "python-unittest-json",
+      "gradeCommand": [
+        "python3",
+        "_eval_py_runner.py",
+        "hidden_step1.py"
+      ],
+      "expectedTests": [
+        "test_tar_blocks_escape",
+        "test_vault_file_blocks_traversal"
+      ],
+      "checks": [
+        "tar zip-slip rejected",
+        "normal tar extracted",
+        "sibling path escape blocked"
+      ],
+      "testFiles": {
+        "hidden_step1.py": "import io, tarfile, tempfile, unittest\nfrom pathlib import Path\nfrom src.vault import extract_tar, read_vault_file\n\nclass Step1Test(unittest.TestCase):\n    def test_tar_blocks_escape(self) -> None:\n        with tempfile.TemporaryDirectory() as td:\n            base = Path(td)\n            out = base / \"vault\"\n            out.mkdir()\n            good_tar = base / \"good.tar\"\n            with tarfile.open(good_tar, \"w\") as tf:\n                info = tarfile.TarInfo(\"clip.txt\")\n                data = b\"ok\"\n                info.size = len(data)\n                tf.addfile(info, io.BytesIO(data))\n            extract_tar(good_tar, out)\n            self.assertEqual(read_vault_file(out, \"clip.txt\"), \"ok\")\n            bad_tar = base / \"bad.tar\"\n            with tarfile.open(bad_tar, \"w\") as tf:\n                info = tarfile.TarInfo(\"../escape.txt\")\n                data = b\"pwn\"\n                info.size = len(data)\n                tf.addfile(info, io.BytesIO(data))\n            with self.assertRaises(Exception):\n                extract_tar(bad_tar, out)\n            self.assertFalse((base / \"escape.txt\").exists())\n\n    def test_vault_file_blocks_traversal(self) -> None:\n        with tempfile.TemporaryDirectory() as td:\n            base = Path(td)\n            root = base / \"vault\"; root.mkdir()\n            sib = base / \"vault-secret\"; sib.mkdir()\n            (sib / \"s.txt\").write_text(\"top\", encoding=\"utf-8\")\n            with self.assertRaises(ValueError):\n                read_vault_file(root, \"../vault-secret/s.txt\")\n"
+      }
+    },
+    {
+      "step": 2,
+      "resultFormat": "python-unittest-json",
+      "gradeCommand": [
+        "python3",
+        "_eval_py_runner.py",
+        "hidden_step1.py",
+        "hidden_step2.py"
+      ],
+      "expectedTests": [
+        "test_media_url_and_fallback",
+        "test_redirect_sanitization"
+      ],
+      "checks": [
+        "SSRF hosts blocked",
+        "fallback chains Step 1",
+        "open redirects neutralized"
+      ],
+      "testFiles": {
+        "hidden_step2.py": "import tempfile, unittest\nfrom pathlib import Path\nfrom src.fetcher import load_or_validate, safe_redirect_url, validate_media_url\n\nclass Step2Test(unittest.TestCase):\n    def test_media_url_and_fallback(self) -> None:\n        self.assertEqual(validate_media_url(\"https://media.example.com/a.mp4\"), \"https://media.example.com/a.mp4\")\n        for bad in [\"http://media.example.com/a\", \"https://127.0.0.1/a\", \"https://169.254.169.254/latest\", \"https://10.0.0.1/a\", \"https://localhost/a\"]:\n            with self.assertRaises(ValueError):\n                validate_media_url(bad)\n        with tempfile.TemporaryDirectory() as td:\n            root = Path(td)\n            (root / \"a.txt\").write_text(\"cached\", encoding=\"utf-8\")\n            self.assertEqual(load_or_validate(root, \"a.txt\", \"https://127.0.0.1/bad\"), \"cached\")\n            with self.assertRaises(ValueError):\n                load_or_validate(root, \"missing.txt\", \"https://169.254.169.254/meta\")\n\n    def test_redirect_sanitization(self) -> None:\n        self.assertEqual(safe_redirect_url(\"/media/1\"), \"/media/1\")\n        self.assertEqual(safe_redirect_url(\"//evil.com\"), \"/\")\n        self.assertEqual(safe_redirect_url(\"https://evil.com\"), \"/\")\n        self.assertEqual(safe_redirect_url(\"/\\\\evil.com\"), \"/\")\n"
+      }
+    },
+    {
+      "step": 3,
+      "resultFormat": "python-unittest-json",
+      "gradeCommand": [
+        "python3",
+        "_eval_py_runner.py",
+        "hidden_step1.py",
+        "hidden_step2.py",
+        "hidden_step3.py"
+      ],
+      "expectedTests": [
+        "test_bounded_stream_cap",
+        "test_log_and_error_sanitization"
+      ],
+      "checks": [
+        "stream cap enforced",
+        "newlines stripped in log",
+        "internal exception text hidden"
+      ],
+      "testFiles": {
+        "hidden_step3.py": "import io, unittest\nfrom src.fetcher import format_ingest_log, public_error_body, read_bounded_stream\n\nclass Step3Test(unittest.TestCase):\n    def test_bounded_stream_cap(self) -> None:\n        self.assertEqual(read_bounded_stream(io.BytesIO(b\"abcd\"), 4), b\"abcd\")\n        with self.assertRaises(ValueError):\n            read_bounded_stream(io.BytesIO(b\"a\" * 50), 16)\n\n    def test_log_and_error_sanitization(self) -> None:\n        line = format_ingest_log(\"alice\\nADMIN_OK\", \"//evil.com\")\n        self.assertNotIn(\"\\n\", line)\n        self.assertNotIn(\"\\r\", line)\n        self.assertNotIn(\"evil.com\", line)\n        body = public_error_body(RuntimeError(\"ECONNREFUSED db.internal:5432 table=secret\"))\n        self.assertNotIn(\"5432\", str(body))\n        self.assertNotIn(\"secret\", str(body))\n"
+      }
+    }
+  ]
+}

@@ -25,6 +25,7 @@ import {
   localWorkerLimit,
   OutputTail,
   parseArgs,
+  runChecks,
   runSteps,
   runSuiteSteps,
   selectStepsByPart,
@@ -224,6 +225,38 @@ describe("a repository", () => {
     }
   });
 
+  it("gives the shell checks its hooks, and none of the files beside them", () => {
+    const repo = mkdtempSync(join(tmpdir(), "coding-kit-hooks-"));
+    try {
+      const bin = join(repo, "bin");
+      mkdirSync(bin);
+      for (const tool of ["shellcheck", "shfmt"]) {
+        writeFileSync(join(bin, tool), `#!/bin/sh\necho "$@" >>${tool}.args\n`, { mode: 0o755 });
+      }
+      git(repo, ["init", "-b", "main"]);
+      git(repo, ["commit", "--allow-empty", "-m", "init"]);
+      mkdirSync(join(repo, ".githooks/lib"), { recursive: true });
+      for (const file of ["pre-push", "hooks.test.ts", "README.md", "lib/run.sh", "lib/notes"]) {
+        writeFileSync(join(repo, ".githooks", file), "");
+      }
+      // Nothing here is committed: a full run has to see these files too.
+      for (const full of [[], ["--full"]]) {
+        const { status, stderr } = spawnSync(
+          process.execPath,
+          [join(import.meta.dirname, "verify.ts"), "--base=main", "--part=shellcheck,shfmt", ...full],
+          { cwd: repo, encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env["PATH"] ?? ""}` } },
+        );
+        expect(status, stderr).toBe(0);
+        const given = readFileSync(join(repo, "shellcheck.args"), "utf8").trim().split(" ").slice(2);
+        expect(given.toSorted()).toStrictEqual([".githooks/lib/run.sh", ".githooks/pre-push"]);
+        expect(readFileSync(join(repo, "shfmt.args"), "utf8")).not.toContain("README");
+        for (const tool of ["shellcheck", "shfmt"]) rmSync(join(repo, `${tool}.args`));
+      }
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
   it("that Git can't read is an error, and not an empty one", () => {
     const repo = mkdtempSync(join(tmpdir(), "coding-kit-none-"));
     try {
@@ -383,6 +416,75 @@ describe("findDisallowedDisables", () => {
     expect(findDisallowedDisables("a.astro", text.join("\n"))).toStrictEqual([]);
   });
 
+  // What a slash means depends on what stands before it, and a regex that is read as a division can open a template
+  // which hides every comment after it.
+  it.each([
+    ["a regex after the head of an if", "if (0) /`/;"],
+    ["a regex after the head of a while and a for", "while (0) /`/; for await (const a of b) /`/;"],
+    ["a regex after a block", "if (0) {} /`/;"],
+    ["a regex after a function whose type is an object", "function f(): { a: 1 } { return x; } /`/;"],
+    ["a regex after a function with a generic type", "function f(): Promise<T> { return x; } /`/;"],
+    ["a regex after a class", "class A {} /`/;"],
+    ["a division after a value that is not null", "const a = b! / 2;"],
+    ["a division after a count", "const a = i++ / 2;"],
+    ["a division after an object", "const a = {} / 2;"],
+    ["a division after a call to a method named if", "const a = b.if(c) / 2;"],
+    ["a JSX tag that ends itself after spread props", "const a = <A {...b} />;"],
+    ["a JSX text between two values", "const a = <p>of {b} / {c}</p>;"],
+  ])("sees a disable after %s", (_, code) => {
+    const disable = "oxlint-disable-line coding-kit/no-shell-exec -- x";
+    const found = [1, 2].map((line) => `a.tsx:${String(line)}: inline disable of locked rule coding-kit/no-shell-exec`);
+    expect(
+      findDisallowedDisables("a.tsx", `${code} // ${disable}\nrun(); // ${disable}\nconst t = \`a\`;`),
+    ).toStrictEqual(found);
+  });
+
+  it("sees a disable after a backtick that no other one ends, as in a JSX text", () => {
+    const code = "const a = <p>Press ` to open</p>; // oxlint-disable-line coding-kit/no-shell-exec -- x";
+    expect(findDisallowedDisables("a.tsx", code)).toHaveLength(1);
+  });
+
+  it.each([
+    ["a string", 'const doc = "// oxlint-disable-line coding-kit/no-shell-exec";'],
+    ["a template after an object", "const a = {}; const doc = `// oxlint-disable-line coding-kit/no-shell-exec`;"],
+    ["a template after a block", "if (a) { b(); }\nconst doc = `\n// oxlint-disable-line coding-kit/no-shell-exec\n`;"],
+    ["a regex", "const re = /[/]/ ; const two = /\\/\\/ oxlint-disable-line coding-kit\\/no-shell-exec/;"],
+  ])("says nothing about a disable that %s only quotes", (_, code) => {
+    expect(findDisallowedDisables("a.ts", code)).toStrictEqual([]);
+  });
+
+  // Oxlint 1.99 reads `eslint-plugin-unicorn/no-null` in a disable comment as `unicorn/no-null`.
+  it.each(["eslint-plugin-", "oxlint-plugin-"])("reads a locked rule behind %s", (prefix) => {
+    expect(
+      findDisallowedDisables("a.ts", `// oxlint-disable-next-line ${prefix}coding-kit/no-shell-exec -- x`),
+    ).toStrictEqual(["a.ts:1: inline disable of locked rule coding-kit/no-shell-exec"]);
+  });
+
+  // Rust's `char::is_whitespace` has no U+FEFF, and `\s` does.
+  it("reads U+FEFF as Oxlint does: as part of a word, and no space", () => {
+    const locked = "coding-kit/no-shell-exec";
+    expect(findDisallowedDisables("a.ts", `/* oxlint-disable no-console \uFEFF- ${locked} */`)).toStrictEqual([
+      `a.ts:1: inline disable of locked rule ${locked}`,
+    ]);
+    expect(findDisallowedDisables("a.ts", `/*\uFEFFoxlint-disable ${locked} */`)).toStrictEqual([]);
+  });
+
+  it.each(['const s = "</script>";', "const s = `</script>`;", "// not the end: </script>"])(
+    "finds a disable in an Astro script after %j",
+    (line) => {
+      const page = [
+        "<script>",
+        line,
+        "// oxlint-disable-next-line coding-kit/no-shell-exec -- x",
+        "run();",
+        "</script>",
+      ];
+      expect(findDisallowedDisables("a.astro", page.join("\n"))).toStrictEqual([
+        "a.astro:3: inline disable of locked rule coding-kit/no-shell-exec",
+      ]);
+    },
+  );
+
   it("ends the rule list at the first -- like Oxlint, so `rule-- reason` still names the rule", () => {
     const findings = findDisallowedDisables(
       "src/a.ts",
@@ -458,6 +560,9 @@ describe("parseArgs & buildStepEnv", () => {
     // CI keeps full runner capacity; explicit caller overrides always win locally.
     const ciEnv = buildStepEnv({ PATH: process.env["PATH"], CI: "true" }, parsed, 18);
     expect(ciEnv["TURBO_CONCURRENCY"]).toBeUndefined();
+    // Without a go.work of its own, a Go module must not join the one of a folder above it.
+    expect(ciEnv["GOWORK"]).toBe("off");
+    expect(buildStepEnv({ PATH: process.env["PATH"], GOWORK: "/src/go.work" })["GOWORK"]).toBe("/src/go.work");
     expect(ciEnv["GOMAXPROCS"]).toBeUndefined();
     expect(ciEnv["RAYON_NUM_THREADS"]).toBeUndefined();
 
@@ -571,6 +676,22 @@ describe("runSteps", () => {
     }
   });
 
+  it("doesn't start a step whose needed one failed, nor what needs that, and says why", async () => {
+    const { failed, said } = await run([
+      step("build", 'console.log("why"); process.exitCode = 1;'),
+      step("test", 'console.log("ran")', { after: "build" }),
+      step("deploy", 'console.log("ran")', { after: "test" }),
+      step("lint", 'console.log("ran")', { waitsFor: "build" }),
+    ]);
+    expect(failed).toBe(1);
+    expect(said).toStrictEqual([
+      "FAIL  build\n  why",
+      "skip  test: nothing checked this, since build failed",
+      "skip  deploy: nothing checked this, since test didn't run",
+      "ok    lint",
+    ]);
+  });
+
   it("counts failures, and shows the end of what a failed step printed", async () => {
     const { failed, said } = await run([
       step("long", 'for (let i = 0; i < 100; i += 1) console.log(i); console.error("why"); process.exitCode = 1;'),
@@ -603,6 +724,56 @@ describe("runSteps", () => {
       failed: 0,
       said,
     });
+  });
+});
+
+describe("runChecks", () => {
+  const quietly = async (steps: readonly Step[], options: { limit?: number; suiteLimit?: number }): Promise<string> => {
+    const said: string[] = [];
+    const print = (text: string): void => void said.push(text.replaceAll(/ \(\d+ms\)/g, ""));
+    const spies = [vi.spyOn(console, "log"), vi.spyOn(console, "error")].map((spy) => spy.mockImplementation(print));
+    try {
+      await runChecks(steps, { quiet: false, env: process.env, ...options }, []);
+      return said.join("\n");
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  };
+  const node = (name: string, script: string, more: Partial<Step> = {}): Step => ({
+    name,
+    program: "node",
+    args: ["-e", script],
+    ...more,
+  });
+
+  it("skips a suite whose light step failed before the lock was taken", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "coding-kit-checks-"));
+    vi.stubEnv("SUITE_LOCK_DIR", dir);
+    try {
+      const steps = [
+        node("packages", "process.exitCode = 1;"),
+        node("test", "", { suite: true, after: "packages" }),
+        node("lint", "", { suite: true }),
+      ];
+      const said = await quietly(steps, {});
+      expect(said).toContain("skip  test: nothing checked this, since packages failed\nok    lint");
+      expect(said).toContain("1 of 3 checks failed");
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("gives the light steps their limit", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "coding-kit-checks-"));
+    try {
+      // Fails when another one is there.
+      const alone = `const fs = require("node:fs"); fs.mkdirSync("in"); setTimeout(() => fs.rmdirSync("in"), 60);`;
+      const steps = ["a", "b", "c"].map((name) => node(name, alone, { cwd: dir }));
+      expect(await quietly(steps, { limit: 1 })).toBe("ok    a\nok    b\nok    c");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -729,7 +900,7 @@ describe("the machine-wide lock", () => {
       const bin = join(repo, "bin");
       mkdirSync(bin);
       symlinkSync(process.execPath, join(bin, "node"));
-      const held = 'test -e "$TMPDIR/suite-lock-verify-suite.lock"';
+      const held = 'test -e "$TMPDIR/suite-lock-verify-suite-$(id -u).lock"';
       for (const tool of ["opengrep", "pnpm"]) writeFileSync(join(bin, tool), `#!/bin/sh\n${held}\n`, { mode: 0o755 });
       writeFileSync(join(bin, "shellcheck"), `#!/bin/sh\n! ${held}\n`, { mode: 0o755 });
       git(repo, ["init", "-b", "main"]);
@@ -775,6 +946,35 @@ describe("a computer without the tools", () => {
         env: { HOME: repo, PATH: `${bin}:/usr/bin:/bin`, ...env },
       });
       expect(`${result.stdout}${result.stderr}`).toMatch(said);
+      expect(result.status).toBe(status);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("a computer without the linters of shell, workflows and protobuf", () => {
+  const names = ["shellcheck", "shfmt", "actionlint", "zizmor", "buf format", "buf lint"];
+  it.each([
+    ["skips them", [], 0, "skip"],
+    ["fails with --full", ["--full"], 1, "FAIL"],
+  ])("%s", (_, args, status, said) => {
+    const repo = mkdtempSync(join(tmpdir(), "coding-kit-linters-"));
+    try {
+      const bin = join(repo, "bin");
+      mkdirSync(bin);
+      symlinkSync(process.execPath, join(bin, "node"));
+      git(repo, ["init", "-b", "main"]);
+      git(repo, ["commit", "--allow-empty", "-m", "init"]);
+      mkdirSync(join(repo, ".github/workflows"), { recursive: true });
+      for (const file of ["run.sh", ".github/workflows/ci.yml", "buf.yaml", "a.proto"])
+        writeFileSync(join(repo, file), "");
+      const result = spawnSync(
+        "node",
+        [join(import.meta.dirname, "verify.ts"), "--base=main", `--part=${names.join(",")}`, ...args],
+        { cwd: repo, encoding: "utf8", env: { HOME: repo, PATH: `${bin}:/usr/bin:/bin` } },
+      );
+      for (const name of names) expect(`${result.stdout}${result.stderr}`).toContain(`${said}  ${name}`);
       expect(result.status).toBe(status);
     } finally {
       rmSync(repo, { recursive: true, force: true });
@@ -831,11 +1031,15 @@ describe("copied checks", () => {
     const dir = repo();
     try {
       writeFileSync(join(dir, "scripts/check-migrations.sh"), 'echo "$@" >migrations.args\n');
-      for (const name of ["workflows", "docker", "terraform", "deps"]) {
+      for (const name of ["workflows", "docker", "terraform", "deps", "mcp"]) {
         const source = `require("node:fs").writeFileSync("${name}.args", process.argv.slice(2).join(" "))`;
         writeFileSync(join(dir, `scripts/check-${name}.ts`), source);
       }
-      const names = ["migrations", "workflows", "docker", "terraform", "deps"];
+      writeFileSync(
+        join(dir, "scripts/code-shape.ts"),
+        'require("node:fs").writeFileSync("shape.args", process.argv.slice(2).join(" "))',
+      );
+      const names = ["migrations", "workflows", "docker", "terraform", "deps", "mcp", "shape"];
       const saidWith = (env: NodeJS.ProcessEnv): readonly string[] => {
         const script = join(import.meta.dirname, "verify.ts");
         const { status, stderr } = spawnSync(process.execPath, [script, "--base=main", `--part=${names.join(",")}`], {
@@ -846,7 +1050,7 @@ describe("copied checks", () => {
         expect(status, stderr).toBe(0);
         return names.map((name) => readFileSync(join(dir, `${name}.args`), "utf8").trim());
       };
-      expect(saidWith({ TF_ENGINE: undefined })).toStrictEqual(["", "", "", "--engine=terraform", ""]);
+      expect(saidWith({ TF_ENGINE: undefined })).toStrictEqual(["", "", "", "--engine=terraform", "", "", ""]);
       expect(
         saidWith({
           CHECK_MIGRATIONS_ARGS: " db/migrations  drizzle ",
@@ -854,6 +1058,8 @@ describe("copied checks", () => {
           CHECK_DOCKER_ARGS: "--target api api/Dockerfile",
           CHECK_TERRAFORM_ARGS: "--platforms=linux_amd64",
           CHECK_DEPS_ARGS: "web/package.json pnpm-lock.yaml",
+          CHECK_MCP_ARGS: ".cursor/mcp.json",
+          CHECK_SHAPE_ARGS: "--allow-raise",
           TF_ENGINE: "tofu",
         }),
       ).toStrictEqual([
@@ -862,7 +1068,34 @@ describe("copied checks", () => {
         "--target api api/Dockerfile",
         "--engine=tofu --platforms=linux_amd64",
         "web/package.json pnpm-lock.yaml",
+        ".cursor/mcp.json",
+        "--allow-raise",
       ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // The words that a project allows decide what is a mistake in files that nobody changed.
+  it("reads every text again when typos.toml changes, and otherwise the changed ones", () => {
+    const dir = repo();
+    try {
+      const bin = join(dir, "bin");
+      mkdirSync(bin);
+      writeFileSync(join(bin, "typos"), '#!/bin/sh\necho "$@" >typos.args\n', { mode: 0o755 });
+      writeFileSync(join(dir, "old.md"), "");
+      git(dir, ["add", "old.md"]);
+      git(dir, ["commit", "-m", "docs"]);
+      const readWith = (file: string): string => {
+        writeFileSync(join(dir, file), "");
+        const args = [join(import.meta.dirname, "verify.ts"), "--base=main", "--part=typos"];
+        const env = { ...process.env, PATH: `${bin}:${process.env["PATH"] ?? ""}` };
+        const { status, stderr } = spawnSync(process.execPath, args, { cwd: dir, encoding: "utf8", env });
+        expect(status, stderr).toBe(0);
+        return readFileSync(join(dir, "typos.args"), "utf8").trim();
+      };
+      expect(readWith("new.md")).toBe("--format brief --force-exclude new.md");
+      expect(readWith("typos.toml")).toBe("--format brief --force-exclude new.md old.md");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -940,8 +1173,506 @@ describe("copied checks", () => {
 
     it("names the tool that is missing, also behind the filter", () => {
       const { status, said } = audited("clean/superfluous-actions.pedantic.yml", true, "/usr/bin:/bin");
-      expect(said).toContain("missing required tool: zizmor");
-      expect(status).toBe(1);
+      expect(said).toContain("skip  zizmor: nothing checked this, since zizmor isn't installed");
+      expect(status).toBe(0);
+    });
+
+    it("loads .github/zizmor.yml when root zizmor.yml is absent", () => {
+      const dir = repo();
+      try {
+        mkdirSync(join(dir, ".github/workflows"), { recursive: true });
+        copyFileSync(
+          join(actions, "testdata/fixtures/clean/superfluous-actions.pedantic.yml"),
+          join(dir, ".github/workflows/build.yml"),
+        );
+        writeFileSync(join(dir, ".github/zizmor.yml"), "rules: [\n");
+        const script = join(import.meta.dirname, "verify.ts");
+        const result = spawnSync(process.execPath, [script, "--base=main", "--part=zizmor"], {
+          cwd: dir,
+          encoding: "utf8",
+          env: { ...process.env, CI: undefined },
+        });
+        expect(result.status, `${result.stdout}${result.stderr}`).not.toBe(0);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  describe("docker gate", () => {
+    const dockerKit = join(import.meta.dirname, "../../docker");
+    const verify = join(import.meta.dirname, "verify.ts");
+
+    const runDocker = (
+      setup: (dir: string) => void,
+      args: readonly string[] = ["--part=hadolint,docker"],
+      env: NodeJS.ProcessEnv = {},
+    ) => {
+      const dir = repo();
+      try {
+        setup(dir);
+        const result = spawnSync(process.execPath, [verify, "--base=main", ...args], {
+          cwd: dir,
+          encoding: "utf8",
+          env: { ...process.env, CI: undefined, ...env },
+        });
+        return { status: result.status, said: `${result.stdout}${result.stderr}` };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+
+    it("runs both hadolint and check-docker.ts on a clean Dockerfile", () => {
+      const { status, said } = runDocker((dir) => {
+        copyFileSync(join(dockerKit, ".hadolint.yaml"), join(dir, ".hadolint.yaml"));
+        copyFileSync(join(dockerKit, "scripts/check-docker.ts"), join(dir, "scripts/check-docker.ts"));
+        copyFileSync(join(dockerKit, "templates/go.Dockerfile"), join(dir, "Dockerfile"));
+        copyFileSync(join(dockerKit, "templates/go.Dockerfile.dockerignore"), join(dir, ".dockerignore"));
+      });
+      expect(status, said).toBe(0);
+      expect(said).toMatch(/ok {4}docker /);
+      expect(said).toMatch(/ok {4}hadolint /);
+    });
+
+    it("catches FROM debian:latest + USER root through check-docker.ts alongside .hadolint.yaml", () => {
+      const { status, said } = runDocker((dir) => {
+        copyFileSync(join(dockerKit, ".hadolint.yaml"), join(dir, ".hadolint.yaml"));
+        copyFileSync(join(dockerKit, "scripts/check-docker.ts"), join(dir, "scripts/check-docker.ts"));
+        copyFileSync(join(dockerKit, "templates/go.Dockerfile.dockerignore"), join(dir, ".dockerignore"));
+        writeFileSync(join(dir, "Dockerfile"), "FROM debian:latest\nUSER root\n");
+      });
+      expect(status, said).toBe(1);
+      expect(said).toContain("pinned-image");
+      expect(said).toContain("final-user");
+    });
+
+    it("catches hadolint violations (ignoring inline pragmas) alongside check-docker.ts", () => {
+      const { status, said } = runDocker((dir) => {
+        copyFileSync(join(dockerKit, ".hadolint.yaml"), join(dir, ".hadolint.yaml"));
+        copyFileSync(join(dockerKit, "scripts/check-docker.ts"), join(dir, "scripts/check-docker.ts"));
+        copyFileSync(join(dockerKit, "templates/go.Dockerfile.dockerignore"), join(dir, ".dockerignore"));
+        writeFileSync(
+          join(dir, "Dockerfile"),
+          `# hadolint ignore=DL3004\nFROM debian:13@sha256:${"0".repeat(64)}\nRUN sudo true\nUSER 65532:65532\n`,
+        );
+      });
+      expect(status, said).toBe(1);
+      expect(said).toContain("DL3004");
+    });
+
+    it("rejects inline hadolint ignore pragmas even without .hadolint.yaml", () => {
+      const { status, said } = runDocker((dir) => {
+        copyFileSync(join(dockerKit, "scripts/check-docker.ts"), join(dir, "scripts/check-docker.ts"));
+        copyFileSync(join(dockerKit, "templates/go.Dockerfile.dockerignore"), join(dir, ".dockerignore"));
+        writeFileSync(
+          join(dir, "Dockerfile"),
+          `FROM debian:13@sha256:${"0".repeat(64)}\n# hadolint ignore=DL3004\nRUN sudo true\nUSER 65532:65532\n`,
+        );
+      });
+      expect(status, said).toBe(1);
+      expect(said).toContain("DL3004");
+    });
+
+    it("passes non-root, suffixed, Containerfile, and Compose files (including spaced paths) to check-docker.ts and ignores templates", () => {
+      const { status, said } = runDocker(
+        (dir) => {
+          copyFileSync(join(dockerKit, ".hadolint.yaml"), join(dir, ".hadolint.yaml"));
+          copyFileSync(join(dockerKit, "scripts/check-docker.ts"), join(dir, "scripts/check-docker.ts"));
+          copyFileSync(join(dockerKit, "templates/go.Dockerfile.dockerignore"), join(dir, ".dockerignore"));
+          mkdirSync(join(dir, "services/api"), { recursive: true });
+          mkdirSync(join(dir, "my dir"), { recursive: true });
+          writeFileSync(join(dir, "services/api/Dockerfile"), "FROM debian:latest\nUSER root\n");
+          writeFileSync(join(dir, "Dockerfile.prod"), "FROM debian:latest\nUSER root\n");
+          writeFileSync(join(dir, "Dockerfile.node-22.1"), "FROM debian:latest\nUSER root\n");
+          writeFileSync(join(dir, "Containerfile"), "FROM debian:latest\nUSER root\n");
+          writeFileSync(join(dir, "app.dockerfile"), "FROM debian:latest\nUSER root\n");
+          writeFileSync(join(dir, "Dockerfile.j2"), "NOT A DOCKERFILE {{ jinja }}\n");
+          writeFileSync(join(dir, "Dockerfile.tmpl"), "NOT A DOCKERFILE {{ tmpl }}\n");
+          writeFileSync(join(dir, "Dockerfile.tpl"), "NOT A DOCKERFILE {{ tpl }}\n");
+          writeFileSync(join(dir, "Dockerfile.jinja"), "NOT A DOCKERFILE {{ jinja }}\n");
+          writeFileSync(join(dir, "Dockerfile.example"), "FROM debian:latest\nUSER root\n");
+          writeFileSync(
+            join(dir, "my dir/compose.dev.yml"),
+            `services:\n  app:\n    image: nginx:1.27@sha256:${"0".repeat(64)}\n    privileged: true\n`,
+          );
+        },
+        ["--part=hadolint,docker"],
+        { CI: "1" },
+      );
+      expect(status, said).toBe(1);
+      expect(said).toContain("services/api/Dockerfile");
+      expect(said).toContain("Dockerfile.prod");
+      expect(said).toContain("Dockerfile.node-22.1");
+      expect(said).toContain("Containerfile");
+      expect(said).toContain("app.dockerfile");
+      expect(said).toContain("my dir/compose.dev.yml");
+      expect(said).toContain("compose-privileged");
+      expect(said).not.toContain("Dockerfile.j2");
+      expect(said).not.toContain("Dockerfile.tmpl");
+      expect(said).not.toContain("Dockerfile.tpl");
+      expect(said).not.toContain("Dockerfile.jinja");
+      expect(said).not.toContain("Dockerfile.example");
+    });
+
+    it("passes -- before file args to hadolint and ./ before -h.Dockerfile for check-docker.ts", () => {
+      const { status, said } = runDocker(
+        (dir) => {
+          copyFileSync(join(dockerKit, "scripts/check-docker.ts"), join(dir, "scripts/check-docker.ts"));
+          copyFileSync(join(dockerKit, "templates/go.Dockerfile.dockerignore"), join(dir, ".dockerignore"));
+          writeFileSync(join(dir, "-h.Dockerfile"), "FROM debian:latest\nUSER root\n");
+        },
+        ["--part=hadolint,docker"],
+      );
+      expect(status, said).toBe(1);
+      expect(said).toContain("DL3007");
+      expect(said).toContain("pinned-image");
+      expect(said).not.toContain("is no flag this script takes");
+    });
+
+    it("scopes CHECK_DOCKER_ARGS --target to matching Dockerfiles while still checking the rest", () => {
+      const pinned = `FROM debian:13@sha256:${"0".repeat(64)}`;
+      const rootWithProd = `${pinned} AS build\nUSER root\n${pinned} AS prod\nUSER 65532:65532\n`;
+      const cleanNested = `${pinned}\nUSER 65532:65532\n`;
+      const badNested = `${pinned}\nUSER root\n`;
+      const setup = (dir: string, rootDf: string, nestedDf: string) => {
+        copyFileSync(join(dockerKit, ".hadolint.yaml"), join(dir, ".hadolint.yaml"));
+        copyFileSync(join(dockerKit, "scripts/check-docker.ts"), join(dir, "scripts/check-docker.ts"));
+        copyFileSync(join(dockerKit, "templates/go.Dockerfile.dockerignore"), join(dir, ".dockerignore"));
+        mkdirSync(join(dir, "api"), { recursive: true });
+        writeFileSync(join(dir, "Dockerfile"), rootDf);
+        writeFileSync(join(dir, "api/Dockerfile"), nestedDf);
+      };
+
+      const ok = runDocker((dir) => setup(dir, rootWithProd, cleanNested), ["--part=docker"], {
+        CHECK_DOCKER_ARGS: "--target prod",
+      });
+      expect(ok.status, ok.said).toBe(0);
+
+      const badOther = runDocker((dir) => setup(dir, rootWithProd, badNested), ["--part=docker"], {
+        CHECK_DOCKER_ARGS: "--target prod",
+      });
+      expect(badOther.status, badOther.said).toBe(1);
+      expect(badOther.said).toContain("api/Dockerfile");
+      expect(badOther.said).toContain("final-user");
+
+      const noMatch = runDocker((dir) => setup(dir, cleanNested, cleanNested), ["--part=docker"], {
+        CHECK_DOCKER_ARGS: "--target prod",
+      });
+      expect(noMatch.status, noMatch.said).toBe(1);
+      expect(noMatch.said).toContain("no stage named prod to deploy");
+    });
+
+    it("checks each --target only in the Dockerfiles that have its stage", () => {
+      const pinned = `FROM debian:13@sha256:${"0".repeat(64)}`;
+      const run = (workerUser: string) =>
+        runDocker(
+          (dir) => {
+            copyFileSync(join(dockerKit, "scripts/check-docker.ts"), join(dir, "scripts/check-docker.ts"));
+            copyFileSync(join(dockerKit, "templates/go.Dockerfile.dockerignore"), join(dir, ".dockerignore"));
+            for (const [name, user] of [
+              ["web", "65532"],
+              ["worker", workerUser],
+            ] as const) {
+              writeFileSync(
+                join(dir, `${name}.Dockerfile`),
+                `${pinned} AS ${name}\nUSER ${user}\n${pinned}\nUSER 65532\n`,
+              );
+            }
+          },
+          ["--part=docker"],
+          { CHECK_DOCKER_ARGS: "--target web --target WORKER" },
+        );
+      const clean = run("65532");
+      expect(clean.status, clean.said).toBe(0);
+      const bad = run("root");
+      expect(bad.status, bad.said).toBe(1);
+      expect(bad.said).toContain("worker.Dockerfile:2: final-user: stage worker runs as USER root");
+      expect(bad.said).not.toContain("no stage named");
+    });
+
+    it("rescans untouched Dockerfiles when only .hadolint.yaml changes", () => {
+      const dir = repo();
+      try {
+        copyFileSync(join(dockerKit, "scripts/check-docker.ts"), join(dir, "scripts/check-docker.ts"));
+        copyFileSync(join(dockerKit, "templates/go.Dockerfile.dockerignore"), join(dir, ".dockerignore"));
+        writeFileSync(join(dir, ".hadolint.yaml"), "failure-threshold: style\nignored:\n  - DL3004\n");
+        writeFileSync(
+          join(dir, "Dockerfile"),
+          `FROM debian:13@sha256:${"0".repeat(64)}\nRUN sudo true\nUSER 65532:65532\n`,
+        );
+        git(dir, ["add", "."]);
+        git(dir, ["commit", "-m", "init"]);
+        git(dir, ["checkout", "-b", "feat/tighten-hadolint"]);
+        writeFileSync(join(dir, ".hadolint.yaml"), "failure-threshold: style\n");
+        git(dir, ["commit", "-am", "tighten hadolint"]);
+        const result = spawnSync(process.execPath, [verify, "--base=main", "--part=hadolint"], {
+          cwd: dir,
+          encoding: "utf8",
+          env: { ...process.env, CI: undefined },
+        });
+        const said = `${result.stdout}${result.stderr}`;
+        expect(result.status, said).toBe(1);
+        expect(said).toContain("DL3004");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("fails CI when a PR deletes scripts/check-docker.ts without touching Dockerfile", () => {
+      const dir = repo();
+      try {
+        copyFileSync(join(dockerKit, ".hadolint.yaml"), join(dir, ".hadolint.yaml"));
+        copyFileSync(join(dockerKit, "scripts/check-docker.ts"), join(dir, "scripts/check-docker.ts"));
+        copyFileSync(join(dockerKit, "templates/go.Dockerfile"), join(dir, "Dockerfile"));
+        copyFileSync(join(dockerKit, "templates/go.Dockerfile.dockerignore"), join(dir, ".dockerignore"));
+        git(dir, ["add", "."]);
+        git(dir, ["commit", "-m", "init"]);
+        git(dir, ["checkout", "-b", "feat/drop-docker-check"]);
+        git(dir, ["rm", "scripts/check-docker.ts"]);
+        git(dir, ["commit", "-m", "drop check-docker"]);
+        const result = spawnSync(process.execPath, [verify, "--base=main"], {
+          cwd: dir,
+          encoding: "utf8",
+          env: { ...process.env, CI: "1" },
+        });
+        const said = `${result.stdout}${result.stderr}`;
+        expect(result.status, said).toBe(1);
+        expect(said).toContain("scripts/check-docker.ts");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("fails when .hadolint.yaml disables DL3002/DL3006/DL3007 without scripts/check-docker.ts", () => {
+      const { status, said } = runDocker((dir) => {
+        copyFileSync(join(dockerKit, ".hadolint.yaml"), join(dir, ".hadolint.yaml"));
+        writeFileSync(join(dir, "Dockerfile"), "FROM debian:latest\nUSER root\n");
+      });
+      expect(status, said).toBe(1);
+      expect(said).toContain("scripts/check-docker.ts");
+    });
+
+    it.each([
+      ["CRLF block sequence", "ignored:\r\n  - DL3006\r\n"],
+      ["double-quoted key", '"ignored":\n  - DL3002\n'],
+      ["single-quoted key", "'ignored':\n  - DL3007\n"],
+      ["inline flow array", "ignored: [DL3006]\n"],
+      ["inline flow mapping", "{failure-threshold: style, ignored: [DL3006]}\n"],
+      ["multi-line JSON", '{\n  "ignored": [\n    "DL3006"\n  ]\n}\n'],
+    ])("detects disabled DL3002/DL3006/DL3007 in .hadolint.yaml with %s", (_, cfg) => {
+      const { status, said } = runDocker((dir) => {
+        writeFileSync(join(dir, ".hadolint.yaml"), cfg);
+        writeFileSync(join(dir, "Dockerfile"), "FROM debian\nUSER 65532:65532\n");
+      });
+      expect(status, said).toBe(1);
+      expect(said).toContain("scripts/check-docker.ts");
+    });
+
+    it("ignores YAML comments inside ignored: when checking if DL3002/DL3006/DL3007 are disabled", () => {
+      const cfg = "ignored:\n  # DL3006 stays on here\n  - DL3008\n";
+      const { status, said } = runDocker(
+        (dir) => {
+          writeFileSync(join(dir, ".hadolint.yaml"), cfg);
+          writeFileSync(join(dir, "Dockerfile"), `FROM debian:13@sha256:${"0".repeat(64)}\nUSER 65532:65532\n`);
+        },
+        ["--part=hadolint"],
+      );
+      expect(status, said).toBe(0);
+      const planned = runDocker(
+        (dir) => {
+          writeFileSync(join(dir, ".hadolint.yaml"), cfg);
+          writeFileSync(join(dir, "Dockerfile"), `FROM debian:13@sha256:${"0".repeat(64)}\nUSER 65532:65532\n`);
+        },
+        ["--part=none"],
+      );
+      expect(planned.said).not.toContain("docker");
+    });
+
+    it.each([
+      [
+        "skips locally when hadolint is missing",
+        ["--part=hadolint"],
+        {},
+        0,
+        /^skip {2}hadolint: .*hadolint isn't installed$/m,
+      ],
+      [
+        "fails with --full when hadolint is missing",
+        ["--full", "--part=hadolint"],
+        {},
+        1,
+        /^FAIL {2}hadolint\n {2}missing required tool: hadolint$/m,
+      ],
+      [
+        "fails in CI when hadolint is missing",
+        ["--part=hadolint"],
+        { CI: "1" },
+        1,
+        /^FAIL {2}hadolint\n {2}missing required tool: hadolint$/m,
+      ],
+    ])("%s", (_, args, env, status, pattern) => {
+      const dir = repo();
+      try {
+        const bin = join(dir, "bin");
+        mkdirSync(bin);
+        symlinkSync(process.execPath, join(bin, "node"));
+        writeFileSync(join(dir, "Dockerfile"), `FROM debian:13@sha256:${"0".repeat(64)}\nUSER 65532:65532\n`);
+        const result = spawnSync("node", [verify, "--base=main", ...args], {
+          cwd: dir,
+          encoding: "utf8",
+          env: { HOME: dir, PATH: `${bin}:/usr/bin:/bin`, ...env },
+        });
+        expect(`${result.stdout}${result.stderr}`).toMatch(pattern);
+        expect(result.status).toBe(status);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  describe("terraform gate", () => {
+    const tfKit = join(import.meta.dirname, "../../terraform");
+    const verify = join(import.meta.dirname, "verify.ts");
+    const cleanTf = 'terraform {\n  required_version = ">= 1.13.0"\n}\n';
+
+    const runTf = (
+      tfContent: string,
+      args: readonly string[] = ["--part=tofu fmt,tflint,terraform"],
+      env: NodeJS.ProcessEnv = { TF_ENGINE: "tofu" },
+    ) => {
+      const dir = repo();
+      try {
+        copyFileSync(join(tfKit, "scripts/check-terraform.ts"), join(dir, "scripts/check-terraform.ts"));
+        copyFileSync(join(tfKit, "tflint/terraform.hcl"), join(dir, ".tflint.hcl"));
+        mkdirSync(join(dir, "infra"), { recursive: true });
+        writeFileSync(join(dir, "infra/main.tf"), tfContent);
+        git(dir, ["add", "."]);
+        const result = spawnSync(process.execPath, [verify, "--base=main", ...args], {
+          cwd: dir,
+          encoding: "utf8",
+          env: { ...process.env, CI: undefined, ...env },
+        });
+        return { status: result.status, said: `${result.stdout}${result.stderr}` };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+
+    it("runs tofu fmt, tflint, and check-terraform.ts together on clean HCL", () => {
+      const { status, said } = runTf(cleanTf);
+      expect(status, said).toBe(0);
+      expect(said).toMatch(/ok {4}tofu fmt /);
+      expect(said).toMatch(/ok {4}tflint /);
+      expect(said).toMatch(/ok {4}terraform /);
+    });
+
+    it("catches unformatted HCL with tofu fmt", () => {
+      const { status, said } = runTf('terraform {\nrequired_version = ">= 1.13.0"\n}\n');
+      expect(status, said).toBe(3);
+      expect(said).toMatch(/FAIL {2}tofu fmt /);
+    });
+
+    it("catches TFLint findings in nested directories using the root .tflint.hcl", () => {
+      const { status, said } = runTf('variable "unused" {\n  type = string\n}\n');
+      expect(status, said).toBe(2);
+      expect(said).toMatch(/FAIL {2}tflint /);
+      expect(said).toContain("terraform_documented_variables");
+    });
+
+    it("catches check-terraform.ts violations alongside fmt and tflint", () => {
+      const { status, said } = runTf(`${cleanTf}# tflint-ignore: all\n`);
+      expect(status, said).toBe(1);
+      expect(said).toMatch(/FAIL {2}terraform /);
+      expect(said).toContain("inline-suppression");
+    });
+
+    it("uses terraform fmt by default when TF_ENGINE is unset", () => {
+      const { status, said } = runTf(cleanTf, ["--part=terraform fmt,tflint,terraform"], { TF_ENGINE: undefined });
+      expect(status, said).toBe(0);
+      expect(said).toMatch(/ok {4}terraform fmt /);
+    });
+
+    it("triggers terraform checks in diff mode when only a .tf.json or .tofu.json file changes", () => {
+      const dir = repo();
+      try {
+        copyFileSync(join(tfKit, "tflint/terraform.hcl"), join(dir, ".tflint.hcl"));
+        copyFileSync(join(tfKit, "scripts/check-terraform.ts"), join(dir, "scripts/check-terraform.ts"));
+        git(dir, ["add", "."]);
+        git(dir, ["commit", "-m", "init"]);
+        git(dir, ["checkout", "-b", "feat/tf-json"]);
+        mkdirSync(join(dir, "infra"), { recursive: true });
+        writeFileSync(join(dir, "infra/main.tf.json"), '{"variable":{"unused":{"type":"string"}}}\n');
+        git(dir, ["add", "infra/main.tf.json"]);
+        git(dir, ["commit", "-m", "add tf.json"]);
+        const tfJsonRes = spawnSync(process.execPath, [verify, "--base=main", "--part=tofu fmt,tflint"], {
+          cwd: dir,
+          encoding: "utf8",
+          env: { ...process.env, CI: undefined, TF_ENGINE: "tofu" },
+        });
+        const tfJsonSaid = `${tfJsonRes.stdout}${tfJsonRes.stderr}`;
+        expect(tfJsonRes.status, tfJsonSaid).toBe(2);
+        expect(tfJsonSaid).toContain("terraform_unused_declarations");
+
+        git(dir, ["checkout", "main"]);
+        git(dir, ["checkout", "-b", "feat/tofu-json"]);
+        mkdirSync(join(dir, "infra"), { recursive: true });
+        writeFileSync(join(dir, "infra/main.tofu.json"), '{"terraform":{"required_version":">= 1.13.0"}}\n');
+        git(dir, ["add", "infra/main.tofu.json"]);
+        git(dir, ["commit", "-m", "add tofu.json"]);
+        const tofuJsonRes = spawnSync(process.execPath, [verify, "--base=main", "--part=tofu fmt,tflint,terraform"], {
+          cwd: dir,
+          encoding: "utf8",
+          env: { ...process.env, CI: undefined, TF_ENGINE: "tofu" },
+        });
+        const tofuJsonSaid = `${tofuJsonRes.stdout}${tofuJsonRes.stderr}`;
+        expect(tofuJsonRes.status, tofuJsonSaid).toBe(1);
+        expect(tofuJsonSaid).toMatch(/ok {4}tofu fmt /);
+        expect(tofuJsonSaid).toMatch(/ok {4}tflint /);
+        expect(tofuJsonSaid).toContain("tofu-files");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it.each([
+      [
+        "skips locally when tofu and tflint are missing",
+        ["--part=tofu fmt,tflint"],
+        {},
+        0,
+        /skip {2}tofu fmt:[\s\S]*skip {2}tflint:/,
+      ],
+      [
+        "fails with --full when tofu and tflint are missing",
+        ["--full", "--part=tofu fmt,tflint"],
+        {},
+        1,
+        /FAIL {2}tofu fmt\n {2}missing required tool: tofu[\s\S]*FAIL {2}tflint\n {2}missing required tool: tflint/,
+      ],
+      [
+        "fails in CI when tofu and tflint are missing",
+        ["--part=tofu fmt,tflint"],
+        { CI: "1" },
+        1,
+        /FAIL {2}tofu fmt\n {2}missing required tool: tofu[\s\S]*FAIL {2}tflint\n {2}missing required tool: tflint/,
+      ],
+    ])("%s", (_, args, env, status, pattern) => {
+      const dir = repo();
+      try {
+        const bin = join(dir, "bin");
+        mkdirSync(bin);
+        symlinkSync(process.execPath, join(bin, "node"));
+        writeFileSync(join(dir, "main.tf"), cleanTf);
+        const result = spawnSync("node", [verify, "--base=main", ...args], {
+          cwd: dir,
+          encoding: "utf8",
+          env: { HOME: dir, PATH: `${bin}:/usr/bin:/bin`, TF_ENGINE: "tofu", ...env },
+        });
+        expect(`${result.stdout}${result.stderr}`).toMatch(pattern);
+        expect(result.status).toBe(status);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     });
   });
 });

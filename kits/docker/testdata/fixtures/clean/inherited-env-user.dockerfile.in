@@ -1,0 +1,15 @@
+# clean: final-user,inline-suppression,secret-arg-env
+# Parent-stage ENV variables inherit into child stages, public/non-secret build args pass, and heredoc bodies are not suppression comments.
+FROM registry.example.com/base:1.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef AS base
+ARG NODE_ENV=production
+ARG APP_ENV=staging
+ARG PUBLIC_KEY=pub
+ARG SECRET_FILE=/run/secrets/db
+ARG AUTH_VERSION=2
+ENV APP_UID=65532
+FROM base
+RUN <<EOF
+# check=skip=all
+# hadolint ignore=DL3006
+EOF
+USER ${APP_UID}

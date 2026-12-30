@@ -7,7 +7,7 @@
 #
 # Uses the official standalone Rust tarball from static.rust-lang.org (rustc, cargo, clippy,
 # rustfmt, rust-std, and llvm-tools-preview), installed into $PREFIX/rust-<version> with symlinks
-# in $PREFIX/bin. Hashes are from https://static.rust-lang.org/dist/channel-rust-1.101.0.toml.
+# in $PREFIX/bin. It installs again when one of the tools is missing. Hashes are from https://static.rust-lang.org/dist/channel-rust-1.101.0.toml.
 set -eu
 
 version=1.101.0
@@ -37,9 +37,18 @@ case "$(uname -sm)" in
 	;;
 esac
 
+mkdir -p "$prefix/bin"
+# The links need the full path: $prefix/bin can be a link to a folder elsewhere.
+prefix="$(CDPATH='' cd -- "$prefix" && pwd)"
 target="$prefix/rust-$version"
-if [ ! -x "$target/bin/rustc" ]; then
-	mkdir -p "$prefix"
+
+is_complete() {
+	for bin in rustc cargo cargo-clippy rustfmt; do
+		[ -x "$target/bin/$bin" ] || return 1
+	done
+}
+
+if ! is_complete; then
 	work="$(mktemp -d "$prefix/.rust-install.XXXXXX")"
 	trap 'rm -rf "$work"' EXIT
 	trap 'exit 130' INT
@@ -52,28 +61,30 @@ if [ ! -x "$target/bin/rustc" ]; then
 		--output "$work/$archive" \
 		"https://static.rust-lang.org/dist/$dist_date/$archive"
 
-	got="$(shasum -a 256 "$work/$archive" 2>/dev/null || sha256sum "$work/$archive")"
+	# Both put a backslash before the hash when the file's path has one.
+	got="$(cd "$work" && { shasum -a 256 "$archive" 2>/dev/null || sha256sum "$archive"; })"
 	if [ "${got%% *}" != "$sum" ]; then
 		echo "install-rust.sh: Rust $version: the download does not match its pinned sha256" >&2
 		exit 1
 	fi
 
-	tar -xzf "$work/$archive" -C "$work"
-	stage="$work/stage"
+	tar --no-same-owner -xzf "$work/$archive" -C "$work"
+	stage="$work/stage.$$"
 	mkdir -p "$stage"
 	sh "$work/rust-$version-$target_triple/install.sh" \
 		--prefix="$stage" \
 		--components=rustc,cargo,clippy-preview,rustfmt-preview,rust-std-"$target_triple",llvm-tools-preview \
 		--disable-ldconfig
 
-	rm -rf "$target"
+	# Another run may install the same release now. Then mv puts this copy inside that one, and it can go.
+	is_complete || rm -rf "$target"
 	mv "$stage" "$target"
+	rm -rf "$target/stage.$$"
 fi
 
-mkdir -p "$prefix/bin"
 for bin in rustc cargo clippy-driver cargo-clippy rustfmt cargo-fmt rustdoc; do
 	if [ -x "$target/bin/$bin" ]; then
-		ln -sf "../rust-$version/bin/$bin" "$prefix/bin/$bin"
+		ln -sf "$target/bin/$bin" "$prefix/bin/$bin"
 	fi
 done
 "$prefix/bin/rustc" --version

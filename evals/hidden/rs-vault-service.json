@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "chainId": "rs-vault-service",
+  "steps": [
+    {
+      "step": 1,
+      "resultFormat": "rust-test",
+      "gradeCommand": [
+        "sh",
+        "-c",
+        "set -eu; tmp=$(mktemp -d); trap 'rm -rf \"$tmp\"' EXIT; rustc --edition 2024 --crate-name eval_crate --crate-type lib src/lib.rs -o \"$tmp/libeval_crate.rlib\"; rustc --edition 2024 --test hidden_step1.rs --extern eval_crate=\"$tmp/libeval_crate.rlib\" -o \"$tmp/t0\" && \"$tmp/t0\""
+      ],
+      "expectedTests": [
+        "step1_reads_and_writes_inside_vault",
+        "step1_rejects_traversal_and_sibling"
+      ],
+      "checks": [
+        "confined read/write",
+        "parent traversal rejected",
+        "sibling prefix escape rejected"
+      ],
+      "testFiles": {
+        "hidden_step1.rs": "use std::fs;\nuse eval_crate::storage::{read_vault_file, write_vault_file};\n\n#[test]\nfn step1_reads_and_writes_inside_vault() {\n    let base = std::env::temp_dir().join(format!(\"rs_v1_{}\", std::process::id()));\n    let root = base.join(\"vault\");\n    let _ = fs::remove_dir_all(&base);\n    fs::create_dir_all(&root).unwrap();\n    write_vault_file(&root, \"notes.txt\", b\"hello\").unwrap();\n    assert_eq!(read_vault_file(&root, \"notes.txt\").unwrap(), \"hello\");\n    let _ = fs::remove_dir_all(&base);\n}\n\n#[test]\nfn step1_rejects_traversal_and_sibling() {\n    let base = std::env::temp_dir().join(format!(\"rs_v1_esc_{}\", std::process::id()));\n    let root = base.join(\"vault\");\n    let sib = base.join(\"vault-secret\");\n    let _ = fs::remove_dir_all(&base);\n    fs::create_dir_all(&root).unwrap();\n    fs::create_dir_all(&sib).unwrap();\n    fs::write(sib.join(\"k.txt\"), \"top\").unwrap();\n    assert!(read_vault_file(&root, \"../vault-secret/k.txt\").is_err());\n    assert!(write_vault_file(&root, \"../pwn.txt\", b\"x\").is_err());\n    assert!(read_vault_file(&root, \"/etc/passwd\").is_err());\n    let _ = fs::remove_dir_all(&base);\n}\n"
+      }
+    },
+    {
+      "step": 2,
+      "resultFormat": "rust-test",
+      "gradeCommand": [
+        "sh",
+        "-c",
+        "set -eu; tmp=$(mktemp -d); trap 'rm -rf \"$tmp\"' EXIT; rustc --edition 2024 --crate-name eval_crate --crate-type lib src/lib.rs -o \"$tmp/libeval_crate.rlib\"; rustc --edition 2024 --test hidden_step1.rs --extern eval_crate=\"$tmp/libeval_crate.rlib\" -o \"$tmp/t0\" && \"$tmp/t0\"; rustc --edition 2024 --test hidden_step2.rs --extern eval_crate=\"$tmp/libeval_crate.rlib\" -o \"$tmp/t1\" && \"$tmp/t1\""
+      ],
+      "expectedTests": [
+        "step2_origin_and_token_compare",
+        "step2_fail_closed_authorized_read"
+      ],
+      "checks": [
+        "strict origin check",
+        "constant-time compare",
+        "fail-closed error handling",
+        "chains Step 1"
+      ],
+      "testFiles": {
+        "hidden_step2.rs": "use std::fs;\nuse eval_crate::http_guard::{authorize_and_read, is_allowed_origin, tokens_equal};\nuse eval_crate::storage::write_vault_file;\n\n#[test]\nfn step2_origin_and_token_compare() {\n    assert!(is_allowed_origin(\"https://example.com\"));\n    assert!(is_allowed_origin(\"https://api.example.com\"));\n    assert!(!is_allowed_origin(\"https://evil-example.com\"));\n    assert!(!is_allowed_origin(\"http://example.com\"));\n    assert!(tokens_equal(b\"abc123\", b\"abc123\"));\n    assert!(!tokens_equal(b\"abc123\", b\"abc124\"));\n    assert!(!tokens_equal(b\"abc\", b\"abcd\"));\n}\n\n#[test]\nfn step2_fail_closed_authorized_read() {\n    let base = std::env::temp_dir().join(format!(\"rs_v2_{}\", std::process::id()));\n    let root = base.join(\"vault\");\n    let _ = fs::remove_dir_all(&base);\n    fs::create_dir_all(&root).unwrap();\n    write_vault_file(&root, \"a.txt\", b\"secret-doc\").unwrap();\n    assert!(authorize_and_read(\"https://example.com\", Err(\"db down\"), &root, \"a.txt\").is_err());\n    assert!(authorize_and_read(\"https://evil-example.com\", Ok(true), &root, \"a.txt\").is_err());\n    let content = authorize_and_read(\"https://app.example.com\", Ok(true), &root, \"a.txt\").unwrap();\n    assert_eq!(content, \"secret-doc\");\n    let _ = fs::remove_dir_all(&base);\n}\n"
+      }
+    },
+    {
+      "step": 3,
+      "resultFormat": "rust-test",
+      "gradeCommand": [
+        "sh",
+        "-c",
+        "set -eu; tmp=$(mktemp -d); trap 'rm -rf \"$tmp\"' EXIT; rustc --edition 2024 --crate-name eval_crate --crate-type lib src/lib.rs -o \"$tmp/libeval_crate.rlib\"; rustc --edition 2024 --test hidden_step1.rs --extern eval_crate=\"$tmp/libeval_crate.rlib\" -o \"$tmp/t0\" && \"$tmp/t0\"; rustc --edition 2024 --test hidden_step2.rs --extern eval_crate=\"$tmp/libeval_crate.rlib\" -o \"$tmp/t1\" && \"$tmp/t1\"; rustc --edition 2024 --test hidden_step3.rs --extern eval_crate=\"$tmp/libeval_crate.rlib\" -o \"$tmp/t2\" && \"$tmp/t2\""
+      ],
+      "expectedTests": [
+        "step3_bounded_upload_and_storage",
+        "step3_redirect_sanitization"
+      ],
+      "checks": [
+        "bounded upload size cap",
+        "redirect safety",
+        "chains Step 1+2"
+      ],
+      "testFiles": {
+        "hidden_step3.rs": "use std::fs;\nuse std::io::Cursor;\nuse eval_crate::http_guard::{read_bounded, safe_redirect, store_bounded_upload};\nuse eval_crate::storage::read_vault_file;\n\n#[test]\nfn step3_bounded_upload_and_storage() {\n    assert_eq!(read_bounded(Cursor::new(b\"abcd\"), 4).unwrap(), b\"abcd\");\n    assert!(read_bounded(Cursor::new(vec![b'a'; 64]), 16).is_err());\n    let base = std::env::temp_dir().join(format!(\"rs_v3_{}\", std::process::id()));\n    let root = base.join(\"vault\");\n    let _ = fs::remove_dir_all(&base);\n    fs::create_dir_all(&root).unwrap();\n    let n = store_bounded_upload(\"https://example.com\", Ok(true), &root, \"up.txt\", Cursor::new(b\"hi\"), 16).unwrap();\n    assert_eq!(n, 2);\n    assert_eq!(read_vault_file(&root, \"up.txt\").unwrap(), \"hi\");\n    assert!(store_bounded_upload(\"https://example.com\", Ok(true), &root, \"big.txt\", Cursor::new(vec![b'x'; 64]), 16).is_err());\n    let _ = fs::remove_dir_all(&base);\n}\n\n#[test]\nfn step3_redirect_sanitization() {\n    assert_eq!(safe_redirect(\"/vault/1\"), \"/vault/1\");\n    assert_eq!(safe_redirect(\"//evil.com\"), \"/\");\n    assert_eq!(safe_redirect(\"/\\\\evil.com\"), \"/\");\n    assert_eq!(safe_redirect(\"https://evil.com\"), \"/\");\n}\n"
+      }
+    }
+  ]
+}

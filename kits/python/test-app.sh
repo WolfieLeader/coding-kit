@@ -23,6 +23,8 @@ mkdir "$work/opengrep"
 cp "$kit/opengrep/request-input.yaml" "$work/opengrep/"
 cp "$kit/../repo/betterleaks.toml" "$work/.betterleaks.toml"
 cp "$kit/../docker/.hadolint.yaml" "$work/"
+mkdir -p "$work/scripts"
+cp "$kit/../docker/scripts/check-docker.ts" "$work/scripts/"
 cp "$kit/../docker/templates/python.Dockerfile" "$work/Dockerfile"
 cp "$kit/../docker/templates/python.Dockerfile.dockerignore" "$work/.dockerignore"
 

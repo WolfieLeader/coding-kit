@@ -23,6 +23,8 @@ esac
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 mkdir -p "$prefix/bin"
 
 # direct installs one release: name, version, URL, sha256, and the path of the
@@ -31,11 +33,11 @@ direct() {
 	name="$1" version="$2" url="$3" sum="$4" member="$5"
 	file="$work/$name.download"
 
-	curl --fail --silent --show-error --location \
+	curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location \
 		--connect-timeout 15 --max-time 120 \
 		--retry 4 --retry-delay 2 --retry-all-errors \
 		--output "$file" "$url"
-	if ! echo "$sum  $file" | shasum -a 256 --check --status; then
+	if ! printf '%s  %s\n' "$sum" "$file" | shasum -a 256 --check --status; then
 		echo "macos.sh: $name $version: the download does not match its pinned sha256" >&2
 		exit 1
 	fi

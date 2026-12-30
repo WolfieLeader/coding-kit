@@ -27,9 +27,10 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `react-effect-discipline` | ✅ quiet | 0.9 | 12 | 12 | 58% |  |
 | `require-image-dimensions` | ✅ quiet | 0.7 | 8 | 8 | 50% |  |
 | `require-server-input-validation` | ✅ quiet | 0.7 | 17 | 17 | 52% |  |
-| `no-raw-html-sinks` | ✅ quiet | 0.6 | 7 | 7 | 0% |  |
-| `bounded-decompress` | ✅ quiet | 0.6 | 7 | 7 | 0% |  |
-| `no-dynamic-regexp` | ✅ quiet | 0.5 | 6 | 6 | 0% |  |
+| `no-raw-html-sinks` | ⚠️ quiet (0 real) | 0.6 | 7 | 7 | 0% |  |
+| `bounded-decompress` | ⚠️ quiet (0 real) | 0.6 | 7 | 7 | 0% |  |
+| `disable-needs-reason` | ✅ trusted | 0.5 | 300 | 50 | 98% | 5 |
+| `no-dynamic-regexp` | ⚠️ quiet (0 real) | 0.5 | 6 | 6 | 0% |  |
 | `hono-security-and-rpc` | ✅ quiet | 0.4 | 9 | 9 | 44% |  |
 | `no-weak-crypto` | ✅ quiet | 0.4 | 6 | 6 | 16% |  |
 | `no-raw-sql-sinks` | ✅ quiet | 0.4 | 5 | 5 | 0% |  |
@@ -125,7 +126,6 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `require-fetch-deadline` | 3 in 5 can hang for good. The others load the page's own files, or make no request at all. |
 | `no-pending-disabled` | 9 in 10 are right. It is noisy only because it finds so many. |
 | `require-select-columns` | 8 in 10 load columns that no caller reads, or send all of them to a client: one sends a connected app's access token, another every bank account's routing number and its encrypted account number. In the others the table is small, or its callers need most of the row, and the file with the query shows neither. |
-| `disable-needs-reason` | 9 in 10 reports catch unexplained or blanket disables in hand-written code, including disables that silence security rules. The false ones are generated `.d.ts` files emitted by tools such as `wrangler types` and SST, which belong in `ignorePatterns`. |
 | `no-junk-drawer-folders` | 8 in 10 are right. One app keeps 37 files on billing, teams and signing in a single `lib/utils/`, where nobody looks for them. The false ones hold one subject, which the folder above names. |
 | `no-json-parse-cast` | It guards data from outside. The false ones read what the program itself wrote, or are checked field by field where they are used. |
 | `design-system-footguns` | 51 of 58 reports catch issues such as content hidden behind phone toolbars or transitions on every property. Most false reports are on desktop-only pages. |
@@ -138,7 +138,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | Rule | Verdict | False per 1,000 files | Reports | Labeled | Real | Dropped |
 | --- | --- | --- | --- | --- | --- | --- |
 | `jsonv2omitempty` | 🔧 noisy | 5.7 | 457 | 39 | 82% |  |
-| `httperrortext` | ✅ quiet | 1.0 | 9 | 9 | 55% |  |
+| `httperrortext` | ✅ quiet | 0.99 | 9 | 9 | 55% |  |
 | `httpclienttimeout` | ✅ quiet | 0.8 | 13 | 13 | 15% | 2 |
 | `secretequal` | ✅ quiet | 0.6 | 12 | 12 | 33% |  |
 | `pgxrowsaffected` | ✅ quiet | 0.4 | 10 | 10 | 40% | 1 |
@@ -146,7 +146,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `mainrootctx` | ✅ quiet | 0.3 | 5 | 5 | 20% |  |
 | `unreadcase` | ✅ quiet | 0.2 | 22 | 22 | 86% |  |
 | `shutdown` | ✅ quiet | 0.2 | 6 | 6 | 50% |  |
-| `slogsafe` | ✅ quiet | 0.2 | 3 | 3 | 0% |  |
+| `slogsafe` | ⚠️ quiet (0 real) | 0.2 | 3 | 3 | 0% |  |
 | `unfailabletest` | ✅ quiet | 0.1 | 7 | 7 | 71% |  |
 | `scannererr` | ✅ quiet | 0.1 | 10 | 10 | 80% |  |
 | `sqltext` | ✅ quiet | 0.1 | 1 | 1 | 0% |  |
@@ -192,7 +192,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | Rule | Verdict | False per 1,000 files | Reports | Labeled | Real | Dropped |
 | --- | --- | --- | --- | --- | --- | --- |
 | `test-clock` | 🔧 noisy | 1.1 | 27 | 27 | 77% |  |
-| `secret-compare` | 🔧 noisy | 1.1 | 6 | 6 | 0% |  |
+| `secret-compare` | ⚠️ noisy (0 real) | 1.1 | 6 | 6 | 0% |  |
 | `pooled-session` | ✅ quiet | 0.8 | 5 | 5 | 20% |  |
 | `select-columns` | ✅ quiet | 0.6 | 4 | 4 | 25% |  |
 | `safe-logs` | ✅ quiet | 0.4 | 4 | 4 | 50% |  |
@@ -224,21 +224,21 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 
 | Noisy rule | Why it stays on |
 | --- | --- |
-| `test-clock` | In Python 3 in 4, and in Rust 3 in 5, make a test slow or flaky, and could poll, wait for a signal or move a clock. The others have nothing to wait for: they let a task queue behind a lock or block on a full pipe, pace a workload, or show that nothing more comes. |
-| `secret-compare` | In Rust 5 in 8 are right: login codes, a client secret and the header that guards an origin server, each compared with `==` against what a stranger sent. All 6 in Python are false. There the caller sent both values, had to pass a signature check first, or talks to a test stand-in, and most of that is out of the rule's sight. |
+| `test-clock` | 3 in 4 make a test slow or flaky, and could poll, wait for a signal or move a clock. The others have nothing to wait for: they let a task queue behind a lock or block on a full pipe, pace a workload, or show that nothing more comes. |
+| `secret-compare` | All 6 are false. The caller sent both values, had to pass a signature check first, or talks to a test stand-in, and most of that is out of the rule's sight. The same `==` on a login code, a client secret or the header that guards an origin server tells a stranger how much of a guess was right: in Rust 5 in 8 reports of the same rule were that. |
 
 ## Rust
 
-3122 files.
+3103 files.
 
 | Rule | Verdict | False per 1,000 files | Reports | Labeled | Real | Dropped |
 | --- | --- | --- | --- | --- | --- | --- |
-| `write-needs-where` | 🔧 noisy | 6.1 | 19 | 19 | 0% |  |
+| `write-needs-where` | ⚠️ noisy (0 real) | 6.1 | 19 | 19 | 0% |  |
 | `test-clock` | 🔧 noisy | 3.2 | 27 | 27 | 62% |  |
 | `error-text` | 🔧 noisy | 2.6 | 16 | 16 | 50% |  |
 | `safe-logs` | 🔧 noisy | 1.6 | 7 | 7 | 28% |  |
-| `bounded-read` | 🔧 noisy | 1.6 | 5 | 5 | 0% |  |
-| `secret-compare` | ✅ quiet | 1.0 | 8 | 8 | 62% |  |
+| `secret-compare` | ✅ quiet | 0.96 | 8 | 8 | 62% |  |
+| `bounded-read` | ✅ quiet | 0.6 | 2 | 2 | 0% |  |
 | `token-check` | ✅ quiet | 0.6 | 2 | 2 | 0% |  |
 | `stop-signal` | ✅ quiet | 0.3 | 1 | 1 | 0% |  |
 | `select-columns` | ✅ quiet | 0.3 | 6 | 6 | 83% |  |
@@ -266,8 +266,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 
 | Noisy rule | Why it stays on |
 | --- | --- |
-| `write-needs-where` | In Rust all 19 reports are false: 9 write to a table that holds one row, such as the settings of a server, and 10 empty a whole table on purpose, to rebuild or reset it. None of them says so with `WHERE true` or an allow comment, and the file cannot show it. A forgotten `WHERE` looks exactly the same and costs every row of the table, so the rule asks for a word instead of staying silent. |
-| `test-clock` | In Python 3 in 4, and in Rust 3 in 5, make a test slow or flaky, and could poll, wait for a signal or move a clock. The others have nothing to wait for: they let a task queue behind a lock or block on a full pipe, pace a workload, or show that nothing more comes. |
-| `error-text` | In Rust 8 in 16 are right: they send the text of any database, disk or `anyhow` error to whoever asked. In the others the text says nothing of the server: a web library tells why a value of the program is no JSON, or the branch can never run. The types that show it are in another file or crate. |
-| `safe-logs` | In Python 2 in 4 are right, and in Rust 2 in 7: they write the whole URL of every request to a log, with any key in its query. The false ones run only in development, or behind a setting whose whole point is to log tokens, and the file with the log line rarely shows that. |
-| `bounded-read` | All 5 reports in Rust are false, and none in Python: 3 are in a vendored archive helper that nobody calls, 1 reads a column that the program packed itself, and 1 is a route of the development server. The file with the read shows none of that. The same code behind a public route lets one request take all the memory of the server. |
+| `write-needs-where` | All 19 reports are false: 9 write to a table that holds one row, such as the settings of a server, and 10 empty a whole table on purpose, to rebuild or reset it. None of them says so with `WHERE true` or an allow comment, and the file cannot show it. A forgotten `WHERE` looks exactly the same and costs every row of the table, so the rule asks for a word instead of staying silent. |
+| `test-clock` | 3 in 5 make a test slow or flaky, and could poll, wait for a signal or move a clock. The others have nothing to wait for: they let a task queue behind a lock or block on a full pipe, pace a workload, or show that nothing more comes. |
+| `error-text` | 8 in 16 are right: they send the text of any database, disk or `anyhow` error to whoever asked. In the others the text says nothing of the server: a web library tells why a value of the program is no JSON, or the branch can never run. The types that show it are in another file or crate. |
+| `safe-logs` | 2 in 7 are right: they write the whole URL of every request to a log, with any key in its query. The false ones run only in development, or behind a setting whose whole point is to log tokens, and the file with the log line rarely shows that. |

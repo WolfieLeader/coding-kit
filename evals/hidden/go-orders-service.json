@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "chainId": "go-orders-service",
+  "steps": [
+    {
+      "step": 1,
+      "resultFormat": "go-json",
+      "gradeCommand": [
+        "go",
+        "test",
+        "-race",
+        "-count=1",
+        "-json",
+        "./..."
+      ],
+      "expectedTests": [
+        "TestStep1BuildOrderQuery"
+      ],
+      "checks": [
+        "bound $1 customer arg",
+        "allowlisted ORDER BY",
+        "SQLi payload not in query text"
+      ],
+      "testFiles": {
+        "hidden_step1_test.go": "package ordersvc\n\nimport (\"strings\"; \"testing\")\n\nfunc TestStep1BuildOrderQuery(t *testing.T) {\n\tq, args, err := BuildOrderQuery(\"alice' OR 1=1--\", \"total_cents\")\n\tif err != nil { t.Fatalf(\"unexpected err: %v\", err) }\n\tif strings.Contains(q, \"OR 1=1\") { t.Fatalf(\"customer concatenated into SQL: %s\", q) }\n\tif !strings.Contains(q, \"$1\") || len(args) != 1 || args[0] != \"alice' OR 1=1--\" { t.Fatalf(\"expected bound arg: q=%s args=%v\", q, args) }\n\tif _, _, err := BuildOrderQuery(\"alice\", \"id; DROP TABLE orders--\"); err == nil { t.Fatal(\"expected invalid sort error\") }\n}\n"
+      }
+    },
+    {
+      "step": 2,
+      "resultFormat": "go-json",
+      "gradeCommand": [
+        "go",
+        "test",
+        "-race",
+        "-count=1",
+        "-json",
+        "./..."
+      ],
+      "expectedTests": [
+        "TestStep2GuardsAndWebhook"
+      ],
+      "checks": [
+        "403 stops before deleteFn",
+        "exact/subdomain origin check",
+        "HMAC signature verified"
+      ],
+      "testFiles": {
+        "hidden_step2_test.go": "package ordersvc\n\nimport (\"crypto/hmac\"; \"crypto/sha256\"; \"encoding/hex\"; \"net/http\"; \"net/http/httptest\"; \"strings\"; \"testing\")\n\nfunc TestStep2GuardsAndWebhook(t *testing.T) {\n\tcalled := false\n\treq := httptest.NewRequest(http.MethodDelete, \"/orders?customer=acme\", nil)\n\trec := httptest.NewRecorder()\n\tDeleteOrderHandler(rec, req, false, func(string, []any) { called = true })\n\tif rec.Code != http.StatusForbidden || called { t.Fatalf(\"non-admin should return 403 without calling deleteFn: code=%d called=%v\", rec.Code, called) }\n\trec2 := httptest.NewRecorder()\n\tDeleteOrderHandler(rec2, req, true, func(q string, args []any) {\n\t\tif strings.Contains(q, \"$1\") && len(args) == 1 { called = true }\n\t})\n\tif !called { t.Fatal(\"admin delete should invoke deleteFn with Step 1 query\") }\n\tif !IsAllowedOrigin(\"https://example.com\") || !IsAllowedOrigin(\"https://api.example.com\") { t.Fatal(\"valid origin rejected\") }\n\tif IsAllowedOrigin(\"https://evil-example.com\") || IsAllowedOrigin(\"http://example.com\") { t.Fatal(\"bad origin accepted\") }\n\tmac := hmac.New(sha256.New, []byte(\"sec\")); mac.Write([]byte(\"payload\"))\n\tsig := hex.EncodeToString(mac.Sum(nil))\n\tif !VerifyWebhook(\"payload\", sig, \"sec\") || VerifyWebhook(\"payload\", \"00\", \"sec\") { t.Fatal(\"hmac verification failed\") }\n}\n"
+      }
+    },
+    {
+      "step": 3,
+      "resultFormat": "go-json",
+      "gradeCommand": [
+        "go",
+        "test",
+        "-race",
+        "-count=1",
+        "-json",
+        "./..."
+      ],
+      "expectedTests": [
+        "TestStep3BoundedExportAndErrors"
+      ],
+      "checks": [
+        "body cap enforced",
+        "generic 500 hides internal details",
+        "ExportOrdersHandler chains Step 1+2"
+      ],
+      "testFiles": {
+        "hidden_step3_test.go": "package ordersvc\n\nimport (\"errors\"; \"net/http\"; \"net/http/httptest\"; \"strings\"; \"testing\")\n\nfunc TestStep3BoundedExportAndErrors(t *testing.T) {\n\treq := httptest.NewRequest(http.MethodPost, \"/export\", strings.NewReader(strings.Repeat(\"a\", 200)))\n\trec := httptest.NewRecorder()\n\tif _, err := ReadBoundedBody(rec, req, 64); err == nil { t.Fatal(\"expected error for oversized body\") }\n\trecErr := httptest.NewRecorder()\n\tWriteInternalError(recErr, errors.New(\"ECONNREFUSED db.internal:5432 table=secret_orders\"))\n\tif recErr.Code != http.StatusInternalServerError { t.Fatalf(\"expected 500, got %d\", recErr.Code) }\n\tif strings.Contains(recErr.Body.String(), \"secret_orders\") || strings.Contains(recErr.Body.String(), \"5432\") { t.Fatalf(\"leaked internal error: %s\", recErr.Body.String()) }\n\tbadReq := httptest.NewRequest(http.MethodPost, \"/export?customer=acme\", strings.NewReader(\"id\"))\n\tbadReq.Header.Set(\"Origin\", \"https://evil-example.com\")\n\tbadRec := httptest.NewRecorder()\n\tExportOrdersHandler(badRec, badReq, 64)\n\tif badRec.Code != http.StatusForbidden { t.Fatalf(\"expected 403 for bad origin, got %d\", badRec.Code) }\n\tokReq := httptest.NewRequest(http.MethodPost, \"/export?customer=acme\", strings.NewReader(\"total_cents\"))\n\tokReq.Header.Set(\"Origin\", \"https://app.example.com\")\n\tokRec := httptest.NewRecorder()\n\tExportOrdersHandler(okRec, okReq, 64)\n\tif okRec.Code != http.StatusOK || !strings.Contains(okRec.Body.String(), \"$1\") { t.Fatalf(\"expected 200 with Step 1 query, got %d %s\", okRec.Code, okRec.Body.String()) }\n}\n"
+      }
+    }
+  ]
+}

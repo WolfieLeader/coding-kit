@@ -17,13 +17,19 @@ rules:
     why: "A container runs as root unless its image names another user, and Kubernetes refuses to start one with runAsNonRoot when the user is a name it cannot check (pkg/kubelet/kuberuntime/security_context_others.go at v1.37.4); 1445 of 1884 surveyed Dockerfiles end with no non-root user (atlases/docker/README.md); a Compose service's user replaces the image's."
   - rule: dockerignore
     state: on
-    why: "Without a .dockerignore the whole folder is sent to the build, .env files and .git included, and COPY . puts them in the image; 183 of 232 surveyed repos have one (atlases/docker/repos.md)."
+    why: "Without a .dockerignore that excludes .git and .env the whole folder is sent to the build and COPY . puts them in the image; 183 of 232 surveyed repos have one (atlases/docker/repos.md)."
+  - rule: inline-suppression
+    state: on
+    why: "Per-instruction # check= comments override BUILDKIT_DOCKERFILE_CHECK in BuildKit v0.35.2, and inline # hadolint comments weaken reviewable central configuration."
+  - rule: secret-arg-env
+    state: on
+    why: "An ARG or ENV value is stored in the image's config or history where anyone who pulls the image reads it, so check-docker.ts enforces secret-name checks even without a BuildKit daemon."
   - rule: compose-schema
     state: on
     why: "Docker Compose refuses a file that breaks the Compose Specification, so the mistake shows only when someone runs it; 13 surveyed repos run docker compose config in CI (atlases/docker/recurring-checks.md, entry 36)."
   - rule: compose-privileged
     state: on
-    why: "Privileged services and hooks can take over the host, and cap_add can grant every capability (ALL), broad administrative powers (SYS_ADMIN) or permission to load kernel modules (SYS_MODULE)."
+    why: "Privileged services and hooks can take over the host, and cap_add can grant every capability (ALL) or host-escape powers (SYS_ADMIN, SYS_MODULE, SYS_PTRACE, DAC_READ_SEARCH, DAC_OVERRIDE, SYS_RAWIO, BPF)."
   - rule: compose-database-port
     state: on
     why: "Publishing a database or broker port without a specific host address lets clients outside the host reach it by default, even when Docker picks the published port."
@@ -32,7 +38,7 @@ rules:
     why: "seccomp:unconfined, apparmor:unconfined, label:disable and systempaths=unconfined turn off the kernel filters and masks that keep a container from the host."
   - rule: compose-docker-socket
     state: on
-    why: "A container that reaches the Docker or Podman socket, by its own mount, its folder's or use_api_socket, can start a privileged container on the host: the socket is root on the host."
+    why: "A container that reaches the Docker, Podman, containerd or CRI-O socket, by its own mount, a parent folder (/var, /run, /var/run) or use_api_socket, can start a privileged container on the host: the socket is root on the host."
   - rule: compose-host-namespace
     state: on
     why: "network_mode, pid, ipc, uts, cgroup or userns_mode set to host shares that namespace with the host: the container sees and reaches the host's processes, network or memory."

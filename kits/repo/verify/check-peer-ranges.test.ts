@@ -1,4 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -66,6 +68,90 @@ describe("checkPeerRanges", () => {
     // npm prerelease opt-in: prerelease versions only match a range explicitly opting in on the same tuple.
     expect(satisfiesRange("2.0.0-alpha.1", ">=1.0.0")).toBe(false);
     expect(satisfiesRange("2.0.0-alpha.1", ">=2.0.0-alpha.0")).toBe(true);
+  });
+
+  // npm's semver 7.8 reads `<2` as `<2.0.0-0`, and `<2.0.0` as it stands.
+  it.each([
+    [">=2.0.0-alpha.0 <2", false],
+    [">=2.0.0-alpha.0 <2.0", false],
+    [">=2.0.0-alpha.0 <2.x", false],
+    [">=2.0.0-alpha.0 <2.0.0", true],
+    [">=2.0.0-alpha.0 <3", true],
+  ])("reads %s for 2.0.0-alpha.1 as npm does", (range, isIn) => {
+    expect(satisfiesRange("2.0.0-alpha.1", range)).toBe(isIn);
+  });
+
+  it("accepts a peer that an optional dependency tests", () => {
+    const manifest = { peerDependencies: { a: "^1.0.0" }, optionalDependencies: { a: "1.2.3" } };
+    expect(checkPeerRanges(manifest)).toStrictEqual([]);
+    expect(checkPeerRanges({ ...manifest, optionalDependencies: { a: "2.0.0" } })).toHaveLength(1);
+  });
+
+  it("reads the range of a peer from a catalog, or from the workspace", () => {
+    const catalogs = { default: { react: "^19.0.0" }, old: { react: "^18.0.0" } };
+    const peer = (range: string): readonly string[] =>
+      checkPeerRanges(
+        { peerDependencies: { react: range }, devDependencies: { react: "catalog:" } },
+        { react: "19.2.0" },
+        catalogs,
+      );
+    expect(
+      ["catalog:", "catalog:default", "workspace:^", "workspace:*", "workspace:^19.1.0"].flatMap(peer),
+    ).toStrictEqual([]);
+    const core = { peerDependencies: { core: "workspace:^" }, devDependencies: { core: "workspace:*" } };
+    expect(checkPeerRanges(core, { core: "2.0.0-rc.1" })).toStrictEqual([]);
+    expect(peer("catalog:old")).toHaveLength(1);
+    expect(peer("workspace:^18.0.0")).toHaveLength(1);
+    expect(peer("catalog:none")[0]).toContain("no catalog");
+  });
+
+  it("holds the range to the version of a package of the workspace", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "peers-"));
+    const write = (file: string, value: unknown): void => {
+      mkdirSync(path.join(dir, file, ".."), { recursive: true });
+      writeFileSync(path.join(dir, file), typeof value === "string" ? value : JSON.stringify(value));
+    };
+    const run = () =>
+      spawnSync(
+        process.execPath,
+        [path.join(import.meta.dirname, "check-peer-ranges.ts"), "packages/ui/package.json"],
+        {
+          cwd: dir,
+          encoding: "utf8",
+        },
+      );
+    try {
+      const lock = [
+        "catalogs:",
+        "  default:",
+        "    react:",
+        "      specifier: ^18.0.0",
+        "      version: 18.3.1",
+        "importers:",
+        "  packages/ui:",
+        "    devDependencies:",
+        "      '@acme/core':",
+        "        specifier: workspace:*",
+        "        version: link:../core",
+        "      react:",
+        "        specifier: 'catalog:'",
+        "        version: 18.3.1",
+      ];
+      write("pnpm-lock.yaml", lock.join("\n"));
+      write("packages/ui/package.json", {
+        peerDependencies: { "@acme/core": "^1.0.0", react: "catalog:" },
+        devDependencies: { "@acme/core": "workspace:*", react: "catalog:" },
+      });
+      write("packages/core/package.json", { version: "1.4.0" });
+      expect(run()).toMatchObject({ status: 0, stderr: "" });
+      write("packages/core/package.json", { version: "2.0.0" });
+      expect(run().stderr).toContain('"^1.0.0" does not match locked installed version "2.0.0"');
+      // A private package can have no version, and then there is none to hold it to.
+      write("packages/core/package.json", {});
+      expect(run().status).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("verifies catalog: and caret specs against locked versions from pnpm-lock.yaml", () => {

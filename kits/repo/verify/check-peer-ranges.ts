@@ -7,7 +7,11 @@ export type PackageManifest = {
   readonly peerDependencies?: Readonly<Record<string, string>>;
   readonly devDependencies?: Readonly<Record<string, string>>;
   readonly dependencies?: Readonly<Record<string, string>>;
+  readonly optionalDependencies?: Readonly<Record<string, string>>;
 };
+
+/** What each catalog asks for, by the catalog's name and then the package's. */
+export type Catalogs = Readonly<Record<string, Readonly<Record<string, string>>>>;
 
 export type ParsedSemver = {
   readonly major: number;
@@ -122,7 +126,8 @@ export function satisfiesComparator(version: ParsedSemver, comp: string): boolea
     case ">=":
       return order >= 0;
     case "<":
-      return order < 0;
+      // `<2` leaves out 2.0.0-alpha.1 too, and `<2.0.0` doesn't: https://github.com/npm/node-semver#x-ranges-12x-1x-12-
+      return end === undefined ? order < 0 : isBelow([target.major, target.minor, 0]);
     case ">":
       return end === undefined ? order > 0 : !isBelow(end);
     case "<=":
@@ -260,6 +265,29 @@ export function parsePnpmLockResolvedVersions(lockfileContent: string, importerK
   return resolved;
 }
 
+/** What each catalog in `pnpm-lock.yaml` asks for. */
+export function parsePnpmLockCatalogs(lockfileContent: string): Catalogs {
+  const catalogs: Record<string, Record<string, string>> = {};
+  let isInside = false;
+  let catalog = "";
+  let pkg = "";
+  for (const line of lockfileContent.split("\n")) {
+    if (/^\S/.test(line)) isInside = line.startsWith("catalogs:");
+    if (!isInside) continue;
+    catalog = /^  (['"]?)([^\s'"]+)\1:\s*$/.exec(line)?.[2] ?? catalog;
+    pkg = /^    (['"]?)([^\s'"]+)\1:\s*$/.exec(line)?.[2] ?? pkg;
+    const [, spec] = line.split(/^ {6}specifier:/);
+    if (spec !== undefined) (catalogs[catalog] ??= {})[pkg] = spec.trim().replace(/^(['"])(.*)\1$/, "$2");
+  }
+  return catalogs;
+}
+
+/** The range that npm gets: pnpm puts the version in for `workspace:^`, and what the catalog says for `catalog:`. */
+function publishedRange(pkg: string, range: string, catalogs: Catalogs): string | undefined {
+  if (range.startsWith("catalog:")) return catalogs[range.slice("catalog:".length) || "default"]?.[pkg];
+  return range.replace(/^workspace:/, "");
+}
+
 /**
  * Ensure every `peerDependencies` range is satisfied by the package's resolved (locked) or
  * declared `devDependencies` / `dependencies` version so published peer ranges never drift
@@ -268,15 +296,22 @@ export function parsePnpmLockResolvedVersions(lockfileContent: string, importerK
 export function checkPeerRanges(
   manifest: PackageManifest,
   resolvedVersions: Readonly<Record<string, string>> = {},
+  catalogs: Catalogs = {},
 ): readonly string[] {
   const violations: string[] = [];
   const peers = manifest.peerDependencies ?? {};
   const installed = {
+    ...manifest.optionalDependencies,
     ...manifest.dependencies,
     ...manifest.devDependencies,
   };
 
-  for (const [pkg, peerRange] of Object.entries(peers)) {
+  for (const [pkg, declared] of Object.entries(peers)) {
+    const peerRange = publishedRange(pkg, declared, catalogs);
+    if (peerRange === undefined) {
+      violations.push(`peerDependency "${pkg}": no catalog in pnpm-lock.yaml has it for "${declared}"`);
+      continue;
+    }
     const devSpec = installed[pkg];
     if (devSpec === undefined) {
       violations.push(
@@ -285,6 +320,8 @@ export function checkPeerRanges(
       continue;
     }
 
+    // `workspace:^` becomes the version that is there, whichever it is.
+    if (/^workspace:[\^~*]?$/.test(declared)) continue;
     const lockedVersion = resolvedVersions[pkg];
     if (lockedVersion !== undefined) {
       if (lockedVersion.startsWith("link:")) {
@@ -321,6 +358,15 @@ export function checkPeerRanges(
   return violations;
 }
 
+/** The version of a package of the workspace, for the `link:../core` that the lockfile has in its place. */
+function linkedVersion(version: string, importerDir: string): string {
+  if (!version.startsWith("link:")) return version;
+  const file = path.resolve(importerDir, version.slice("link:".length), "package.json");
+  const manifest: unknown = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : undefined;
+  const own: unknown = typeof manifest === "object" && manifest !== null ? Reflect.get(manifest, "version") : undefined;
+  return typeof own === "string" ? own : version;
+}
+
 function findLockfile(startDir: string): { readonly lockPath: string; readonly importerKey: string } | undefined {
   let dir = path.resolve(startDir);
   for (let depth = 0; depth < 8; depth += 1) {
@@ -351,18 +397,23 @@ function parseManifest(text: string): PackageManifest {
     dependencies: readSection(manifest, "dependencies"),
     devDependencies: readSection(manifest, "devDependencies"),
     peerDependencies: readSection(manifest, "peerDependencies"),
+    optionalDependencies: readSection(manifest, "optionalDependencies"),
   };
 }
 
 function main(): void {
   const target = process.argv[2] ?? "package.json";
   const manifest = parseManifest(readFileSync(target, "utf8"));
-  const lockInfo = findLockfile(path.dirname(path.resolve(target)));
-  const resolved =
-    lockInfo !== undefined
-      ? parsePnpmLockResolvedVersions(readFileSync(lockInfo.lockPath, "utf8"), lockInfo.importerKey)
-      : {};
-  const violations = checkPeerRanges(manifest, resolved);
+  const dir = path.dirname(path.resolve(target));
+  const lockInfo = findLockfile(dir);
+  const lock = lockInfo === undefined ? "" : readFileSync(lockInfo.lockPath, "utf8");
+  const resolved = Object.fromEntries(
+    Object.entries(parsePnpmLockResolvedVersions(lock, lockInfo?.importerKey ?? ".")).map(([pkg, version]) => [
+      pkg,
+      linkedVersion(version, dir),
+    ]),
+  );
+  const violations = checkPeerRanges(manifest, resolved, parsePnpmLockCatalogs(lock));
   if (violations.length > 0) {
     for (const v of violations) {
       console.error(`peer-ranges: ${v}`);

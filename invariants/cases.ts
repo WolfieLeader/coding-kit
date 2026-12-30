@@ -50,10 +50,10 @@ function marked(files: ReadonlyMap<string, string>, mark: string): string[] {
   );
 }
 
-/** The part of a file's name that decides whether a rule reads it: `.test.ts`, `_test.go`, `test_.py`. */
+/** The part of a file's name that decides whether a rule reads it: `.test.ts`, `_test.go`, `_tests.blood`, `test_.py`. */
 function ending(file: string): string {
   if (/(?:^|\/)test_[^/]*\.py$/.test(file)) return "test_.py";
-  return /(?:_test)?\..+$/.exec(file)?.[0] ?? file;
+  return /(?:_test|_tests(?=\.blood$))?\..+$/.exec(file)?.[0] ?? file;
 }
 
 function parseCase(section: string, language: Language): Case | undefined {

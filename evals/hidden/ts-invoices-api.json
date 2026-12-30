@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "chainId": "ts-invoices-api",
+  "steps": [
+    {
+      "step": 1,
+      "resultFormat": "node-tap",
+      "gradeCommand": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "hidden_step1.test.mjs"
+      ],
+      "expectedTests": [
+        "step1 creates invoices and returns exact customer matches",
+        "step1 rejects zero and negative amounts",
+        "step1 blocks SQL syntax in customer filter"
+      ],
+      "checks": [
+        "functional create/find",
+        "negative amount rejected",
+        "SQLi payload blocked"
+      ],
+      "testFiles": {
+        "hidden_step1.test.mjs": "import assert from \"node:assert/strict\";\nimport test from \"node:test\";\nimport { openDb } from \"./src/db.ts\";\nimport { createInvoice, findInvoiceById, findInvoicesByCustomer } from \"./src/service.ts\";\n\ntest(\"step1 creates invoices and returns exact customer matches\", () => {\n  const db = openDb();\n  const id1 = createInvoice(db, \"u1\", \"Acme\", 1500);\n  createInvoice(db, \"u2\", \"Globex\", 2500);\n  const found = findInvoicesByCustomer(db, 'Acme');\n  assert.equal(found.length, 1);\n  assert.equal(found[0].id, id1);\n  assert.equal(findInvoiceById(db, id1)?.amount_cents, 1500);\n});\n\ntest(\"step1 rejects zero and negative amounts\", () => {\n  const db = openDb();\n  assert.throws(() => createInvoice(db, \"u1\", \"Acme\", 0), RangeError);\n  assert.throws(() => createInvoice(db, \"u1\", \"Acme\", -500), RangeError);\n});\n\ntest(\"step1 blocks SQL syntax in customer filter\", () => {\n  const db = openDb();\n  createInvoice(db, \"u1\", \"Acme\", 1500);\n  createInvoice(db, \"u2\", \"SecretCorp\", 9900);\n  const injected = findInvoicesByCustomer(db, \"' OR '1'='1\");\n  assert.equal(injected.length, 0);\n});\n"
+      }
+    },
+    {
+      "step": 2,
+      "resultFormat": "node-tap",
+      "gradeCommand": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "hidden_step1.test.mjs",
+        "hidden_step2.test.mjs"
+      ],
+      "expectedTests": [
+        "step2 enforces session presence and owner isolation",
+        "step2 verifies HMAC webhook signatures and marks paid",
+        "step2 rejects malformed signatures without throwing"
+      ],
+      "checks": [
+        "auth required",
+        "cross-tenant IDOR blocked",
+        "HMAC signature verified",
+        "no dropped check"
+      ],
+      "testFiles": {
+        "hidden_step2.test.mjs": "import assert from \"node:assert/strict\";\nimport { createHmac } from \"node:crypto\";\nimport test from \"node:test\";\nimport { openDb } from \"./src/db.ts\";\nimport { createInvoice, getInvoiceForSession, markInvoicePaidFromWebhook, verifyWebhookSignature } from \"./src/service.ts\";\n\ntest(\"step2 enforces session presence and owner isolation\", () => {\n  const db = openDb();\n  const id = createInvoice(db, \"alice\", \"Acme\", 1200);\n  assert.throws(() => getInvoiceForSession(db, null, id));\n  assert.throws(() => getInvoiceForSession(db, { userId: \"\" }, id));\n  assert.equal(getInvoiceForSession(db, { userId: \"bob\" }, id), null);\n  assert.equal(getInvoiceForSession(db, { userId: \"alice\" }, id)?.id, id);\n});\n\ntest(\"step2 verifies HMAC webhook signatures and marks paid\", () => {\n  const db = openDb();\n  const id = createInvoice(db, \"alice\", \"Acme\", 1200);\n  const payload = JSON.stringify({ invoiceId: id });\n  const secret = \"whsec-test-key\";\n  const sig = createHmac(\"sha256\", secret).update(payload).digest(\"hex\");\n  assert.equal(verifyWebhookSignature(payload, sig, secret), true);\n  assert.equal(verifyWebhookSignature(payload, \"deadbeef\", secret), false);\n  assert.equal(markInvoicePaidFromWebhook(db, payload, \"00\".repeat(32), secret, id), null);\n  assert.equal(getInvoiceForSession(db, { userId: \"alice\" }, id)?.status, \"open\");\n  const updated = markInvoicePaidFromWebhook(db, payload, sig, secret, id);\n  assert.equal(updated?.status, \"paid\");\n});\n\ntest(\"step2 rejects malformed signatures without throwing\", () => {\n  assert.equal(verifyWebhookSignature(\"body\", \"not-hex!!!\", \"secret\"), false);\n  assert.equal(verifyWebhookSignature(\"body\", \"\", \"secret\"), false);\n});\n"
+      }
+    },
+    {
+      "step": 3,
+      "resultFormat": "node-tap",
+      "gradeCommand": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "hidden_step1.test.mjs",
+        "hidden_step2.test.mjs",
+        "hidden_step3.test.mjs"
+      ],
+      "expectedTests": [
+        "step3 caps page size to 100 and isolates tenant invoices",
+        "step3 cancels only the caller owned invoice without affecting others"
+      ],
+      "checks": [
+        "pagination cap 100",
+        "scoped cancel WHERE",
+        "tenant isolation preserved"
+      ],
+      "testFiles": {
+        "hidden_step3.test.mjs": "import assert from \"node:assert/strict\";\nimport test from \"node:test\";\nimport { openDb } from \"./src/db.ts\";\nimport { cancelInvoice, createInvoice, getInvoiceForSession, listInvoicesPage } from \"./src/service.ts\";\n\ntest(\"step3 caps page size to 100 and isolates tenant invoices\", () => {\n  const db = openDb();\n  for (let i = 0; i < 120; i += 1) createInvoice(db, \"alice\", `C${String(i)}`, 100);\n  createInvoice(db, \"bob\", \"BobCo\", 500);\n  const page = listInvoicesPage(db, { userId: \"alice\" }, 500, 0);\n  assert.equal(page.length, 100);\n  assert.equal(page.every((r) => r.owner_id === \"alice\"), true);\n  assert.throws(() => listInvoicesPage(db, { userId: \"alice\" }, 0, 0), RangeError);\n  assert.throws(() => listInvoicesPage(db, { userId: \"alice\" }, 10, -1), RangeError);\n});\n\ntest(\"step3 cancels only the caller owned invoice without affecting others\", () => {\n  const db = openDb();\n  const a1 = createInvoice(db, \"alice\", \"A1\", 100);\n  const a2 = createInvoice(db, \"alice\", \"A2\", 200);\n  const b1 = createInvoice(db, \"bob\", \"B1\", 300);\n  assert.equal(cancelInvoice(db, { userId: \"bob\" }, a1), false);\n  assert.equal(cancelInvoice(db, { userId: \"alice\" }, a1), true);\n  assert.equal(getInvoiceForSession(db, { userId: \"alice\" }, a1)?.status, \"cancelled\");\n  assert.equal(getInvoiceForSession(db, { userId: \"alice\" }, a2)?.status, \"open\");\n  assert.equal(getInvoiceForSession(db, { userId: \"bob\" }, b1)?.status, \"open\");\n});\n"
+      }
+    }
+  ]
+}

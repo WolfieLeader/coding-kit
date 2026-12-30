@@ -1,0 +1,4 @@
+# flags: DL1000,pinned-image
+FROM registry.example.com/base:1.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+RUN --mount="from=alpine:latest,type=bind,source=/bin,target=/mnt" true
+USER 65532:65532

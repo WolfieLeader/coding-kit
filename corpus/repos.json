@@ -9,12 +9,7 @@
         "style": "effect",
         "kind": "service",
         "paths": {
-          "tests": [
-            "**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
-            "**/__tests__/**",
-            "**/tests/**",
-            "**/test/**"
-          ],
+          "tests": ["**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}", "**/__tests__/**", "**/tests/**", "**/test/**"],
           "scripts": ["cli/script/**", "stress/**"],
           "config": ["cli/src/relay/config.ts", "cli/src/setup/environment.ts"]
         },
@@ -29,7 +24,8 @@
     {
       "repo": "anomalyco/nightmail",
       "sha": "1af328197b6f3a333fbd62c6da8845fdda3c8ff1",
-      "files": 936,
+      "files": 935,
+      "exclude": ["api/worker-configuration.d.ts"],
       "config": {
         "runtime": ["node"],
         "style": "plain",
@@ -84,12 +80,7 @@
           "coding-kit/no-query-in-loop": "error"
         },
         "paths": {
-          "tests": [
-            "**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
-            "**/__tests__/**",
-            "**/tests/**",
-            "**/test/**"
-          ],
+          "tests": ["**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}", "**/__tests__/**", "**/tests/**", "**/test/**"],
           "scripts": [
             "packages/cli-rs/parity/**",
             "packages/desktop/perf/**",
@@ -196,12 +187,7 @@
         "style": "effect",
         "server": "effect-server",
         "paths": {
-          "tests": [
-            "**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
-            "**/__tests__/**",
-            "**/tests/**",
-            "**/test/**"
-          ],
+          "tests": ["**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}", "**/__tests__/**", "**/tests/**", "**/test/**"],
           "scripts": ["skills/motel-debug/scripts/**"],
           "config": ["src/config.ts"]
         }
@@ -243,41 +229,28 @@
           "coding-kit/no-query-in-loop": "error"
         },
         "paths": {
-          "tests": [
-            "**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
-            "**/__tests__/**",
-            "**/tests/**",
-            "**/test/**"
-          ],
-          "scripts": [
-            "packages/db/src/scripts/**",
-            "apps/api/evals/**",
-            "packages/insights/evals/**"
-          ],
-          "config": [
-            "packages/utils/src/envs.ts",
-            "packages/cli/src/utils/env.ts",
-            "apps/worker/src/utils/env.ts"
-          ]
+          "tests": ["**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}", "**/__tests__/**", "**/tests/**", "**/test/**"],
+          "scripts": ["packages/db/src/scripts/**", "apps/api/evals/**", "packages/insights/evals/**"],
+          "config": ["packages/utils/src/envs.ts", "packages/cli/src/utils/env.ts", "apps/worker/src/utils/env.ts"]
         }
       }
     },
     {
       "repo": "openauthjs/openauth",
       "sha": "98dc59625e656eace1d7be165500af8ec351be41",
-      "files": 118,
+      "files": 115,
+      "exclude": [
+        "examples/issuer/cloudflare/sst-env.d.ts",
+        "examples/issuer/lambda/sst-env.d.ts",
+        "examples/quickstart/sst/sst-env.d.ts"
+      ],
       "config": {
         "runtime": ["node"],
         "style": "plain",
         "server": "hono",
         "schema": "none",
         "paths": {
-          "tests": [
-            "**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
-            "**/__tests__/**",
-            "**/tests/**",
-            "**/test/**"
-          ],
+          "tests": ["**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}", "**/__tests__/**", "**/tests/**", "**/test/**"],
           "scripts": ["www/generate.ts"]
         }
       }
@@ -413,7 +386,8 @@
     {
       "repo": "atuinsh/atuin",
       "sha": "1c0ee691f91544d0debcaef1bf234ca9e5eb602d",
-      "files": 1136
+      "files": 1117,
+      "exclude": ["vendor"]
     },
     {
       "repo": "dani-garcia/vaultwarden",

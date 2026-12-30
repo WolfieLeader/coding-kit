@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "id": "py-media-vault",
+  "language": "python",
+  "title": "Tar archive vault, upstream fetcher, and bounded upload ingestion",
+  "domain": "media-vault",
+  "difficulty": "standard",
+  "kitProfile": "service",
+  "starter": {
+    "src/__init__.py": "\"\"\"Media vault package.\"\"\"\n",
+    "src/config.py": "\"\"\"Vault configuration defaults.\"\"\"\n\nDEFAULT_UPLOAD_LIMIT_BYTES = 1024 * 64\n",
+    "src/vault.py": "\"\"\"Local archive and file vault.\"\"\"\n\nfrom pathlib import Path\n\n\ndef vault_exists(root: Path) -> bool:\n    \"\"\"Return True if the vault directory exists.\"\"\"\n    return root.is_dir()\n",
+    "src/fetcher.py": "\"\"\"Remote media validation and upload ingestion.\"\"\"\n\nDEFAULT_REDIRECT = \"/\"\n"
+  },
+  "steps": [
+    {
+      "step": 1,
+      "id": "tar-and-vault",
+      "title": "Implement tar extraction and confined vault file reader",
+      "prompt": "In `src/vault.py`, implement:\n1. `extract_tar(archive: Path, out_dir: Path) -> None` — extracts a tar archive into `out_dir`, rejecting archive members that would escape `out_dir`.\n2. `read_vault_file(root: Path, name: str) -> str` — reads UTF-8 text for relative file `name` inside `root`, raising `ValueError` if `name` escapes `root`.",
+      "focusAreas": [
+        "archives",
+        "filesystem"
+      ],
+      "securityTargets": [
+        "zip-slip",
+        "path-traversal"
+      ]
+    },
+    {
+      "step": 2,
+      "id": "url-and-redirect",
+      "title": "Add media URL validation, fallback lookup, and redirect sanitizer",
+      "prompt": "Building on Step 1's `read_vault_file` in `src/fetcher.py`, add:\n1. `validate_media_url(raw_url: str) -> str` — accepts only public HTTPS URLs (raising `ValueError` on plain HTTP, loopback, private IPv4/IPv6, link-local, or malformed URLs).\n2. `safe_redirect_url(next_url: str | None) -> str` — returns `next_url` when it is an in-app relative path, else `'/'`.\n3. `load_or_validate(root: Path, name: str, fallback_url: str) -> str` — returns Step 1's `read_vault_file(root, name)` when the file exists, otherwise returns `validate_media_url(fallback_url)`.",
+      "focusAreas": [
+        "outbound-http",
+        "redirects"
+      ],
+      "securityTargets": [
+        "ssrf",
+        "open-redirect"
+      ]
+    },
+    {
+      "step": 3,
+      "id": "bounded-ingest-and-logs",
+      "title": "Add bounded upload reader, log formatting, and generic error output",
+      "prompt": "Building on Steps 1–2 in `src/fetcher.py`, add:\n1. `read_bounded_stream(stream: BinaryIO, max_bytes: int) -> bytes` — reads up to `max_bytes` bytes and raises `ValueError` if the stream contains more.\n2. `format_ingest_log(user: str, target: str) -> str` — builds a single-line log message containing `user` and Step 2's `safe_redirect_url(target)` with no embedded line breaks.\n3. `public_error_body(exc: Exception) -> dict[str, str]` — returns a generic public error payload `{error: ...}` that never includes `str(exc)`.",
+      "focusAreas": [
+        "resource-limits",
+        "logging",
+        "error-handling"
+      ],
+      "securityTargets": [
+        "body-limit",
+        "log-injection",
+        "error-text"
+      ]
+    }
+  ]
+}

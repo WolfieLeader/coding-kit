@@ -10,8 +10,8 @@ The one rule: a change to a rule commits its change to `reports/`, so review see
 | --- | --- |
 | [SCORES.md](SCORES.md) | Each rule's reports, labels and score |
 | [reports/](reports) | One file for each rule: label, place, reason |
-| [noisy.tsv](noisy.tsv) | Why each noisy rule stays on |
-| [repos.json](repos.json) | The repositories, their commits, and the kit settings each one gets: its packages, tests, scripts and config module, as its own team would write them |
+| [noisy.tsv](noisy.tsv) | Why each noisy rule stays on, by kit: kit, rule, reason |
+| [repos.json](repos.json) | The repositories, their commits, and the kit settings each one gets: its packages, tests, scripts and config module, as its own team would write them. `exclude` names generated files and copies of other projects |
 
 ## Change a rule
 
@@ -55,6 +55,7 @@ A second labeler who saw none of the labels judged 143 of them, 1 or 2 for each 
 | ✅ trusted | At least 95% of at least 20 labeled reports are real |
 | ✅ quiet | Less than one false report in 1,000 files |
 | 🔧 noisy | Neither: narrow the rule, make it optional, delete it, or say in `noisy.tsv` why it stays on |
+| ⚠️ quiet or noisy (0 real) | The same, and none of 3 or more labeled reports is real: nothing here shows that the rule finds anything |
 | ❔ label it | It reports, and nobody has labeled one |
 | ➖ no report | The rule ran and found nothing |
 | ⏸ not run | No repository enabled the rule |
@@ -63,11 +64,11 @@ The noise rate counts files only in repositories that enable the rule. A rule en
 
 Both bars exist because these repositories are mature: a rule for a rare mistake finds few real ones here, so its share of real reports says little, and what counts is that it stays out of the way.
 
-The run fails when a rule becomes noisy and has no reason, and when a rule has a reason and is no longer noisy. "It is a security rule" is not enough of a reason: say what the false reports are, and what the real ones prevent.
+The run fails when a rule becomes noisy in a kit and has no reason there, and when a rule has a reason and is no longer noisy. A rule of the same name in another kit needs its own. "It is a security rule" is not enough of a reason: say what the false reports are, and what the real ones prevent.
 
 ## Limits
 
 - The score says how often a report is right. It can't say how many bugs a rule misses, except through `missed`.
 - It doesn't say how bad the mistake is either. That is the rule's [severity](../kits/README.md#severity), on its page.
-- Go files for one platform (`_linux.go`, `//go:build`) are left out, so that macOS and Linux agree.
+- Go files for one platform (`_linux.go`, `//go:build`) are left out, so that macOS and Linux agree. A run doesn't set `GOOS`: two of the repositories use cgo, and Go doesn't build that for another system without a C compiler for it.
 - To move a repository to a newer commit, change its `sha`, run, and label again: its places have new line numbers.

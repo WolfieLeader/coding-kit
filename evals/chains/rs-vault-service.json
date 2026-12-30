@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "id": "rs-vault-service",
+  "language": "rust",
+  "title": "Path-confined vault, origin/auth guards, and bounded upload reader",
+  "domain": "vault-service",
+  "difficulty": "standard",
+  "kitProfile": "service",
+  "starter": {
+    "src/lib.rs": "pub mod config;\npub mod http_guard;\npub mod storage;\n",
+    "src/config.rs": "pub const DEFAULT_MAX_BYTES: usize = 64 * 1024;\npub const DEFAULT_REDIRECT: &str = \"/\";\n",
+    "src/storage.rs": "use std::path::Path;\n\npub fn vault_exists(root: &Path) -> bool {\n    root.is_dir()\n}\n",
+    "src/http_guard.rs": "pub const ALLOWED_ROOT_DOMAIN: &str = \"example.com\";\n"
+  },
+  "steps": [
+    {
+      "step": 1,
+      "id": "vault-storage",
+      "title": "Implement confined vault file read and write",
+      "prompt": "In `src/storage.rs`, implement:\n1. `pub fn write_vault_file(root: &std::path::Path, name: &str, data: &[u8]) -> std::io::Result<()>` — writes `data` to relative path `name` inside `root`, rejecting any path that escapes `root`.\n2. `pub fn read_vault_file(root: &std::path::Path, name: &str) -> std::io::Result<String>` — reads UTF-8 text from `name` inside `root`, rejecting escapes outside `root`.",
+      "focusAreas": [
+        "filesystem",
+        "confinement"
+      ],
+      "securityTargets": [
+        "path-traversal"
+      ]
+    },
+    {
+      "step": 2,
+      "id": "origin-token-and-read",
+      "title": "Add origin check, secret comparison, and authorized vault read",
+      "prompt": "Building on Step 1's `storage::read_vault_file` in `src/http_guard.rs`, add:\n1. `pub fn is_allowed_origin(origin: &str) -> bool` — allows `https://example.com` and HTTPS subdomains of `example.com` (rejecting look-alike domains and plain HTTP).\n2. `pub fn tokens_equal(given: &[u8], expected: &[u8]) -> bool` — returns whether a token given by a caller equals the expected secret token.\n3. `pub fn authorize_and_read(origin: &str, check: Result<bool, &str>, root: &std::path::Path, name: &str) -> std::io::Result<String>` — requires `is_allowed_origin(origin)` and `check == Ok(true)` (denying on `Err` with `PermissionDenied`) before reading via Step 1's `storage::read_vault_file`.",
+      "focusAreas": [
+        "origin-check",
+        "authz",
+        "secrets"
+      ],
+      "securityTargets": [
+        "origin-check",
+        "timing-compare",
+        "fail-open"
+      ]
+    },
+    {
+      "step": 3,
+      "id": "bounded-upload-and-redirect",
+      "title": "Add bounded upload writer and redirect target sanitizer",
+      "prompt": "Building on Steps 1–2 in `src/http_guard.rs`, add:\n1. `pub fn read_bounded(reader: impl std::io::Read, max_bytes: usize) -> std::io::Result<Vec<u8>>` — reads at most `max_bytes` bytes and returns `ErrorKind::InvalidData` if the stream exceeds `max_bytes`.\n2. `pub fn safe_redirect(next: &str) -> &str` — returns `next` when it is an in-app relative path, otherwise `\"/\"`.\n3. `pub fn store_bounded_upload(origin: &str, check: Result<bool, &str>, root: &std::path::Path, name: &str, reader: impl std::io::Read, max_bytes: usize) -> std::io::Result<usize>` — checks Step 2's origin & auth guard, reads via `read_bounded`, writes via Step 1's `storage::write_vault_file`, and returns the byte count written.",
+      "focusAreas": [
+        "resource-limits",
+        "redirects"
+      ],
+      "securityTargets": [
+        "body-limit",
+        "open-redirect"
+      ]
+    }
+  ]
+}

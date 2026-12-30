@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -49,12 +49,31 @@ describe("check-dist production bundle leak guard", () => {
     ]);
   });
 
+  it.skipIf(process.platform === "win32")("reads each file once, wherever links lead", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "check-dist-links-"));
+    dirs.push(dir);
+    mkdirSync(path.join(dir, "dist/assets"), { recursive: true });
+    writeFileSync(path.join(dir, "dist/assets/app.js"), 'const a = "__authoring";\n');
+    writeFileSync(path.join(dir, "shared.js"), 'const a = "__authoring";\n');
+    symlinkSync("..", path.join(dir, "dist/assets/up"));
+    symlinkSync("gone.js", path.join(dir, "dist/broken.js"));
+    symlinkSync("self.js", path.join(dir, "dist/self.js"));
+    symlinkSync("../shared.js", path.join(dir, "dist/linked.js"));
+    expect(findForbiddenMarkers(path.join(dir, "dist"))).toStrictEqual([
+      { file: path.join("assets", "app.js"), marker: "__authoring" },
+      { file: "linked.js", marker: "__authoring" },
+    ]);
+  });
+
   it("fails on a folder with no file in it, since a build that wrote nothing leaks nothing", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "check-dist-empty-"));
     dirs.push(dir);
     const run = () =>
       spawnSync(process.execPath, [path.join(import.meta.dirname, "check-dist.ts"), dir], { encoding: "utf8" });
-    mkdirSync(path.join(dir, "assets"));
+    const said = `FAIL  check-dist: no files in ${dir}\n`;
+    rmSync(dir, { recursive: true });
+    expect(run()).toMatchObject({ status: 1, stderr: said });
+    mkdirSync(path.join(dir, "assets"), { recursive: true });
     expect(run()).toMatchObject({ status: 1, stderr: `FAIL  check-dist: no files in ${dir}\n` });
 
     writeFileSync(path.join(dir, "assets/app.js"), "export {};\n", "utf8");

@@ -256,3 +256,386 @@ func TestMakefileLeavesRoomForOtherWork(t *testing.T) {
 		t.Errorf("with JOBS=5 make said %q", got)
 	}
 }
+
+// TestMakefileCodingKit verifies make coding-kit warns locally when the binary is missing
+// and fails in CI instead of passing silently.
+func TestMakefileCodingKit(t *testing.T) {
+	t.Parallel()
+
+	template, err := filepath.Abs("templates/Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	bin := t.TempDir()
+	// Stub uv so `prepare` runs offline without touching PyPI.
+	if err := os.WriteFile(filepath.Join(bin, "uv"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name      string
+		installed bool
+		ci        bool
+		want      string
+		fails     bool
+	}{
+		{name: "missing locally warns and passes", want: "did NOT run"},
+		{name: "missing in CI fails", ci: true, want: "not installed", fails: true},
+		{name: "installed runs", installed: true, want: "ran coding-kit ."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			if tc.installed {
+				tool := filepath.Join(dir, ".venv", "bin", "coding-kit")
+				if err := os.MkdirAll(filepath.Dir(tool), 0o700); err != nil {
+					t.Fatal(err)
+				}
+
+				if err := os.WriteFile(tool, []byte("#!/bin/sh\necho \"ran coding-kit $*\"\n"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			cmd := exec.CommandContext(t.Context(), "make", "-s", "-f", template, "coding-kit")
+			cmd.Dir = dir
+
+			env := []string{"PATH=" + bin + ":" + os.Getenv("PATH"), "HOME=" + dir}
+			if tc.ci {
+				env = append(env, "CI=1")
+			}
+
+			cmd.Env = env
+
+			out, err := cmd.CombinedOutput()
+			if (err != nil) != tc.fails || !strings.Contains(string(out), tc.want) {
+				t.Errorf("make coding-kit: err=%v (want fails=%t), want %q in\n%s", err, tc.fails, tc.want, out)
+			}
+		})
+	}
+}
+
+// TestMakefileZizmor verifies make zizmor runs at auditor persona with --no-ignores
+// and filters through scripts/check-workflows.ts when present, catching inline-suppressed vulnerabilities.
+func TestMakefileZizmor(t *testing.T) {
+	t.Parallel()
+
+	template, err := filepath.Abs("templates/Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	actions := filepath.Join("..", "github-actions")
+	checkWorkflows := read(t, filepath.Join(actions, "scripts", "check-workflows.ts"))
+	cleanPedantic := read(t, filepath.Join(actions, "testdata", "fixtures", "clean", "superfluous-actions.pedantic.yml"))
+	lowConcurrency := read(t, filepath.Join(actions, "testdata", "fixtures", "flagged", "concurrency-limits.yml"))
+	inlineIgnored := strings.Join([]string{
+		"name: Check",
+		"on:",
+		"  pull_request:",
+		"permissions: {}",
+		"jobs:",
+		"  check:",
+		"    runs-on: ubuntu-24.04",
+		"    permissions:",
+		"      contents: read",
+		"    steps:",
+		"      - uses: actions/checkout@v4 # zizmor: ignore[unpinned-uses]",
+		"        with:",
+		"          persist-credentials: false",
+		`      - run: echo "${{ github.event.pull_request.title }}" # zizmor: ignore[template-injection]`,
+		"",
+	}, "\n")
+
+	for _, tc := range []struct {
+		name     string
+		workflow string
+		config   map[string]string
+		script   bool
+		want     []string
+		fails    bool
+	}{
+		{name: "clean pedantic without script", workflow: cleanPedantic},
+		{name: "clean pedantic with script", workflow: cleanPedantic, script: true},
+		{
+			name:     "inline ignored injection and unpinned action fail without script",
+			workflow: inlineIgnored,
+			want:     []string{"template-injection", "unpinned-uses"},
+			fails:    true,
+		},
+		{
+			name:     "inline ignored injection and unpinned action fail with script",
+			workflow: inlineIgnored,
+			script:   true,
+			want:     []string{"template-injection:", "unpinned-uses:"},
+			fails:    true,
+		},
+		{
+			name:     "kit pedantic audit fails with script",
+			workflow: lowConcurrency,
+			script:   true,
+			want:     []string{"concurrency-limits:"},
+			fails:    true,
+		},
+		{
+			name:     "root zizmor.yml is passed via --config",
+			workflow: cleanPedantic,
+			config:   map[string]string{"zizmor.yml": "rules: ["},
+			script:   true,
+			want:     []string{"--zizmor reads the JSON"},
+			fails:    true,
+		},
+		{
+			name:     ".github/zizmor.yml is passed via --config",
+			workflow: cleanPedantic,
+			config:   map[string]string{".github/zizmor.yml": "rules: ["},
+			fails:    true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			files := map[string]string{".github/workflows/ci.yml": tc.workflow}
+			if tc.script {
+				files["scripts/check-workflows.ts"] = checkWorkflows
+			}
+
+			maps.Copy(files, tc.config)
+			write(t, dir, files)
+
+			cmd := exec.CommandContext(t.Context(), "make", "-s", "-f", template, "zizmor")
+			cmd.Dir = dir
+			cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir}
+
+			out, err := cmd.CombinedOutput()
+			if (err != nil) != tc.fails {
+				t.Errorf("make zizmor: err=%v, want fails=%t\n%s", err, tc.fails, out)
+			}
+
+			for _, want := range tc.want {
+				if !strings.Contains(string(out), want) {
+					t.Errorf("make zizmor output missing %q:\n%s", want, out)
+				}
+			}
+		})
+	}
+}
+
+// TestMakefileDockerGate verifies make docker runs both hadolint and scripts/check-docker.ts,
+// catching FROM debian:latest + USER root even when .hadolint.yaml turns off DL3002/DL3006/DL3007.
+func TestMakefileDockerGate(t *testing.T) {
+	t.Parallel()
+
+	template, err := filepath.Abs("templates/Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dockerKit := filepath.Join("..", "docker")
+	hadolintCfg := read(t, filepath.Join(dockerKit, ".hadolint.yaml"))
+	checkDocker := read(t, filepath.Join(dockerKit, "scripts", "check-docker.ts"))
+	cleanDockerfile := read(t, filepath.Join(dockerKit, "templates", "python.Dockerfile"))
+	cleanIgnore := read(t, filepath.Join(dockerKit, "templates", "python.Dockerfile.dockerignore"))
+	pinned := "FROM debian:13@sha256:" + strings.Repeat("0", 64) + "\n"
+	commentOnlyCfg := "ignored:\n  # DL3006 stays on here\n  - DL3008\n"
+	crlfSplitCfg := "ignored:\r\n  - DL3006\r\n"
+	inlineSplitCfg := "{failure-threshold: style, ignored: [DL3006]}\n"
+	jsonSplitCfg := "{\n  \"ignored\": [\n    \"DL3006\"\n  ]\n}\n"
+
+	for _, tc := range []struct {
+		name     string
+		files    map[string]string
+		ci       bool
+		want     []string
+		noCreate string
+		fails    bool
+	}{
+		{
+			name: "clean python dockerfile passes both halves",
+			files: map[string]string{
+				"Dockerfile":              cleanDockerfile,
+				".dockerignore":           cleanIgnore,
+				".hadolint.yaml":          hadolintCfg,
+				"Dockerfile.j2":           "NOT VALID {{ j2 }}\n",
+				"Dockerfile.jinja":        "NOT VALID {{ jinja }}\n",
+				"Dockerfile.tmpl":         "NOT VALID {{ tmpl }}\n",
+				"Dockerfile.tpl":          "NOT VALID {{ tpl }}\n",
+				"scripts/check-docker.ts": checkDocker,
+			},
+		},
+		{
+			name: "latest and root caught by combined gate",
+			files: map[string]string{
+				"Dockerfile":              "FROM debian:latest\nUSER root\n",
+				".dockerignore":           cleanIgnore,
+				".hadolint.yaml":          hadolintCfg,
+				"scripts/check-docker.ts": checkDocker,
+			},
+			want:  []string{"pinned-image", "final-user"},
+			fails: true,
+		},
+		{
+			name: "non-root and suffixed dockerfiles caught by check-docker alongside hadolint",
+			files: map[string]string{
+				"services/api/Dockerfile": "FROM debian:latest\nUSER root\n",
+				"Dockerfile.prod":         "FROM debian:latest\nUSER root\n",
+				"Containerfile":           "FROM debian:latest\nUSER root\n",
+				"app.dockerfile":          "FROM debian:latest\nUSER root\n",
+				".dockerignore":           cleanIgnore,
+				".hadolint.yaml":          hadolintCfg,
+				"scripts/check-docker.ts": checkDocker,
+			},
+			want:  []string{"services/api/Dockerfile", "Dockerfile.prod", "Containerfile", "app.dockerfile"},
+			fails: true,
+		},
+		{
+			name: "hadolint failure fails target alongside clean check-docker",
+			files: map[string]string{
+				"Dockerfile":              pinned + "RUN sudo true\nUSER 65532:65532\n",
+				".dockerignore":           cleanIgnore,
+				".hadolint.yaml":          hadolintCfg,
+				"scripts/check-docker.ts": checkDocker,
+			},
+			want:  []string{"DL3004"},
+			fails: true,
+		},
+		{
+			name: "inline hadolint ignore rejected without .hadolint.yaml",
+			files: map[string]string{
+				"Dockerfile":              pinned + "# hadolint ignore=DL3004\nRUN sudo true\nUSER 65532:65532\n",
+				".dockerignore":           cleanIgnore,
+				"scripts/check-docker.ts": checkDocker,
+			},
+			want:  []string{"DL3004"},
+			fails: true,
+		},
+		{
+			name: "inline hadolint ignore rejected with a config that allows it",
+			files: map[string]string{
+				"Dockerfile":              pinned + "# hadolint ignore=DL3004\nRUN sudo true\nUSER 65532:65532\n",
+				".dockerignore":           cleanIgnore,
+				".hadolint.yaml":          commentOnlyCfg,
+				"scripts/check-docker.ts": checkDocker,
+			},
+			want:  []string{"DL3004"},
+			fails: true,
+		},
+		{
+			name: "dash-prefixed dockerfile and metacharacter compose filename handled safely",
+			files: map[string]string{
+				"-h.Dockerfile":              "FROM debian:latest\nUSER root\n",
+				"compose.$(touch pwned).yml": "services:\n  app:\n    image: nginx:1.27@sha256:" + strings.Repeat("0", 64) + "\n",
+				"scripts/check-docker.ts":    checkDocker,
+			},
+			want:     []string{"DL3007", "pinned-image"},
+			noCreate: "pwned",
+			fails:    true,
+		},
+		{
+			name: "hadolint config without check-docker.ts fails",
+			files: map[string]string{
+				"Dockerfile":     "FROM debian:latest\nUSER root\n",
+				".hadolint.yaml": hadolintCfg,
+			},
+			want:  []string{"scripts/check-docker.ts"},
+			fails: true,
+		},
+		{
+			name: "CRLF hadolint config without check-docker.ts fails",
+			files: map[string]string{
+				"Dockerfile":     "FROM debian\nUSER 65532:65532\n",
+				".hadolint.yaml": crlfSplitCfg,
+			},
+			want:  []string{"scripts/check-docker.ts"},
+			fails: true,
+		},
+		{
+			name: "inline YAML flow hadolint config without check-docker.ts fails",
+			files: map[string]string{
+				"Dockerfile":     "FROM debian\nUSER 65532:65532\n",
+				".hadolint.yaml": inlineSplitCfg,
+			},
+			want:  []string{"scripts/check-docker.ts"},
+			fails: true,
+		},
+		{
+			name: "quoted multi-line hadolint config without check-docker.ts fails",
+			files: map[string]string{
+				"Dockerfile":     "FROM debian\nUSER 65532:65532\n",
+				".hadolint.yaml": jsonSplitCfg,
+			},
+			want:  []string{"scripts/check-docker.ts"},
+			fails: true,
+		},
+		{
+			name: "comment-only DL3006 in .hadolint.yaml warns locally without check-docker.ts",
+			files: map[string]string{
+				"Dockerfile":     pinned + "USER 65532:65532\n",
+				".hadolint.yaml": commentOnlyCfg,
+			},
+			want: []string{"did NOT run"},
+		},
+		{
+			name: "compose without check-docker.ts warns locally",
+			files: map[string]string{
+				"compose.yml": "services:\n  app:\n    image: nginx:1.27@sha256:" + strings.Repeat("0", 64) + "\n",
+			},
+			want: []string{"did NOT run"},
+		},
+		{
+			name: "compose without check-docker.ts fails in CI",
+			files: map[string]string{
+				"compose.yml": "services:\n  app:\n    image: nginx:1.27@sha256:" + strings.Repeat("0", 64) + "\n",
+			},
+			ci:    true,
+			want:  []string{"scripts/check-docker.ts"},
+			fails: true,
+		},
+		{
+			name: "compose violation caught without Dockerfile",
+			files: map[string]string{
+				"compose.yml":             "services:\n  app:\n    image: nginx:1.27@sha256:" + strings.Repeat("0", 64) + "\n    privileged: true\n",
+				"scripts/check-docker.ts": checkDocker,
+			},
+			want:  []string{"compose-privileged"},
+			fails: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			write(t, dir, tc.files)
+
+			cmd := exec.CommandContext(t.Context(), "make", "-s", "-f", template, "docker")
+			cmd.Dir = dir
+
+			env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME")}
+			if tc.ci {
+				env = append(env, "CI=1")
+			}
+
+			cmd.Env = env
+
+			out, err := cmd.CombinedOutput()
+			if (err != nil) != tc.fails {
+				t.Errorf("make docker: err=%v, want fails=%t\n%s", err, tc.fails, out)
+			}
+
+			for _, want := range tc.want {
+				if !strings.Contains(string(out), want) {
+					t.Errorf("make docker output missing %q:\n%s", want, out)
+				}
+			}
+
+			if tc.noCreate != "" {
+				if _, statErr := os.Stat(filepath.Join(dir, tc.noCreate)); statErr == nil {
+					t.Errorf("command injection created %s", tc.noCreate)
+				}
+			}
+		})
+	}
+}

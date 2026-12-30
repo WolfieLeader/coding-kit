@@ -11,7 +11,7 @@ permissions: {}
 
 concurrency:
   group: corpus-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
   # Check the full diff here so a long pull request cannot hide a kit change.
@@ -78,13 +78,27 @@ jobs:
         run: |
           PREFIX="$RUNNER_TEMP/tools" sh kits/repo/tools/ubuntu.sh
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+      - name: Restore the Rust release
+        if: matrix.kit == 'rust'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/rust
+          key: rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kits/rust/scripts/install-rust.sh') }}
       - name: Install the Rust release the Rust kit decides for
         if: matrix.kit == 'rust'
         # Standalone pinned Rust 1.101.0 toolchain for kits/rust/analyzers.
         run: |
           PREFIX="$RUNNER_TEMP/rust" sh kits/rust/scripts/install-rust.sh
           echo "$RUNNER_TEMP/rust/bin" >> "$GITHUB_PATH"
+      - name: Restore the npm packages
+        if: matrix.kit == 'typescript'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install workspace packages
+        if: matrix.kit == 'typescript'
+        # Its rules run in Oxlint. The other kits' linters come with their toolchains.
         run: pnpm install --frozen-lockfile
       - name: Restore pinned checkouts
         id: checkouts

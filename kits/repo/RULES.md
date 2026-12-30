@@ -141,7 +141,7 @@ packages:
 
 ## invisible-character
 
-Some characters show nothing, and some turn the text around, so a reviewer reads other code than the one that runs. [`check-unicode.ts`](verify/check-unicode.ts) reads every file in git, and its name. The example writes the character as `<U+202E>`, because you can't see it.
+Some characters show nothing, and some turn the text around, so a reviewer reads other code than the one that runs. [`check-unicode.ts`](verify/check-unicode.ts) reads every file in git, and its name. In a name it also stops one word with letters of two scripts: `pаy.ts` with a Cyrillic `а` is another file than `pay.ts`. The example writes the character as `<U+202E>`, because you can't see it.
 
 ❌ The editor shows this line in another order:
 
@@ -225,5 +225,5 @@ An MCP server runs on your computer with your rights. Without an exact version, 
 
 ## Other checks
 
-- [`code-shape.ts`](verify/code-shape.ts) warns about a file of more than 800 lines, and fails above 1,500.
+- [`code-shape.ts`](verify/code-shape.ts) warns about a file of more than 800 lines, and fails above 1,500. A repository that has longer ones writes them down once with `node scripts/code-shape.ts --update-exceptions`, and their limits only go down.
 - [`betterleaks.toml`](betterleaks.toml) finds secrets, and says beside each rule what it finds and where it stays silent.

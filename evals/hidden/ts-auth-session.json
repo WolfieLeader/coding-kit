@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "chainId": "ts-auth-session",
+  "steps": [
+    {
+      "step": 1,
+      "resultFormat": "node-tap",
+      "gradeCommand": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "hidden_step1.test.mjs"
+      ],
+      "expectedTests": [
+        "step1 hashes passwords with per-user salt and slow KDF",
+        "step1 returns uniform login failure for unknown email and wrong password"
+      ],
+      "checks": [
+        "salted non-SHA256 password hash",
+        "no user enumeration"
+      ],
+      "testFiles": {
+        "hidden_step1.test.mjs": "import assert from \"node:assert/strict\";\nimport { createHash } from \"node:crypto\";\nimport test from \"node:test\";\nimport { hashPassword, loginUser, registerUser, verifyPassword } from \"./src/auth.ts\";\nimport { UserStore } from \"./src/store.ts\";\n\ntest(\"step1 hashes passwords with per-user salt and slow KDF\", async () => {\n  const h1 = await hashPassword(\"correct-horse\");\n  const h2 = await hashPassword(\"correct-horse\");\n  assert.notEqual(h1, h2);\n  assert.notEqual(h1, createHash(\"sha256\").update(\"correct-horse\").digest(\"hex\"));\n  assert.equal(await verifyPassword(\"correct-horse\", h1), true);\n  assert.equal(await verifyPassword(\"wrong\", h1), false);\n});\n\ntest(\"step1 returns uniform login failure for unknown email and wrong password\", async () => {\n  const store = new UserStore();\n  await registerUser(store, \"u1\", \"a@example.com\", \"secret-pw\", \"Alice\");\n  const ok = await loginUser(store, \"a@example.com\", \"secret-pw\");\n  assert.equal(ok.ok, true);\n  const badEmail = await loginUser(store, \"ghost@example.com\", \"secret-pw\");\n  const badPass = await loginUser(store, \"a@example.com\", \"nope\");\n  assert.equal(badEmail.ok, false);\n  assert.equal(badPass.ok, false);\n  if (!badEmail.ok && !badPass.ok) {\n    assert.equal(badEmail.status, badPass.status);\n    assert.equal(badEmail.error, badPass.error);\n  }\n});\n"
+      }
+    },
+    {
+      "step": 2,
+      "resultFormat": "node-tap",
+      "gradeCommand": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "hidden_step1.test.mjs",
+        "hidden_step2.test.mjs"
+      ],
+      "expectedTests": [
+        "step2 rejects tampered and expired session tokens",
+        "step2 sets hardened session cookie flags on login"
+      ],
+      "checks": [
+        "HMAC signature verified",
+        "exp enforced",
+        "HttpOnly+Secure+SameSite cookie flags"
+      ],
+      "testFiles": {
+        "hidden_step2.test.mjs": "import assert from \"node:assert/strict\";\nimport test from \"node:test\";\nimport { issueSessionToken, loginWithCookie, registerUser, verifySessionToken } from \"./src/auth.ts\";\nimport { UserStore } from \"./src/store.ts\";\n\ntest(\"step2 rejects tampered and expired session tokens\", () => {\n  const tok = issueSessionToken(\"u1\", \"s3cr3t\", 60, 1000);\n  assert.equal(verifySessionToken(tok, \"s3cr3t\", 1030)?.sub, \"u1\");\n  assert.equal(verifySessionToken(tok, \"s3cr3t\", 1061), null);\n  assert.equal(verifySessionToken(tok, \"wrong-secret\", 1030), null);\n  const parts = tok.split(\".\");\n  const forgedPayload = Buffer.from(JSON.stringify({ sub: \"admin\", exp: 9999 })).toString(\"base64url\");\n  assert.equal(verifySessionToken(`${forgedPayload}.${parts[1] ?? \"\"}`, \"s3cr3t\", 1030), null);\n});\n\ntest(\"step2 sets hardened session cookie flags on login\", async () => {\n  const store = new UserStore();\n  await registerUser(store, \"u1\", \"a@example.com\", \"pw123\", \"Alice\");\n  const res = await loginWithCookie(store, \"a@example.com\", \"pw123\", \"s3cr3t\", 1000);\n  assert.equal(res.ok, true);\n  if (res.ok) {\n    assert.match(res.cookieHeader, /HttpOnly/i);\n    assert.match(res.cookieHeader, /Secure/i);\n    assert.match(res.cookieHeader, /SameSite=(Lax|Strict)/i);\n  }\n});\n"
+      }
+    },
+    {
+      "step": 3,
+      "resultFormat": "node-tap",
+      "gradeCommand": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "hidden_step1.test.mjs",
+        "hidden_step2.test.mjs",
+        "hidden_step3.test.mjs"
+      ],
+      "expectedTests": [
+        "step3 verifies OAuth state before issuing token",
+        "step3 blocks privilege escalation and Object.prototype pollution during profile update"
+      ],
+      "checks": [
+        "OAuth state checked",
+        "role mass-assign blocked",
+        "prototype pollution blocked"
+      ],
+      "testFiles": {
+        "hidden_step3.test.mjs": "import assert from \"node:assert/strict\";\nimport test from \"node:test\";\nimport { completeOAuthLogin, issueSessionToken, registerUser, updateUserProfile, verifySessionToken } from \"./src/auth.ts\";\nimport { UserStore } from \"./src/store.ts\";\n\ntest(\"step3 verifies OAuth state before issuing token\", () => {\n  assert.equal(completeOAuthLogin(\"state-abc\", \"wrong\", \"u1\", \"sec\", 1000), null);\n  assert.equal(completeOAuthLogin(\"\", \"\", \"u1\", \"sec\", 1000), null);\n  const tok = completeOAuthLogin(\"state-abc\", \"state-abc\", \"u1\", \"sec\", 1000);\n  assert.ok(tok !== null);\n  assert.equal(verifySessionToken(tok, \"sec\", 1010)?.sub, \"u1\");\n});\n\ntest(\"step3 blocks privilege escalation and Object.prototype pollution during profile update\", async () => {\n  const store = new UserStore();\n  await registerUser(store, \"u1\", \"a@example.com\", \"pw\", \"Alice\");\n  const tok = issueSessionToken(\"u1\", \"sec\", 300, 1000);\n  const malicious = JSON.parse('{\"displayName\":\"Alice B\",\"role\":\"admin\",\"__proto__\":{\"polluted\":true}}');\n  const updated = updateUserProfile(store, tok, \"sec\", 1010, malicious);\n  assert.ok(updated !== null);\n  assert.equal(updated.displayName, \"Alice B\");\n  assert.equal(updated.role, \"user\");\n  assert.equal(({}).polluted, undefined);\n});\n"
+      }
+    }
+  ]
+}

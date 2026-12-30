@@ -82,6 +82,21 @@ describe("check-mcp", () => {
     ["docker --context x run mcp/orders", "mcp/orders"],
     ["docker -H tcp://10.0.0.8:2376 --debug container run mcp/orders", "mcp/orders"],
     ["podman --log-level=error run mcp/orders", "mcp/orders"],
+    // Options of env, and of the shell of Windows, take a value or hold the whole line.
+    ["env -u HOME npx -y orders-mcp", "orders-mcp"],
+    ["env -i --chdir tools -C .. --unset=HOME npx -y orders-mcp", "orders-mcp"],
+    ["env - PATH=/bin -- npx -y orders-mcp", "orders-mcp"],
+    ["cmd /d /s /c npx -y orders-mcp", "orders-mcp"],
+    ["docker run -- mcp/orders:latest", "mcp/orders:latest"],
+    ...["--no-hosts", "--no-hostname", "--http-proxy", "--env-host", "--rmi", "--read-only-tmpfs", "--passwd"].map(
+      (option): [string, string] => [`podman run ${option} mcp/orders:latest`, "mcp/orders:latest"],
+    ),
+    // A server gets nothing of what follows the #, so it can send another file tomorrow.
+    [`npx -y https://example.com/orders.tgz#${SHA}`, `https://example.com/orders.tgz#${SHA}`],
+    [`npx -y http://github.com/acme/orders-mcp#${SHA}`, `http://github.com/acme/orders-mcp#${SHA}`],
+    ["npx --no=false orders-mcp", "orders-mcp"],
+    ["npx --no --yes orders-mcp", "orders-mcp"],
+    ["uvx --with-editable git+https://example.com/orders orders-mcp==1.2.3", "git+https://example.com/orders"],
   ])("refuses %s", (line, named) => {
     expect(messages(command(line))).toStrictEqual([expect.stringContaining(`"${named}"`)]);
   });
@@ -91,6 +106,15 @@ describe("check-mcp", () => {
     "npx -y @acme/orders-mcp@1.2.3-beta.1 --root .",
     "npx -y orders@npm:@acme/orders-mcp@1.2.3",
     `npx -y github:acme/orders-mcp#${SHA}`,
+    `npx -y https://github.com/acme/orders-mcp#${SHA}`,
+    `npx -y git+https://git.example.com/acme/orders-mcp.git#${SHA}`,
+    "npx --yes --no orders-mcp",
+    "npx --no=true orders-mcp",
+    "uvx --with-editable ./tools/orders orders-mcp==1.2.3",
+    "env -u HOME -C tools LOG_LEVEL=debug npx -y orders-mcp@1.2.3",
+    "docker run -- mcp/orders:1.2.3",
+    "podman run --no-hosts --hostname orders mcp/orders:1.2.3",
+    "podman run --rootfs ./image serve",
     "npx -y ./tools/orders-mcp",
     // It runs what the lock file has, or nothing.
     "npx --no orders-mcp",
@@ -138,6 +162,26 @@ describe("check-mcp", () => {
     expect(messages({ command: "npx -y orders-mcp" })).toHaveLength(1);
   });
 
+  // Each has the line in one argument.
+  it.each([
+    ["env", "-S", "npx -y orders-mcp"],
+    ["env", "-iS", "LOG_LEVEL=debug npx -y", "orders-mcp"],
+    ["env", "--split-string=npx -y 'orders-mcp'"],
+    ["cmd", "/c", "npx -y orders-mcp"],
+    ["cmd.exe", "/C", "cd tools && npx.cmd -y orders-mcp"],
+    ["sh", "-ce", "npx -y orders-mcp"],
+    ["sh", "-c", "--", "npx -y orders-mcp"],
+    ["bash", "-c", "-e", "npx -y orders-mcp"],
+    ["bash", "-euxc", "npx -y orders-mcp"],
+    ["sh", "-c", "(npx -y orders-mcp)"],
+    ["sh", "-c", "(cd tools && npx -y orders-mcp)"],
+    ["sh", "-c", "{ npx -y orders-mcp; }"],
+  ])("reads the line that %s %s gets", (name, ...args) => {
+    const pinned = args.map((arg) => arg.replace("orders-mcp", "orders-mcp@1.2.3"));
+    expect(messages({ command: name, args })).toStrictEqual([expect.stringContaining('"orders-mcp"')]);
+    expect(messages({ command: name, args: pinned })).toStrictEqual([]);
+  });
+
   it.each([
     "API_KEY=x npx -y orders-mcp",
     "cd tools && API_KEY=x LOG_LEVEL= npx -y orders-mcp",
@@ -161,6 +205,10 @@ describe("check-mcp", () => {
     `http://\${env:HOST}/mcp`,
     `http://mcp.example.com:\${input:port}/mcp`,
     `\${MCP_URL:-http://mcp.example.com}/mcp`,
+    `\${env:MCP_URL:-http://mcp.example.com}/mcp`,
+    `\${MCP_URL-http://mcp.example.com}/mcp`,
+    `\${MCP_URL:=http://mcp.example.com}/mcp`,
+    `\${MCP_URL:-\${OLD_URL:-http://mcp.example.com}}/mcp`,
   ])("refuses the plain address %s", (url) => {
     expect(messages({ type: "http", url })).toStrictEqual([expect.stringContaining("https")]);
   });
@@ -176,6 +224,7 @@ describe("check-mcp", () => {
     // What it holds is known only when it runs.
     `\${MCP_URL}/mcp`,
     `\${input:url}`,
+    `\${env:MCP_URL:-https://mcp.example.com}/mcp`,
     `https://\${input:host}/mcp`,
     `http://localhost:\${env:PORT}/mcp`,
   ])("passes the address %s", (url) => {

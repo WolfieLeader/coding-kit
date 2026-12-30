@@ -1,13 +1,13 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 export type SuiteLockOptions = {
   readonly name?: string;
   /**
-   * Where the lock file goes: `SUITE_LOCK_DIR`, or the temp folder that every repository on this computer shares. It is
+   * Where the lock file goes: `SUITE_LOCK_DIR`, or the temp folder that every repository of a user shares. It is
    * there for tests. Runs wait for each other only when all of them have the same absolute folder.
    */
   readonly lockDir?: string;
@@ -190,6 +190,14 @@ function removeStaleLock(lockPath: string, payload: LockPayload): boolean {
   }
 }
 
+/** Removes the files that {@link removeStaleLock} made in a process that crashed there. */
+function removeStaleClaims(lockPath: string, payload: LockPayload): void {
+  const folder = dirname(lockPath);
+  for (const file of readdirSync(folder)) {
+    if (file.startsWith(`${basename(lockPath)}.`)) removeStaleLock(join(folder, file), payload);
+  }
+}
+
 function releaseIfOwned(lockPath: string, payload: LockPayload): void {
   if (tokenOf(readLockPayload(lockPath)) === tokenOf(payload)) tryRemove(lockPath);
 }
@@ -217,7 +225,9 @@ async function acquireSuiteLock(options: SuiteLockOptions = {}): Promise<SuiteLo
   const name = options.name ?? DEFAULT_LOCK_NAME;
   const safeName = name.replace(/[^a-zA-Z0-9._-]/g, "_");
   const lockDir = options.lockDir ?? (process.env["SUITE_LOCK_DIR"] || tmpdir());
-  const lockPath = options.lockPath ?? join(lockDir, `suite-lock-${safeName}.lock`);
+  // On Linux all users share the temp folder, and nobody can read or remove a lock that another user left there.
+  const uid = process.getuid === undefined ? "" : `-${String(process.getuid())}`;
+  const lockPath = options.lockPath ?? join(lockDir, `suite-lock-${safeName}${uid}.lock`);
   const timeoutMs = waitMs(options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_MS;
 
@@ -246,6 +256,7 @@ async function acquireSuiteLock(options: SuiteLockOptions = {}): Promise<SuiteLo
         releaseIfOwned(lockPath, payload);
       };
       process.on("exit", cleanup);
+      removeStaleClaims(lockPath, payload);
 
       return {
         path: lockPath,

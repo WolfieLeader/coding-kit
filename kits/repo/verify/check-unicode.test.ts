@@ -57,7 +57,18 @@ describe("check-unicode", () => {
   });
 
   // Git shows a file with a NUL byte as binary, so a reviewer sees no diff at all.
-  it.each(["a.ts", "a.svelte", "Dockerfile", "Makefile"])("reads %s with a NUL byte in it", (file) => {
+  it.each([
+    "a.ts",
+    "a.svelte",
+    "Dockerfile",
+    "Makefile",
+    "run.bash",
+    "run.zsh",
+    "tools.tsv",
+    ".gitattributes",
+    ".npmrc",
+    "CODEOWNERS",
+  ])("reads %s with a NUL byte in it", (file) => {
     const dir = makeTempDir();
     writeFileSync(join(dir, file), "// \0\nexport const role = 1;\n");
     expect(scanFilesForInvisibleChars(dir, [file])).toStrictEqual([{ file, line: 1, column: 4, codePoint: "U+0000" }]);
@@ -88,12 +99,108 @@ describe("check-unicode", () => {
     expect(scanFilesForInvisibleChars(dir, [name], [name])).toStrictEqual([]);
   });
 
+  // `pаy.ts` with a Cyrillic letter is another file than `pay.ts`.
+  it.each([
+    ["a Cyrillic letter", "src/p\u0430y.ts", "src/p<U+0430>y.ts", "U+0430"],
+    ["a Greek letter", "\u039Frders/a.ts", "<U+039F>rders/a.ts", "U+039F"],
+    ["a word of camel case", "pay\u0410dmin.ts", "pay<U+0410>dmin.ts", "U+0410"],
+  ])("flags %s in an English word of a name", (_, name, shown, codePoint) => {
+    const dir = makeTempDir();
+    mkdirSync(join(dir, name, ".."), { recursive: true });
+    writeFileSync(join(dir, name), "");
+    expect(scanFilesForInvisibleChars(dir, [name])).toMatchObject([{ file: shown, line: 0, codePoint }]);
+  });
+
+  it("allows a name with words of two scripts", () => {
+    const dir = makeTempDir();
+    const names = ["отчет-2026.md", "отчет_report.md", "ОтчетReport.md", "日本語API.md", "10µm.txt", "αβγ.md"];
+    for (const name of names) writeFileSync(join(dir, name), "");
+    expect(scanFilesForInvisibleChars(dir, names)).toStrictEqual([]);
+  });
+
   it("allows a name in a script that needs a joiner, and reads none of a file that is gone", () => {
     const dir = makeTempDir();
     const names = ["می\u200Cخواهم.txt", "क्\u200Dष.txt", "👩\u200D💻.txt", "日本語.txt", "é.txt", "a b.txt"];
     for (const name of names) writeFileSync(join(dir, name), "");
     expect(scanFilesForInvisibleChars(dir, names)).toStrictEqual([]);
     expect(scanFilesForInvisibleChars(dir, ["gone\u200D.ts", "é.txt/gone\u200D.ts"])).toStrictEqual([]);
+  });
+
+  // A joiner changes what a reader sees between two emoji, and beside the letters of some scripts. Elsewhere it hides.
+  it.each([
+    ["before a quote", 'if (role === "admin\u200D") {}'],
+    ["before a space", "const role\u200D = 1;"],
+    ["alone in a string", 'const a = " \u200D\u200C\u200D";'],
+    ["after a quote", 'const a = "\u200Cadmin";'],
+    ["in a Cyrillic word", 'const a = "ад\u200Dмин";'],
+    ["in a Japanese text", 'const a = "日\u200C本";'],
+    ["twice in an Arabic word", 'const a = "می\u200C\u200Cخواهم";'],
+    ["at the end of an Arabic word, where a non-joiner shows nothing", 'const a = "می\u200C";'],
+    ["between an emoji and a letter", 'const a = "👩\u200Dadmin";'],
+  ])("flags a joiner %s", (_, code) => {
+    expect(scanTextForInvisibleChars("src/a.ts", code)).toHaveLength(1);
+  });
+
+  it.each([
+    ["an emoji with a skin tone", "👩🏽\u200D💻"],
+    ["the rainbow flag", "🏳\uFE0F\u200D🌈"],
+    ["someone who runs", "🏃\u200D♂\uFE0F"],
+    ["a Persian abbreviation", "۱۴۰۵ ه\u200D.ش"],
+    ["a Persian number", "۱۴\u200Cام"],
+    ["a vowel sign", "مُ\u200Cن"],
+    ["half of a Hindi letter", "क्\u200D"],
+    ["a Malayalam word", "ന്\u200Dറെ"],
+  ])("allows the joiner of %s", (_, text) => {
+    expect(scanTextForInvisibleChars("src/a.ts", `const a = "${text}";`)).toStrictEqual([]);
+  });
+
+  it("allows one selector after a Mongolian letter, and no other", () => {
+    expect(scanTextForInvisibleChars("a.ts", 'const a = "ᠠ\u180B";')).toStrictEqual([]);
+    for (const text of ["ok\u180B\u180C\u180D\u180F", "\u180B", "ᠠ\u180B\u180C"]) {
+      expect(scanTextForInvisibleChars("a.ts", `const a = "${text}";`)).toHaveLength(1);
+    }
+  });
+
+  // JavaScript ends the line there, and an editor doesn't.
+  it.each(["\u2028", "\u2029"])("flags a line that only the program sees", (end) => {
+    expect(scanTextForInvisibleChars("a.ts", `// off${end}run();\n`)).toHaveLength(1);
+  });
+
+  it("allows the flags of England, Scotland and Wales, and no other text in tag letters", () => {
+    const flag = (letters: string): string =>
+      `🏴${letters
+        .split("")
+        .map((letter) => String.fromCodePoint(0xe0000 + letter.charCodeAt(0)))
+        .join("")}\u{E007F}`;
+    const flags = ["gbeng", "gbsct", "gbwls"].map(flag).join("");
+    expect(scanTextForInvisibleChars("a.ts", `const a = "${flags}";`)).toStrictEqual([]);
+    expect(scanTextForInvisibleChars("a.ts", `const a = "${flags}\u202E";`)).toHaveLength(1);
+    expect(scanTextForInvisibleChars("a.ts", `const a = "${flag("admin")}";`)).not.toStrictEqual([]);
+  });
+
+  it("allows U+200B where a line may break in Thai, and nowhere else", () => {
+    expect(scanTextForInvisibleChars("a.json", '{ "a": "สวัสดี\u200Bครับ" }')).toStrictEqual([]);
+    expect(scanTextForInvisibleChars("a.json", '{ "a": "สวัสดี\u200B" }')).toHaveLength(1);
+  });
+
+  it.each([
+    ["Hebrew around a name", "שלום \u2068{name}\u2069!"],
+    ["a placeholder", "Hello \u2066{name}\u2069"],
+    ["code in a template", "`שלום \u2068$" + "{name}\u2069`"],
+  ])("allows the direction marks of a translation: %s", (_, text) => {
+    const line = text.startsWith("`") ? `const a = ${text};` : `{ "a": "${text}" }`;
+    expect(scanTextForInvisibleChars("a.ts", line)).toStrictEqual([]);
+  });
+
+  it.each([
+    ["in a comment", '/* \u2066 "{a}" \u2069 */ const a = "";'],
+    ["in a comment beside a string", 'const a = "\u2066{name}\u2069"; // \u2066{b}\u2069'],
+    ["outside of a string", 'if (a \u2066{b}\u2069) return "";'],
+    ["with nothing that needs them", 'const a = "\u2066admin\u2069";'],
+    ["one in another", 'const a = "\u2067\u2066{name}\u2069\u2069";'],
+    ["with no end", 'const a = "\u2067{name}";'],
+  ])("flags direction marks %s", (_, line) => {
+    expect(scanTextForInvisibleChars("a.ts", line)).not.toStrictEqual([]);
   });
 
   it("flags variation selectors that joiners keep apart", () => {
@@ -179,6 +286,18 @@ describe("check-unicode", () => {
         encoding: "utf8",
       });
       expect(stderr).toContain("role<U+200D>.ts: hidden Unicode character U+200D in the file's name");
+      expect(status).toBe(1);
+    });
+
+    it("says that a letter in a name is of another script", () => {
+      const dir = makeTempDir();
+      execFileSync("git", ["init", "-q"], { cwd: dir });
+      writeFileSync(join(dir, "p\u0430y.ts"), "");
+      const args = [join(import.meta.dirname, "check-unicode.ts")];
+      const { status, stderr } = spawnSync(process.execPath, args, { cwd: dir, encoding: "utf8" });
+      expect(stderr).toContain(
+        "p<U+0430>y.ts: U+0430 is a letter of another script in an English word of the file's name",
+      );
       expect(status).toBe(1);
     });
 

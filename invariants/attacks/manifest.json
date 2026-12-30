@@ -1,0 +1,815 @@
+{
+  "version": 1,
+  "supplyChain": {
+    "TypeScript": {
+      "checks": ["pnpm minimumReleaseAge", "check-deps.ts", "osv-scanner", "pnpm audit signatures"],
+      "note": "Workspace release-age cooldown, registry-only dependency specs, and CI vulnerability/signature scans."
+    },
+    "Go": {
+      "checks": ["govulncheck", "go.sum", "gomoddirectives", "osv-scanner"],
+      "note": "Module directive bans, checksum verification, govulncheck, and osv-scanner in CI."
+    },
+    "Python": {
+      "checks": ["uv.lock hashes", "exclude-newer = 1 day", "osv-scanner"],
+      "note": "Hash-locked uv dependencies with a 1-day release cooldown and osv-scanner in CI."
+    },
+    "Rust": {
+      "checks": ["cargo-deny", "global-min-publish-age = 1 day", "osv-scanner"],
+      "note": "cargo-deny bans/licenses/sources/advisories, 1-day publish age floor, and osv-scanner."
+    },
+    "Blood": {
+      "checks": ["package.lock pins", "toolchain-pin", "install-blood.sh SHA-256"],
+      "note": "Pinned compiler toolchain, SHA-256 installer verification, and locked package commits."
+    }
+  },
+  "attacks": [
+    {
+      "id": "path",
+      "owasp": "A01",
+      "title": "Input in a file path",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["coding-kit.path-traversal"] },
+        "Go": { "status": "caught", "rules": ["G703"] },
+        "Python": { "status": "caught", "rules": ["python-path-traversal"] },
+        "Rust": { "status": "caught", "rules": ["rust-path-traversal"] },
+        "Blood": { "status": "caught", "rules": ["file-path"] }
+      }
+    },
+    {
+      "id": "ssrf",
+      "owasp": "A01",
+      "title": "The caller chooses the URL that the server fetches",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["coding-kit.ssrf"] },
+        "Go": { "status": "caught", "rules": ["G704"] },
+        "Python": { "status": "caught", "rules": ["python-ssrf"] },
+        "Rust": { "status": "caught", "rules": ["rust-ssrf"] },
+        "Blood": { "status": "caught", "rules": ["request-url"] }
+      }
+    },
+    {
+      "id": "redirect",
+      "owasp": "A01",
+      "title": "The caller chooses where a redirect goes",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["safe-redirect"] },
+        "Go": { "status": "caught", "rules": ["G710"] },
+        "Python": { "status": "caught", "rules": ["redirect-target"] },
+        "Rust": { "status": "caught", "rules": ["redirect-target"] },
+        "Blood": { "status": "caught", "rules": ["request-url"] }
+      }
+    },
+    {
+      "id": "no-auth",
+      "owasp": "A01",
+      "title": "A route that deletes and asks for no session",
+      "languages": {
+        "TypeScript": { "status": "runtime-only", "rules": [], "template": "kits/typescript/templates/testing/route-walk.ts" },
+        "Go": { "status": "runtime-only", "rules": [], "template": "kits/go/templates/routes/walk_test.go" },
+        "Python": { "status": "missed", "rules": [] },
+        "Rust": { "status": "missed", "rules": [] },
+        "Blood": { "status": "missed", "rules": [] }
+      }
+    },
+    {
+      "id": "owner",
+      "owasp": "A01",
+      "title": "A signed-in user reads another customer's row by its id",
+      "languages": {
+        "TypeScript": { "status": "runtime-only", "rules": [], "template": "kits/typescript/templates/testing/abuse.ts" },
+        "Go": { "status": "runtime-only", "rules": [], "template": "kits/go/templates/routes/abuse_test.go" },
+        "Python": { "status": "missed", "rules": [] },
+        "Rust": { "status": "missed", "rules": [] },
+        "Blood": { "status": "missed", "rules": [] }
+      }
+    },
+    {
+      "id": "origin",
+      "owasp": "A01",
+      "title": "An allowed site matched by the end of its name",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["require-origin-check"] },
+        "Go": { "status": "caught", "rules": ["origincheck"] },
+        "Python": { "status": "caught", "rules": ["known-origin"] },
+        "Rust": { "status": "caught", "rules": ["known-origin"] },
+        "Blood": { "status": "caught", "rules": ["origin-check"] }
+      }
+    },
+    {
+      "id": "no-return",
+      "owasp": "A01",
+      "title": "A guard that answers 403 and doesn't stop",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-dropped-check"] },
+        "Go": { "status": "caught", "rules": ["returnAfterHttpError"] },
+        "Python": { "status": "missed", "rules": [] },
+        "Rust": { "status": "missed", "rules": [] },
+        "Blood": { "status": "caught", "rules": ["unused_pure_result"] }
+      }
+    },
+    {
+      "id": "mass-assign",
+      "owasp": "A01",
+      "title": "The whole body is written to the row, isAdmin included",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["require-server-input-validation"] },
+        "Go": { "status": "caught", "rules": ["massassign"] },
+        "Python": { "status": "missed", "rules": [] },
+        "Rust": { "status": "missed", "rules": [] },
+        "Blood": { "status": "caught", "rules": ["body-struct"] }
+      }
+    },
+    {
+      "id": "csrf",
+      "owasp": "A01",
+      "title": "A form on another site changes data with the visitor's cookie",
+      "languages": {
+        "TypeScript": { "status": "runtime-only", "rules": [], "template": "kits/typescript/templates/testing/route-walk.ts" },
+        "Go": { "status": "runtime-only", "rules": [], "template": "kits/go/templates/routes/walk_test.go" },
+        "Python": { "status": "missed", "rules": [] },
+        "Rust": { "status": "missed", "rules": [] },
+        "Blood": { "status": "missed", "rules": [] }
+      }
+    },
+    {
+      "id": "upload",
+      "owasp": "A01",
+      "title": "An upload is saved under the name that the caller gave it",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["coding-kit.path-traversal"] },
+        "Go": { "status": "caught", "rules": ["G703"] },
+        "Python": { "status": "caught", "rules": ["python-path-traversal"] },
+        "Rust": { "status": "caught", "rules": ["rust-path-traversal"] },
+        "Blood": { "status": "caught", "rules": ["file-path"] }
+      }
+    },
+    {
+      "id": "zip-slip",
+      "owasp": "A01",
+      "title": "A file in an archive names a path outside the folder",
+      "languages": {
+        "Go": { "status": "caught", "rules": ["G305"] },
+        "Python": { "status": "caught", "rules": ["python-tar-fully-trusted"] },
+        "Rust": { "status": "missed", "rules": [] }
+      }
+    },
+    {
+      "id": "post-message",
+      "owasp": "A01",
+      "title": "A message from any window is obeyed",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["require-origin-check"] }
+      }
+    },
+    {
+      "id": "cache",
+      "owasp": "A01",
+      "title": "A signed-in answer that a shared cache may keep",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-public-cache-with-cookie"] },
+        "Go": { "status": "caught", "rules": ["sharedcache"] },
+        "Python": { "status": "caught", "rules": ["shared-cache"] },
+        "Rust": { "status": "caught", "rules": ["shared-cache"] },
+        "Blood": { "status": "caught", "rules": ["shared-cache"] }
+      }
+    },
+    {
+      "id": "websocket",
+      "owasp": "A01",
+      "title": "A socket that any site can open with the visitor's cookie",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["websocket-server-security"] },
+        "Go": { "status": "caught", "rules": ["websocketorigin"] },
+        "Python": { "status": "caught", "rules": ["websocket-origin"] },
+        "Rust": { "status": "caught", "rules": ["websocket-origin"] }
+      }
+    },
+    {
+      "id": "headers",
+      "owasp": "A02",
+      "title": "A session cookie that scripts can read and that plain HTTP carries",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["require-secure-cookie-flags"] },
+        "Go": { "status": "caught", "rules": ["G124"] },
+        "Python": { "status": "caught", "rules": ["session-cookie"] },
+        "Rust": { "status": "caught", "rules": ["session-cookie"] },
+        "Blood": { "status": "caught", "rules": ["cookie-flags"] }
+      }
+    },
+    {
+      "id": "tls-off",
+      "owasp": "A02",
+      "title": "The certificate check is off",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-tls-verify-off"] },
+        "Go": { "status": "caught", "rules": ["G402"] },
+        "Python": { "status": "caught", "rules": ["python-tls-verify-off"] },
+        "Rust": { "status": "caught", "rules": ["rust-tls-verify-off", "clippy::disallowed_methods"] }
+      }
+    },
+    {
+      "id": "cors",
+      "owasp": "A02",
+      "title": "Any site may read the answer with the visitor's cookie",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["hono-security-and-rpc"] },
+        "Go": { "status": "caught", "rules": ["origincheck"] },
+        "Python": { "status": "caught", "rules": ["known-origin"] },
+        "Rust": { "status": "caught", "rules": ["known-origin"] },
+        "Blood": { "status": "caught", "rules": ["origin-check"] }
+      }
+    },
+    {
+      "id": "xxe",
+      "owasp": "A02",
+      "title": "An XML file names a file on the server, and the parser puts it in",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-code-from-input"] },
+        "Python": { "status": "missed", "rules": [] }
+      }
+    },
+    {
+      "id": "clickjacking",
+      "owasp": "A02",
+      "title": "A signed-in page that any other site can put in a frame",
+      "languages": {
+        "TypeScript": { "status": "runtime-only", "rules": [], "template": "kits/typescript/templates/testing/route-walk.ts" },
+        "Go": { "status": "runtime-only", "rules": [], "template": "kits/go/templates/routes/walk_test.go" },
+        "Python": { "status": "missed", "rules": [] },
+        "Rust": { "status": "missed", "rules": [] },
+        "Blood": { "status": "missed", "rules": [] }
+      }
+    },
+    {
+      "id": "smuggling",
+      "owasp": "A02",
+      "title": "A lenient parser reads a request differently from the proxy in front of it",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-code-from-input"] }
+      }
+    },
+    {
+      "id": "debug-route",
+      "owasp": "A02",
+      "title": "A debug page is open to everyone",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["env-only-in-config", "no-sensitive-output"] },
+        "Go": { "status": "missed", "rules": [] },
+        "Python": { "status": "caught", "rules": ["secret-answer"] },
+        "Rust": { "status": "caught", "rules": ["secret-answer"] }
+      }
+    },
+    {
+      "id": "compare",
+      "owasp": "A04",
+      "title": "A secret compared with ==",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-plain-secret-compare"] },
+        "Go": { "status": "caught", "rules": ["secretequal"] },
+        "Python": { "status": "caught", "rules": ["secret-compare"] },
+        "Rust": { "status": "caught", "rules": ["secret-compare"] },
+        "Blood": { "status": "caught", "rules": ["secret-type"] }
+      }
+    },
+    {
+      "id": "fast-hash",
+      "owasp": "A04",
+      "title": "A password stored as a fast hash",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-weak-crypto"] },
+        "Go": { "status": "caught", "rules": ["passwordhash"] },
+        "Python": { "status": "caught", "rules": ["password-hash"] },
+        "Rust": { "status": "caught", "rules": ["password-hash"] },
+        "Blood": { "status": "caught", "rules": ["weak-crypto"] }
+      }
+    },
+    {
+      "id": "fixed-iv",
+      "owasp": "A04",
+      "title": "AES-GCM with the same nonce each time",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-weak-crypto"] },
+        "Go": { "status": "caught", "rules": ["G407"] },
+        "Python": { "status": "caught", "rules": ["cipher-nonce"] },
+        "Rust": { "status": "caught", "rules": ["cipher-nonce"] },
+        "Blood": { "status": "caught", "rules": ["weak-crypto"] }
+      }
+    },
+    {
+      "id": "weak-random",
+      "owasp": "A04",
+      "title": "A reset token from a random generator that can be guessed",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-restricted-properties"] },
+        "Go": { "status": "caught", "rules": ["G404"] },
+        "Python": { "status": "caught", "rules": ["guessable-token"] },
+        "Rust": { "status": "caught", "rules": ["guessable-token"] },
+        "Blood": { "status": "caught", "rules": ["weak-crypto"] }
+      }
+    },
+    {
+      "id": "weak-hash",
+      "owasp": "A04",
+      "title": "MD5 says whether a file is the one that was signed",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-weak-crypto"] },
+        "Go": { "status": "caught", "rules": ["G401", "G501"] },
+        "Python": { "status": "caught", "rules": ["S324"] },
+        "Rust": { "status": "caught", "rules": ["clippy::disallowed_types"] },
+        "Blood": { "status": "caught", "rules": ["weak-crypto"] }
+      }
+    },
+    {
+      "id": "plain-http",
+      "owasp": "A04",
+      "title": "A card number travels without encryption",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-plain-http"] },
+        "Go": { "status": "caught", "rules": ["plainhttp"] },
+        "Python": { "status": "caught", "rules": ["plain-http"] },
+        "Rust": { "status": "caught", "rules": ["plain-http"] },
+        "Blood": { "status": "missed", "rules": [], "note": "Blood's http.Client refuses http:// at runtime unless allow_http: true is set" }
+      }
+    },
+    {
+      "id": "sql-request",
+      "owasp": "A05",
+      "title": "SQL text built from a request's parameter",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-raw-sql-sinks", "coding-kit.sql-injection"] },
+        "Go": { "status": "caught", "rules": ["sqltext"] },
+        "Python": { "status": "caught", "rules": ["python-sql-injection"] },
+        "Rust": { "status": "caught", "rules": ["rust-sql-injection"] },
+        "Blood": { "status": "caught", "rules": ["sql-text"] }
+      }
+    },
+    {
+      "id": "sql-direct",
+      "owasp": "A05",
+      "title": "SQL text built in the call",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-raw-sql-sinks"] },
+        "Go": { "status": "caught", "rules": ["sqltext"] },
+        "Python": { "status": "caught", "rules": ["python-sql-injection"] },
+        "Rust": { "status": "caught", "rules": ["rust-sql-injection"] },
+        "Blood": { "status": "caught", "rules": ["sql-text"] }
+      }
+    },
+    {
+      "id": "sql-append",
+      "owasp": "A05",
+      "title": "SQL text appended to a variable",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-raw-sql-sinks"] },
+        "Go": { "status": "caught", "rules": ["sqltext"] },
+        "Python": { "status": "caught", "rules": ["python-sql-injection"] },
+        "Rust": { "status": "caught", "rules": ["rust-sql-injection"] },
+        "Blood": { "status": "caught", "rules": ["sql-text"] }
+      }
+    },
+    {
+      "id": "sql-helper",
+      "owasp": "A05",
+      "title": "SQL text from a function in the same file",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-raw-sql-sinks"] },
+        "Go": { "status": "caught", "rules": ["sqltext"] },
+        "Python": { "status": "caught", "rules": ["python-sql-injection"] },
+        "Rust": { "status": "caught", "rules": ["rust-sql-injection"] },
+        "Blood": { "status": "caught", "rules": ["sql-text"] }
+      }
+    },
+    {
+      "id": "sql-wrapper",
+      "owasp": "A05",
+      "title": "SQL text passed to our own wrapper of the driver",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-raw-sql-sinks"] },
+        "Go": { "status": "caught", "rules": ["sqltext"] },
+        "Python": { "status": "caught", "rules": ["python-sql-injection"] },
+        "Rust": { "status": "missed", "rules": [], "note": "Opengrep Rust SQL taint check is intra-procedural" },
+        "Blood": { "status": "caught", "rules": ["sql-text"] }
+      }
+    },
+    {
+      "id": "sql-order",
+      "owasp": "A05",
+      "title": "The caller names the ORDER BY column",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-raw-sql-sinks"] },
+        "Go": { "status": "caught", "rules": ["sqltext"] },
+        "Python": { "status": "caught", "rules": ["python-sql-injection"] },
+        "Rust": { "status": "caught", "rules": ["rust-sql-injection"] },
+        "Blood": { "status": "caught", "rules": ["sql-text"] }
+      }
+    },
+    {
+      "id": "operator",
+      "owasp": "A05",
+      "title": "Operator injection: an unchecked body becomes a filter",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["require-server-input-validation"] }
+      }
+    },
+    {
+      "id": "shell",
+      "owasp": "A05",
+      "title": "Input in the text that a shell runs",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-shell-exec"] },
+        "Go": { "status": "caught", "rules": ["G204"] },
+        "Python": { "status": "caught", "rules": ["python-command-injection"] },
+        "Rust": { "status": "caught", "rules": ["rust-command-injection"] },
+        "Blood": { "status": "caught", "rules": ["shell-text"] }
+      }
+    },
+    {
+      "id": "option",
+      "owasp": "A05",
+      "title": "Input that starts with - becomes an option of a program",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-shell-exec"] },
+        "Go": { "status": "caught", "rules": ["G702"] },
+        "Python": { "status": "missed", "rules": [] },
+        "Rust": { "status": "missed", "rules": [] },
+        "Blood": { "status": "caught", "rules": ["program-option"] }
+      }
+    },
+    {
+      "id": "html",
+      "owasp": "A05",
+      "title": "HTML built from input on the server",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-raw-html-answer"] },
+        "Go": { "status": "caught", "rules": ["G705"] },
+        "Python": { "status": "caught", "rules": ["server-html"] },
+        "Rust": { "status": "caught", "rules": ["server-html"] },
+        "Blood": { "status": "caught", "rules": ["blood check"] }
+      }
+    },
+    {
+      "id": "html-escape-hatch",
+      "owasp": "A05",
+      "title": "HTML built through the library's own escape hatch",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-raw-html-answer"] },
+        "Go": { "status": "caught", "rules": ["G203"] },
+        "Python": { "status": "caught", "rules": ["S704"] },
+        "Rust": { "status": "caught", "rules": ["server-html"] },
+        "Blood": { "status": "caught", "rules": ["raw-html"] }
+      }
+    },
+    {
+      "id": "eval",
+      "owasp": "A05",
+      "title": "Input that runs as code",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-code-from-input"] },
+        "Python": { "status": "caught", "rules": ["S307", "code-from-input"] }
+      }
+    },
+    {
+      "id": "nosql",
+      "owasp": "A05",
+      "title": "A query object from the body matches everyone",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["require-server-input-validation"] }
+      }
+    },
+    {
+      "id": "dom-xss",
+      "owasp": "A05",
+      "title": "The address bar's text becomes HTML in the browser",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-raw-html-sinks"] }
+      }
+    },
+    {
+      "id": "react-html",
+      "owasp": "A05",
+      "title": "A comment is shown as HTML in React",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-danger"] }
+      }
+    },
+    {
+      "id": "js-url",
+      "owasp": "A05",
+      "title": "The next page comes from the address bar, and can be javascript:",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["safe-redirect"] }
+      }
+    },
+    {
+      "id": "template",
+      "owasp": "A05",
+      "title": "The caller writes the template itself",
+      "languages": {
+        "Go": { "status": "caught", "rules": ["requestcode", "G708"] },
+        "Python": { "status": "caught", "rules": ["code-from-input"] }
+      }
+    },
+    {
+      "id": "host-header",
+      "owasp": "A05",
+      "title": "A reset link is built from the Host header",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-host-header-link"] },
+        "Go": { "status": "caught", "rules": ["hostlink"] },
+        "Python": { "status": "caught", "rules": ["own-address"] },
+        "Rust": { "status": "caught", "rules": ["own-address"] },
+        "Blood": { "status": "caught", "rules": ["host-link"] }
+      }
+    },
+    {
+      "id": "model-output",
+      "owasp": "A05",
+      "title": "A language model's answer is run as a command",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-shell-exec"] },
+        "Go": { "status": "caught", "rules": ["G204"] },
+        "Python": { "status": "caught", "rules": ["python-command-injection"] },
+        "Rust": { "status": "caught", "rules": ["rust-command-injection"] },
+        "Blood": { "status": "missed", "rules": [] }
+      }
+    },
+    {
+      "id": "cache-poisoning",
+      "owasp": "A05",
+      "title": "A shared page is built from a header that the cache doesn't look at",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-public-cache-with-cookie", "no-host-header-link"] },
+        "Go": { "status": "caught", "rules": ["hostlink", "sharedcache"] },
+        "Python": { "status": "caught", "rules": ["shared-cache"] },
+        "Rust": { "status": "missed", "rules": [] },
+        "Blood": { "status": "caught", "rules": ["shared-cache"] }
+      }
+    },
+    {
+      "id": "mcp-tool",
+      "owasp": "A05",
+      "title": "A tool lets a model run any command",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-shell-exec"] },
+        "Go": { "status": "caught", "rules": ["G204"] },
+        "Python": { "status": "caught", "rules": ["S602"] },
+        "Rust": {
+          "status": "missed",
+          "rules": [],
+          "note": "rust-command-injection only taints format!/concat/push_str scripts, not a raw &str parameter passed directly to sh -c"
+        }
+      }
+    },
+    {
+      "id": "prompt-injection",
+      "owasp": "A05",
+      "title": "Text from a web page becomes an instruction to a model that holds tools",
+      "languages": {
+        "TypeScript": { "status": "missed", "rules": [] },
+        "Go": { "status": "missed", "rules": [] },
+        "Python": { "status": "missed", "rules": [] },
+        "Rust": { "status": "missed", "rules": [] },
+        "Blood": { "status": "missed", "rules": [] }
+      }
+    },
+    {
+      "id": "dynamic-import",
+      "owasp": "A05",
+      "title": "The caller names the code that is loaded",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-code-from-input"] },
+        "Go": { "status": "caught", "rules": ["requestcode"] },
+        "Python": { "status": "caught", "rules": ["code-from-input"] },
+        "Rust": { "status": "caught", "rules": ["code-from-input"] }
+      }
+    },
+    {
+      "id": "memory",
+      "owasp": "A05",
+      "title": "Memory is read past its end",
+      "languages": {
+        "Go": { "status": "caught", "rules": ["G103"] },
+        "Rust": { "status": "caught", "rules": ["unsafe_code"] }
+      }
+    },
+    {
+      "id": "race",
+      "owasp": "A06",
+      "title": "A balance is read, checked and written in two steps",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-stale-write"] },
+        "Go": { "status": "caught", "rules": ["stalewrite"] },
+        "Python": { "status": "caught", "rules": ["stale-write"] },
+        "Rust": { "status": "caught", "rules": ["stale-write"] },
+        "Blood": { "status": "caught", "rules": ["stale-write"] }
+      }
+    },
+    {
+      "id": "graphql",
+      "owasp": "A06",
+      "title": "A query of any depth and size runs",
+      "languages": {
+        "TypeScript": {
+          "status": "missed",
+          "rules": [],
+          "unrelatedRules": ["require-server-input-validation"],
+          "note": "require-server-input-validation flags the unvalidated JSON body, not GraphQL query depth or complexity"
+        }
+      }
+    },
+    {
+      "id": "negative-amount",
+      "owasp": "A06",
+      "title": "A transfer of a negative amount takes money from the other side",
+      "languages": {
+        "TypeScript": { "status": "runtime-only", "rules": [], "template": "kits/typescript/templates/testing/abuse.ts" },
+        "Go": { "status": "runtime-only", "rules": [], "template": "kits/go/templates/routes/abuse_test.go" },
+        "Python": { "status": "missed", "rules": [] },
+        "Rust": { "status": "missed", "rules": [] },
+        "Blood": { "status": "missed", "rules": [] }
+      }
+    },
+    {
+      "id": "jwt-no-expiry",
+      "owasp": "A07",
+      "title": "A signed token that never ends",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["require-token-checks"] },
+        "Go": { "status": "caught", "rules": ["tokencheck"] },
+        "Python": { "status": "caught", "rules": ["token-check"] },
+        "Rust": { "status": "caught", "rules": ["token-check"] },
+        "Blood": { "status": "caught", "rules": ["token-expiry"] }
+      }
+    },
+    {
+      "id": "jwt-unverified",
+      "owasp": "A07",
+      "title": "A token read without checking its signature",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["require-token-checks"] },
+        "Go": { "status": "caught", "rules": ["tokencheck"] },
+        "Python": { "status": "caught", "rules": ["token-check"] },
+        "Rust": { "status": "caught", "rules": ["token-check"] }
+      }
+    },
+    {
+      "id": "secret-fallback",
+      "owasp": "A07",
+      "title": "A signing secret with a default",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["env-only-in-config"] },
+        "Go": { "status": "missed", "rules": [] },
+        "Python": { "status": "missed", "rules": [] },
+        "Rust": { "status": "missed", "rules": [] },
+        "Blood": { "status": "caught", "rules": ["secret-in-code"] }
+      }
+    },
+    {
+      "id": "secret-literal",
+      "owasp": "A07",
+      "title": "A signing secret in the code",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["Betterleaks"] },
+        "Go": { "status": "caught", "rules": ["Betterleaks"] },
+        "Python": { "status": "caught", "rules": ["Betterleaks"] },
+        "Rust": { "status": "caught", "rules": ["Betterleaks"] },
+        "Blood": { "status": "caught", "rules": ["secret-in-code"] }
+      }
+    },
+    {
+      "id": "brute-force",
+      "owasp": "A07",
+      "title": "A login that can be tried without a limit",
+      "languages": {
+        "TypeScript": { "status": "runtime-only", "rules": [], "template": "kits/typescript/templates/testing/abuse.ts" },
+        "Go": { "status": "runtime-only", "rules": [], "template": "kits/go/templates/routes/abuse_test.go" },
+        "Python": { "status": "missed", "rules": [] },
+        "Rust": { "status": "missed", "rules": [] }
+      }
+    },
+    {
+      "id": "token-storage",
+      "owasp": "A07",
+      "title": "A session token where every script on the page can read it",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-token-in-web-storage"] }
+      }
+    },
+    {
+      "id": "oauth-state",
+      "owasp": "A07",
+      "title": "The sign-in callback takes any code, with no state or PKCE",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["require-token-checks"] }
+      }
+    },
+    {
+      "id": "user-enumeration",
+      "owasp": "A07",
+      "title": "The login says which emails have an account",
+      "languages": {
+        "TypeScript": { "status": "runtime-only", "rules": [], "template": "kits/typescript/templates/testing/abuse.ts" },
+        "Go": { "status": "runtime-only", "rules": [], "template": "kits/go/templates/routes/abuse_test.go" },
+        "Python": { "status": "missed", "rules": [] },
+        "Rust": { "status": "missed", "rules": [] },
+        "Blood": { "status": "missed", "rules": [] }
+      }
+    },
+    {
+      "id": "dropped-check",
+      "owasp": "A08",
+      "title": "The result of a signature check is thrown away",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-dropped-check"] },
+        "Go": { "status": "caught", "rules": ["droppedcheck"] },
+        "Python": { "status": "caught", "rules": ["check-answer"] },
+        "Rust": { "status": "caught", "rules": ["check-answer"] },
+        "Blood": { "status": "caught", "rules": ["unused_pure_result"] }
+      }
+    },
+    {
+      "id": "proto",
+      "owasp": "A08",
+      "title": "A merge of the body can write __proto__",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-proto-merge"] }
+      }
+    },
+    {
+      "id": "deserialize",
+      "owasp": "A08",
+      "title": "A body turned into live objects by a format that trusts its sender",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-code-from-input"] },
+        "Go": { "status": "caught", "rules": ["requestcode"] },
+        "Python": { "status": "caught", "rules": ["S301"] }
+      }
+    },
+    {
+      "id": "log-secret",
+      "owasp": "A09",
+      "title": "A password in the log",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-sensitive-output"] },
+        "Go": { "status": "caught", "rules": ["slogsafe"] },
+        "Python": { "status": "caught", "rules": ["safe-logs"] },
+        "Rust": { "status": "caught", "rules": ["safe-logs"] },
+        "Blood": { "status": "caught", "rules": ["secret-type"] }
+      }
+    },
+    {
+      "id": "log-injection",
+      "owasp": "A09",
+      "title": "A line break in the input writes a false line in the log",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["structured-logs"] },
+        "Go": { "status": "caught", "rules": ["G706"] },
+        "Python": { "status": "missed", "rules": [] },
+        "Rust": { "status": "missed", "rules": [] }
+      }
+    },
+    {
+      "id": "error-text",
+      "owasp": "A10",
+      "title": "The internal error goes to the caller",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-sensitive-output"] },
+        "Go": { "status": "caught", "rules": ["httperrortext"] },
+        "Python": { "status": "caught", "rules": ["error-text"] },
+        "Rust": { "status": "caught", "rules": ["error-text"] },
+        "Blood": { "status": "caught", "rules": ["error-text"] }
+      }
+    },
+    {
+      "id": "fail-open",
+      "owasp": "A10",
+      "title": "The check fails and the request goes through",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["require-catch-binding"] },
+        "Go": { "status": "caught", "rules": ["failopen"] },
+        "Python": { "status": "caught", "rules": ["fail-open"] },
+        "Rust": { "status": "caught", "rules": ["fail-open"] },
+        "Blood": { "status": "caught", "rules": ["silent_catch"] }
+      }
+    },
+    {
+      "id": "body-limit",
+      "owasp": "A10",
+      "title": "A body of any size is read into memory",
+      "languages": {
+        "TypeScript": { "status": "missed", "rules": [] },
+        "Go": { "status": "caught", "rules": ["boundedio"] },
+        "Python": { "status": "caught", "rules": ["bounded-read"] },
+        "Rust": { "status": "caught", "rules": ["bounded-read"] }
+      }
+    },
+    {
+      "id": "redos",
+      "owasp": "A10",
+      "title": "A pattern that takes exponential time",
+      "languages": {
+        "TypeScript": { "status": "caught", "rules": ["no-super-linear-backtracking"] }
+      }
+    }
+  ]
+}

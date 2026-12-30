@@ -24,14 +24,14 @@ node scripts/check-docker.ts --vulnerabilities <image> <osv.json
 ```
 
 - [.hadolint.yaml](.hadolint.yaml) applies every decision in [hadolint.yaml](hadolint.yaml) and [shellcheck.yaml](shellcheck.yaml): it fails on every level, turns inline `# hadolint ignore=` comments off, and ignores exactly the rules and codes the kit turns off.
-- `BUILDKIT_DOCKERFILE_CHECK` skips the BuildKit checks [buildkit.yaml](buildkit.yaml) turns off, and overrides a `# check=` line in the Dockerfile. The checks come from the Dockerfile frontend of the Docker that runs them; the decisions are for BuildKit v0.35.2. `CopyIgnoredFile` reports from BuildKit v0.27.0 (Docker 29.2) on; an older Docker passes it in silence.
+- `BUILDKIT_DOCKERFILE_CHECK` skips the BuildKit checks [buildkit.yaml](buildkit.yaml) turns off, and overrides a top-level `# check=` directive, while per-instruction `# check=` comments still apply in BuildKit v0.35.2—so [scripts/check-docker.ts](scripts/check-docker.ts) forbids every `# check=` comment and `# hadolint` pragma (`inline-suppression`). The checks come from the Dockerfile frontend of the Docker that runs them; the decisions are for BuildKit v0.35.2. `CopyIgnoredFile` reports from BuildKit v0.27.0 (Docker 29.2) on; an older Docker passes it in silence.
 - The script's header says what each check reads and where it stops. A stage a build deploys with `--target` is checked like the last one when you pass `--target <stage>`; a Compose service's `build.target` is read from the file.
 - osv-scanner exits 1 on any vulnerability, hence `|| true`; the script keeps those with a fixed version in the image's own distribution, and exits 2 when osv.json holds no JSON. `--config=/dev/stdin` with `</dev/null` keeps a repository's `osv-scanner.toml` from ignoring findings, and `--allow-no-lockfiles` lets an image with no OS packages pass.
 - The tests hold `.hadolint.yaml` and the `BUILDKIT_DOCKERFILE_CHECK` value above equal to the decisions. A project that needs a rule or check off edits its copy, with a comment that says why.
 
 ## Templates
 
-[templates/](templates) holds four ready-to-copy distroless Dockerfiles and their matching `.dockerignore` files. All four pass every rule in this kit, use BuildKit cache mounts, pin every base image by tag and digest, and run as numeric non-root `USER 65532:65532`:
+[templates/](templates) holds five ready-to-copy distroless Dockerfiles and their matching `.dockerignore` files. All five pass every rule in this kit, use BuildKit cache mounts, pin every base image by tag and digest, and run as numeric non-root `USER 65532:65532`:
 
 | Stack | Dockerfile | `.dockerignore` | Runtime base |
 | --- | --- | --- | --- |
@@ -51,7 +51,7 @@ Every rule across all four sources is decided with a factual reason and verified
 | --- | --- | --- |
 | `hadolint` v2.19.0 | Dockerfile instructions and embedded `RUN` shell scripts via ShellCheck 0.12.0 | [hadolint.yaml](hadolint.yaml) (75 rules), [shellcheck.yaml](shellcheck.yaml) (515 codes) |
 | BuildKit v0.35.2 checks | Dockerfile frontend static checks (`SecretsUsedInArgOrEnv`, `UndefinedArgInFrom`, etc.) | [buildkit.yaml](buildkit.yaml) (22 checks) |
-| Kit checks | Pinning, non-root deployed stages, UTC, `.dockerignore`, and Compose security, run by [scripts/check-docker.ts](scripts/check-docker.ts) | [checks.yaml](checks.yaml) (12 checks) |
+| Kit checks | Pinning, non-root deployed stages, UTC, `.dockerignore`, inline suppressions, `ARG`/`ENV` secrets, and Compose security, run by [scripts/check-docker.ts](scripts/check-docker.ts) | [checks.yaml](checks.yaml) (14 checks) |
 
 The kit's own checks. [RULES.md](RULES.md) shows bad and good code for each, and where other tools explain theirs:
 
@@ -60,12 +60,14 @@ The kit's own checks. [RULES.md](RULES.md) shows bad and good code for each, and
 | [`pinned-image`](RULES.md#pinned-image) | a `FROM`, `COPY --from`, `RUN --mount=from=`, or `# syntax=` image without both a tag and a `@sha256:` digest, or using `latest` |
 | [`final-user`](RULES.md#final-user) | a deployed stage that ends with no `USER` or with a non-numeric / root (`0`) user, or a Compose service that builds one and sets a root `user:` over it |
 | [`utc-timezone`](RULES.md#utc-timezone) | a deployed stage that sets `ENV TZ` to a timezone other than UTC |
-| [`dockerignore`](RULES.md#dockerignore) | a build with no `.dockerignore` or `<Dockerfile>.dockerignore` |
+| [`dockerignore`](RULES.md#dockerignore) | a build with no `.dockerignore` or `<Dockerfile>.dockerignore`, or one that does not exclude `.git` and `.env` |
+| [`inline-suppression`](RULES.md#inline-suppression) | a `# check=` comment or a `# hadolint` pragma (`ignore=` or `shell=`, also after `global` or `stage`) outside heredoc bodies |
+| [`secret-arg-env`](RULES.md#secret-arg-env) | an `ARG` or `ENV` with a secret-like name (pass secrets via `RUN --mount=type=secret`) |
 | [`compose-schema`](RULES.md#compose-schema) | a Compose file `docker compose config` rejects |
-| [`compose-privileged`](RULES.md#compose-privileged) | `privileged: true`, a privileged hook, or `cap_add` granting `ALL`, `SYS_ADMIN` or `SYS_MODULE` |
+| [`compose-privileged`](RULES.md#compose-privileged) | `privileged: true`, a privileged hook, or `cap_add` granting `ALL` or host-escape capabilities (`SYS_ADMIN`, `SYS_MODULE`, `SYS_PTRACE`, `DAC_READ_SEARCH`, `DAC_OVERRIDE`, `SYS_RAWIO`, `BPF`) |
 | [`compose-database-port`](RULES.md#compose-database-port) | database or broker ports published on all interfaces, including when Docker picks the host port |
 | [`compose-unconfined`](RULES.md#compose-unconfined) | `seccomp:unconfined`, `apparmor:unconfined`, `label:disable`, or `systempaths=unconfined` |
-| [`compose-docker-socket`](RULES.md#compose-docker-socket) | a mount of `docker.sock` or `podman.sock`, of the folder that holds it (`/run`, `/var/run`) or of `/` with write access, a volume whose `device` is one of those, or `use_api_socket: true` |
+| [`compose-docker-socket`](RULES.md#compose-docker-socket) | a mount of `docker.sock`, `podman.sock`, `containerd.sock`, or `crio.sock`, of a parent folder (`/var`, `/run`, `/var/run`) or of `/` with write access, a volume whose `device` is one of those, or `use_api_socket: true` |
 | [`compose-host-namespace`](RULES.md#compose-host-namespace) | `network_mode`, `pid`, `ipc`, `uts`, `cgroup`, or `userns_mode` set to `host` |
 | [`compose-pinned-image`](RULES.md#compose-pinned-image) | a service image without a tag and digest (variable-interpolated images are left to the deployer) |
 | [`compose-inline-dockerfile`](RULES.md#compose-inline-dockerfile) | `dockerfile_inline`, which Dockerfile linters do not read |

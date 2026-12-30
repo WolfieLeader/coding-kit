@@ -28,8 +28,13 @@ aarch64 | arm64) arch=arm64 ;;
 esac
 
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+stage=""
+trap 'rm -rf "$work"; [ -z "$stage" ] || rm -rf "$stage"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 mkdir -p "$prefix/bin"
+# The links in bin name absolute paths, which also work when bin is itself a link to another folder.
+prefix="$(cd "$prefix" >/dev/null && pwd)"
 
 stamp_file="$prefix/.tools-sha256"
 want_stamp="$(printf '%s\n' "$arch" | cat - "$list" | sha256sum | cut -d' ' -f1)"
@@ -45,35 +50,42 @@ while IFS="$tab" read -r name version for_arch url sum member; do
 	case "$name" in '' | '#'*) continue ;; esac
 	[ "$for_arch" = "$arch" ] || continue
 
-	file="$work/$name"
-	curl --fail --silent --show-error --location \
+	file="$work/$name.download"
+	curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location \
 		--connect-timeout 15 --max-time 120 \
 		--retry 4 --retry-delay 2 --retry-all-errors \
 		--output "$file" "$url"
 
-	if ! echo "$sum  $file" | sha256sum --check --status; then
+	if ! printf '%s  %s\n' "$sum" "$file" | sha256sum --check --status; then
 		echo "ubuntu.sh: $name $version: the download does not match its pinned sha256" >&2
 		exit 1
 	fi
 
 	if [ "$name" = go ]; then
-		# The Go release is a tree, not one binary: it goes to $prefix/go, with links in bin.
+		# The Go release is a tree, not one binary: stage under $prefix and move atomically.
+		stage="$(mktemp -d "$prefix/.go-install.XXXXXX")"
+		tar --no-same-owner -xzf "$file" -C "$stage"
 		rm -rf "$prefix/go"
-		tar -xzf "$file" -C "$prefix"
+		mv "$stage/go" "$prefix/go"
+		rmdir "$stage"
+		stage=""
 		ln -sf "$prefix/go/bin/go" "$prefix/bin/go"
 		ln -sf "$prefix/go/bin/gofmt" "$prefix/bin/gofmt"
 	elif [ "$name" = pnpm ]; then
-		# pnpm's binary loads the dist folder beside it: the archive goes to $prefix/pnpm.
+		# pnpm's binary loads the dist folder beside it: stage under $prefix and move atomically.
+		stage="$(mktemp -d "$prefix/.pnpm-install.XXXXXX")"
+		tar --no-same-owner -xzf "$file" -C "$stage"
+		chmod 0755 "$stage"
 		rm -rf "$prefix/pnpm"
-		mkdir -p "$prefix/pnpm"
-		tar -xzf "$file" -C "$prefix/pnpm"
+		mv "$stage" "$prefix/pnpm"
+		stage=""
 		ln -sf "$prefix/pnpm/pnpm" "$prefix/bin/pnpm"
 	else
 		bin="$(basename "${member:-$name}")"
 		case "$url" in
-		*.tar.gz) tar -xzf "$file" -C "$work" "$member" && mv "$work/$member" "$work/$bin.new" ;;
+		*.tar.gz) tar --no-same-owner -xzf "$file" -C "$work" "$member" && mv "$work/$member" "$work/$bin.new" ;;
 		*.zip) unzip -q -o "$file" "$member" -d "$work" && mv "$work/$member" "$work/$bin.new" ;;
-		*) mv "$file" "$work/$name.new" && bin="$name" ;;
+		*) mv "$file" "$work/$bin.new" ;;
 		esac
 		install -m 0755 "$work/$bin.new" "$prefix/bin/$bin"
 	fi

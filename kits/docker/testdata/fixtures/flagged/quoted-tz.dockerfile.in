@@ -1,0 +1,7 @@
+# flags: utc-timezone
+# Docker takes the quotes off a name, and puts in a variable's value.
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+ENV TZ=UTC
+ENV "TZ"="America/New_York"
+USER 65532:65532
+ENTRYPOINT ["/app"]

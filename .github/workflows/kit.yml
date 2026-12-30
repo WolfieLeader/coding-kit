@@ -12,7 +12,8 @@ permissions: {}
 
 concurrency:
   group: kit-${{ github.ref }}
-  cancel-in-progress: true
+  # A push to main saves the caches that every other run restores.
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
   verify:
@@ -21,15 +22,18 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+    env:
+      VERIFY_BASE: ${{ github.event_name == 'push' && 'HEAD~1' || format('origin/{0}', github.base_ref || 'main') }}
     strategy:
       fail-fast: false
       matrix:
-        part: [repo, blood, go-root, go-analyzers, go-validate, python, python-analyzers, rust-analyzers]
+        part: [repo, blood, evals, go-root, go-analyzers, go-validate, python, python-analyzers, rust-analyzers]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
+          # The secret scan and the diff check read the history. `&& 0 || 1` would give 1, because 0 is false.
+          fetch-depth: ${{ matrix.part != 'repo' && 1 || 0 }}
       - name: Restore pinned tools cache
         id: tools-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -49,7 +53,7 @@ jobs:
       - name: Restore Go cache
         id: go-cache
         # The other Go parts spend their time in the tests, and take as long with a cache.
-        if: matrix.part == 'go-root' || matrix.part == 'blood'
+        if: matrix.part == 'go-root' || matrix.part == 'blood' || matrix.part == 'evals'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -61,21 +65,83 @@ jobs:
         if: matrix.part == 'go-root'
         # CopyIgnoredFile reports from BuildKit v0.27.0 on; the runner's Docker may ship an older one.
         run: docker buildx create --use --driver docker-container --driver-opt image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+      - name: Restore the Blood release
+        id: blood-cache
+        if: matrix.part == 'blood'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/blood
+          key: blood-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kits/blood/scripts/install-blood.sh') }}
       - name: Install the Blood release the Blood kit decides for
         if: matrix.part == 'blood'
         # Not in tools.tsv: a release is a folder of 125 MB, and has no build for an Intel Mac.
         run: |
           PREFIX="$RUNNER_TEMP/blood" sh kits/blood/scripts/install-blood.sh
           echo "$RUNNER_TEMP/blood/bin" >> "$GITHUB_PATH"
+      - name: Save the Blood release on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.blood-cache.outcome == 'success' && steps.blood-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/blood
+          key: ${{ steps.blood-cache.outputs.cache-primary-key }}
+      - name: Restore the Rust release
+        id: rust-cache
+        if: matrix.part == 'go-root' || matrix.part == 'blood' || matrix.part == 'rust-analyzers' || matrix.part == 'evals'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/rust
+          key: rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kits/rust/scripts/install-rust.sh') }}
       - name: Install the Rust release the Rust kit decides for
-        if: matrix.part == 'go-root' || matrix.part == 'blood' || matrix.part == 'rust-analyzers'
+        if: matrix.part == 'go-root' || matrix.part == 'blood' || matrix.part == 'rust-analyzers' || matrix.part == 'evals'
         # Standalone pinned Rust 1.101.0 toolchain for kits/rust tests, Rust invariants and the Rust analyzers.
         run: |
           PREFIX="$RUNNER_TEMP/rust" sh kits/rust/scripts/install-rust.sh
           echo "$RUNNER_TEMP/rust/bin" >> "$GITHUB_PATH"
+      - name: Save the Rust release on main
+        # Four parts restore it, and one saves it.
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.part == 'rust-analyzers' && steps.rust-cache.outcome == 'success' && steps.rust-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/rust
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
+      - name: Restore the crates and their build
+        id: cargo-cache
+        if: matrix.part == 'rust-analyzers'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            kits/rust/analyzers/target
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kits/rust/analyzers/Cargo.lock', 'kits/rust/scripts/install-rust.sh') }}
+      - name: Restore the Python packages
+        id: uv-cache
+        if: matrix.part == 'python' || matrix.part == 'python-analyzers'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ matrix.part }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/uv.lock', 'kits/repo/tools/tools.tsv') }}
+      - name: Install the Python release the Python kit decides for
+        if: matrix.part == 'evals'
+        # The runner's own python3 is older, and the eval chains and the Python analyzers call python3.
+        run: |
+          uv python install 3.15
+          dirname "$(uv python find 3.15)" >> "$GITHUB_PATH"
+      - name: Restore the npm packages
+        id: pnpm-cache
+        if: matrix.part == 'repo' || matrix.part == 'blood' || matrix.part == 'evals'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install workspace packages
-        if: matrix.part == 'repo' || matrix.part == 'blood'
+        if: matrix.part == 'repo' || matrix.part == 'blood' || matrix.part == 'evals'
         run: pnpm install --frozen-lockfile
+      - name: Save the npm packages on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.part == 'repo' && steps.pnpm-cache.outcome == 'success' && steps.pnpm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/pnpm/store
+          key: ${{ steps.pnpm-cache.outputs.cache-primary-key }}
       - name: Run this part of the full offline verification
         run: node --run verify:full -- "--part=$PART"
         env:
@@ -91,6 +157,20 @@ jobs:
             ~/go/pkg/mod
             ~/.cache/go-build
           key: ${{ steps.go-cache.outputs.cache-primary-key }}
+      - name: Save the crates and their build on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cargo-cache.outcome == 'success' && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            kits/rust/analyzers/target
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+      - name: Save the Python packages on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.uv-cache.outcome == 'success' && steps.uv-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/uv
+          key: ${{ steps.uv-cache.outputs.cache-primary-key }}
 
   check:
     name: Check

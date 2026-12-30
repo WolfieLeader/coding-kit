@@ -28,8 +28,12 @@ const NPM_EXACT_RE = /^(?:@[^/@\s]+\/)?[^/@\s]+@[=v]?\d+\.\d+\.\d+(?:[-+][\w.+-]
 const NPM_GIT_RE = /^(?:git|https?:|[a-z]+:|[^@/\s]+\/)/;
 const PYTHON_EXACT_RE = /^[\w.-]+(?:\[[^\]]*\])?(?:===?|@)v?\d[\w.!+-]*$/;
 
+/** A web address of a file, and of no repository on a host that npm clones from. A server never sees the part after `#`. */
+const NPM_FILE_RE = /^https?:(?!(?<=https:)\/\/(?:github\.com|gitlab\.com|bitbucket\.org)\/[^/]+\/[^/#]+#)/;
+
 const isNpmPinned = (spec: string): boolean => {
   const name = spec.replace(/^.*@npm:/, "");
+  if (NPM_FILE_RE.test(name)) return false;
   return NPM_GIT_RE.test(name) ? /#[0-9a-f]{40}$/.test(name) : NPM_EXACT_RE.test(name);
 };
 const isPythonPinned = (spec: string): boolean =>
@@ -51,8 +55,9 @@ interface Runner {
   readonly also?: readonly string[];
   /** Other options that take the next argument. */
   readonly values: readonly string[];
-  /** With one of these it runs only what is installed. */
+  /** With one of these it runs only what is installed, unless a later one of `download` takes that back. */
   readonly local?: readonly string[];
+  readonly download?: readonly string[];
   /** The first argument is a command or a file, and no package. */
   readonly runsFile?: boolean;
   readonly isPinned: (spec: string) => boolean;
@@ -68,6 +73,7 @@ const NPX = {
     "-c --call -w --workspace --registry --cache --prefix --userconfig --node-options --loglevel --script-shell --allow-scripts",
   ),
   local: ["--no", "--no-install"],
+  download: ["-y", "--yes"],
 };
 const DLX = {
   ...NPM,
@@ -78,9 +84,9 @@ const DLX = {
 };
 // From `uvx --help` and `uv run --help` of uv 0.14.
 const UV = {
-  also: ["-w", "--with"],
+  also: ["-w", "--with", "--with-editable"],
   values: list(
-    "--with-editable --with-requirements -c --constraints -b --build-constraints --overrides --env-file " +
+    "--with-requirements -c --constraints -b --build-constraints --overrides --env-file " +
       "--python-platform --torch-backend --index --default-index -i --index-url --extra-index-url -f --find-links " +
       "--index-strategy --keyring-provider -P --upgrade-package --upgrade-group --resolution --prerelease " +
       "--prerelease-package --fork-strategy --exclude-newer --exclude-newer-package --no-sources-package " +
@@ -114,11 +120,15 @@ const RUNNERS: Readonly<Record<string, readonly Runner[]>> = {
   go: [{ words: ["run"], values: ["-C", "-mod", "-tags", "-exec"], isPinned: isGoPinned, example: "@v1.2.3" }],
 };
 
-/** The options of `docker run` that take no value (`docker run --help`). Every other one takes the next argument. */
+/**
+ * The options that take no value, of `docker run --help` and of podman-run(1):
+ * https://docs.podman.io/en/v5.7.0/markdown/podman-run.1.html. Every other one takes the next argument.
+ */
 const DOCKER_SWITCHES = new Set(
   list(
-    "--detach --disable-content-trust --help --init --interactive --no-healthcheck --oom-kill-disable --privileged " +
-      "--publish-all --quiet --read-only --replace --rm --sig-proxy --tty --use-api-socket",
+    "--detach --disable-content-trust --env-host --help --http-proxy --init --interactive --no-healthcheck " +
+      "--no-hostname --no-hosts --oom-kill-disable --passwd --privileged --publish-all --quiet --read-only " +
+      "--read-only-tmpfs --replace --rm --rmi --sig-proxy --tls-verify --tty --unsetenv-all --use-api-socket",
   ),
 );
 
@@ -164,6 +174,9 @@ function subcommand(
 function imageOf(args: readonly string[]): string | undefined {
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i] ?? "";
+    if (arg === "--") return args[i + 1];
+    // Podman then takes a folder in the place of an image.
+    if (arg === "--rootfs") return undefined;
     if (!arg.startsWith("-")) return arg;
     if (takesNext(arg)) i += 1;
   }
@@ -172,9 +185,10 @@ function imageOf(args: readonly string[]): string | undefined {
 
 /** The packages that a runner's arguments name. What comes after the first argument is for the server. */
 function packagesOf(runner: Runner, args: readonly string[]): readonly string[] {
-  const { from = [], also = [], local = [] } = runner;
+  const { from = [], also = [], local = [], download = [] } = runner;
   const found: string[] = [];
   let hasFrom = false;
+  let isLocal = false;
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i] ?? "";
     const isLast = arg === "--";
@@ -185,7 +199,8 @@ function packagesOf(runner: Runner, args: readonly string[]): readonly string[] 
     }
     const equals = arg.indexOf("=");
     const option = equals === -1 ? arg : arg.slice(0, equals);
-    if (local.includes(option)) return [];
+    if (local.includes(option)) isLocal = !arg.endsWith("=false");
+    if (download.includes(option)) isLocal = arg.endsWith("=false");
     const isPackage = from.includes(option) || also.includes(option);
     if (!isPackage && !runner.values.includes(option)) continue;
     if (equals === -1) i += 1;
@@ -193,7 +208,7 @@ function packagesOf(runner: Runner, args: readonly string[]): readonly string[] 
     // `--with a,b` is two packages, and `a[b,c]` is one.
     if (isPackage) found.push(...(equals === -1 ? (args[i] ?? "") : arg.slice(equals + 1)).split(/,(?![^[]*\])/));
   }
-  return found;
+  return isLocal ? [] : found;
 }
 
 function isLoopback(host: string): boolean {
@@ -214,24 +229,54 @@ const SHELLS = new Set(["sh", "bash", "zsh", "dash", "fish"]);
 /** `API_KEY=x` and `API_KEY="$(cat key)"` before a command. */
 const ASSIGNMENTS_RE = /^\s*(?:\w+=(?:\$\([^)]*\)|"[^"]*"|'[^']*'|[^\s"'$]|\$(?!\())*\s+)+/;
 
+const wordsOf = (line: string): readonly string[] => line.replaceAll(/["']/g, "").trim().split(/\s+/);
+
+/** What is wrong with the commands of a script, also those in `( … )` and `{ …; }`. */
+function checkScript(script: string): readonly string[] {
+  return script.split(/&&|\|\||[;|&\n]/).flatMap((part) => {
+    let line = part.replace(/^[\s({]+/, "").trim();
+    // The `)` whose `(` is in front of the line, or of the one before it. `$(…)` has both.
+    while (line.endsWith(")") && line.split(")").length > line.split("(").length) line = line.slice(0, -1).trim();
+    return checkCommand(wordsOf(line.replace(ASSIGNMENTS_RE, "")));
+  });
+}
+
+/** The command that `env` runs: https://www.gnu.org/software/coreutils/manual/html_node/env-invocation.html */
+function commandOfEnv(args: readonly string[]): readonly string[] {
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i] ?? "";
+    // `-S "npx -y orders"` is the line of a script's first line, and more arguments can follow it.
+    const [, split] = /^(?:-[iv0]*S|--split-string(?:=|$))([^]*)$/.exec(arg) ?? [];
+    if (split !== undefined) {
+      const [next = "", ...rest] = args.slice(i + 1);
+      return commandOfEnv(split === "" ? [...wordsOf(next), ...rest] : [...wordsOf(split), ...args.slice(i + 1)]);
+    }
+    if (/^(?:-[iv0]*[uCP]|--unset|--chdir)$/.test(arg)) i += 1;
+    else if (!arg.startsWith("-") && !arg.includes("=")) return args.slice(i);
+  }
+  return [];
+}
+
+/** The script that a shell gets: the first argument after `-c` and any more options. */
+function scriptOf(args: readonly string[]): string {
+  const at = args.findIndex((arg) => /^-[A-Za-z]*c/.test(arg));
+  const rest = at === -1 ? [] : args.slice(at + 1);
+  const start = rest.findIndex((arg) => !/^[-+]/.test(arg));
+  return rest[start] ?? "";
+}
+
 /** What is wrong with a command line, also with one inside it. */
 function checkCommand([command = "", ...args]: readonly string[]): readonly string[] {
   const name = basename(command.replaceAll("\\", "/"))
     .toLowerCase()
     .replace(/\.(?:exe|cmd)$/, "");
 
-  if (SHELLS.has(name)) {
-    const at = args.findIndex((arg) => /^-\w*c$/.test(arg));
-    const script = at === -1 ? "" : (args[at + 1] ?? "");
-    return script
-      .split(/&&|\|\||[;|&\n]/)
-      .flatMap((line) => checkCommand(line.replace(ASSIGNMENTS_RE, "").replaceAll(/["']/g, "").trim().split(/\s+/)));
-  }
-  if (name === "cmd") return checkCommand(args.slice(args.findIndex((arg) => /^\/c$/i.test(arg)) + 1));
+  if (SHELLS.has(name)) return checkScript(scriptOf(args));
+  if (name === "cmd") return checkScript(args.slice(args.findIndex((arg) => /^\/[ck]$/i.test(arg)) + 1).join(" "));
   if (name === "exec") return checkCommand(args);
   if (name === "env") {
-    const start = args.findIndex((arg) => !arg.startsWith("-") && !arg.includes("="));
-    return start === -1 ? [] : checkCommand(args.slice(start));
+    const inner = commandOfEnv(args);
+    return inner.length === 0 ? [] : checkCommand(inner);
   }
 
   if (name === "docker" || name === "podman") {
@@ -265,8 +310,11 @@ function checkCommand([command = "", ...args]: readonly string[]): readonly stri
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** What a variable's default makes of the text. One with no default stays as it is. */
-const expand = (text: string): string => text.replaceAll(/\$\{\w+:-([^}]*)\}/g, "$1");
+/** What a variable's default makes of the text, as in `${URL:-x}` and `${env:URL:-x}`. One with none stays as it is. */
+function expand(text: string): string {
+  const next = text.replaceAll(/\$\{(?:\w+:)?\w+:?[-=]([^{}]*)\}/g, "$1");
+  return next === text ? text : expand(next);
+}
 
 /** Claude Code and Cursor write `mcpServers`, VS Code `servers`, and a plugin the servers alone. */
 export function checkMcpConfig(text: string): readonly McpFinding[] {

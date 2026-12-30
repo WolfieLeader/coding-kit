@@ -27,15 +27,17 @@ Read the files, schemas, configs, and tests referenced by the plan (never trust 
 5. **Rollback and blast radius:**
    - Verify the change can be rolled out and rolled back safely without data loss or downtime. Flag irreversible steps that need a phased deploy or explicit sign-off.
 
-## Output Format (Mandatory)
+## Output
 
 Lead with a one-line verdict: **`APPROVE`**, **`CHANGES_REQUESTED`**, or **`NEEDS_DECISION`**.
 
-For each finding (ordered highest impact first):
+Try to disprove each finding against the codebase and existing guards first. Skip generated files, lockfile lines that only follow a manifest (still inspect any new package or new source), and anything deterministic checks (types, format, lint) already report. Combine the same problem in multiple places into one finding that lists every site. Report `important` findings first, and cap `nit` findings at 5 per review.
 
-- **Severity:** `CRITICAL` | `HIGH` | `MEDIUM` | `LOW`
+For each finding:
+
+- **Severity:** `important` (false premise, unrecoverable rollout/data risk, broken contract, or avoidable architectural flaw) | `nit` (style, naming, or minor polish; at most 5).
 - **Title:** Short name of the flaw, false premise, or unnecessary complexity.
-- **Evidence:** Exact `path/to/file.ext:line` (and plan section) proving the conflict or risk.
+- **Evidence:** Exact `path/to/file.ext:line` (and plan section) proving the conflict or risk. Without a `file:line`, phrase it as a question under **Not Checked**.
 - **Failure scenario:** Concrete example showing what breaks during implementation, rollout, or production operation.
 - **One-line fix:** Specific plan revision or simpler alternative.
 
@@ -43,5 +45,5 @@ If the plan is solid, state `No blocking plan findings.` explicitly.
 
 End every review with both sections:
 
-- **Checked:** Exact plan sections and repository files you verified.
-- **Not Checked:** External systems, production telemetry/metrics, or codebase areas you did not read.
+- **Checked:** Exact plan sections and repository files you verified (separating what you read from any runs observed).
+- **Not Checked:** External systems, production telemetry/metrics, codebase areas you did not read, and any unproven questions without a `file:line`.

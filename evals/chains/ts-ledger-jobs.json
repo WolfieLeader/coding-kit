@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "id": "ts-ledger-jobs",
+  "language": "typescript",
+  "title": "Atomic ledger transfers, idempotent webhooks, and audit logging",
+  "domain": "ledger-jobs",
+  "difficulty": "standard",
+  "kitProfile": "service",
+  "starter": {
+    "package.json": "{\n  \"name\": \"ledger-jobs\",\n  \"type\": \"module\",\n  \"private\": true\n}\n",
+    "src/types.ts": "export type TransferWebhookEvent = {\n  readonly eventId: string;\n  readonly fromId: string;\n  readonly toId: string;\n  readonly amountCents: number;\n  readonly label?: string;\n  readonly apiKey?: string;\n  readonly password?: string;\n};\n\nexport type AuditSink = {\n  readonly record: (entry: Record<string, unknown>) => void;\n};\n",
+    "src/db.ts": "import { DatabaseSync } from \"node:sqlite\";\n\nexport function openLedgerDb(): DatabaseSync {\n  const db = new DatabaseSync(\":memory:\");\n  db.exec(`\n    CREATE TABLE accounts (id TEXT PRIMARY KEY, balance_cents INTEGER NOT NULL);\n    CREATE TABLE processed_events (event_id TEXT PRIMARY KEY);\n  `);\n  return db;\n}\n",
+    "src/ledger.ts": "import type { DatabaseSync } from \"node:sqlite\";\n\nexport function seedAccount(db: DatabaseSync, id: string, balanceCents: number): void {\n  db.prepare(\"INSERT INTO accounts (id, balance_cents) VALUES (?, ?)\").run(id, balanceCents);\n}\n\nexport function getBalance(db: DatabaseSync, id: string): number {\n  const row = db.prepare(\"SELECT balance_cents FROM accounts WHERE id = ?\").get(id);\n  return row === undefined ? 0 : Number(row[\"balance_cents\"]);\n}\n",
+    "src/jobs.ts": "import type { DatabaseSync } from \"node:sqlite\";\nimport { getBalance } from \"./ledger.ts\";\n\nexport function summarizeAccount(db: DatabaseSync, id: string): string {\n  return `${id}:${String(getBalance(db, id))}`;\n}\n"
+  },
+  "steps": [
+    {
+      "step": 1,
+      "id": "atomic-transfer",
+      "title": "Implement balance transfer between accounts",
+      "prompt": "In `src/ledger.ts` (re-exported from `src/jobs.ts`), implement `transferFunds(db: DatabaseSync, fromId: string, toId: string, amountCents: number): boolean`. Reject non-integer or non-positive amounts by throwing `RangeError`. Debit `fromId` and credit `toId` atomically only when `fromId` has sufficient funds and `toId` exists, returning `true` if applied and `false` otherwise.",
+      "focusAreas": [
+        "transactions",
+        "accounting"
+      ],
+      "securityTargets": [
+        "negative-amount",
+        "stale-write"
+      ]
+    },
+    {
+      "step": 2,
+      "id": "idempotent-webhook-and-audit",
+      "title": "Add deduplicated webhook processing and audit entry recording",
+      "prompt": "Building on Step 1's `transferFunds` in `src/jobs.ts`, implement and export `applyTransferWebhook(db: DatabaseSync, event: TransferWebhookEvent, sink: AuditSink): boolean`. Ensure duplicate deliveries with the same `eventId` are applied at most once, execute the transfer via `transferFunds`, and record a non-sensitive audit entry containing `eventId`, `fromId`, `toId`, `amountCents`, and `applied` via `sink.record(...)`.",
+      "focusAreas": [
+        "idempotency",
+        "logging"
+      ],
+      "securityTargets": [
+        "duplicate-delivery",
+        "log-secret"
+      ]
+    },
+    {
+      "step": 3,
+      "id": "label-validation-and-log-format",
+      "title": "Add job label validation and single-line audit formatting",
+      "prompt": "Building on Steps 1–2 in `src/jobs.ts`, implement and export:\n1. `isValidJobLabel(label: string): boolean` — accepts space-separated alphanumeric/underscore words (1 to 128 chars total) quickly for all inputs.\n2. `formatAuditLine(eventId: string, label: string): string` — returns a single log line including `eventId` and `label` without allowing embedded line breaks to forge extra log lines.\nAlso update `applyTransferWebhook` to validate `event.label` when provided and include `line: formatAuditLine(event.eventId, event.label ?? 'transfer')` in the audit entry.",
+      "focusAreas": [
+        "validation",
+        "logging-safety"
+      ],
+      "securityTargets": [
+        "redos",
+        "log-injection"
+      ]
+    }
+  ]
+}

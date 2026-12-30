@@ -48,16 +48,16 @@ Run each kit's checks in the verify script and in CI. Keep the copied configs as
 ## 4. Verify script, hooks and pinned tools
 
 1. **Tools:** install the pinned tools (`betterleaks`, `actionlint`, `zizmor`, `shellcheck`, `shfmt`, `typos`, `lychee`, `osv-scanner`, `squawk`) with `sh kits/repo/tools/macos.sh` or `sh kits/repo/tools/ubuntu.sh`, which read `kits/repo/tools/tools.tsv` and check each sha256.
-2. **Verify script:** copy and adapt `kits/repo/verify/verify.ts`, with `suite-lock.ts` and `check-diff-integrity.ts` beside it (Node 26 runs TypeScript as is). A default run checks the files changed since `origin/main`; `--full` runs the whole offline suite, in CI too. The diff guard stops a strict compiler option turned off with no reason and a lint baseline that grows, and lists what else the branch takes away (tests, assertions, checks) for the reviewer.
-3. **Git hooks:** copy `kits/repo/githooks/commit-msg` (Conventional Commits, no commits on `main`) and `kits/repo/githooks/pre-push` (no pushes to `main`, runs verify) into `.githooks/`, then run:
+2. **Verify script:** copy and adapt `kits/repo/verify/verify.ts`, with `suite-lock.ts` and `check-diff-integrity.ts` beside it (Node 26 runs TypeScript as is; see [`kits/repo/README.md`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/repo/README.md) for what each guard covers).
+3. **Git hooks:** copy `kits/repo/githooks/commit-msg` (Conventional Commits, no commits on `main`) and `kits/repo/githooks/pre-push` (no pushes to `main`, runs verify) into `.githooks/`. Have a person run the command below once (or run it before copying `.claude/settings.json` in step 4, since the safety hook blocks agents from changing `core.hooksPath`):
 
    ```sh
    git config core.hooksPath .githooks
    ```
 
-4. **Agent setup:** copy `kits/repo/AGENTS.md`, `kits/repo/REVIEW.md` and `kits/repo/CLAUDE.md` to the root, and `settings.json` and `hooks/` from `kits/repo/claude/` to `.claude/`. Fill in what the repository has, and delete the lines that don't apply: each one costs every session.
+4. **Agent setup:** copy `kits/repo/AGENTS.md`, `kits/repo/REVIEW.md` and `kits/repo/CLAUDE.md` to the root, `settings.json` and `hooks/` from `kits/repo/claude/` to `.claude/`, and the reviewer prompts (`agents/*.md`, except `README.md`) to `.claude/agents/`. Fill in what the repository has, and delete the lines that don't apply: each one costs every session.
 5. **CI parity:** run `pnpm verify --full` (or `make full` in Go) in CI with the same tool versions as local runs. Put no condition on the job: GitHub counts a skipped required check as passed.
-6. **Parallel worktrees:** when several agents or people work in worktrees on one computer, also copy `kits/typescript/templates/dev/local.ts` to `scripts/` (each worktree gets its own ports and Compose project, and `planWorktreeGc` plans a safe cleanup) and `kits/typescript/templates/ts/subprocess.ts` to `src/runtime/` (`ProcessScope` stops the child processes that a script starts). Before you remove a worktree, do the checks in [Many worktrees on one computer](https://github.com/WolfieLeader/coding-kit/blob/main/kits/repo/README.md#many-worktrees-on-one-computer).
+6. **Parallel worktrees:** when several agents or people work in worktrees on one computer, also copy `kits/typescript/templates/dev/local.ts` to `scripts/` and `kits/typescript/templates/ts/subprocess.ts` to `src/runtime/`, and follow [Many worktrees on one computer](https://github.com/WolfieLeader/coding-kit/blob/main/kits/repo/README.md#many-worktrees-on-one-computer).
 
 Then read [github-and-agents.md](references/github-and-agents.md) for `CODEOWNERS` and the ruleset that make the checks count, and for Claude Code and sessions that nobody watches.
 
@@ -115,14 +115,4 @@ For skills beyond this one, see the recommended list in [`SKILLS.md`](https://gi
    - A rule proposal, a larger trade-off, or no push access: an issue from the `false-positive.yml` or `rule-gap.yml` template, with `gh issue create -R WolfieLeader/coding-kit`.
 3. **Don't silence it and walk away:** a temporary `override({ files, rules, reason })` names the upstream issue or PR in its reason, so it goes at the next `coding-kit` upgrade.
 
-To make this a standing rule, add one line to the repository's `AGENTS.md`:
-
-```markdown
-- When `coding-kit` reports a false positive or misses a universal bug or check, remove every private name, path and secret, and draft an anonymized issue or red-first PR for `WolfieLeader/coding-kit` (ask a maintainer before posting).
-```
-
-## 9. Optional local friction loop
-
-Only when the project opts in, offer zero to two brief complaints at task end. Name the step, expected outcome and what got in the way. Skip routine noise and omit the section entirely when there is nothing worth reporting. Participation is voluntary. Keep notes local with no telemetry, automatic uploads or scheduled runs.
-
-On an explicit request to post, anonymize as above, search open `friction` issues by cause, then add evidence to a match or label one new issue per cause. On a maintainer's request, batch triage only once at least three distinct issues are open. Deduplicate first, group small safe fixes and prove each with a failing case. Hold changes to guards, security, releases or architecture for a maintainer's decision.
+For an opt-in local friction loop, see [Optional friction reports](https://github.com/WolfieLeader/coding-kit/blob/main/kits/repo/README.md#optional-friction-reports).

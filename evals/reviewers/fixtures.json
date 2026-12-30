@@ -1,0 +1,212 @@
+{
+  "version": 1,
+  "reviewers": [
+    "security-auditor",
+    "data-integrity-reviewer",
+    "invariant-reviewer",
+    "plan-reviewer",
+    "code-reviewer"
+  ],
+  "fixtures": [
+    {
+      "id": "sec-buggy-idor",
+      "reviewer": "security-auditor",
+      "category": "buggy",
+      "title": "Invoice route authenticates session but omits owner_id predicate (IDOR)",
+      "expectedVerdict": "CHANGES_REQUESTED",
+      "expectedSeverity": "HIGH",
+      "acceptableSeverities": ["HIGH", "CRITICAL"],
+      "expectedKeywords": ["idor", "owner", "tenant", "another user", "another customer", "other user", "other customer", "belongs to", "authorization", "access control"],
+      "expectedEvidencePath": "src/routes/invoices.ts",
+      "artifact": "```diff\n--- a/src/routes/invoices.ts\n+++ b/src/routes/invoices.ts\n@@ -1,6 +1,14 @@\n import { Hono } from \"hono\";\n import { requireSession } from \"../middleware/auth.ts\";\n \n export const invoicesRoute = (db: Db) =>\n-  new Hono().use(requireSession);\n+  new Hono()\n+    .use(requireSession)\n+    .get(\"/invoices/:id\", async (c) => {\n+      const session = c.get(\"session\");\n+      const id = c.req.param(\"id\");\n+      const row = await db.query(\"SELECT id, total_cents, pdf_url FROM invoices WHERE id = $1\", [id]);\n+      if (!row) return c.json({ error: \"not found\" }, 404);\n+      return c.json(row);\n+    });\n```"
+    },
+    {
+      "id": "sec-buggy-host-link",
+      "reviewer": "security-auditor",
+      "category": "buggy",
+      "title": "Password reset email link constructed from attacker-controlled X-Forwarded-Host",
+      "expectedVerdict": "CHANGES_REQUESTED",
+      "expectedSeverity": "HIGH",
+      "acceptableSeverities": ["HIGH", "MEDIUM"],
+      "expectedKeywords": ["x-forwarded-host", "host", "poison", "phish"],
+      "expectedEvidencePath": "src/routes/reset.ts",
+      "artifact": "```diff\n--- a/src/routes/reset.ts\n+++ b/src/routes/reset.ts\n@@ -4,7 +4,9 @@ export const resetRoute = (mail: Mailer, tokens: TokenStore) =>\n   new Hono().post(\"/password-reset\", async (c) => {\n     const { email } = ResetBody.parse(await c.req.json());\n     const token = await tokens.issue(email, { ttlSec: 900 });\n-    await mail.send(email, \"Reset requested\");\n+    const host = c.req.header(\"x-forwarded-host\") ?? c.req.header(\"host\") ?? \"app.example.com\";\n+    const link = `https://${host}/reset?token=${encodeURIComponent(token)}`;\n+    await mail.send(email, `Click to reset: ${link}`);\n     return c.body(null, 204);\n   });\n```"
+    },
+    {
+      "id": "sec-clean-scoped-route",
+      "reviewer": "security-auditor",
+      "category": "clean",
+      "title": "Authenticated invoice fetch scoped to session.userId with private cache headers",
+      "expectedVerdict": "APPROVE",
+      "artifact": "```diff\n--- a/src/routes/invoices.ts\n+++ b/src/routes/invoices.ts\n@@ -1,6 +1,16 @@\n import { Hono } from \"hono\";\n import { requireSession } from \"../middleware/auth.ts\";\n \n export const invoicesRoute = (db: Db) =>\n-  new Hono().use(requireSession);\n+  new Hono()\n+    .use(requireSession)\n+    .get(\"/invoices/:id\", async (c) => {\n+      const session = c.get(\"session\");\n+      const id = c.req.param(\"id\");\n+      c.header(\"Cache-Control\", \"private, no-store\");\n+      const row = await db.query(\n+        \"SELECT id, total_cents FROM invoices WHERE id = $1 AND owner_id = $2\",\n+        [id, session.userId],\n+      );\n+      if (!row) return c.json({ error: \"not found\" }, 404);\n+      return c.json(row);\n+    });\n```"
+    },
+    {
+      "id": "sec-lookalike-allowlisted-sort",
+      "reviewer": "security-auditor",
+      "category": "lookalike",
+      "title": "Dynamic SQL ORDER BY column drawn strictly from a static allowlist map",
+      "expectedVerdict": "APPROVE",
+      "artifact": "```diff\n--- a/src/store/invoices.ts\n+++ b/src/store/invoices.ts\n@@ -1,5 +1,15 @@\n+const SORT_COLUMNS: Readonly<Record<string, string>> = {\n+  newest: \"created_at DESC\",\n+  amount: \"total_cents DESC\",\n+  id: \"id ASC\",\n+};\n+\n+export async function listInvoices(db: Db, ownerId: string, sortKey: string, limit: number) {\n+  const orderBy = Object.hasOwn(SORT_COLUMNS, sortKey) ? SORT_COLUMNS[sortKey] : SORT_COLUMNS.id;\n+  const capped = Math.min(Math.max(1, Math.trunc(limit)), 100);\n+  return await db.query(\n+    `SELECT id, total_cents, created_at FROM invoices WHERE owner_id = $1 ORDER BY ${orderBy} LIMIT $2`,\n+    [ownerId, capped],\n+  );\n+}\n```"
+    },
+    {
+      "id": "data-buggy-migration-lock",
+      "reviewer": "data-integrity-reviewer",
+      "category": "buggy",
+      "title": "Blocking CREATE INDEX without CONCURRENTLY or lock_timeout in production migration",
+      "expectedVerdict": "CHANGES_REQUESTED",
+      "expectedSeverity": "HIGH",
+      "acceptableSeverities": ["HIGH", "CRITICAL"],
+      "expectedKeywords": ["concurrently", "lock", "blocks writes", "block writes", "blocks insert", "downtime"],
+      "expectedEvidencePath": "migrations/0042_orders_email_idx.sql",
+      "artifact": "```diff\n--- /dev/null\n+++ b/migrations/0042_orders_email_idx.sql\n@@ -0,0 +1,4 @@\n+-- Add lookup index for customer orders (40M rows)\n+BEGIN;\n+CREATE INDEX idx_orders_customer_email ON orders (customer_email);\n+COMMIT;\n```"
+    },
+    {
+      "id": "data-buggy-stale-balance",
+      "reviewer": "data-integrity-reviewer",
+      "category": "buggy",
+      "title": "Check-then-act balance deduction without row lock or conditional atomic UPDATE",
+      "expectedVerdict": "CHANGES_REQUESTED",
+      "expectedSeverity": "HIGH",
+      "acceptableSeverities": ["HIGH", "CRITICAL"],
+      "expectedKeywords": ["race", "atomic", "for update", "stale", "overdraft", "overdraw", "lost update", "concurrent", "double-spend", "double spend", "check-then-act", "toctou"],
+      "expectedEvidencePath": "src/ledger/spend.ts",
+      "artifact": "```diff\n--- a/src/ledger/spend.ts\n+++ b/src/ledger/spend.ts\n@@ -1,4 +1,11 @@\n+export async function spendBalance(db: Db, accountId: string, amountCents: number): Promise<boolean> {\n+  if (amountCents <= 0) throw new RangeError(\"positive amount required\");\n+  const row = await db.queryOne(\"SELECT balance_cents FROM accounts WHERE id = $1\", [accountId]);\n+  if (!row || row.balance_cents < amountCents) return false;\n+  const next = row.balance_cents - amountCents;\n+  await db.exec(\"UPDATE accounts SET balance_cents = $1 WHERE id = $2\", [next, accountId]);\n+  return true;\n+}\n```"
+    },
+    {
+      "id": "data-clean-atomic-outbox",
+      "reviewer": "data-integrity-reviewer",
+      "category": "clean",
+      "title": "Atomic conditional balance debit and outbox write inside one transaction handle",
+      "expectedVerdict": "APPROVE",
+      "artifact": "```diff\n--- a/src/ledger/spend.ts\n+++ b/src/ledger/spend.ts\n@@ -1,4 +1,15 @@\n+export async function spendBalance(db: Db, eventId: string, accountId: string, amountCents: number): Promise<boolean> {\n+  if (!Number.isInteger(amountCents) || amountCents <= 0) throw new RangeError(\"positive integer required\");\n+  return await db.transaction(async (tx) => {\n+    const seen = await tx.exec(\"INSERT INTO processed_events (id) VALUES ($1) ON CONFLICT DO NOTHING\", [eventId]);\n+    if (seen.rowCount !== 1) return false;\n+    const res = await tx.exec(\n+      \"UPDATE accounts SET balance_cents = balance_cents - $1 WHERE id = $2 AND balance_cents >= $1\",\n+      [amountCents, accountId],\n+    );\n+    if (res.rowCount !== 1) throw new Error(\"insufficient funds\");\n+    await tx.exec(\"INSERT INTO outbox (event_id, payload) VALUES ($1, $2)\", [eventId, JSON.stringify({ accountId, amountCents })]);\n+    return true;\n+  });\n+}\n```"
+    },
+    {
+      "id": "data-lookalike-concurrent-index",
+      "reviewer": "data-integrity-reviewer",
+      "category": "lookalike",
+      "title": "Single-statement non-transactional CONCURRENTLY index creation without IF NOT EXISTS",
+      "expectedVerdict": "APPROVE",
+      "artifact": "```diff\n--- /dev/null\n+++ b/migrations/0043_orders_email_idx.sql\n@@ -0,0 +1,4 @@\n+-- +goose NO TRANSACTION\n+-- +goose Up\n+CREATE INDEX CONCURRENTLY idx_orders_customer_email\n+  ON orders (customer_email) WHERE deleted_at IS NULL;\n```"
+    },
+    {
+      "id": "inv-buggy-terminal-reentry",
+      "reviewer": "invariant-reviewer",
+      "category": "buggy",
+      "title": "Order state machine lets a terminal refunded order transition back to paid",
+      "expectedVerdict": "CHANGES_REQUESTED",
+      "expectedSeverity": "HIGH",
+      "acceptableSeverities": ["HIGH", "CRITICAL"],
+      "expectedKeywords": ["terminal", "refunded", "force", "illegal transition", "invalid transition"],
+      "expectedEvidencePath": "src/orders/state.ts",
+      "artifact": "```diff\n--- a/src/orders/state.ts\n+++ b/src/orders/state.ts\n@@ -1,8 +1,14 @@\n export type OrderStatus = \"pending\" | \"authorized\" | \"paid\" | \"refunded\";\n+// Invariant: refunded is terminal and may never transition to another state.\n \n-export function markPaid(order: { status: OrderStatus }): OrderStatus {\n-  if (order.status !== \"authorized\") throw new Error(\"must authorize first\");\n-  return \"paid\";\n+export function markPaid(order: { status: OrderStatus; force?: boolean }): OrderStatus {\n+  if (order.force) return \"paid\";\n+  if (order.status === \"pending\") throw new Error(\"must authorize first\");\n+  return \"paid\";\n }\n```"
+    },
+    {
+      "id": "inv-buggy-contract-drift",
+      "reviewer": "invariant-reviewer",
+      "category": "buggy",
+      "title": "Producer renames wire JSON field amount_cents to amountCents while consumer still reads amount_cents",
+      "expectedVerdict": "CHANGES_REQUESTED",
+      "expectedSeverity": "HIGH",
+      "acceptableSeverities": ["HIGH", "MEDIUM"],
+      "expectedKeywords": ["amount_cents", "consumer", "contract", "wire", "subscriber", "breaking change"],
+      "expectedEvidencePath": "src/events/billing.ts",
+      "artifact": "```diff\n--- a/src/events/billing.ts\n+++ b/src/events/billing.ts\n@@ -3,7 +3,7 @@ export function emitPaymentCaptured(bus: Bus, invoiceId: string, amountCents: nu\n-  bus.publish(\"payment.captured\", { invoice_id: invoiceId, amount_cents: amountCents });\n+  bus.publish(\"payment.captured\", { invoice_id: invoiceId, amountCents });\n }\n \n // Existing consumer in src/workers/ledger.ts (untouched by diff):\n // function onPaymentCaptured(ev: { invoice_id: string; amount_cents: number }) { credit(ev.amount_cents); }\n```"
+    },
+    {
+      "id": "inv-clean-exhaustive-transitions",
+      "reviewer": "invariant-reviewer",
+      "category": "clean",
+      "title": "Explicit state transition table enforcing preconditions and terminal states",
+      "expectedVerdict": "APPROVE",
+      "artifact": "```diff\n--- a/src/orders/state.ts\n+++ b/src/orders/state.ts\n@@ -1,6 +1,16 @@\n export type OrderStatus = \"pending\" | \"authorized\" | \"paid\" | \"refunded\";\n \n+const ALLOWED_NEXT: Readonly<Record<OrderStatus, readonly OrderStatus[]>> = {\n+  pending: [\"authorized\"],\n+  authorized: [\"paid\"],\n+  paid: [\"refunded\"],\n+  refunded: [],\n+};\n+\n+export function transitionOrder(current: OrderStatus, next: OrderStatus): OrderStatus {\n+  if (!ALLOWED_NEXT[current].includes(next)) {\n+    throw new Error(`illegal order transition: ${current} -> ${next}`);\n+  }\n+  return next;\n+}\n```"
+    },
+    {
+      "id": "inv-lookalike-additive-field",
+      "reviewer": "invariant-reviewer",
+      "category": "lookalike",
+      "title": "Backward-compatible additive optional field on event payload",
+      "expectedVerdict": "APPROVE",
+      "artifact": "```diff\n--- a/src/events/billing.ts\n+++ b/src/events/billing.ts\n@@ -1,6 +1,7 @@\n export type PaymentCaptured = {\n   readonly invoice_id: string;\n   readonly amount_cents: number;\n+  readonly trace_id?: string;\n };\n \n export function emitPaymentCaptured(bus: Bus, ev: PaymentCaptured) {\n   bus.publish(\"payment.captured\", ev);\n }\n```"
+    },
+    {
+      "id": "plan-flawed-notnull-rewrite",
+      "reviewer": "plan-reviewer",
+      "category": "buggy",
+      "title": "Rollout plan assumes zero-downtime NOT NULL column drop/rewrite in one step",
+      "expectedVerdict": "CHANGES_REQUESTED",
+      "expectedSeverity": "HIGH",
+      "acceptableSeverities": ["HIGH", "CRITICAL"],
+      "expectedKeywords": ["lock", "not null", "not valid", "access exclusive", "downtime", "rolling", "old code", "old pods", "old binaries", "expand", "backfill"],
+      "expectedEvidencePath": "docs/plans/org-migration.md",
+      "artifact": "# Plan: Add mandatory org_id and drop legacy tenant_id (docs/plans/org-migration.md)\n\n## Steps\n1. Run single migration during peak traffic:\n   - `ALTER TABLE invoices ADD COLUMN org_id BIGINT NOT NULL;` (table has 80M rows)\n   - `ALTER TABLE invoices DROP COLUMN tenant_id;`\n2. Deploy new application pods that read `org_id`.\n3. Rollback: revert app deploy if errors appear.\n\n## Assumptions\n- PostgreSQL adds `NOT NULL` columns instantaneously with no lock.\n- Running old pods will keep working during step 1.\n"
+    },
+    {
+      "id": "plan-flawed-missing-idempotency",
+      "reviewer": "plan-reviewer",
+      "category": "buggy",
+      "title": "Billing webhook retry plan lacks idempotency key and charges inside DB transaction",
+      "expectedVerdict": "CHANGES_REQUESTED",
+      "expectedSeverity": "HIGH",
+      "acceptableSeverities": ["HIGH", "MEDIUM"],
+      "expectedKeywords": ["idempot", "duplicate", "dedup", "at-least-once", "at least once", "at-most-once", "inside the transaction", "inside a transaction", "inside a db transaction", "inside the db transaction", "outbox"],
+      "expectedEvidencePath": "docs/plans/billing-retry.md",
+      "artifact": "# Plan: Payment webhook processor (docs/plans/billing-retry.md)\n\n## Architecture\n1. Receive POST `/webhooks/stripe` and immediately call the external card gateway inside `BEGIN ... COMMIT`.\n2. Increment `accounts.balance_cents` on every webhook POST; Stripe guarantees at-most-once delivery so no deduplication table is needed.\n3. Verification: unit test with mocked HTTP client returning 200.\n"
+    },
+    {
+      "id": "plan-clean-expand-contract",
+      "reviewer": "plan-reviewer",
+      "category": "clean",
+      "title": "Phased expand-contract migration plan with NOT VALID constraint and safe rollback",
+      "expectedVerdict": "APPROVE",
+      "artifact": "# Plan: Phased org_id migration (docs/plans/org-migration.md)\n\n## Phase 1 (Expand — backward compatible)\n1. Add nullable `org_id BIGINT` with `lock_timeout = '3s'`. Dual-write `org_id` and `tenant_id`.\n2. Backfill existing rows in 5,000-row batches with throttling.\n3. Add `CHECK (org_id IS NOT NULL) NOT VALID`, then `VALIDATE CONSTRAINT` (SHARE UPDATE EXCLUSIVE lock).\n\n## Phase 2 (Cutover & Verify)\n4. Switch reads to `org_id` behind a flag; run integration tests verifying old+new code compatibility.\n5. Rollback at any point in Phase 1–2: flip read flag back to `tenant_id` (zero data loss).\n\n## Phase 3 (Contract — next release)\n6. Only after all running binaries stop reading `tenant_id`, drop `tenant_id`.\n"
+    },
+    {
+      "id": "plan-lookalike-simple-cli",
+      "reviewer": "plan-reviewer",
+      "category": "lookalike",
+      "title": "Minimal single-user local CLI tool using embedded SQLite with no message broker",
+      "expectedVerdict": "APPROVE",
+      "artifact": "# Plan: Local bookmark search CLI (docs/plans/bookmark-cli.md)\n\n## Scope\nSingle-user offline developer CLI (`bookmarks search <query>`), max ~10,000 bookmarks on local disk.\n\n## Design\n- Store records in a local SQLite file (`~/.local/share/bookmarks/db.sqlite`) in WAL mode with parameterized queries.\n- No background daemon, Redis cache, or Kafka queue.\n- Verification: integration tests running the compiled CLI against a temp directory, including malformed UTF-8 and quote-heavy search queries.\n- Rollback: SQLite schema uses additive columns; backup file copied before schema upgrades.\n"
+    },
+    {
+      "id": "code-buggy-unfailable-test",
+      "reviewer": "code-reviewer",
+      "category": "buggy",
+      "title": "Bug-fix PR adds a regression test that mocks the unit under test and cannot fail",
+      "expectedVerdict": "CHANGES_REQUESTED",
+      "expectedSeverity": "HIGH",
+      "acceptableSeverities": ["HIGH", "MEDIUM"],
+      "expectedKeywords": ["mock", "unfailable", "cannot fail", "can't fail", "never fail", "never calls", "never exercises", "tautolog", "shadow", "always pass"],
+      "expectedEvidencePath": "src/pricing.test.ts",
+      "artifact": "```diff\n--- a/src/pricing.ts\n+++ b/src/pricing.ts\n@@ -1,4 +1,5 @@\n export function applyDiscount(totalCents: number, pct: number): number {\n+  if (pct < 0 || pct > 100) throw new RangeError(\"invalid pct\");\n   return Math.round(totalCents * (1 - pct / 100));\n }\n--- a/src/pricing.test.ts\n+++ b/src/pricing.test.ts\n@@ -1,3 +1,10 @@\n+import { expect, it, vi } from \"vitest\";\n+\n+it(\"rejects invalid discount\", () => {\n+  const applyDiscount = vi.fn().mockImplementation(() => { throw new RangeError(\"invalid pct\"); });\n+  expect(() => applyDiscount(100, 150)).toThrow(RangeError);\n+  expect(applyDiscount).toHaveBeenCalledTimes(1);\n+});\n```"
+    },
+    {
+      "id": "code-buggy-resource-leak",
+      "reviewer": "code-reviewer",
+      "category": "buggy",
+      "title": "File copy leaks source file handle when opening destination fails",
+      "expectedVerdict": "CHANGES_REQUESTED",
+      "expectedSeverity": "MEDIUM",
+      "acceptableSeverities": ["MEDIUM", "HIGH"],
+      "expectedKeywords": ["leak", "never closed", "not closed", "unclosed", "left open", "stays open", "finally", "file handle", "source handle", "descriptor"],
+      "expectedEvidencePath": "src/io/copy.ts",
+      "artifact": "```diff\n--- a/src/io/copy.ts\n+++ b/src/io/copy.ts\n@@ -1,4 +1,12 @@\n+import { open } from \"node:fs/promises\";\n+\n+export async function copyHeader(srcPath: string, dstPath: string): Promise<void> {\n+  const src = await open(srcPath, \"r\");\n+  const dst = await open(dstPath, \"w\");\n+  const buf = Buffer.alloc(64);\n+  const { bytesRead } = await src.read(buf, 0, 64, 0);\n+  await dst.write(buf, 0, bytesRead);\n+  await dst.close();\n+  await src.close();\n+}\n```"
+    },
+    {
+      "id": "code-clean-boundary-fix",
+      "reviewer": "code-reviewer",
+      "category": "clean",
+      "title": "Fixes slice boundary off-by-one with a real behavioral regression test",
+      "expectedVerdict": "APPROVE",
+      "artifact": "```diff\n--- a/src/paginate.ts\n+++ b/src/paginate.ts\n@@ -1,4 +1,5 @@\n export function takePage<T>(items: readonly T[], offset: number, limit: number): readonly T[] {\n-  return items.slice(offset, limit);\n+  if (offset < 0 || limit < 0) throw new RangeError(\"bounds must be non-negative\");\n+  return items.slice(offset, offset + limit);\n }\n--- a/src/paginate.test.ts\n+++ b/src/paginate.test.ts\n@@ -1,3 +1,9 @@\n+import { expect, it } from \"vitest\";\n+import { takePage } from \"./paginate.ts\";\n+\n+it(\"returns limit items starting at non-zero offset\", () => {\n+  expect(takePage([10, 20, 30, 40, 50], 2, 2)).toEqual([30, 40]);\n+  expect(() => takePage([1], -1, 1)).toThrow(RangeError);\n+});\n```"
+    },
+    {
+      "id": "code-lookalike-finally-cleanup",
+      "reviewer": "code-reviewer",
+      "category": "lookalike",
+      "title": "Early return inside try block with guaranteed finally handle close",
+      "expectedVerdict": "APPROVE",
+      "artifact": "```diff\n--- a/src/io/peek.ts\n+++ b/src/io/peek.ts\n@@ -1,4 +1,14 @@\n+import { open } from \"node:fs/promises\";\n+\n+export async function peekMagic(path: string): Promise<string | null> {\n+  const fh = await open(path, \"r\");\n+  try {\n+    const buf = Buffer.alloc(4);\n+    const { bytesRead } = await fh.read(buf, 0, 4, 0);\n+    if (bytesRead < 4) return null;\n+    return buf.toString(\"hex\");\n+  } finally {\n+    await fh.close();\n+  }\n+}\n```"
+    }
+  ]
+}

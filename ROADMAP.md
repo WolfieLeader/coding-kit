@@ -130,8 +130,8 @@ First check whether `kube-linter`, TFLint, Trivy or `hadolint` has it. A rule en
 
 ### Proof
 
-- [ ] **The attack samples in this repository,** so that a rule which stops reporting its sample fails the build
-- [ ] **A table in each kit's README,** generated from them: each OWASP category, the rule or template that holds it, and "nothing yet" where that is true
+- [x] **The attack samples in this repository,** so that a rule which stops reporting its sample fails the build ([`invariants/attacks/`](invariants/attacks/README.md))
+- [x] **A table in each kit's README,** generated from them: each OWASP category, the rule or template that holds it, and "nothing yet" where that is true ([`invariants/attacks/COVERAGE.md`](invariants/attacks/COVERAGE.md))
 
 ## Done
 

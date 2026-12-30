@@ -56,16 +56,19 @@ export function merge(before: Reports, places: Iterable<string>): Reports {
   return after;
 }
 
-/** Why a noisy rule stays on, by rule. */
+/** Why a noisy rule stays on, by `kit/rule`: two kits can share a name, and be noisy for reasons of their own. */
 export type Reasons = ReadonlyMap<string, string>;
 
 export function parseReasons(text: string): Reasons {
   const reasons = new Map<string, string>();
   for (const line of text.split("\n")) {
     if (line === "") continue;
-    const [rule = "", reason = ""] = line.split("\t");
+    const [kit = "", rule = "", reason = ""] = line.split("\t");
+    if (!KITS.some((known) => known === kit)) throw new Error(`Not a kit: ${line}`);
     if (reason === "") throw new Error(`A noisy rule needs a reason: ${line}`);
-    reasons.set(rule, reason);
+    const key = `${kit}/${rule}`;
+    if (reasons.has(key)) throw new Error(`${key} has two reasons`);
+    reasons.set(key, reason);
   }
   return reasons;
 }
@@ -142,7 +145,7 @@ export function checkReasons(
   const noisy = new Set<string>();
   for (const [kit, rules] of kits)
     for (const [rule, reports] of rules)
-      if (score(reports, files[kit].enabled(rule)).verdict === "noisy") noisy.add(rule);
+      if (score(reports, files[kit].enabled(rule)).verdict === "noisy") noisy.add(`${kit}/${rule}`);
   return [
     ...[...noisy]
       .filter((rule) => !reasons.has(rule))
@@ -158,6 +161,9 @@ const HEADINGS: Readonly<Record<Kit, string>> = {
   rust: "Rust",
 };
 
+/** From this many labels on, a rule with nothing real gets no check mark, however few its reports are. */
+const NOTHING_REAL = 3;
+
 const VERDICTS = {
   noisy: "🔧 noisy",
   unknown: "❔ label it",
@@ -166,6 +172,19 @@ const VERDICTS = {
   silent: "➖ no report",
   "not run": "⏸ not run",
 } as const;
+
+function showVerdict({ verdict, labeled, real }: Score): string {
+  if ((verdict === "quiet" || verdict === "noisy") && real === 0 && labeled >= NOTHING_REAL)
+    return `⚠️ ${verdict} (0 real)`;
+  return VERDICTS[verdict];
+}
+
+/** A second digit where the first one would hide on which side of 1 the noise is, and with it the verdict. */
+function showNoise(noise: number): string {
+  const short = noise.toFixed(1);
+  if (short !== "1.0") return short;
+  return (Math.floor(noise * 100) / 100).toFixed(2);
+}
 
 export function renderScores(
   kits: ReadonlyMap<Kit, ReadonlyMap<string, Reports>>,
@@ -193,16 +212,16 @@ export function renderScores(
     );
     for (const row of rows) {
       const real = row.real === undefined ? "" : `${String(Math.floor(row.real * 100))}%`;
-      const noise = row.noise === undefined ? "" : row.noise.toFixed(1);
+      const noise = row.noise === undefined ? "" : showNoise(row.noise);
       lines.push(
-        `| \`${row.rule}\` | ${VERDICTS[row.verdict]} | ${noise} | ${String(row.reports)} | ${String(row.labeled)} | ${real} | ${row.dropped === 0 ? "" : String(row.dropped)} |`,
+        `| \`${row.rule}\` | ${showVerdict(row)} | ${noise} | ${String(row.reports)} | ${String(row.labeled)} | ${real} | ${row.dropped === 0 ? "" : String(row.dropped)} |`,
       );
     }
     lines.push("");
     const kept = rows.filter(({ verdict }) => verdict === "noisy");
     if (kept.length > 0) {
       lines.push("| Noisy rule | Why it stays on |", "| --- | --- |");
-      for (const { rule } of kept) lines.push(`| \`${rule}\` | ${reasons.get(rule) ?? ""} |`);
+      for (const { rule } of kept) lines.push(`| \`${rule}\` | ${reasons.get(`${kit}/${rule}`) ?? ""} |`);
       lines.push("");
     }
   }

@@ -1,16 +1,20 @@
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import process from "node:process";
+import { parseArgs } from "node:util";
 
 import { LOCKED_DISABLE_RULES } from "./verify.ts";
 
 /**
  * Reads the branch's diff for the ways a check can pass without the code being right.
  *
- *   node scripts/check-diff-integrity.ts [base]
+ *   node scripts/check-diff-integrity.ts [--full] [base]
  *
- * It stops three things: a strict compiler option turned off with no reason, a lint baseline that
- * grows, and a merge that isn't finished, which no other check sees in a Markdown file. The rest is
+ * With `--full`, a computer that has no commit in common with the base gets the checks that need none.
+ *
+ * It stops four things: a strict compiler option turned off with no reason, an html-validate rule turned
+ * off the same way, a lint baseline that grows, and a merge that isn't finished, which no other check
+ * sees in a Markdown file. The rest is
  * often honest work, so it is listed for the reviewer and stops nothing: a deleted test, fewer
  * assertions, a new skip, a mock's switch that nothing sets, and a change to a file that decides what
  * passes. On 1,155 commits of three public repositories it stopped 1, rightly, and listed something
@@ -28,7 +32,7 @@ const TEST_FILE_RE =
 /** Files that decide what passes: an edit here can turn a check off for everyone. */
 const DECIDES_RE = new RegExp(
   [
-    String.raw`^\.github/(?:workflows|actions|scripts)/`,
+    String.raw`^\.github/(?:workflows|actions|scripts|rulesets)/`,
     String.raw`^\.(?:githooks|husky)/`,
     String.raw`^scripts/(?:verify|verify-cli|verify-tla|feature-map|suite-lock|code-shape|install-blood|install-rust|check-[^/]+)\.(?:[cm]?[tj]s|sh)$`,
     String.raw`^scripts/file-size-exceptions\.txt$`,
@@ -40,7 +44,11 @@ const DECIDES_RE = new RegExp(
     String.raw`(?:^|/)CODEOWNERS$`,
     String.raw`(?:^|/)\.gitattributes$`,
     String.raw`(?:^|/)(?:oxlint|eslint|vitest|playwright|stylelint|knip)(?:\.config)?\.[cm]?[tj]sx?$`,
-    String.raw`(?:^|/)(?:\.oxlintrc|biome|blood-lint|knip|\.htmlvalidate)\.jsonc?$`,
+    String.raw`(?:^|/)(?:\.oxlintrc|biome|blood-lint|knip|turbo|\.htmlvalidate)\.jsonc?$`,
+    String.raw`(?:^|/)\.htmlvalidate(?:\.config)?\.[cm]?[tj]sx?$`,
+    String.raw`(?:^|/)\.stylelintrc(?:\.(?:jsonc?|ya?ml|[cm]?[tj]s))?$`,
+    // Its scripts are what `verify` runs, and its overrides what gets installed.
+    String.raw`(?:^|/)package\.json$`,
     String.raw`(?:^|/)tsconfig(?:\.[^/]+)?\.json$`,
     String.raw`(?:^|/)(?:\.golangci|\.?hadolint|\.?kube-linter|actionlint|buf|sqlc|zizmor)\.ya?ml$`,
     String.raw`(?:^|/)\.tflint\.hcl$`,
@@ -51,14 +59,15 @@ const DECIDES_RE = new RegExp(
     String.raw`(?:^|/)(?:\.?pytest\.ini|conftest\.py|test_architecture\.py)$`,
     String.raw`(?:^|/)Makefile$`,
     // It says which install scripts may run, and how old a release must be.
-    String.raw`(?:^|/)pnpm-workspace\.yaml$`,
+    String.raw`(?:^|/)(?:pnpm-workspace\.yaml|\.npmrc)$`,
+    String.raw`(?:^|/)(?:\.semgrepignore|[._]?typos\.toml|\.?lychee\.toml)$`,
     String.raw`(?:^|/)tools/tools\.tsv$`,
-    String.raw`(?:^|/)\.betterleaks(?:\.toml|ignore)$`,
+    String.raw`(?:^|/)(?:\.?betterleaks\.toml|\.betterleaksignore)$`,
     String.raw`(?:^|/)oxlint-suppressions\.json$`,
   ].join("|"),
 );
 
-const STRICT_OPTION = [
+const STRICT_OPTIONS = new Set([
   "strict",
   "strictNullChecks",
   "noImplicitAny",
@@ -75,25 +84,58 @@ const STRICT_OPTION = [
   "noImplicitOverride",
   "erasableSyntaxOnly",
   "verbatimModuleSyntax",
-].join("|");
-const OPTION_RE = new RegExp(String.raw`"(${STRICT_OPTION})"\s*:\s*(true|false)\b`, "g");
-/** A string, which may hold "//", or a comment. */
-const COMMENT_RE = /"(?:[^"\\\n]|\\.)*"|\/\/.*|\/\*[\s\S]*?(?:\*\/|$)/g;
+]);
+/** A string, a comment, a bracket or another sign, or a value. */
+const JSONC_TOKEN_RE = /"(?:[^"\\\n]|\\.)*"|\/\/.*|\/\*[\s\S]*?(?:\*\/|$)|[{}[\]:,]|[^\s"{}[\]:,/]+/g;
 /** Also what a shared package of them holds, such as `packages/typescript-config/base.json`. */
 const TSCONFIG_RE = /(?:^|\/)(?:tsconfig[^/]*|(?:tsconfig|typescript-config)\/[^/]+)\.json$/;
 
-/** Each strict option that a tsconfig sets, and the comment on the line of its value. */
-function strictOptions(text: string): Map<string, { readonly isOn: boolean; readonly reason: string | undefined }> {
-  const comments = [...text.matchAll(COMMENT_RE)].filter(([part]) => !part.startsWith('"'));
-  const bare = text.replace(COMMENT_RE, (part) => (part.startsWith('"') ? part : part.replaceAll(/[^\n]/g, " ")));
-  return new Map(
-    [...bare.matchAll(OPTION_RE)].map(({ 0: match, 1: option = "", 2: value, index }) => {
-      const end = index + match.length;
-      const next = comments.find((comment) => comment.index >= end);
-      const isBeside = next !== undefined && !text.slice(end, next.index).includes("\n");
-      return [option, { isOn: value === "true", reason: isBeside ? /^\/\/\s*(\S.*)/.exec(next[0])?.[1] : undefined }];
-    }),
-  );
+/** Ten letters and two words, as the reason of an override in `coding-kit`: `x`, `legacy` and `todo later` say nothing. */
+function meaningful(comment: string): string | undefined {
+  const reason = comment.replace(/^\/[/*]+|\*+\/$/g, "").trim();
+  // Chinese and others put no space between words.
+  const words = reason
+    .toLowerCase()
+    .match(/[\p{sc=Han}\p{sc=Hira}\p{sc=Kana}\p{sc=Hang}\p{sc=Thai}]|\p{L}[\p{L}\p{M}\p{N}'-]*/gu);
+  const isLong = reason.length >= 10 || /[\p{sc=Han}\p{sc=Hira}\p{sc=Kana}\p{sc=Hang}]{4}/u.test(reason);
+  return isLong && new Set(words).size > 1 ? reason : undefined;
+}
+
+/** The name in a JSON string, which can spell a letter as `\u0073`. */
+function nameOf(token: string): string {
+  try {
+    return String(JSON.parse(token));
+  } catch {
+    return token;
+  }
+}
+
+type StrictOption = { readonly option: string; readonly isOn: boolean; readonly reason: string | undefined };
+
+/** Each strict option that a tsconfig sets, by its path in the file, with the comment beside its value. */
+function strictOptions(text: string): Map<string, StrictOption> {
+  const tokens = [...text.matchAll(JSONC_TOKEN_RE)].map(({ 0: token, index }) => ({ token, index }));
+  const isComment = (token: string): boolean => /^\/[/*]/.test(token);
+  const code = tokens.filter(({ token }) => !isComment(token));
+  const found = new Map<string, StrictOption>();
+  const path: string[] = [];
+  let option = "";
+  for (const [i, { token, index }] of code.entries()) {
+    if (token.startsWith('"') && code[i + 1]?.token === ":") option = nameOf(token);
+    else if (token === "{" || token === "[") path.push(option);
+    else if (token === "}" || token === "]") path.pop();
+    else if (code[i - 1]?.token === ":" && STRICT_OPTIONS.has(option) && (token === "true" || token === "false")) {
+      // The comment may stand after the comma. After another option, it is about that one.
+      const next = tokens.find((other) => other.index > index && other.token !== ",");
+      const isBeside = next !== undefined && isComment(next.token) && !text.slice(index, next.index).includes("\n");
+      found.set([...path, option].join("/"), {
+        option,
+        isOn: token === "true",
+        reason: isBeside ? meaningful(next.token) : undefined,
+      });
+    }
+  }
+  return found;
 }
 
 /** Compares a tsconfig with what it was, since a diff can show a value without its option. */
@@ -102,18 +144,18 @@ export function auditStrict(file: string, before: string, after: string): DiffAu
   const looks: string[] = [];
   const was = strictOptions(before);
   const is = strictOptions(after);
-  for (const [option, { isOn, reason }] of is) {
-    if (isOn || was.get(option)?.isOn === false) continue;
+  for (const [path, { option, isOn, reason }] of is) {
+    if (isOn || was.get(path)?.isOn === false) continue;
     if (reason === undefined) stops.push(`${file} turns off "${option}": say why in a comment on that line`);
     else looks.push(`${file} turns off "${option}": ${reason}`);
   }
-  const gone = [...was].filter(([option, { isOn }]) => isOn && !is.has(option)).map(([option]) => option);
+  const gone = [...was].filter(([path, { isOn }]) => isOn && !is.has(path)).map(([, { option }]) => option);
   if (gone.length > 0) looks.push(`${file} no longer sets ${list(gone)}`);
   return { stops, looks };
 }
 
 const SKIP_RE =
-  /\b(?:it|test|describe|suite)(?:\.\w+)*\.(?:skip|only|todo|fails|fixme|skipIf|runIf)\b|\b(?:xit|xdescribe|xtest|fit|fdescribe)\s*\(|\bt\.Skip(?:f|Now)?\s*\(|^\/\/go:build\s+ignore\b|\bpytest\.(?:mark\.(?:skip|xfail)|skip|xfail|importorskip)|@unittest\.(?:skip|expectedFailure)/;
+  /\b(?:it|test|describe|suite)(?:\.\w+)*\.(?:skip|only|todo|fails|fixme|skipIf|runIf)\b|\b(?:xit|xdescribe|xtest|fit|fdescribe)\s*\(|\bt\.Skip(?:f|Now)?\s*\(|[{,]\s*(?:skip|todo)\s*:\s*true\b|\bctx\.skip\s*\(|^\/\/go:build\s+ignore\b|\bpytest\.(?:mark\.(?:skip|xfail)|skip|xfail|importorskip)|@unittest\.(?:skip|expectedFailure)/;
 /** Rust keeps unit tests in the file that they test, so it can be in any `.rs` file. */
 const RUST_SKIP_RE = /#\[\s*ignore\b/;
 
@@ -134,6 +176,7 @@ type FileDiff = {
   readonly removed: string[];
 };
 
+const CONFLICT = "has a conflict marker: finish the merge, or indent it when it is an example";
 const CONFLICT_RE = /^\+(?:<{7}|>{7}) \S/;
 
 function parseDiff(diff: string): FileDiff[] {
@@ -173,7 +216,30 @@ function list(items: readonly string[]): string {
 export function auditConflicts(diff: string): readonly string[] {
   return parseDiff(diff)
     .filter(({ hasConflict }) => hasConflict)
-    .map(({ file }) => `${file} has a conflict marker: finish the merge, or indent it when it is an example`);
+    .map(({ file }) => `${file} ${CONFLICT}`);
+}
+
+const MARKUP_RE = /\.(?:html?|vue|svelte|astro|hbs|njk|liquid|php)$/;
+const MARKUP_DISABLE_RE = /<!--\s*\[?html-validate-disable(?:-next|-block)?\b(.*?)-->/g;
+
+/** html-validate reads the brackets as optional, and what follows `--` or `:` as the reason. */
+function saysWhy(directive: string): boolean {
+  const [rules = "", ...reason] = directive.trim().replace(/\]$/, "").split(/--|:/);
+  return rules.trim() !== "" && meaningful(reason.join(" ")) !== undefined;
+}
+
+/** The comments that turn an html-validate rule off, or all of them, and don't say why. */
+export function auditMarkup(diff: string): readonly string[] {
+  return parseDiff(diff)
+    .filter(({ file }) => MARKUP_RE.test(file))
+    .flatMap(({ file, added }) =>
+      added
+        .flatMap((line) => [...line.matchAll(MARKUP_DISABLE_RE)])
+        .filter(([, directive = ""]) => !saysWhy(directive))
+        .map(
+          ([comment]) => `${file} turns html-validate off in "${comment}": name the rule, and say why after \` -- \``,
+        ),
+    );
 }
 
 /** What a reviewer should look at in a diff made with `git diff --text --unified=0 --find-renames`. */
@@ -221,9 +287,10 @@ export function auditDiff(
   return looks;
 }
 
-/** Violations for each rule in Oxlint's `oxlint-suppressions.json`, whose files may move. */
-function baselineCounts(text: string): Map<string, number> {
-  const counts = new Map<string, number>();
+type Counts = ReadonlyMap<string, number>;
+
+/** Adds to `counts` the violations for each rule in Oxlint's `oxlint-suppressions.json`, whose files may move. */
+function baselineCounts(text: string, counts: Map<string, number> = new Map()): Counts {
   // `{ "src/a.ts": { "eslint/no-console": { "count": 2 } } }`: each count is under its rule's name.
   JSON.parse(text, (rule: string, value: unknown) => {
     if (typeof value !== "object" || value === null || !("count" in value)) return value;
@@ -239,10 +306,37 @@ function baselineCounts(text: string): Map<string, number> {
  * enters it.
  */
 export function auditBaseline(file: string, before: string | undefined, after: string): readonly string[] {
-  const was = before === undefined ? undefined : baselineCounts(before);
-  return [...baselineCounts(after)].flatMap(([rule, count]) => {
+  return auditCounts(file, before === undefined ? undefined : baselineCounts(before), baselineCounts(after));
+}
+
+/**
+ * All the baselines of a repository, by their paths. Once there is one, a new file beside it may only take what the
+ * others gave up: in a folder of its own it would silence what the first one refuses.
+ */
+export function auditBaselines(
+  before: ReadonlyMap<string, string>,
+  after: ReadonlyMap<string, string>,
+): readonly string[] {
+  if (before.size === 0) return [...after].flatMap(([file, text]) => auditBaseline(file, undefined, text));
+  const total = (texts: Iterable<string>): Counts => {
+    const counts = new Map<string, number>();
+    for (const text of texts) baselineCounts(text, counts);
+    return counts;
+  };
+  const kept = new Map([...after].filter(([file]) => before.has(file)));
+  const added = new Map([...after].filter(([file]) => !before.has(file)));
+  const left = total(kept.values());
+  const given = new Map([...total(before.values())].map(([rule, count]) => [rule, count - (left.get(rule) ?? 0)]));
+  return [
+    ...[...kept].flatMap(([file, text]) => auditBaseline(file, before.get(file), text)),
+    ...auditCounts([...added.keys()].join(", "), given, total(added.values())),
+  ];
+}
+
+function auditCounts(file: string, was: Counts | undefined, is: Counts): readonly string[] {
+  return [...is].flatMap(([rule, count]) => {
     if (LOCKED_DISABLE_RULES.includes(rule)) return [`${file} silences ${rule}, which is locked: fix the code`];
-    const old = was === undefined ? count : (was.get(rule) ?? 0);
+    const old = was === undefined ? count : Math.max(0, was.get(rule) ?? 0);
     return count > old
       ? [
           `${file} grew for ${rule}, from ${String(old)} to ${String(count)}: fix the code, and run oxlint --prune-suppressions`,
@@ -297,9 +391,43 @@ function isOnlyRead(name: string): boolean {
     );
 }
 
+const lines = (text: string | undefined): readonly string[] => (text ?? "").split("\n").filter(Boolean);
+
+const BASELINES = "*oxlint-suppressions.json";
+const BASELINE_RE = /oxlint-suppressions\.json$/;
+
+/** The baselines that are there now, with their text. */
+function currentBaselines(): ReadonlyMap<string, string> {
+  const files = lines(git(["ls-files", "--cached", "--others", "--exclude-standard", BASELINES]));
+  return new Map(files.filter((file) => existsSync(file)).map((file) => [file, readFileSync(file, "utf8")]));
+}
+
+/** Whether this is the first commit, and not one whose parents a shallow clone left out. */
+function hasNoPast(): boolean {
+  return (
+    git(["rev-list", "--count", "HEAD"])?.trim() === "1" &&
+    !git(["rev-parse", "--is-shallow-repository"])?.includes("true")
+  );
+}
+
+/** What a full run can say with nothing to compare: locked rules in a baseline, and merges that aren't finished. */
+function auditWithoutBase(ref: string): void {
+  console.log(`look: no commit in common with ${ref}, so nothing was compared with it`);
+  const conflicts = lines(git(["grep", "--text", "--files-with-matches", "-E", "^(<{7}|>{7}) [^[:space:]]"]));
+  const stops = [...conflicts.map((file) => `${file} ${CONFLICT}`), ...auditBaselines(new Map(), currentBaselines())];
+  for (const stop of stops) console.error(`error: ${stop}`);
+  if (stops.length > 0) process.exit(1);
+}
+
 function main(): void {
-  const ref = process.argv[2] ?? process.env["VERIFY_BASE"] ?? "origin/main";
+  const { values, positionals } = parseArgs({ options: { full: { type: "boolean" } }, allowPositionals: true });
+  const ref = positionals[0] ?? process.env["VERIFY_BASE"] ?? "origin/main";
   const base = git(["merge-base", ref, "HEAD"])?.trim();
+  // CI decides what merges, so there a checkout that is too shallow fails below.
+  if (base === undefined && values.full === true && (process.env["CI"] === undefined || hasNoPast())) {
+    auditWithoutBase(ref);
+    return;
+  }
   // The flags undo the git settings that would change how the diff reads.
   const plain = ["--no-ext-diff", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--submodule=short"];
   const diff =
@@ -319,20 +447,17 @@ function main(): void {
     .map(({ from, file }) => auditStrict(file, git(["show", `${base}:${from}`]) ?? "", readFileSync(file, "utf8")));
   const stops = strict.flatMap((one) => one.stops);
   const looks = [...strict.flatMap((one) => one.looks), ...auditDiff(diff), ...auditMockSwitches(files)];
-  stops.push(...auditConflicts(diff));
-  const baselines = git(["ls-files", "--cached", "--others", "--exclude-standard", "*oxlint-suppressions.json"]) ?? "";
-  const grown = baselines
-    .split("\n")
-    .filter((file) => file !== "" && existsSync(file))
-    .flatMap((file) => auditBaseline(file, git(["show", `${base}:${file}`]), readFileSync(file, "utf8")));
+  const before = lines(git(["ls-tree", "-r", "--name-only", base])).filter((file) => BASELINE_RE.test(file));
+  const old = new Map(before.map((file) => [file, git(["show", `${base}:${file}`]) ?? "{}"]));
+  stops.push(...auditConflicts(diff), ...auditMarkup(diff), ...auditBaselines(old, currentBaselines()));
 
   for (const look of looks) console.log(`look: ${look}`);
   const summary = process.env["GITHUB_STEP_SUMMARY"];
   if (summary !== undefined && looks.length > 0) {
     appendFileSync(summary, `### For the reviewer\n\n${looks.map((look) => `- [ ] ${look}\n`).join("")}`);
   }
-  for (const stop of [...stops, ...grown]) console.error(`error: ${stop}`);
-  if (stops.length + grown.length > 0) process.exit(1);
+  for (const stop of stops) console.error(`error: ${stop}`);
+  if (stops.length > 0) process.exit(1);
 }
 
 if (import.meta.main) {

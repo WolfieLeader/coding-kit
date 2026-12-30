@@ -38,6 +38,7 @@ jobs:
     permissions:
       contents: read
     outputs:
+      name: ${{ steps.version.outputs.name }}
       version: ${{ steps.version.outputs.version }}
     steps:
       - name: Refuse any ref but main
@@ -167,12 +168,13 @@ jobs:
       id-token: write # Required for npm OIDC Trusted Publishing and provenance attestation.
       contents: read # Required to ask where main is, in a private repository.
     env:
+      NAME: ${{ needs.build.outputs.name }}
       VERSION: ${{ needs.build.outputs.version }}
     steps:
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "26"
+          node-version: "26.15.1"
           package-manager-cache: false
       - name: Download packed tarball
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -185,8 +187,23 @@ jobs:
             echo "::error::Refusing to publish from ${GITHUB_REF:-an unknown ref}."
             exit 1
           fi
+          count=$(find "$RUNNER_TEMP/package" -maxdepth 1 -name '*.tgz' | wc -l)
+          if [ "$count" -ne 1 ]; then
+            echo "::error::Expected exactly 1 tarball in artifact, found $count."
+            exit 1
+          fi
           tarball=$(find "$RUNNER_TEMP/package" -maxdepth 1 -name '*.tgz' -print -quit)
-          [ -n "$tarball" ] || { echo "::error::No tarball found in artifact."; exit 1; }
+          tar_files=$(tar -tzPf "$tarball") # Without -P it hides a leading `..`.
+          listed=$(tar -tvzPf "$tarball")
+          strays=$(
+            grep -vE '^package/' <<< "$tar_files" || true
+            grep -E '(^|/)\.\.(/|$)' <<< "$tar_files" || true
+            grep '^[bchlps]' <<< "$listed" || true
+          )
+          if [ -n "$strays" ]; then
+            echo "::error::Unexpected files in tarball: ${strays//$'\n'/ }"
+            exit 1
+          fi
           IFS=$'\t' read -r pkg_name pkg_version has_install_scripts < <(
             tar -xzOf "$tarball" package/package.json |
               jq -r '[.name, .version, ((.scripts // {}) | (has("preinstall") or has("install") or has("postinstall")))] | @tsv'
@@ -198,12 +215,16 @@ jobs:
             echo "::error::Unexpected package manifest: $pkg_name@$pkg_version."
             exit 1
           fi
+          if [ "$pkg_name" != "$NAME" ]; then
+            echo "::error::The tarball's name $pkg_name does not match the built package $NAME."
+            exit 1
+          fi
           if [ "$pkg_version" != "$VERSION" ]; then
             echo "::error::The tarball's version $pkg_version does not match the built version $VERSION."
             exit 1
           fi
           # npm runs `node-gyp rebuild` on install when a package has a .gyp file, with no script to show for it.
-          gyp=$(tar -tzf "$tarball" | grep -E '^[^/]+/[^/]*\.gyp$' || true)
+          gyp=$(grep -E '^[^/]+/[^/]*\.gyp$' <<< "$tar_files" || true)
           if [ "$has_install_scripts" != "false" ] || [ -n "$gyp" ]; then
             echo "::error::Refusing to publish $pkg_name@$pkg_version with lifecycle install scripts."
             exit 1

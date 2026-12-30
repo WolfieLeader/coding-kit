@@ -52,7 +52,8 @@ For the libraries and tools your project uses, [SKILLS.md](./SKILLS.md) recommen
 <summary><b>By hand: TypeScript, HTML & CSS</b></summary>
 
 ```bash
-pnpm add -D coding-kit oxlint oxfmt tsrs eslint-plugin-regexp
+pnpm add -D coding-kit oxlint oxfmt tsrs eslint-plugin-regexp @types/node
+pnpm add effect && pnpm add -D @effect/tsgo # only with `style: "effect"`
 ```
 
 ```typescript
@@ -81,7 +82,7 @@ export default defineCodingKitConfig({
 }
 ```
 
-Run Effect type-aware diagnostics with `pnpm exec effect-tsgo tsrs --noEmit` (or plain `pnpm exec tsrs --noEmit` without Effect). [Package docs](./kits/typescript/coding-kit/README.md) · [Recommended stack](./kits/typescript/coding-kit/STACK.md)
+Then run `pnpm exec effect-tsgo tsrs --noEmit`, which adds Effect's own diagnostics to the type check, and `pnpm exec oxlint --type-aware`. Without Effect, set `style: "plain"`, leave out `effect.json`, and run `pnpm exec tsrs --noEmit`. [Package docs](./kits/typescript/coding-kit/README.md) · [Recommended stack](./kits/typescript/coding-kit/STACK.md)
 
 </details>
 
@@ -120,9 +121,17 @@ Copy the kit's files from a tagged commit into your repository and run its tools
 ```bash
 sh kits/rust/scripts/install-rust.sh
 cp kits/rust/profiles/service/{rust-toolchain.toml,rustfmt.toml,clippy.toml,deny.toml} .
+cat kits/rust/profiles/service/Cargo.lints.toml >> Cargo.toml # the root one
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo install --locked coding-kit
 cargo coding-kit .
+```
+
+Before you run Clippy, add this to the `Cargo.toml` of every crate, or none of the lints apply to it. `--locked` needs a `Cargo.lock`, which `cargo generate-lockfile` writes.
+
+```toml
+[lints]
+workspace = true
 ```
 
 [Kit docs](./kits/rust/README.md) · [Rules](./kits/rust/RULES.md) · [Rust analyzers](./kits/rust/analyzers/README.md)
@@ -291,7 +300,7 @@ A merge to `main` releases nothing. Each artifact releases only when a maintaine
 | Python analyzers (`coding-kit`) | `kits/python/analyzers/vX.Y.Z` | PyPI, with attestations ([`release-python.yml`](./.github/workflows/release-python.yml)) | [CHANGELOG.md](./kits/python/analyzers/CHANGELOG.md) |
 | Rust analyzers (`coding-kit`) | `kits/rust/analyzers/vX.Y.Z` | crates.io ([`release-rust.yml`](./.github/workflows/release-rust.yml)) | [CHANGELOG.md](./kits/rust/analyzers/CHANGELOG.md) |
 
-The npm, PyPI and crates.io workflows publish with OIDC Trusted Publishing, so no registry token is stored. Before the first Python or Rust release, a maintainer sets that up once, as the comment at the top of the workflow says: a pending publisher on PyPI, and one publish by hand on crates.io.
+The npm, PyPI and crates.io workflows publish with OIDC Trusted Publishing, so no registry token is stored.
 
 The copy-and-adapt kits, templates and skills ship no package: copy them from a commit or release tag.
 

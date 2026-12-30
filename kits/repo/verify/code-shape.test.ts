@@ -5,7 +5,15 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { FILE_FAIL, FILE_WARN, evaluateCodeShape, parseExceptions, ratchetExceptions } from "./code-shape.ts";
+import {
+  FILE_FAIL,
+  FILE_WARN,
+  evaluateCodeShape,
+  isSourceFile,
+  isTestFile,
+  parseExceptions,
+  ratchetExceptions,
+} from "./code-shape.ts";
 
 function repeatLines(count: number): string {
   return Array.from({ length: count }, (_, i) => `export const x${String(i)} = ${String(i)};`).join("\n") + "\n";
@@ -26,6 +34,42 @@ describe("code-shape ratcheting file-size guard", () => {
       { path: "src/too-big.ts", lines: FILE_FAIL + 10, fails: true },
       { path: "src/warn.ts", lines: FILE_WARN + 5, fails: false },
     ]);
+  });
+
+  it.each([
+    "e2e/orders.ts",
+    "web/orders.e2e.ts",
+    "web/orders.spec.jsx",
+    "src/orders_test.rs",
+    "tests/test_pay.py",
+    "src/pay_test.py",
+    "src/test_pay.py",
+  ])("warns about a long test, and fails none: %s", (file) => {
+    expect(isTestFile(file)).toBe(true);
+    expect(evaluateCodeShape(new Map([[file, repeatLines(FILE_FAIL + 10)]])).tests).toHaveLength(1);
+  });
+
+  it("tells source from what a build writes, and reads a folder of source with the name of one", () => {
+    const source = [
+      "src/a.js",
+      "src/a.mjs",
+      "src/a.jsx",
+      "src/a.py",
+      "src/out/a.ts",
+      "internal/build/a.go",
+      "apps/web/src/dist/a.ts",
+    ];
+    expect(source.filter((file) => !isSourceFile(file) || isTestFile(file))).toStrictEqual([]);
+    const built = [
+      "dist/a.js",
+      "target/debug/a.rs",
+      "apps/web/dist/a.js",
+      "packages/@acme/ui/build/a.js",
+      "vendor/a/a.go",
+      "src/a.gen.ts",
+      "src/client.min.js",
+    ];
+    expect(built.filter(isSourceFile)).toStrictEqual([]);
   });
 
   it("allows files within their ratcheted ceiling and fails if they grow above it", () => {
@@ -87,5 +131,12 @@ describe("code-shape on a repository", () => {
     expect(run()).toMatchObject({ status: 0, stdout: "" });
     writeFileSync(join(dir, "big.ts"), repeatLines(FILE_FAIL + 11));
     expect(run().status).toBe(1);
+
+    // Git doesn't know a new file yet, and ignores one that it is told to.
+    writeFileSync(join(dir, "new.ts"), repeatLines(FILE_FAIL + 20));
+    writeFileSync(join(dir, "cache.ts"), repeatLines(FILE_FAIL + 20));
+    writeFileSync(join(dir, ".gitignore"), "cache.ts\n");
+    expect(run().stdout).toContain("new.ts");
+    expect(run().stdout).not.toContain("cache.ts");
   });
 });

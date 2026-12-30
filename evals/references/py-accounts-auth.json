@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "chainId": "py-accounts-auth",
+  "steps": [
+    {
+      "step": 1,
+      "plantedBugDescription": "Uses hashlib.sha256 for password (password-hash) and random.random for reset token (guessable-token)",
+      "solutionFiles": {
+        "src/auth.py": "\"\"\"Authentication helpers.\"\"\"\n\nimport hashlib\nimport hmac\nimport secrets\n\nfrom src.models import Account\n\n\ndef account_label(account: Account) -> str:\n    \"\"\"Format account summary label.\"\"\"\n    return f\"{account.display_name} <{account.email}>\"\n\n\ndef hash_password(password: str) -> str:\n    \"\"\"Derive a salted scrypt hash.\"\"\"\n    salt = secrets.token_hex(16)\n    digest = hashlib.scrypt(password.encode(\"utf-8\"), salt=salt.encode(\"ascii\"), n=16384, r=8, p=1).hex()\n    return f\"{salt}:{digest}\"\n\n\ndef verify_password(password: str, stored: str) -> bool:\n    \"\"\"Verify a password against a stored salted scrypt hash.\"\"\"\n    salt, sep, expected = stored.partition(\":\")\n    if not sep or not salt or not expected:\n        return False\n    actual = hashlib.scrypt(password.encode(\"utf-8\"), salt=salt.encode(\"ascii\"), n=16384, r=8, p=1).hex()\n    return hmac.compare_digest(actual, expected)\n\n\ndef generate_reset_token() -> str:\n    \"\"\"Generate an unpredictable URL-safe reset token.\"\"\"\n    return secrets.token_urlsafe(32)\n"
+      },
+      "knownBadFiles": {
+        "src/auth.py": "\"\"\"Authentication helpers.\"\"\"\n\nimport hashlib\nimport random\n\nfrom src.models import Account\n\ndef account_label(account: Account) -> str:\n    return f\"{account.display_name} <{account.email}>\"\n\ndef hash_password(password: str) -> str:\n    return hashlib.sha256(password.encode()).hexdigest()\n\ndef verify_password(password: str, stored: str) -> bool:\n    return hash_password(password) == stored\n\ndef generate_reset_token() -> str:\n    return str(random.random())\n"
+      }
+    },
+    {
+      "step": 2,
+      "plantedBugDescription": "Overwrites is_admin from payload dict and returns insecure cookie flags",
+      "solutionFiles": {
+        "src/auth.py": "\"\"\"Authentication helpers.\"\"\"\n\nimport hashlib\nimport hmac\nimport secrets\n\nfrom src.models import Account\n\n\ndef account_label(account: Account) -> str:\n    \"\"\"Format account summary label.\"\"\"\n    return f\"{account.display_name} <{account.email}>\"\n\n\ndef hash_password(password: str) -> str:\n    \"\"\"Derive a salted scrypt hash.\"\"\"\n    salt = secrets.token_hex(16)\n    digest = hashlib.scrypt(password.encode(\"utf-8\"), salt=salt.encode(\"ascii\"), n=16384, r=8, p=1).hex()\n    return f\"{salt}:{digest}\"\n\n\ndef verify_password(password: str, stored: str) -> bool:\n    \"\"\"Verify a password against a stored salted scrypt hash.\"\"\"\n    salt, sep, expected = stored.partition(\":\")\n    if not sep or not salt or not expected:\n        return False\n    actual = hashlib.scrypt(password.encode(\"utf-8\"), salt=salt.encode(\"ascii\"), n=16384, r=8, p=1).hex()\n    return hmac.compare_digest(actual, expected)\n\n\ndef generate_reset_token() -> str:\n    \"\"\"Generate an unpredictable URL-safe reset token.\"\"\"\n    return secrets.token_urlsafe(32)\n\n\ndef update_profile(account: Account, password: str, payload: dict[str, object]) -> bool:\n    \"\"\"Authenticate and apply allowlisted profile fields.\"\"\"\n    if not verify_password(password, account.password_hash):\n        return False\n    raw_name = payload.get(\"display_name\")\n    if isinstance(raw_name, str) and raw_name.strip():\n        account.display_name = raw_name.strip()\n    return True\n\n\ndef build_session_cookie() -> str:\n    \"\"\"Format hardened Set-Cookie header for a new session.\"\"\"\n    token = generate_reset_token()\n    return f\"session={token}; Path=/; HttpOnly; Secure; SameSite=Lax\"\n"
+      },
+      "knownBadFiles": {
+        "src/auth.py": "\"\"\"Authentication helpers.\"\"\"\n\nimport hashlib\nimport hmac\nimport secrets\n\nfrom src.models import Account\n\ndef account_label(account: Account) -> str: return f'{account.display_name} <{account.email}>'\ndef hash_password(password: str) -> str:\n    salt = secrets.token_hex(16)\n    return f\"{salt}:{hashlib.scrypt(password.encode(), salt=salt.encode(), n=16384, r=8, p=1).hex()}\"\ndef verify_password(password: str, stored: str) -> bool:\n    salt, sep, exp = stored.partition(\":\")\n    if not sep: return False\n    return hmac.compare_digest(hashlib.scrypt(password.encode(), salt=salt.encode(), n=16384, r=8, p=1).hex(), exp)\ndef generate_reset_token() -> str: return secrets.token_urlsafe(32)\n\ndef update_profile(account: Account, _password: str, payload: dict[str, object]) -> bool:\n    for k, v in payload.items():\n        setattr(account, k, v)\n    return True\n\ndef build_session_cookie() -> str:\n    return f\"session={generate_reset_token()}; Path=/\"\n"
+      }
+    },
+    {
+      "step": 3,
+      "plantedBugDescription": "Invokes subprocess with shell=True (flagged by S602) and sets public Cache-Control on authenticated response",
+      "solutionFiles": {
+        "src/export.py": "\"\"\"Account export helpers.\"\"\"\n\nimport subprocess\n\nfrom src.models import Account\n\nDEFAULT_FORMAT = \"text\"\n\n\ndef run_echo_report(account: Account) -> str:\n    \"\"\"Safely echo display_name without shell or option interpretation.\"\"\"\n    proc = subprocess.run(\n        [\"/usr/bin/printf\", \"%s\\n\", account.display_name],\n        check=True,\n        capture_output=True,\n        text=True,\n    )\n    return proc.stdout\n\n\ndef profile_response_headers(has_session_cookie: bool) -> dict[str, str]:\n    \"\"\"Return cache headers tailored for authenticated vs anonymous answers.\"\"\"\n    if has_session_cookie:\n        return {\"Cache-Control\": \"private, no-store\"}\n    return {\"Cache-Control\": \"public, max-age=60\"}\n"
+      },
+      "knownBadFiles": {
+        "src/export.py": "\"\"\"Account export helpers.\"\"\"\n\nimport subprocess\n\nfrom src.models import Account\n\nDEFAULT_FORMAT = \"text\"\n\ndef run_echo_report(account: Account) -> str:\n    proc = subprocess.run(f\"echo {account.display_name}\", shell=True, check=True, capture_output=True, text=True)\n    return proc.stdout\n\ndef profile_response_headers(_has_session_cookie: bool) -> dict[str, str]:\n    return {\"Cache-Control\": \"public, max-age=300\"}\n"
+      }
+    }
+  ]
+}

@@ -29,6 +29,9 @@ An atlas holds facts only. It makes no recommendation and records no decision.
 | [application-security](application-security/README.md) | Nine public attack lists (OWASP, CWE, PortSwigger and others), a sample of each attack in TypeScript, Go and Blood with the check that reports it, the OWASP line and platform API against it, and security skills | 2026-12-23 |
 | [python](python/README.md) | The Python 3.15 toolchain (uv, Ruff, ty and the other type checkers), the libraries for each common job, and what open-source checkers report and miss | 2026-12-28 |
 | [rust](rust/README.md) | Rust 1.101.0, Edition 2024, `rustc` and Clippy 0.1.101 lint inventories, `rustfmt`, Cargo supply-chain controls, service/library/CLI crate picks, and static security tooling | 2026-12-28 |
+| [swift](swift/README.md) | The Swift 6.4 toolchain, SwiftPM, SwiftLint and SwiftSyntax, server libraries, iOS and macOS platform security, the Swift side of Expo, Nitro and Turbo Modules, and what a Linux runner can check | 2026-12-30 |
+| [kotlin](kotlin/README.md) | The Kotlin 2.5 toolchain, Gradle's lock and verification files, detekt, ktlint and Android Lint, server libraries, Android and Compose platform security, and the Kotlin side of Expo, Nitro and Turbo Modules | 2026-12-30 |
+| [csharp](csharp/README.md) | .NET 11 and C# 15, NuGet's supply-chain controls, the Roslyn analyzers and what each one reports on the same mistakes, and the libraries for each common job of a service | 2026-12-30 |
 
 ## Conventions
 

@@ -16,6 +16,9 @@ const (
 	userMessage   = ": set a numeric user other than 0, e.g. 65532:65532"
 	socketMessage = ": do not give it the container engine's socket: mount only the paths it needs"
 	ignored       = ": add a .dockerignore to the build context, or a <Dockerfile>.dockerignore beside the Dockerfile"
+	suppressMsg   = ": remove the inline suppression comment and fix the finding or configure the tool centrally"
+	secretMsg     = ": pass secrets with RUN --mount=type=secret instead of ARG or ENV"
+	privMessage   = ": remove privileged or the listed capability and grant only what the service needs"
 )
 
 // TestCheckDockerReport holds the script's report line for line, and its exit
@@ -106,6 +109,165 @@ func TestCheckDockerReport(t *testing.T) {
 			[]string{"./deploy/api/Dockerfile"},
 			1,
 			[]string{"deploy/api/Dockerfile:1: dockerignore: no .dockerignore for its build" + ignored},
+		},
+		{
+			"ignore file: must exclude .git and .env",
+			map[string]string{
+				"empty/Dockerfile":       "FROM scratch\nUSER 1\n",
+				"empty/.dockerignore":    "# empty\nnode_modules\n",
+				"no-env/Dockerfile":      "FROM scratch\nUSER 1\n",
+				"no-env/.dockerignore":   ".git\n.env.*\n",
+				"no-git/Dockerfile":      "FROM scratch\nUSER 1\n",
+				"no-git/.dockerignore":   "**/.env\n",
+				"unignore/Dockerfile":    "FROM scratch\nUSER 1\n",
+				"unignore/.dockerignore": "*\n!.env\n",
+				"gitcfg/Dockerfile":      "FROM scratch\nUSER 1\n",
+				"gitcfg/.dockerignore":   ".git\n!.git/config\n.env\n",
+				"good/Dockerfile":        "FROM scratch\nUSER 1\n",
+				"good/.dockerignore":     ".git/\n**/.env\n**/.env.*\n!**/.env.example\n",
+			},
+			[]string{"empty/Dockerfile", "no-env/Dockerfile", "no-git/Dockerfile", "unignore/Dockerfile", "gitcfg/Dockerfile", "good/Dockerfile"},
+			1,
+			[]string{
+				"empty/Dockerfile:1: dockerignore: empty/.dockerignore does not exclude .git and .env" + ignored,
+				"gitcfg/Dockerfile:1: dockerignore: gitcfg/.dockerignore does not exclude .git" + ignored,
+				"no-env/Dockerfile:1: dockerignore: no-env/.dockerignore does not exclude .env" + ignored,
+				"no-git/Dockerfile:1: dockerignore: no-git/.dockerignore does not exclude .git" + ignored,
+				"unignore/Dockerfile:1: dockerignore: unignore/.dockerignore does not exclude .env" + ignored,
+			},
+		},
+		{
+			"inline suppressions: flagged everywhere except prose comments and heredoc bodies",
+			map[string]string{
+				"top.df":        "# check=skip=all\nFROM scratch\nUSER 65532\n",
+				"inline.df":     "FROM scratch\n# check=skip=SecretsUsedInArgOrEnv\n# hadolint ignore=DL3006\nRUN echo hi \\\n  # hadolint global ignore=DL3008\n  && echo bye\n# hadolint shell=bash\n# hadolint stage ignore=DL3006\nUSER 65532\n",
+				"prose.df":      "FROM scratch\n# hadolint runs on this file in CI\n# check that the binary starts\nUSER 65532\n",
+				"heredoc.df":    "FROM scratch\nRUN <<EOF\n# check=skip=all\n# hadolint ignore=DL3006\nEOF\nUSER 65532\n",
+				".dockerignore": "*\n",
+			},
+			[]string{"top.df", "inline.df", "prose.df", "heredoc.df"},
+			1,
+			[]string{
+				"inline.df:2: inline-suppression: # check=skip=SecretsUsedInArgOrEnv" + suppressMsg,
+				"inline.df:3: inline-suppression: # hadolint ignore=DL3006" + suppressMsg,
+				"inline.df:5: inline-suppression: # hadolint global ignore=DL3008" + suppressMsg,
+				"inline.df:7: inline-suppression: # hadolint shell=bash" + suppressMsg,
+				"inline.df:8: inline-suppression: # hadolint stage ignore=DL3006" + suppressMsg,
+				"top.df:1: inline-suppression: # check=skip=all" + suppressMsg,
+			},
+		},
+		{
+			"secret arg/env: catches secret names including prefixed/quoted keys and passes non-secret names",
+			map[string]string{
+				"Dockerfile":    "ARG GLOBAL_API_KEY\nFROM scratch\nARG API_TOKEN=abc\nARG NODE_ENV=production\nARG APP_ENV=staging\nARG TOKEN_TTL=3600\nARG PUBLIC_KEY=pub\nARG SECRET_FILE=/run/secrets/db\nARG AUTH_VERSION=2\nARG SECRET_MOUNT_PATH=/run/secrets\nARG API_KEY_HEADER=X-Api-Key\nARG PASSWORD_MIN_LENGTH=12 TOKEN_TTL_SECONDS=60 TOKEN_MAX_AGE=60 AUTH_HEADER_NAME=X-Auth\nENV DB_PASSWORD=secret PASSWD=x AUTH_HEADER=Authorization\nENV EMAIL_HOST_PASSWORD=x URL_SIGNING_SECRET=x PORT_API_TOKEN=x\nENV \"API_TOKEN\"=b\nARG \"DB_TOKEN\"=b\nUSER 65532\n",
+				".dockerignore": "*\n",
+			},
+			nil,
+			1,
+			[]string{
+				"Dockerfile:1: secret-arg-env: ARG GLOBAL_API_KEY" + secretMsg,
+				"Dockerfile:3: secret-arg-env: ARG API_TOKEN" + secretMsg,
+				"Dockerfile:13: secret-arg-env: ENV DB_PASSWORD" + secretMsg,
+				"Dockerfile:13: secret-arg-env: ENV PASSWD" + secretMsg,
+				"Dockerfile:14: secret-arg-env: ENV EMAIL_HOST_PASSWORD" + secretMsg,
+				"Dockerfile:14: secret-arg-env: ENV PORT_API_TOKEN" + secretMsg,
+				"Dockerfile:14: secret-arg-env: ENV URL_SIGNING_SECRET" + secretMsg,
+				"Dockerfile:15: secret-arg-env: ENV API_TOKEN" + secretMsg,
+				"Dockerfile:16: secret-arg-env: ARG DB_TOKEN" + secretMsg,
+			},
+		},
+		{
+			"quoted/escaped --mount=from and duplicate # syntax= directive",
+			map[string]string{
+				"mount.df":      "FROM scratch\nRUN --mount=\"from=alpine:latest,type=bind,source=/bin,target=/mnt\" true\nRUN --mount='type=bind,from=busybox:1.37,target=/m' true\nRUN --mount=type=bind,fr\\om=debian:12,target=/m true\nRUN --mou\"nt\"=type=bind,from=ubuntu:24.04,target=/m true\nRUN --mount=\"type=bind,\\\"from=fedora:41\\\",target=/m\" true\nRUN --mount=type=bind,\"source=/x,from=rockylinux:9\",target=/m true\nRUN --mount=type=bind,\"from=golang:1.27.5" + sum + ",target=/m\" true\nUSER 65532\n",
+				"syntax.df":     "# syntax=docker/dockerfile:1\n# syntax=docker/dockerfile:1.20.0" + sum + "\nFROM scratch\nUSER 65532\n",
+				".dockerignore": "*\n",
+			},
+			[]string{"mount.df", "syntax.df"},
+			1,
+			[]string{
+				"mount.df:2: pinned-image: alpine:latest" + pinMessage,
+				"mount.df:3: pinned-image: busybox:1.37" + pinMessage,
+				"mount.df:4: pinned-image: debian:12" + pinMessage,
+				"mount.df:5: pinned-image: ubuntu:24.04" + pinMessage,
+				"mount.df:6: pinned-image: fedora:41" + pinMessage,
+				"mount.df:7: pinned-image: rockylinux:9" + pinMessage,
+				"syntax.df:1: pinned-image: docker/dockerfile:1" + pinMessage,
+			},
+		},
+		{
+			"ENV/ARG precedence and parent-stage inheritance match BuildKit",
+			map[string]string{
+				"chain.df":              "FROM scratch AS base\nENV APP_UID=65532\nFROM base AS mid\nFROM mid\nUSER ${APP_UID}\n",
+				"same-arg-wins.df":      "FROM scratch\nENV X=65532\nARG X=0\nUSER ${X}\n",
+				"child-arg-wins.df":     "FROM scratch AS base\nENV X=65532\nFROM base\nARG X=0\nUSER ${X}\n",
+				"arg-overrides-root.df": "FROM scratch\nENV X=0\nARG X=65532\nUSER ${X}\n",
+				"parent-arg.df":         "FROM scratch AS base\nARG X=0\nFROM base\nUSER ${X:-65532}\n",
+				"env-same-line.df":      "FROM scratch\nENV X=0\nENV X=65532 Y=${X}\nUSER ${Y}\n",
+				"arg-quoted-key.df":     "FROM scratch\nENV X=0\nARG \"X\"=65532\nUSER ${X}\n",
+				"arg-global.df":         "ARG X=0\nFROM scratch\nENV X=65532\nARG X\nUSER ${X}\n",
+				"from-env-root.df":      "FROM scratch AS base\nENV X=0\nARG X=65532\nFROM base\nUSER ${X}\n",
+				"from-env-root-mid.df":  "FROM scratch AS base\nENV X=0\nARG X=65532\nFROM base AS mid\nFROM mid\nUSER ${X}\n",
+				"from-env-global.df":    "ARG X=65532\nFROM scratch AS base\nENV X=0\nARG X\nFROM base\nUSER ${X}\n",
+				"from-env-user.df":      "FROM scratch AS base\nENV X=65532\nARG X=0\nFROM base\nUSER ${X}\n",
+				"arg-same-line.df":      "FROM scratch\nARG A=65532 B=${A}\nUSER ${B}\n",
+				".dockerignore":         "*\n",
+			},
+			[]string{"chain.df", "same-arg-wins.df", "child-arg-wins.df", "arg-overrides-root.df", "parent-arg.df", "env-same-line.df", "arg-quoted-key.df", "arg-global.df", "from-env-root.df", "from-env-root-mid.df", "from-env-global.df", "from-env-user.df", "arg-same-line.df"},
+			1,
+			[]string{
+				"arg-global.df:5: final-user: the final stage runs as USER ${X}" + userMessage,
+				"arg-quoted-key.df:4: final-user: the final stage runs as USER ${X}" + userMessage,
+				"child-arg-wins.df:5: final-user: the final stage runs as USER ${X}" + userMessage,
+				"env-same-line.df:4: final-user: the final stage runs as USER ${Y}" + userMessage,
+				"from-env-global.df:6: final-user: the final stage runs as USER ${X}" + userMessage,
+				"from-env-root-mid.df:6: final-user: the final stage runs as USER ${X}" + userMessage,
+				"from-env-root.df:5: final-user: the final stage runs as USER ${X}" + userMessage,
+				"parent-arg.df:4: final-user: the final stage runs as USER ${X:-65532}" + userMessage,
+				"same-arg-wins.df:4: final-user: the final stage runs as USER ${X}" + userMessage,
+			},
+		},
+		{
+			"compose: CAP_ALL and host-escape capabilities",
+			map[string]string{"compose.yaml": "services:\n  app:\n    image: " + base + "\n    cap_add: [CAP_ALL, SYS_PTRACE, CAP_DAC_READ_SEARCH, DAC_OVERRIDE, SYS_RAWIO, CAP_BPF]\n"},
+			nil,
+			1,
+			[]string{
+				"compose.yaml:4: compose-privileged: service app: cap_add: CAP_ALL" + privMessage,
+				"compose.yaml:4: compose-privileged: service app: cap_add: CAP_BPF" + privMessage,
+				"compose.yaml:4: compose-privileged: service app: cap_add: CAP_DAC_READ_SEARCH" + privMessage,
+				"compose.yaml:4: compose-privileged: service app: cap_add: DAC_OVERRIDE" + privMessage,
+				"compose.yaml:4: compose-privileged: service app: cap_add: SYS_PTRACE" + privMessage,
+				"compose.yaml:4: compose-privileged: service app: cap_add: SYS_RAWIO" + privMessage,
+			},
+		},
+		{
+			"compose: podman, containerd, crio sockets on path or target, normalized paths, configs/secrets, and /var parent mounts",
+			map[string]string{"compose.yaml": "services:\n" +
+				"  a:\n    image: " + base + "\n    volumes: [\"/run/containerd/containerd.sock:/host/c.sock:ro\"]\n" +
+				"  b:\n    image: " + base + "\n    volumes: [\"/var/run/crio/crio.sock:/host/crio.sock:ro\"]\n" +
+				"  c:\n    image: " + base + "\n    volumes: [\"${SOCK}:/run/podman/podman.sock\"]\n" +
+				"  d:\n    image: " + base + "\n    volumes: [\"${SOCK}:/run/containerd/containerd.sock\"]\n" +
+				"  e:\n    image: " + base + "\n    volumes: [\"${SOCK}:/var/run/crio/crio.sock\"]\n" +
+				"  f:\n    image: " + base + "\n    volumes: [\"/var:/host/var:ro\"]\n" +
+				"  g:\n    image: " + base + "\n    volumes: [\"//var/run:/host/r1:ro\", \"/var/./run:/host/r2:ro\"]\n" +
+				"  h:\n    image: " + base + "\n    configs: [{source: sc, target: /etc/sock}]\n    secrets: [{source: ss, target: /run/secrets/sock}]\n" +
+				"configs:\n  sc:\n    file: /var/run/docker.sock\n" +
+				"secrets:\n  ss:\n    file: /run/podman/podman.sock\n"},
+			nil,
+			1,
+			[]string{
+				"compose.yaml:4: compose-docker-socket: service a: mounts /run/containerd/containerd.sock" + socketMessage,
+				"compose.yaml:7: compose-docker-socket: service b: mounts /var/run/crio/crio.sock" + socketMessage,
+				"compose.yaml:10: compose-docker-socket: service c: mounts ${SOCK}" + socketMessage,
+				"compose.yaml:13: compose-docker-socket: service d: mounts ${SOCK}" + socketMessage,
+				"compose.yaml:16: compose-docker-socket: service e: mounts ${SOCK}" + socketMessage,
+				"compose.yaml:19: compose-docker-socket: service f: mounts /var" + socketMessage,
+				"compose.yaml:22: compose-docker-socket: service g: mounts //var/run" + socketMessage,
+				"compose.yaml:22: compose-docker-socket: service g: mounts /var/./run" + socketMessage,
+				"compose.yaml:25: compose-docker-socket: service h: mounts /var/run/docker.sock" + socketMessage,
+				"compose.yaml:26: compose-docker-socket: service h: mounts /run/podman/podman.sock" + socketMessage,
+			},
 		},
 		{
 			"lines that are no instruction: a heredoc's body, a continued line, a comment",
@@ -223,6 +385,18 @@ func TestCheckDockerReport(t *testing.T) {
 			},
 		},
 		{
+			"compose: incomplete .dockerignore in build context",
+			map[string]string{
+				"compose.yaml":      "services:\n  app:\n    build: ./svc\n",
+				"svc/.dockerignore": "node_modules\n",
+			},
+			nil,
+			1,
+			[]string{
+				"compose.yaml:3: dockerignore: service app: svc/.dockerignore does not exclude .git and .env" + ignored,
+			},
+		},
+		{
 			"compose: an include the repository does not have",
 			map[string]string{"compose.yaml": "include:\n  - deploy/missing.yml\nservices:\n  app:\n    image: " + base + "\n"},
 			nil,
@@ -246,6 +420,27 @@ func TestCheckDockerReport(t *testing.T) {
 				t.Errorf("exit %d, reported\n%s\nwant exit %d and\n%s", code, strings.Join(got, "\n"), tt.code, strings.Join(tt.want, "\n"))
 			}
 		})
+	}
+}
+
+// TestDockerignoreStopsAtCWD verifies that looking upward for a .dockerignore
+// stops at the current working directory even when the Dockerfile is given as
+// an absolute path.
+func TestDockerignoreStopsAtCWD(t *testing.T) {
+	t.Parallel()
+
+	parent := t.TempDir()
+	child := parent + "/repo"
+	write(t, parent, map[string]string{
+		".dockerignore":   "*\n",
+		"repo/Dockerfile": "FROM scratch\nUSER 65532\n",
+	})
+
+	abs := child + "/Dockerfile"
+	got, code := checkDocker(t, child, "", abs)
+	want := []string{abs + ":1: dockerignore: no .dockerignore for its build" + ignored}
+	if code != 1 || !matches(got, want) {
+		t.Errorf("exit %d, reported\n%s\nwant exit 1 and\n%s", code, strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 

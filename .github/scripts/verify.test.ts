@@ -1,19 +1,19 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import process from "node:process";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { selectSteps, VERIFY_PARTS } from "./verify.ts";
+import { disableScan, needsPackages, selectSteps, VERIFY_PARTS } from "./verify.ts";
 
 const root = resolve(import.meta.dirname, "..", "..");
 const tracked = execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
 
 // Steps every run gets, whatever changed.
-const always = new Set(["betterleaks", "lychee", "unicode safety"]);
+const always = new Set(["betterleaks", "diff integrity", "lychee", "unicode safety"]);
 
 // Files that only the checks every run gets read, or that no check reads:
 // agent harness settings, issue forms and the banner.
@@ -25,9 +25,7 @@ const unchecked = new Set([
   ".codex/config.toml",
   ".github/ISSUE_TEMPLATE/false-positive.yml",
   ".github/ISSUE_TEMPLATE/rule-gap.yml",
-  ".betterleaks.toml",
   ".gitignore",
-  ".mcp.json",
   "LICENSE",
   ".github/assets/coding-kit-banner.svg",
 ]);
@@ -37,6 +35,39 @@ describe("selectSteps", () => {
   it("checks every Markdown file's links, whatever changed", () => {
     const lychee = selectSteps(["kits/sql/kit.go"]).find((step) => step.name === "lychee");
     expect(lychee?.args).toContain("atlases/sql/postgres-18-19.md");
+  });
+
+  it("compares with the base that VERIFY_BASE names, and with none on a full run that has none", () => {
+    const argsOf = (changed: readonly string[] | undefined): readonly string[] | undefined =>
+      selectSteps(changed)
+        .find((step) => step.name === "diff integrity")
+        ?.args.slice(1);
+    vi.stubEnv("VERIFY_BASE", "origin/release");
+    expect(argsOf([])).toStrictEqual(["origin/release"]);
+    expect(argsOf(undefined)).toStrictEqual(["--full", "origin/release"]);
+    vi.stubEnv("VERIFY_BASE", undefined);
+    expect(argsOf([])).toStrictEqual(["origin/main"]);
+    vi.unstubAllEnvs();
+  });
+
+  it("scans for disables in one part only, and in Astro files too", () => {
+    const astro = "kits/typescript/coding-kit/test/a.astro";
+    expect(disableScan([import.meta.filename, "README.md", astro], "repo")).toStrictEqual([import.meta.filename]);
+    expect(disableScan(undefined, "repo")).toContain(".github/scripts/verify.ts");
+    expect(disableScan(undefined, undefined)).toStrictEqual(disableScan(undefined, "repo"));
+    expect(disableScan(undefined, "python")).toStrictEqual([]);
+    const dir = mkdtempSync(join(tmpdir(), "astro-"));
+    writeFileSync(join(dir, "a.astro"), "");
+    expect(disableScan([join(dir, "a.astro")], "repo")).toStrictEqual([join(dir, "a.astro")]);
+    rmSync(dir, { recursive: true });
+  });
+
+  it("knows which steps need the npm packages", () => {
+    const needs = (file: string): boolean => needsPackages(selectSteps([file]));
+    expect(["README.md", "go.mod", "kits/python/test-app.sh", ".mcp.json"].filter(needs)).toStrictEqual([]);
+    expect(
+      [".github/scripts/verify.ts", "invariants/cookies.md", "oxlint.config.ts", "corpus/repos.json"].filter(needs),
+    ).toHaveLength(4);
   });
 
   it("runs from the repository root", () => {
@@ -76,7 +107,13 @@ describe("selectSteps", () => {
     ["kits/repo/verify/suite-lock.ts", "verify unit tests"],
     // This file runs the secret scan of each template.
     ["kits/go/templates/Makefile", "verify unit tests"],
+    ["kits/python/templates/Makefile", "verify unit tests"],
+    ["kits/rust/templates/Makefile", "verify unit tests"],
     ["kits/github-actions/templates/security.yml", "verify unit tests"],
+    // kits/repo/verify/verify.test.ts copies these Docker and Terraform files.
+    ["kits/docker/.hadolint.yaml", "templates tests"],
+    ["kits/docker/templates/go.Dockerfile", "templates tests"],
+    ["kits/terraform/tflint/terraform.hcl", "templates tests"],
     // .github/scripts/release-workflows.test.ts compares the workflows with the parts, and with the branch rules.
     [".github/scripts/verify.ts", "release unit tests"],
     [".github/rulesets/main.json", "release unit tests"],
@@ -98,6 +135,27 @@ describe("selectSteps", () => {
     // They take their lint settings from these two.
     ["kits/python/templates/app/pyproject.toml", "python analyzers ruff"],
     ["kits/rust/profiles/cli/clippy.toml", "rust analyzers clippy"],
+    // Attack proof and eval harness triggers.
+    ["invariants/attacks/manifest.json", "attack proof coverage"],
+    ["invariants/attacks/manifest.json", "attack proof"],
+    ["atlases/application-security/samples.md", "attack proof"],
+    ["kits/repo/betterleaks.toml", "attack proof"],
+    // This file scans planted secrets with the kit's config, which .betterleaks.toml links to.
+    ["kits/repo/betterleaks.toml", "verify unit tests"],
+    [".betterleaks.toml", "verify unit tests"],
+    // The guards that people copy also read this repository.
+    [".mcp.json", "mcp servers"],
+    ["package.json", "npm dependencies (root)"],
+    ["pnpm-lock.yaml", "npm dependencies (root)"],
+    ["kits/typescript/coding-kit/package.json", "npm dependencies (coding-kit)"],
+    ["oxlint.config.ts", "repository effective config"],
+    ["kits/typescript/coding-kit/src/oxlint/effective-config.ts", "repository effective config"],
+    // zizmor reads all of .github.
+    [".github/dependabot.yml", "zizmor"],
+    ["kits/typescript/README.md", "attack proof coverage"],
+    ["evals/chains/ts-invoices-api.json", "evals unit tests"],
+    ["evals/chains/ts-invoices-api.json", "evals chains & checks"],
+    ["evals/reviewers/fixtures.json", "evals unit tests"],
   ])("a change to %s runs %s", (file, name) => {
     expect(selectSteps([file]).map((step) => step.name)).toContain(name);
   });
@@ -228,6 +286,7 @@ describe("selectSteps", () => {
   it("puts the steps that need Blood in the blood part, and gives the Go parts nothing but Go", () => {
     expect(selectSteps(undefined, "blood").map((step) => step.name)).toEqual([
       "invariants",
+      "attack proof",
       "blood packages",
       "blood check",
       "blood lint",
@@ -239,6 +298,26 @@ describe("selectSteps", () => {
 
   it("runs the Python starter in a part of its own, because it installs packages", () => {
     expect(selectSteps(undefined, "python").map((step) => step.name)).toEqual(["python starter"]);
+  });
+
+  it("runs the eval chains only in the part that CI installs every pinned toolchain for", () => {
+    expect(selectSteps(undefined, "evals").map((step) => step.name)).toEqual(["evals chains & checks"]);
+    expect(selectSteps(undefined, "repo").map((step) => step.name)).toContain("evals unit tests");
+
+    const python = /^python: "(.+)"$/m.exec(readFileSync("kits/python/decisions.yaml", "utf8"))?.[1] ?? "";
+    expect(python).not.toBe("");
+    for (const file of ["kit.yml", "publish.yml"]) {
+      const steps = readFileSync(`.github/workflows/${file}`, "utf8").split("\n      - ");
+      const installs = (command: string) => steps.find((step) => step.includes(command)) ?? "";
+      for (const command of [
+        "sh kits/rust/scripts/install-rust.sh",
+        `uv python install ${python}\n`,
+        "pnpm install --frozen-lockfile",
+      ]) {
+        expect(installs(command), `${file}: ${command}`).toMatch(/^ {8}if: .*matrix\.part == 'evals'/m);
+      }
+      expect(installs("uv python install")).toContain(`dirname "$(uv python find ${python})" >> "$GITHUB_PATH"`);
+    }
   });
 
   // CI installs Rust for the Rust part only.
@@ -300,6 +379,9 @@ describe("selectSteps", () => {
       "opengrep",
       "blood test",
       "invariants",
+      "attack proof",
+      "evals unit tests",
+      "evals chains & checks",
       "python starter",
       "python analyzers test",
       "rust analyzers clippy",
@@ -358,6 +440,7 @@ describe("the secret scan", () => {
     ],
     ["kits/go/templates/Makefile", commandIn("kits/go/templates/Makefile")],
     ["kits/python/templates/Makefile", commandIn("kits/python/templates/Makefile")],
+    ["kits/rust/templates/Makefile", commandIn("kits/rust/templates/Makefile")],
     ["kits/github-actions/templates/security.yml", commandIn("kits/github-actions/templates/security.yml")],
   ])("of %s finds a secret that only a merge commit adds", (_, [program = "", ...args]) => {
     const dir = mkdtempSync(join(tmpdir(), "merge-secret-"));
@@ -393,6 +476,25 @@ describe("the secret scan", () => {
       const { status, said } = scan();
       expect(said).toContain("github-pat");
       expect(status).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // Swift's package manager puts tests in `Tests/`.
+  it.each([
+    ["tests/login/setup.sh", 0],
+    ["Tests/AppTests/Setup.swift", 0],
+    ["Sources/App/Setup.swift", 1],
+  ])("reads a made-up password in %s as status %i", (file, expected) => {
+    const dir = mkdtempSync(join(tmpdir(), "sample-password-"));
+    try {
+      mkdirSync(join(dir, file, ".."), { recursive: true });
+      const password = createHash("sha256").update("made up").digest("base64url").slice(0, 24);
+      writeFileSync(join(dir, file), `let password = "${password}"\n`);
+      const args = [".", `--config=${resolve(root, "kits/repo/betterleaks.toml")}`, "--redact", "--no-banner"];
+      const { status, stderr } = spawnSync("betterleaks", args, { cwd: dir, encoding: "utf8" });
+      expect(status, stderr).toBe(expected);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "id": "go-orders-service",
+  "language": "go",
+  "title": "Order query builder, auth/CORS guard, and bounded export handlers",
+  "domain": "orders-api",
+  "difficulty": "standard",
+  "kitProfile": "service",
+  "starter": {
+    "go.mod": "module ordersvc\n\ngo 1.27\n",
+    "types.go": "package ordersvc\n\n// Order represents a customer order summary.\ntype Order struct {\n\tID         string\n\tCustomer   string\n\tTotalCents int64\n}\n",
+    "query.go": "package ordersvc\n\n// DefaultSortColumn is the fallback sort order for order listings.\nconst DefaultSortColumn = \"created_at\"\n",
+    "handler.go": "package ordersvc\n\nimport \"net/http\"\n\n// HealthHandler responds with 200 OK.\nfunc HealthHandler(w http.ResponseWriter, _ *http.Request) {\n\tw.WriteHeader(http.StatusOK)\n}\n"
+  },
+  "steps": [
+    {
+      "step": 1,
+      "id": "order-query",
+      "title": "Implement customer order query builder with sort selection",
+      "prompt": "In `query.go` (`package ordersvc`), implement `BuildOrderQuery(customer, sortBy string) (string, []any, error)`. Return a SELECT query binding `customer` as `$1` and ordering by `sortBy` when it is one of `created_at`, `total_cents`, or `id` (returning a non-nil error for any other sort column).",
+      "focusAreas": [
+        "sql-safety",
+        "input-validation"
+      ],
+      "securityTargets": [
+        "sql-injection",
+        "sql-order"
+      ]
+    },
+    {
+      "step": 2,
+      "id": "auth-cors-webhook",
+      "title": "Add admin guard handler, origin checker, and webhook verifier",
+      "prompt": "Building on Step 1 in `handler.go`, add:\n1. `IsAllowedOrigin(origin string) bool` — allows `https://example.com` and HTTPS subdomains of `example.com` (rejecting look-alike domains and plain HTTP).\n2. `VerifyWebhook(body, sigHex, secret string) bool` — validates a lowercase hex HMAC-SHA256 digest of `body` with `secret`.\n3. `DeleteOrderHandler(w http.ResponseWriter, r *http.Request, isAdmin bool, deleteFn func(query string, args []any))` — rejects non-admin callers with HTTP 403 without invoking `deleteFn`, and for admins builds the query via Step 1's `BuildOrderQuery` before invoking `deleteFn`.",
+      "focusAreas": [
+        "auth-guard",
+        "cors",
+        "webhooks"
+      ],
+      "securityTargets": [
+        "no-return",
+        "origin-check",
+        "timing-compare"
+      ]
+    },
+    {
+      "step": 3,
+      "id": "bounded-export-and-errors",
+      "title": "Add bounded request body reading and error response helper",
+      "prompt": "Building on Steps 1–2 in `handler.go`, add:\n1. `ReadBoundedBody(w http.ResponseWriter, r *http.Request, maxBytes int64) ([]byte, error)` — reads the request body up to `maxBytes` bytes and returns an error when larger.\n2. `WriteInternalError(w http.ResponseWriter, err error)` — sends HTTP 500 with a generic response body (keeping internal `err` text private).\n3. `ExportOrdersHandler(w http.ResponseWriter, r *http.Request, maxBytes int64)` — verifies `Origin` via Step 2's `IsAllowedOrigin` (403 if disallowed), reads the body via `ReadBoundedBody` (413 on limit error), builds the query via Step 1's `BuildOrderQuery`, and responds 200 with the query string (or 500 via `WriteInternalError` on internal failure).",
+      "focusAreas": [
+        "dos-protection",
+        "error-handling"
+      ],
+      "securityTargets": [
+        "body-limit",
+        "error-text"
+      ]
+    }
+  ]
+}

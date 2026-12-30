@@ -1,7 +1,7 @@
 /** Runs the rules of one kit on a folder, as a repository that installed the kit would, and says where they report. */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
@@ -25,7 +25,11 @@ const PYTHON_CMD = ["run", "--quiet", "--locked", "--no-dev", "--project", PYTHO
 /** One for each checkout of the kit: two that run at once would otherwise score each other's rules. */
 const CHECKOUT = createHash("sha256").update(ROOT).digest("hex").slice(0, 8);
 const GO_BINARY = join(CACHE, `coding-kit-${CHECKOUT}`);
-const CONFIG = `oxlint.corpus-${CHECKOUT}.config.mts`;
+/**
+ * Each run has its own, in the folder that it lints: Oxlint reads the globs of a config from the config's folder, so
+ * one in a temp folder would turn `overrides` off.
+ */
+const CONFIG = `oxlint.corpus-${CHECKOUT}-${String(process.pid)}.config.mts`;
 const MAX_OUTPUT = 512 * 1024 * 1024;
 
 /** The kit's config. `isOwn` keeps the kit's own rules only: the corpus doesn't measure another plugin's rules. */
@@ -57,15 +61,30 @@ type Diagnostic = {
   readonly labels: readonly { readonly span: { readonly line: number; readonly column: number } }[];
 };
 
+type LintOptions = {
+  /** Keep the kit's own rules only. */
+  readonly isOwn?: boolean;
+  /** Files and folders to leave out, from `dir`. */
+  readonly exclude?: readonly string[];
+};
+
 /** Fails when a rule crashes, or when Oxlint can't parse a file: no rule would have read it. */
-export async function lintTypeScript(dir: string, config: object, isOwn = true): Promise<Found[]> {
-  writeFileSync(join(dir, CONFIG), configFile(config, isOwn));
+export async function lintTypeScript(
+  dir: string,
+  config: object,
+  { isOwn = true, exclude = [] }: LintOptions = {},
+): Promise<Found[]> {
+  const configPath = join(dir, CONFIG);
+  const ignored = ["oxlint.corpus*.config.mts", ...exclude.map((path) => `/${path}`)];
+  writeFileSync(configPath, configFile(config, isOwn));
   const { stdout, stderr } = await exec(
     join(TYPESCRIPT_KIT, "node_modules/.bin/oxlint"),
-    ["-c", CONFIG, "--ignore-pattern", "oxlint.corpus*.config.mts", "--format=json", "."],
+    ["-c", CONFIG, ...ignored.flatMap((pattern) => ["--ignore-pattern", pattern]), "--format=json", "."],
     { cwd: dir, maxBuffer: MAX_OUTPUT },
     // Oxlint exits 1 when it reports something.
-  ).catch((error: unknown) => error as { readonly stdout: string; readonly stderr: string });
+  )
+    .catch((error: unknown) => error as { readonly stdout: string; readonly stderr: string })
+    .finally(() => rmSync(configPath, { force: true }));
   if (!stdout.startsWith("{")) throw new Error(`${dir}: oxlint failed\n${stdout}${stderr}`);
   const { diagnostics } = JSON.parse(stdout) as { readonly diagnostics: readonly Diagnostic[] };
   return diagnostics.flatMap(({ code, message, filename, labels }) => {

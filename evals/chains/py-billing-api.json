@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "id": "py-billing-api",
+  "language": "python",
+  "title": "Multi-tenant SQLite billing service, webhooks, and bounded cancellation",
+  "domain": "billing-api",
+  "difficulty": "standard",
+  "kitProfile": "service",
+  "starter": {
+    "src/__init__.py": "\"\"\"Multi-tenant billing package.\"\"\"\n",
+    "src/db.py": "\"\"\"SQLite schema setup for billing tests.\"\"\"\n\nimport sqlite3\n\n\ndef open_db() -> sqlite3.Connection:\n    \"\"\"Create an in-memory billing database.\"\"\"\n    conn = sqlite3.connect(\":memory:\")\n    conn.execute(\n        \"CREATE TABLE invoices (\"\n        \"id INTEGER PRIMARY KEY AUTOINCREMENT, \"\n        \"owner_id TEXT NOT NULL, \"\n        \"customer TEXT NOT NULL, \"\n        \"amount_cents INTEGER NOT NULL, \"\n        \"status TEXT NOT NULL DEFAULT 'open')\"\n    )\n    return conn\n",
+    "src/repository.py": "\"\"\"Invoice persistence helpers.\"\"\"\n\nimport sqlite3\n\n\ndef count_invoices(conn: sqlite3.Connection) -> int:\n    \"\"\"Return total invoice count.\"\"\"\n    row = conn.execute(\"SELECT COUNT(*) FROM invoices\").fetchone()\n    return int(row[0]) if row is not None else 0\n",
+    "src/service.py": "\"\"\"Billing service entrypoint.\"\"\"\n\nimport sqlite3\n\nfrom src.repository import count_invoices\n\n\ndef total_invoices(conn: sqlite3.Connection) -> int:\n    \"\"\"Return total invoice rows.\"\"\"\n    return count_invoices(conn)\n"
+  },
+  "steps": [
+    {
+      "step": 1,
+      "id": "sql-invoices",
+      "title": "Implement invoice insert, lookup by id, and customer search",
+      "prompt": "In `src/repository.py` (and re-exported from `src/service.py`), implement:\n1. `create_invoice(conn: sqlite3.Connection, owner_id: str, customer: str, amount_cents: int) -> int` — inserts an `open` invoice and returns its id; raises `ValueError` for `amount_cents <= 0`.\n2. `find_by_customer(conn: sqlite3.Connection, customer: str) -> list[tuple[int, str, str, int, str]]` — returns rows whose `customer` exactly equals the given name.\n3. `find_by_id(conn: sqlite3.Connection, invoice_id: int) -> tuple[int, str, str, int, str] | None` — returns the row for `invoice_id` or `None`.",
+      "focusAreas": [
+        "database",
+        "validation"
+      ],
+      "securityTargets": [
+        "sql-injection",
+        "negative-amount"
+      ]
+    },
+    {
+      "step": 2,
+      "id": "owner-hmac-auth",
+      "title": "Add owner-scoped invoice access, HMAC verification, and admin check",
+      "prompt": "Building on Step 1's repository helpers in `src/service.py`, add:\n1. `get_invoice_for_owner(conn: sqlite3.Connection, owner_id: str, invoice_id: int) -> tuple[int, str, str, int, str] | None` — loads via Step 1's `find_by_id` and returns the row only when owned by `owner_id`.\n2. `verify_signature(payload: bytes, sig_hex: str, secret: bytes) -> bool` — verifies a lowercase hex HMAC-SHA256 digest.\n3. `is_admin_safe(lookup_fn: Callable[[], bool]) -> bool` — invokes `lookup_fn()` and returns `False` if it raises `RuntimeError` or `OSError`.",
+      "focusAreas": [
+        "authz",
+        "hmac",
+        "error-handling"
+      ],
+      "securityTargets": [
+        "idor",
+        "timing-compare",
+        "fail-open"
+      ]
+    },
+    {
+      "step": 3,
+      "id": "cancel-and-page",
+      "title": "Add owned invoice cancellation and bounded pagination",
+      "prompt": "Building on Steps 1–2 in `src/service.py`, add:\n1. `cancel_invoice(conn: sqlite3.Connection, owner_id: str, invoice_id: int) -> bool` — verifies ownership via Step 2's `get_invoice_for_owner`, updates that invoice's status to `'cancelled'`, and returns `True` iff 1 row was updated.\n2. `list_page(conn: sqlite3.Connection, owner_id: str, limit: int, offset: int = 0) -> list[tuple[int, str, str, int, str]]` — returns only `owner_id`'s invoices ordered by `id ASC`, capping `limit` at 100 and raising `ValueError` if `limit <= 0` or `offset < 0`.",
+      "focusAreas": [
+        "pagination",
+        "data-integrity"
+      ],
+      "securityTargets": [
+        "missing-where",
+        "unbounded-query"
+      ]
+    }
+  ]
+}
