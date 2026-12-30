@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [repo, blood, evals, go-root, go-analyzers, go-validate, python, python-analyzers, rust-analyzers]
+        part: [repo, blood, evals, go-root, go-analyzers, go-validate, python, python-analyzers, rust-analyzers, swift-analyzers, kotlin-analyzers, csharp-analyzers]
     outputs:
       version: ${{ steps.version.outputs.version }} # Every part reads the same commit, so all say the same.
     steps:
@@ -76,6 +76,25 @@ jobs:
         run: |
           PREFIX="$RUNNER_TEMP/rust" sh kits/rust/scripts/install-rust.sh
           echo "$RUNNER_TEMP/rust/bin" >> "$GITHUB_PATH"
+      - name: Install the Swift release the Swift kit decides for
+        if: matrix.part == 'swift-analyzers'
+        run: |
+          PREFIX="$RUNNER_TEMP/swift-analyzers" sh kits/swift/scripts/install-swift.sh
+          echo "$RUNNER_TEMP/swift-analyzers/bin" >> "$GITHUB_PATH"
+      - name: Install the JDK and the Gradle release the Kotlin kit decides for
+        if: matrix.part == 'kotlin-analyzers'
+        run: |
+          PREFIX="$RUNNER_TEMP/kotlin-analyzers" sh kits/kotlin/scripts/install-jdk-kotlin.sh
+          echo "$RUNNER_TEMP/kotlin-analyzers/bin" >> "$GITHUB_PATH"
+      - name: Install the .NET SDK the C# kit decides for
+        if: matrix.part == 'csharp-analyzers'
+        # The runner has older ones, and a test program would look for its runtime there.
+        run: |
+          PREFIX="$RUNNER_TEMP/csharp-analyzers" sh kits/csharp/scripts/install-dotnet.sh
+          root=$(dirname "$(readlink -f "$RUNNER_TEMP/csharp-analyzers/bin/dotnet")")
+          echo "$root" >> "$GITHUB_PATH"
+          echo "DOTNET_ROOT=$root" >> "$GITHUB_ENV"
+          echo "DOTNET_CLI_TELEMETRY_OPTOUT=1" >> "$GITHUB_ENV"
       - name: Install the Python release the Python kit decides for
         if: matrix.part == 'evals'
         # The runner's own python3 is older, and the eval chains and the Python analyzers call python3.

@@ -204,6 +204,10 @@ describe("check-deps", () => {
       ["    resolution: {integrity: sha512-abc,", "      tarball: https://evil.example/a.tgz}"],
     ],
     [
+      "after a number sign in quotes",
+      ["    resolution: {note: 'x #', path: \"y #\", tarball: https://evil.example/a.tgz}"],
+    ],
+    [
       "above a comment that names the registry",
       [
         "    resolution: {tarball: https://evil.example/a.tgz} # tarball: https://registry.npmjs.org/a.tgz",

@@ -19,13 +19,6 @@ export const DEFAULT_IGNORE_PATTERNS: readonly string[] = [
   "**/expo-env.d.ts",
 ];
 
-function normalizeStylesheetPath(stylesheet: string): string {
-  if (stylesheet.startsWith("/") || stylesheet.startsWith("./") || stylesheet.startsWith("../")) {
-    return stylesheet;
-  }
-  return `./${stylesheet}`;
-}
-
 export function oxfmtConfig(options: OxfmtConfigOptions = {}): OxfmtConfig {
   const ignorePatterns: string[] = [...DEFAULT_IGNORE_PATTERNS];
   for (const pattern of options.ignorePatterns ?? []) {
@@ -42,7 +35,7 @@ export function oxfmtConfig(options: OxfmtConfigOptions = {}): OxfmtConfig {
 
   if (options.tailwindStylesheet !== undefined && options.tailwindStylesheet.trim().length > 0) {
     config.sortTailwindcss = {
-      stylesheet: normalizeStylesheetPath(options.tailwindStylesheet.trim()),
+      stylesheet: options.tailwindStylesheet.trim(),
     };
   }
 

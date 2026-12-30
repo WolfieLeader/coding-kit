@@ -56,7 +56,7 @@ machete:
 opengrep:
 	@if [ ! -f "$(OPENGREP_CONFIG)" ]; then echo "opengrep: $(OPENGREP_CONFIG) not found, so its rules did NOT run (required in CI)" >&2; [ -z "$$CI" ]; \
 	elif ! command -v opengrep >/dev/null 2>&1; then echo "opengrep: not installed, so its rules did NOT run (required in CI)" >&2; [ -z "$$CI" ]; \
-	else opengrep scan --config "$(OPENGREP_CONFIG)" --no-rewrite-rule-ids --error --quiet .; fi
+	else opengrep scan --config "$(OPENGREP_CONFIG)" --enable-interfile --no-rewrite-rule-ids --error --quiet .; fi
 
 betterleaks:
 	betterleaks git --no-banner --redact --no-allow-signatures --include=merges --config .betterleaks.toml

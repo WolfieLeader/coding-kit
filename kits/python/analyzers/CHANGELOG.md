@@ -15,6 +15,7 @@ All notable changes to the Python package `coding-kit` are documented in this fi
 - **`secret-compare`** passes the content of a token whose signature was checked, a cookie such as `theme`, and the `client_secret` of a payment that both sides hold.
 - **`redirect-target`** refuses patterns that let `evil.com` in, and no longer stalls on a slow pattern of the code, `(?:[a-z:/.]?){26}!`. A slug such as `/(?:[a-z]+(?:-[a-z]+)*/)*` passes.
 - **`stop-signal`** reports a file that only logs or sends `SIGTERM`, also with more arguments after it.
+- **`shared-cache`** reports a `public` answer that is made from `X-Forwarded-Host`, `X-Forwarded-Proto` or `X-Forwarded-Scheme`, unless `Vary` names the header. **`own-address`** knows `X-Forwarded-Server`.
 - **`pooled-session`** reports a `SET` in autocommit, and **`write-needs-where`** a write on `session.connection()`.
 
 ## 0.5.0

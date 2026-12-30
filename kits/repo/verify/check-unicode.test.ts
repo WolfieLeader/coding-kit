@@ -104,6 +104,8 @@ describe("check-unicode", () => {
     ["a Cyrillic letter", "src/p\u0430y.ts", "src/p<U+0430>y.ts", "U+0430"],
     ["a Greek letter", "\u039Frders/a.ts", "<U+039F>rders/a.ts", "U+039F"],
     ["a word of camel case", "pay\u0410dmin.ts", "pay<U+0410>dmin.ts", "U+0410"],
+    ["a capital at the end", "user\u0410.ts", "user<U+0410>.ts", "U+0410"],
+    ["a word between two English ones", "my\u0421Error.ts", "my<U+0421>Error.ts", "U+0421"],
   ])("flags %s in an English word of a name", (_, name, shown, codePoint) => {
     const dir = makeTempDir();
     mkdirSync(join(dir, name, ".."), { recursive: true });
@@ -111,9 +113,19 @@ describe("check-unicode", () => {
     expect(scanFilesForInvisibleChars(dir, [name])).toMatchObject([{ file: shown, line: 0, codePoint }]);
   });
 
+  // Greek letters that look like no Latin one, as people write them in science.
+  const SYMBOLS = ["TGFβ.md", "IFNγ.py", "TNFα.md", "NFκB.md", "Δx.ts", "λcalc.ts", "σMax.py"];
   it("allows a name with words of two scripts", () => {
     const dir = makeTempDir();
-    const names = ["отчет-2026.md", "отчет_report.md", "ОтчетReport.md", "日本語API.md", "10µm.txt", "αβγ.md"];
+    const names = [
+      "отчет-2026.md",
+      "отчет_report.md",
+      "ОтчетReport.md",
+      "日本語API.md",
+      "10µm.txt",
+      "αβγ.md",
+      ...SYMBOLS,
+    ];
     for (const name of names) writeFileSync(join(dir, name), "");
     expect(scanFilesForInvisibleChars(dir, names)).toStrictEqual([]);
   });
@@ -135,7 +147,6 @@ describe("check-unicode", () => {
     ["in a Cyrillic word", 'const a = "ад\u200Dмин";'],
     ["in a Japanese text", 'const a = "日\u200C本";'],
     ["twice in an Arabic word", 'const a = "می\u200C\u200Cخواهم";'],
-    ["at the end of an Arabic word, where a non-joiner shows nothing", 'const a = "می\u200C";'],
     ["between an emoji and a letter", 'const a = "👩\u200Dadmin";'],
   ])("flags a joiner %s", (_, code) => {
     expect(scanTextForInvisibleChars("src/a.ts", code)).toHaveLength(1);
@@ -149,6 +160,8 @@ describe("check-unicode", () => {
     ["a Persian number", "۱۴\u200Cام"],
     ["a vowel sign", "مُ\u200Cن"],
     ["half of a Hindi letter", "क्\u200D"],
+    ["a Hindi word that ends in a non-joiner", "क्\u200C"],
+    ["a Persian word that ends in a non-joiner", "می\u200C خواهم"],
     ["a Malayalam word", "ന്\u200Dറെ"],
   ])("allows the joiner of %s", (_, text) => {
     expect(scanTextForInvisibleChars("src/a.ts", `const a = "${text}";`)).toStrictEqual([]);

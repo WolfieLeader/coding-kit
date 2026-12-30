@@ -85,7 +85,7 @@ describe("install-rust.sh", () => {
     expect(says(join(elsewhere, "rustfmt"))).toBe("rustfmt");
   });
 
-  it.each(["rustc", "cargo", "cargo-clippy", "rustfmt"])("installs again when %s is missing", (name) => {
+  it.each(BINARIES)("installs again when %s is missing", (name) => {
     const prefix = join(dir, "local");
     install(prefix);
     rmSync(join(prefix, release, "bin", name));

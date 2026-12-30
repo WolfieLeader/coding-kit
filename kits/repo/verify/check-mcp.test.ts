@@ -27,6 +27,12 @@ describe("check-mcp", () => {
     ["npx --registry https://registry.example.com -y orders-mcp --port 3000", "orders-mcp"],
     ["npx -y --package=orders-mcp orders", "orders-mcp"],
     ["npx -y -p orders-mcp@1.2.3 -p users-mcp orders", "users-mcp"],
+    ["docker run --rm node:26.1.0 npx -y orders-mcp", "orders-mcp"],
+    ["docker run --rm --entrypoint npx node:26.1.0 -y orders-mcp", "orders-mcp"],
+    ["docker run --rm --entrypoint=npx node:26.1.0 -y orders-mcp", "orders-mcp"],
+    ["timeout 60 npx -y orders-mcp", "orders-mcp"],
+    ["timeout -k 5 --signal=KILL 60s npx -y orders-mcp", "orders-mcp"],
+    ["nohup nice -n 10 npx -y orders-mcp", "orders-mcp"],
     ["npx -y github:acme/orders-mcp", "github:acme/orders-mcp"],
     ["npx -y acme/orders-mcp#main", "acme/orders-mcp#main"],
     ["npx.cmd -y orders-mcp", "orders-mcp"],
@@ -137,6 +143,10 @@ describe("check-mcp", () => {
     `docker run -i --rm registry.example.com:5000/mcp/orders@${DIGEST}`,
     "docker run --rm -p 127.0.0.1:3000:3000 -it --env=TOKEN mcp/orders:v1.2.3 latest",
     "docker run --rm mcp/orders:1.2.3-alpine",
+    "docker run --rm node:26.1.0 npx -y orders-mcp@1.2.3",
+    "docker run --rm --entrypoint npx node:26.1.0 -y orders-mcp@1.2.3",
+    "timeout 60 npx -y orders-mcp@1.2.3",
+    "timeout 60 node tools/mcp.ts",
     "docker run --rm mcp/orders:RELEASE.2026-12-15T08-15-23Z",
     "docker run --rm mcp/orders:noble-20261215",
     "docker run --rm mcp/orders:sha-4f2d1c9",
@@ -176,10 +186,16 @@ describe("check-mcp", () => {
     ["sh", "-c", "(npx -y orders-mcp)"],
     ["sh", "-c", "(cd tools && npx -y orders-mcp)"],
     ["sh", "-c", "{ npx -y orders-mcp; }"],
+    ["bash", "-c", "bash -c 'npx -y orders-mcp'"],
+    ["bash", "-c", "cd tools && sh -c 'cd mcp && npx -y orders-mcp'"],
+    ["timeout", "60", "bash", "-c", "npx -y orders-mcp"],
+    ["docker", "run", "node:26.1.0", "sh", "-c", "npx -y orders-mcp"],
+    ["npx -y orders-mcp", "--port", "3000"],
+    ["docker run", "-i", "node:26.1.0", "npx", "-y", "orders-mcp"],
   ])("reads the line that %s %s gets", (name, ...args) => {
-    const pinned = args.map((arg) => arg.replace("orders-mcp", "orders-mcp@1.2.3"));
+    const [pinned = "", ...rest] = [name, ...args].map((arg) => arg.replace("orders-mcp", "orders-mcp@1.2.3"));
     expect(messages({ command: name, args })).toStrictEqual([expect.stringContaining('"orders-mcp"')]);
-    expect(messages({ command: name, args: pinned })).toStrictEqual([]);
+    expect(messages({ command: pinned, args: rest })).toStrictEqual([]);
   });
 
   it.each([

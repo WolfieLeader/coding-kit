@@ -1018,3 +1018,49 @@ async fn path_ok_open_options(Path(name): Path<String>) {
         let _ = std::fs::OpenOptions::new().read(true).open(base);
     }
 }
+
+// A helper of the same file hands the text on.
+fn run_text(text: &str) {
+    // ruleid: rust-sql-injection
+    let _ = sqlx::query(text);
+}
+
+async fn sql_helper(Query(name): Query<String>) {
+    run_text(&format!("DELETE FROM users WHERE name = '{name}'"));
+}
+
+fn run_program(program: &str) {
+    // ruleid: rust-command-injection
+    let _ = std::process::Command::new("sh").arg("-c").arg(program).output();
+}
+
+async fn command_helper(Query(program): Query<String>) {
+    run_program(&program);
+}
+
+async fn fetch_page(client: &reqwest::Client, url: &str) {
+    // ruleid: rust-ssrf
+    let _ = client.get(url).send().await;
+}
+
+async fn ssrf_helper(State(client): State<reqwest::Client>, Query(url): Query<String>) {
+    fetch_page(&client, &url).await;
+}
+
+fn read_file(name: &str) {
+    // ruleid: rust-path-traversal
+    let _ = std::fs::read(name);
+}
+
+async fn path_helper(Path(name): Path<String>) {
+    read_file(&name);
+}
+
+fn read_page(name: &str) {
+    // ok: rust-path-traversal
+    let _ = std::fs::read(name);
+}
+
+async fn path_helper_ok(Path(_name): Path<String>) {
+    read_page("page.html");
+}

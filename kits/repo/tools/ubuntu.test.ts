@@ -54,6 +54,20 @@ afterEach(() => {
   rmSync(temp, { recursive: true, force: true });
 });
 
+// Run by root, tar gives each file the owner that the archive names, and a user with that number could then change it.
+it.each([
+  "ubuntu.sh",
+  "../../blood/scripts/install-blood.sh",
+  "../../csharp/scripts/install-dotnet.sh",
+  "../../kotlin/scripts/install-jdk-kotlin.sh",
+  "../../rust/scripts/install-rust.sh",
+  "../../swift/scripts/install-swift.sh",
+])("%s unpacks files that belong to whoever runs it", (path) => {
+  const unpacks = readFileSync(join(import.meta.dirname, path), "utf8").match(/\btar .*-x\w* .*$/gm);
+  expect(unpacks).not.toBeNull();
+  expect(unpacks?.filter((line) => !line.startsWith("tar --no-same-owner "))).toStrictEqual([]);
+});
+
 describe("ubuntu.sh", () => {
   it.each([
     ["an absolute PREFIX", (home: string) => join(home, ".local")],

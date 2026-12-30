@@ -55,6 +55,12 @@ internal static class SensitiveNames
         "cdn-cache-control", "cloudflare-cdn-cache-control", "surrogate-control",
     ];
 
+    // A cache looks at the address alone, unless `Vary` names one of these.
+    public static readonly string[] VARYING_HEADERS =
+    [
+        "authorization", "cookie", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-scheme",
+    ];
+
     public static readonly string[] SHORT_PASSCODES =
     [
         "otp", "otpcode", "passcode", "pin", "pincode", "totp", "totpcode", "twofactorcode",
@@ -274,4 +280,6 @@ internal static class SensitiveNames
     public static bool IsHostHeader(string header) => Has(HOST_HEADERS, header.ToLowerInvariant());
 
     public static bool IsSharedCacheHeader(string header) => Has(CACHE_HEADERS, header.ToLowerInvariant());
+
+    public static bool IsVaryingHeader(string header) => Has(VARYING_HEADERS, header.ToLowerInvariant());
 }

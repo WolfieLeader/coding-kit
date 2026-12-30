@@ -39,7 +39,7 @@ public sealed class CK0023SharedCacheAnalyzer : DiagnosticAnalyzer
                 continue;
             }
 
-            if (SetsVaryOnAuthOrCookie(block, known))
+            if (SetsVaryOnVisitor(block, known))
             {
                 continue;
             }
@@ -97,7 +97,8 @@ public sealed class CK0023SharedCacheAnalyzer : DiagnosticAnalyzer
                     known.HeaderDictionary.Matches(prop.Instance?.Type))
                 {
                     var key = OperationHelpers.GetConstantString(prop.Arguments[0].Value)?.ToLowerInvariant();
-                    if (key is "cookie" or "authorization" or "x-forwarded-host")
+                    if (key is not null && SensitiveNames.IsVaryingHeader(key) &&
+                        (key is "cookie" or "authorization" || !IsInCondition(op)))
                     {
                         return true;
                     }
@@ -108,7 +109,21 @@ public sealed class CK0023SharedCacheAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
-    private static bool SetsVaryOnAuthOrCookie(IOperation block, KnownTypes known)
+    // `if (scheme == "http") return redirect;` leaves, and what follows is the same for all.
+    private static bool IsInCondition(IOperation op)
+    {
+        for (var node = op; node.Parent is not null; node = node.Parent)
+        {
+            if (node.Parent is IConditionalOperation conditional && conditional.Condition == node)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool SetsVaryOnVisitor(IOperation block, KnownTypes known)
     {
         foreach (var op in block.DescendantsAndSelf())
         {
@@ -116,10 +131,12 @@ public sealed class CK0023SharedCacheAnalyzer : DiagnosticAnalyzer
                 string.Equals(headerName, "Vary", StringComparison.OrdinalIgnoreCase))
             {
                 var text = ExtractHeaderText(valOp) ?? string.Empty;
-                if (text.IndexOf("Cookie", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    text.IndexOf("Authorization", StringComparison.OrdinalIgnoreCase) >= 0)
+                foreach (var name in text.Split(','))
                 {
-                    return true;
+                    if (name.Trim() is "*" || SensitiveNames.IsVaryingHeader(name.Trim()))
+                    {
+                        return true;
+                    }
                 }
             }
         }

@@ -1520,14 +1520,38 @@ const WHOLE_END = /^(?:\.|.*:\/\/).+/;
 const SAME_TEXT = /^(?:normalize|toLowerCase|toString|toUpperCase|trim|valueOf)$/;
 const URL_PART = /^(?:host|hostname|href|origin)$/;
 
-/** The origin that a text is made of: `o` for `new URL(o).hostname` and `o.trim().toLowerCase()`. */
-export function originBehind(node: AstNode | null | undefined): AstNode | undefined {
-  const text = unwrapExpression(node);
-  const callee = text?.type === "CallExpression" ? unwrapExpression(text.callee) : undefined;
-  if (SAME_TEXT.test(getMemberPropertyName(callee) ?? "")) return originBehind(callee?.object);
-  const url = URL_PART.test(getMemberPropertyName(text) ?? "") ? unwrapExpression(text?.object) : undefined;
+/** `o` for `o.trim()` and `new URL(o).hostname`, and for a `const` that holds one of them. */
+function textInside(text: AstNode, context: RuleContext): AstNode | undefined {
+  const variable = text.type === "Identifier" ? findVariable(text, context) : undefined;
+  const { name, node: declared } = variable?.defs?.[0] ?? {};
+  // `const { hostname } = new URL(o)`.
+  const picked = declared?.id?.type === "ObjectPattern" ? (getPropertyName(name?.parent?.key) ?? "") : undefined;
+  const made = picked === undefined ? resolveConstExpr(text, context) : undefined;
+  const callee = made?.type === "CallExpression" ? unwrapExpression(made.callee) : undefined;
+  if (SAME_TEXT.test(getMemberPropertyName(callee) ?? "")) return unwrapExpression(callee?.object);
+  if (!URL_PART.test(picked ?? getMemberPropertyName(made) ?? "")) return undefined;
+  const url = resolveConstExpr(picked === undefined ? made?.object : declared?.init, context);
   const isUrl = url?.type === "NewExpression" && getIdentifierName(url.callee) === "URL";
-  return isUrl ? originBehind(url.arguments?.[0]) : text;
+  return isUrl ? unwrapExpression(url.arguments?.[0]) : undefined;
+}
+
+/** A text, and what it is made of: `host`, and then `o`, for `const host = new URL(o).hostname`. `url` is in `url.host` too. */
+function textsBehind(node: AstNode | null | undefined, context: RuleContext): readonly AstNode[] {
+  const found = new Set<AstNode>();
+  let text = unwrapExpression(node);
+  // `const a = a.trim()` holds itself.
+  while (text !== undefined && !found.has(text)) {
+    found.add(text);
+    const whole: AstNode | undefined = text.type === "MemberExpression" ? unwrapExpression(text.object) : undefined;
+    text = textInside(text, context);
+    if (text !== undefined && whole !== undefined) found.add(whole);
+  }
+  return [...found];
+}
+
+/** The origin that a text is made of: `o` for `new URL(o).hostname` and `o.trim().toLowerCase()`. */
+export function originBehind(node: AstNode | null | undefined, context: RuleContext): AstNode | undefined {
+  return textsBehind(node, context).at(-1);
 }
 
 /** Whether each way through a pattern starts at `^` and ends at `$`: the first one of `^https://a\.com|b\.com$` doesn't. */
@@ -1590,7 +1614,8 @@ export function returnedValues(fn: AstNode): readonly AstNode[] {
 
 /**
  * True for a CORS origin option that names no site: `"*"`, a list with `"*"`, a function that returns `true` or `"*"`,
- * or one that returns the origin it was given (`(o) => o`, `(o) => o || "*"`).
+ * or one that returns the origin it was given (`(o) => o`, `(o) => o || "*"`). A loose question on the way,
+ * `if (o.endsWith("example.com")) return true`, names none either.
  */
 export function allowsAnyOrigin(node: AstNode | null | undefined, context: RuleContext): boolean {
   const value = resolveConstExpr(node, context);
@@ -1609,11 +1634,21 @@ export function allowsAnyOrigin(node: AstNode | null | undefined, context: RuleC
   const name = getIdentifierName(given);
   const isEchoed = name !== undefined && returned.some((part) => getIdentifierName(part) === name);
   // `(o) => { log(o); return o; }` sends back whatever comes in, and `ALLOWED.has(o) ? o : null` doesn't.
-  return isEchoed && !uses.some(({ identifier }) => isAsked(identifier));
+  const isAnswered = isEchoed || (returned.some(isOpen) && asksLoosely(fn));
+  return isAnswered && !uses.some(({ identifier }) => isAsked(identifier));
+
+  function asksLoosely(around: AstNode): boolean {
+    let isFound = false;
+    walkAst(around, (inner) => {
+      isFound ||= inner.type === "CallExpression" && uses.some(({ identifier }) => isLoose(inner, identifier));
+      return !isFound;
+    });
+    return isFound;
+  }
 
   /** Whether a call asks about `value` in a way that another site passes too. */
   function isLoose(call: AstNode, value: AstNode): boolean {
-    return asksOriginLoosely(call, (part) => originBehind(part) === value, context);
+    return asksOriginLoosely(call, (part) => textsBehind(part, context).includes(value), context);
   }
 
   function isAskedBeside(use: AstNode, parts: readonly AstNode[]): boolean {
@@ -1625,7 +1660,7 @@ export function allowsAnyOrigin(node: AstNode | null | undefined, context: RuleC
    * it closes it again.
    */
   function looseParts(node: AstNode | null | undefined): readonly AstNode[] {
-    const part = unwrapExpression(node);
+    const part = resolveConstExpr(node, context);
     if (part?.type === "LogicalExpression") {
       const sides = [part.left, part.right].map((side) => ({ side, loose: looseParts(side) }));
       if (part.operator === "&&") return sides.flatMap(({ loose }) => loose);

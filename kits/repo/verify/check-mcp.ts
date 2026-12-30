@@ -171,13 +171,20 @@ function subcommand(
   return { options, rest: args.slice(at) };
 }
 
-function imageOf(args: readonly string[]): string | undefined {
+/** The image of `docker run`, and the command that runs in it. */
+function runOf(args: readonly string[]): { readonly image: string; readonly command: readonly string[] } | undefined {
+  const entrypoint: string[] = [];
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i] ?? "";
-    if (arg === "--") return args[i + 1];
+    const at = arg === "--" ? i + 1 : i;
     // Podman then takes a folder in the place of an image.
     if (arg === "--rootfs") return undefined;
-    if (!arg.startsWith("-")) return arg;
+    const image = args[at];
+    if (arg === "--" || !arg.startsWith("-")) {
+      return image === undefined ? undefined : { image, command: [...entrypoint, ...args.slice(at + 1)] };
+    }
+    const [, given = arg === "--entrypoint" ? args[i + 1] : undefined] = /^--entrypoint=([^]*)$/.exec(arg) ?? [];
+    if (given !== undefined) entrypoint.push(given);
     if (takesNext(arg)) i += 1;
   }
   return undefined;
@@ -229,7 +236,27 @@ const SHELLS = new Set(["sh", "bash", "zsh", "dash", "fish"]);
 /** `API_KEY=x` and `API_KEY="$(cat key)"` before a command. */
 const ASSIGNMENTS_RE = /^\s*(?:\w+=(?:\$\([^)]*\)|"[^"]*"|'[^']*'|[^\s"'$]|\$(?!\())*\s+)+/;
 
-const wordsOf = (line: string): readonly string[] => line.replaceAll(/["']/g, "").trim().split(/\s+/);
+/** The words of a line without their quotes. `'npx -y orders'` is one, as in `bash -c 'npx -y orders'`. */
+const wordsOf = (line: string): readonly string[] =>
+  [...line.matchAll(/(?:"[^"]*"|'[^']*'|[^\s"'])+/g)].map(([word]) => word.replaceAll(/["']/g, ""));
+
+/** Programs that run the command after their options, and those of them that take a value. */
+const WRAPPERS: Readonly<Record<string, readonly string[]>> = {
+  gtimeout: ["-k", "--kill-after", "-s", "--signal"],
+  nice: ["-n", "--adjustment"],
+  nohup: [],
+  setsid: [],
+  stdbuf: ["-i", "--input", "-o", "--output", "-e", "--error"],
+  timeout: ["-k", "--kill-after", "-s", "--signal"],
+};
+
+/** The command that `timeout 60 npx -y orders` runs. */
+function commandOfWrapper(name: string, values: readonly string[], args: readonly string[]): readonly string[] {
+  let at = 0;
+  while (args[at]?.startsWith("-") === true) at += values.includes(args[at] ?? "") ? 2 : 1;
+  // The first word is the time.
+  return args.slice(name.endsWith("timeout") ? at + 1 : at);
+}
 
 /** What is wrong with the commands of a script, also those in `( … )` and `{ …; }`. */
 function checkScript(script: string): readonly string[] {
@@ -281,11 +308,17 @@ function checkCommand([command = "", ...args]: readonly string[]): readonly stri
 
   if (name === "docker" || name === "podman") {
     const run = subcommand(["run"], DOCKER_VALUES, args) ?? subcommand(["container", "run"], DOCKER_VALUES, args);
-    const image = run && imageOf(run.rest);
-    return image === undefined || isImagePinned(image)
-      ? []
-      : [`"${image}" is another image whenever its author pushes one: name a full version, or its @sha256: digest`];
+    const { image, command: inside = [] } = (run && runOf(run.rest)) ?? {};
+    if (image === undefined) return [];
+    return [
+      ...(isImagePinned(image)
+        ? []
+        : [`"${image}" is another image whenever its author pushes one: name a full version, or its @sha256: digest`]),
+      ...checkCommand(inside),
+    ];
   }
+  const wrapper = WRAPPERS[name];
+  if (wrapper !== undefined) return checkCommand(commandOfWrapper(name, wrapper, args));
 
   const [call] = (RUNNERS[name] ?? []).flatMap((runner) => {
     const found = subcommand(runner.words, [...runner.values, ...(runner.from ?? []), ...(runner.also ?? [])], args);
@@ -327,10 +360,15 @@ export function checkMcpConfig(text: string): readonly McpFinding[] {
     if (!isRecord(entry)) return [];
     const { command, args, url } = entry;
     const words = (Array.isArray(args) ? args : []).filter((arg) => typeof arg === "string").map(expand);
-    // Some configs hold the whole line in `command`. A path with a space in it is no runner's name.
+    // Some configs hold the whole line in `command`, or its start. A path can have a space in it too.
     const line = typeof command === "string" ? expand(command).trim() : "";
     const messages = [
-      ...checkCommand(words.length === 0 ? line.split(/\s+/) : [line, ...words]),
+      ...new Set(
+        [
+          [...line.split(/\s+/), ...words],
+          [line, ...words],
+        ].flatMap(checkCommand),
+      ),
       ...(typeof url === "string" ? checkUrl(expand(url)) : []),
     ];
     const at = lines.findIndex((source) => source.includes(`${JSON.stringify(server)}:`));

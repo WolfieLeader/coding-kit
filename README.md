@@ -142,11 +142,24 @@ workspace = true
 <summary><b>By hand: Blood</b></summary>
 
 ```bash
-blood pkg add https://github.com/WolfieLeader/coding-kit.git --tag kits/blood/v0.5.0 \
-  --path kits/blood --name coding_kit --test --caps Clock,Env,Fs,Process,Stdio
+blood pkg add https://github.com/WolfieLeader/coding-kit.git --tag kits/blood/v0.6.0 \
+  --path kits/blood --name coding_kit --test --caps Clock,Env,Fs,Process,Random,Stdio
 ```
 
 One test then runs the checks in `blood test`. [Quick start](./kits/blood/README.md#quick-start)
+
+</details>
+
+<details>
+<summary><b>By hand: Swift, Kotlin & C#</b></summary>
+
+These three are new, and their analyzers aren't in a registry yet: copy the kit from a commit, and build them once.
+
+| Kit | Build the analyzers | All steps |
+| --- | --- | --- |
+| Swift | `swift build -c release --package-path kits/swift/analyzers` | [Quick start](./kits/swift/README.md#quick-start) |
+| Kotlin | `(cd kits/kotlin/analyzers && gradle shadowJar)` | [Quick start](./kits/kotlin/README.md#quick-start) |
+| C# | `dotnet pack kits/csharp/analyzers/src/CodingKit.Analyzers -c Release` | [Quick start](./kits/csharp/README.md#quick-start) |
 
 </details>
 
@@ -194,7 +207,7 @@ Without the check, this call can hang a request forever, or follow a redirect an
 
 ### What it catches, by stack
 
-One example each, from the 109 custom TypeScript rules, the 41 custom Go analyzers, the 30 Python and 30 Rust rules, and the other kits' own checks. Each link leads to bad and good code for every one of them, and the tests run all of it:
+One example each, from the 103 custom TypeScript rules, the 43 custom Go analyzers, the 30 Python, 34 Rust, 35 Swift, 34 Kotlin and 35 C# rules, and the other kits' own checks. Each link leads to bad and good code for every one of them, and the tests run all of it:
 
 | Stack | A bug it stops |
 | --- | --- |
@@ -217,6 +230,9 @@ One example each, from the 109 custom TypeScript rules, the 41 custom Go analyze
 | [Terraform](./kits/terraform/RULES.md) | state with no lock, so two runs can overwrite each other |
 | [Blood](./kits/blood/RULES.md) | a missing filter that drops the `WHERE`, so a `DELETE` takes every row |
 | [Rust](./kits/rust/RULES.md) | `reqwest::Client::builder().build()` with no timeout, which hangs a task forever on a stalled peer |
+| [Swift](./kits/swift/analyzers/docs/README.md) | a session token in `UserDefaults`, which is a plain file on the phone |
+| [Kotlin](./kits/kotlin/RULES.md) | an `OkHttpClient()` with no `callTimeout`, so a peer that answers slowly holds a call forever |
+| [C#](./kits/csharp/RULES.md) | an endpoint that redirects to `returnUrl` as it came, so a link to your site ends on another one |
 | [Repo](./kits/repo/RULES.md) | a sign-in bypass for tests that reaches the browser bundle |
 
 ## Products 📦
@@ -224,12 +240,12 @@ One example each, from the 109 custom TypeScript rules, the 41 custom Go analyze
 | | Product | What you get | Get it |
 | --- | --- | --- | --- |
 | 🤖 | **Agent setup** | Lean [`AGENTS.md`](./kits/repo/AGENTS.md), Claude Code [`settings.json`](./kits/repo/claude/settings.json) (secret reads, release tags and force pushes denied; merges and deploys ask first), [git hooks](./kits/repo/githooks), a diff-aware [`verify.ts`](./kits/repo/verify), the [`coding-kit` skill](./skills/coding-kit/SKILL.md), [recommended skills](./SKILLS.md#recommended) and [5 read-only reviewers](./agents/README.md) | Copy |
-| 🟦 | [**TypeScript, HTML & CSS**](./kits/typescript/coding-kit/README.md) | 889 decided Oxlint rules, 109 custom Oxlint rules, 3 Opengrep taint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | `pnpm add -D coding-kit` |
-| 🐹 | [**Go analyzers**](./kits/go/analyzers/README.md) | 43 `go/analysis` passes (41 custom Go analyzers, 2 upstream), run as `go tool coding-kit`, plus `golangci-lint` profiles for services, libraries and CLIs | `go get -tool` |
+| 🟦 | [**TypeScript, HTML & CSS**](./kits/typescript/coding-kit/README.md) | 889 decided Oxlint rules, 103 custom Oxlint rules, 3 Opengrep taint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | `pnpm add -D coding-kit` |
+| 🐹 | [**Go analyzers**](./kits/go/analyzers/README.md) | 44 `go/analysis` passes (43 custom Go analyzers, 1 upstream), run as `go tool coding-kit`, plus `golangci-lint` profiles for services, libraries and CLIs | `go get -tool` |
 | 🐹 | [**Go input validation**](./kits/go/validate/README.md) | Untrusted JSON, XML, YAML, TOML or TOON into a typed value, checked by your go-playground/validator: unknown or repeated keys, missing fields and oversized bodies are errors, and errors are safe to log | `go get` (`validate`) |
 | 🐍 | [**Python analyzers**](./kits/python/analyzers/README.md) | 30 rules for mistakes that Ruff and ty accept, run as `coding-kit`, on PyPI | `uv add --dev coding-kit` |
-| 🦀 | [**Rust analyzers**](./kits/rust/analyzers/README.md) | 30 rules for mistakes that `rustc` and Clippy accept, run as `cargo coding-kit`, on crates.io | `cargo install --locked coding-kit` |
-| 🧰 | [**Kits**](#kits-) | SQL, GitHub Actions, Docker, Kubernetes, Terraform, Python, Rust and Blood: every rule decided, copyable configs and checks | Copy |
+| 🦀 | [**Rust analyzers**](./kits/rust/analyzers/README.md) | 34 rules for mistakes that `rustc` and Clippy accept, run as `cargo coding-kit`, on crates.io | `cargo install --locked coding-kit` |
+| 🧰 | [**Kits**](#kits-) | SQL, GitHub Actions, Docker, Kubernetes, Terraform, Python, Rust, Blood, Swift, Kotlin and C#: every rule decided, copyable configs and checks | Copy |
 | 🔧 | [**CLI tools**](./kits/repo/tools/README.md) | Pinned, SHA-256-verified installers for the tools the kits run, on macOS and Ubuntu | `sh kits/repo/tools/macos.sh` |
 
 ## Kits 🧰
@@ -238,23 +254,26 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 
 | Kit | Stack | What it ships | Get it |
 | --- | --- | --- | --- |
-| [**TypeScript, HTML & CSS**](./kits/typescript/README.md) | TypeScript 7 (`tsrs`), Oxlint, oxfmt, Stylelint, `html-validate` | 889 decided Oxlint rules, 109 custom Oxlint rules, 3 Opengrep taint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | npm package `coding-kit` |
-| [**Go**](./kits/go/README.md) | Go 1.27, `golangci-lint` 2.16 | `service`, `library` and `cli` profiles; [Go analyzers](./kits/go/analyzers/README.md) (`go tool coding-kit`) with 43 `go/analysis` passes (41 custom Go analyzers, 2 upstream); [`validate`](./kits/go/validate/README.md) for typed, checked JSON, XML, YAML, TOML and TOON; route and architecture test templates | Go modules `kits/go/analyzers` and `validate`, plus a copied profile |
-| [**Python**](./kits/python/README.md) *(experimental)* | Python 3.15, uv 0.14, Ruff 0.17, ty 1.5, Opengrep | Every Ruff and ty rule decided, `service`, `library` and `cli` profiles for `pyproject.toml`, 7 Opengrep rules, [Python analyzers](./kits/python/analyzers/README.md) (`coding-kit`) with 30 rules, a module-boundary test, and a FastAPI starter | PyPI package `coding-kit`, plus a copied profile |
+| [**TypeScript, HTML & CSS**](./kits/typescript/README.md) | TypeScript 7 (`tsrs`), Oxlint, oxfmt, Stylelint, `html-validate` | 889 decided Oxlint rules, 103 custom Oxlint rules, 3 Opengrep taint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | npm package `coding-kit` |
+| [**Go**](./kits/go/README.md) | Go 1.27, `golangci-lint` 2.16 | `service`, `library` and `cli` profiles; [Go analyzers](./kits/go/analyzers/README.md) (`go tool coding-kit`) with 44 `go/analysis` passes (43 custom Go analyzers, 1 upstream); [`validate`](./kits/go/validate/README.md) for typed, checked JSON, XML, YAML, TOML and TOON; route and architecture test templates | Go modules `kits/go/analyzers` and `validate`, plus a copied profile |
+| [**Python**](./kits/python/README.md) *(experimental)* | Python 3.15, uv 0.14, Ruff 0.17, ty 1.5, Opengrep | Every Ruff and ty rule decided, `service`, `library` and `cli` profiles for `pyproject.toml`, 8 Opengrep rules, [Python analyzers](./kits/python/analyzers/README.md) (`coding-kit`) with 30 rules, a module-boundary test, and a FastAPI starter | PyPI package `coding-kit`, plus a copied profile |
 | [**Repo**](./kits/repo/README.md) | Any stack | `AGENTS.md`, `CLAUDE.md`, Claude Code `settings.json`, diff-aware `verify.ts` and its guards, git hooks, pinned CLI installers | Copy |
 | [**SQL**](./kits/sql/README.md) | PostgreSQL 18 / 19, `squawk`, `sqlc`, `goose`, Drizzle | Every `squawk` rule decided, migration immutability check, database invariant templates (`utc`, `roles`, `indexes`, `query-plans`) | Copy |
 | [**GitHub Actions**](./kits/github-actions/README.md) | `actionlint`, `zizmor` | Every audit decided, `zizmor.yml`, `check-workflows.ts` for pin parity, job timeouts, secrets of a whole job and unchecked downloads | Copy |
 | [**Docker**](./kits/docker/README.md) *(experimental)* | `hadolint`, ShellCheck, BuildKit, Compose | Decided rules, copyable `.hadolint.yaml`, `check-docker.ts` for pins, users, UTC, `.dockerignore` and Compose security, distroless Dockerfile templates | Copy |
 | [**Kubernetes**](./kits/kubernetes/README.md) *(experimental)* | Kubernetes 1.38, Helm 4, `kubeconform`, `kube-linter` | Pod Security restricted checks, Helm values and graceful-drain test templates | Copy |
 | [**Terraform**](./kits/terraform/README.md) *(experimental)* | OpenTofu 1.13 / Terraform 1.17, TFLint 0.66 (`aws`, `google`, `azurerm`) | Decided rules, copyable `tflint/*.hcl`, `check-terraform.ts` for lock files, pins, state locking and secrets | Copy |
-| [**Blood**](./kits/blood/README.md) *(experimental)* | Blood 0.0.26 | A Blood package with 36 checks for what the compiler and linter accept: SQL (a `DELETE` with no `WHERE`, `SELECT *`, a misspelled column), attacks (a redirect to any site, a reset link from the `Host` header, a WebSocket upgrade with no `Origin` check), silent `{ CONST }` pattern bindings and secrets, a comparison for rewrites, every `blood lint` rule decided, pinned installer | `blood pkg add` |
-| [**Rust**](./kits/rust/README.md) | Rust 1.101.0 (Edition 2024), Clippy 0.1.101, `cargo-deny`, `cargo-nextest`, `cargo-llvm-cov`, `cargo-machete`, Opengrep | 258 `rustc` and 841 Clippy lints decided, `service`/`library`/`cli` profiles (`Cargo.lints.toml`, `clippy.toml`, `deny.toml`, `rustfmt.toml`, `rust-toolchain.toml`, `.cargo/config.toml`), 6 Opengrep security/reliability checks, [Rust analyzers](./kits/rust/analyzers/README.md) (`cargo coding-kit`) with 30 rules, Axum starter, pinned installer | crate `coding-kit`, plus a copied profile |
+| [**Blood**](./kits/blood/README.md) *(experimental)* | Blood 0.0.28 | A Blood package with 36 checks for what the compiler and linter accept: SQL (a `DELETE` with no `WHERE`, `SELECT *`, a misspelled column), attacks (a redirect to any site, a reset link from the `Host` header, a WebSocket upgrade with no `Origin` check), silent `{ CONST }` pattern bindings and secrets, a comparison for rewrites, every `blood lint` rule decided, pinned installer | `blood pkg add` |
+| [**Rust**](./kits/rust/README.md) | Rust 1.101.0 (Edition 2024), Clippy 0.1.101, `cargo-deny`, `cargo-nextest`, `cargo-llvm-cov`, `cargo-machete`, Opengrep | 258 `rustc` and 841 Clippy lints decided, `service`/`library`/`cli` profiles (`Cargo.lints.toml`, `clippy.toml`, `deny.toml`, `rustfmt.toml`, `rust-toolchain.toml`, `.cargo/config.toml`), 6 Opengrep security/reliability checks, [Rust analyzers](./kits/rust/analyzers/README.md) (`cargo coding-kit`) with 34 rules, Axum starter, pinned installer | crate `coding-kit`, plus a copied profile |
+| [**Swift**](./kits/swift/README.md) *(experimental)* | Swift 6.4 (`swift-syntax` 604), `swift format`, SwiftLint 0.65, Opengrep | All 256 SwiftLint rules decided, `service`, `mobile`, `native-module`, `library` and `cli` profiles, 6 Opengrep checks, [Swift analyzers](./kits/swift/analyzers/README.md) (`coding-kit-swift`) with 35 rules, a check for `Info.plist` and privacy manifests, pinned installer | Copy, and build the analyzers |
+| [**Kotlin**](./kits/kotlin/README.md) *(experimental)* | Kotlin 2.5, JDK 25, Gradle 9.9, detekt 2, ktlint 2, Android Lint, Opengrep | All 238 detekt rules decided, `service`, `mobile`, `native-module`, `library` and `cli` profiles, 6 Opengrep checks, [Kotlin analyzers](./kits/kotlin/analyzers/README.md) (`coding-kit-kotlin`) with 34 rules, pinned installer | Copy, and build the analyzers |
+| [**C# and .NET**](./kits/csharp/README.md) *(experimental)* | .NET 11 and C# 15, NetAnalyzers, Meziantou, BannedApiAnalyzers | All 324 `CA*` and 245 `MA*` rules decided, `service`, `library` and `cli` profiles, [Roslyn analyzers](./kits/csharp/analyzers/README.md) (`CodingKit.Analyzers`) with 35 rules that run in `dotnet build`, a service starter, pinned installer | Copy, and pack the analyzers |
 
 ## What It Is, and What It Isn't 🧭
 
 | ✅ It is | ❌ It isn't |
 | --- | --- |
-| Decisions and checks for tools you already run: Oxlint, `tsrs`, `golangci-lint`, `go vet`, `squawk`, `zizmor`, `hadolint`, `kube-linter`, TFLint | A wrapper CLI: each tool runs as itself, with a config you can read |
+| Decisions and checks for tools you already run: Oxlint, `tsrs`, `golangci-lint`, `go vet`, `squawk`, `zizmor`, `hadolint`, `kube-linter`, TFLint, SwiftLint, detekt, Roslyn | A wrapper CLI: each tool runs as itself, with a config you can read |
 | Files your agent follows: `AGENTS.md`, settings, git hooks, skills, reviewers | An agent, an account or a hosted service. It sends no telemetry |
 | A dev dependency and files you copy and own | An SDK or framework: the few pieces that run in your app (`validate`, prebuilt parsers) are opt-in |
 
@@ -269,7 +288,7 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 | 📌 **Pinned tools** | CLI installers verify SHA-256 checksums, and CI pins every action to a commit |
 | 📚 **Sourced** | [Dated, facts-only research atlases](./atlases/README.md) behind each decision |
 | 🎯 **Measured** | [Every report the TypeScript, Go, Python and Rust rules make on 31 public repositories](./corpus/README.md), labeled, with a [score for each rule](./corpus/SCORES.md) |
-| 🤝 **One line for every language** | [Each of the 38 rules that kits share](./invariants/README.md), from SQL injection to a missing `WHERE`, is written once, with the cases that up to five languages (TypeScript, Go, Python, Rust and Blood) must agree on |
+| 🤝 **One line for every language** | [Each of the 39 rules that kits share](./invariants/README.md), from SQL injection to a missing `WHERE`, is written once, with the cases that up to five languages (TypeScript, Go, Python, Rust and Blood) must agree on |
 | 🧾 **MIT** | Fork it, vendor it, change it |
 
 ## For Coding Agents 🤖
@@ -302,6 +321,8 @@ A merge to `main` releases nothing. Each artifact releases only when a maintaine
 
 The npm, PyPI and crates.io workflows publish with OIDC Trusted Publishing, so no registry token is stored.
 
+The Swift, Kotlin and C# analyzers are at `0.1.0` and have no release yet: none of the three has a registry set up. Until then, build them from a commit.
+
 The copy-and-adapt kits, templates and skills ship no package: copy them from a commit or release tag.
 
 ## Philosophy ✨
@@ -309,7 +330,7 @@ The copy-and-adapt kits, templates and skills ship no package: copy them from a 
 `coding-kit` enforces every invariant on the **strongest layer that holds it**:
 
 1. **Types & architecture** — strict TypeScript 7 (`tsrs`), Go 1.27 packages, deep modules, single config/error boundaries
-2. **Linters & custom AST rules** — 889 upstream Oxlint rules explicitly decided across 15 plugins and completeness-tested, plus 109 custom Oxlint rules, 3 Opengrep taint rules (request input to SSRF, path traversal and SQL injection, across files), 41 custom Go analyzers, and 30 rules each for Python and Rust
+2. **Linters & custom AST rules** — 889 upstream Oxlint rules explicitly decided across 15 plugins and completeness-tested, plus 103 custom Oxlint rules, 3 Opengrep taint rules (request input to SSRF, path traversal and SQL injection, across files), 43 custom Go analyzers, and 30 rules for Python, 34 for Rust, 35 for Swift, 34 for Kotlin and 35 for C#
 3. **Automated tests & formal checks** — unit, fixture, consumer E2E, property-based (a seeded starter without a dependency), and TLA+ models (`tla-ts`)
 4. **Prose last** — lean `AGENTS.md`, focused size-checked skills, and read-only fresh-context reviewers only for judgment calls tools cannot check
 

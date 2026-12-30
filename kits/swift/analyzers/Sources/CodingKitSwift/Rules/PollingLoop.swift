@@ -89,11 +89,12 @@ struct PollingLoop {
     }
   }
 
-  /// True for a value that nothing outside the loop changes. A call or a member of it may still
-  /// answer differently.
+  /// True for a value that nothing outside the loop changes. A call, a member or an item of it may
+  /// still answer differently.
   private func isSettled(_ root: ExprSyntax) -> Bool {
     guard let parent = root.parent, !parent.is(MemberAccessExprSyntax.self),
       !parent.is(OptionalChainingExprSyntax.self), !Self.isCallee(root),
+      parent.as(SubscriptCallExprSyntax.self)?.calledExpression.id != root.id,
       let binding = Scopes.resolve(root, from: root)
     else { return false }
     if let made = local(root) {

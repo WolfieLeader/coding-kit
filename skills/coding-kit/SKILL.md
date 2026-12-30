@@ -18,7 +18,7 @@ Read [typescript.md](references/typescript.md): install the package and name the
 
 Read [go.md](references/go.md): the `golangci-lint` profile, the pinned analyzers, the Makefile and the structural templates.
 
-## 3. Python, Rust, SQL and infrastructure kits
+## 3. Other languages, SQL and infrastructure kits
 
 Set up each kit whose files the repository has, and follow its `## Quick start`:
 
@@ -31,17 +31,20 @@ Set up each kit whose files the repository has, and follow its `## Quick start`:
 | A Helm chart (`Chart.yaml`) or Kubernetes manifests | `kits/kubernetes/README.md` |
 | `.tf` files | `kits/terraform/README.md` |
 | `Cargo.toml` | `kits/rust/README.md` |
+| `Package.swift`, or an Xcode project | `kits/swift/README.md` |
+| Kotlin (`build.gradle.kts`) | `kits/kotlin/README.md` |
+| C# (`.csproj`) | `kits/csharp/README.md` |
 | `.blood` files | `kits/blood/README.md` |
 | A program being rewritten in another language | "Rewriting a program" in `kits/blood/README.md` |
 
-Python and Rust also have analyzers, 30 rules each for mistakes that the language's own tools accept. Run them beside the kit:
+Python (30 rules) and Rust (34) also have analyzers, for mistakes that the language's own tools accept. Run them beside the kit:
 
 ```sh
 uv add --dev coding-kit && uv run coding-kit .                       # Python
 cargo install --locked coding-kit && cargo coding-kit .              # Rust
 ```
 
-The `Makefile` of each kit runs them in `make verify`, and says so when they aren't installed.
+The `Makefile` of each kit runs them in `make verify`, and says so when they aren't installed. The Swift, Kotlin and C# analyzers are in no registry yet: build them from the commit you copy, as each kit's quick start shows.
 
 Run each kit's checks in the verify script and in CI. Keep the copied configs as they are; to turn a rule off, edit the copy with a comment that says why.
 

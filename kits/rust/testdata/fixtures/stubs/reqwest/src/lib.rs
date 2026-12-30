@@ -35,6 +35,11 @@ impl ClientBuilder {
     }
 
     #[must_use]
+    pub fn https_only(self, _enabled: bool) -> Self {
+        self
+    }
+
+    #[must_use]
     pub fn danger_accept_invalid_certs(self, _accept: bool) -> Self {
         self
     }

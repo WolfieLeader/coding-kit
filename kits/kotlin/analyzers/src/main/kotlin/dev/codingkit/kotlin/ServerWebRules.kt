@@ -1,5 +1,6 @@
 package dev.codingkit.kotlin
 
+import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.psi.KtArrayAccessExpression
 import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -7,6 +8,7 @@ import org.jetbrains.kotlin.psi.KtCatchClause
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtElement
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtLambdaExpression
 import org.jetbrains.kotlin.psi.KtLiteralStringTemplateEntry
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
@@ -278,11 +280,11 @@ object ServerWebRules {
         is KtCallExpression -> {
             val header = expr.allArgExpressions().firstOrNull()?.stringLiteralValue()?.lowercase()
             (expr.calleeName() == "host" && expr.receiverExpression()?.hasReferenceNamed("request") == true) ||
-                (expr.calleeName() in setOf("header", "getHeader") && header in setOf("host", "x-forwarded-host"))
+                (expr.calleeName() in setOf("header", "getHeader") && header in Names.HOST_HEADERS)
         }
         is KtArrayAccessExpression ->
             expr.arrayExpression?.hasReferenceNamed("headers") == true &&
-                expr.indexExpressions.firstOrNull()?.stringLiteralValue().equals("Host", ignoreCase = true)
+                expr.indexExpressions.firstOrNull()?.stringLiteralValue()?.lowercase() in Names.HOST_HEADERS
         is KtDotQualifiedExpression -> expr.selectorExpression?.text == "serverName"
         else -> false
     }
@@ -540,6 +542,33 @@ object ServerWebRules {
     // -------------------------------------------------------------------------
 
     private val NON_ZERO_S_MAXAGE = Regex("""(?i)\bs-maxage\s*=\s*([1-9]\d*)""")
+    private val NON_ZERO_AGE = Regex("""(?i)\b(?:s-maxage|max-age)\s*=\s*([1-9]\d*)""")
+    private val HEADER_WRITES = setOf("header", "append", "setHeader", "addHeader")
+    private val PROXIED_HEADERS = Names.VARYING_HEADERS - setOf("authorization", "cookie")
+
+    /** Says whether the answer is made from how a proxy was reached, which it writes into its own links. */
+    private fun readsProxied(scope: AnalysisScope): Boolean {
+        val reads = scope.descendantsAndSelf<KtCallExpression>()
+            .filter { it.calleeName() in setOf("header", "getHeader") && it.allArgExpressions().size == 1 }
+            .map { it to it.allArgExpressions().first() } +
+            scope.descendantsAndSelf<KtArrayAccessExpression>()
+                .filter { it.arrayExpression?.hasReferenceNamed("headers") == true }
+                .mapNotNull { read -> read.indexExpressions.firstOrNull()?.let { read to it } }
+        return reads.any { (read, name) ->
+            // `if (scheme == "http") return redirect()` leaves, and what follows is the same for all.
+            name.stringLiteralValue()?.lowercase() in PROXIED_HEADERS &&
+                generateSequence<PsiElement>(read) { it.parent }.none { (it.parent?.parent as? KtIfExpression)?.condition == it }
+        }
+    }
+
+    private fun isVaried(scope: AnalysisScope): Boolean =
+        scope.descendantsAndSelf<KtCallExpression>().any { call ->
+            val args = call.allArgExpressions()
+            call.calleeName() in HEADER_WRITES &&
+                args.firstOrNull()?.stringLiteralValue().equals("Vary", ignoreCase = true) &&
+                args.getOrNull(1)?.stringLiteralValue().orEmpty().lowercase().split(",")
+                    .any { it.trim() == "*" || it.trim() in Names.VARYING_HEADERS }
+        }
 
     private fun checkSharedCache(source: KotlinSource): List<Report> {
         if (source.isTest) return emptyList()
@@ -548,21 +577,23 @@ object ServerWebRules {
             val isPersonalized = scope.hasReferenceNamed("sessions", "principal", "cookies") ||
                 scope.hasStringLiteral("Authorization") ||
                 scope.hasStringLiteral("Set-Cookie") ||
-                scope.function?.valueParameters.orEmpty().any { it.hasAnnotationNamed("AuthenticationPrincipal") }
-            if (!isPersonalized) continue
+                scope.function?.valueParameters.orEmpty().any { it.hasAnnotationNamed("AuthenticationPrincipal") } ||
+                readsProxied(scope)
+            if (!isPersonalized || isVaried(scope)) continue
             for (call in scope.descendantsAndSelf<KtCallExpression>()) {
                 val callee = call.calleeName()
-                if (callee !in setOf("header", "append", "setHeader", "addHeader", "cacheControl")) continue
+                if (callee !in HEADER_WRITES && callee != "cacheControl") continue
                 val args = call.allArgExpressions()
+                val key = args.firstOrNull()?.stringLiteralValue()?.lowercase()
                 val headerArg = if (callee == "cacheControl") {
                     args.firstOrNull()
                 } else {
-                    val key = args.firstOrNull()?.stringLiteralValue()
-                    if (key?.equals("Cache-Control", ignoreCase = true) == true) args.getOrNull(1) else null
+                    if (key == "cache-control" || key in Names.CACHE_HEADERS) args.getOrNull(1) else null
                 } ?: continue
                 val lit = headerArg.stringLiteralValue() ?: continue
                 val lower = lit.lowercase()
-                val isPublic = lower.contains("public") || NON_ZERO_S_MAXAGE.containsMatchIn(lit)
+                val isPublic = lower.contains("public") || NON_ZERO_S_MAXAGE.containsMatchIn(lit) ||
+                    (key in Names.CACHE_HEADERS && NON_ZERO_AGE.containsMatchIn(lit))
                 val isPrivate = lower.contains("private") || lower.contains("no-store")
                 if (isPublic && !isPrivate) {
                     reports.add(

@@ -28,8 +28,8 @@ function isNeeded(text: string, index: number, run: string): boolean {
   const before = text.slice(Math.max(0, index - 8), index);
   const after = text.slice(index + 1, index + 3);
   if (run === "\u200D" && EMOJI_BEFORE_RE.test(before) && EMOJI_AFTER_RE.test(after)) return true;
-  // A letter keeps its joined form before U+200D, also at the end of a word.
-  if (JOINING_BEFORE_RE.test(before)) return run === "\u200D" || /^[\p{L}\p{N}]/v.test(after);
+  // A letter keeps its joined form before U+200D and its own before U+200C, also at the end of a word.
+  if (JOINING_BEFORE_RE.test(before)) return true;
   return JOINING_AFTER_RE.test(after) && /[\p{L}\p{M}\p{N}_]$/v.test(before);
 }
 
@@ -83,11 +83,17 @@ function withoutNeeded(text: string): string {
 const HIDDEN_IN_NAME_RE =
   /(?<![^\p{ASCII}\p{Script=Latin}\p{Default_Ignorable_Code_Point}])[\u200C\u200D]|[\u200C\u200D](?![^\p{ASCII}\p{Script=Latin}\p{Default_Ignorable_Code_Point}])|(?![\u200C\u200D])[\p{Default_Ignorable_Code_Point}\uFFF9-\uFFFB]/gu;
 
-/** Scripts with letters that look like Latin ones: Cyrillic `а`, Greek `Ο`. */
-const LOOKALIKE = String.raw`[\p{L}&&[\p{sc=Cyrl}\p{sc=Grek}\p{sc=Armn}\p{sc=Cher}\p{sc=Copt}]]`;
-const LOOKALIKE_RE = new RegExp(LOOKALIKE, "gv");
-/** One word of a name. `ОтчетReport` is two: people do write that, and nobody writes one word in two scripts. */
-const WORD_RE = /\p{Lu}*[[\p{L}\p{M}]--\p{Lu}]*/gv;
+/**
+ * Letters that a reader takes for Latin ones: Cyrillic `а`, Greek `Ο`. `β`, `γ`, `κ`, `λ` and `Δ` look like themselves,
+ * and people write them in `TGFβ.md`.
+ */
+const LOOKALIKE_RE =
+  /[\p{L}&&[\p{sc=Armn}\p{sc=Cher}\p{sc=Copt}АВЕЅІЈКМНОРСТУХҮԌԚԜаеорсухѕіјһԁԛԝӏΑΒΕΖΗΙΚΜΝΟΡΤΥΧινορυϲϳ]]/gv;
+/**
+ * Letters of one such script with a Latin one beside them. In `ОтчетReport` a reader sees two words: `ч` is no Latin
+ * letter. In `userА` nobody sees a second script.
+ */
+const OTHER_SCRIPT_RE = /[[\p{sc=Cyrl}\p{sc=Grek}\p{sc=Armn}\p{sc=Cher}\p{sc=Copt}]&&\p{L}]+/gv;
 
 export interface UnicodeFinding {
   /** With `<U+200D>` for a hidden character in its name, so that a reader sees it. */
@@ -138,15 +144,13 @@ export function scanTextForInvisibleChars(file: string, source: string): readonl
 }
 
 function scanName(name: string): readonly UnicodeFinding[] {
-  const lookalikes = [...name.matchAll(WORD_RE)]
-    .filter(([word]) => /\p{sc=Latn}/v.test(word))
-    .flatMap(({ 0: word, index }) =>
-      [...word.matchAll(LOOKALIKE_RE)].map((match) => ({
-        ch: match[0],
-        at: index + match.index,
-        isLookalike: true as const,
-      })),
-    );
+  const lookalikes = [...name.matchAll(OTHER_SCRIPT_RE)].flatMap(({ 0: word, index }) => {
+    const isBeside =
+      /\p{sc=Latn}\p{M}*$/v.test(name.slice(0, index)) || /^\p{sc=Latn}/v.test(name.slice(index + word.length));
+    const found = isBeside ? [...word.matchAll(LOOKALIKE_RE)] : [];
+    if (found.map(([letter]) => letter).join("") !== word) return [];
+    return found.map((match) => ({ ch: match[0], at: index + match.index, isLookalike: true as const }));
+  });
   const hidden = [...name.matchAll(HIDDEN_IN_NAME_RE)].map((match) => ({
     ch: match[0],
     at: match.index,

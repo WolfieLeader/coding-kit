@@ -3696,7 +3696,12 @@ fn is_loose(pattern: &str) -> bool {
 
 const LINK_MESSAGE: &str = "whoever sends the request writes its Host header, so this link can open their site with \
                             the token in it: take the address of your site from the settings";
-const HOST_HEADERS: &[&str] = &["host", "x-forwarded-host", "x-original-host"];
+const HOST_HEADERS: &[&str] = &[
+    "host",
+    "x-forwarded-host",
+    "x-forwarded-server",
+    "x-original-host",
+];
 const TOKENS: &[&str] = &[
     "token",
     "code",
@@ -4186,6 +4191,14 @@ const CDN_HEADERS: &[&str] = &[
     "cloudflare-cdn-cache-control",
     "surrogate-control",
 ];
+/// A cache looks at the address alone, unless `Vary` names one of these.
+const VARYING_HEADERS: &[&str] = &[
+    "authorization",
+    "cookie",
+    "x-forwarded-host",
+    "x-forwarded-proto",
+    "x-forwarded-scheme",
+];
 const COOKIES: &[&str] = &[
     "CookieJar",
     "SignedCookieJar",
@@ -4256,6 +4269,21 @@ fn visitors(signature: &Signature, is_socket: bool) -> Vec<String> {
         .collect()
 }
 
+/// The name of the header that `headers.get("cookie")` reads.
+fn header_got(facts: &Facts<'_>, expr: &Expr) -> Option<String> {
+    let Expr::MethodCall(node) = expr else {
+        return None;
+    };
+    let is_headers = match &*node.receiver {
+        Expr::MethodCall(owner) => owner.method == "headers",
+        owner => last_name(owner).is_some_and(|name| name.ends_with("headers")),
+    };
+    if node.method != "get" || !is_headers {
+        return None;
+    }
+    header_name(node.args.first()?, &facts.texts)
+}
+
 /// Whether this reads a cookie, or the token of a request.
 fn reads_visitor(facts: &Facts<'_>, expr: &Expr, is_socket: bool) -> bool {
     let Expr::MethodCall(node) = expr else {
@@ -4265,21 +4293,10 @@ fn reads_visitor(facts: &Facts<'_>, expr: &Expr, is_socket: bool) -> bool {
         last_name(&node.receiver)
             .is_some_and(|name| ["req", "request", "parts"].contains(&name.as_str()))
     };
-    let is_headers = || match &*node.receiver {
-        Expr::MethodCall(owner) => owner.method == "headers",
-        owner => last_name(owner).is_some_and(|name| name.ends_with("headers")),
-    };
     match name_of(&node.method).as_str() {
         "cookie" | "cookies" => is_request(),
-        "get" if is_headers() => {
-            let name = node
-                .args
-                .first()
-                .and_then(|one| header_name(one, &facts.texts))
-                .unwrap_or_default();
-            name == "cookie" || name == "authorization" && !is_socket
-        }
-        _ => false,
+        _ => header_got(facts, expr)
+            .is_some_and(|name| name == "cookie" || name == "authorization" && !is_socket),
     }
 }
 
@@ -4390,7 +4407,11 @@ fn shared_cache(facts: &Facts<'_>) -> BTreeSet<Report> {
         let mut is_personal_everywhere = is_personal;
         let mut kept: Vec<(String, String, Span, bool)> = Vec::new();
         each(function.body, &mut |expr, is_branch| {
-            let reads = reads_visitor(facts, expr, false);
+            // `if scheme == "http" { return redirect }` leaves, and what follows is the same for all.
+            let reads = reads_visitor(facts, expr, false)
+                || !is_branch
+                    && header_got(facts, expr)
+                        .is_some_and(|name| VARYING_HEADERS.contains(&name.as_str()));
             is_personal |= reads;
             is_personal_everywhere |= reads && !is_branch;
             // actix: `HttpResponse::Ok().cookie(cookie)`
@@ -4403,8 +4424,9 @@ fn shared_cache(facts: &Facts<'_>) -> BTreeSet<Report> {
         let is_varied = kept.iter().any(|(name, text, ..)| {
             let text = text.to_lowercase();
             name == "vary"
-                && ["cookie", "authorization", "*", "?"]
+                && VARYING_HEADERS
                     .iter()
+                    .chain(&["*", "?"])
                     .any(|word| text.contains(word))
         });
         if !is_personal || is_varied {

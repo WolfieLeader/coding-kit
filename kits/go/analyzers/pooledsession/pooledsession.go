@@ -2,8 +2,8 @@
 // connection of a pool.
 //
 // In PostgreSQL a SET without LOCAL, set_config(…, false), an advisory lock that
-// isn't a transaction's, and LISTEN belong to the connection, and not to the call
-// or the transaction that ran them. A *sql.DB and a *pgxpool.Pool hand that
+// isn't a transaction's, a temporary table, PREPARE and LISTEN belong to the
+// connection, and not to the call or the transaction that ran them. A *sql.DB and a *pgxpool.Pool hand that
 // connection to someone else next: the next request reads the rows of this tenant,
 // and pg_advisory_unlock runs on a connection that never held the lock.
 //
@@ -34,7 +34,7 @@ var Analyzer = newAnalyzer()
 func newAnalyzer() *analysis.Analyzer {
 	a := &analysis.Analyzer{
 		Name: "pooledsession",
-		Doc:  "report SET without LOCAL, set_config(…, false), session advisory locks and LISTEN on a pool or in a transaction",
+		Doc:  "report SET without LOCAL, set_config(…, false), session advisory locks, temporary tables, PREPARE and LISTEN on a pool or in a transaction",
 	}
 	strict := a.Flags.Bool("strict", false, "also report them on a connection that the code holds, for a program behind a transaction pooler such as PgBouncer")
 	a.Run = func(pass *analysis.Pass) (any, error) {
@@ -93,6 +93,11 @@ var states = []struct {
 	{
 		is:   regexp.MustCompile(`(?i)\bpg_(?:try_)?advisory_(?:un)?lock(?:_shared|_all)?\s*\(`).MatchString,
 		what: "lock", instead: "use pg_advisory_xact_lock, which ends with the transaction",
+	},
+	{is: makesTable, what: "temporary table", instead: "make it with ON COMMIT DROP, in a transaction"},
+	{
+		is:   regexp.MustCompile(`(?i)(?:^|;)\s*(?:PREPARE\s+["\w?]+\s*(?:\(|(?:AS|FROM)\b)|DEALLOCATE\s+["\w?])`).MatchString,
+		what: "prepared statement", instead: "let the driver prepare it",
 	},
 	{is: regexp.MustCompile(`(?i)(?:^|;)\s*(?:UN)?LISTEN\s+["\w*?]`).MatchString, isListen: true},
 }
@@ -286,4 +291,14 @@ func setsSession(query string) bool {
 	return slices.ContainsFunc(set.FindAllStringSubmatch(query, -1), func(found []string) bool {
 		return !slices.Contains([]string{"LOCAL", "TRANSACTION", "CONSTRAINTS", "GLOBAL", "PERSIST", "PERSIST_ONLY"}, strings.ToUpper(found[1]))
 	})
+}
+
+var (
+	tempTable = regexp.MustCompile(`(?i)(?:^|;)\s*CREATE\s+(?:LOCAL\s+|GLOBAL\s+)?TEMP(?:ORARY)?\s+TABLE\b[^;]*`)
+	dropped   = regexp.MustCompile(`(?i)\bON\s+COMMIT\s+DROP\b`)
+)
+
+// makesTable reports a temporary table that outlives the transaction.
+func makesTable(query string) bool {
+	return slices.ContainsFunc(tempTable.FindAllString(query, -1), func(found string) bool { return !dropped.MatchString(found) })
 }

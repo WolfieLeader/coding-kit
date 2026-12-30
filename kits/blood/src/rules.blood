@@ -49,8 +49,8 @@ priv fn is_definition(word: str) -> bool {
     }
 }
 
-/// Every mistake in one definition.
-priv fn check_definition(code: [Token], program: Program, place: Place, all: Vec<Arrival>, mut found: Vec<Report>) {
+/// Every mistake in one definition of a file.
+priv fn check_definition(code: [Token], file: [Token], program: Program, place: Place, all: Vec<Arrival>, mut found: Vec<Report>) {
     let home = place.home
     let has_cookie = code.any({ t => t.kind is .Name && t.text.contains("CookieOptions") })
     let has_flag = code.any({ t => t.kind is .Name && match last_part(t.text) { "allow_http" | "allow_insecure" | "with_allow_http" => true, "http_only" | "secure" => has_cookie, _ => false } })
@@ -67,7 +67,7 @@ priv fn check_definition(code: [Token], program: Program, place: Place, all: Vec
             .Name => {
                 check_sql_text(code, program, home, i, mut found)
                 check_transaction(code, program, home, i, mut found)
-                check_secret(code, i, mut found)
+                check_secret(code, file, i, mut found)
                 check_exposed(code, program, i, mut found)
                 check_member(code, program, i, mut found)
                 check_deadline(code, i, mut found)
@@ -195,12 +195,13 @@ priv fn is_shell_name(name: str) -> bool {
 }
 
 /// The names that a secret goes by, also at the end of a longer name: `stripe_api_key`. A `cert_pem` is for everyone.
-priv const SECRETS: [str; 33] = [
+priv const SECRETS: [str; 35] = [
     "password", "passwd", "passphrase", "secret", "api_key", "apikey", "private_key", "secret_key",
     "access_token", "refresh_token", "auth_token", "bearer_token", "session_token", "api_token",
     "client_secret", "signing_key", "access_key", "otp", "otp_code", "passcode", "reset_code",
     "verification_code", "recovery_code", "totp_code", "two_factor_code", "one_time_code",
     "private_key_pem", "signing_key_pem", "encryption_key", "credit_card", "card_number", "cvv", "ssn",
+    "gh_token", "github_token",
 ]
 
 /// The names of these whose text is as often a label: `card_number: "Kartennummer"`.
@@ -218,16 +219,34 @@ priv fn ends_in(name: str, all: [str]) -> bool {
     all.any({ one => word == one || word.ends_with("_$one") })
 }
 
-priv fn check_secret(code: [Token], i: u64, mut found: Vec<Report>) {
+priv fn check_secret(code: [Token], file: [Token], i: u64, mut found: Vec<Report>) {
     let name = code[i].text
     if !is_at(code, i + 1, ":") || !is_secret(name) || !is_text(code, i + 2) { return }
     // A row or a request has plain text by its nature, and std.Redacted.new takes one.
-    if has_derive(code, "Json") || has_derive(code, "Row") || is_redacted_here(code, name) { return }
+    if has_derive(code, "Json") || has_derive(code, "Row") || is_redacted_here(code, name) || is_lookup_key(file, name) { return }
     found.push(Report {
         line: code[i].line,
         check: "secret-type",
         message: "`$name` is plain text, which == compares in a time that depends on it, and which a log can print: make it std.Redacted<str>",
     })
+}
+
+/// Whether the file uses a `secret_key` only to look a secret up: `secrets.get(row.secret_key)`. Then it is the name of one.
+priv fn is_lookup_key(code: [Token], name: str) -> bool {
+    if name != "secret_key" { return false }
+    let is_used = false
+    for i in 0..code.len() {
+        let text = code[i].text
+        if !(code[i].kind is .Name) || !(text == name || text.contains(".$name")) || is_at(code, i + 1, ":") { continue }
+        let is_argument = i > 1 && is_at(code, i - 1, "(") && is_at(code, i + 1, ")") && last_part(text) == name
+        if !is_argument { return false }
+        match last_part(code[i - 2].text) {
+            "get" | "get_view" | "contains" | "contains_str" => {}
+            _ => { return false }
+        }
+        is_used = true
+    }
+    is_used
 }
 
 /// What a secret goes to.

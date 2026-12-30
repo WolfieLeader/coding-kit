@@ -26,12 +26,16 @@ An atlas holds facts only. It makes no recommendation and records no decision.
 | [laravel](laravel/README.md) | What a batteries-included web framework ships: Laravel PHP 13.x's first-party components, and how its official Go and Rust ports (v0.4.0) do validation, request binding, models, migrations, the CLI, testing, and their own lint, CI and release setup | 2026-12-20 |
 | [repo-layouts](repo-layouts/README.md) | How 17 public repositories that ship rules, linter configs, templates or agent skills arrange their top-level folders | 2026-12-21 |
 | [security-tools](security-tools/README.md) | Open-source supply-chain, static-analysis, secret-scanning, CI/CD hardening, release-signing and dynamic-testing tools: releases, licenses, network needs, and measured or published false positives | 2026-12-21 |
-| [application-security](application-security/README.md) | Nine public attack lists (OWASP, CWE, PortSwigger and others), a sample of each attack in TypeScript, Go and Blood with the check that reports it, the OWASP line and platform API against it, and security skills | 2026-12-23 |
+| [application-security](application-security/README.md) | Nine public attack lists (OWASP, CWE, PortSwigger and others), a sample of each attack in TypeScript, Go, Blood, Python and Rust with the check that reports it, the OWASP line and platform API against it, and security skills | 2026-12-23 (Python and Rust samples 2026-12-30) |
 | [python](python/README.md) | The Python 3.15 toolchain (uv, Ruff, ty and the other type checkers), the libraries for each common job, and what open-source checkers report and miss | 2026-12-28 |
 | [rust](rust/README.md) | Rust 1.101.0, Edition 2024, `rustc` and Clippy 0.1.101 lint inventories, `rustfmt`, Cargo supply-chain controls, service/library/CLI crate picks, and static security tooling | 2026-12-28 |
 | [swift](swift/README.md) | The Swift 6.4 toolchain, SwiftPM, SwiftLint and SwiftSyntax, server libraries, iOS and macOS platform security, the Swift side of Expo, Nitro and Turbo Modules, and what a Linux runner can check | 2026-12-30 |
 | [kotlin](kotlin/README.md) | The Kotlin 2.5 toolchain, Gradle's lock and verification files, detekt, ktlint and Android Lint, server libraries, Android and Compose platform security, and the Kotlin side of Expo, Nitro and Turbo Modules | 2026-12-30 |
 | [csharp](csharp/README.md) | .NET 11 and C# 15, NuGet's supply-chain controls, the Roslyn analyzers and what each one reports on the same mistakes, and the libraries for each common job of a service | 2026-12-30 |
+| [testing](testing/README.md) | Deterministic simulation, virtual clocks, property-based testing, fuzzing and mutation testing in eight languages | 2026-12-30 |
+| [observability](observability/README.md) | Structured logging, types that hide a secret, log injection, OpenTelemetry's conventions and SDKs, metrics with too many label values, and profiling, in eight languages | 2026-12-30 |
+| [rewrites](rewrites/README.md) | Rewrites from one language to another in 2026, how each was compared with its original, and what went wrong | 2026-12-30 |
+| [evals](evals/README.md) | Public benchmarks for coding agents, studies of context files and of linters in the loop, how evaluations fail, and the statistics of paired tasks | 2026-12-30 |
 
 ## Conventions
 

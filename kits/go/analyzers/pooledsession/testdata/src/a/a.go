@@ -31,6 +31,10 @@ func onPool(ctx context.Context, db *sql.DB, pool *pgxpool.Pool, x *sqlx.DB, g *
 	_, _ = db.Exec("CREATE TABLE a (id int); SET statement_timeout = 0; SELECT 'a;'") // want `this SET stays`
 	_, _ = db.Exec("SET TIME ZONE 'UTC'")                                             // want `this SET stays`
 
+	_, _ = db.Exec("CREATE TEMP TABLE staged (id int)")                               // want `this temporary table stays`
+	_, _ = db.Exec("PREPARE one AS SELECT 1")                                         // want `this prepared statement stays`
+	_, _ = db.Exec("DEALLOCATE ALL")                                                  // want `this prepared statement stays`
+
 	text := "SET app.tenant = "
 	text += "'a'"
 	_, _ = db.Exec(text) // want `this SET stays`
@@ -51,6 +55,10 @@ func inTransaction(ctx context.Context, tx *sql.Tx, ptx pgx.Tx, id string) {
 	_, _ = tx.Exec("UPDATE a SET b = 'SET app.tenant = 1' WHERE c = false") // no statement of its own
 	_, _ = tx.Exec("SELECT 'pg_advisory_lock(1)', $1", id)                  // a text
 	_, _ = tx.Exec("SET GLOBAL max_connections = 100")                      // the whole server's
+	_, _ = tx.Exec("create temporary table staged (id int)")                // want `this temporary table stays`
+	_, _ = tx.Exec("CREATE TEMP TABLE staged (id int) ON COMMIT DROP")      // ends with the transaction
+	_, _ = tx.Exec("PREPARE TRANSACTION 'one'")                             // two-phase commit
+	_, _ = tx.Exec("INSERT INTO notes (body) VALUES ('PREPARE one AS')")    // a text
 	_, _ = tx.Exec("RESET ALL")                                             // it takes a setting back
 	_, _ = tx.Exec("SELECT set_config(name, 'false', true) FROM settings")
 	_, _ = tx.Exec(id)

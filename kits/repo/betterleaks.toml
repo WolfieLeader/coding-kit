@@ -13,6 +13,7 @@ finding.confidence != "high" && matchesAny(attributes.path, [
   `(^|/)([Tt]ests?|__tests__|testdata|testing|fixtures?|e2e|examples?)/`,
   `\.(test|spec|e2e)\.[cm]?[jt]sx?$`,
   `_test\.go$`,
+  `_tests?\.blood$`,
   `\.mdx?$`,
   `\.example$`,
   `(^|/)(docker-)?compose[^/]*\.ya?ml$`

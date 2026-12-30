@@ -2,7 +2,7 @@
 # Four follow a value from where it came in, through variables and functions, to the call that
 # misuses it. Two look at one call. Each is decided in kits/python/checks.yaml.
 #
-#   opengrep scan --config opengrep/request-input.yaml --no-rewrite-rule-ids --error .
+#   opengrep scan --config opengrep/request-input.yaml --enable-interfile --no-rewrite-rule-ids --error .
 #
 # `request-input.py` beside this file holds each rule's cases: `opengrep test` checks them.
 rules:

@@ -151,26 +151,6 @@ async function runRust(rsDir: string): Promise<Found[]> {
   return [...kitFound, ...leaks];
 }
 
-/** Ensures a newer local `blood` CLI honors the repo's pinned toolchain from `kits/blood/package.blood`. */
-async function runBlood(bloodDir: string): Promise<Found[]> {
-  const prev = process.env["BLOOD_TOOLCHAIN"];
-  if (prev === undefined) {
-    const manifestText = readFileSync(join(KITS, "blood/package.blood"), "utf8");
-    const pinned = /toolchain:\s*"([^"]+)"/.exec(manifestText)?.[1];
-    if (pinned !== undefined) {
-      const { stdout } = await exec("blood", ["--version"]).catch(() => ({ stdout: "" }));
-      if (!stdout.includes(pinned)) {
-        process.env["BLOOD_TOOLCHAIN"] = pinned;
-      }
-    }
-  }
-  try {
-    return await blood(bloodDir);
-  } finally {
-    if (prev === undefined) delete process.env["BLOOD_TOOLCHAIN"];
-  }
-}
-
 function parseCliArgs(argv: readonly string[]): {
   readonly requestedLanguages: Language[];
   readonly onlyAttacks: Set<string>;
@@ -281,7 +261,7 @@ async function main(): Promise<void> {
           if (language === "Go") return [language, await runGo(dirs.go)] as const;
           if (language === "Python") return [language, await runPython(dirs.python)] as const;
           if (language === "Rust") return [language, await runRust(dirs.rust)] as const;
-          return [language, await runBlood(dirs.blood)] as const;
+          return [language, await blood(dirs.blood)] as const;
         }),
       ),
     );

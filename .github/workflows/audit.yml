@@ -13,6 +13,7 @@ on:
       - "pnpm-lock.yaml"
       - "**/uv.lock"
       - "**/Cargo.lock"
+      - "**/Package.resolved"
       - ".github/workflows/audit.yml"
 
 permissions: {}
@@ -43,9 +44,9 @@ jobs:
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
       - name: Scan npm lockfile with osv-scanner
         run: osv-scanner scan source --lockfile=pnpm-lock.yaml
-      - name: Scan the Python and Rust lockfiles with osv-scanner
+      - name: Scan the Python, Rust and Swift lockfiles with osv-scanner
         run: |
-          mapfile -t locks < <(git ls-files '*uv.lock' '*Cargo.lock')
+          mapfile -t locks < <(git ls-files '*uv.lock' '*Cargo.lock' '*Package.resolved')
           [ "${#locks[@]}" -gt 0 ]
           osv-scanner scan source "${locks[@]/#/--lockfile=}"
       - name: Check each locked npm package against its registry signature

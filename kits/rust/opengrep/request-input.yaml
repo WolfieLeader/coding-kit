@@ -1,6 +1,6 @@
 # Security rules for Rust services, libraries, and CLIs enforced via Opengrep 2.2.0.
 #
-#   opengrep scan --config kits/rust/opengrep/request-input.yaml --no-rewrite-rule-ids --error .
+#   opengrep scan --config kits/rust/opengrep/request-input.yaml --enable-interfile --no-rewrite-rule-ids --error .
 rules:
   - id: rust-sql-injection
     languages: [rust]
@@ -14,8 +14,12 @@ rules:
       cwe: "CWE-89: SQL Injection"
     # A pattern with several statements matches them in one block, and not in a block inside it. So a check of a
     # list counts only when its own block returns.
+    # A helper of the same crate hands the text on.
     options:
       go_deeper_stmt: false
+      taint_intrafile: true
+      taint_interfile: true
+      taint_interfile_depth: -1
     mode: taint
     # TEXT is text that this code put together, and INPUT is what a request sent. Text is wrong wherever it reaches
     # a database. Input is wrong only where nothing but SQL text can go: `pool.execute(job)` may run a job.
@@ -387,6 +391,10 @@ rules:
     metadata:
       category: security
       cwe: "CWE-78: OS Command Injection"
+    options: &taint_options
+      taint_intrafile: true
+      taint_interfile: true
+      taint_interfile_depth: -1
     mode: taint
     pattern-sources:
       - patterns: *extractor_parameter
@@ -477,6 +485,7 @@ rules:
     metadata:
       category: security
       cwe: "CWE-918: Server-Side Request Forgery (SSRF)"
+    options: *taint_options
     mode: taint
     pattern-sources:
       - patterns: *extractor_parameter
@@ -579,6 +588,7 @@ rules:
     metadata:
       category: security
       cwe: "CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"
+    options: *taint_options
     mode: taint
     pattern-sources:
       - patterns: *extractor_parameter

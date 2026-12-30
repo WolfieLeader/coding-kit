@@ -464,7 +464,7 @@ func TestOpengrepCases(t *testing.T) {
 	t.Parallel()
 	needTool(t, "opengrep")
 
-	out, err := runIn(t, "opengrep", "opengrep", "test", "--config", "request-input.yaml", "request-input.rs")
+	out, err := runIn(t, "opengrep", "opengrep", "test", "--timeout=30", "--config", "request-input.yaml", "request-input.rs")
 	if err != nil || !strings.Contains(out, "All tests passed") {
 		t.Errorf("opengrep test: %v\n%s", err, out)
 	}

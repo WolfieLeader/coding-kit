@@ -45,7 +45,7 @@ describe("coding-kit/vite-plus", () => {
       "coding-kit": { managed: true },
     });
     expect(config.fmt.printWidth).toBe(120);
-    expect(config.fmt.sortTailwindcss).toStrictEqual({ stylesheet: "./src/app.css" });
+    expect(config.fmt.sortTailwindcss).toStrictEqual({ stylesheet: "src/app.css" });
     expect(config.fmt.ignorePatterns).toContain("src/generated/**");
     expect(config.lint.overrides?.length).toBeGreaterThan(0);
   });

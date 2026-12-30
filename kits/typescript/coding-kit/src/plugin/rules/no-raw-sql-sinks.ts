@@ -228,12 +228,25 @@ function isQueried(table: AstNode, context: RuleContext): boolean {
   return isBuilder || (/^(?:delete|insert|into|update)$/.test(method) && isDatabase(callee?.object, context));
 }
 
+/** Whether a name comes from an import, and isn't what a visitor sent: `TABLES.users`. */
+function isImportedName(node: AstNode | null | undefined, context: RuleContext): boolean {
+  const target = unwrapExpression(node);
+  const root = target?.type === "MemberExpression" ? unwrapExpression(target.object) : target;
+  if (root?.type !== "Identifier" || REQUEST_NAME.test(getIdentifierName(root) ?? "")) return false;
+  return findVariable(root, context)?.defs?.[0]?.node?.type.startsWith("Import") === true;
+}
+
 /** Whether a call makes a table with a name that the code writes. `table(req.body)` can be a function that reads input. */
 function makesTable(call: AstNode, context: RuleContext): boolean {
-  if (resolveStaticString(call.arguments?.[0], context) === undefined) return false;
+  const [given] = call.arguments ?? [];
+  if (resolveStaticString(given, context) === undefined && !isImportedName(given, context)) return false;
   const callee = unwrapExpression(call.callee);
   const { from = "", name = "" } = importedName(callee, context) ?? {};
   if (isDrizzleSource(from)) return MAKES_TABLE.test(name);
+  // Another file hands the maker on: `pgTable`, `createTable` of `./schema/table.ts`, and `authSchema.table(…)`.
+  const isMaker = /^(?!table$)\w*[tT]able(?:\.withRLS)?$/.test(name);
+  if (isMaker && (MAKES_TABLE.test(name) || SCHEMA_SOURCE.test(from))) return true;
+  if (/[sS]chema\.table$/.test(name)) return true;
   // `const createTable = pgTableCreator((name) => `app_${name}`)`, and `pgSchema("auth").table("users", …)`.
   const maker = resolveConstExpr(callee?.type === "MemberExpression" ? callee.object : callee, context);
   const wanted = callee?.type === "MemberExpression" ? /Schema$/ : /TableCreator$/;
@@ -249,7 +262,11 @@ function isTable(table: AstNode | undefined, context: RuleContext): boolean {
   const declared = variable?.defs?.[0]?.node;
   if (declared?.type === "VariableDeclarator") {
     const made = isMember ? undefined : resolveConstExpr(root, context);
-    return made?.type === "CallExpression" && makesTable(made, context);
+    if (made?.type !== "CallExpression") return false;
+    if (makesTable(made, context)) return true;
+    // `const users = makeUsers()` is a table when a query writes to it.
+    const isMade = isImportedName(made.callee, context) && !made.arguments?.length;
+    return isMade && (variable?.references ?? []).some(({ identifier }) => isQueried(identifier, context));
   }
   if (declared?.type.startsWith("Import") !== true) return false;
   const name = isMember ? getMemberPropertyName(table) : undefined;

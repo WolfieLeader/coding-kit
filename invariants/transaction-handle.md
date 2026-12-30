@@ -614,8 +614,6 @@ impl Store {
 
 ## Bad: a helper of the store runs its query on the outer handle
 
-> **TypeScript differs:** `drizzle-no-outer-db-in-tx` reads the callback, and not the helper that it calls.
->
 > **Python differs:** `transaction-handle` reads the block, and not the helper that it calls.
 >
 > **Rust differs:** `transaction-handle` reads one function, and not the helper that it calls.

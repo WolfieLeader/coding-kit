@@ -64,20 +64,27 @@ func project(t *testing.T, fixture string) string {
 	put("kube-linter.yaml", "kube-linter.yaml")
 	put(load(t).Schemas.Archive, filepath.Base(load(t).Schemas.Archive))
 	put(filepath.Join("templates", "kubernetes_test.go.tmpl"), filepath.Join("deploy", "kubernetes_test.go"))
-	// The repository's own requirements, which hold the template's.
-	put(filepath.Join("..", "..", "go.sum"), "go.sum")
-
-	mod, err := os.ReadFile(filepath.Join("..", "..", "go.mod"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	mod = regexp.MustCompile(`(?m)^module .*$`).ReplaceAll(mod, []byte("module example.com/project"))
-	if err = os.WriteFile(filepath.Join(dir, "go.mod"), mod, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	module(t, dir)
 
 	return dir
+}
+
+// module makes dir a Go module with the repository's own requirements, which
+// hold those of the templates.
+func module(t *testing.T, dir string) {
+	t.Helper()
+
+	for _, name := range []string{"go.mod", "go.sum"} {
+		data, err := os.ReadFile(filepath.Join("..", "..", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		data = regexp.MustCompile(`(?m)^module .*$`).ReplaceAll(data, []byte("module example.com/project"))
+		if err = os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // run runs a tool in dir with stdin and returns what it printed, failing the

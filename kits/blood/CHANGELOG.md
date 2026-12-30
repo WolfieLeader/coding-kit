@@ -12,10 +12,13 @@ All notable changes to the Blood kit (the Blood package `coding_kit` in `kits/bl
 ### Added
 - **`sql-select-star`, `websocket-origin` and `pattern-binding`,** which make 36 checks. [RULES.md](RULES.md) shows each.
 - **`coding-kit compare` holds a longer rewrite:** a list of cases that already pass, a planted broken program that the cases have to catch, filters for a time or a process number, commands that share a folder, and a server that is asked turn by turn.
+- **`shared-cache` knows `x-forwarded-proto` and `x-forwarded-scheme`:** an answer that is made from one of them needs `vary` with its name, as with `x-forwarded-host`.
+- **`secret-type` and `secret-in-code` know `gh_token` and `github_token`.**
 - **`secret-type` and `secret-in-code` know five more names:** `encryption_key`, `credit_card`, `card_number`, `cvv` and `ssn`, as the other kits do. For the two names of a card, `secret-in-code` reports only a number of 12 to 19 digits or a random text, so `CARD_NUMBER = "Kartennummer"` passes.
 
 ### Fixed
-The checks ran on 30 public repositories with 23,770 files of Blood, without a crash. These 8 reports were wrong, and are gone:
+The checks ran on 30 public repositories with 23,770 files of Blood, without a crash. These 9 reports were wrong, and are gone:
+- **`secret-type` reported a `secret_key` that a file only looks a secret up with,** `secrets.get(row.secret_key)`. There it is the name of one.
 - **`secret-in-code` reported a public key,** the path of a Windows program (`C:\…`, `\\server\…` or `AppsFolder\…`), and the key that the documentation of AWS shows, which ends in `EXAMPLE` or `EXAMPLEKEY`.
 - **`host-link` reported `check_csrf(origin, "https://$host")`,** which only compares the two. A function counts as such a check when its name starts with `check_`, `verify_`, `validate_` or `is_`, and has `csrf` or `origin` in it. So does `http.same_origin`.
 - **`weak-crypto` reported a SHA-1 for a secret in another arm of the `match`.** Only one arm runs. A secret in a block that has ended still counts, since the hash can get it through another variable.

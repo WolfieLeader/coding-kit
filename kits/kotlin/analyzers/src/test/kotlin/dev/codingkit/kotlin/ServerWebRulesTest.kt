@@ -120,6 +120,7 @@ class ServerWebRulesTest {
             }
         """.trimIndent()
         assertEquals(1, runRule("own-address", bad).size)
+        assertEquals(1, runRule("own-address", bad.replace("\"Host\"", "\"X-Forwarded-Server\"")).size)
 
         val good = """
             package demo
@@ -273,6 +274,27 @@ class ServerWebRulesTest {
             }
         """.trimIndent()
         assertTrue(runRule("shared-cache", good).isEmpty())
+    }
+
+    @Test
+    fun sharedCacheReadsProxiedHeadersCdnHeadersAndVary() {
+        fun handler(body: String) = "package demo\nsuspend fun home(call: Any) {\n$body\n}"
+        val scheme = """val scheme = call.request.header("X-Forwarded-Proto")"""
+        val public = """call.response.header("Cache-Control", "public, max-age=60")"""
+        val bad = listOf(
+            "$scheme\n$public",
+            "val scheme = call.request.headers[\"X-Forwarded-Scheme\"]\n$public",
+            "val user = call.sessions.get<User>()\ncall.response.header(\"Surrogate-Control\", \"max-age=60\")",
+            "$scheme\ncall.response.header(\"Vary\", \"Accept-Encoding\")\n$public",
+        )
+        for (body in bad) assertEquals(1, runRule("shared-cache", handler(body)).size, body)
+        val good = listOf(
+            "$scheme\ncall.response.header(\"Vary\", \"X-Forwarded-Proto\")\n$public",
+            "val user = call.sessions.get<User>()\ncall.response.header(\"Vary\", \"Cookie\")\n$public",
+            "if (call.request.header(\"X-Forwarded-Proto\") == \"http\") return\n$public",
+            "val user = call.sessions.get<User>()\ncall.response.header(\"Surrogate-Control\", \"max-age=0\")",
+        )
+        for (body in good) assertTrue(runRule("shared-cache", handler(body)).isEmpty(), body)
     }
 
     // 29. stop-signal

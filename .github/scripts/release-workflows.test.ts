@@ -159,7 +159,7 @@ describe("release workflows", () => {
         .map((step) => step.trimEnd().replaceAll(/^(?:name:| *#).*\n/gm, ""));
     const kit = steps("kit.yml");
 
-    expect(kit).toHaveLength(8);
+    expect(kit).toHaveLength(11);
     expect(kit.filter((step) => !steps("publish.yml").includes(step))).toEqual([]);
   });
 
@@ -235,7 +235,7 @@ describe("release workflows", () => {
       .filter((file) => file.endsWith(".yml"))
       .flatMap((file) => readFileSync(file, "utf8").split("\n      - "))
       .filter((step) => /uses: actions\/cache(?:\/save)?@/.test(step));
-    expect(saves).toHaveLength(10);
+    expect(saves).toHaveLength(12);
     for (const step of saves) {
       expect(step).toMatch(/^ {8}if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' && [^|]+$/m);
     }
@@ -389,9 +389,13 @@ describe("what the workflows keep between runs", () => {
       "temp }}/tools",
       "temp }}/blood",
       "temp }}/rust",
+      "temp }}/${{ matrix.part }}",
       "pnpm/store",
       ".cache/uv",
       ".cargo",
+      ".gradle/caches",
+      ".nuget/packages",
+      "kits/swift/analyzers/.build",
       "go/pkg/mod",
     ]) {
       expect(paths).toContain(path);
@@ -418,10 +422,10 @@ describe("what the workflows compare with", () => {
   });
 
   it.each([".github/workflows/kit.yml", "kits/github-actions/templates/verify.yml"])(
-    "compares a pull request in %s with its own base, and a push with the commit before it",
+    "compares a pull request in %s with its own base, and a push with what was there before it",
     (file) => {
       expect(readFileSync(join(root, file), "utf8")).toContain(
-        "VERIFY_BASE: ${{ github.event_name == 'push' && 'HEAD~1' || format('origin/{0}', github.base_ref || 'main') }}\n",
+        "VERIFY_BASE: ${{ github.event_name == 'push' && github.event.before || format('origin/{0}', github.base_ref || 'main') }}\n",
       );
     },
   );
@@ -434,8 +438,9 @@ describe("the workflows that leave pull requests out", () => {
     const text = read("audit.yml");
     for (const [glob, command] of [
       ["pnpm-lock.yaml", "--lockfile=pnpm-lock.yaml"],
-      ["**/uv.lock", "git ls-files '*uv.lock' '*Cargo.lock'"],
-      ["**/Cargo.lock", "git ls-files '*uv.lock' '*Cargo.lock'"],
+      ["**/uv.lock", "git ls-files '*uv.lock' '*Cargo.lock' '*Package.resolved'"],
+      ["**/Cargo.lock", "git ls-files '*uv.lock' '*Cargo.lock' '*Package.resolved'"],
+      ["**/Package.resolved", "git ls-files '*uv.lock' '*Cargo.lock' '*Package.resolved'"],
     ] as const) {
       expect(text).toContain(`      - "${glob}"\n`);
       expect(text).toContain(command);

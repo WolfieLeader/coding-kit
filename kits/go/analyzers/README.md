@@ -72,7 +72,7 @@ Each name opens its page: why the analyzer is there, a bad example, a good one, 
 | [`passwordhash`](docs/passwordhash.md) | 🟠 High | custom | Hash a password with a slow hash: Argon2id or bcrypt. |
 | [`pgxrowsaffected`](docs/pgxrowsaffected.md) | 🟡 Medium | custom | Check that an `UPDATE` of one row found it. |
 | [`plainhttp`](docs/plainhttp.md) | 🟠 High | custom | Call other machines over `https://` and `wss://`. |
-| [`pooledsession`](docs/pooledsession.md) | 🟠 High | custom | Leave no setting, lock or `LISTEN` behind on a connection of the pool. |
+| [`pooledsession`](docs/pooledsession.md) | 🟠 High | custom | Leave no setting, lock, temporary table or `LISTEN` behind on a connection of the pool. |
 | [`protojson`](docs/protojson.md) | 🟡 Medium | custom | Write protobuf messages as JSON with `protojson`. |
 | [`queryloop`](docs/queryloop.md) | 🟡 Medium | custom | Send one query for all the keys, not one for each. |
 | [`regexloop`](docs/regexloop.md) | 🟡 Medium | custom | Compile a pattern once, before the loop. |

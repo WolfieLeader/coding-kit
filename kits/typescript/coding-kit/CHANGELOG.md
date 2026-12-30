@@ -140,6 +140,18 @@ All notable changes to `coding-kit` are documented in this file.
   - **`coding-kit/no-javascript-url` of html-validate:** a link inside an `<svg>`, also with `xlink:href`.
   - **Stylelint `motion` layer:** a `transition` of `all` whose time is in `min()`, `max()`, `clamp()` or a deeper `calc()`.
 - **False reports that are gone:** `require-image-dimensions` on a size in `style`, a `data:` address, a CSS Module, a box that a stylesheet sizes, and an image that stands alone with a fixed height; `design-system-footguns` on `transition-all hover:text-nowrap`; `no-inline-styles` on `Object.keys(vars)`; `coding-kit/no-zoom-lock` of html-validate on `width=device-width;user-scalable=true`; `hono-security-and-rpc` on a validator whose own schema holds no secret, and on an `onError` that redirects; `effect-error-channel` on `Effect.catch(() => Effect.void)`, `timeoutOrElse` and clean-up; `require-openapi-routes` on a client's `post("/users", …)`; `require-server-input-validation` on SolidStart's `query()` that looks something up by a text or a number; `react-no-leaked-render` on `first + last` and `limit`; `create-route-property-order` on `createRoute` of `@hono/zod-openapi`; `react-effect-discipline` on a `fetch` in a listener that has a name; `no-plain-secret-compare` on DKIM records, resume and page tokens, lock files, and a caller's own cookie and token; `no-unguarded-throwing-builtin` on `sessionStorage`, and on a body that `validateEvent` or `constructEvent` verified.
+- **`no-raw-sql-sinks` lets the name of an imported table pass,** in ``sql.raw(`excluded.${users.name.name}`)``, also when the file only imports the table or the function that made it.
+- **`checkEffectiveConfig()` reads more overrides:** one for a part of the files that `domainPurity()` covers, and braces in an ignore pattern, such as `{apps,packages}/**`.
+- **The checks of a CORS origin follow it further.** `hono-security-and-rpc` and `effect-server-security` read a `const`, a destructured `hostname` and a check that returns early.
+- **`oxfmtConfig()` passes the path of your Tailwind stylesheet on as you wrote it.** Oxfmt reads it with and without `./`.
+- **`templates/testing/vitest.config.ts` finds `.test.tsx` files.**
+- **The files you copy from `kits/repo`.** Copy each again:
+  - **`verify.ts`** locks the 11 rules above, and reads a disable after a line that ends in a carriage return or U+2028, and after a function that is a value.
+  - **`check-mcp.ts`** reads a package behind `timeout`, `nice` and other wrappers, one that `docker run` starts, and quotes.
+  - **`check-unicode.ts`** reports only the letters that look like Latin ones, so `TGFβ.md` passes, and lets a word of Persian end in a joiner.
+  - **`check-deps.ts`** reads a `#` in quotes.
+  - **`betterleaks.toml`** knows Blood's test files.
+  - **The `verify.yml` workflow** compares a push to `main` with the commit before the push, and no longer with the one before its last commit.
 - **Stylelint `{ baseline: "widely", logical: true }` Catch-22:** ignores `overflow`, `overflow-x`, and `overflow-y` on `property-layout-mappings` when `baseline` is `"widely"` or `< 2025`, and ignores `resize` on `value-keyword-layout-mappings`.
 - **Stylelint Tailwind CSS 4 syntax (`tailwind: true`):** accepts `@import` modifiers (`source(...)`, `prefix(...)`, `theme(...)`, `important`), `--value(...)` / `--modifier(...)`, `@theme` / `@utility` / `@variant` / `@plugin` nested declarations, and `@plugin` option blocks.
 

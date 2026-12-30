@@ -261,6 +261,17 @@ export const LOCKED_DISABLE_RULES: readonly string[] = [
   "coding-kit/no-redacted-value",
   "coding-kit/no-json-parse-cast",
   "coding-kit/no-dynamic-regexp",
+  "coding-kit/no-code-from-input",
+  "coding-kit/no-raw-html-answer",
+  "coding-kit/no-proto-merge",
+  "coding-kit/no-dropped-check",
+  "coding-kit/no-host-header-link",
+  "coding-kit/no-plain-http",
+  "coding-kit/no-public-cache-with-cookie",
+  "coding-kit/no-public-env-secret",
+  "coding-kit/no-token-in-web-storage",
+  "coding-kit/require-origin-check",
+  "coding-kit/require-token-checks",
 ];
 
 // Oxlint reads a directive with Rust's `char::is_whitespace`, which is `\p{White_Space}` and not `\s`.
@@ -298,7 +309,8 @@ const BLOCK_WORDS = new Set(["else", "do", "try", "finally"]);
 const HEAD_WORDS = new Set(["if", "while", "for", "with"]);
 
 const SPACE_RE = /\s+/y;
-const COMMENT_RE = /\/\/([^\n]*)|\/\*([\s\S]*?)(?:\*\/|$)/y;
+// JavaScript ends a line at each of the four.
+const COMMENT_RE = /\/\/([^\n\r\u2028\u2029]*)|\/\*([\s\S]*?)(?:\*\/|$)/y;
 // A string and a regex end at a line break, so an apostrophe in JSX text can't swallow the lines after it.
 const STRING_RE = /'(?:\\[\s\S]|[^\\\n'])*'?|"(?:\\[\s\S]|[^\\\n"])*"?/y;
 const REGEX_RE = /\/(?:\\[\s\S]|\[(?:\\[\s\S]|[^\\\n\]])*\]?|[^\\\n/[])*(?:\/[a-z]*)?/iy;
@@ -379,8 +391,9 @@ type Reading = {
 };
 
 /**
- * The comments of JS or TS code. Strings, regexes and templates are read as such, with the code inside a
- * template's `${...}`, so none of them can pass for a comment or hide one.
+ * The comments of JS or TS code. Strings, regexes and templates are read as such, with the code inside a template's
+ * `${...}`. This is no parser: a JSX text such as `it's` or `image/*` can still hide the comment after it. There,
+ * `coding-kit/disable-needs-reason` reports what this misses.
  */
 function readComments(
   content: string,
@@ -388,6 +401,8 @@ function readComments(
 ): readonly ExtractedComment[] {
   const comments: ExtractedComment[] = [];
   const brackets: Bracket[] = [];
+  /** How many brackets are open around each function that is a value. A slash after its body divides. */
+  const values: number[] = [];
   let at = 0;
   let line = firstLine;
   let canStartRegex = true;
@@ -407,6 +422,10 @@ function readComments(
   const opened = (): Bracket => {
     SPREAD_RE.lastIndex = at - 1;
     if (SPREAD_RE.test(content)) return "object";
+    if (previous === ")" && values.at(-1) === brackets.length) {
+      values.pop();
+      return "unsure";
+    }
     if (["", ";", ")", "=>", "block"].includes(previous) || BLOCK_WORDS.has(previous)) return "block";
     if (["{", ":", ">"].includes(previous)) return "unsure";
     return canStartRegex ? "object" : "unsure";
@@ -418,6 +437,15 @@ function readComments(
     if (end === undefined) [at, line] = [start, startLine];
     if (end === "${") brackets.push("template");
     canStartRegex = end === "${";
+  };
+  const readWord = (word: string): string => {
+    const isName = previous === ".";
+    isHead = !isName && (HEAD_WORDS.has(word) || (isHead && word === "await"));
+    if (word === "function" && canStartRegex && !["", ";", "{", "}", ")", "block"].includes(previous)) {
+      values.push(brackets.length);
+    }
+    canStartRegex = !isName && REGEX_PRECEDING_KEYWORDS.has(word);
+    return isName ? "name" : word;
   };
   /** Returns `block` for the end of one, and the bracket otherwise. */
   const takeBracket = (char: string): string => {
@@ -460,10 +488,7 @@ function readComments(
     let token = char;
     const word = take(WORD_RE)?.[0];
     if (word !== undefined) {
-      const isName = previous === ".";
-      isHead = !isName && (HEAD_WORDS.has(word) || (isHead && word === "await"));
-      canStartRegex = !isName && REGEX_PRECEDING_KEYWORDS.has(word);
-      token = isName ? "name" : word;
+      token = readWord(word);
     } else if (char === "`") {
       at += 1;
       takeTemplate();

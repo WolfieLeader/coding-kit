@@ -289,7 +289,7 @@ public enum ServerRules {
       let host = flat.text[scheme.upperBound...].prefix { !"/?#".contains($0) }
       let count = host.filter { $0 == SyntaxHelpers.hole }.count
       let isRequestHost = flat.holes[before...].prefix(count).contains { hole in
-        Flow.readsHeader(hole, named: ["host", "x-forwarded-host", "origin"])
+        Flow.readsHeader(hole, named: Names.hostHeaders.union(["origin"]))
           && !Flow.isChecked(hole, before: literal)
       }
       guard isRequestHost else { return nil }
@@ -735,7 +735,7 @@ public enum ServerRules {
   // MARK: - 11. shared-cache
 
   /// The shared directive of `public, max-age=60` or `s-maxage=60`.
-  private static func isSharedDirective(_ text: String, isCacheHeader: Bool) -> Bool {
+  private static func isSharedDirective(_ text: String, header: [String]) -> Bool {
     let parts = text.lowercased().split(separator: ",").map {
       $0.trimmingCharacters(in: .whitespaces)
     }
@@ -743,11 +743,16 @@ public enum ServerRules {
     let isShared =
       parts.contains("public")
       || parts.contains { $0.hasPrefix("s-maxage=") && $0 != "s-maxage=0" }
+    if !Names.cacheHeaders.isDisjoint(with: header) {
+      return isShared || parts.contains { $0.hasPrefix("max-age=") && $0 != "max-age=0" }
+    }
+    let isCacheHeader = header.flatMap(Names.words).contains("cache")
     return isShared
       && (isCacheHeader || parts.contains { $0.contains("max-age=") || $0.contains("s-maxage=") })
   }
 
-  private static func isInCacheHeader(_ literal: StringLiteralExprSyntax) -> Bool {
+  /// The names of the header that a literal is the value of, in lower case when the name is a text.
+  private static func header(of literal: StringLiteralExprSyntax) -> [String] {
     for ancestor in SyntaxHelpers.ancestors(of: literal) {
       let names: [ExprSyntax]
       if let element = ancestor.as(DictionaryElementSyntax.self) {
@@ -759,17 +764,40 @@ public enum ServerRules {
       {
         names = [target]
       } else if ancestor.is(CodeBlockItemSyntax.self) {
-        return false
+        return []
       } else {
         continue
       }
-      let words = names.flatMap {
-        ([SyntaxHelpers.literalText($0), SyntaxHelpers.memberName($0)].compactMap(\.self)
-          + Flow.names($0)).flatMap(Names.words)
+      return names.flatMap {
+        [SyntaxHelpers.literalText($0)?.lowercased(), SyntaxHelpers.memberName($0)]
+          .compactMap(\.self) + Flow.names($0)
       }
-      return words.contains("cache")
     }
-    return false
+    return []
+  }
+
+  /// True when `Vary` tells the cache what this answer was made from.
+  private static func isVaried(_ handler: Syntax) -> Bool {
+    Scopes.nodes(StringLiteralExprSyntax.self, ofHandler: handler).contains { literal in
+      let names = SyntaxHelpers.flatten(literal).text.lowercased().split(separator: ",").map {
+        $0.trimmingCharacters(in: .whitespaces)
+      }
+      return !Names.varyingHeaders.union(["*"]).isDisjoint(with: names)
+        && header(of: literal).contains { $0.lowercased() == "vary" }
+    }
+  }
+
+  /// True when an answer is made from how a proxy was reached, which it writes into its own links.
+  private static func readsProxied(_ handler: Syntax) -> Bool {
+    let proxied = Names.varyingHeaders.subtracting(["authorization", "cookie"])
+    let reads =
+      Scopes.nodes(SubscriptCallExprSyntax.self, ofHandler: handler).map { ExprSyntax($0) }
+      + Scopes.nodes(FunctionCallExprSyntax.self, ofHandler: handler).map { ExprSyntax($0) }
+    return reads.contains { read in
+      // `if scheme == "http" { return redirect }` leaves, and what follows is the same for all.
+      Flow.isHeaderRead(read, named: proxied)
+        && !SyntaxHelpers.ancestors(of: read).contains { $0.is(ConditionElementSyntax.self) }
+    }
   }
 
   /// True when a handler reads who the caller is.
@@ -794,8 +822,9 @@ public enum ServerRules {
   private static func checkSharedCache(_ source: SourceFile) -> [Report] {
     SyntaxHelpers.stringLiterals(in: source.tree).compactMap { literal in
       let text = SyntaxHelpers.flatten(literal).text
-      guard isSharedDirective(text, isCacheHeader: isInCacheHeader(literal)),
-        readsCaller(Scopes.handler(of: literal))
+      let handler = Scopes.handler(of: literal)
+      guard isSharedDirective(text, header: header(of: literal)),
+        readsCaller(handler) || readsProxied(handler), !isVaried(handler)
       else { return nil }
       return source.report(
         at: literal,

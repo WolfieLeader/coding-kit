@@ -78,6 +78,9 @@ struct ServerRulesTests {
       }
       """
     #expect(check("own-address", bad).count == 1)
+    let forwarded = bad.replacingOccurrences(of: ".host", with: #""x-forwarded-server""#)
+    #expect(forwarded != bad)
+    #expect(check("own-address", forwarded).count == 1)
 
     let good = """
       func resetLink(baseURL: String, code: String) -> String {
@@ -220,6 +223,26 @@ struct ServerRulesTests {
       }
       """
     #expect(check("shared-cache", good).isEmpty)
+  }
+
+  @Test(arguments: [
+    #"let s = request.headers["x-forwarded-proto"]; return Response(headers: ["Cache-Control": "public, max-age=60"], s)"#,
+    #"let s = request.headers.first(name: "X-Forwarded-Scheme"); return Response(headers: ["Cache-Control": "s-maxage=60"], s)"#,
+    #"let s = request.headers[.authorization]; return Response(headers: ["Surrogate-Control": "max-age=60"], s)"#,
+    #"let s = request.headers[.cookie]; return Response(headers: ["Cache-Control": "public, max-age=60", "Vary": "Accept-Encoding"], s)"#,
+  ])
+  func sharedCacheKeepsOneVisitorsAnswer(body: String) {
+    #expect(check("shared-cache", "func f(request: Request) -> Response { \(body) }").count == 1)
+  }
+
+  @Test(arguments: [
+    #"let s = request.headers["x-forwarded-proto"]; return Response(headers: ["Cache-Control": "public, max-age=60", "Vary": "X-Forwarded-Proto"], s)"#,
+    #"let s = request.headers[.cookie]; return Response(headers: [.cacheControl: "public, max-age=60", .vary: "Cookie"], s)"#,
+    #"if request.headers["x-forwarded-proto"] == "http" { return redirect() }; return Response(headers: ["Cache-Control": "public, max-age=60"])"#,
+    #"let s = request.headers[.authorization]; return Response(headers: ["Surrogate-Control": "max-age=0"], s)"#,
+  ])
+  func sharedCacheKeepsOneAnswerForEach(body: String) {
+    #expect(check("shared-cache", "func f(request: Request) -> Response { \(body) }").isEmpty)
   }
 
   @Test func staleWrite() {

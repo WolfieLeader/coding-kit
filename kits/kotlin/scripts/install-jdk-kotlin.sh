@@ -1,13 +1,14 @@
 #!/bin/sh
-# Installs pinned Adoptium Temurin JDK 25, Kotlin 2.5.0 compiler, detekt 2.0.0-alpha.8 CLI JAR,
+# Installs pinned Adoptium Temurin JDK 25, Kotlin 2.5.0 compiler, Gradle 9.9.4, detekt 2.0.0-alpha.8 CLI JAR,
 # and ktlint 2.0.0 executable JAR, verified against pinned SHA-256 digests before installation.
 #
 #   sh scripts/install-jdk-kotlin.sh                 into $HOME/.local
 #   PREFIX=/usr/local sh scripts/install-jdk-kotlin.sh
 #
-# Checksums were fetched on 2026-12-30 from the Adoptium v3 API and GitHub release digests:
+# Checksums were fetched on 2026-12-30 from the Adoptium v3 API, services.gradle.org and GitHub release digests:
 #   - Temurin JDK 25.0.5.1+2 (Linux amd64/arm64, macOS amd64/arm64)
 #   - JetBrains/kotlin v2.5.0 (kotlin-compiler-2.5.0.zip)
+#   - Gradle 9.9.4 (gradle-9.9.4-bin.zip)
 #   - detekt/detekt v2.0.0-alpha.8 (detekt-cli-2.0.0-alpha.8-all.jar)
 #   - ktlint/ktlint 2.0.0 (cross-platform JVM ktlint executable JAR)
 set -eu
@@ -15,11 +16,13 @@ set -eu
 jdk_version=25.0.5.1_2
 jdk_tag=jdk-25.0.5.1%2B2
 kotlin_version=2.5.0
+gradle_version=9.9.4
 detekt_version=2.0.0-alpha.8
 ktlint_version=2.0.0
 prefix="${PREFIX:-$HOME/.local}"
 
 kotlin_sum=eed3e0c994d7588d27f74e80c5623a97118006d78ed2c5bb756af97903815a27
+gradle_sum=b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b
 detekt_sum=ccd64e300167dea08270c51b67d5aee0cf1d5f89b1be9f03da8a9dfd4f7dcc4c
 ktlint_sum=863fb449dff3d682a28eef9d00efec86e7da80228a413a11d235eda7472478e5
 
@@ -111,6 +114,24 @@ for bin in kotlin kotlinc; do
 	ln -sf "$kotlin_target/bin/$bin" "$prefix/bin/$bin"
 done
 
+gradle_target="$prefix/gradle-$gradle_version"
+if [ ! -x "$gradle_target/bin/gradle" ]; then
+	fetch_verified \
+		"https://services.gradle.org/distributions/gradle-${gradle_version}-bin.zip" \
+		"$work/gradle.zip" \
+		"$gradle_sum" \
+		"Gradle $gradle_version"
+	unzip -q "$work/gradle.zip" -d "$work"
+	rm -rf "$gradle_target"
+	mv "$work/gradle-$gradle_version" "$gradle_target"
+fi
+# Gradle takes the JDK of JAVA_HOME before the one on PATH, and a CI runner sets it to an older one.
+cat >"$prefix/bin/gradle" <<EOF
+#!/bin/sh
+JAVA_HOME="$jdk_home" exec "$gradle_target/bin/gradle" "\$@"
+EOF
+chmod +x "$prefix/bin/gradle"
+
 detekt_jar="$prefix/lib/detekt-cli-${detekt_version}-all.jar"
 if [ ! -f "$detekt_jar" ]; then
 	fetch_verified \
@@ -143,5 +164,6 @@ chmod +x "$prefix/bin/ktlint"
 
 "$prefix/bin/java" -version
 JAVA_HOME="$jdk_home" "$prefix/bin/kotlinc" -version
+"$prefix/bin/gradle" --version
 "$prefix/bin/detekt" --version
 "$prefix/bin/ktlint" --version

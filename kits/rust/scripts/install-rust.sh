@@ -43,7 +43,7 @@ prefix="$(CDPATH='' cd -- "$prefix" && pwd)"
 target="$prefix/rust-$version"
 
 is_complete() {
-	for bin in rustc cargo cargo-clippy rustfmt; do
+	for bin in rustc cargo clippy-driver cargo-clippy rustfmt cargo-fmt rustdoc; do
 		[ -x "$target/bin/$bin" ] || return 1
 	done
 }

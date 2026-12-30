@@ -166,7 +166,7 @@ The linters a project already runs hold the rest of the decisions, in its code:
 | `migrations` pick | `depguard` (Go kit) | an import of `golang-migrate`, Atlas, `sql-migrate` or `dbmate` |
 | `gooselock` | Go analyzers (Go kit) | goose's package-level `Up`, `Down`, `Run`, ... or `NewProvider` without `WithSessionLocker` or `WithLocker`, outside tests |
 
-No tool checks for `drizzle-kit push` in scripts and CI; decision 1 rules it out.
+No tool checks for `drizzle-kit push` in scripts and CI; decision 1 rules it out. The repo kit's [agent settings](../repo/claude/settings.json) ask you before an agent runs it.
 
 ## Calls a project may notice
 

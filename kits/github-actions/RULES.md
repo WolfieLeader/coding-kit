@@ -98,7 +98,7 @@ jobs:
 
 ## update-bot
 
-This one is a choice: the kit updates with Renovate, and two bots open every pull request twice. Dependabot's security alerts need no file, and keep working.
+This one is a choice: the kit updates with Renovate, and two bots open every pull request twice. Dependabot's security alerts need no file, and keep working. A file that sets `open-pull-requests-limit: 0` in every entry opens no version updates, so it passes.
 
 ❌ Dependabot opens the updates:
 

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -22,6 +23,8 @@ func runs(script string) string {
 const (
 	canWrite = "    permissions:\n      issues: write\n"
 	body     = "\n        env:\n          BODY: ${{ github.event.comment.body }}"
+	cache    = "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9"
+	setup    = "acme/setup-node@3d3c42e5aac5ba805825da76410c181273ba90b1"
 	labels   = `      - run: claude -p "Label this issue. $BODY"` + body
 )
 
@@ -81,6 +84,17 @@ func TestForms(t *testing.T) {
 			runs("curl -k https://kubernetes.default.svc/api"):                                               0,
 			runs("bash count.sh <(curl -fsSL https://example.com/names.txt)"):                                0,
 			runs("bash <(curl -fsSL https://example.com/i.sh) --yes"):                                        1,
+		},
+		"cache-key-arch": {
+			step("push", "", "      - with:\n          path: ~/.cache\n          key: tools-${{ runner.os }}\n        uses: "+cache):                        1,
+			step("push", "", "      - name: Restore\n        with:\n          path: ~/.cache\n          key: tools\n        uses: "+cache):                  1,
+			step("push", "", "      - with:\n          path: ~/.cache\n          key: tools-${{ runner.arch }}\n        uses: "+cache):                      0,
+			step("push", "", "      - uses: "+cache+"\n        env:\n          key: x\n        with:\n          key: ${{ runner.arch }}"):                   0,
+			step("push", "", "      - uses: "+cache+"\n      - with:\n          key: tools\n        uses: acme/a@3d3c42e5aac5ba805825da76410c181273ba90b1"): 0,
+		},
+		"pin-parity": {
+			step("push", "", "      - with:\n          node-version: 24\n        uses: "+setup+"\n      - uses: "+setup+"\n        with:\n          node-version: 26"):                                                                                       2,
+			step("push", "", "      - with:\n          go-version: 26\n        uses: acme/setup-go@3d3c42e5aac5ba805825da76410c181273ba90b1\n      - uses: acme/setup-go@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          go-version: 26"): 0,
 		},
 		"job-secret": {
 			step("push", "    env:\n      HAS_KEY: ${{ '' != secrets.DEPLOY_KEY }}\n", "      - run: make\n      - run: make deploy"):         0,
@@ -166,4 +180,60 @@ const labelsOnPull = "on:\n  # never use pull_request_target\n  pull_request:\nj
 func filePrompt(uses, with string) string {
 	return step("issue_comment", canWrite, "      - run: echo \"$BODY\" > prompt.md"+body+
 		"\n      - uses: "+uses+"@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          "+with)
+}
+
+// TestUpdateBot holds which Dependabot files are a second update bot. One whose every entry opens no version
+// update only says how the security updates look.
+func TestUpdateBot(t *testing.T) {
+	t.Parallel()
+
+	const (
+		npm     = "version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /\n"
+		actions = "  - package-ecosystem: github-actions\n    directory: /\n"
+		none    = "    open-pull-requests-limit: 0 # security updates only\n"
+	)
+
+	for text, want := range map[string]int{
+		npm:                         1,
+		npm + none:                  0,
+		npm + none + actions + none: 0,
+		npm + none + actions:        1,
+		npm + "    open-pull-requests-limit: 5\n": 1,
+		"version: 2\n": 1,
+		"version: 2\nupdates:\n  - open-pull-requests-limit: 0\n    package-ecosystem: npm\n    directory: /\n": 0,
+	} {
+		dir := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(dir, ".github", "workflows"), 0o750); err != nil {
+			t.Fatal(err)
+		}
+
+		for name, content := range map[string]string{
+			"dependabot.yml":  text,
+			"workflows/a.yml": step("push", "", "      - run: make"),
+		} {
+			if err := os.WriteFile(filepath.Join(dir, ".github", name), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		if got := checkWorkflows(t, dir); len(got) != want {
+			t.Errorf("%d findings, want %d, in\n%s", len(got), want, text)
+		}
+	}
+}
+
+// TestUnknownPersona fails on a persona that the script can't rank, where it can't say whether the kit wants
+// the finding.
+func TestUnknownPersona(t *testing.T) {
+	t.Parallel()
+
+	for persona, want := range map[string]int{`"Regular"`: 1, `"Auditor"`: 0, `"Paranoid"`: 2, "null": 2} {
+		cmd := exec.CommandContext(t.Context(), "node", filepath.Join("scripts", "check-workflows.ts"), "--zizmor")
+		cmd.Stdin = strings.NewReader(`[{"ident": "dangerous-triggers", "desc": "d", "determinations": {"persona": ` + persona + `}, "locations": []}]`)
+		_ = cmd.Run()
+
+		if got := cmd.ProcessState.ExitCode(); got != want {
+			t.Errorf("persona %s: exit status %d, want %d", persona, got, want)
+		}
+	}
 }

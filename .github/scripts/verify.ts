@@ -77,7 +77,7 @@ function goModuleTrigger(dir: string): RegExp {
     return /^(?:kits\/go\/validate\/|\.golangci\.yml$)/;
   }
   // kits/go/atlas_test.go reads the go-lint atlas.
-  return /(?:\.go$|(?:^|\/)go\.(?:mod|sum)$|^atlases\/go-lint\/|^kits\/(?:docker|github-actions|go|kubernetes|python|repo\/tools|rust|sql|terraform)\/|^\.golangci\.yml$)/;
+  return /(?:\.go$|(?:^|\/)go\.(?:mod|sum)$|^atlases\/go-lint\/|^kits\/(?:csharp|docker|github-actions|go|kotlin|kubernetes|python|repo\/tools|rust|sql|swift|terraform)\/|^\.golangci\.yml$)/;
 }
 
 /** The parts of a full run. CI runs each on a runner of its own (`--part=<name>`), side by side. */
@@ -91,6 +91,9 @@ export const VERIFY_PARTS = [
   "python",
   "python-analyzers",
   "rust-analyzers",
+  "swift-analyzers",
+  "kotlin-analyzers",
+  "csharp-analyzers",
 ] as const;
 export type VerifyPart = (typeof VERIFY_PARTS)[number];
 
@@ -103,8 +106,9 @@ function partOf(step: string): VerifyPart {
   if (step === "go test (kits/go/analyzers)") return "go-analyzers";
   if (step === "go test (kits/go/validate)") return "go-validate";
   if (step === "python starter") return "python";
-  if (step.startsWith("python analyzers ")) return "python-analyzers";
-  if (step.startsWith("rust analyzers ")) return "rust-analyzers";
+  for (const language of ["python", "rust", "swift", "kotlin", "csharp"] as const) {
+    if (step.startsWith(`${language} analyzers `)) return `${language}-analyzers`;
+  }
   return "repo";
 }
 
@@ -414,16 +418,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
       name: "evals unit tests",
       program: "./kits/typescript/coding-kit/node_modules/.bin/vitest",
       suite: true,
-      args: [
-        "run",
-        ...vitestCap,
-        "--exclude",
-        ".claude/**",
-        "--exclude",
-        ".local/**",
-        "evals/evals.test.ts",
-        "evals/reviewers/score.test.ts",
-      ],
+      args: ["run", ...vitestCap, ...NESTED_CHECKOUTS, "evals/evals.test.ts", "evals/reviewers/score.test.ts"],
     });
   }
 
@@ -433,15 +428,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
       name: "evals chains & checks",
       program: "./kits/typescript/coding-kit/node_modules/.bin/vitest",
       suite: true,
-      args: [
-        "run",
-        ...vitestCap,
-        "--exclude",
-        ".claude/**",
-        "--exclude",
-        ".local/**",
-        "evals/evals.integration.test.ts",
-      ],
+      args: ["run", ...vitestCap, ...NESTED_CHECKOUTS, "evals/evals.integration.test.ts"],
     });
   }
 
@@ -542,6 +529,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
           "kits/repo/githooks/hooks.test.ts",
           "kits/repo/tools/ubuntu.test.ts",
           "kits/rust/scripts/install-rust.test.ts",
+          "kits/swift/scripts/check-apple-config.test.ts",
         ],
       },
       {
@@ -693,6 +681,49 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
       { ...cargo, name: "rust analyzers deny", args: ["deny", "--locked", "check", "bans", "licenses", "sources"] },
       { ...cargo, name: "rust analyzers clippy", args: clippy, suite: true },
       { ...cargo, name: "rust analyzers test", args: test, suite: true },
+    );
+  }
+
+  // CI installs each of these three toolchains for its own part. Elsewhere a missing one skips the step, and says so.
+  const optional = process.env["CI"] === undefined;
+
+  if (matches(/^kits\/swift\/(?:analyzers\/|templates\/swift-format\.json$)/)) {
+    const swift = { program: "swift", cwd: "kits/swift/analyzers", optional };
+    const format = ["format", "lint", "--strict", "--recursive", "--parallel"];
+    steps.push(
+      {
+        ...swift,
+        name: "swift analyzers format",
+        args: [...format, "--configuration", "../templates/swift-format.json", "Package.swift", "Sources", "Tests"],
+      },
+      { ...swift, name: "swift analyzers test", args: ["test", "--force-resolved-versions"], suite: true },
+    );
+  }
+
+  // `check` also holds the tests to a floor of 90% of the lines.
+  if (matches(/^kits\/kotlin\/analyzers\//)) {
+    steps.push({
+      name: "kotlin analyzers check",
+      program: "gradle",
+      args: ["check", "--no-daemon"],
+      cwd: "kits/kotlin/analyzers",
+      optional,
+      suite: true,
+    });
+  }
+
+  if (matches(/^kits\/csharp\/analyzers\//)) {
+    const solution = "CodingKit.Analyzers.sln";
+    const dotnet = { program: "dotnet", cwd: "kits/csharp/analyzers", optional, suite: true };
+    steps.push(
+      { ...dotnet, name: "csharp analyzers test", args: ["test", "--solution", solution] },
+      {
+        ...dotnet,
+        name: "csharp analyzers format",
+        args: ["format", solution, "--verify-no-changes", "--no-restore"],
+        // It reads the packages that the build restored.
+        after: "csharp analyzers test",
+      },
     );
   }
 

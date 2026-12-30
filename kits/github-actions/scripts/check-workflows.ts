@@ -28,7 +28,8 @@
 //   unchecked-download No `run:` pipes curl or wget into an interpreter, or turns their
 //                    certificate check off.
 //   update-bot       No .github/dependabot.y*ml: the kit's pick for update pull requests
-//                    is Renovate.
+//                    is Renovate. One with open-pull-requests-limit: 0 in each entry passes,
+//                    since it only says how security updates look.
 //
 // It reads YAML line by line, so it reads what a workflow writes in block style. The text of
 // a block scalar (`run: |`) is skipped: a file that a step writes isn't this workflow. A job
@@ -44,7 +45,8 @@
 //     --no-exit-codes --format=json .github | node scripts/check-workflows.ts --zizmor
 // --no-exit-codes leaves the verdict to this script, also in a shell with pipefail set.
 // It prints each kept finding as `file:line: audit: message` and exits 1 when it keeps any,
-// or 2 when stdin is not zizmor's JSON (as when zizmor fails and prints nothing).
+// or 2 when stdin is not zizmor's JSON (as when zizmor fails and prints nothing) or holds a persona
+// it doesn't know.
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
@@ -228,6 +230,29 @@ function recordImage(
   }
 }
 
+/** The remote action that a `uses:` names, or "" for a local one and an image. */
+function actionOf(ref: string): string {
+  return /^(?:[.$]\/|docker:\/\/)/.test(ref) ? "" : ref.replace(/@[^@]*$/, "");
+}
+
+/** The indent of the keys of a step, which an item's first key has only without its dash. */
+function keyIndentOf(raw: string, entry: Entry): number {
+  return indentOf(raw) + (entry.isItem ? 2 : 0);
+}
+
+/** The keys of the step that line `at` is in, whatever their order. The step's keys are at `indent`. */
+function stepKeys(lines: readonly string[], at: number, indent: number): readonly Block[] {
+  const isInStep = (raw: string): boolean => isBlankOrComment(raw) || indentOf(raw) >= indent;
+  let from = at;
+  while (from > 0 && isInStep(lines[from]!)) from -= 1;
+  let to = at + 1;
+  while (to < lines.length && isInStep(lines[to]!)) to += 1;
+  // It went up to the step's dash, or past the start of a step whose dash is on a line of its own.
+  if (!/^\s*- /.test(lines[from]!)) from += 1;
+  while (isBlankOrComment(lines[from]!)) from += 1;
+  return keysBelow(lines, from, to);
+}
+
 // parsePins records each pin of a file under what it pins, such as "the commit of
 // actions/checkout", and reports each remote action that is not pinned to a commit.
 function parsePins(lines: readonly string[], file: string, pins: Map<string, Occurrence[]>, findings: Finding[]): void {
@@ -264,8 +289,12 @@ function parsePins(lines: readonly string[], file: string, pins: Map<string, Occ
       scalarIndent = /^\s*(?:-\s+)?/.exec(raw)?.[0].length ?? indent;
     }
     const place = { file, line: i + 1 };
-    if (key === "with" && value === "" && action !== "") {
-      withIndent = indent;
+    if (key === "with" && value === "") {
+      const at = keyIndentOf(raw, entry);
+      // `with:` can come before `uses:`, which records the pin when its own line comes.
+      const uses = stepKeys(lines, i, at).find((other) => other.key === "uses");
+      if (uses) action = actionOf(uses.value);
+      if (action !== "") withIndent = at;
     } else if (value === "") {
       continue;
     } else if (key === "uses") {
@@ -374,16 +403,16 @@ function checkNames(lines: readonly string[], file: string, findings: Finding[])
 
 type StepInput = { readonly name: string; value: string; line: number };
 
-/** What the `with:` of a step passes. The step's keys are at `indent`, and `start` is the line below its `uses:`. */
-function stepInputs(lines: readonly string[], start: number, indent: number): readonly StepInput[] {
+/** What the `with:` of a step passes. The step's keys are at `indent`. */
+function stepInputs(lines: readonly string[], block: Block | undefined, indent: number): readonly StepInput[] {
   const inputs: StepInput[] = [];
+  if (block === undefined) return inputs;
   let inputIndent = Number.POSITIVE_INFINITY;
   let eachLine = false;
-  for (let j = start; j < lines.length; j++) {
+  for (let j = block.from + 1; j < block.to; j++) {
     const raw = lines[j]!;
     if (isBlankOrComment(raw)) continue;
     const depth = indentOf(raw);
-    if (depth < indent || (depth === indent && raw.trimStart().startsWith("- "))) break;
     const last = inputs.at(-1);
     if (depth > inputIndent && last) {
       // Below `|`, each line is a path or a prefix of its own. A key is one value, however many lines it takes.
@@ -411,8 +440,9 @@ function checkCache(lines: readonly string[], file: string, findings: Finding[],
     const entry = readEntry(line);
     scalarIndent = entry && /^[|>][-+\d]*$/.test(entry.value) ? indentOf(line) + (entry.isItem ? 2 : 0) : -1;
     if (entry?.key !== "uses" || !/^actions\/cache(?:\/(?:restore|save))?@/i.test(entry.value)) continue;
-    const indent = indentOf(line) + (entry.isItem ? 2 : 0);
-    const inputs = stepInputs(lines, i + 1, indent);
+    const indent = keyIndentOf(line, entry);
+    const passed = stepKeys(lines, i, indent).find(({ key }) => key === "with");
+    const inputs = stepInputs(lines, passed, indent);
     const paths = inputs.filter(({ name }) => name === "path");
     if (sourceCache && paths.length === 1 && paths[0]?.value === sourceCache) continue;
     for (const input of inputs) {
@@ -832,6 +862,18 @@ function personaRank(persona: unknown): number {
   return PERSONAS.indexOf(typeof persona === "string" ? persona.toLowerCase() : "");
 }
 
+/** Whether a Dependabot file opens no version update: each entry only says how the security updates look. */
+function isSecurityOnly(lines: readonly string[]): boolean {
+  const updates = itemsOf(
+    lines,
+    keysBelow(lines, 0, lines.length).find(({ key }) => key === "updates"),
+  );
+  return (
+    updates.length > 0 &&
+    updates.every((keys) => keys.some(({ key, value }) => key === "open-pull-requests-limit" && value === "0"))
+  );
+}
+
 async function filterZizmor(): Promise<void> {
   let parsed: unknown;
   try {
@@ -849,8 +891,15 @@ async function filterZizmor(): Promise<void> {
   for (const item of items) {
     const ident = at(item, "ident");
     const audit = typeof ident === "string" ? ident : "?";
-    const rank = personaRank(at(item, "determinations", "persona"));
-    if (rank < 0 || rank > personaRank(AUDIT_PERSONAS[audit] ?? "regular")) {
+    const persona = at(item, "determinations", "persona");
+    const rank = personaRank(persona);
+    if (rank < 0) {
+      console.error(
+        `error: zizmor gives ${audit} the persona ${JSON.stringify(persona)}, which this script doesn't know`,
+      );
+      process.exit(2);
+    }
+    if (rank > personaRank(AUDIT_PERSONAS[audit] ?? "regular")) {
       continue;
     }
     const locations = at(item, "locations");
@@ -904,7 +953,7 @@ async function main(): Promise<void> {
 
   for (const name of ["dependabot.yml", "dependabot.yaml"]) {
     const file = join(targetDir, name);
-    if (existsSync(file)) {
+    if (existsSync(file) && !isSecurityOnly(readFileSync(file, "utf8").split(/\r?\n/))) {
       findings.push({ file: display(file), line: 1, rule: "update-bot", message: UPDATE_BOT_MESSAGE });
     }
   }

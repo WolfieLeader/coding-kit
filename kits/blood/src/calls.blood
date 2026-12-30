@@ -403,8 +403,13 @@ priv fn read_request(program: Program, code: [Token], i: u64, method: str, args:
     if is_it { Value { place, ..bad_text(r) } } else { Value { what: .Unknown, owner, place } }
 }
 
-/// Whether a part of the request says who the visitor is.
-priv fn is_login(place: str) -> bool { place.starts_with("bearer") || place.contains("cookie") || place == "header authorization" || place == "header x-forwarded-host" }
+/// A cache looks at the address alone, unless `Vary` names one of these.
+priv const VARYING_HEADERS: [str; 5] = ["authorization", "cookie", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-scheme"]
+
+/// Whether a part of the request makes one visitor's answer another one than the next.
+priv fn is_login(place: str) -> bool {
+    place.starts_with("bearer") || place.contains("cookie") || VARYING_HEADERS.any({ name => place == "header $name" })
+}
 
 /// The bad text of this run.
 priv fn bad_text(r: Run) -> Value { text_value(if r.quest.text.is_empty() { ANY_TEXT.clone() } else { r.quest.text.clone() }, .Bad) }

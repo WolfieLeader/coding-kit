@@ -351,6 +351,8 @@ const PACKAGES_FOLDER = /^(?:libs|modules)\//;
 
 /** Whether an ignore pattern leaves out a program or a library, and not what a tool wrote or a test. */
 function ignoresWholePackage(pattern: string): boolean {
+  const variants = expandSimpleBraces(pattern);
+  if (variants.length > 1) return variants.some((variant) => ignoresWholePackage(variant));
   // In a `.gitignore`, `apps/backend` is the folder and all that is in it.
   // `**/backend/**` leaves it out at the root and in each folder.
   const path = pattern
@@ -668,14 +670,41 @@ function droppedBans(own: unknown, override: unknown): number {
   return entries(own).filter((entry) => !kept.has(entry)).length;
 }
 
-/** Files that `glob` holds, one at each depth: `src/domain/a.ts` and `src/domain/a/a.ts` for `src/domain/**`. */
-function samplesOf(glob: string): readonly string[] {
-  return expandSimpleBraces(glob.replace(/^\.\//, "")).flatMap((variant) =>
-    ["", "a/"].flatMap((folders) => {
-      const path = variant.replace(/\*\*$/, "**/*").replaceAll("**/", folders).replaceAll(/[*?]/g, "a");
-      return /\.\w+$/.test(path) ? [path] : ["ts", "tsx"].map((extension) => `${path}.${extension}`);
-    }),
+/** The folders and the file that a glob names, with an `a` for each star: `orders/` and `a.service.ts`. */
+function namesIn(glob: string): { readonly folders: readonly string[]; readonly file: string } {
+  const parts = glob.replace(/^!?(?:\.\/)?/, "").split("/");
+  const file = parts.pop() ?? "";
+  const named = parts.filter((part) => !/^\*+$/.test(part)).map((part) => part.replaceAll(/[*?]/g, "a"));
+  return {
+    folders: [...named, named.join("/")].filter((folder) => folder !== "").map((folder) => `${folder}/`),
+    file: file.replaceAll(/[*?]+/g, "a"),
+  };
+}
+
+/**
+ * Files that `glob` holds: `src/domain/a.ts`, `src/domain/a/a.ts` and deeper ones for `src/domain/**`. The names in
+ * `other` stand in them too, so that `**\/orders/**` and `**\/*.service.ts` find theirs.
+ */
+function samplesOf(glob: string, other: readonly string[]): readonly string[] {
+  const names = other
+    .filter((one) => !isSafeTestFileGlob(one))
+    .flatMap(expandSimpleBraces)
+    .map(namesIn);
+  const folders = ["", "a/", "a/a/", "a/a/a/", ...names.flatMap((name) => name.folders)];
+  const files = ["a.ts", "a.tsx", ...names.map(({ file }) => file)].filter((file) =>
+    LINTED_EXTENSIONS.some((extension) => file.endsWith(`.${extension}`)),
   );
+  return expandSimpleBraces(glob.replace(/^\.\//, "")).flatMap((variant) => {
+    const whole = variant.replace(/\*\*$/, "**/*");
+    const last = whole.slice(whole.lastIndexOf("/") + 1);
+    const around = whole.slice(0, whole.length - last.length);
+    return folders.flatMap((folder) =>
+      [last.replaceAll(/[*?]/g, "a"), ...files.filter((file) => posix.matchesGlob(file, last))].flatMap((file) => {
+        const path = `${around.replaceAll("**/", folder).replaceAll(/[*?]/g, "a")}${file}`;
+        return /\.\w+$/.test(path) ? [path] : [];
+      }),
+    );
+  });
 }
 
 /** Whether one of an override's globs matches a file. Oxlint reads `*.ts` in every folder, and `!src/a/**` as all but that. */
@@ -713,12 +742,12 @@ function checkOwnBans(
     if (at >= 0) own.set(at, record);
   }
   for (const [at, record] of own) {
-    const samples = record.files.flatMap(samplesOf);
     for (const [i, { files, excludeFiles, rules }] of parsed.entries()) {
       const isInside = files.some((file) =>
         record.files.some((glob) => file === glob || posix.matchesGlob(file, glob)),
       );
       // `src/**` holds the files of `src/domain/**` too, and its list replaces theirs.
+      const samples = record.files.flatMap((glob) => samplesOf(glob, files));
       const isAround = samples.some((path) => holdsFile(files, path) && !holdsFile(excludeFiles, path));
       if (i <= at || own.has(i) || !(isInside || isAround)) continue;
       // A reason for a whole source tree says nothing about the domain in it.

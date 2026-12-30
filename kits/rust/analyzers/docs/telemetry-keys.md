@@ -62,7 +62,7 @@ fn handle(order_id: &str) {
 
 Three things, in `opentelemetry`, `tracing`, `prometheus` and `metrics`:
 
-- **A span** with a key that names personal data or a secret: `user.email`, `card_number`, `password`, `url.full`. An ID may stand there, since it is how you find the trace.
+- **A span** with a key that names personal data or a secret: `user.email`, `card_number`, `password`, `url.full`. An ID may stand there, since it is how you find the trace, and so may OpenTelemetry's own `url.query`: take secrets such as `token=` out of it first.
 - **A metric** with a label that holds an ID (`user_id`, `request_id`, `order_id`) or personal data.
 - **A name or a key** of a span or a metric that has an ID in it: `format!("order {order_id}")`. A part with few values, `format!("{method} {route}")`, is fine.
 

@@ -311,6 +311,7 @@ fn reports_what_telemetry_must_not_hold() {
         "self.latency.record(3.5, &[KeyValue::new(\"order_id_hash\", id)]);",
         "orders.add(1, &[KeyValue::new(\"requestId\", id)]);",
         "orders.add(1, &[KeyValue::new(\"email\", email)]);",
+        "orders.add(1, &[KeyValue::new(\"url.query\", query)]);",
         "IntCounterVec::new(opts, &[\"user_id\"]);",
         "Opts::new(format!(\"orders_{user_id}\"), \"Orders\");",
         "register_int_counter_vec!(\"orders\", \"Orders\", &[\"route\", \"client_ip\"]);",
@@ -335,6 +336,9 @@ fn passes_a_key_with_few_values() {
         "span.set_attribute(KeyValue::new(\"email\", true));",
         "span.set_attribute(KeyValue::new(\"email\", a == b));",
         "span.set_attribute(KeyValue::new(\"email\", !a));",
+        // OpenTelemetry's own name for the query of a request, on a span only.
+        "span.set_attribute(KeyValue::new(\"url.query\", query));",
+        "info_span!(\"http.request\", url.query = uri.query());",
         // A text that the code holds is nobody's, and an empty field is filled later.
         "span.set_attribute(KeyValue::new(\"url.query\", \"\"));",
         "span.set_attribute(KeyValue::new(\"user.email\", \"[redacted]\"));",

@@ -122,8 +122,9 @@ function readLockfile(lockfileYaml: string): {
     // What follows `resolution:` belongs to it until the next key of the package.
     if (/^ {0,4}\S/.test(line)) isResolution = /^ {4}(["']?)resolution\1:/.test(line);
     if (!isResolution) continue;
-    // A comment after the value can name another address.
-    for (const [, bare, one, two, value = ""] of line.replace(/\s#.*$/, "").matchAll(RESOLUTION_RE)) {
+    // A comment after the value can name another address, and a `#` between quotes starts none.
+    const code = line.replaceAll(/('[^']*'|"(?:\\.|[^"\\])*")|\s#.*$/g, "$1");
+    for (const [, bare, one, two, value = ""] of code.matchAll(RESOLUTION_RE)) {
       packages.at(-1)?.resolution.set(bare ?? one ?? two ?? "", value);
     }
   }

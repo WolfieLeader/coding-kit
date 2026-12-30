@@ -17,17 +17,20 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 
 | Area | v1 Targets | Layers / Contents | Atlas |
 | --- | --- | --- | --- |
-| **TypeScript (`coding-kit` npm package)** | Node 26, Bun 1.5, Cloudflare Workers, TypeScript 7 (`tsrs`), Oxlint, Oxfmt, Vitest 5, Knip, React 19 (+ React Compiler), TanStack Start / Router / Query, Next.js 16, Astro 7, Expo 58 / React Native 0.88, Vue 3 + Nuxt 4, Svelte 5 + SvelteKit 3, Effect 4, Zod 4, Hono, Drizzle ORM | `runtime`: `node`, `bun`, `bun-compile`, `cloudflare-workers`, `browser`, `react-native`, `universal`. `style`: `effect` (recommended), `plain`. `frontend`: `react`, `effect-ui`, `vue`, `svelte`. `framework`: `tanstack-start`, `nextjs`, `astro`, `nuxt`, `sveltekit`, `expo`. `nativeModules`: `expo`, `nitro`, `turbo`. `server`: `hono`, `effect-server`. `schema`: `zod`, `effect-schema`, `valibot`, `arktype`, `typebox`, `none`. `kind`: `service`, `library` (`tsdown` + `publint` + `attw`), `cli`. 109 custom Oxlint rules (`coding-kit/plugin`) + `eslint-plugin-regexp`. | [typescript](atlases/typescript/README.md), [picks](atlases/picks/README.md) |
+| **TypeScript (`coding-kit` npm package)** | Node 26, Bun 1.5, Cloudflare Workers, TypeScript 7 (`tsrs`), Oxlint, Oxfmt, Vitest 5, Knip, React 19 (+ React Compiler), TanStack Start / Router / Query, Next.js 16, Astro 7, Expo 58 / React Native 0.88, Vue 3 + Nuxt 4, Svelte 5 + SvelteKit 3, Effect 4, Zod 4, Hono, Drizzle ORM | `runtime`: `node`, `bun`, `bun-compile`, `cloudflare-workers`, `browser`, `react-native`, `universal`. `style`: `effect` (recommended), `plain`. `frontend`: `react`, `effect-ui`, `vue`, `svelte`. `framework`: `tanstack-start`, `nextjs`, `astro`, `nuxt`, `sveltekit`, `expo`. `nativeModules`: `expo`, `nitro`, `turbo`. `server`: `hono`, `effect-server`. `schema`: `zod`, `effect-schema`, `valibot`, `arktype`, `typebox`, `none`. `kind`: `service`, `library` (`tsdown` + `publint` + `attw`), `cli`. 103 custom Oxlint rules (`coding-kit/plugin`) + `eslint-plugin-regexp`. | [typescript](atlases/typescript/README.md), [picks](atlases/picks/README.md) |
 | **HTML & CSS (`coding-kit` npm package)** | Stylelint 18, `stylelint-plugin-use-baseline`, `html-validate`, Oxfmt, Tailwind CSS 4 | `base` (Baseline target), `tailwind`, `logical` (RTL/flow-relative), motion/UI static checks. | [html-css](atlases/html-css/README.md), [ui-ux](atlases/ui-ux/README.md) |
-| **Go** | Go 1.27, `golangci-lint` 2.16, Go analyzers | Roles: `service`, `library`, `cli`. 45 `go/analysis` passes, parallel `Makefile`, architecture & route test templates. | [go-lint](atlases/go-lint/README.md) |
-| **Python** *(experimental)* | Python 3.15, uv 0.14, Ruff 0.17, ty 1.5, Opengrep 2.2 | Roles: `service`, `library`, `cli`. Every Ruff and ty rule decided, 7 Opengrep rules, Python analyzers (`coding-kit` on PyPI, 30 rules), parallel `Makefile`, module-boundary test, FastAPI starter, distroless Dockerfile. | [python](atlases/python/README.md) |
+| **Go** | Go 1.27, `golangci-lint` 2.16, Go analyzers | Roles: `service`, `library`, `cli`. 44 `go/analysis` passes, parallel `Makefile`, architecture & route test templates. | [go-lint](atlases/go-lint/README.md) |
+| **Python** *(experimental)* | Python 3.15, uv 0.14, Ruff 0.17, ty 1.5, Opengrep 2.2 | Roles: `service`, `library`, `cli`. Every Ruff and ty rule decided, 8 Opengrep rules, Python analyzers (`coding-kit` on PyPI, 30 rules), parallel `Makefile`, module-boundary test, FastAPI starter, distroless Dockerfile. | [python](atlases/python/README.md) |
 | **SQL** | PostgreSQL 18 / 19, `squawk`, `sqlc`, `goose`, Drizzle | Decided `squawk` rules, migration immutability & runner checks, DB invariant SQL templates (`utc`, `roles`, `indexes`, `query-plans`). | [sql](atlases/sql/README.md) |
 | **GitHub Actions** | `actionlint`, `zizmor` | Decided audits, `zizmor.yml`, reusable CI templates, `check-workflows.ts` for pin parity, job timeouts, the update bot, secrets of a whole job, agents that read public text, and downloads. | [github-actions](atlases/github-actions/README.md) |
 | **Docker** | `hadolint` (+ ShellCheck), BuildKit, Compose Spec | Decided rules, copyable `.hadolint.yaml`, `check-docker.ts` for pins, users, UTC, `.dockerignore` and Compose security, distroless Dockerfile templates. | [docker](atlases/docker/README.md) |
 | **Kubernetes** | Kubernetes 1.38, Helm 4, `kubeconform`, `kube-linter`, Pod Security Admission | Decided checks, Pod Security restricted, Helm values & drain test templates, also for values files outside a chart. | [kubernetes](atlases/kubernetes/README.md) |
 | **Terraform** | OpenTofu 1.13 / Terraform 1.17, TFLint 0.66 (`aws`, `google`, `azurerm`) | Decided rules, copyable `tflint/*.hcl`, `check-terraform.ts` for lock files, pins, state locking, secrets, open database ports and public buckets. | [terraform](atlases/terraform/README.md) |
 | **Blood** *(experimental)* | Blood 0.0.28 | A Blood package: 36 checks for what the compiler and linter accept, in SQL, attacks, pattern bindings and secrets, and a comparison for rewrites. Every `blood lint` rule decided, pinned installer. Blood is a pre-alpha, so the kit stays thin and moves with each release. | [blood](atlases/craft-orgs/blood.md), [ports](atlases/craft-orgs/blood-ports.md) |
-| **Rust** | Rust 1.101.0 (Edition 2024), Clippy 0.1.101, `cargo-deny` 0.22.3, `cargo-nextest` 0.9.154, `cargo-llvm-cov` 0.9.4, `cargo-machete` 0.10.1, Opengrep 2.2.0 | Roles: `service`, `library`, `cli`. All 258 `rustc` and 841 Clippy lints decided, `deny.toml` & `clippy.toml` picks, 6 Opengrep security/reliability checks, Rust analyzers (`coding-kit` on crates.io, 30 rules), Axum service starter, distroless Dockerfile. | [rust](atlases/rust/README.md) |
+| **Rust** | Rust 1.101.0 (Edition 2024), Clippy 0.1.101, `cargo-deny` 0.22.3, `cargo-nextest` 0.9.154, `cargo-llvm-cov` 0.9.4, `cargo-machete` 0.10.1, Opengrep 2.2.0 | Roles: `service`, `library`, `cli`. All 258 `rustc` and 841 Clippy lints decided, `deny.toml` & `clippy.toml` picks, 6 Opengrep security/reliability checks, Rust analyzers (`coding-kit` on crates.io, 34 rules), Axum service starter, distroless Dockerfile. | [rust](atlases/rust/README.md) |
+| **Swift** *(experimental)* | Swift 6.4, SwiftLint 0.65.1, `swift format`, Opengrep 2.2.0 | Roles: `service`, `mobile`, `native-module`, `library`, `cli`. All 256 SwiftLint rules decided, 6 Opengrep checks, Swift analyzers (`coding-kit-swift`, 35 rules), `check-apple-config.ts`. | [swift](atlases/swift/README.md) |
+| **Kotlin** *(experimental)* | Kotlin 2.5, JDK 25, Gradle 9.9.4, detekt 2.0.0-alpha.8, ktlint 2.0.0, Android Lint, Opengrep 2.2.0 | Roles: `service`, `mobile`, `native-module`, `library`, `cli`. All 238 detekt rules decided, 6 Opengrep checks, Kotlin analyzers (`coding-kit-kotlin`, 34 rules). | [kotlin](atlases/kotlin/README.md) |
+| **C# and .NET** *(experimental)* | .NET 11, C# 15, NetAnalyzers 11.0.101, Meziantou 3.0.367 | Roles: `service`, `library`, `cli`. All 324 `CA*` and 245 `MA*` rules decided, Roslyn analyzers (`CodingKit.Analyzers`, 35 rules), a service starter. | [csharp](atlases/csharp/README.md) |
 | **Agent settings & Tools** | [`kits/repo/claude/settings.json`](kits/repo/claude/settings.json), `kits/repo/tools/tools.tsv` | Claude Code permission rules (secret reads, release tags, publishing, manual workflow runs, force pushes and git commands that throw work away denied; merges and deploys ask first; attribution off); checksum-verified macOS & Ubuntu CLI installers (`rg`, `fd`, `jq`, `yq`, `ast-grep`, `gh`, `betterleaks`, `osv-scanner`, `typos`, `lychee`, `rumdl`, `scc`, `shellcheck`, `shfmt`). | [cli-tools](atlases/cli-tools/README.md) |
 | **SDLC Templates, Skills & Reviewers** | `agentskills.io` spec, `SkillSpector` | Copyable lean `AGENTS.md`, diff-aware `.github/scripts/verify.ts`, `.githooks/`, feature-map verification CLI starter, TLA+ & property-test starters, tested TS runtime helpers, curated skills, fresh-context reviewer agents. | [agent-sdlc](atlases/agent-sdlc/README.md), [skills](atlases/skills/README.md) |
 
@@ -51,7 +54,14 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 
 ## Plan
 
-Until 1.0 the kits get better, not wider: a new rule, framework or atlas enters only when it replaces something. Four exceptions came in December 2026: the Blood kit, the day after the compiler came out, the [application security atlas](atlases/application-security/README.md), which measures the existing rules against 71 attacks, and the [Python](kits/python/README.md) and [Rust](kits/rust/README.md) kits, which moved into v1 from the list after 1.0.
+Until 1.0 the kits get better, not wider: a new rule, framework or atlas enters only when it replaces something. The exceptions all came in December 2026:
+
+- the Blood kit, the day after the compiler came out;
+- the [application security atlas](atlases/application-security/README.md), which measures the existing rules against 71 attacks;
+- the [Python](kits/python/README.md) and [Rust](kits/rust/README.md) kits, which moved into v1 from the list after 1.0;
+- the [Swift](kits/swift/README.md), [Kotlin](kits/kotlin/README.md) and [C#](kits/csharp/README.md) kits, which came from that list too. They are experimental, at `0.1.0`, and in no registry. The TypeScript kit now covers React Native, Expo, Vue and Svelte as well.
+
+No other language starts before 1.0. What is left for these three is under [open work](#swift-kotlin-and-c).
 
 | Release | What it adds | Done when | State |
 | --- | --- | --- | --- |
@@ -71,7 +81,7 @@ Until 1.0 the kits get better, not wider: a new rule, framework or atlas enters 
 
 ### After 1.0
 
-- More values for `framework` (SolidJS, NitroUI) and `runtime` (`convex`), then Swift and Kotlin.
+- More values for `framework` (SolidJS, NitroUI) and `runtime` (`convex`).
 
 ## Open work
 
@@ -83,6 +93,12 @@ The nine attacks that no kit names depend on what the app allows. Seven have a t
 
 - [ ] **A test to copy** for a GraphQL query that is too deep
 - [ ] **A function that takes a session and never uses it** while it reads by ID. Try it on the corpus first.
+
+### Swift, Kotlin and C\#
+
+- [ ] **The [invariants](invariants/README.md):** their analyzers hold the same rules under the same names, and their own tests prove it. The shared cases don't run on them yet. Only the lists of header names are compared
+- [ ] **The [corpus](corpus/README.md):** public repositories in the three languages, with labeled reports. Until then nobody knows how often a report is right
+- [ ] **A release:** GitHub Releases for `coding-kit-swift` and `coding-kit-kotlin`, and NuGet for `CodingKit.Analyzers`, each from a workflow of its own that a person runs on `main`
 
 ### Mistakes that shouldn't compile
 

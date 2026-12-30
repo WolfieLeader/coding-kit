@@ -100,7 +100,7 @@ No Opengrep, no `Roslynator.Analyzers`, and no `Microsoft.VisualStudio.Threading
 1. Edit `decisions.yaml`, `netanalyzers.yaml`, `meziantou.yaml`, `picks.yaml`, or `checks.yaml`.
 2. Run `go run ./kits/csharp/cmd/render` from the repository root to regenerate `profiles/{service,library,cli}/`, `LINTERS.md`, and `STACK.md`.
 3. When bumping `NetAnalyzers` or `Meziantou.Analyzer`, run `sh kits/csharp/rules.sh` to refresh `testdata/rules/` and decide every added or removed rule.
-4. Run `go test -count=1 ./kits/csharp/...` and `dotnet test --solution kits/csharp/analyzers/CodingKit.Analyzers.sln`.
+4. Run `go test -count=1 ./kits/csharp/...` and `cd kits/csharp/analyzers && dotnet test --solution CodingKit.Analyzers.sln`.
 
 ## Known limits
 

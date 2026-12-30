@@ -1137,7 +1137,7 @@ describe("oxfmtConfig()", () => {
         "src/routeTree.gen.ts",
       ],
       sortTailwindcss: {
-        stylesheet: "./src/styles/app.css",
+        stylesheet: "src/styles/app.css",
       },
     });
   });

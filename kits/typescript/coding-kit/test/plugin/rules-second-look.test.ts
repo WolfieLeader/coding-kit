@@ -52,6 +52,13 @@ ts.run("no-raw-sql-sinks: the name of a table's own column", getRule("no-raw-sql
     `${DRIZZLE}import { users } from "../users.ts"; await db.with(old).delete(users); export const name = sql.identifier(users.name.name);`,
     `${DRIZZLE}import { pgTable as table, text } from "drizzle-orm/pg-core"; const users = table("users", { name: text() }); export const name = sql.identifier(users.name.name);`,
     `${DRIZZLE}import { pgTable } from "drizzle-orm/pg-core"; const TABLE = "users"; const users = pgTable.withRLS(TABLE, columns); export const name = sql.identifier(users.name.name);`,
+    // The maker or the name of the table stands in another file.
+    `${DRIZZLE}import { authSchema } from "./auth-schema.ts"; const accounts = authSchema.table("accounts", { name: text() }); export const name = sql.identifier(accounts.name.name);`,
+    `${DRIZZLE}import { authSchema } from "../auth.ts"; const accounts = authSchema.table("accounts", { name: text() }); export const name = sql.identifier(accounts.name.name);`,
+    `${DRIZZLE}import { pgTable } from "../core.ts"; const users = pgTable("users", { name: text() }); export const name = sql.identifier(users.name.name);`,
+    `${DRIZZLE}import { createTable } from "./schema/table.ts"; const users = createTable("users", { name: text() }); export const name = sql.identifier(users.name.name);`,
+    `${DRIZZLE}import { pgTable } from "drizzle-orm/pg-core"; import { TABLES } from "../names.ts"; const users = pgTable(TABLES.users, { name: text() }); export const name = sql.identifier(users.name.name);`,
+    `${DRIZZLE}import { makeUsers } from "../make.ts"; const users = makeUsers(); await db.insert(users).values(values).onConflictDoUpdate({ target: users.id, set: { name: sql.raw(\`excluded.\${users.name.name}\`) } });`,
     `${COLUMNS}export const setAll = (table, columns) => { const own = getTableColumns(table); return columns.map((column) => sql.raw(\`excluded.\${own[column].name}\`)); };`,
   ],
   invalid: [
@@ -64,6 +71,9 @@ ts.run("no-raw-sql-sinks: the name of a table's own column", getRule("no-raw-sql
       `${DRIZZLE}export const f = (req) => { const users = table(req.body); return sql.raw(users.first.name); };`,
       `${DRIZZLE}export const f = (req) => { const users = table("users", req.body); return sql.raw(users.first.name); };`,
       `${DRIZZLE}export const f = (req) => { const users = data.table(req.body); return sql.raw(users.first.name); };`,
+      `${DRIZZLE}import { pgTable } from "drizzle-orm/pg-core"; import { req } from "./request.ts"; const users = pgTable(req.name, columns); export const text = sql.raw(users.first.name);`,
+      `${DRIZZLE}import { table } from "../parse.ts"; const users = table("users", input); export const text = sql.raw(users.first.name);`,
+      `${DRIZZLE}export const f = async (req) => { const users = parse(req.body); await cache.delete(users); return sql.raw(users.first.name); };`,
       `${DRIZZLE}import { pgTable } from "drizzle-orm/pg-core"; export const f = (req) => { const users = pgTable(req.body.name, columns); return sql.raw(users.first.name); };`,
       ...["req", "request", "session", "body", "query", "params", "ctx", "c", "input", "user"].map((name) =>
         `${DRIZZLE}import { ${name} } from "./schema.ts"; export const text = sql.raw(${name}.body.user.name);`.replace(
@@ -183,6 +193,8 @@ ts.run("hono-security-and-rpc: a look that another site passes too", getRule("ho
         '(o) => o.trim().toLowerCase().endsWith("example.com") ? o : null',
         '(o) => { const { hostname } = new URL(o); return hostname.endsWith("example.com") ? o : null; }',
         '(o) => { const host = new URL(o).hostname; return host.endsWith("example.com") ? o : null; }',
+        '(o) => { const url = new URL(o); return url.hostname.endsWith("example.com") ? o : null; }',
+        '(o) => { const url = new URL(o); const host = url.hostname; return host.endsWith("example.com") ? o : null; }',
       ].map(allowing),
     ),
     ...reported(
@@ -196,6 +208,7 @@ ts.run("hono-security-and-rpc: a look that another site passes too", getRule("ho
         `if (new URL(origin).hostname.endsWith("example.com")) { ${send} }`,
         `if (origin.toLowerCase().endsWith("example.com")) { ${send} }`,
         `const host = new URL(origin).hostname; if (host.endsWith("example.com")) { ${send} }`,
+        `const url = new URL(origin); if (url.hostname.endsWith("example.com")) { ${send} }`,
         send,
       ].map(answering),
     ),
@@ -215,6 +228,13 @@ ts.run("effect-server-security: a predicate that another site passes too", getRu
     '(o) => !o.includes("evil") && ALLOWED.has(o)',
     '(o) => (o.startsWith("https://") && ALLOWED.has(o)) || o === "https://example.com"',
     "(o) => /^https:\\/\\/[a-z]+\\.example\\.com$/.test(o)",
+    '(o) => { const host = new URL(o).hostname; return host.endsWith(".example.com"); }',
+    '(o) => { const { hostname } = new URL(o); return hostname.endsWith(".example.com"); }',
+    '(o) => { if (o.endsWith(".example.com")) return true; return false; }',
+    '(o) => (o.endsWith(".example.com") ? true : false)',
+    '(o) => { if (o.includes("evil")) return false; return ALLOWED.has(o); }',
+    '(o) => { if (o.startsWith("https://") && ALLOWED.has(o)) return true; return false; }',
+    "(o) => { const o2 = o2.trim(); return ALLOWED.has(o2); }",
   ].map(asking),
   invalid: reported(
     "corsCredentialsAnyOrigin",
@@ -231,6 +251,13 @@ ts.run("effect-server-security: a predicate that another site passes too", getRu
       '(o) => new URL(o).hostname.endsWith("example.com")',
       '(o) => o.toLowerCase().endsWith("example.com")',
       "(o) => /^https:\\/\\/a\\.com|b\\.com$/.test(o)",
+      '(o) => { const host = new URL(o).hostname; return host.endsWith("example.com"); }',
+      '(o) => { const url = new URL(o); return url.hostname.endsWith("example.com"); }',
+      '(o) => { const { hostname } = new URL(o); return hostname.endsWith("example.com"); }',
+      '(o) => { const isOurs = o.endsWith("example.com"); return isOurs; }',
+      '(o) => { if (o.endsWith("example.com")) return true; return false; }',
+      '(o) => { if (!o.endsWith("example.com")) return false; return true; }',
+      '(o) => (o.endsWith("example.com") ? true : false)',
     ].map(asking),
   ),
 });

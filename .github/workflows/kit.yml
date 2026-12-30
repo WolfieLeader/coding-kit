@@ -23,11 +23,11 @@ jobs:
     permissions:
       contents: read
     env:
-      VERIFY_BASE: ${{ github.event_name == 'push' && 'HEAD~1' || format('origin/{0}', github.base_ref || 'main') }}
+      VERIFY_BASE: ${{ github.event_name == 'push' && github.event.before || format('origin/{0}', github.base_ref || 'main') }}
     strategy:
       fail-fast: false
       matrix:
-        part: [repo, blood, evals, go-root, go-analyzers, go-validate, python, python-analyzers, rust-analyzers]
+        part: [repo, blood, evals, go-root, go-analyzers, go-validate, python, python-analyzers, rust-analyzers, swift-analyzers, kotlin-analyzers, csharp-analyzers]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -104,6 +104,48 @@ jobs:
         with:
           path: ${{ runner.temp }}/rust
           key: ${{ steps.rust-cache.outputs.cache-primary-key }}
+      - name: Restore the Swift, Kotlin or .NET release
+        id: toolchain-cache
+        if: matrix.part == 'swift-analyzers' || matrix.part == 'kotlin-analyzers' || matrix.part == 'csharp-analyzers'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/${{ matrix.part }}
+          key: ${{ matrix.part }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kits/swift/scripts/install-swift.sh', 'kits/kotlin/scripts/install-jdk-kotlin.sh', 'kits/csharp/scripts/install-dotnet.sh') }}
+      - name: Install the Swift release the Swift kit decides for
+        if: matrix.part == 'swift-analyzers'
+        run: |
+          PREFIX="$RUNNER_TEMP/swift-analyzers" sh kits/swift/scripts/install-swift.sh
+          echo "$RUNNER_TEMP/swift-analyzers/bin" >> "$GITHUB_PATH"
+      - name: Install the JDK and the Gradle release the Kotlin kit decides for
+        if: matrix.part == 'kotlin-analyzers'
+        run: |
+          PREFIX="$RUNNER_TEMP/kotlin-analyzers" sh kits/kotlin/scripts/install-jdk-kotlin.sh
+          echo "$RUNNER_TEMP/kotlin-analyzers/bin" >> "$GITHUB_PATH"
+      - name: Install the .NET SDK the C# kit decides for
+        if: matrix.part == 'csharp-analyzers'
+        # The runner has older ones, and a test program would look for its runtime there.
+        run: |
+          PREFIX="$RUNNER_TEMP/csharp-analyzers" sh kits/csharp/scripts/install-dotnet.sh
+          root=$(dirname "$(readlink -f "$RUNNER_TEMP/csharp-analyzers/bin/dotnet")")
+          echo "$root" >> "$GITHUB_PATH"
+          echo "DOTNET_ROOT=$root" >> "$GITHUB_ENV"
+          echo "DOTNET_CLI_TELEMETRY_OPTOUT=1" >> "$GITHUB_ENV"
+      - name: Save the Swift, Kotlin or .NET release on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.toolchain-cache.outcome == 'success' && steps.toolchain-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/${{ matrix.part }}
+          key: ${{ steps.toolchain-cache.outputs.cache-primary-key }}
+      - name: Restore the packages of the Swift, Kotlin or C# analyzers
+        id: analyzer-cache
+        if: matrix.part == 'swift-analyzers' || matrix.part == 'kotlin-analyzers' || matrix.part == 'csharp-analyzers'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.nuget/packages
+            kits/swift/analyzers/.build
+          key: packages-${{ matrix.part }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kits/swift/analyzers/Package.resolved', 'kits/swift/scripts/install-swift.sh', 'kits/kotlin/analyzers/*.kts', 'kits/csharp/analyzers/Directory.Packages.props') }}
       - name: Restore the crates and their build
         id: cargo-cache
         if: matrix.part == 'rust-analyzers'
@@ -171,6 +213,15 @@ jobs:
         with:
           path: ~/.cache/uv
           key: ${{ steps.uv-cache.outputs.cache-primary-key }}
+      - name: Save the packages of the Swift, Kotlin or C# analyzers on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.analyzer-cache.outcome == 'success' && steps.analyzer-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.nuget/packages
+            kits/swift/analyzers/.build
+          key: ${{ steps.analyzer-cache.outputs.cache-primary-key }}
 
   check:
     name: Check

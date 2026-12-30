@@ -124,17 +124,22 @@ enum Flow {
     return readsHeader(expr, named: wanted, seen: &seen)
   }
 
+  /// True for `headers["x-api-key"]` or `headers.first(name: "origin")` itself.
+  static func isHeaderRead(_ expr: ExprSyntax, named wanted: Set<String>) -> Bool {
+    let arguments =
+      expr.as(SubscriptCallExprSyntax.self).map { ($0.calledExpression, $0.arguments) }
+      ?? expr.as(FunctionCallExprSyntax.self).map { ($0.calledExpression, $0.arguments) }
+    guard let (target, keys) = arguments,
+      SyntaxHelpers.chainWords(target).contains("headers")
+    else { return false }
+    return keys.compactMap(keyName).contains { wanted.contains($0.lowercased()) }
+  }
+
   private static func readsHeader(
     _ expr: ExprSyntax, named wanted: Set<String>, seen: inout Set<Variable>
   ) -> Bool {
-    let reads = SyntaxHelpers.nodes(ExprSyntax.self, in: expr).contains { part in
-      let arguments =
-        part.as(SubscriptCallExprSyntax.self).map { ($0.calledExpression, $0.arguments) }
-        ?? part.as(FunctionCallExprSyntax.self).map { ($0.calledExpression, $0.arguments) }
-      guard let (target, keys) = arguments,
-        SyntaxHelpers.chainWords(target).contains("headers")
-      else { return false }
-      return keys.compactMap(keyName).contains { wanted.contains($0.lowercased()) }
+    let reads = SyntaxHelpers.nodes(ExprSyntax.self, in: expr).contains {
+      isHeaderRead($0, named: wanted)
     }
     if reads { return true }
     for reference in SyntaxHelpers.nodes(DeclReferenceExprSyntax.self, in: expr) {

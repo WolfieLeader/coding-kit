@@ -891,7 +891,8 @@ function matchesOthers(name: string, value: string): boolean {
     return !NAMED_SUBJECT_RE.test(subject.replace(OWNER_SUBJECT_RE, ""));
   }
   const [kind = "", repository = ""] = subject.split(":", 2);
-  return kind === "repo" ? /[*?]/.test(repository) : !kind.startsWith(UNKNOWN) && /[*?]/.test(kind);
+  // Any other subject is one that a repository made its own, so it has to name one: environment:production is anyone's.
+  return kind === "repo" ? /[*?]/.test(repository) : !kind.startsWith(UNKNOWN) && !NAMED_SUBJECT_RE.test(subject);
 }
 
 function everyRepository(add: Add, file: string, line: number, what: string, lack: string): void {
@@ -915,18 +916,22 @@ function someRepositories(add: Add, file: string, line: number, what: string, wi
 }
 
 // trust reports claims that let a repository in which nobody named. All of them have to hold, so one
-// that names the repository is enough.
-function trust(add: Add, file: string, line: number, what: string, claims: readonly Claim[]): void {
+// that names the repository is enough. It says whether it reported any.
+function trust(add: Add, file: string, line: number, what: string, claims: readonly Claim[]): boolean {
   if (claims.some((claim) => claim.name === UNKNOWN)) {
-    return;
+    return false;
   }
   const named = claims.filter((claim) => IDENTITY_CLAIMS.includes(claim.name));
   const wide = named.map((claim) => claim.values.find((value) => matchesOthers(claim.name, value)));
   if (named.length === 0) {
     everyRepository(add, file, line, what, "no condition on its sub");
-  } else if (wide.every((value) => value !== undefined)) {
-    someRepositories(add, file, named[0]?.line ?? line, what, wide);
+    return true;
   }
+  if (wide.every((value) => value !== undefined)) {
+    someRepositories(add, file, named[0]?.line ?? line, what, wide);
+    return true;
+  }
+  return false;
 }
 
 function field(node: JSONNode | undefined, name: string): JSONNode | undefined {
@@ -1067,8 +1072,8 @@ function dotted(text: string): string {
   return text.replaceAll(/\b(assertion|attribute)\[\s*(["'])(\w+)\2\s*\]/g, "$1.$3");
 }
 
-// splitTop splits an expression at a mark that is in no string and no brackets.
-function splitTop(text: string, mark: string): readonly string[] {
+// splitTop splits an expression at a sticky mark that is in no string and no brackets.
+function splitTop(text: string, mark: RegExp): readonly string[] {
   const found: string[] = [];
   let depth = 0;
   let quote = "";
@@ -1085,10 +1090,13 @@ function splitTop(text: string, mark: string): readonly string[] {
       depth += 1;
     } else if (")]}".includes(c)) {
       depth -= 1;
-    } else if (depth === 0 && text.startsWith(mark, i)) {
-      found.push(text.slice(start, i));
-      start = i + mark.length;
-      i = start - 1;
+    } else if (depth === 0) {
+      mark.lastIndex = i;
+      if (mark.test(text)) {
+        found.push(text.slice(start, i));
+        start = mark.lastIndex;
+        i = start - 1;
+      }
     }
   }
   return [...found, text.slice(start)];
@@ -1097,7 +1105,7 @@ function splitTop(text: string, mark: string): readonly string[] {
 // patternValues writes a regular expression the way the other values are, with a * for what is open.
 // Google's matches() looks anywhere in the text, so each side needs its anchor.
 function patternValues(pattern: string): readonly string[] {
-  return splitTop(pattern, "|").map((side) =>
+  return splitTop(pattern, /\|/y).map((side) =>
     side.startsWith("^") && side.endsWith("$")
       ? side
           .slice(1, -1)
@@ -1113,11 +1121,11 @@ function patternValues(pattern: string): readonly string[] {
 // asks for no claim that says who.
 function googleWide(text: string): readonly string[] | undefined {
   const condition = text.trim();
-  const branches = splitTop(condition, "||");
+  const branches = splitTop(condition, /\|\|/y);
   if (branches.length > 1) {
     return branches.map(googleWide).find((wide) => wide !== undefined);
   }
-  const terms = splitTop(condition, "&&");
+  const terms = splitTop(condition, /&&/y);
   if (terms.length > 1) {
     const wide = terms.map(googleWide);
     return wide.includes(undefined) ? undefined : wide.flatMap((values) => values ?? []);
@@ -1176,22 +1184,41 @@ function googleTrust(add: Add, file: string, what: string, block: Block): void {
   }
 }
 
+// azureBranches lists what each way through an expression asks for: one list of claims for each side of an or.
+function azureBranches(text: string, line: number): readonly (readonly Claim[])[] {
+  const expression = text.trim();
+  const sides = splitTop(expression, /\bor\b/y);
+  if (sides.length > 1) {
+    return sides.flatMap((side) => azureBranches(side, line));
+  }
+  const terms = splitTop(expression, /\band\b/y);
+  if (terms.length > 1) {
+    return terms
+      .map((term) => azureBranches(term, line))
+      .reduce((all, branches) => all.flatMap((claims) => branches.map((more) => [...claims, ...more])));
+  }
+  if (expression.startsWith("(") && expression.endsWith(")")) {
+    return azureBranches(expression.slice(1, -1), line);
+  }
+  if (expression.startsWith(UNKNOWN)) {
+    return [[{ name: UNKNOWN, values: [], line }]];
+  }
+  return [
+    [...expression.matchAll(AZURE_CLAIM_RE)].map(([, name = "", value = ""]) => ({ name, values: [value], line })),
+  ];
+}
+
 function azureTrust(add: Add, file: string, what: string, { body, line }: Block): void {
   const expression = body.attrs.get("claims_matching_expression");
   const subject = body.attrs.get("subject");
-  const text = texts(expression?.node)[0] ?? "";
-  if (!isGitHubIssuerUrl(setting(body, "issuer")) || text === UNKNOWN) {
+  if (!isGitHubIssuerUrl(setting(body, "issuer"))) {
     return;
   }
-  const claims = [...text.matchAll(AZURE_CLAIM_RE)].map(([, name = "", value = ""]): Claim => ({
-    name,
-    values: [value],
-    line: expression?.line ?? line,
-  }));
-  trust(add, file, line, what, [
-    ...claims,
-    ...(subject ? [{ name: "sub", values: texts(subject.node), line: subject.line }] : []),
-  ]);
+  const whole = subject ? [{ name: "sub", values: texts(subject.node), line: subject.line }] : [];
+  // One finding for a credential, at the first branch that is too wide.
+  azureBranches(texts(expression?.node)[0] ?? "", expression?.line ?? line).some((claims) =>
+    trust(add, file, line, what, [...claims, ...whole]),
+  );
 }
 
 // portRange reads 5432, 8000-9000, and * or nothing for every port. It is undefined for anything else.
@@ -1242,7 +1269,7 @@ function openPorts(
 }
 
 function awsPorts(add: Add, file: string, what: string, { line, body }: Part): void {
-  const protocol = setting(body, "protocol") || setting(body, "ip_protocol");
+  const protocol = (setting(body, "protocol") || setting(body, "ip_protocol")).toLowerCase();
   // AWS reads no port when a rule has every protocol.
   const ports = ["-1", "all"].includes(protocol) ? [] : [`${setting(body, "from_port")}-${setting(body, "to_port")}`];
   const sources = settings(body, "cidr_blocks", "ipv6_cidr_blocks", "cidr_ipv4", "cidr_ipv6");
@@ -1292,10 +1319,14 @@ function exposure(add: Add, file: string, block: Block): void {
       if (setting(body, "direction") !== "EGRESS" && setting(body, "disabled") !== "true") {
         for (const allow of parts(body, "allow")) {
           const ports = settings(allow.body, "ports");
+          // With none of the three, Google Cloud takes every address.
+          const hasSource = ["source_ranges", "source_tags", "source_service_accounts"].some((name) =>
+            body.attrs.has(name),
+          );
           openPorts(add, file, allow.line, what, {
             protocol: setting(allow.body, "protocol"),
             ports: ports.length === 0 ? ["*"] : ports,
-            sources: settings(body, "source_ranges"),
+            sources: hasSource ? settings(body, "source_ranges") : ["0.0.0.0/0"],
           });
         }
       }

@@ -197,7 +197,7 @@ pub fn check_files(files: Vec<File>) -> Vec<Finding> needs { std.sys.Fs } fails 
             let reports: Vec<Report> = []
             let place = Place { home: part.home.clone(), offset: (u << 32) + part.from }
             let all = attacked(program, definition, place).found
-            check_definition(definition, program, place, all, mut reports)
+            check_definition(definition, file.code, program, place, all, mut reports)
             if program.in_tx.contains(part.name) { reports.retain { r => r.check != "sql-tx" } }
             if program.ws_priv_helpers.contains(part.name) { reports.retain { r => r.check != "websocket-origin" } }
             for r in reports { found.push(Finding { file: file.path.clone(), line: r.line, check: r.check.clone(), message: r.message.clone() }) }

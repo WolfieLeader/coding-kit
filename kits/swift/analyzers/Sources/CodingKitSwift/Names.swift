@@ -38,6 +38,20 @@ public enum Names {
 
   public static let ownMachines: Set<String> = ["server", "host", "node", "pod"]
 
+  public static let hostHeaders: Set<String> = [
+    "host", "x-forwarded-host", "x-forwarded-server", "x-original-host",
+  ]
+
+  public static let cacheHeaders: Set<String> = [
+    "cdn-cache-control", "cloudflare-cdn-cache-control", "surrogate-control",
+  ]
+
+  /// A cache looks at the address alone, unless `Vary` names one of these.
+  public static let varyingHeaders: Set<String> = [
+    "authorization", "cookie", "x-forwarded-host",
+    "x-forwarded-proto", "x-forwarded-scheme",
+  ]
+
   public static let highCardinality: Set<String> = [
     "id", "userid", "accountid", "customerid", "tenantid", "orgid", "orderid",
     "sessionid", "requestid", "traceid", "spanid", "correlationid", "uuid",

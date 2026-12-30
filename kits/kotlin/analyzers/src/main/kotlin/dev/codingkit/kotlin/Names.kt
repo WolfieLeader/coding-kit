@@ -1,6 +1,14 @@
 package dev.codingkit.kotlin
 
 object Names {
+    val HOST_HEADERS = setOf("host", "x-forwarded-host", "x-forwarded-server", "x-original-host")
+    val CACHE_HEADERS = setOf("cdn-cache-control", "cloudflare-cdn-cache-control", "surrogate-control")
+
+    /** A cache looks at the address alone, unless `Vary` names one of these. */
+    val VARYING_HEADERS = setOf(
+        "authorization", "cookie", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-scheme",
+    )
+
     private val NON_SECRET_TOKEN_PREFIXES = setOf(
         "page", "next", "prev", "previous", "continuation", "cursor", "sync", "resume",
         "scroll", "cancel", "cancellation", "abort", "ast", "lex", "lexer", "syntax",

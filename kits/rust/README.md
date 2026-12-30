@@ -60,7 +60,7 @@ Targets Rust `1.101.0`, Edition `2024`, Clippy `0.1.101`, `rustfmt`, `cargo-deny
    cargo test --doc --workspace --locked   # only with a library: it fails in a workspace that has none
    cargo deny check bans licenses sources
    cargo machete
-   opengrep scan --config opengrep/request-input.yaml --no-rewrite-rule-ids --error --quiet .
+   opengrep scan --config opengrep/request-input.yaml --enable-interfile --no-rewrite-rule-ids --error --quiet .
    cargo coding-kit .
    ```
 
@@ -127,7 +127,7 @@ Targets Rust `1.101.0`, Edition `2024`, Clippy `0.1.101`, `rustfmt`, `cargo-deny
 
 ## Known limits
 
-- Opengrep rules are intrafile pattern/taint checks without full Rust trait resolution; helper wrappers in another module or custom HTTP client wrappers need project-local rules or Clippy `disallowed-methods` entries.
+- Opengrep rules follow a value through helpers, with `--enable-interfile` also into other files, but don't resolve Rust traits. A method behind a trait or a custom HTTP client wrapper needs project-local rules or Clippy `disallowed-methods` entries.
 - `cargo-deny check advisories` and `osv-scanner` require network access (or a cached advisory DB) and run in `make full`, while `cargo deny check bans licenses sources` runs fully offline in `make verify`.
 - `cargo-nextest` does not execute doctests; `make verify` pairs `cargo nextest run` with `cargo test --doc`, and skips the second in a workspace with no library.
 - `rust-sql-injection` reads a receiver's name to tell a database from a cache: `pool`, `conn`, `tx`, `db` and `client` are databases, `redis` and `cache` are not.

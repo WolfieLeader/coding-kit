@@ -286,6 +286,8 @@ describe("checkEffectiveConfig()", () => {
         "libs/core/**",
         "libs/**",
         "modules/auth/**",
+        "{libs,modules}/**",
+        "**/{backend,web}/**",
       ])("is refused with a reason too: %s", (glob) => {
         expect(left(glob)).toContain("leaves out a whole package");
       });
@@ -305,6 +307,7 @@ describe("checkEffectiveConfig()", () => {
         "**/legacy/**",
         "libs/core/src/generated/**",
         "libs/generated/**",
+        "{libs,modules}/generated/**",
         "modules/auth/dist/**",
       ])("takes a reason for a part of one, for what a tool writes, and for no package: %s", (glob) => {
         expect(left(glob)).toBe("");
@@ -410,6 +413,12 @@ describe("checkEffectiveConfig()", () => {
         "src/d*/**",
         "**/domain/**",
         "!src/server/**",
+        "**/orders/**",
+        "**/ord*/items/**",
+        "**/*.service.ts",
+        "**/*.mts",
+        "**/*.js",
+        "src/*/*/*/*.ts",
       ])("lets no wider glob replace its bans: %s", (glob) => {
         const dropped = "of the bans of domainPurity()";
         const alert = ["error", { name: "alert" }];

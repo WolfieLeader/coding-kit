@@ -261,7 +261,10 @@ function asksLoosely(part: AstNode, context: RuleContext): boolean {
   const callee = asked?.type === "CallExpression" ? unwrapExpression(asked.callee) : asked;
   const method = getMemberPropertyName(callee) ?? "";
   if (SAYS_NOTHING.test(method)) return true;
-  return asked !== undefined && asksOriginLoosely(asked, (node) => isOwnOrigin(originBehind(node), context), context);
+  return (
+    asked !== undefined &&
+    asksOriginLoosely(asked, (node) => isOwnOrigin(originBehind(node, context), context), context)
+  );
 }
 
 /**

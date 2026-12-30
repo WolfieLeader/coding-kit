@@ -44,7 +44,9 @@ _INPUT = frozenset({
 })  # fmt: skip
 # A link can't change what a browser writes in these.
 _BROWSERS_OWN = frozenset({"host", "origin", "referer", "referrer"})
-_HOST_HEADERS = frozenset({"host", "x-forwarded-host", "x-original-host"})
+_HOST_HEADERS = frozenset(
+    {"host", "x-forwarded-host", "x-forwarded-server", "x-original-host"}
+)
 _LOOKUPS = frozenset({"get", "getlist", "getall", "getone", "pop"})
 _ROUTES = frozenset(
     {
@@ -2199,7 +2201,17 @@ _CDN_HEADERS = frozenset(
 _SHARED = re.compile(r"\bpublic\b|\bs-maxage=(?!0\b)", re.I)
 _KEPT = re.compile(r"\bpublic\b|\b(?:s-maxage|max-age)=(?!0\b)", re.I)
 _PRIVATE = re.compile(r"\b(?:private|no-store)\b", re.I)
-_VISITOR_HEADERS = frozenset({"cookie", "authorization", "x-forwarded-host"})
+_SIGN_IN_HEADERS = frozenset({"cookie", "authorization"})
+# A cache looks at the address alone, unless `Vary` names one of these.
+_VARYING_HEADERS = frozenset(
+    {
+        "authorization",
+        "cookie",
+        "x-forwarded-host",
+        "x-forwarded-proto",
+        "x-forwarded-scheme",
+    }
+)
 _VISITOR_PARTS = frozenset(
     {"cookies", "COOKIES", "session", "user", "auth", "authorization", "get_cookie"}
 )
@@ -2218,9 +2230,18 @@ def _reads_visitor(node: ast.AST, source: Source, requests: _Requests) -> bool:
         }
     match requests.read(node):
         case "headers", str(key):
-            return key.lower() in _VISITOR_HEADERS
+            return key.lower() in _SIGN_IN_HEADERS
         case part, _:
             return part in _VISITOR_PARTS
+        case _:
+            return False
+
+
+def _reads_proxied(node: ast.AST, requests: _Requests) -> bool:
+    """Says whether this reads how a proxy was reached, which it writes into the answer's own links."""
+    match requests.read(node):
+        case "headers", str(key):
+            return key.lower() in _VARYING_HEADERS - _SIGN_IN_HEADERS
         case _:
             return False
 
@@ -2309,7 +2330,19 @@ def _shared_cache(source: Source) -> Iterator[Report]:
             isinstance(node, ast.Call) and last_name(node.func) == "set_cookie"
             for node in nodes
         )
-        reads = {id(node) for node in nodes if _reads_visitor(node, source, requests)}
+        # `if scheme == "http": return redirect(...)` leaves, and what follows is the same for all.
+        asked = {
+            id(one)
+            for node in nodes
+            if isinstance(node, ast.If | ast.IfExp)
+            for one in ast.walk(node.test)
+        }
+        reads = {
+            id(node)
+            for node in nodes
+            if _reads_visitor(node, source, requests)
+            or (id(node) not in asked and _reads_proxied(node, requests))
+        }
         visitor_params = _visitor_params(scope)
         if not (reads or sets_cookie or visitor_params):
             continue
@@ -2395,7 +2428,7 @@ def _shared_cache(source: Source) -> Iterator[Report]:
 
 
 def _names_visitor(vary: str | None) -> bool:
-    return vary is None or not {"cookie", "authorization", "*"}.isdisjoint(
+    return vary is None or not (_VARYING_HEADERS | {"*"}).isdisjoint(
         re.split(r"[\s,]+", vary.lower())
     )
 

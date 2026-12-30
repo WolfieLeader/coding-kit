@@ -162,12 +162,20 @@ export async function go(path: string): Promise<Found[]> {
   ];
 }
 
-/** Each release of the pre-alpha changes the package file and the lints, so another one fails far from the reason. */
-async function checkBloodVersion(): Promise<void> {
+/**
+ * Each release of the pre-alpha changes the package file and the lints, so another one fails far from the reason. When
+ * `blood` is another one, its launcher runs the pinned one, if that is installed beside it.
+ */
+async function useBlood(): Promise<void> {
   const installer = readFileSync(join(KITS, "blood/scripts/install-blood.sh"), "utf8");
   const wanted = /^version=(.+)$/m.exec(installer)?.[1];
-  const { stdout } = await exec("blood", ["--version"]);
-  const version = /^blood (\S+)/.exec(stdout)?.[1];
+  const versionOf = async (): Promise<string | undefined> =>
+    /^blood (\S+)/.exec((await exec("blood", ["--version"])).stdout)?.[1];
+  let version = await versionOf();
+  if (version !== wanted && process.env["BLOOD_TOOLCHAIN"] === undefined) {
+    process.env["BLOOD_TOOLCHAIN"] = wanted;
+    version = await versionOf().catch(() => version);
+  }
   if (version !== wanted)
     throw new Error(
       `This is Blood ${String(version)}, and the kit needs ${String(wanted)}: run sh kits/blood/scripts/install-blood.sh`,
@@ -179,7 +187,7 @@ async function checkBloodVersion(): Promise<void> {
  * A refused case never reaches the linter, so what the compiler refuses is reported and then left out.
  */
 export async function blood(dir: string): Promise<Found[]> {
-  await checkBloodVersion();
+  await useBlood();
   const kit = join(dir, "../blood-kit");
   // A copy, because two runs in one Blood package stop each other, and `blood test` may run in the kit.
   for (const part of ["package.blood", "package.lock", "src"])

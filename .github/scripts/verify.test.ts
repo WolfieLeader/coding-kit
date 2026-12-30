@@ -135,6 +135,12 @@ describe("selectSteps", () => {
     // They take their lint settings from these two.
     ["kits/python/templates/app/pyproject.toml", "python analyzers ruff"],
     ["kits/rust/profiles/cli/clippy.toml", "rust analyzers clippy"],
+    // The Go tests of these three kits read their configs, docs and analyzers.
+    ["kits/swift/swiftlint.yaml", "go test (root)"],
+    ["kits/kotlin/detekt.yaml", "go test (root)"],
+    ["kits/csharp/meziantou.yaml", "go test (root)"],
+    ["kits/swift/templates/swift-format.json", "swift analyzers format"],
+    ["kits/swift/scripts/check-apple-config.ts", "templates tests"],
     // Attack proof and eval harness triggers.
     ["invariants/attacks/manifest.json", "attack proof coverage"],
     ["invariants/attacks/manifest.json", "attack proof"],
@@ -315,12 +321,15 @@ describe("selectSteps", () => {
     }
   });
 
-  // CI installs Rust for the Rust part only.
-  it.each(["python", "rust"] as const)("runs the %s analyzers in a part of their own", (language) => {
-    const names = selectSteps(undefined, `${language}-analyzers`).map((step) => step.name);
-    expect(names.length).toBeGreaterThan(0);
-    expect(names.filter((name) => !name.startsWith(`${language} analyzers `))).toEqual([]);
-  });
+  // CI installs each toolchain for its own part only.
+  it.each(["python", "rust", "swift", "kotlin", "csharp"] as const)(
+    "runs the %s analyzers in a part of their own",
+    (language) => {
+      const names = selectSteps(undefined, `${language}-analyzers`).map((step) => step.name);
+      expect(names.length).toBeGreaterThan(0);
+      expect(names.filter((name) => !name.startsWith(`${language} analyzers `))).toEqual([]);
+    },
+  );
 
   it.each([
     ["a part that does not exist", "--part=go", 2, 'unknown part "go"'],
@@ -381,6 +390,10 @@ describe("selectSteps", () => {
       "python analyzers test",
       "rust analyzers clippy",
       "rust analyzers test",
+      "swift analyzers test",
+      "kotlin analyzers check",
+      "csharp analyzers test",
+      "csharp analyzers format",
     ]) {
       expect(fullSteps.find((step) => step.name === name)?.suite, name).toBe(true);
     }
@@ -418,6 +431,22 @@ describe("selectSteps", () => {
 
 // betterleaks reads no merge commit unless it is told to, so a secret typed while a conflict is solved stays unseen.
 describe("the secret scan", () => {
+  // The password is generic, so the config lets it stand where a test holds a sample.
+  it.each([
+    ["src/login.blood", 1],
+    ["src/login_test.blood", 0],
+    ["src/login_tests.blood", 0],
+    ["src/login_test.go", 0],
+  ])("reads a password in %s", (file, status) => {
+    const dir = mkdtempSync(join(tmpdir(), "sample-secret-"));
+    mkdirSync(join(dir, "src"));
+    writeFileSync(join(dir, file), `let database_password = "${["kV9x", "Qz7L", "mT4w", "Rb2N"].join("")}"\n`);
+    const config = `--config=${resolve(root, "kits/repo/betterleaks.toml")}`;
+    const scan = spawnSync("betterleaks", [dir, config, "--redact", "--no-banner"], { encoding: "utf8" });
+    rmSync(dir, { recursive: true });
+    expect(scan.status, scan.stderr).toBe(status);
+  });
+
   // The repository of this test has no other base than `origin/main`.
   vi.stubEnv("VERIFY_BASE", undefined);
   const step = selectSteps([]).find(({ name }) => name === "betterleaks");

@@ -53,7 +53,7 @@ if [ ! -x "$target/blood" ]; then
 	fi
 
 	mkdir "$work/blood"
-	tar -xzf "$work/blood.tar.gz" -C "$work/blood"
+	tar --no-same-owner -xzf "$work/blood.tar.gz" -C "$work/blood"
 	# A folder without the compiler is half a release, and `mv` would put the whole one inside it.
 	rm -rf "$target"
 	mv "$work/blood" "$target"

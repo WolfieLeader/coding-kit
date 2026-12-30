@@ -280,13 +280,20 @@ public sealed class RuntimeSecurityRulesTests
                     ctx.Response.Headers["CDN-Cache-Control"] = $"s-maxage={ttl}";
                     return Results.Ok(auth);
                 }
+                public IResult PublicWithScheme(HttpContext ctx)
+                {
+                    var scheme = ctx.Request.Headers["X-Forwarded-Proto"];
+                    ctx.Response.Headers.CacheControl = "public, max-age=300";
+                    return Results.Text($"{scheme}://app.example.com");
+                }
             }
             """;
 
         await AnalyzerTestHelper.VerifyAsync<CK0023SharedCacheAnalyzer>(
             source,
             AnalyzerTestHelper.Diagnostic("CK0023").WithSpan(7, 9, 7, 66).WithArguments("Cache-Control: public, max-age=300"),
-            AnalyzerTestHelper.Diagnostic("CK0023").WithSpan(13, 9, 13, 70).WithArguments("CDN-Cache-Control: s-maxage=1"));
+            AnalyzerTestHelper.Diagnostic("CK0023").WithSpan(13, 9, 13, 70).WithArguments("CDN-Cache-Control: s-maxage=1"),
+            AnalyzerTestHelper.Diagnostic("CK0023").WithSpan(19, 9, 19, 66).WithArguments("Cache-Control: public, max-age=300"));
     }
 
     [Fact]
@@ -312,6 +319,22 @@ public sealed class RuntimeSecurityRulesTests
                 {
                     ctx.Response.Headers.CacheControl = "public, max-age=31536000, immutable";
                     return Results.Text("<svg/>");
+                }
+                public IResult VaryOnScheme(HttpContext ctx)
+                {
+                    var scheme = ctx.Request.Headers["X-Forwarded-Proto"];
+                    ctx.Response.Headers.Vary = "Accept-Encoding, X-Forwarded-Proto";
+                    ctx.Response.Headers.CacheControl = "public, max-age=300";
+                    return Results.Text($"{scheme}://app.example.com");
+                }
+                public IResult HttpLeavesFirst(HttpContext ctx)
+                {
+                    if (ctx.Request.Headers["X-Forwarded-Proto"] == "http")
+                    {
+                        return Results.Redirect("https://app.example.com");
+                    }
+                    ctx.Response.Headers.CacheControl = "public, max-age=300";
+                    return Results.Text("hello");
                 }
                 public IResult WithVary(HttpContext ctx)
                 {

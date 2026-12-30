@@ -57,6 +57,9 @@ struct FalseReportTests {
     clock("var ready = false; load { ready = true }; while !ready { \(nap) }"),
     clock("for _ in 0..<100 where !ready { \(nap) }"),
     clock("while state.count < 3 { state.tries += 1; \(nap) }"),
+    // Another task writes to what the condition looks up.
+    clock("let seen = Seen(); while seen[\"a\"] == nil { \(nap) }"),
+    clock("let seen = Seen(); while seen[id]?.isDone != true { \(nap) }"),
     clock("while items.count < 3 { items = items + (try await read()); \(nap) }"),
 
     // A stub that answers late, or never.

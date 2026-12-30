@@ -16,7 +16,7 @@ Targets Kotlin `2.5.0`, JDK `25` (`25.0.5.1+2`, default bytecode target `JVM_21`
 | `profiles/{service,mobile,native-module,library,cli}/` | Generated `detekt.yml`, `.editorconfig`, `compiler.gradle.kts`, and (`mobile`/`native-module` only) `lint.xml`. |
 | [`RULES.md`](RULES.md) | Severity, rationale, bad code, and good code for each Opengrep check, verified by `docs_test.go`. |
 | [`templates/`](templates/Makefile) | Copy-and-adapt `Makefile`, `.editorconfig`, and Gradle version catalog / build starter snippets. |
-| [`scripts/install-jdk-kotlin.sh`](scripts/install-jdk-kotlin.sh) | SHA-256-verified installer for Adoptium Temurin JDK 25, Kotlin `2.5.0`, detekt `2.0.0-alpha.8`, and ktlint `2.0.0`. |
+| [`scripts/install-jdk-kotlin.sh`](scripts/install-jdk-kotlin.sh) | SHA-256-verified installer for Adoptium Temurin JDK 25, Kotlin `2.5.0`, Gradle `9.9.4`, detekt `2.0.0-alpha.8`, and ktlint `2.0.0`. |
 
 ## One owner per finding
 

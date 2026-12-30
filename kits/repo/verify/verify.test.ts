@@ -429,6 +429,9 @@ describe("findDisallowedDisables", () => {
     ["a division after a count", "const a = i++ / 2;"],
     ["a division after an object", "const a = {} / 2;"],
     ["a division after a call to a method named if", "const a = b.if(c) / 2;"],
+    ["a division after a function that is a value", "const a = function () { return 1; } / 2;"],
+    ["a division after a function with a name and parts", "f(function g({ a }) { if (a) {} return a; } / 2);"],
+    ["a regex after a function that is a statement", "function f() { return 1; } /`/;"],
     ["a JSX tag that ends itself after spread props", "const a = <A {...b} />;"],
     ["a JSX text between two values", "const a = <p>of {b} / {c}</p>;"],
   ])("sees a disable after %s", (_, code) => {
@@ -437,6 +440,11 @@ describe("findDisallowedDisables", () => {
     expect(
       findDisallowedDisables("a.tsx", `${code} // ${disable}\nrun(); // ${disable}\nconst t = \`a\`;`),
     ).toStrictEqual(found);
+  });
+
+  it.each(["\r", "\u2028", "\u2029"])("reads the line after a comment that %j ends", (end) => {
+    const code = `// a${end}// oxlint-disable-line coding-kit/no-shell-exec -- x`;
+    expect(findDisallowedDisables("a.ts", code)).toHaveLength(1);
   });
 
   it("sees a disable after a backtick that no other one ends, as in a JSX text", () => {
