@@ -25,6 +25,8 @@ name: Release C# package
 #   (cd dist && shasum -a 256 *.nupkg > SHA256SUMS)
 #   gh release create kits/csharp/analyzers/v<version> --target <sha> --latest=false \
 #     --title coding-kit-csharp@v<version> --notes-file <file> dist/*
+# Do the same when `publish` itself failed or timed out after NuGet took the package, which nuget.org shows. No re-run
+# gets to `release` then: a new run stops in `verify`, and `publish` can't push the same version twice.
 # Whoever runs it from another branch runs that branch's copy of this file, so the `if:` below stops mistakes. What
 # stops an attacker is the `nuget` environment, which lets only `main` deploy.
 on:

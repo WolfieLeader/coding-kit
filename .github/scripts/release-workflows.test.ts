@@ -2055,6 +2055,54 @@ it.each([KOTLIN, SWIFT])("%s has no registry, so it asks for no token and no env
   expect(readFileSync(join(root, workflow), "utf8")).not.toMatch(/id-token|^ {4}environment:|secrets\./m);
 });
 
+// Both programs hold code of other projects, whose licenses ask that their text goes with it.
+describe("the licenses in the release files", () => {
+  it("packs those of this repository and of swift-syntax beside the Swift program", () => {
+    withTemp((temp) => {
+      const checkout = join(temp, "kits/swift/analyzers/.build/checkouts/swift-syntax");
+      mkdirSync(checkout, { recursive: true });
+      writeFileSync(join(checkout, "LICENSE.txt"), "Apache\n");
+      writeFileSync(join(temp, "LICENSE"), "MIT\n");
+      mkdirSync(join(temp, "bin"));
+      writeFileSync(join(temp, "bin/coding-kit-swift"), "program\n");
+      writeFileSync(join(temp, "swift"), '#!/bin/sh\necho "$RUNNER_TEMP/bin"\n', { mode: 0o755 });
+      const env = { VERSION: "1.2.3", PLATFORM: "linux-x86_64", RUNNER_OS: "Linux", GITHUB_WORKSPACE: temp };
+      const run = runStep(SWIFT, "Build the program", temp, env);
+      expect(run.status, run.stderr).toBe(0);
+      const archive = join(temp, "dist/coding-kit-swift-1.2.3-linux-x86_64.tar.gz");
+      const tar = (...args: readonly string[]) => spawnSync("tar", args, { encoding: "utf8" }).stdout;
+      expect(tar("-tzf", archive).trimEnd().split("\n")).toEqual([
+        "coding-kit-swift",
+        "LICENSE",
+        "LICENSE-swift-syntax.txt",
+      ]);
+      expect(tar("-xzOf", archive, "LICENSE", "LICENSE-swift-syntax.txt")).toBe("MIT\nApache\n");
+    });
+  });
+
+  const texts = ["LICENSE", "licenses/kotlin/LICENSE.txt", "licenses/kotlin/NOTICE.txt"];
+
+  it.each([undefined, ...texts])("takes a JAR only with all of them, here without %s", (missing) => {
+    withTemp((temp) => {
+      for (const file of texts.filter((text) => text !== missing)) {
+        mkdirSync(join(temp, "jar/META-INF", file, ".."), { recursive: true });
+        writeFileSync(join(temp, "jar/META-INF", file), "text\n");
+      }
+      mkdirSync(join(temp, "kits/kotlin/analyzers/build/libs"), { recursive: true });
+      const jar = join(temp, "kits/kotlin/analyzers/build/libs/coding-kit-kotlin-1.2.3-all.jar");
+      expect(spawnSync("zip", ["-qr", jar, "META-INF"], { cwd: join(temp, "jar") }).status).toBe(0);
+      writeFileSync(join(temp, "gradle"), "#!/bin/sh\n", { mode: 0o755 });
+      // Answers as the program does: `java -jar <jar> <argument>`.
+      const java =
+        '#!/bin/sh\ncase "$3" in\n--version) echo "coding-kit-kotlin 1.2.3" ;;\nbad.kt) echo guessable-token; exit 1 ;;\nesac\n';
+      writeFileSync(join(temp, "java"), java, { mode: 0o755 });
+      const run = runStep(KOTLIN, "Build and smoke-test the exact release JAR", temp, { VERSION: "1.2.3" });
+      expect(run.status, run.stdout + run.stderr).toBe(missing === undefined ? 0 : 1);
+      expect(run.stdout).toBe(missing === undefined ? "" : `::error::The JAR has no META-INF/${missing}.\n`);
+    });
+  });
+});
+
 describe("the template that publishes to npm", () => {
   const template = TEMPLATE;
 

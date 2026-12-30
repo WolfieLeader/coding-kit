@@ -127,9 +127,12 @@ jobs:
           fi
           "${build[@]}"
           bin=$("${build[@]}" --show-bin-path)
-          mkdir "$RUNNER_TEMP/dist"
+          # The program holds swift-syntax, so the license of that goes with it.
+          mkdir "$RUNNER_TEMP/dist" "$RUNNER_TEMP/licenses"
+          cp "$GITHUB_WORKSPACE/LICENSE" "$RUNNER_TEMP/licenses/LICENSE"
+          cp .build/checkouts/swift-syntax/LICENSE.txt "$RUNNER_TEMP/licenses/LICENSE-swift-syntax.txt"
           tar -czf "$RUNNER_TEMP/dist/coding-kit-swift-$VERSION-$PLATFORM.tar.gz" \
-            -C "$bin" coding-kit-swift -C "$GITHUB_WORKSPACE" LICENSE
+            -C "$bin" coding-kit-swift -C "$RUNNER_TEMP/licenses" LICENSE LICENSE-swift-syntax.txt
       - name: Smoke-test the exact release file
         run: |
           mkdir "$RUNNER_TEMP/smoke" "$RUNNER_TEMP/code"

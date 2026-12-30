@@ -84,6 +84,13 @@ jobs:
           mkdir "$RUNNER_TEMP/dist" "$RUNNER_TEMP/code"
           jar="$RUNNER_TEMP/dist/coding-kit-kotlin-$VERSION.jar"
           cp "kits/kotlin/analyzers/build/libs/coding-kit-kotlin-$VERSION-all.jar" "$jar"
+          # The JAR holds Kotlin's libraries, so their license and notice go with it. Gradle skips a file that is missing.
+          for file in LICENSE licenses/kotlin/LICENSE.txt licenses/kotlin/NOTICE.txt; do
+            if [ -z "$(unzip -p "$jar" "META-INF/$file")" ]; then
+              echo "::error::The JAR has no META-INF/$file."
+              exit 1
+            fi
+          done
           cd "$RUNNER_TEMP/code"
           java -jar "$jar" --help > /dev/null
           said=$(java -jar "$jar" --version)

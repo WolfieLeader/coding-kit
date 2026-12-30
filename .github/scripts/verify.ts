@@ -435,7 +435,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
   if (
     existsSync(".github/scripts/release-notes.ts") &&
     matches(
-      /^(?:\.github\/scripts\/(?:release-(?:notes|workflows)|smoke-tarball|verify)(?:\.test)?\.ts$|\.github\/rulesets\/|kits\/typescript\/coding-kit\/(?:CHANGELOG\.md|package\.json)$|kits\/go\/[a-z]+\/CHANGELOG\.md$|kits\/blood\/(?:CHANGELOG\.md|package\.blood)$|kits\/python\/analyzers\/pyproject\.toml$|kits\/rust\/analyzers\/Cargo\.toml$|\.github\/workflows\/|kits\/github-actions\/templates\/)/,
+      /^(?:\.github\/scripts\/(?:release-(?:notes|workflows)|smoke-tarball|verify)(?:\.test)?\.ts$|\.github\/rulesets\/|kits\/typescript\/coding-kit\/(?:CHANGELOG\.md|package\.json)$|kits\/(?:go\/[a-z]+|[a-z]+\/analyzers)\/CHANGELOG\.md$|kits\/blood\/(?:CHANGELOG\.md|package\.blood)$|kits\/python\/analyzers\/pyproject\.toml$|kits\/rust\/analyzers\/Cargo\.toml$|kits\/swift\/analyzers\/Sources\/CodingKitSwift\/CLI\.swift$|kits\/kotlin\/analyzers\/build\.gradle\.kts$|kits\/csharp\/analyzers\/src\/CodingKit\.Analyzers\/CodingKit\.Analyzers\.csproj$|\.github\/workflows\/|kits\/github-actions\/templates\/)/,
     )
   ) {
     steps.push({
