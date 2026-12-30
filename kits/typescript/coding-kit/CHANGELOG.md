@@ -2,7 +2,7 @@
 
 All notable changes to `coding-kit` are documented in this file.
 
-## Unreleased
+## 0.6.0
 
 ### Highlights
 - **On Oxlint 1.100, update this package too.** There, 0.5.0 no longer reports a blanket `/* oxlint-disable */`, or a file-wide disable of `disable-needs-reason`, so one comment turns every kit rule off without a word.

@@ -2,7 +2,7 @@
 
 All notable changes to the `validate` Go module (`github.com/WolfieLeader/coding-kit/kits/go/validate`) are documented in this file. A tag `kits/go/validate/vX.Y.Z` releases the `## X.Y.Z` section.
 
-## Unreleased
+## 0.6.0
 
 ### Security
 - **TOON pre-check limits:** `toon.Parse` now pre-scans input before calling `toon-go`, rejecting indentation or header brace nesting past 64 levels and tabular/keyed headers whose row expansion exceeds the map or output budget as `malformed`. It tells a list item from a key that starts with `- `, so a header after an empty table isn't taken for one of its rows.

@@ -2,7 +2,7 @@
 
 All notable changes to the Python package `coding-kit` are documented in this file.
 
-## Unreleased
+## 0.6.0
 
 ### Changed
 - Tightened `secret-compare` precision to skip caller-supplied request-vs-request comparisons and tokens unconditionally verified in-scope by real cryptographic signers (`jwt.decode`, `itsdangerous`, `django.core.signing`, `cryptography.fernet`), while continuing to report swallowed/conditional checks and production modules.

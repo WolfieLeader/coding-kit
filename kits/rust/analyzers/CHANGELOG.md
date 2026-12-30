@@ -2,7 +2,7 @@
 
 All notable changes to the crate `coding-kit` are documented in this file.
 
-## Unreleased
+## 0.6.0
 
 ### Added
 - **Four new Rust-native rules (34 total):** `blocking-in-async`, `unbounded-channel`, `query-in-loop`, and `detached-spawn`.

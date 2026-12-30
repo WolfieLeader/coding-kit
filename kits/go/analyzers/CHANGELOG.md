@@ -2,7 +2,7 @@
 
 All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-kit/kits/go/analyzers`) are documented in this file. A tag `kits/go/analyzers/vX.Y.Z` releases the `## X.Y.Z` section.
 
-## Unreleased
+## 0.6.0
 
 **Two new analyzers, and two that see more,** so a project that passed 0.5.0 can get new reports.
 
