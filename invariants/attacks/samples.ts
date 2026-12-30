@@ -182,9 +182,11 @@ export function materializeSampleCode(sample: SampleFile): string {
   }
 
   if (sample.language === "Blood") {
-    // Blood 0.0.23 renamed `http.SafeHtml` -> `html.Html`; keep the dated 0.0.19 atlas untouched
-    // and adapt only that type name at materialization time.
-    const adapted = code.replaceAll("http.SafeHtml.raw_trusted(", "html.Html.raw_trusted(");
+    // Keep the dated 0.0.19 atlas untouched, and adapt here what newer releases changed: 0.0.23 renamed
+    // `http.SafeHtml` to `html.Html`, and in 0.0.28 `jwt.verify` needs the service `crypto.Crypto`.
+    const adapted = code
+      .replaceAll("http.SafeHtml.raw_trusted(", "html.Html.raw_trusted(")
+      .replaceAll("-> jwt.Token fails {", "-> jwt.Token needs { crypto.Crypto } fails {");
     return `namespace flagged.${attackFolder(sample.attackId)}\n\n${adapted}`;
   }
 

@@ -120,7 +120,7 @@ export const NON_SECURITY_NOISE_RULES: Readonly<Record<Language, ReadonlySet<str
     "clippy::map_unwrap_or",
     "clippy::redundant_closure_for_method_calls",
   ]),
-  Blood: new Set(["unused_variable", "unused_binding", "dead_code", "naming"]),
+  Blood: new Set(["unused_variable", "unused_binding", "dead_code", "naming", "bool_param_flag"]),
 };
 
 export type EvaluationIssue = {

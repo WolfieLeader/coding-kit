@@ -693,7 +693,7 @@ use axum::Query;
 
 pub fn users(Query(name): Query<String>) -> sqlx::Query {
     let text = format!("SELECT id FROM users WHERE name = '{name}'");
-    sqlx::query(&text)
+    sqlx::query(sqlx::AssertSqlSafe(text))
 }
 ```
 
@@ -716,7 +716,7 @@ Rust:
 ```rs
 pub fn remove(name: &str) -> sqlx::Query {
     let text = format!("DELETE FROM users WHERE name = '{name}'");
-    sqlx::query(&text)
+    sqlx::query(sqlx::AssertSqlSafe(text))
 }
 ```
 
@@ -747,7 +747,7 @@ pub fn find(name: Option<&str>) -> sqlx::Query {
         text.push_str(value);
         text.push('\'');
     }
-    sqlx::query(&text)
+    sqlx::query(sqlx::AssertSqlSafe(text))
 }
 ```
 
@@ -778,7 +778,7 @@ fn make_filter(name: &str) -> String {
 
 pub fn remove(name: &str) -> sqlx::Query {
     let text = format!("DELETE FROM users WHERE {}", make_filter(name));
-    sqlx::query(&text)
+    sqlx::query(sqlx::AssertSqlSafe(text))
 }
 ```
 
@@ -804,7 +804,7 @@ Rust:
 
 ```rs
 fn run(text: &str) -> sqlx::Query {
-    sqlx::query(text)
+    sqlx::query(sqlx::AssertSqlSafe(text))
 }
 
 pub fn remove(name: &str) -> sqlx::Query {
@@ -830,7 +830,7 @@ Rust:
 
 ```rs
 pub fn sorted_users(order: &str) -> sqlx::Query {
-    sqlx::query(&format!("SELECT id FROM users ORDER BY {order}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("SELECT id FROM users ORDER BY {order}")))
 }
 ```
 

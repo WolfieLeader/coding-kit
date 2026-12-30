@@ -15,7 +15,7 @@ How each cell is verified:
 | Go | 57 | 47 | 7 | 3 | 95% |
 | Python | 58 | 44 | 0 | 14 | 76% |
 | Blood | 44 | 35 | 0 | 9 | 80% |
-| Rust | 55 | 38 | 0 | 17 | 69% |
+| Rust | 55 | 40 | 0 | 15 | 73% |
 
 ## By OWASP Top 10:2025 category
 
@@ -25,7 +25,7 @@ How each cell is verified:
 | A02 Security Misconfiguration | 6/7 (+1 test) | 3/5 (+1 test) | 4/6 | 2/3 | 4/5 |
 | A03 Software Supply Chain Failures | 4 checks | 4 checks | 3 checks | 3 checks | 3 checks |
 | A04 Cryptographic Failures | 6/6 | 6/6 | 6/6 | 5/6 | 6/6 |
-| A05 Injection | 21/22 | 17/18 | 16/18 | 12/14 | 12/17 |
+| A05 Injection | 21/22 | 17/18 | 16/18 | 12/14 | 14/17 |
 | A06 Insecure Design | 1/3 (+1 test) | 1/2 (+1 test) | 1/2 | 1/2 | 1/2 |
 | A07 Authentication Failures | 6/8 (+2 test) | 3/6 (+2 test) | 3/6 | 3/4 | 3/6 |
 | A08 Software or Data Integrity Failures | 3/3 | 2/2 | 2/2 | 1/1 | 1/1 |
@@ -84,7 +84,7 @@ How each cell is verified:
 | [sql-direct](../../atlases/application-security/samples.md#sql-direct) | `no-raw-sql-sinks` | `sqltext` | `python-sql-injection` | `sql-text` | `rust-sql-injection` |
 | [sql-append](../../atlases/application-security/samples.md#sql-append) | `no-raw-sql-sinks` | `sqltext` | `python-sql-injection` | `sql-text` | `rust-sql-injection` |
 | [sql-helper](../../atlases/application-security/samples.md#sql-helper) | `no-raw-sql-sinks` | `sqltext` | `python-sql-injection` | `sql-text` | `rust-sql-injection` |
-| [sql-wrapper](../../atlases/application-security/samples.md#sql-wrapper) | `no-raw-sql-sinks` | `sqltext` | `python-sql-injection` | `sql-text` | nothing yet |
+| [sql-wrapper](../../atlases/application-security/samples.md#sql-wrapper) | `no-raw-sql-sinks` | `sqltext` | `python-sql-injection` | `sql-text` | `clippy::disallowed_methods`, `rust-sql-injection` |
 | [sql-order](../../atlases/application-security/samples.md#sql-order) | `no-raw-sql-sinks` | `sqltext` | `python-sql-injection` | `sql-text` | `rust-sql-injection` |
 | [operator](../../atlases/application-security/samples.md#operator) | `require-server-input-validation` | · | · | · | · |
 | [shell](../../atlases/application-security/samples.md#shell) | `no-shell-exec` | `G204` | `python-command-injection` | `shell-text` | `rust-command-injection` |
@@ -99,7 +99,7 @@ How each cell is verified:
 | [template](../../atlases/application-security/samples.md#template) | · | `requestcode`, `G708` | `code-from-input` | · | · |
 | [host-header](../../atlases/application-security/samples.md#host-header) | `no-host-header-link` | `hostlink` | `own-address` | `host-link` | `own-address` |
 | [model-output](../../atlases/application-security/samples.md#model-output) | `no-shell-exec` | `G204` | `python-command-injection` | nothing yet | `rust-command-injection` |
-| [cache-poisoning](../../atlases/application-security/samples.md#cache-poisoning) | `no-public-cache-with-cookie`, `no-host-header-link` | `hostlink`, `sharedcache` | `shared-cache` | `shared-cache` | nothing yet |
+| [cache-poisoning](../../atlases/application-security/samples.md#cache-poisoning) | `no-public-cache-with-cookie`, `no-host-header-link` | `hostlink`, `sharedcache` | `shared-cache` | `shared-cache` | `shared-cache` |
 | [mcp-tool](../../atlases/application-security/samples.md#mcp-tool) | `no-shell-exec` | `G204` | `S602` | · | nothing yet |
 | [prompt-injection](../../atlases/application-security/samples.md#prompt-injection) | nothing yet | nothing yet | nothing yet | nothing yet | nothing yet |
 | [dynamic-import](../../atlases/application-security/samples.md#dynamic-import) | `no-code-from-input` | `requestcode` | `code-from-input` | · | `code-from-input` |

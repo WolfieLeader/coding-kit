@@ -387,7 +387,7 @@
         "TypeScript": { "status": "caught", "rules": ["no-raw-sql-sinks"] },
         "Go": { "status": "caught", "rules": ["sqltext"] },
         "Python": { "status": "caught", "rules": ["python-sql-injection"] },
-        "Rust": { "status": "missed", "rules": [], "note": "Opengrep Rust SQL taint check is intra-procedural" },
+        "Rust": { "status": "caught", "rules": ["clippy::disallowed_methods", "rust-sql-injection"] },
         "Blood": { "status": "caught", "rules": ["sql-text"] }
       }
     },
@@ -541,7 +541,7 @@
         "TypeScript": { "status": "caught", "rules": ["no-public-cache-with-cookie", "no-host-header-link"] },
         "Go": { "status": "caught", "rules": ["hostlink", "sharedcache"] },
         "Python": { "status": "caught", "rules": ["shared-cache"] },
-        "Rust": { "status": "missed", "rules": [] },
+        "Rust": { "status": "caught", "rules": ["shared-cache"] },
         "Blood": { "status": "caught", "rules": ["shared-cache"] }
       }
     },
