@@ -4,18 +4,22 @@ import process from "node:process";
 // Release notes come from the `## <version>` section of the changelog. The publish workflows run this
 // before they build a version and again to write the GitHub Release, so a version without notes never ships.
 // A `v<version>` tag releases the npm package; a `<dir>/v<version>` tag releases the Go module
-// (https://go.dev/ref/mod#vcs-version) or the Blood, Python or Rust package in `<dir>`, whose notes live in
-// `<dir>/CHANGELOG.md`. A Go module has its version only in the tag. The others also write it in
-// their manifest, which has to say the same.
+// (https://go.dev/ref/mod#vcs-version) or the Blood, Python, Rust, Swift, Kotlin or C# package in `<dir>`, whose notes
+// live in `<dir>/CHANGELOG.md`. A Go module has its version only in the tag. The others also write it in their
+// manifest, which has to say the same.
 
 const PACKAGE_JSON = "kits/typescript/coding-kit/package.json";
 const CHANGELOG = "kits/typescript/coding-kit/CHANGELOG.md";
 // Each manifest that a package in a folder can have, and where its version stands. In TOML only the package's own table
-// counts: a tool or a dependency can have a `version` too, and the `[` of a table can stand after spaces.
+// counts: a tool or a dependency can have a `version` too, and the `[` of a table can stand after spaces. Package.swift
+// has no field for a version, so Swift's stands in the constant that `--version` prints.
 const MANIFESTS: readonly (readonly [string, RegExp])[] = [
   ["package.blood", /^\s*version:\s*"([^"]+)"/m],
   ["pyproject.toml", /^\[project\].*\n(?:(?![\t ]*\[).*\n)*?version\s*=\s*"([^"]+)"/m],
   ["Cargo.toml", /^\[package\].*\n(?:(?![\t ]*\[).*\n)*?version\s*=\s*"([^"]+)"/m],
+  ["Sources/CodingKitSwift/CLI.swift", /^\s*public static let version = "([^"]+)"$/m],
+  ["build.gradle.kts", /^version = "([^"]+)"$/m],
+  ["src/CodingKit.Analyzers/CodingKit.Analyzers.csproj", /^\s*<Version>([^<]+)<\/Version>$/m],
 ];
 // The expression that https://semver.org suggests, without its groups.
 const SEMVER =

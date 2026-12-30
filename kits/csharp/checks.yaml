@@ -1,9 +1,9 @@
-# First-party Roslyn analyzers shipped in CodingKit.Analyzers (CK0000-CK0034).
+# First-party Roslyn analyzers shipped in the NuGet package coding-kit (CK0000-CK0034).
 # Every rule fills a real gap beside NetAnalyzers (CA*), Meziantou.Analyzer (MA*),
 # ASP.NET Core (ASP*), EF Core (EF*), and BannedApiAnalyzers (RS0030) and
 # leaves a mistake to the upstream rule that already reports it.
-package: "CodingKit.Analyzers"
-version: "0.1.0"
+package: "coding-kit"
+version: "0.6.0"
 rules:
   - id: CK0000
     name: invisible-characters

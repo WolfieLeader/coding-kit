@@ -35,7 +35,15 @@ Five rendered profiles keep one owner per finding across every Swift target role
    ```sh
    sh kits/swift/scripts/install-swift.sh
    sh kits/repo/tools/macos.sh   # or: sh kits/repo/tools/ubuntu.sh
-   swift build -c release --package-path kits/swift/analyzers
+   ```
+
+   Download the analyzers, check them, and put `coding-kit-swift` on your `PATH`. The `Makefile` looks for it there. On an Intel Mac or Linux on ARM, [build it from a commit](analyzers/README.md#install-and-run).
+
+   ```sh
+   gh release download kits/swift/analyzers/v0.6.0 --repo WolfieLeader/coding-kit --dir tools
+   (cd tools && shasum -a 256 --check SHA256SUMS)
+   tar -xzf tools/coding-kit-swift-*-macos-arm64.tar.gz -C tools coding-kit-swift   # or linux-x86_64
+   export PATH="$PWD/tools:$PATH"
    ```
 
 2. **Copy a profile** (`service`, `mobile`, `native-module`, `library`, or `cli`) into your repository root:

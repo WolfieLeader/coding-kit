@@ -1,6 +1,6 @@
 # C# rules
 
-Each first-party Roslyn analyzer in [`CodingKit.Analyzers`](analyzers/README.md) (`CK0000`–`CK0034`): its [severity](../README.md#severity), why it exists, bad C# code, and good C# code. [Rules of upstream analyzers](#rules-of-upstream-analyzers) (`NetAnalyzers`, `Meziantou.Analyzer`, `ASP*`, `EF*`, `BannedApiAnalyzers`) are summarized at the end and listed in full in [`LINTERS.md`](LINTERS.md).
+Each first-party Roslyn analyzer in [the NuGet package `coding-kit`](analyzers/README.md) (`CK0000`–`CK0034`): its [severity](../README.md#severity), why it exists, bad C# code, and good C# code. [Rules of upstream analyzers](#rules-of-upstream-analyzers) (`NetAnalyzers`, `Meziantou.Analyzer`, `ASP*`, `EF*`, `BannedApiAnalyzers`) are summarized at the end and listed in full in [`LINTERS.md`](LINTERS.md).
 
 ## invisible-characters
 

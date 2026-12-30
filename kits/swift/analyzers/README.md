@@ -2,7 +2,18 @@
 
 Pure `SwiftSyntax` (`604.0.0`) AST analyzers for Swift 6.4+: 35 rules covering 31 cross-language invariants plus 4 mobile and React Native bridge checks. Runs identically on Linux and macOS with zero SourceKit or Xcode dependency.
 
-## Build and run
+## Install and run
+
+Download it from the [GitHub Release](https://github.com/WolfieLeader/coding-kit/releases?q=coding-kit-swift), and check it. It needs no Swift toolchain:
+
+```sh
+gh release download kits/swift/analyzers/v0.6.0 --repo WolfieLeader/coding-kit --dir tools
+(cd tools && shasum -a 256 --check SHA256SUMS)
+tar -xzf tools/coding-kit-swift-*-macos-arm64.tar.gz -C tools coding-kit-swift   # or linux-x86_64
+tools/coding-kit-swift --profile service .
+```
+
+The macOS program needs macOS 14 or later on Apple silicon. The Linux one needs x86-64 with glibc 2.38 and `libstdc++`, as Ubuntu 24.04 and Debian 13 have. On anything else, build it from a commit:
 
 ```sh
 swift build -c release --package-path kits/swift/analyzers
@@ -34,6 +45,10 @@ let url = "http://mock.example.com/health"
 ```
 
 Missing rule names, unknown rule names, missing reasons, and stale exceptions are reported under rule `allow`. An exception is stale only when its rule ran and found nothing there, so one profile doesn't refuse the exceptions of another.
+
+## Release
+
+A maintainer releases it with [`release-swift.yml`](../../../.github/workflows/release-swift.yml), at the `version` in `CLI.swift` and with the notes of [CHANGELOG.md](CHANGELOG.md). The tag is `kits/swift/analyzers/vX.Y.Z`.
 
 ## Rules
 

@@ -9,7 +9,7 @@ public struct CLIResult: Sendable, Equatable {
 
 /// Command-line interface for `coding-kit-swift`.
 public enum CLI {
-  public static let version = "0.1.0"
+  public static let version = "0.6.0"
 
   private static let usage =
     "usage: coding-kit-swift [--profile PROFILE] [--rule RULE]... [--allow RULE[:PATH]]... [--json] [--list-rules] [PATH]..."

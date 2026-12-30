@@ -305,18 +305,19 @@ func TestToolsTSVParity(t *testing.T) {
 
 // TestAnalyzersDocsAndTestsComplete ensures every CK0000-CK0034 rule in checks.yaml
 // has a Roslyn DiagnosticAnalyzer source file, DiagnosticDescriptor, release entry,
-// RULES.md section (with bad and good examples), CHANGELOG.md entry, and unit test.
+// RULES.md section (with bad and good examples), analyzers/CHANGELOG.md entry, and unit test.
 func TestAnalyzersDocsAndTestsComplete(t *testing.T) {
 	t.Parallel()
 
 	k := load(t)
 	rulesDoc := readFile(t, "RULES.md")
-	changelog := readFile(t, "CHANGELOG.md")
+	changelog := readFile(t, filepath.Join("analyzers", "CHANGELOG.md"))
 	descriptors := readFile(t, filepath.Join("analyzers", "src", "CodingKit.Analyzers", "Diagnostics", "DiagnosticDescriptors.cs"))
-	unshipped := readFile(t, filepath.Join("analyzers", "src", "CodingKit.Analyzers", "AnalyzerReleases.Unshipped.md"))
+	releases := readFile(t, filepath.Join("analyzers", "src", "CodingKit.Analyzers", "AnalyzerReleases.Shipped.md")) +
+		readFile(t, filepath.Join("analyzers", "src", "CodingKit.Analyzers", "AnalyzerReleases.Unshipped.md"))
 
 	if !strings.Contains(changelog, "## "+k.Decisions.CodingKitAnalyzers) {
-		t.Errorf("CHANGELOG.md missing section ## %s", k.Decisions.CodingKitAnalyzers)
+		t.Errorf("analyzers/CHANGELOG.md missing section ## %s", k.Decisions.CodingKitAnalyzers)
 	}
 
 	testDir := filepath.Join("analyzers", "tests", "CodingKit.Analyzers.Tests")
@@ -357,12 +358,12 @@ func TestAnalyzersDocsAndTestsComplete(t *testing.T) {
 			t.Errorf("DiagnosticDescriptors.cs missing %s", r.ID)
 		}
 
-		if !strings.Contains(unshipped, r.ID+" |") {
-			t.Errorf("AnalyzerReleases.Unshipped.md missing %s", r.ID)
+		if !strings.Contains(releases, r.ID+" |") {
+			t.Errorf("AnalyzerReleases.Shipped.md and AnalyzerReleases.Unshipped.md miss %s", r.ID)
 		}
 
 		if !strings.Contains(changelog, r.ID) {
-			t.Errorf("CHANGELOG.md missing %s", r.ID)
+			t.Errorf("analyzers/CHANGELOG.md missing %s", r.ID)
 		}
 
 		if !strings.Contains(testsText, `"`+r.ID+`"`) {

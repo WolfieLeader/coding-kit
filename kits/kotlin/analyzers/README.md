@@ -8,14 +8,21 @@ Standalone Kotlin 2.5.0 PSI analyzer (`coding-kit-kotlin`) enforcing **34 rules*
 
 See [docs/README.md](docs/README.md) for the rule catalog.
 
-## Build and run
+## Install and run
 
-Zero Gradle dependency at scan time: build the standalone shadow JAR locally with `gradle shadowJar` and invoke it directly with `java -jar` (GitHub Release shadow JAR distribution is planned via a dedicated release workflow).
+One JAR holds everything the scan needs, so your project's Gradle build has no part in it. It runs on Java 21 or later. Download it from the [GitHub Release](https://github.com/WolfieLeader/coding-kit/releases?q=coding-kit-kotlin), and check it:
 
 ```sh
-cd kits/kotlin/analyzers
-gradle shadowJar
-java -jar build/libs/coding-kit-kotlin-0.1.0-all.jar --profile service /path/to/project
+gh release download kits/kotlin/analyzers/v0.6.0 --repo WolfieLeader/coding-kit --dir tools
+(cd tools && shasum -a 256 --check SHA256SUMS)
+java -jar tools/coding-kit-kotlin-0.6.0.jar --profile service .
+```
+
+Or build it from a commit, which needs Gradle:
+
+```sh
+(cd kits/kotlin/analyzers && gradle shadowJar)
+java -jar kits/kotlin/analyzers/build/libs/coding-kit-kotlin-*-all.jar --profile service .
 ```
 
 Options:
@@ -36,7 +43,7 @@ Inline exceptions use `// coding-kit: allow[RULE] -- the reason` on the same lin
 
 ## Distribution
 
-Intended for distribution as a standalone shadow JAR attached to GitHub Releases (`kits/kotlin/vX.Y.Z`); build locally with `gradle shadowJar` until the release workflow ships. Maven Central publishing is intentionally deferred until Sonatype Central Portal supports OpenID Connect Trusted Publishing without long-lived user tokens or GPG keys.
+A maintainer releases it with [`release-kotlin.yml`](../../../.github/workflows/release-kotlin.yml), at the `version` of `build.gradle.kts` and with the notes of [CHANGELOG.md](CHANGELOG.md). `RuleRegistry.VERSION` has to say the same. The JAR goes to a GitHub Release with the tag `kits/kotlin/analyzers/vX.Y.Z`. Maven Central waits until Sonatype Central Portal supports OpenID Connect Trusted Publishing without long-lived user tokens or GPG keys.
 
 ## Tests and coverage
 

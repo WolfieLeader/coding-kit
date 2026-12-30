@@ -617,7 +617,7 @@ dotnet_diagnostic.MA0246.severity = warning
 dotnet_diagnostic.MA0247.severity = warning
 dotnet_diagnostic.MA0248.severity = warning
 
-# CodingKit.Analyzers 0.1.0 (35 CK rules)
+# coding-kit 0.6.0 (35 CK rules)
 dotnet_diagnostic.CK0000.severity = error
 dotnet_diagnostic.CK0001.severity = error
 dotnet_diagnostic.CK0002.severity = error

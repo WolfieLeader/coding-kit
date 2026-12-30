@@ -3,8 +3,8 @@
     <TargetFramework>netstandard2.0</TargetFramework>
     <LangVersion>13.0</LangVersion>
     <IsPackable>true</IsPackable>
-    <PackageId>CodingKit.Analyzers</PackageId>
-    <Version>0.1.0</Version>
+    <PackageId>coding-kit</PackageId>
+    <Version>0.6.0</Version>
     <Authors>WolfieLeader</Authors>
     <Description>First-party Roslyn security, reliability, and database analyzers (CK0000-CK0034) for the coding-kit C#/.NET kit.</Description>
     <PackageTags>roslyn;analyzers;security;csharp;dotnet;coding-kit</PackageTags>

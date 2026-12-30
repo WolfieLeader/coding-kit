@@ -1,6 +1,6 @@
 # C#/.NET kit
 
-Targets `.NET 11.0.1` / SDK `11.0.101` (C# 15, STS) with `.NET 10.0.16` / SDK `10.0.405` LTS compatibility via `netstandard2.0` analyzers. Enforces built-in `NetAnalyzers 11.0.101` (`CA*`), ASP.NET Core (`ASP0019`–`ASP0028`), EF Core (`EF1002`/`EF1003`), `Meziantou.Analyzer 3.0.367` (`MA*`), `Microsoft.CodeAnalysis.BannedApiAnalyzers 5.6.0` (`RS0030`), `dotnet format --verify-no-changes`, and first-party Roslyn package `CodingKit.Analyzers 0.1.0` (`CK0000`–`CK0034`).
+Targets `.NET 11.0.1` / SDK `11.0.101` (C# 15, STS) with `.NET 10.0.16` / SDK `10.0.405` LTS compatibility via `netstandard2.0` analyzers. Enforces built-in `NetAnalyzers 11.0.101` (`CA*`), ASP.NET Core (`ASP0019`–`ASP0028`), EF Core (`EF1002`/`EF1003`), `Meziantou.Analyzer 3.0.367` (`MA*`), `Microsoft.CodeAnalysis.BannedApiAnalyzers 5.6.0` (`RS0030`), `dotnet format --verify-no-changes`, and the first-party NuGet package `coding-kit` (`CK0000`–`CK0034`).
 
 No Opengrep, no `Roslynator.Analyzers`, and no `Microsoft.VisualStudio.Threading.Analyzers` are used: every check runs inside `dotnet build`. The `CK*` rules find the framework and package types they know by their full metadata name, so a class of your own that shares a name with one stays clean.
 
@@ -11,12 +11,12 @@ No Opengrep, no `Roslynator.Analyzers`, and no `Microsoft.VisualStudio.Threading
 | [`meziantou.yaml`](meziantou.yaml) | All 245 `MA*` rules of `Meziantou.Analyzer 3.0.367` decided explicitly with single-owner deduplication. |
 | [`picks.yaml`](picks.yaml) | One pick per job and `BannedSymbols.txt` bans rendered into every profile and [`STACK.md`](STACK.md). |
 | [`checks.yaml`](checks.yaml) | All 35 first-party Roslyn rules (`CK0000`–`CK0034`) with severities, shared rule names, and replaced legacy rules. |
-| [`analyzers/`](analyzers/README.md) | `CodingKit.Analyzers` (`netstandard2.0` NuGet package, `CK0000`–`CK0034`) and its `xunit.v3` + Coverlet test suite. |
+| [`analyzers/`](analyzers/README.md) | The NuGet package `coding-kit` (assembly `CodingKit.Analyzers`, `netstandard2.0`, `CK0000`–`CK0034`) and its `xunit.v3` + Coverlet test suite. |
 | `profiles/{service,library,cli}/` | Generated `.editorconfig`, `Directory.Build.props`, `BannedSymbols.txt`, and `global.json` per role. |
 | [`LINTERS.md`](LINTERS.md) | Generated catalog of all 324 `CA*`, 245 `MA*`, ASP.NET Core / EF Core, and 35 `CK*` decisions. |
 | [`STACK.md`](STACK.md) | Generated ecosystem picks and `BannedSymbols.txt` summary. |
 | [`RULES.md`](RULES.md) | Severity, rationale, bad C# code, and good C# code for every `CK0000`–`CK0034` rule plus upstream analyzers. |
-| [`CHANGELOG.md`](CHANGELOG.md) | Release notes for `CodingKit.Analyzers`. |
+| [`CHANGELOG.md`](CHANGELOG.md) | What changed in the kit. The package has [its own release notes](analyzers/CHANGELOG.md). |
 | [`templates/Makefile`](templates/Makefile) | Copy-and-adapt verification `Makefile` (`make verify`, `make full`, `make fix`). |
 | [`templates/Directory.Build.props`](templates/Directory.Build.props) | Copyable root MSBuild props wiring analyzer packages and `BannedSymbols.txt`. |
 | [`templates/Directory.Packages.props`](templates/Directory.Packages.props) | Central Package Management pins with `CentralPackageTransitivePinningEnabled`. |
@@ -42,6 +42,8 @@ No Opengrep, no `Roslynator.Analyzers`, and no `Microsoft.VisualStudio.Threading
    cp kits/csharp/templates/Directory.Packages.props Directory.Packages.props
    cp kits/repo/betterleaks.toml .betterleaks.toml
    ```
+
+   Both `props` files name the NuGet package `coding-kit`, so the restore in step 3 installs the analyzers.
 
    For libraries, copy from `kits/csharp/profiles/library/` and add `<GenerateDocumentationFile>true</GenerateDocumentationFile>` to `Directory.Build.props` (matching `profiles/library/Directory.Build.props`) so `CS1591` enforces XML docs on public APIs.
 
@@ -88,7 +90,7 @@ No Opengrep, no `Roslynator.Analyzers`, and no `Microsoft.VisualStudio.Threading
 | `BannedSymbols.txt`: `BinaryFormatter`, `WebClient`, `HttpWebRequest`, `Thread.Abort` | Banned | Banned | Banned |
 | `BannedSymbols.txt`: `Console.Write*`, `Environment.Exit` | Banned | Banned | Allowed |
 | `BannedSymbols.txt`: `DateTime.Now`, `DateTime.UtcNow`, `DateTimeOffset.Now`, `DateTimeOffset.UtcNow` | Banned | Allowed | Allowed |
-| `CK0000`–`CK0034` (`CodingKit.Analyzers`) | All 35 on | All 35 on | All 35 on (`http://127.0.0.1` allowed) |
+| `CK0000`–`CK0034` (`coding-kit`) | All 35 on | All 35 on | All 35 on (`http://127.0.0.1` allowed) |
 
 ## Ownership and anti-duplication
 
@@ -104,7 +106,7 @@ No Opengrep, no `Roslynator.Analyzers`, and no `Microsoft.VisualStudio.Threading
 
 ## Known limits
 
-- `CodingKit.Analyzers` uses intraprocedural Roslyn `IOperation` analysis within each method or endpoint block; cross-method taint wrappers in separate classes need explicit allowlists or custom project rules.
+- `coding-kit` uses intraprocedural Roslyn `IOperation` analysis within each method or endpoint block; cross-method taint wrappers in separate classes need explicit allowlists or custom project rules.
 - `dotnet package list --vulnerable` and `osv-scanner` require network access (or a cached advisory DB) and run in `make full`; `make verify` runs completely offline once `packages.lock.json` is restored.
 - The false-positive rate on public code is not measured yet: the tests hold the bad and good forms we know, against the real ASP.NET Core, Dapper, Npgsql, and EF Core assemblies.
 - Versions and rule lists are as of `2026-12-30`.

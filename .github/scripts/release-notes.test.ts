@@ -13,6 +13,9 @@ const pkg: { readonly version: string } = JSON.parse(
   readFileSync(resolve(root, "kits/typescript/coding-kit/package.json"), "utf8"),
 );
 
+const SWIFT = "Sources/CodingKitSwift/CLI.swift";
+const CSPROJ = "src/CodingKit.Analyzers/CodingKit.Analyzers.csproj";
+
 const fixture = [
   "# Changelog",
   "",
@@ -171,7 +174,7 @@ describe(".github/scripts/release-notes.ts", () => {
       "kits/blood/v0.4.0",
       { "CHANGELOG.md": changes },
       "",
-      "Tag kits/blood/v0.4.0 is not <dir>/v<version> with a kits/blood/go.mod or one of package.blood, pyproject.toml, Cargo.toml there.\n",
+      "Tag kits/blood/v0.4.0 is not <dir>/v<version> with a kits/blood/go.mod or one of package.blood, pyproject.toml, Cargo.toml, Sources/CodingKitSwift/CLI.swift, build.gradle.kts, src/CodingKit.Analyzers/CodingKit.Analyzers.csproj there.\n",
     ],
     [
       "prints the section of the version in pyproject.toml, and not of a tool's",
@@ -270,6 +273,104 @@ describe(".github/scripts/release-notes.ts", () => {
       "",
       'kits/rust/analyzers/CHANGELOG.md has no "## 0.4.0" section.\n',
     ],
+    [
+      "prints the section of the version in CLI.swift, and not of another constant",
+      "kits/swift/analyzers/v0.4.0",
+      {
+        [SWIFT]: `let version = "0.4.1"\n\npublic enum CLI {\n  // public static let version = "0.4.1"\n  public static let version = "0.4.0"\n}\n`,
+        "CHANGELOG.md": changes,
+      },
+      "- First.\n",
+      "",
+    ],
+    [
+      "refuses a tag of another version than CLI.swift",
+      "kits/swift/analyzers/v0.4.1",
+      { [SWIFT]: 'public enum CLI {\n  public static let version = "0.4.0"\n}\n', "CHANGELOG.md": changes },
+      "",
+      `Tag v0.4.1 does not match kits/swift/analyzers/${SWIFT} version 0.4.0.\n`,
+    ],
+    [
+      "refuses a CLI.swift with no version",
+      "kits/swift/analyzers/v0.4.0",
+      { [SWIFT]: "public enum CLI {\n  public static let version = readVersion()\n}\n", "CHANGELOG.md": changes },
+      "",
+      `kits/swift/analyzers/${SWIFT} has no version.\n`,
+    ],
+    [
+      "refuses a Swift version with no section",
+      "kits/swift/analyzers/v0.4.0",
+      {
+        [SWIFT]: 'public enum CLI {\n  public static let version = "0.4.0"\n}\n',
+        "CHANGELOG.md": "## Unreleased\n\n- New.\n",
+      },
+      "",
+      'kits/swift/analyzers/CHANGELOG.md has no "## 0.4.0" section.\n',
+    ],
+    [
+      "prints the section of the version in build.gradle.kts, and not of a plugin's",
+      "kits/kotlin/analyzers/v0.4.0",
+      {
+        "build.gradle.kts":
+          'plugins {\n    kotlin("jvm") version "0.4.1"\n}\n\nversion = "0.4.0"\n\njacoco {\n    toolVersion = "0.4.1"\n}\n',
+        "CHANGELOG.md": changes,
+      },
+      "- First.\n",
+      "",
+    ],
+    [
+      "refuses a tag of another version than build.gradle.kts",
+      "kits/kotlin/analyzers/v0.4.1",
+      { "build.gradle.kts": 'version = "0.4.0"\n', "CHANGELOG.md": changes },
+      "",
+      "Tag v0.4.1 does not match kits/kotlin/analyzers/build.gradle.kts version 0.4.0.\n",
+    ],
+    [
+      "refuses a build.gradle.kts where only a block has a version",
+      "kits/kotlin/analyzers/v0.4.0",
+      { "build.gradle.kts": 'publishing {\n    version = "0.4.0"\n}\n', "CHANGELOG.md": changes },
+      "",
+      "kits/kotlin/analyzers/build.gradle.kts has no version.\n",
+    ],
+    [
+      "refuses a Kotlin version with no section",
+      "kits/kotlin/analyzers/v0.4.0",
+      { "build.gradle.kts": 'version = "0.4.0"\n', "CHANGELOG.md": "## Unreleased\n\n- New.\n" },
+      "",
+      'kits/kotlin/analyzers/CHANGELOG.md has no "## 0.4.0" section.\n',
+    ],
+    [
+      "prints the section of the version in the .csproj, and not of a package's",
+      "kits/csharp/analyzers/v0.4.0",
+      {
+        [CSPROJ]:
+          '<Project>\n  <PropertyGroup>\n    <LangVersion>0.4.1</LangVersion>\n    <Version>0.4.0</Version>\n  </PropertyGroup>\n  <ItemGroup>\n    <PackageReference Include="Kit" Version="0.4.1" />\n  </ItemGroup>\n</Project>\n',
+        "CHANGELOG.md": changes,
+      },
+      "- First.\n",
+      "",
+    ],
+    [
+      "refuses a tag of another version than the .csproj",
+      "kits/csharp/analyzers/v0.4.1",
+      { [CSPROJ]: "<Version>0.4.0</Version>\n", "CHANGELOG.md": changes },
+      "",
+      `Tag v0.4.1 does not match kits/csharp/analyzers/${CSPROJ} version 0.4.0.\n`,
+    ],
+    [
+      "refuses a .csproj where only a package has a version",
+      "kits/csharp/analyzers/v0.4.0",
+      { [CSPROJ]: '<PackageReference Include="Kit" Version="0.4.0" />\n', "CHANGELOG.md": changes },
+      "",
+      `kits/csharp/analyzers/${CSPROJ} has no version.\n`,
+    ],
+    [
+      "refuses a C# version with no section",
+      "kits/csharp/analyzers/v0.4.0",
+      { [CSPROJ]: "<Version>0.4.0</Version>\n", "CHANGELOG.md": "## Unreleased\n\n- New.\n" },
+      "",
+      'kits/csharp/analyzers/CHANGELOG.md has no "## 0.4.0" section.\n',
+    ],
   ])("package tag: %s", (_name, tag, files, stdout, stderr) => {
     const temp = mkdtempSync(join(tmpdir(), "release-notes-"));
     try {
@@ -302,10 +403,39 @@ describe(".github/scripts/release-notes.ts", () => {
       [/WolfieLeader\/coding-kit\.git --tag kits\/blood\/v([\w.-]+)/g, newest("kits/blood")],
       [/kits\/go\/analyzers\/cmd\/coding-kit@v([\w.-]+)/g, newest("kits/go/analyzers")],
       [/kits\/go\/validate@v([\w.-]+)/g, newest("kits/go/validate")],
+      [/gh release download kits\/swift\/analyzers\/v([\w.-]+)/g, newest("kits/swift/analyzers")],
+      [/gh release download kits\/kotlin\/analyzers\/v([\w.-]+)/g, newest("kits/kotlin/analyzers")],
+      [/tools\/coding-kit-kotlin-(\d[\w.-]*)\.jar/g, newest("kits/kotlin/analyzers")],
+      [/Include="coding-kit" Version="([\w.-]+)"/g, newest("kits/csharp/analyzers")],
     ];
     for (const [line, version] of installs) {
       expect(new Set(Array.from(docs.matchAll(line), (match) => match[1]))).toEqual(new Set([version]));
     }
     expect(read("kits/blood/package.blood")).toContain(`version: "${String(newest("kits/blood"))}"`);
+  });
+
+  // What the tool prints, and what a copied file asks for, are no part of the manifest that the release reads.
+  it.each([
+    ["kits/kotlin", "analyzers/src/main/kotlin/dev/codingkit/kotlin/Registry.kt", 'const val VERSION: String = "@"\n'],
+    ["kits/kotlin", "templates/Makefile", "tools/coding-kit-kotlin-@.jar\n"],
+    ["kits/csharp", "templates/Directory.Packages.props", '<PackageVersion Include="coding-kit" Version="@" />'],
+    ["kits/csharp", "decisions.yaml", 'coding-kit-analyzers: "@"\n'],
+  ])("%s/%s names the version of the newest release", (kit, file, line) => {
+    const read = (path: string) => readFileSync(resolve(root, kit, path), "utf8");
+    const version = /^## (\d+\.\d+\.\d+)$/m.exec(read("analyzers/CHANGELOG.md"))?.[1] ?? "";
+    expect(version).not.toBe("");
+    expect(read(file)).toContain(line.replace("@", version));
+  });
+
+  it.each(["swift", "kotlin", "csharp"])("prints the notes of the %s analyzers' own version", (kit) => {
+    const dir = `kits/${kit}/analyzers`;
+    const notes = readFileSync(resolve(root, dir, "CHANGELOG.md"), "utf8");
+    const version = /^## (\S+)$/m.exec(notes)?.[1] ?? "";
+    const run = spawnSync("node", [".github/scripts/release-notes.ts", `${dir}/v${version}`], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    expect(run.stderr).toBe("");
+    expect(run.stdout).toBe(releaseNotes({ tag: `v${version}`, version, changelog: notes }));
   });
 });

@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "dev.codingkit"
-version = "0.1.0"
+version = "0.6.0"
 
 repositories {
     mavenCentral()
@@ -90,6 +90,9 @@ tasks.register<Jar>("shadowJar") {
         )
     }
     from(sourceSets.main.get().output)
+    // The JAR holds Kotlin's libraries too, whose license asks that it and their notice go with them.
+    from("../../../LICENSE") { into("META-INF") }
+    from("licenses") { into("META-INF/licenses") }
     dependsOn(configurations.runtimeClasspath)
     from({
         configurations.runtimeClasspath.get()

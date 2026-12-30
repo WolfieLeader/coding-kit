@@ -1,8 +1,8 @@
 # Changelog
 
-All notable changes to the Kotlin kit (`kits/kotlin/`) and `coding-kit-kotlin` standalone analyzer are documented here.
+All notable changes to the Kotlin kit (`kits/kotlin/`) are documented in this file. The analyzers, `coding-kit-kotlin`, have [their own changelog](analyzers/CHANGELOG.md).
 
-## 0.1.0
+## 0.6.0
 
 Initial release of the Kotlin kit targeting Kotlin `2.5.0`, JDK `25` (`JVM_21` default bytecode target), Gradle `9.9.4`, AGP `9.5.3`, detekt `2.0.0-alpha.8`, ktlint `2.0.0`, Opengrep `v2.2.0`, and OSV-Scanner `v2.8.1`.
 

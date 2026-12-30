@@ -14,7 +14,7 @@ DETEKT_TASK         ?= detektMain
 DETEKT_CLASSPATH    ?=
 DETEKT_JDK_HOME     ?=
 OPENGREP_CONFIG     ?= opengrep/request-input.yaml
-CODING_KIT_JAR      ?= tools/coding-kit-kotlin-0.1.0-all.jar
+CODING_KIT_JAR      ?= tools/coding-kit-kotlin-0.6.0.jar
 CODEGEN_CMD         ?=
 CODEGEN_DIR         ?= android/generated
 GRADLE              ?= ./gradlew
@@ -77,7 +77,7 @@ coding-kit:
 	@if [ -f "$(CODING_KIT_JAR)" ]; then \
 		java -jar "$(CODING_KIT_JAR)" --profile "$(PROFILE_LC)" .; \
 	else \
-		echo "coding-kit-kotlin: $(CODING_KIT_JAR) not found; build with '(cd kits/kotlin/analyzers && gradle shadowJar)' or download a release JAR." >&2; exit 1; \
+		echo "coding-kit-kotlin: $(CODING_KIT_JAR) not found; download it from the GitHub Release coding-kit-kotlin, or build it with '(cd kits/kotlin/analyzers && gradle shadowJar)'." >&2; exit 1; \
 	fi
 
 # Runs headless Android Lint (AGP 9.5.3) for mobile and native-module profiles.

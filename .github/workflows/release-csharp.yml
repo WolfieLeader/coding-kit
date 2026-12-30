@@ -1,0 +1,327 @@
+name: Release C# package
+
+# Secretless OIDC publishing for the NuGet package `coding-kit`, the C# analyzers in `kits/csharp/analyzers`:
+# - A maintainer runs it by hand on main. The version is the one in `CodingKit.Analyzers.csproj`.
+# - `verify` refuses a version that NuGet or a tag already has, or that has no `## <version>` changelog section, then
+#   runs the C# analyzers' part of `pnpm verify --full` (`dotnet test`), with zero secrets and no cache. It packs the
+#   package, builds a project with it, and refuses a package with a secret, an env file or dependencies in it.
+# - `publish` runs in the protected `nuget` environment with `id-token: write`. It checks out the tested commit only for
+#   the installer of the pinned .NET SDK, and builds nothing. It reads the package as data, refuses each file that isn't
+#   one of its six, and pushes it with a key that NuGet gives for an hour (Trusted Publishing).
+# - `release` writes the GitHub Release `coding-kit-csharp@v<version>` from that changelog section, with the package and
+#   its `SHA256SUMS`, which creates the tag `kits/csharp/analyzers/v<version>`. It is never marked Latest: the npm
+#   package keeps it.
+# Before the first run, a maintainer does this once:
+# - On nuget.org, under Trusted Publishing, add a policy with this repository, the workflow `release-csharp.yml` and the
+#   environment `nuget`. Its scope has to allow new packages: the first run then creates `coding-kit`, with no upload by
+#   hand (https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing). It doesn't reserve the name until then.
+# - On GitHub, create the environment `nuget`, and let only `main` deploy to it. Give it the variable `NUGET_USER`: the
+#   nuget.org profile name, not the email address, of whoever made the policy.
+# GitHub lets no workflow token make a release whose commit has other workflow files than main has now. So `publish`
+# refuses when main has moved on since the run started. If main moves right after that, and `release` fails while NuGet
+# has the version, don't run it all again. A maintainer whose token has the `workflow` scope finishes it, with the
+# changelog section in a file (and `--prerelease` for a version such as 1.0.0-rc.1):
+#   gh run download <run> --name coding-kit-csharp-package --dir dist
+#   (cd dist && shasum -a 256 *.nupkg > SHA256SUMS)
+#   gh release create kits/csharp/analyzers/v<version> --target <sha> --latest=false \
+#     --title coding-kit-csharp@v<version> --notes-file <file> dist/*
+# Do the same when `publish` itself failed or timed out after NuGet took the package, which nuget.org shows. No re-run
+# gets to `release` then: a new run stops in `verify`, and `publish` can't push the same version twice.
+# Whoever runs it from another branch runs that branch's copy of this file, so the `if:` below stops mistakes. What
+# stops an attacker is the `nuget` environment, which lets only `main` deploy.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-csharp-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    name: Verify and pack the package
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Refuse any ref but main
+        run: |
+          if [ "${GITHUB_REF:-}" != "refs/heads/main" ]; then
+            echo "::error::Refusing to release from ${GITHUB_REF:-an unknown ref}: run this workflow on main."
+            exit 1
+          fi
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install pinned tools (fresh checksum-verified download)
+        run: |
+          PREFIX="$RUNNER_TEMP/tools" sh kits/repo/tools/ubuntu.sh
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+      - name: Install the .NET SDK the C# kit decides for
+        # The runner has older ones, and a test program would look for its runtime there.
+        run: |
+          PREFIX="$RUNNER_TEMP/csharp" sh kits/csharp/scripts/install-dotnet.sh
+          root=$(dirname "$(readlink -f "$RUNNER_TEMP/csharp/bin/dotnet")")
+          echo "$root" >> "$GITHUB_PATH"
+          echo "DOTNET_ROOT=$root" >> "$GITHUB_ENV"
+          echo "DOTNET_CLI_TELEMETRY_OPTOUT=1" >> "$GITHUB_ENV"
+      - name: Read the version, and check that it has changelog notes
+        id: version
+        run: |
+          version=$(sed -n 's/^ *<Version>\(.*\)<\/Version>$/\1/p' kits/csharp/analyzers/src/CodingKit.Analyzers/CodingKit.Analyzers.csproj)
+          node .github/scripts/release-notes.ts "kits/csharp/analyzers/v$version" > "$RUNNER_TEMP/notes.md"
+          # https://learn.microsoft.com/en-us/nuget/concepts/package-versioning#normalized-version-numbers
+          if [[ "$version" == *+* ]]; then
+            echo "::error::NuGet can't serve $version as it is: it drops the +build of a version."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Refuse a version that is already released
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # NuGet answers 404 for a package it doesn't have. For one it has it lists each version, in lower case:
+          # https://learn.microsoft.com/en-us/nuget/api/package-base-address-resource. No other answer is one.
+          status=$(curl --proto '=https' --tlsv1.2 --silent --show-error --retry 3 --max-time 30 --output "$RUNNER_TEMP/versions.json" --write-out '%{http_code}' \
+            "https://api.nuget.org/v3-flatcontainer/coding-kit/index.json") || true
+          taken=false
+          if [ "$status" = 200 ]; then
+            taken=$(jq --arg version "$VERSION" '[.versions[] == ($version | ascii_downcase)] | any' "$RUNNER_TEMP/versions.json")
+          elif [ "$status" != 404 ]; then
+            echo "::error::NuGet didn't say which versions of coding-kit it has (HTTP $status)."
+            exit 1
+          fi
+          if [ "$taken" != false ]; then
+            echo "::error::NuGet already has coding-kit $VERSION."
+            exit 1
+          fi
+          # For a tag that exists GitHub ignores the release's target, so the release would name another commit.
+          existing=$(git ls-remote --tags origin "refs/tags/kits/csharp/analyzers/v$VERSION")
+          if [ -n "$existing" ]; then
+            echo "::error::The tag kits/csharp/analyzers/v$VERSION already exists."
+            exit 1
+          fi
+      - name: Run this part of the full offline verification
+        run: node --run verify:full -- --part=csharp-analyzers
+      - name: Check for a clean worktree
+        if: always() && !cancelled()
+        run: test -z "$(git status --porcelain)" || { git status --porcelain; exit 1; }
+      - name: Pack and smoke-test the exact release package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          dotnet pack kits/csharp/analyzers/src/CodingKit.Analyzers -c Release --output "$RUNNER_TEMP/dist"
+          mkdir "$RUNNER_TEMP/code"
+          cd "$RUNNER_TEMP/code"
+          dotnet new classlib --name Smoke --output . --no-restore
+          rm Class1.cs
+          # With no other source, a dependency that slipped in fails here.
+          dotnet add package coding-kit --version "$VERSION" --source "$RUNNER_TEMP/dist"
+          printf 'using System.Security.Cryptography;\n\npublic static class Reset\n{\n    public static string Token() => RandomNumberGenerator.GetHexString(32);\n}\n' > Reset.cs
+          dotnet build --no-restore
+          printf 'using System;\n\npublic static class Reset\n{\n    public static string Token() => Random.Shared.Next().ToString();\n}\n' > Reset.cs
+          status=0
+          found=$(dotnet build --no-restore) || status=$?
+          if [ "$status" -ne 1 ] || [[ "$found" != *"error CK0014"* ]]; then
+            echo "::error::The installed package missed a guessable token (exit code $status): $found"
+            exit 1
+          fi
+      # What a build packs is not what git tracks, so the repository's scan doesn't see it. This runs before the upload,
+      # since whoever can read the repository can download the artifact.
+      - name: Scan the packed files for secrets (betterleaks)
+        run: |
+          mkdir "$RUNNER_TEMP/scan"
+          unzip -q "$RUNNER_TEMP"/dist/*.nupkg -d "$RUNNER_TEMP/scan"
+          cd "$RUNNER_TEMP/scan"
+          env_files=$(find . -name '.env*' ! -name '.env.example' -print)
+          if [ -n "$env_files" ]; then
+            echo "::error::The package holds an env file: ${env_files//$'\n'/ }"
+            exit 1
+          fi
+          # betterleaks passes over node_modules, so bundled dependencies would go out unread.
+          modules=$(find . -name node_modules -prune -print)
+          if [ -n "$modules" ]; then
+            echo "::error::The package holds dependencies that no scan reads: ${modules//$'\n'/ }"
+            exit 1
+          fi
+          betterleaks filesystem --no-banner --no-color --redact --no-allow-signatures \
+            --config "$GITHUB_WORKSPACE/.betterleaks.toml" .
+      - name: Upload the package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coding-kit-csharp-package
+          path: ${{ runner.temp }}/dist/*.nupkg
+          if-no-files-found: error
+          retention-days: 30 # As long as GitHub can run a failed job again.
+      - name: Upload release notes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coding-kit-csharp-release-notes
+          path: ${{ runner.temp }}/notes.md
+          if-no-files-found: error
+          retention-days: 30 # As long as GitHub can run a failed job again.
+
+  publish:
+    name: Publish coding-kit to NuGet via OIDC
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: nuget
+    permissions:
+      id-token: write # Required for NuGet OIDC Trusted Publishing.
+      contents: read # Required for actions/checkout to read the repository.
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the .NET SDK the C# kit decides for
+        # The runner has older ones, and a test program would look for its runtime there.
+        run: |
+          PREFIX="$RUNNER_TEMP/csharp" sh kits/csharp/scripts/install-dotnet.sh
+          root=$(dirname "$(readlink -f "$RUNNER_TEMP/csharp/bin/dotnet")")
+          echo "$root" >> "$GITHUB_PATH"
+          echo "DOTNET_ROOT=$root" >> "$GITHUB_ENV"
+          echo "DOTNET_CLI_TELEMETRY_OPTOUT=1" >> "$GITHUB_ENV"
+      - name: Download the package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coding-kit-csharp-package
+          path: ${{ runner.temp }}/dist
+      - name: Inspect the package as data
+        run: |
+          if [ "${GITHUB_REF:-}" != "refs/heads/main" ]; then
+            echo "::error::Refusing to publish from ${GITHUB_REF:-an unknown ref}."
+            exit 1
+          fi
+          cd "$RUNNER_TEMP/dist"
+          nupkg="coding-kit.$VERSION.nupkg"
+          found=$(find . -mindepth 1 -print)
+          if [ "$found" != "./$nupkg" ] || [ ! -f "$nupkg" ]; then
+            echo "::error::Expected exactly $nupkg, found: ${found//$'\n'/ }"
+            exit 1
+          fi
+          # MSBuild runs the `.props` and `.targets` of a package in every project that installs it. So this one holds
+          # the analyzers, the README and what NuGet itself writes, each once, and nothing else.
+          wanted=$(printf '%s\n' README.md '[Content_Types].xml' _rels/.rels analyzers/dotnet/cs/CodingKit.Analyzers.dll \
+            coding-kit.nuspec package/services/metadata/core-properties/nuget.psmdcp)
+          packed=$(unzip -Z1 "$nupkg" | LC_ALL=C sort)
+          if [ "$packed" != "$wanted" ]; then
+            changed=$(diff <(echo "$wanted") <(echo "$packed") | grep '^[<>]' || true)
+            echo "::error::Missing (<) or unexpected (>) files in the package: ${changed//$'\n'/ }"
+            exit 1
+          fi
+          # The fields of the package itself are the first ones: the description follows, and can say anything.
+          package=$(unzip -p "$nupkg" coding-kit.nuspec |
+            awk -F '[<>]' '/^ *<id>/ && !id { id = $3 } /^ *<version>/ && !version { version = $3 } END { print id " " version }')
+          if [ "$package" != "coding-kit $VERSION" ]; then
+            echo "::error::Unexpected package metadata: $package, not coding-kit $VERSION."
+            exit 1
+          fi
+          echo "Publishing $package from $nupkg." >> "$GITHUB_STEP_SUMMARY"
+      - name: Refuse to publish when main has moved on
+        run: |
+          # The `release` job couldn't make the tag then, if a workflow changed, and NuGet would already have the version.
+          head=$(git ls-remote --exit-code "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/main | cut -f1)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::error::main is at $head now, and this run tested $GITHUB_SHA. Run the workflow again on main."
+            exit 1
+          fi
+      - name: Get a NuGet key that lives for an hour
+        id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ vars.NUGET_USER }}
+      - name: Publish the package
+        run: |
+          # From an empty folder, so that no `NuGet.config` or `global.json` of the checkout has a say.
+          mkdir "$RUNNER_TEMP/push"
+          cd "$RUNNER_TEMP/push"
+          dotnet nuget push "$RUNNER_TEMP/dist/coding-kit.$VERSION.nupkg" \
+            --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+
+  release:
+    name: Write GitHub Release from changelog
+    needs: [verify, publish]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # Required to create the tag, and to create or edit its GitHub Release.
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - name: Download release notes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coding-kit-csharp-release-notes
+          path: ${{ runner.temp }}/notes
+      - name: Download the package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coding-kit-csharp-package
+          path: ${{ runner.temp }}/dist
+      - name: Check the files, and write their checksums
+        run: |
+          cd "$RUNNER_TEMP/dist"
+          built=("coding-kit.$VERSION.nupkg")
+          # The next step attaches every file in this folder.
+          found=$(find . -mindepth 1 -print | LC_ALL=C sort)
+          if [ "$found" != "$(printf './%s\n' "${built[@]}")" ]; then
+            echo "::error::Expected exactly ${built[*]}, found: ${found//$'\n'/ }"
+            exit 1
+          fi
+          # nuget.org adds its own signature to a package, so the file there has another checksum than this one.
+          shasum -a 256 "${built[@]}" > SHA256SUMS
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="kits/csharp/analyzers/v$VERSION"
+          files=("$RUNNER_TEMP"/dist/*)
+          args=(--target "$GITHUB_SHA" --latest=false --title "coding-kit-csharp@v$VERSION" --notes-file "$RUNNER_TEMP/notes/notes.md")
+          if [[ "${VERSION%%+*}" == *-* ]]; then
+            args+=(--prerelease)
+          fi
+          tag_commit() { gh api "repos/$GH_REPO/commits/tags/$tag" --jq .sha; }
+          refuse_unless_tested() {
+            if [ "$1" != "$GITHUB_SHA" ]; then
+              echo "::error::The tag $tag is at $1, not at the tested commit $GITHUB_SHA."
+              exit 1
+            fi
+          }
+          # For a tag that exists GitHub ignores the target, and somebody may have pushed one since the first job.
+          if found=$(tag_commit 2> "$RUNNER_TEMP/tag.log"); then
+            refuse_unless_tested "$found"
+          elif ! grep -qE 'HTTP (404|422)' "$RUNNER_TEMP/tag.log"; then
+            cat "$RUNNER_TEMP/tag.log"
+            echo "::error::GitHub didn't say whether it has the tag $tag."
+            exit 1
+          fi
+          # A re-run edits the release it already made instead of failing. A new one is a draft until it has its files.
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release edit "$tag" "${args[@]}"
+            gh release upload "$tag" --clobber "${files[@]}"
+          else
+            gh release create "$tag" "${args[@]}" "${files[@]}"
+          fi
+          # Asked again, because a tag can also come between the first answer and the release.
+          found=$(tag_commit)
+          refuse_unless_tested "$found"

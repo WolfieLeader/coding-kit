@@ -7,7 +7,7 @@
 
   <ItemGroup>
     <!-- Analyzers -->
-    <PackageVersion Include="CodingKit.Analyzers" Version="0.1.0" />
+    <PackageVersion Include="coding-kit" Version="0.6.0" />
     <PackageVersion Include="Meziantou.Analyzer" Version="3.0.367" />
     <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
 

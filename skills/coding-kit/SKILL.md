@@ -44,7 +44,7 @@ uv add --dev coding-kit && uv run coding-kit .                       # Python
 cargo install --locked coding-kit && cargo coding-kit .              # Rust
 ```
 
-The `Makefile` of each kit runs them in `make verify`, and says so when they aren't installed. The Swift, Kotlin and C# analyzers are in no registry yet: build them from the commit you copy, as each kit's quick start shows.
+The `Makefile` of each kit runs them in `make verify`, and says so when they aren't installed. The C# analyzers are the NuGet package `coding-kit`. The Swift and Kotlin ones are files of a GitHub Release, as each kit's quick start shows.
 
 Run each kit's checks in the verify script and in CI. Keep the copied configs as they are; to turn a rule off, edit the copy with a comment that says why.
 
