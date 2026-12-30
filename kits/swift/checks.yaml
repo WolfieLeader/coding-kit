@@ -1,0 +1,27 @@
+# The Swift kit's own Opengrep taint and pattern checks (kits/swift/opengrep/request-input.yaml).
+# Each rule has a documented severity, rationale, and tested examples in RULES.md.
+rules:
+  - rule: sql-text
+    severity: "🔴 Critical"
+    state: on
+    why: "Interpolating or concatenating values into SQL text allows an attacker to alter query structure, read unrelated tables, or delete rows."
+  - rule: shell-text
+    severity: "🔴 Critical"
+    state: on
+    why: "Passing dynamic strings to a shell through -c turns untrusted input into arbitrary command execution."
+  - rule: outbound-url
+    severity: "🟠 High"
+    state: on
+    why: "Letting request input choose the destination URL of an outbound HTTP client exposes internal services and cloud metadata endpoints."
+  - rule: file-path
+    severity: "🟠 High"
+    state: on
+    why: "Passing request input directly to filesystem APIs lets ../ sequences read or overwrite files outside the intended directory."
+  - rule: tls-verify
+    severity: "🔴 Critical"
+    state: on
+    why: "Disabling TLS certificate or hostname verification lets any network attacker intercept or tamper with traffic."
+  - rule: outbound-deadline
+    severity: "🟠 High"
+    state: on
+    why: "An outbound HTTP client or session with no explicit timeout can hang tasks, sockets, and file descriptors indefinitely on a stalled peer."

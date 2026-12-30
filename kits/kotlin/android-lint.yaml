@@ -1,0 +1,195 @@
+# Android Lint (AGP 9.5.3 / lint-checks 32.5.3) decisions for mobile and native-module profiles.
+# Every issue ID below is verified against lint-checks-32.5.3.jar.
+# Renders into profiles/mobile/lint.xml and profiles/native-module/lint.xml only.
+# Note: AGP 9.5.3 replaced legacy AllowBackup with DataExtractionRules and FullBackupContent,
+# checks cleartext network configs via InsecureBaseConfiguration, and handles WebView file access
+# defaults on API 30+ (deprecated file-access setters are banned via detekt ForbiddenMethodCall).
+agp: "9.5.3"
+lint_checks: "32.5.3"
+issues:
+  - id: TrustAllX509TrustManager
+    category: security
+    default: warning
+    severity: error
+    layers: [mobile, native-module]
+    why: "An X509TrustManager with an empty checkServerTrusted accepts any certificate and defeats TLS."
+  - id: CustomX509TrustManager
+    category: security
+    default: warning
+    severity: error
+    layers: [mobile, native-module]
+    why: "Custom X509TrustManager implementations routinely skip hostname or chain validation; use network_security_config.xml instead."
+  - id: BadHostnameVerifier
+    category: security
+    default: warning
+    severity: error
+    layers: [mobile, native-module]
+    why: "A HostnameVerifier that always returns true lets any valid certificate impersonate your backend."
+  - id: AllowAllHostnameVerifier
+    category: security
+    default: warning
+    severity: error
+    layers: [mobile, native-module]
+    why: "Using ALLOW_ALL_HOSTNAME_VERIFIER disables TLS hostname verification completely."
+  - id: InsecureBaseConfiguration
+    category: security
+    default: warning
+    severity: error
+    layers: [mobile, native-module]
+    why: "Setting cleartextTrafficPermitted=true in network_security_config.xml exposes traffic to passive interception and tampering."
+  - id: AcceptsUserCertificates
+    category: security
+    default: warning
+    severity: error
+    layers: [mobile, native-module]
+    why: "Trusting user-installed certificates in release builds weakens TLS against rogue device profiles."
+  - id: NetworkSecurityConfig
+    category: correctness
+    default: fatal
+    severity: fatal
+    layers: [mobile, native-module]
+    why: "A malformed network_security_config.xml silently drops TLS pinning and cleartext restrictions."
+  - id: UsingHttp
+    category: security
+    default: warning
+    severity: error
+    layers: [mobile, native-module]
+    why: "Downloading Gradle wrappers or repositories over plain http:// permits tampering in transit."
+  - id: DataExtractionRules
+    category: security
+    default: warning
+    severity: error
+    layers: [mobile, native-module]
+    why: "Without explicit android:dataExtractionRules (the AGP 9.5.3 successor to AllowBackup), cloud backups and device transfers can exfiltrate private app files."
+  - id: FullBackupContent
+    category: security
+    default: warning
+    severity: error
+    layers: [mobile, native-module]
+    why: "Misconfigured fullBackupContent rules leak sensitive preferences or databases into cloud backups on older Android releases."
+  - id: SetJavaScriptEnabled
+    category: security
+    default: warning
+    severity: error
+    layers: [mobile, native-module]
+    why: "Enabling JavaScript in WebView widens the XSS and bridge attack surface and requires explicit review when unavoidable."
+  - id: AddJavascriptInterface
+    category: security
+    default: warning
+    severity: error
+    layers: [mobile, native-module]
+    why: "addJavascriptInterface exposes Kotlin methods to every frame in the WebView without origin checks."
+  - id: JavascriptInterface
+    category: security
+    default: error
+    severity: error
+    layers: [mobile, native-module]
+    why: "Objects exposed to WebView must mark only intended methods with @JavascriptInterface."
+  - id: WebViewClientOnReceivedSslError
+    category: security
+    default: warning
+    severity: error
+    layers: [mobile, native-module]
+    why: "Calling handler.proceed() in onReceivedSslError accepts invalid TLS certificates inside WebView."
+  - id: ExportedReceiver
+    category: security
+    default: warning
+    severity: error
+    layers: [mobile, native-module]
+    why: "An exported BroadcastReceiver without a permission lets any app on the device send forged broadcasts."
+  - id: ExportedService
+    category: security
+    default: warning
+    severity: error
+    layers: [mobile, native-module]
+    why: "An exported Service without a permission lets untrusted apps bind or start privileged background work."
+  - id: ExportedContentProvider
+    category: security
+    default: warning
+    severity: error
+    layers: [mobile, native-module]
+    why: "An exported ContentProvider without permissions exposes private app tables and files to other apps."
+  - id: ExportedPreferenceActivity
+    category: security
+    default: warning
+    severity: error
+    layers: [mobile, native-module]
+    why: "An exported PreferenceActivity can load arbitrary fragments chosen by an untrusted caller."
+  - id: IntentFilterExportedReceiver
+    category: security
+    default: warning
+    severity: error
+    layers: [mobile, native-module]
+    why: "Components with intent filters must declare android:exported explicitly on Android 12+."
+  - id: UnspecifiedImmutableFlag
+    category: security
+    default: fatal
+    severity: fatal
+    layers: [mobile, native-module]
+    why: "PendingIntent calls on Android 12+ crash without FLAG_IMMUTABLE or FLAG_MUTABLE."
+  - id: MutableImplicitPendingIntent
+    category: security
+    default: error
+    severity: error
+    layers: [mobile, native-module]
+    why: "A mutable implicit PendingIntent lets another app hijack the target component and read attached extras."
+  - id: UnsafeIntentLaunch
+    category: security
+    default: warning
+    severity: error
+    layers: [mobile, native-module]
+    why: "Relaunching an unvalidated nested Intent from extras lets external apps reach unexported components."
+  - id: UnsafeImplicitIntentLaunch
+    category: security
+    default: error
+    severity: error
+    layers: [mobile, native-module]
+    why: "Implicit intents targeting unexported components fail on Android 14+ and risk unintended interception."
+  - id: HardcodedDebugMode
+    category: security
+    default: fatal
+    severity: fatal
+    layers: [mobile, native-module]
+    why: "Hardcoding android:debuggable=true in AndroidManifest.xml overrides release build types and ships a debuggable APK."
+  - id: WorldReadableFiles
+    category: security
+    default: warning
+    severity: error
+    layers: [mobile, native-module]
+    why: "MODE_WORLD_READABLE exposes private app files to every other process and throws SecurityException on modern Android."
+  - id: SetWorldWritable
+    category: security
+    default: warning
+    severity: error
+    layers: [mobile, native-module]
+    why: "Calling File.setWritable(true, false) lets other apps tamper with private app files."
+  - id: StaticFieldLeak
+    category: performance
+    default: warning
+    severity: error
+    layers: [mobile, native-module]
+    why: "Storing an Activity, View, or non-application Context in a static field or companion object leaks the entire Activity graph."
+  - id: NewApi
+    category: correctness
+    default: error
+    severity: error
+    layers: [mobile, native-module]
+    why: "Calling an Android SDK API newer than minSdk without an SDK_INT guard crashes older devices at runtime."
+  - id: MissingPermission
+    category: correctness
+    default: error
+    severity: error
+    layers: [mobile, native-module]
+    why: "Calling a permission-protected Android API without declaring or checking the permission throws SecurityException."
+  - id: Recycle
+    category: performance
+    default: warning
+    severity: error
+    layers: [mobile, native-module]
+    why: "Failing to close or recycle Cursor, TypedArray, Parcel, or VelocityTracker instances leaks native handles and memory."
+  - id: LogConditional
+    category: performance
+    default: ignore
+    severity: ignore
+    layers: [mobile, native-module]
+    why: "Wrapping every log line in BuildConfig.DEBUG is noisy in Kotlin; strip debug android.util.Log calls in release builds via R8 -assumenosideeffects."

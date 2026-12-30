@@ -1,0 +1,30 @@
+{
+  "profile": "native-module",
+  "swift": "6.4.4",
+  "swiftlint": "0.65.1",
+  "swift_format": "604.0.0",
+  "opengrep": true,
+  "apple_config_check": true,
+  "codegen_diff_check": true,
+  "analyzer_rules": [
+    "bounded-read",
+    "check-answer",
+    "cipher-nonce",
+    "fail-open",
+    "failable-tests",
+    "guessable-token",
+    "invisible-characters",
+    "mobile-insecure-storage",
+    "mobile-keychain-accessibility",
+    "native-bridge-sync-blocking",
+    "native-bridge-ui-thread",
+    "password-hash",
+    "plain-http",
+    "safe-logs",
+    "secret-compare",
+    "telemetry-keys",
+    "test-clock",
+    "token-check",
+    "weak-crypto"
+  ]
+}

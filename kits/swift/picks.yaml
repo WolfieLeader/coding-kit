@@ -1,0 +1,141 @@
+# One pick per job for the Swift kit.
+#
+# Custom rules render into profiles/*/.swiftlint.yml (custom_rules) for the profiles listed
+# in layers, and every pick renders into STACK.md. Every ban message names the pick and
+# states a factual reason.
+picks:
+  - id: http-server
+    job: HTTP server
+    use: Hummingbird 2 (`hummingbird-project/hummingbird`) with `swift-http-types` and `swift-service-lifecycle`
+    why: Hummingbird 2 targets Swift 6 concurrency directly, adopts `swift-http-types` and `ServiceGroup` graceful shutdown, and compiles with strict memory safety while Vapor 5 remains in beta.
+    avoid:
+      - Vapor 4 (no `swift-http-types` or `ServiceLifecycle` integration)
+      - Vapor 5 beta (prerelease API)
+    layers: [service]
+
+  - id: foundation-subset
+    job: Core Foundation types
+    use: "`FoundationEssentials` on Linux and server targets (`FoundationNetworking` only if needed)"
+    why: "`FoundationEssentials` is pure Swift and avoids pulling legacy Objective-C/XML/networking baggage into Linux server binaries."
+    layers: [service, library, cli]
+
+  - id: outbound-http-server
+    job: Outbound HTTP client (server)
+    use: "`AsyncHTTPClient` (`swift-server/async-http-client`) with explicit `timeout` and `HTTPClient.Configuration`"
+    why: "`URLSession.shared` uses a 7-day resource timeout, carries no delegate or custom pool limits, and drags in `FoundationNetworking` / libcurl on Linux; enforced by Opengrep `outbound-deadline`."
+    avoid:
+      - "`URLSession.shared`"
+    layers: [service]
+
+  - id: outbound-http-apple
+    job: Outbound HTTP client (Apple platforms)
+    use: "`URLSession(configuration:)` with explicit `timeoutIntervalForRequest` and `timeoutIntervalForResource`"
+    why: "`URLSessionConfiguration.default` sets a 7-day `timeoutIntervalForResource`, and a session retains its delegate strongly until invalidated."
+    layers: [mobile, native-module]
+
+  - id: structured-logging
+    job: Structured logging
+    use: "`swift-log` (`apple/swift-log`) on servers/libraries, `os.Logger` with `OSLogPrivacy` on Apple platforms"
+    why: "`print()` writes unstructured stdout with no log levels, metadata, or Apple `OSLogPrivacy` redaction."
+    avoid:
+      - "`print(...)`"
+      - "`debugPrint(...)`"
+    custom_rules:
+      - id: no_print
+        name: No print()
+        regex: '(?<!\.)\b(?:print|debugPrint)\s*\('
+        match_kinds:
+          - identifier
+        message: "Use swift-log (server/library) or os.Logger (Apple platforms) instead of print()."
+        severity: error
+    layers: [service, mobile, native-module, library]
+
+  - id: process-lifecycle
+    job: Process shutdown and error propagation
+    use: "`ServiceGroup` (`swift-service-lifecycle`) in services and typed `throws` in libraries/apps"
+    why: "`exit(...)` terminates the process immediately without draining active requests, running `defer` blocks, or flushing telemetry."
+    avoid:
+      - "`exit(...)`"
+      - "`Darwin.exit(...)`"
+      - "`Glibc.exit(...)`"
+    custom_rules:
+      - id: no_process_exit
+        name: No process exit()
+        regex: '(?:\b(?:Darwin|Glibc|Foundation)\.|(?<!\.))\bexit\s*\('
+        match_kinds:
+          - identifier
+        message: "Propagate errors or trigger ServiceGroup graceful shutdown instead of calling exit()."
+        severity: error
+    layers: [service, mobile, native-module, library]
+
+  - id: library-traps
+    job: Recoverable errors in libraries
+    use: Typed `throws` or `preconditionFailure(...)` for programmer invariants
+    why: "`fatalError(...)` crashes host apps and services unconditionally; libraries should throw errors for runtime failures and reserve `preconditionFailure` for unreachable programmer invariants."
+    avoid:
+      - "`fatalError(...)`"
+    custom_rules:
+      - id: no_fatal_error
+        name: No fatalError() in libraries
+        regex: '(?<!\.)\bfatalError\s*\('
+        match_kinds:
+          - identifier
+        message: "Throw an error or use preconditionFailure() for violated caller invariants instead of fatalError() in libraries."
+        severity: error
+    layers: [library]
+
+  - id: cryptography
+    job: Cryptographic hashing, AEAD, and randomness
+    use: "`swift-crypto` / Apple `CryptoKit` (`SHA256`, `HMAC`, `AES.GCM`, `ChaChaPoly`, `SystemRandomNumberGenerator` / `SecRandomCopyBytes`)"
+    why: "`Insecure.MD5`, `Insecure.SHA1`, CommonCrypto `CC_MD5`/`CC_SHA1`, and non-CSPRNG generators break integrity and credential security."
+    avoid:
+      - "`Insecure.MD5`"
+      - "`Insecure.SHA1`"
+      - "`CC_MD5` / `CC_SHA1`"
+      - "`arc4random` / `drand48`"
+    layers: [service, mobile, native-module, library, cli]
+
+  - id: postgres-client
+    job: PostgreSQL client
+    use: "`postgres-nio` (`PostgresQuery` string-literal interpolation bindings and `tls = .require(...)`)"
+    why: "`PostgresQuery` turns interpolations in string literals into bind parameters automatically, whereas `init(unsafeSQL:)` accepts raw SQL text and default `.prefer` TLS permits downgrade."
+    avoid:
+      - "`PostgresQuery(unsafeSQL: ...)`"
+      - "`tls: .prefer(...)` in production"
+    layers: [service]
+
+  - id: mobile-database
+    job: Local SQLite database (mobile)
+    use: "`GRDB.swift` with parameterized `SQLRequest` or typed query interface"
+    why: "Parameterized `SQLRequest` prevents SQL injection and enforces explicit column selection, `WHERE` clauses, and transaction-scoped `db` handles."
+    layers: [mobile]
+
+  - id: device-secrets
+    job: Device credential storage
+    use: "Keychain (`SecItemAdd`) with `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` or `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (and `kSecUseDataProtectionKeychain` on macOS)"
+    why: "`UserDefaults` writes unencrypted plist files on disk, and `kSecAttrAccessibleAlways*` was deprecated in iOS 12 / macOS 10.14."
+    avoid:
+      - "`UserDefaults` for secrets or tokens"
+      - "`kSecAttrAccessibleAlways` / `kSecAttrAccessibleAlwaysThisDeviceOnly`"
+    layers: [mobile, native-module]
+
+  - id: native-bridge
+    job: React Native Swift bridges
+    use: "Expo Modules API (`AsyncFunction`, `@MainActor`) or Nitro Modules (`nitrogen` typed `Hybrid<Name>Spec` + `Promise.async`)"
+    why: "Synchronous bridge calls execute on the JS thread, unguarded UIKit mutations race the main thread, and double-settled Nitro promises call `fatalError` even in release builds."
+    avoid:
+      - "Blocking I/O or `DispatchQueue.main.sync` in synchronous bridge functions"
+      - "Deprecated `RCTBridgeModule.bridge` and `methodQueue`"
+    layers: [native-module]
+
+  - id: cli-parsing
+    job: Command-line parsing and process execution
+    use: "`swift-argument-parser` (`apple/swift-argument-parser` 1.8.2) and Swift `Subprocess` 1.0"
+    why: "CLI tools intentionally write to stdout (`print`, `FileHandle.standardOutput`), return exit codes (`exit`), spawn child processes, and talk to local `http://127.0.0.1` servers."
+    layers: [cli]
+
+  - id: testing
+    job: Unit and integration testing
+    use: "Swift Testing (`@Test`, `#expect`, `#require`, bundled with Swift 6.4.4); `XCTest` for UI/performance tests"
+    why: "Swift Testing provides parameterized parallel tests, clear failure diagnostics, and full Linux/macOS parity in the Swift 6.4 toolchain."
+    layers: [service, mobile, native-module, library, cli]

@@ -1,0 +1,296 @@
+# First-party Roslyn analyzers shipped in CodingKit.Analyzers (CK0000-CK0034).
+# Every rule fills a real gap beside NetAnalyzers (CA*), Meziantou.Analyzer (MA*),
+# ASP.NET Core (ASP*), EF Core (EF*), and BannedApiAnalyzers (RS0030) and
+# leaves a mistake to the upstream rule that already reports it.
+package: "CodingKit.Analyzers"
+version: "0.1.0"
+rules:
+  - id: CK0000
+    name: invisible-characters
+    invariant: invisible-characters
+    category: Security
+    severity: error
+    level: "🔴 Critical"
+    replaces: [MA0243]
+    why: "Invisible Unicode characters (BiDi overrides, zero-width spaces, Hangul fillers, Unicode tags, stacked variation selectors) hide logic in source, comments, and identifiers; MA0243 is disabled so CK0000 is the single full-source owner."
+
+  - id: CK0001
+    name: sql-text
+    invariant: sql-text
+    category: Security
+    severity: error
+    level: "🔴 Critical"
+    replaces: [CA3001]
+    why: "Interpolating or concatenating values into the SQL text of a Dapper call enables SQL injection; CA2100 owns ADO.NET command text, and EF1002 and EF1003 own EF Core raw SQL."
+
+  - id: CK0002
+    name: shell-text
+    invariant: shell-text
+    category: Security
+    severity: error
+    level: "🔴 Critical"
+    replaces: [CA3006]
+    why: "Passing dynamic strings to sh -c, bash -lc, cmd /c, or powershell -Command turns input into shell code even when UseShellExecute is false beside MA0161-MA0163."
+
+  - id: CK0003
+    name: outbound-url
+    invariant: outbound-url
+    category: Security
+    severity: error
+    level: "🟠 High"
+    why: "Forwarding request input as the destination URL of HttpClient exposes cloud metadata endpoints and internal services to SSRF."
+
+  - id: CK0004
+    name: file-path
+    invariant: file-path
+    category: Security
+    severity: error
+    level: "🟠 High"
+    replaces: [CA3003]
+    why: "Joining request input to a filesystem path lets ../ escape the root directory in Minimal APIs and controllers beside CA5389 while disabling slow CA3003."
+
+  - id: CK0005
+    name: code-from-input
+    invariant: code-from-input
+    category: Security
+    severity: error
+    level: "🔴 Critical"
+    replaces: [CA3011]
+    why: "Passing request input to Roslyn scripting, Assembly.LoadFrom, Type.GetType, or runtime template engines lets callers run arbitrary code beside CA2300-CA2330."
+
+  - id: CK0006
+    name: error-text
+    invariant: error-text
+    category: Security
+    severity: error
+    level: "🟠 High"
+    replaces: [CA3004]
+    why: "Returning Exception.Message, Exception.ToString(), or stack traces in HTTP 5xx responses leaks schema names, hosts, and internals; disable legacy CA3004."
+
+  - id: CK0007
+    name: server-html
+    invariant: server-html
+    category: Security
+    severity: error
+    level: "🔴 Critical"
+    replaces: [CA3002]
+    why: "Writing unescaped dynamic values into text/html responses, HtmlString, or MarkupString enables XSS; disable legacy CA3002."
+
+  - id: CK0008
+    name: redirect-target
+    invariant: redirect-target
+    category: Security
+    severity: error
+    level: "🟠 High"
+    replaces: [CA3007]
+    why: "Redirecting to an unvalidated request target or checking only StartsWith(\"/\") opens phishing redirects including /\\evil.example; disable legacy CA3007."
+
+  - id: CK0009
+    name: session-cookie
+    invariant: session-cookie
+    category: Security
+    severity: error
+    level: "🟠 High"
+    replaces: [CA5382, CA5383, CA5396]
+    why: "Session and auth cookies must set HttpOnly, Secure, and SameSite=Lax or Strict together; disable partial CA5382, CA5383, and CA5396."
+
+  - id: CK0010
+    name: check-answer
+    invariant: check-answer
+    category: Security
+    severity: error
+    level: "🔴 Critical"
+    why: "Discarding the bool result of CryptographicOperations.FixedTimeEquals or signature and auth verification calls silently bypasses the check beside CA1806, MA0060, and MA0134."
+
+  - id: CK0011
+    name: cipher-nonce
+    invariant: cipher-nonce
+    category: Security
+    severity: error
+    level: "🔴 Critical"
+    why: "Reusing a zero, constant, or static nonce in AesGcm or ChaCha20Poly1305 breaks confidentiality and authenticity."
+
+  - id: CK0012
+    name: password-hash
+    invariant: password-hash
+    category: Security
+    severity: error
+    level: "🔴 Critical"
+    why: "Hashing passwords or short OTP passcodes with fast SHA-256 or SHA-512 lets attackers brute-force leaked digests at billions of guesses per second."
+
+  - id: CK0013
+    name: safe-logs
+    invariant: safe-logs
+    category: Security
+    severity: error
+    level: "🟠 High"
+    why: "Logging unannotated secrets, request headers, raw query URLs, request bodies, or environment dictionaries leaks working credentials beside MA0153 and CA2254."
+
+  - id: CK0014
+    name: guessable-token
+    invariant: guessable-token
+    category: Security
+    severity: error
+    level: "🔴 Critical"
+    replaces: [CA5394]
+    why: "Generating security tokens, keys, nonces, salts, or reset codes with System.Random is predictable; CA5394 is disabled globally so non-security randomness stays noise-free."
+
+  - id: CK0015
+    name: secret-compare
+    invariant: secret-compare
+    category: Security
+    severity: error
+    level: "🟠 High"
+    why: "Comparing secrets, tokens, passwords, or HMAC digests with ==, string.Equals, or SequenceEqual leaks bytes via timing; use CryptographicOperations.FixedTimeEquals."
+
+  - id: CK0016
+    name: token-check
+    invariant: token-check
+    category: Security
+    severity: error
+    level: "🔴 Critical"
+    why: "Reading JWT claims with ReadJwtToken or ReadJsonWebToken without signature verification, or issuing tokens without Expires, undermines authentication beside CA5404 and CA5405."
+
+  - id: CK0017
+    name: outbound-deadline
+    invariant: outbound-deadline
+    category: Reliability
+    severity: warning
+    level: "🟠 High"
+    why: "Outbound HttpClient instances with Timeout.InfiniteTimeSpan, zero timeout, or default unconfigured clients without resilience handlers can stall requests indefinitely."
+
+  - id: CK0018
+    name: bounded-read
+    invariant: bounded-read
+    category: Security
+    severity: error
+    level: "🟠 High"
+    why: "Unbounded decompression of GZipStream, BrotliStream, DeflateStream, ZLibStream, or ZstandardStream, or disabling request size limits with [DisableRequestSizeLimit], enables memory exhaustion."
+
+  - id: CK0019
+    name: secret-answer
+    invariant: secret-answer
+    category: Security
+    severity: error
+    level: "🔴 Critical"
+    why: "Returning bare secrets or objects containing password or password hash fields in HTTP responses exposes credentials to callers."
+
+  - id: CK0020
+    name: fail-open
+    invariant: fail-open
+    category: Security
+    severity: error
+    level: "🔴 Critical"
+    why: "Returning true or swallowing exceptions and continuing after a failed authentication, authorization, signature, or rate-limit check lets attackers bypass security by triggering errors."
+
+  - id: CK0021
+    name: known-origin
+    invariant: known-origin
+    category: Security
+    severity: error
+    level: "🟠 High"
+    why: "Suffix checks without a leading dot on a parsed host or CORS policies using SetIsOriginAllowed(_ => true) or AllowAnyOrigin with AllowCredentials trust attacker-controlled origins."
+
+  - id: CK0022
+    name: own-address
+    invariant: own-address
+    category: Security
+    severity: error
+    level: "🟠 High"
+    why: "Constructing password-reset or callback URLs from Request.Host or X-Forwarded-Host without an allowlist lets attackers hijack links via Host header injection."
+
+  - id: CK0023
+    name: shared-cache
+    invariant: shared-cache
+    category: Security
+    severity: error
+    level: "🟠 High"
+    why: "Setting public, s-maxage, or CDN cache headers on responses that depend on cookies, Authorization, or HttpContext.User leaks one visitor's data to the next."
+
+  - id: CK0024
+    name: websocket-origin
+    invariant: websocket-origin
+    category: Security
+    severity: error
+    level: "🟠 High"
+    why: "Accepting WebSocket upgrades without validating the Origin header or with wildcard AllowedOrigins permits cross-site WebSocket hijacking."
+
+  - id: CK0025
+    name: plain-http
+    invariant: plain-http
+    category: Security
+    severity: warning
+    level: "🟠 High"
+    why: "Hardcoded http:// or ws:// URLs to non-loopback, non-cluster hosts transmit credentials and payloads in cleartext."
+
+  - id: CK0026
+    name: stop-signal
+    invariant: stop-signal
+    category: Reliability
+    severity: warning
+    level: "🟡 Medium"
+    why: "Handling SIGINT or Console.CancelKeyPress without also handling SIGTERM leaves services killed mid-request during container and orchestrator rollouts."
+
+  - id: CK0027
+    name: telemetry-keys
+    invariant: telemetry-keys
+    category: Security
+    severity: warning
+    level: "🟠 High"
+    why: "Personal data and secrets on OpenTelemetry Activity tags leak sensitive data, and high-cardinality IDs on Meter metric tags explode time-series cardinality."
+
+  - id: CK0028
+    name: failable-tests
+    invariant: failable-tests
+    category: Reliability
+    severity: warning
+    level: "🟡 Medium"
+    why: "Empty tests, constant-vs-constant assertions, or tests that invoke code without asserting anything pass even when behavior breaks."
+
+  - id: CK0029
+    name: test-clock
+    invariant: test-clock
+    category: Reliability
+    severity: warning
+    level: "🟡 Medium"
+    why: "Fixed Thread.Sleep, Task.Delay, or PeriodicTimer waits in tests create flakiness and slow test suites; use FakeTimeProvider or condition polling instead."
+
+  - id: CK0030
+    name: select-columns
+    invariant: select-columns
+    category: Performance
+    severity: warning
+    level: "🟡 Medium"
+    why: "SELECT * and RETURNING * transfer unnecessary columns and silently pull newly added sensitive columns such as password_hash."
+
+  - id: CK0031
+    name: write-needs-where
+    invariant: write-needs-where
+    category: Reliability
+    severity: error
+    level: "🟠 High"
+    why: "SQL UPDATE or DELETE without WHERE, and EF Core DbSet.ExecuteDeleteAsync or ExecuteUpdateAsync without .Where(...), unintentionally mutates every row in the table."
+
+  - id: CK0032
+    name: transaction-handle
+    invariant: transaction-handle
+    category: Reliability
+    severity: error
+    level: "🟠 High"
+    why: "A command from the data source, another connection, or a connection that needs its transaction set runs outside the active transaction, so a rollback keeps its write and a small pool can deadlock; Npgsql and SQLite commands on the same connection join the transaction and stay clean."
+
+  - id: CK0033
+    name: stale-write
+    invariant: stale-write
+    category: Reliability
+    severity: warning
+    level: "🟠 High"
+    why: "Reading a numeric balance or counter and writing back an arithmetic modification in a separate UPDATE without FOR UPDATE or optimistic concurrency loses concurrent updates."
+
+  - id: CK0034
+    name: pooled-session
+    invariant: pooled-session
+    category: Reliability
+    severity: error
+    level: "🟠 High"
+    why: "Session-scoped PostgreSQL SET, set_config(..., false), pg_advisory_lock, and LISTEN leak state across pooled connections."

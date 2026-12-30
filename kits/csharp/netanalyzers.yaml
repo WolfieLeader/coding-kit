@@ -1,0 +1,1674 @@
+# Every individual C# rule of Microsoft.CodeAnalysis.NetAnalyzers 11.0.101, explicitly decided.
+# Matches testdata/rules/netanalyzers.txt (324 CA rules). Generated profiles enforce these severities in .editorconfig.
+netanalyzers: "11.0.101"
+rules:
+  - id: CA1000
+    category: Design
+    default: silent
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Do not declare static members on generic types."
+  - id: CA1001
+    category: Design
+    default: silent
+    severity: warning
+    why: "High-signal design check enforced as warning: Types that own disposable fields should be disposable."
+  - id: CA1002
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Do not expose generic lists."
+  - id: CA1003
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Use generic event handler instances."
+  - id: CA1005
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Avoid excessive parameters on generic types."
+  - id: CA1008
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Enums should have zero value."
+  - id: CA1010
+    category: Design
+    default: silent
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Generic interface should also be implemented."
+  - id: CA1012
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Abstract types should not have public constructors."
+  - id: CA1014
+    category: Design
+    default: none
+    severity: none
+    why: "Disabled because CLSCompliantAttribute targets legacy multi-language .NET Framework interop."
+  - id: CA1016
+    category: Design
+    default: suggestion
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Mark assemblies with assembly version."
+  - id: CA1017
+    category: Design
+    default: none
+    severity: none
+    why: "Disabled because ComVisibleAttribute targets Windows COM interop outside modern cross-platform .NET."
+  - id: CA1018
+    category: Design
+    default: suggestion
+    severity: warning
+    why: "High-signal design check enforced as warning: Mark attributes with AttributeUsageAttribute."
+  - id: CA1019
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Define accessors for attribute arguments."
+  - id: CA1021
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Avoid out parameters."
+  - id: CA1024
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Use properties where appropriate."
+  - id: CA1027
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Mark enums with FlagsAttribute."
+  - id: CA1028
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Enum Storage should be Int32."
+  - id: CA1030
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Use events where appropriate."
+  - id: CA1031
+    category: Design
+    default: none
+    severity: warning
+    why: "Catching broad System.Exception hides unexpected failures unless explicitly handled at a top-level boundary."
+  - id: CA1032
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Implement standard exception constructors."
+  - id: CA1033
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Interface methods should be callable by child types."
+  - id: CA1034
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Nested types should not be visible."
+  - id: CA1036
+    category: Design
+    default: silent
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Override methods on comparable types."
+  - id: CA1040
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Avoid empty interfaces."
+  - id: CA1041
+    category: Design
+    default: suggestion
+    severity: warning
+    why: "High-signal design check enforced as warning: Provide ObsoleteAttribute message."
+  - id: CA1043
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Use Integral Or String Argument For Indexers."
+  - id: CA1044
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Properties should not be write only."
+  - id: CA1045
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Do not pass types by reference."
+  - id: CA1046
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Do not overload equality operator on reference types."
+  - id: CA1050
+    category: Design
+    default: suggestion
+    severity: warning
+    why: "High-signal design check enforced as warning: Declare types in namespaces."
+  - id: CA1051
+    category: Design
+    default: silent
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Do not declare visible instance fields."
+  - id: CA1052
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Static holder types should be Static or NotInheritable."
+  - id: CA1054
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: URI-like parameters should not be strings."
+  - id: CA1055
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: URI-like return values should not be strings."
+  - id: CA1056
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: URI-like properties should not be strings."
+  - id: CA1058
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Types should not extend certain base types."
+  - id: CA1060
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Move pinvokes to native methods class."
+  - id: CA1061
+    category: Design
+    default: suggestion
+    severity: warning
+    why: "High-signal design check enforced as warning: Do not hide base class methods."
+  - id: CA1062
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Validate arguments of public methods."
+  - id: CA1063
+    category: Design
+    default: none
+    severity: warning
+    why: "High-signal design check enforced as warning: Implement IDisposable Correctly."
+  - id: CA1064
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Exceptions should be public."
+  - id: CA1065
+    category: Design
+    default: none
+    severity: warning
+    why: "High-signal design check enforced as warning: Do not raise exceptions in unexpected locations."
+  - id: CA1066
+    category: Design
+    default: none
+    severity: warning
+    why: "High-signal design check enforced as warning: Implement IEquatable when overriding Object.Equals."
+  - id: CA1067
+    category: Design
+    default: suggestion
+    severity: warning
+    why: "High-signal design check enforced as warning: Override Object.Equals(object) when implementing IEquatable<T>."
+  - id: CA1068
+    category: Design
+    default: suggestion
+    severity: warning
+    why: "High-signal design check enforced as warning: CancellationToken parameters must come last."
+  - id: CA1069
+    category: Design
+    default: suggestion
+    severity: warning
+    why: "High-signal design check enforced as warning: Enums values should not be duplicated."
+  - id: CA1070
+    category: Design
+    default: suggestion
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Do not declare event fields as virtual."
+  - id: CA1200
+    category: Documentation
+    default: silent
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Avoid using cref tags with a prefix."
+  - id: CA1303
+    category: Globalization
+    default: none
+    severity: none
+    why: "Disabled because backend services, CLIs, and libraries do not require localized .resx resource tables for log or error literals."
+  - id: CA1304
+    category: Globalization
+    default: silent
+    severity: warning
+    why: "High-signal globalization check enforced as warning: Specify CultureInfo."
+  - id: CA1305
+    category: Globalization
+    default: silent
+    severity: warning
+    why: "High-signal globalization check enforced as warning: Specify IFormatProvider."
+  - id: CA1307
+    category: Globalization
+    default: none
+    severity: warning
+    why: "High-signal globalization check enforced as warning: Specify StringComparison for clarity."
+  - id: CA1308
+    category: Globalization
+    default: none
+    severity: none
+    why: "Disabled because lowercase normalization is standard for HTTP headers, JSON keys, URLs, and identifiers."
+  - id: CA1309
+    category: Globalization
+    default: silent
+    severity: warning
+    why: "High-signal globalization check enforced as warning: Use ordinal string comparison."
+  - id: CA1310
+    category: Globalization
+    default: silent
+    severity: warning
+    why: "High-signal globalization check enforced as warning: Specify StringComparison for correctness."
+  - id: CA1311
+    category: Globalization
+    default: silent
+    severity: warning
+    why: "High-signal globalization check enforced as warning: Specify a culture or use an invariant version."
+  - id: CA1401
+    category: Interoperability
+    default: suggestion
+    severity: warning
+    why: "High-signal interoperability check enforced as warning: P/Invokes should not be visible."
+  - id: CA1416
+    category: Interoperability
+    default: warning
+    severity: warning
+    why: "High-signal interoperability check enforced as warning: Validate platform compatibility."
+  - id: CA1417
+    category: Interoperability
+    default: warning
+    severity: warning
+    why: "High-signal interoperability check enforced as warning: Do not use 'OutAttribute' on string parameters for P/Invokes."
+  - id: CA1418
+    category: Interoperability
+    default: warning
+    severity: warning
+    why: "High-signal interoperability check enforced as warning: Use valid platform string."
+  - id: CA1419
+    category: Interoperability
+    default: suggestion
+    severity: warning
+    why: "High-signal interoperability check enforced as warning: Provide a parameterless constructor that is as visible as the containing type for concrete types derived from 'System.Runtime.InteropServices.SafeHandle'."
+  - id: CA1420
+    category: Interoperability
+    default: warning
+    severity: warning
+    why: "High-signal interoperability check enforced as warning: Property, type, or attribute requires runtime marshalling."
+  - id: CA1421
+    category: Interoperability
+    default: suggestion
+    severity: warning
+    why: "High-signal interoperability check enforced as warning: This method uses runtime marshalling even when the 'DisableRuntimeMarshallingAttribute' is applied."
+  - id: CA1422
+    category: Interoperability
+    default: warning
+    severity: warning
+    why: "High-signal interoperability check enforced as warning: Validate platform compatibility."
+  - id: CA1501
+    category: Maintainability
+    default: none
+    severity: none
+    why: "Disabled because fixed inheritance depth thresholds add noise without catching correctness bugs."
+  - id: CA1502
+    category: Maintainability
+    default: none
+    severity: none
+    why: "Disabled because static cyclomatic complexity thresholds add churn without catching concrete defects."
+  - id: CA1505
+    category: Maintainability
+    default: none
+    severity: none
+    why: "Disabled because composite maintainability index thresholds are noisy across generated and domain code."
+  - id: CA1506
+    category: Maintainability
+    default: none
+    severity: none
+    why: "Disabled because static class coupling thresholds fire on composition roots and DI registration methods."
+  - id: CA1507
+    category: Maintainability
+    default: suggestion
+    severity: warning
+    why: "High-signal maintainability check enforced as warning: Use nameof to express symbol names."
+  - id: CA1508
+    category: Maintainability
+    default: none
+    severity: warning
+    why: "High-signal maintainability check enforced as warning: Avoid dead conditional code."
+  - id: CA1509
+    category: Maintainability
+    default: none
+    severity: none
+    why: "Disabled because code metrics specification files are not used by this kit."
+  - id: CA1510
+    category: Maintainability
+    default: suggestion
+    severity: warning
+    why: "High-signal maintainability check enforced as warning: Use ArgumentNullException throw helper."
+  - id: CA1511
+    category: Maintainability
+    default: suggestion
+    severity: warning
+    why: "High-signal maintainability check enforced as warning: Use ArgumentException throw helper."
+  - id: CA1512
+    category: Maintainability
+    default: suggestion
+    severity: warning
+    why: "High-signal maintainability check enforced as warning: Use ArgumentOutOfRangeException throw helper."
+  - id: CA1513
+    category: Maintainability
+    default: suggestion
+    severity: warning
+    why: "High-signal maintainability check enforced as warning: Use ObjectDisposedException throw helper."
+  - id: CA1514
+    category: Maintainability
+    default: suggestion
+    severity: warning
+    why: "High-signal maintainability check enforced as warning: Avoid redundant length argument."
+  - id: CA1515
+    category: Maintainability
+    default: none
+    severity: none
+    why: "Disabled because Minimal API Program classes, endpoint DTOs, and test-visible types are often intentionally public."
+  - id: CA1516
+    category: Maintainability
+    default: suggestion
+    severity: warning
+    why: "High-signal maintainability check enforced as warning: Use cross-platform intrinsics."
+  - id: CA1517
+    category: Maintainability
+    default: suggestion
+    severity: warning
+    why: "High-signal maintainability check enforced as warning: Use 'ReadOnlySpan<T>' or 'ReadOnlyMemory<T>' instead of 'Span<T>' or 'Memory<T>'."
+  - id: CA1700
+    category: Naming
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Do not name enum values 'Reserved'."
+  - id: CA1707
+    category: Naming
+    default: silent
+    severity: none
+    why: "Disabled because underscores are idiomatic in test method names and protocol constants."
+  - id: CA1708
+    category: Naming
+    default: silent
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Identifiers should differ by more than case."
+  - id: CA1710
+    category: Naming
+    default: silent
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Identifiers should have correct suffix."
+  - id: CA1711
+    category: Naming
+    default: silent
+    severity: none
+    why: "Disabled because domain names ending in Delegate, EventHandler, or Flags are frequently valid in application code."
+  - id: CA1712
+    category: Naming
+    default: silent
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Do not prefix enum values with type name."
+  - id: CA1713
+    category: Naming
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Events should not have 'Before' or 'After' prefix."
+  - id: CA1715
+    category: Naming
+    default: silent
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Identifiers should have correct prefix."
+  - id: CA1716
+    category: Naming
+    default: silent
+    severity: none
+    why: "Disabled because avoiding every Visual Basic and F# reserved keyword adds unnecessary churn in C#-only repositories."
+  - id: CA1720
+    category: Naming
+    default: silent
+    severity: none
+    why: "Disabled because identifiers containing words like Object, String, or Int are often natural domain terms."
+  - id: CA1721
+    category: Naming
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Property names should not match get methods."
+  - id: CA1724
+    category: Naming
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Type names should not match namespaces."
+  - id: CA1725
+    category: Naming
+    default: silent
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Parameter names should match base declaration."
+  - id: CA1727
+    category: Naming
+    default: silent
+    severity: warning
+    why: "High-signal naming check enforced as warning: Use PascalCase for named placeholders."
+  - id: CA1802
+    category: Performance
+    default: none
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use literals where appropriate."
+  - id: CA1805
+    category: Performance
+    default: silent
+    severity: none
+    why: "Disabled because explicit default initialization can improve clarity without measurable runtime cost."
+  - id: CA1806
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Do not ignore method results."
+  - id: CA1810
+    category: Performance
+    default: none
+    severity: none
+    why: "Disabled because explicit static constructors are sometimes required for complex initialization ordering."
+  - id: CA1812
+    category: Performance
+    default: none
+    severity: none
+    why: "Disabled because dependency injection containers, JSON serializers, and reflection instantiate internal types at runtime."
+  - id: CA1813
+    category: Performance
+    default: none
+    severity: none
+    why: "Disabled because custom attribute hierarchies are rare and library authors decide sealing explicitly."
+  - id: CA1814
+    category: Performance
+    default: none
+    severity: warning
+    why: "High-signal performance check enforced as warning: Prefer jagged arrays over multidimensional."
+  - id: CA1815
+    category: Performance
+    default: none
+    severity: none
+    why: "Disabled because internal value types and ref structs do not always participate in equality comparisons."
+  - id: CA1816
+    category: Usage
+    default: suggestion
+    severity: warning
+    why: "High-signal usage check enforced as warning: Dispose methods should call SuppressFinalize."
+  - id: CA1819
+    category: Performance
+    default: none
+    severity: none
+    why: "Disabled because modern DTOs and high-throughput internal models legitimately expose arrays or spans."
+  - id: CA1820
+    category: Performance
+    default: none
+    severity: warning
+    why: "High-signal performance check enforced as warning: Test for empty strings using string length."
+  - id: CA1821
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Remove empty Finalizers."
+  - id: CA1822
+    category: Performance
+    default: suggestion
+    severity: none
+    why: "Disabled because interface or DI service methods often avoid static to stay mockable or consistent."
+  - id: CA1823
+    category: Performance
+    default: none
+    severity: none
+    why: "Disabled because compiler warning CS0169 already flags unused private fields."
+  - id: CA1824
+    category: Performance
+    default: suggestion
+    severity: none
+    why: "Disabled because NeutralResourcesLanguageAttribute is only relevant to satellite resource assemblies."
+  - id: CA1825
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Avoid zero-length array allocations."
+  - id: CA1826
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Do not use Enumerable methods on indexable collections."
+  - id: CA1827
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Do not use Count() or LongCount() when Any() can be used."
+  - id: CA1828
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Do not use CountAsync() or LongCountAsync() when AnyAsync() can be used."
+  - id: CA1829
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use Length/Count property instead of Count() when available."
+  - id: CA1830
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Prefer strongly-typed Append and Insert method overloads on StringBuilder."
+  - id: CA1831
+    category: Performance
+    default: warning
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use AsSpan or AsMemory instead of Range-based indexers when appropriate."
+  - id: CA1832
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use AsSpan or AsMemory instead of Range-based indexers when appropriate."
+  - id: CA1833
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use AsSpan or AsMemory instead of Range-based indexers when appropriate."
+  - id: CA1834
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Consider using 'StringBuilder.Append(char)' when applicable."
+  - id: CA1835
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Prefer the 'Memory'-based overloads for 'ReadAsync' and 'WriteAsync'."
+  - id: CA1836
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Prefer IsEmpty over Count."
+  - id: CA1837
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use 'Environment.ProcessId'."
+  - id: CA1838
+    category: Performance
+    default: silent
+    severity: warning
+    why: "High-signal performance check enforced as warning: Avoid 'StringBuilder' parameters for P/Invokes."
+  - id: CA1839
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use 'Environment.ProcessPath'."
+  - id: CA1840
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use 'Environment.CurrentManagedThreadId'."
+  - id: CA1841
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Prefer Dictionary.Contains methods."
+  - id: CA1842
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Do not use 'WhenAll' with a single task."
+  - id: CA1843
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Do not use 'WaitAll' with a single task."
+  - id: CA1844
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Provide memory-based overrides of async methods when subclassing 'Stream'."
+  - id: CA1845
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use span-based 'string.Concat'."
+  - id: CA1846
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Prefer 'AsSpan' over 'Substring'."
+  - id: CA1847
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use char literal for a single character lookup."
+  - id: CA1848
+    category: Performance
+    default: silent
+    severity: warning
+    layers: [service]
+    why: "Service logging should use [LoggerMessage] source-generated delegates for zero-allocation structured logs."
+  - id: CA1849
+    category: Performance
+    default: none
+    severity: warning
+    why: "High-signal performance check enforced as warning: Call async methods when in an async method."
+  - id: CA1850
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Prefer static 'HashData' method over 'ComputeHash'."
+  - id: CA1851
+    category: Performance
+    default: none
+    severity: warning
+    why: "High-signal performance check enforced as warning: Possible multiple enumerations of 'IEnumerable' collection."
+  - id: CA1852
+    category: Performance
+    default: silent
+    severity: warning
+    why: "High-signal performance check enforced as warning: Seal internal types."
+  - id: CA1853
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Unnecessary call to 'Dictionary.ContainsKey(key)'."
+  - id: CA1854
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Prefer the 'IDictionary.TryGetValue(TKey, out TValue)' method."
+  - id: CA1855
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Prefer 'Clear' over 'Fill'."
+  - id: CA1856
+    category: Performance
+    default: error
+    severity: warning
+    why: "High-signal performance check enforced as warning: Incorrect usage of ConstantExpected attribute."
+  - id: CA1857
+    category: Performance
+    default: warning
+    severity: warning
+    why: "High-signal performance check enforced as warning: A constant is expected for the parameter."
+  - id: CA1858
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use 'StartsWith' instead of 'IndexOf'."
+  - id: CA1859
+    category: Performance
+    default: suggestion
+    severity: none
+    why: "Disabled because returning interfaces across internal boundaries is intentional for testability and decoupling."
+  - id: CA1860
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Avoid using 'Enumerable.Any()' extension method."
+  - id: CA1861
+    category: Performance
+    default: suggestion
+    severity: none
+    why: "Disabled because constant array arguments in configuration or test helpers rarely sit on hot paths."
+  - id: CA1862
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use the 'StringComparison' method overloads to perform case-insensitive string comparisons."
+  - id: CA1863
+    category: Performance
+    default: silent
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use 'CompositeFormat'."
+  - id: CA1864
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Prefer the 'IDictionary.TryAdd(TKey, TValue)' method."
+  - id: CA1865
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use char overload."
+  - id: CA1866
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use char overload."
+  - id: CA1867
+    category: Performance
+    default: none
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use char overload."
+  - id: CA1868
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Unnecessary call to 'Contains(item)'."
+  - id: CA1869
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Cache and reuse 'JsonSerializerOptions' instances."
+  - id: CA1870
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use a cached 'SearchValues' instance."
+  - id: CA1871
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Do not pass a nullable struct to 'ArgumentNullException.ThrowIfNull'."
+  - id: CA1872
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Prefer 'Convert.ToHexString' and 'Convert.ToHexStringLower' over call chains based on 'BitConverter.ToString'."
+  - id: CA1873
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Avoid potentially expensive logging."
+  - id: CA1874
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use 'Regex.IsMatch'."
+  - id: CA1875
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use 'Regex.Count'."
+  - id: CA1876
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Do not use 'AsParallel' in 'foreach'."
+  - id: CA1877
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Collapse consecutive Path.Combine or Path.Join operations."
+  - id: CA2000
+    category: Reliability
+    default: none
+    severity: warning
+    why: "High-signal reliability check enforced as warning: Dispose objects before losing scope."
+  - id: CA2002
+    category: Reliability
+    default: none
+    severity: warning
+    why: "High-signal reliability check enforced as warning: Do not lock on objects with weak identity."
+  - id: CA2007
+    category: Reliability
+    default: none
+    severity: none
+    why: "Disabled across all profiles: ASP.NET Core services and CLIs have no SynchronizationContext, and library uses MA0004 as the single ConfigureAwait owner."
+  - id: CA2008
+    category: Reliability
+    default: none
+    severity: none
+    why: "Disabled because Task.Run is preferred over TaskFactory.StartNew in modern async C#."
+  - id: CA2009
+    category: Reliability
+    default: suggestion
+    severity: warning
+    why: "High-signal reliability check enforced as warning: Do not call ToImmutableCollection on an ImmutableCollection value."
+  - id: CA2011
+    category: Reliability
+    default: suggestion
+    severity: warning
+    why: "High-signal reliability check enforced as warning: Avoid infinite recursion."
+  - id: CA2012
+    category: Reliability
+    default: suggestion
+    severity: warning
+    why: "High-signal reliability check enforced as warning: Use ValueTasks correctly."
+  - id: CA2013
+    category: Reliability
+    default: warning
+    severity: warning
+    why: "High-signal reliability check enforced as warning: Do not use ReferenceEquals with value types."
+  - id: CA2014
+    category: Reliability
+    default: warning
+    severity: warning
+    why: "High-signal reliability check enforced as warning: Do not use stackalloc in loops."
+  - id: CA2015
+    category: Reliability
+    default: warning
+    severity: warning
+    why: "High-signal reliability check enforced as warning: Do not define finalizers for types derived from MemoryManager<T>."
+  - id: CA2016
+    category: Reliability
+    default: suggestion
+    severity: warning
+    why: "High-signal reliability check enforced as warning: Forward the 'CancellationToken' parameter to methods."
+  - id: CA2017
+    category: Reliability
+    default: warning
+    severity: warning
+    why: "High-signal reliability check enforced as warning: Parameter count mismatch."
+  - id: CA2018
+    category: Reliability
+    default: warning
+    severity: warning
+    why: "High-signal reliability check enforced as warning: 'Buffer.BlockCopy' expects the number of bytes to be copied for the 'count' argument."
+  - id: CA2019
+    category: Reliability
+    default: suggestion
+    severity: warning
+    why: "High-signal reliability check enforced as warning: Improper 'ThreadStatic' field initialization."
+  - id: CA2020
+    category: Reliability
+    default: suggestion
+    severity: warning
+    why: "High-signal reliability check enforced as warning: Prevent behavioral change."
+  - id: CA2021
+    category: Reliability
+    default: warning
+    severity: warning
+    why: "High-signal reliability check enforced as warning: Do not call Enumerable.Cast<T> or Enumerable.OfType<T> with incompatible types."
+  - id: CA2022
+    category: Reliability
+    default: warning
+    severity: warning
+    why: "High-signal reliability check enforced as warning: Avoid inexact read with 'Stream.Read'."
+  - id: CA2023
+    category: Reliability
+    default: warning
+    severity: warning
+    why: "High-signal reliability check enforced as warning: Invalid braces in message template."
+  - id: CA2024
+    category: Reliability
+    default: warning
+    severity: warning
+    why: "High-signal reliability check enforced as warning: Do not use 'StreamReader.EndOfStream' in async methods."
+  - id: CA2025
+    category: Reliability
+    default: none
+    severity: warning
+    why: "High-signal reliability check enforced as warning: Do not pass 'IDisposable' instances into unawaited tasks."
+  - id: CA2026
+    category: Reliability
+    default: suggestion
+    severity: warning
+    why: "High-signal reliability check enforced as warning: Prefer JsonElement.Parse over JsonDocument.Parse().RootElement."
+  - id: CA2027
+    category: Reliability
+    default: suggestion
+    severity: warning
+    why: "High-signal reliability check enforced as warning: Cancel Task.Delay after Task.WhenAny completes."
+  - id: CA2028
+    category: Reliability
+    default: suggestion
+    severity: warning
+    why: "High-signal reliability check enforced as warning: Avoid redundant 'Regex.IsMatch' call before 'Regex.Match'."
+  - id: CA2100
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Review SQL queries for security vulnerabilities."
+  - id: CA2101
+    category: Globalization
+    default: suggestion
+    severity: warning
+    why: "High-signal globalization check enforced as warning: Specify marshaling for P/Invoke string arguments."
+  - id: CA2119
+    category: Security
+    default: none
+    severity: warning
+    why: "High-signal security check enforced as warning: Seal methods that satisfy private interfaces."
+  - id: CA2153
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Do Not Catch Corrupted State Exceptions."
+  - id: CA2200
+    category: Usage
+    default: warning
+    severity: error
+    why: "Critical usage rule enforced as error: Rethrow to preserve stack details."
+  - id: CA2201
+    category: Usage
+    default: silent
+    severity: warning
+    why: "High-signal usage check enforced as warning: Do not raise reserved exception types."
+  - id: CA2207
+    category: Usage
+    default: none
+    severity: warning
+    why: "High-signal usage check enforced as warning: Initialize value type static fields inline."
+  - id: CA2208
+    category: Usage
+    default: suggestion
+    severity: warning
+    why: "High-signal usage check enforced as warning: Instantiate argument exceptions correctly."
+  - id: CA2211
+    category: Usage
+    default: suggestion
+    severity: warning
+    why: "High-signal usage check enforced as warning: Non-constant fields should not be visible."
+  - id: CA2213
+    category: Usage
+    default: none
+    severity: warning
+    why: "High-signal usage check enforced as warning: Disposable fields should be disposed."
+  - id: CA2214
+    category: Usage
+    default: none
+    severity: none
+    why: "Disabled so MA0056 is the single owner for calling overridable members in constructors in library profiles."
+  - id: CA2215
+    category: Usage
+    default: silent
+    severity: warning
+    why: "High-signal usage check enforced as warning: Dispose methods should call base class dispose."
+  - id: CA2216
+    category: Usage
+    default: none
+    severity: warning
+    why: "High-signal usage check enforced as warning: Disposable types should declare finalizer."
+  - id: CA2217
+    category: Usage
+    default: none
+    severity: warning
+    why: "High-signal usage check enforced as warning: Do not mark enums with FlagsAttribute."
+  - id: CA2219
+    category: Usage
+    default: suggestion
+    severity: warning
+    why: "High-signal usage check enforced as warning: Do not raise exceptions in finally clauses."
+  - id: CA2225
+    category: Usage
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Operator overloads have named alternates."
+  - id: CA2226
+    category: Usage
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: Operators should have symmetrical overloads."
+  - id: CA2227
+    category: Usage
+    default: none
+    severity: none
+    why: "Disabled because JSON and configuration DTOs require settable collection properties."
+  - id: CA2231
+    category: Usage
+    default: suggestion
+    severity: warning
+    why: "High-signal usage check enforced as warning: Overload operator equals on overriding value type Equals."
+  - id: CA2234
+    category: Usage
+    default: none
+    severity: none
+    why: "Disabled because string URLs are idiomatic with HttpClient and Minimal APIs and are checked by CK0003 and CK0025."
+  - id: CA2235
+    category: Usage
+    default: none
+    severity: none
+    why: "Disabled because BinaryFormatter and ISerializable binary serialization are banned by BannedSymbols.txt."
+  - id: CA2237
+    category: Usage
+    default: none
+    severity: none
+    why: "Disabled because BinaryFormatter and ISerializable binary serialization are banned by BannedSymbols.txt."
+  - id: CA2241
+    category: Usage
+    default: suggestion
+    severity: warning
+    why: "High-signal usage check enforced as warning: Provide correct arguments to formatting methods."
+  - id: CA2242
+    category: Usage
+    default: suggestion
+    severity: warning
+    why: "High-signal usage check enforced as warning: Test for NaN correctly."
+  - id: CA2243
+    category: Usage
+    default: none
+    severity: warning
+    why: "High-signal usage check enforced as warning: Attribute string literals should parse correctly."
+  - id: CA2244
+    category: Usage
+    default: suggestion
+    severity: warning
+    why: "High-signal usage check enforced as warning: Do not duplicate indexed element initializations."
+  - id: CA2245
+    category: Usage
+    default: suggestion
+    severity: warning
+    why: "High-signal usage check enforced as warning: Do not assign a property to itself."
+  - id: CA2246
+    category: Usage
+    default: suggestion
+    severity: warning
+    why: "High-signal usage check enforced as warning: Assigning symbol and its member in the same statement."
+  - id: CA2247
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: Argument passed to TaskCompletionSource constructor should be TaskCreationOptions enum instead of TaskContinuationOptions enum."
+  - id: CA2248
+    category: Usage
+    default: suggestion
+    severity: warning
+    why: "High-signal usage check enforced as warning: Provide correct 'enum' argument to 'Enum.HasFlag'."
+  - id: CA2249
+    category: Usage
+    default: suggestion
+    severity: warning
+    why: "High-signal usage check enforced as warning: Consider using 'string.Contains' instead of 'string.IndexOf'."
+  - id: CA2250
+    category: Usage
+    default: suggestion
+    severity: warning
+    why: "High-signal usage check enforced as warning: Use 'ThrowIfCancellationRequested'."
+  - id: CA2251
+    category: Usage
+    default: silent
+    severity: warning
+    why: "High-signal usage check enforced as warning: Use 'string.Equals'."
+  - id: CA2252
+    category: Usage
+    default: error
+    severity: error
+    why: "Critical usage rule enforced as error: This API requires opting into preview features."
+  - id: CA2253
+    category: Usage
+    default: suggestion
+    severity: warning
+    why: "High-signal usage check enforced as warning: Named placeholders should not be numeric values."
+  - id: CA2254
+    category: Usage
+    default: suggestion
+    severity: warning
+    why: "High-signal usage check enforced as warning: Template should be a static expression."
+  - id: CA2255
+    category: Usage
+    default: warning
+    severity: warning
+    layers: [library]
+    why: "Public API design rule enforced in library profile: The 'ModuleInitializer' attribute should not be used in libraries."
+  - id: CA2256
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: All members declared in parent interfaces must have an implementation in a DynamicInterfaceCastableImplementation-attributed interface."
+  - id: CA2257
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: Members defined on an interface with the 'DynamicInterfaceCastableImplementationAttribute' should be 'static'."
+  - id: CA2258
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: Providing a 'DynamicInterfaceCastableImplementation' interface in Visual Basic is unsupported."
+  - id: CA2259
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: 'ThreadStatic' only affects static fields."
+  - id: CA2260
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: Use correct type parameter."
+  - id: CA2261
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: Do not use ConfigureAwaitOptions.SuppressThrowing with Task<TResult>."
+  - id: CA2262
+    category: Usage
+    default: suggestion
+    severity: warning
+    why: "High-signal usage check enforced as warning: Set 'MaxResponseHeadersLength' properly."
+  - id: CA2263
+    category: Usage
+    default: suggestion
+    severity: warning
+    why: "High-signal usage check enforced as warning: Prefer generic overload when type is known."
+  - id: CA2264
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: Do not pass a non-nullable value to 'ArgumentNullException.ThrowIfNull'."
+  - id: CA2265
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: Do not compare Span<T> to 'null' or 'default'."
+  - id: CA2266
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: File-based program entry point should start with '#!'."
+  - id: CA2267
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: Quote whitespace in file-based program directive values."
+  - id: CA2300
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Do not use insecure deserializer BinaryFormatter."
+  - id: CA2301
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Do not call BinaryFormatter.Deserialize without first setting BinaryFormatter.Binder."
+  - id: CA2302
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Ensure BinaryFormatter.Binder is set before calling BinaryFormatter.Deserialize."
+  - id: CA2305
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Do not use insecure deserializer LosFormatter."
+  - id: CA2310
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Do not use insecure deserializer NetDataContractSerializer."
+  - id: CA2311
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Do not deserialize without first setting NetDataContractSerializer.Binder."
+  - id: CA2312
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Ensure NetDataContractSerializer.Binder is set before deserializing."
+  - id: CA2315
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Do not use insecure deserializer ObjectStateFormatter."
+  - id: CA2321
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Do not deserialize with JavaScriptSerializer using a SimpleTypeResolver."
+  - id: CA2322
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Ensure JavaScriptSerializer is not initialized with SimpleTypeResolver before deserializing."
+  - id: CA2326
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Do not use TypeNameHandling values other than None."
+  - id: CA2327
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Do not use insecure JsonSerializerSettings."
+  - id: CA2328
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Ensure that JsonSerializerSettings are secure."
+  - id: CA2329
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Do not deserialize with JsonSerializer using an insecure configuration."
+  - id: CA2330
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Ensure that JsonSerializer has a secure configuration when deserializing."
+  - id: CA2350
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Do not use DataTable.ReadXml() with untrusted data."
+  - id: CA2351
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Do not use DataSet.ReadXml() with untrusted data."
+  - id: CA2352
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Unsafe DataSet or DataTable in serializable type can be vulnerable to remote code execution attacks."
+  - id: CA2353
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Unsafe DataSet or DataTable in serializable type."
+  - id: CA2354
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Unsafe DataSet or DataTable in deserialized object graph can be vulnerable to remote code execution attacks."
+  - id: CA2355
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Unsafe DataSet or DataTable type found in deserializable object graph."
+  - id: CA2356
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Unsafe DataSet or DataTable type in web deserializable object graph."
+  - id: CA2361
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Ensure auto-generated class containing DataSet.ReadXml() is not used with untrusted data."
+  - id: CA2362
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Unsafe DataSet or DataTable in auto-generated serializable type can be vulnerable to remote code execution attacks."
+  - id: CA3001
+    category: Security
+    default: none
+    severity: none
+    why: "Disabled because unbounded legacy dataflow rule CA3001 is slow and noisy; first-party CK* analyzers and MA0009 own injection checks."
+  - id: CA3002
+    category: Security
+    default: none
+    severity: none
+    why: "Disabled because unbounded legacy dataflow rule CA3002 is slow and noisy; first-party CK* analyzers and MA0009 own injection checks."
+  - id: CA3003
+    category: Security
+    default: none
+    severity: none
+    why: "Disabled because unbounded legacy dataflow rule CA3003 is slow and noisy; first-party CK* analyzers and MA0009 own injection checks."
+  - id: CA3004
+    category: Security
+    default: none
+    severity: none
+    why: "Disabled because unbounded legacy dataflow rule CA3004 is slow and noisy; first-party CK* analyzers and MA0009 own injection checks."
+  - id: CA3005
+    category: Security
+    default: none
+    severity: none
+    why: "Disabled because unbounded legacy dataflow rule CA3005 is slow and noisy; first-party CK* analyzers and MA0009 own injection checks."
+  - id: CA3006
+    category: Security
+    default: none
+    severity: none
+    why: "Disabled because unbounded legacy dataflow rule CA3006 is slow and noisy; first-party CK* analyzers and MA0009 own injection checks."
+  - id: CA3007
+    category: Security
+    default: none
+    severity: none
+    why: "Disabled because unbounded legacy dataflow rule CA3007 is slow and noisy; first-party CK* analyzers and MA0009 own injection checks."
+  - id: CA3008
+    category: Security
+    default: none
+    severity: none
+    why: "Disabled because unbounded legacy dataflow rule CA3008 is slow and noisy; first-party CK* analyzers and MA0009 own injection checks."
+  - id: CA3009
+    category: Security
+    default: none
+    severity: none
+    why: "Disabled because unbounded legacy dataflow rule CA3009 is slow and noisy; first-party CK* analyzers and MA0009 own injection checks."
+  - id: CA3010
+    category: Security
+    default: none
+    severity: none
+    why: "Disabled because unbounded legacy dataflow rule CA3010 is slow and noisy; first-party CK* analyzers and MA0009 own injection checks."
+  - id: CA3011
+    category: Security
+    default: none
+    severity: none
+    why: "Disabled because unbounded legacy dataflow rule CA3011 is slow and noisy; first-party CK* analyzers and MA0009 own injection checks."
+  - id: CA3012
+    category: Security
+    default: none
+    severity: none
+    why: "Disabled because unbounded legacy dataflow rule CA3012 is slow and noisy; first-party CK* analyzers and MA0009 own injection checks."
+  - id: CA3061
+    category: Security
+    default: silent
+    severity: error
+    why: "Critical security rule enforced as error: Do Not Add Schema By URL."
+  - id: CA3075
+    category: Security
+    default: silent
+    severity: error
+    why: "Critical security rule enforced as error: Insecure DTD processing in XML."
+  - id: CA3076
+    category: Security
+    default: silent
+    severity: error
+    why: "Critical security rule enforced as error: Insecure XSLT script processing."
+  - id: CA3077
+    category: Security
+    default: silent
+    severity: error
+    why: "Critical security rule enforced as error: Insecure Processing in API Design, XmlDocument and XmlTextReader."
+  - id: CA3147
+    category: Security
+    default: silent
+    severity: warning
+    layers: [service]
+    why: "ASP.NET Core service security rule enforced in service profile: Mark Verb Handlers With Validate Antiforgery Token."
+  - id: CA5350
+    category: Security
+    default: silent
+    severity: error
+    why: "Critical security rule enforced as error: Do Not Use Weak Cryptographic Algorithms."
+  - id: CA5351
+    category: Security
+    default: silent
+    severity: error
+    why: "Critical security rule enforced as error: Do Not Use Broken Cryptographic Algorithms."
+  - id: CA5358
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Review cipher mode usage with cryptography experts."
+  - id: CA5359
+    category: Security
+    default: silent
+    severity: error
+    why: "Critical security rule enforced as error: Do Not Disable Certificate Validation."
+  - id: CA5360
+    category: Security
+    default: silent
+    severity: error
+    why: "Critical security rule enforced as error: Do Not Call Dangerous Methods In Deserialization."
+  - id: CA5361
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Do Not Disable SChannel Use of Strong Crypto."
+  - id: CA5362
+    category: Security
+    default: none
+    severity: none
+    why: "Disabled because BinaryFormatter is banned and modern System.Text.Json enforces ReferenceHandler depth limits."
+  - id: CA5363
+    category: Security
+    default: silent
+    severity: error
+    why: "Critical security rule enforced as error: Do Not Disable Request Validation."
+  - id: CA5364
+    category: Security
+    default: silent
+    severity: error
+    why: "Critical security rule enforced as error: Do Not Use Deprecated Security Protocols."
+  - id: CA5365
+    category: Security
+    default: silent
+    severity: error
+    why: "Critical security rule enforced as error: Do Not Disable HTTP Header Checking."
+  - id: CA5366
+    category: Security
+    default: silent
+    severity: error
+    why: "Critical security rule enforced as error: Use XmlReader for 'DataSet.ReadXml()'."
+  - id: CA5367
+    category: Security
+    default: none
+    severity: none
+    why: "Disabled because BinaryFormatter is banned and unsafe pointer serialization is not used."
+  - id: CA5368
+    category: Security
+    default: silent
+    severity: error
+    why: "Critical security rule enforced as error: Set ViewStateUserKey For Classes Derived From Page."
+  - id: CA5369
+    category: Security
+    default: silent
+    severity: error
+    why: "Critical security rule enforced as error: Use XmlReader for 'XmlSerializer.Deserialize()'."
+  - id: CA5370
+    category: Security
+    default: silent
+    severity: error
+    why: "Critical security rule enforced as error: Use XmlReader for XmlValidatingReader constructor."
+  - id: CA5371
+    category: Security
+    default: silent
+    severity: error
+    why: "Critical security rule enforced as error: Use XmlReader for 'XmlSchema.Read()'."
+  - id: CA5372
+    category: Security
+    default: silent
+    severity: error
+    why: "Critical security rule enforced as error: Use XmlReader for XPathDocument constructor."
+  - id: CA5373
+    category: Security
+    default: silent
+    severity: error
+    why: "Critical security rule enforced as error: Do not use obsolete key derivation function."
+  - id: CA5374
+    category: Security
+    default: silent
+    severity: error
+    why: "Critical security rule enforced as error: Do Not Use XslTransform."
+  - id: CA5375
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Do Not Use Account Shared Access Signature."
+  - id: CA5376
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Use SharedAccessProtocol HttpsOnly."
+  - id: CA5377
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Use Container Level Access Policy."
+  - id: CA5378
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Do not disable ServicePointManagerSecurityProtocols."
+  - id: CA5379
+    category: Security
+    default: silent
+    severity: error
+    why: "Critical security rule enforced as error: Ensure Key Derivation Function algorithm is sufficiently strong."
+  - id: CA5380
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Do Not Add Certificates To Root Store."
+  - id: CA5381
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Ensure Certificates Are Not Added To Root Store."
+  - id: CA5382
+    category: Security
+    default: none
+    severity: none
+    why: "Disabled because CK0009 checks HttpOnly, Secure, and SameSite together on session and auth cookies."
+  - id: CA5383
+    category: Security
+    default: none
+    severity: none
+    why: "Disabled because CK0009 checks HttpOnly, Secure, and SameSite together on session and auth cookies."
+  - id: CA5384
+    category: Security
+    default: silent
+    severity: error
+    why: "Critical security rule enforced as error: Do Not Use Digital Signature Algorithm (DSA)."
+  - id: CA5385
+    category: Security
+    default: silent
+    severity: error
+    why: "Critical security rule enforced as error: Use Rivest-Shamir-Adleman (RSA) Algorithm With Sufficient Key Size."
+  - id: CA5386
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Avoid hardcoding SecurityProtocolType value."
+  - id: CA5387
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Do Not Use Weak Key Derivation Function With Insufficient Iteration Count."
+  - id: CA5388
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Ensure Sufficient Iteration Count When Using Weak Key Derivation Function."
+  - id: CA5389
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Do Not Add Archive Item's Path To The Target File System Path."
+  - id: CA5390
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Do not hard-code encryption key."
+  - id: CA5391
+    category: Security
+    default: none
+    severity: warning
+    layers: [service]
+    why: "ASP.NET Core service security rule enforced in service profile: Use antiforgery tokens in ASP.NET Core MVC controllers."
+  - id: CA5392
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Use DefaultDllImportSearchPaths attribute for P/Invokes."
+  - id: CA5393
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Do not use unsafe DllImportSearchPath value."
+  - id: CA5394
+    category: Security
+    default: none
+    severity: none
+    why: "Disabled globally because blanket insecure-randomness checks flag jitter and shuffling; CK0014 enforces cryptographic randomness specifically for secrets and tokens."
+  - id: CA5395
+    category: Security
+    default: none
+    severity: warning
+    layers: [service]
+    why: "ASP.NET Core service security rule enforced in service profile: Miss HttpVerb attribute for action methods."
+  - id: CA5396
+    category: Security
+    default: none
+    severity: none
+    why: "Disabled because CK0009 checks HttpOnly, Secure, and SameSite together on session and auth cookies."
+  - id: CA5397
+    category: Security
+    default: silent
+    severity: error
+    why: "Critical security rule enforced as error: Do not use deprecated SslProtocols values."
+  - id: CA5398
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Avoid hardcoded SslProtocols values."
+  - id: CA5399
+    category: Security
+    default: none
+    severity: none
+    why: "Disabled because HttpClientHandler defaults revocation checks to OS configuration while CA5400 catches explicit disabling."
+  - id: CA5400
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Ensure HttpClient certificate revocation list check is not disabled."
+  - id: CA5401
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Do not use CreateEncryptor with non-default IV."
+  - id: CA5402
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Use CreateEncryptor with the default IV."
+  - id: CA5403
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Do not hard-code certificate."
+  - id: CA5404
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Do not disable token validation checks."
+  - id: CA5405
+    category: Security
+    default: none
+    severity: error
+    why: "Critical security rule enforced as error: Do not always skip token validation in delegates."

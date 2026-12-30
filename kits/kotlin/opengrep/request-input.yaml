@@ -1,0 +1,817 @@
+# Security and reliability rules for Kotlin enforced via Opengrep 2.2.0.
+#
+#   opengrep scan --config kits/kotlin/opengrep/request-input.yaml --no-rewrite-rule-ids --error .
+#
+# `request-input.kt` beside this file holds bad and good cases verified by `opengrep test`.
+rules:
+  - id: sql-text
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      Dynamic SQL text built via string interpolation, concatenation, String.format, or StringBuilder
+      opens SQL injection. Pass a static SQL literal and bind values via PreparedStatement, Exposed,
+      SQLDelight, or Room @Query parameters.
+    metadata:
+      category: security
+      cwe: "CWE-89: SQL Injection"
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - label: INPUT
+        pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      fun $FN(..., $P: $TY, ...) { ... }
+                  - pattern: |
+                      fun $FN(..., $P: $TY, ...) = $BODY
+              - metavariable-regex:
+                  metavariable: $P
+                  regex: ^(?!(?:\w+_)?(?:sql|whereClause|sqlFragment|ddl)s?$)
+              - metavariable-regex:
+                  metavariable: $TY
+                  regex: ^(?:String|CharSequence|Any)\??$
+              - focus-metavariable: $P
+          - pattern: call.parameters[$K]
+          - pattern: call.queryParameters[$K]
+          - pattern: call.request.queryParameters[$K]
+          - pattern: call.request.headers[$K]
+          - pattern: call.request.header($K)
+          - pattern: call.receive<$T>()
+          - pattern: $REQ.getParameter($K)
+          - pattern: $REQ.getHeader($K)
+      - label: BUILT
+        requires: INPUT
+        pattern-either:
+          - patterns:
+              - pattern: $STR
+              - metavariable-regex:
+                  metavariable: $STR
+                  regex: (?s)^(?:"(?:\\.|[^"\\])*|"""[\s\S]*?)\$(?:\{[^{}]+\}|[A-Za-z_]\w*)
+          - patterns:
+              - pattern: $A + $B
+              - metavariable-regex:
+                  metavariable: $B
+                  regex: ^(?!"|null$).+
+          - pattern: $FMT.format(...)
+          - pattern: String.format($FMT, ...)
+      - label: BUILT
+        requires: INPUT
+        by-side-effect: true
+        patterns:
+          - pattern: $SB.append($X)
+          - metavariable-regex:
+              metavariable: $X
+              regex: ^(?!"|[A-Z][A-Z0-9_]*$).+
+          - focus-metavariable: $SB
+    pattern-sanitizers:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if ($X !in $LIST) {
+                      ...
+                      return ...
+                  }
+                  ...
+              - pattern-inside: |
+                  if ($X !in $LIST) {
+                      ...
+                      throw ...
+                  }
+                  ...
+              - pattern-inside: |
+                  require($X in $LIST)
+                  ...
+          - metavariable-regex:
+              metavariable: $LIST
+              regex: ^[A-Z][A-Z0-9_]*$
+          - pattern: $X
+      - patterns:
+          - pattern: $MAP[$KEY]
+          - metavariable-regex:
+              metavariable: $MAP
+              regex: ^[A-Z][A-Z0-9_]*$
+    pattern-sinks:
+      # Unambiguously SQL-only methods: flag regardless of receiver name (including `it` or `c`).
+      - requires: INPUT and BUILT
+        patterns:
+          - pattern-either:
+              - pattern: $DB.prepareStatement($Q, ...)
+              - pattern: $DB.prepareCall($Q, ...)
+              - pattern: $DB.executeQuery($Q, ...)
+              - pattern: $DB.executeUpdate($Q, ...)
+              - pattern: $DB.rawQuery($Q, ...)
+              - pattern: $DB.execSQL($Q, ...)
+              - pattern: $DB.queryForObject($Q, ...)
+              - pattern: $DB.queryForList($Q, ...)
+              - pattern: SimpleSQLiteQuery($Q, ...)
+              - pattern: RoomRawQuery($Q, ...)
+              - pattern: exec($Q, ...)
+          - focus-metavariable: $Q
+      # Ambiguous method names (execute/query/update/exec/sql): exclude non-DB receivers.
+      - requires: INPUT and BUILT
+        patterns:
+          - pattern-either:
+              - pattern: $DB.execute($Q, ...)
+              - pattern: $DB.exec($Q, ...)
+              - pattern: $DB.query($Q, ...)
+              - pattern: $DB.update($Q, ...)
+              - pattern: $DB.sql($Q)
+          - metavariable-regex:
+              metavariable: $DB
+              regex: (?i)^(?!.*(?:redis|valkey|cache|search|elastic|graphql|http|runtime|process|shell|executor)).*(?:db|database|conn|connection|stmt|statement|jdbc|jdbctemplate|tx|txn|trx|transaction|sqlite|room|dao|client|^it$|^c$).*$
+          - focus-metavariable: $Q
+
+  - id: shell-text
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      Dynamic text passed to a shell (`sh -c`) or `Runtime.exec(String)` opens OS command injection.
+      Execute the target program directly with `ProcessBuilder("program", "--", value)`.
+    metadata:
+      category: security
+      cwe: "CWE-78: OS Command Injection"
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern: $STR
+          - metavariable-regex:
+              metavariable: $STR
+              regex: (?s)^(?:"(?:\\.|[^"\\])*|"""[\s\S]*?)\$(?:\{[^{}]+\}|[A-Za-z_]\w*)
+      - patterns:
+          - pattern: $A + $B
+          - metavariable-regex:
+              metavariable: $B
+              regex: ^(?!"|null$).+
+      - pattern: $FMT.format(...)
+      - pattern: String.format($FMT, ...)
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  fun $FN(..., $P: $TY, ...) { ... }
+              - pattern: |
+                  fun $FN(..., $P: $TY, ...) = $BODY
+          - metavariable-regex:
+              metavariable: $TY
+              regex: ^(?:String|CharSequence)\??$
+          - focus-metavariable: $P
+      - by-side-effect: true
+        patterns:
+          - pattern: $SB.append($X)
+          - metavariable-regex:
+              metavariable: $X
+              regex: ^(?!"|[A-Z][A-Z0-9_]*$).+
+          - focus-metavariable: $SB
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: ProcessBuilder($SHELL, $FLAG, $SCRIPT, ...)
+              - pattern: ProcessBuilder(listOf($SHELL, $FLAG, $SCRIPT, ...))
+              - pattern: $PB.command($SHELL, $FLAG, $SCRIPT, ...)
+              - pattern: $PB.command(listOf($SHELL, $FLAG, $SCRIPT, ...))
+              - pattern: Runtime.getRuntime().exec(arrayOf($SHELL, $FLAG, $SCRIPT, ...), ...)
+          - metavariable-regex: &shell_name
+              metavariable: $SHELL
+              regex: ^"(?:/bin/|/usr/bin/)?(?:sh|bash|dash|zsh|ash|cmd(?:\.exe)?|pwsh)"$
+          - metavariable-regex: &shell_flag
+              metavariable: $FLAG
+              regex: ^"(?:-[A-Za-z]*c|/[cC])"$
+          - focus-metavariable: $SCRIPT
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  val $ARGS = listOf($SHELL, $FLAG, $SCRIPT, ...)
+                  ...
+              - pattern-inside: |
+                  val $ARGS = arrayOf($SHELL, $FLAG, $SCRIPT, ...)
+                  ...
+          - pattern-either:
+              - pattern: ProcessBuilder($ARGS)
+              - pattern: ProcessBuilder(*$ARGS)
+              - pattern: Runtime.getRuntime().exec($ARGS, ...)
+          - metavariable-regex: *shell_name
+          - metavariable-regex: *shell_flag
+          - focus-metavariable: $ARGS
+      - patterns:
+          - pattern: Runtime.getRuntime().exec($CMD, ...)
+          - pattern-not: Runtime.getRuntime().exec(arrayOf(...), ...)
+          # An array runs its program with no shell, inline or through a variable.
+          - pattern-not-inside: |
+              val $CMD = arrayOf(...)
+              ...
+          - focus-metavariable: $CMD
+
+  - id: outbound-url
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      Request input controls the outbound HTTP URL (SSRF), which can reach internal services
+      or cloud metadata endpoints. Keep the origin fixed (`"https://api.example.com/items/$id"`)
+      or parse with `URI(url)` and verify `host` against an allowlist first.
+    metadata:
+      category: security
+      cwe: "CWE-918: Server-Side Request Forgery (SSRF)"
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - &request_sources
+        pattern-either:
+          - pattern: call.parameters[$K]
+          - pattern: call.queryParameters[$K]
+          - pattern: call.request.queryParameters[$K]
+          - pattern: call.request.headers[$K]
+          - pattern: call.request.header($K)
+          - pattern: call.receive<$T>()
+          - pattern: $REQ.getParameter($K)
+          - pattern: $REQ.getHeader($K)
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      fun $FN(..., @RequestParam $P: $TY, ...) { ... }
+                  - pattern: |
+                      fun $FN(..., @RequestParam(...) $P: $TY, ...) { ... }
+                  - pattern: |
+                      fun $FN(..., @PathVariable $P: $TY, ...) { ... }
+                  - pattern: |
+                      fun $FN(..., @PathVariable(...) $P: $TY, ...) { ... }
+                  - pattern: |
+                      fun $FN(..., @RequestHeader $P: $TY, ...) { ... }
+                  - pattern: |
+                      fun $FN(..., @RequestHeader(...) $P: $TY, ...) { ... }
+                  - pattern: |
+                      fun $FN(..., @RequestBody $P: $TY, ...) { ... }
+                  - pattern: |
+                      fun $FN(..., @RequestBody(...) $P: $TY, ...) { ... }
+                  - pattern: |
+                      fun $FN(..., @RequestParam $P: $TY, ...) = $BODY
+                  - pattern: |
+                      fun $FN(..., @RequestParam(...) $P: $TY, ...) = $BODY
+                  - pattern: |
+                      fun $FN(..., @PathVariable $P: $TY, ...) = $BODY
+                  - pattern: |
+                      fun $FN(..., @PathVariable(...) $P: $TY, ...) = $BODY
+                  - pattern: |
+                      fun $FN(..., @RequestHeader $P: $TY, ...) = $BODY
+                  - pattern: |
+                      fun $FN(..., @RequestHeader(...) $P: $TY, ...) = $BODY
+                  - pattern: |
+                      fun $FN(..., @RequestBody $P: $TY, ...) = $BODY
+                  - pattern: |
+                      fun $FN(..., @RequestBody(...) $P: $TY, ...) = $BODY
+              - focus-metavariable: $P
+    pattern-sanitizers:
+      - patterns:
+          - pattern: $STR
+          - metavariable-regex:
+              metavariable: $STR
+              regex: ^"https?://[^/$"\s]+/
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if ($U.host !in $ALLOWED) return
+                  ...
+              - pattern-inside: |
+                  if ($U.host !in $ALLOWED) return ...
+                  ...
+              - pattern-inside: |
+                  if ($U.host !in $ALLOWED) throw ...
+                  ...
+              - pattern-inside: |
+                  if ($U.host !in $ALLOWED) {
+                      ...
+                      return
+                  }
+                  ...
+              - pattern-inside: |
+                  if ($U.host !in $ALLOWED) {
+                      ...
+                      return ...
+                  }
+                  ...
+              - pattern-inside: |
+                  if ($U.host !in $ALLOWED) {
+                      ...
+                      throw ...
+                  }
+                  ...
+              - pattern-inside: |
+                  if ($ALLOWED.contains($U.host)) {
+                      ...
+                  }
+              - pattern-inside: |
+                  require($U.host in $ALLOWED)
+                  ...
+          - pattern: $U
+      - patterns:
+          - pattern: $FN(...)
+          - metavariable-regex:
+              metavariable: $FN
+              regex: ^(?:safe|allowed|validate)(?:Url|Origin|Host)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $CLIENT.$METHOD($U, ...)
+              - pattern: |
+                  $CLIENT.$METHOD {
+                      ...
+                      url($U)
+                      ...
+                  }
+          - metavariable-regex:
+              metavariable: $CLIENT
+              regex: (?i)^(?!.*(?:redis|valkey|cache|headers?|s3|kv|storage|db|map|store|repo)).*(?:client|http|ktor|okhttp|resttemplate|webclient).*$
+          - metavariable-regex:
+              metavariable: $METHOD
+              regex: ^(?:get|post|put|patch|delete|head|request|getForObject|getForEntity|postForObject|postForEntity|exchange|execute)$
+          - focus-metavariable: $U
+      - patterns:
+          - pattern-either:
+              - pattern: $WC.$METHOD().uri($U, ...)
+              - pattern: Request.Builder(). ... .url($U)
+              - pattern: HttpRequest.newBuilder(URI.create($U))
+              - pattern: HttpRequest.newBuilder(). ... .uri(URI.create($U))
+              - pattern: URL($U).openConnection()
+              - pattern: URL($U).openStream()
+              - pattern: URL($U).readText(...)
+              - pattern: java.net.URL($U).openConnection()
+              - pattern: java.net.URL($U).openStream()
+              - pattern: java.net.URL($U).readText(...)
+          - focus-metavariable: $U
+
+  - id: file-path
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      Request input reaches a filesystem path (path traversal), so `../` segments can read or overwrite
+      files outside the intended directory. Use `File(name).name` / `Path.of(name).fileName` or resolve
+      `canonicalFile` / `normalize()` and verify `startsWith(root)` with an abort guard before accessing the file.
+    metadata:
+      category: security
+      cwe: "CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - *request_sources
+    pattern-sanitizers:
+      - pattern: File($X).name
+      - pattern: java.io.File($X).name
+      - pattern: Path.of($X).fileName
+      - pattern: java.nio.file.Path.of($X).fileName
+      - pattern: Paths.get($X).fileName
+      - pattern: java.nio.file.Paths.get($X).fileName
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  val $P = $X.canonicalFile
+                  ...
+                  if (!$P.startsWith($ROOT)) return
+                  ...
+              - pattern-inside: |
+                  val $P = $X.canonicalFile
+                  ...
+                  if (!$P.startsWith($ROOT)) return ...
+                  ...
+              - pattern-inside: |
+                  val $P = $X.canonicalFile
+                  ...
+                  if (!$P.startsWith($ROOT)) throw ...
+                  ...
+              - pattern-inside: |
+                  val $P = $X.canonicalFile
+                  ...
+                  if (!$P.startsWith($ROOT)) {
+                      ...
+                      return
+                  }
+                  ...
+              - pattern-inside: |
+                  val $P = $X.canonicalFile
+                  ...
+                  if (!$P.startsWith($ROOT)) {
+                      ...
+                      return ...
+                  }
+                  ...
+              - pattern-inside: |
+                  val $P = $X.canonicalFile
+                  ...
+                  if (!$P.startsWith($ROOT)) {
+                      ...
+                      throw ...
+                  }
+                  ...
+              - pattern-inside: |
+                  val $P = $X.canonicalFile
+                  ...
+                  require($P.startsWith($ROOT))
+                  ...
+              - pattern-inside: |
+                  val $P = $X.normalize()
+                  ...
+                  if (!$P.startsWith($ROOT)) return
+                  ...
+              - pattern-inside: |
+                  val $P = $X.normalize()
+                  ...
+                  if (!$P.startsWith($ROOT)) return ...
+                  ...
+              - pattern-inside: |
+                  val $P = $X.normalize()
+                  ...
+                  if (!$P.startsWith($ROOT)) throw ...
+                  ...
+              - pattern-inside: |
+                  val $P = $X.normalize()
+                  ...
+                  if (!$P.startsWith($ROOT)) {
+                      ...
+                      return
+                  }
+                  ...
+              - pattern-inside: |
+                  val $P = $X.normalize()
+                  ...
+                  if (!$P.startsWith($ROOT)) {
+                      ...
+                      return ...
+                  }
+                  ...
+              - pattern-inside: |
+                  val $P = $X.normalize()
+                  ...
+                  if (!$P.startsWith($ROOT)) {
+                      ...
+                      throw ...
+                  }
+                  ...
+              - pattern-inside: |
+                  val $P = $X.normalize()
+                  ...
+                  require($P.startsWith($ROOT))
+                  ...
+          - pattern: $P
+      - patterns:
+          - pattern: $FN(...)
+          - metavariable-regex:
+              metavariable: $FN
+              regex: ^(?:safePath|resolveInside|resolveWithin)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $F.readText(...)
+                  - pattern-not: URL(...).readText(...)
+                  - pattern-not: java.net.URL(...).readText(...)
+              - pattern: $F.readBytes()
+              - pattern: $F.readLines(...)
+              - pattern: $F.writeText(...)
+              - pattern: $F.writeBytes(...)
+              - pattern: $F.useLines(...)
+              - pattern: $F.delete()
+              - pattern: $F.deleteRecursively()
+              - pattern: $F.inputStream()
+              - pattern: $F.outputStream()
+              - pattern: call.respondFile($F)
+              - pattern: call.respondFile($ROOT, $F)
+              - pattern: FileInputStream($F)
+              - pattern: java.io.FileInputStream($F)
+              - pattern: FileOutputStream($F)
+              - pattern: java.io.FileOutputStream($F)
+              - pattern: Files.readString($F, ...)
+              - pattern: java.nio.file.Files.readString($F, ...)
+              - pattern: Files.readAllBytes($F)
+              - pattern: java.nio.file.Files.readAllBytes($F)
+              - pattern: Files.write($F, ...)
+              - pattern: java.nio.file.Files.write($F, ...)
+              - pattern: Files.writeString($F, ...)
+              - pattern: java.nio.file.Files.writeString($F, ...)
+              - pattern: Files.newInputStream($F, ...)
+              - pattern: java.nio.file.Files.newInputStream($F, ...)
+              - pattern: Files.newOutputStream($F, ...)
+              - pattern: java.nio.file.Files.newOutputStream($F, ...)
+              - pattern: Files.delete($F)
+              - pattern: java.nio.file.Files.delete($F)
+              - pattern: Files.deleteIfExists($F)
+              - pattern: java.nio.file.Files.deleteIfExists($F)
+          - focus-metavariable: $F
+      # A stream has a copyTo as well, so the tainted side must be a File, inline or in a variable.
+      - patterns:
+          - pattern-either: &file_copies
+              - pattern: $F.copyTo(...)
+              - pattern: $FROM.copyTo($F, ...)
+              - pattern: $F.copyRecursively(...)
+              - pattern: $FROM.copyRecursively($F, ...)
+          - metavariable-pattern:
+              metavariable: $F
+              pattern-either:
+                - pattern: File(...)
+                - pattern: java.io.File(...)
+          - focus-metavariable: $F
+      - patterns:
+          - pattern-either: *file_copies
+          - pattern-either:
+              - pattern-inside: |
+                  val $F = File(...)
+                  ...
+              - pattern-inside: |
+                  val $F = java.io.File(...)
+                  ...
+          - focus-metavariable: $F
+
+  - id: tls-verify
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      TLS certificate or hostname verification is disabled, allowing any network attacker to intercept
+      or tamper with traffic. Trust private CAs via a KeyStore/TrustManagerFactory instead.
+    metadata:
+      category: security
+      cwe: "CWE-295: Improper Certificate Validation"
+    pattern-either:
+      - pattern: HostnameVerifier { $H, $S -> true }
+      - pattern: javax.net.ssl.HostnameVerifier { $H, $S -> true }
+      - pattern: $B.hostnameVerifier { $H, $S -> true }
+      - pattern: HttpsURLConnection.setDefaultHostnameVerifier { $H, $S -> true }
+      - pattern: javax.net.ssl.HttpsURLConnection.setDefaultHostnameVerifier { $H, $S -> true }
+      - pattern: |
+          object : X509TrustManager {
+              ...
+              override fun checkServerTrusted(...) {}
+              ...
+          }
+      - pattern: |
+          object : X509TrustManager {
+              ...
+              override fun checkServerTrusted(...) = Unit
+              ...
+          }
+      - pattern: |
+          object $OBJ : X509TrustManager {
+              ...
+              override fun checkServerTrusted(...) {}
+              ...
+          }
+      - pattern: |
+          object $OBJ : X509TrustManager {
+              ...
+              override fun checkServerTrusted(...) = Unit
+              ...
+          }
+      - pattern: |
+          class $CLS : X509TrustManager {
+              ...
+              override fun checkServerTrusted(...) {}
+              ...
+          }
+      - pattern: |
+          class $CLS : X509TrustManager {
+              ...
+              override fun checkServerTrusted(...) = Unit
+              ...
+          }
+      - pattern: |
+          object : javax.net.ssl.X509TrustManager {
+              ...
+              override fun checkServerTrusted(...) {}
+              ...
+          }
+      - pattern: |
+          object : javax.net.ssl.X509TrustManager {
+              ...
+              override fun checkServerTrusted(...) = Unit
+              ...
+          }
+      - pattern: |
+          object $OBJ : javax.net.ssl.X509TrustManager {
+              ...
+              override fun checkServerTrusted(...) {}
+              ...
+          }
+      - pattern: |
+          object $OBJ : javax.net.ssl.X509TrustManager {
+              ...
+              override fun checkServerTrusted(...) = Unit
+              ...
+          }
+      - pattern: |
+          class $CLS : javax.net.ssl.X509TrustManager {
+              ...
+              override fun checkServerTrusted(...) {}
+              ...
+          }
+      - pattern: |
+          class $CLS : javax.net.ssl.X509TrustManager {
+              ...
+              override fun checkServerTrusted(...) = Unit
+              ...
+          }
+      - pattern: |
+          object : X509ExtendedTrustManager() {
+              ...
+              override fun checkServerTrusted(...) {}
+              ...
+          }
+      - pattern: |
+          object : X509ExtendedTrustManager() {
+              ...
+              override fun checkServerTrusted(...) = Unit
+              ...
+          }
+      - pattern: |
+          object $OBJ : X509ExtendedTrustManager() {
+              ...
+              override fun checkServerTrusted(...) {}
+              ...
+          }
+      - pattern: |
+          object $OBJ : X509ExtendedTrustManager() {
+              ...
+              override fun checkServerTrusted(...) = Unit
+              ...
+          }
+      - pattern: |
+          class $CLS : X509ExtendedTrustManager() {
+              ...
+              override fun checkServerTrusted(...) {}
+              ...
+          }
+      - pattern: |
+          class $CLS : X509ExtendedTrustManager() {
+              ...
+              override fun checkServerTrusted(...) = Unit
+              ...
+          }
+      - pattern: |
+          object : javax.net.ssl.X509ExtendedTrustManager() {
+              ...
+              override fun checkServerTrusted(...) {}
+              ...
+          }
+      - pattern: |
+          object : javax.net.ssl.X509ExtendedTrustManager() {
+              ...
+              override fun checkServerTrusted(...) = Unit
+              ...
+          }
+      - pattern: |
+          object $OBJ : javax.net.ssl.X509ExtendedTrustManager() {
+              ...
+              override fun checkServerTrusted(...) {}
+              ...
+          }
+      - pattern: |
+          object $OBJ : javax.net.ssl.X509ExtendedTrustManager() {
+              ...
+              override fun checkServerTrusted(...) = Unit
+              ...
+          }
+      - pattern: |
+          class $CLS : javax.net.ssl.X509ExtendedTrustManager() {
+              ...
+              override fun checkServerTrusted(...) {}
+              ...
+          }
+      - pattern: |
+          class $CLS : javax.net.ssl.X509ExtendedTrustManager() {
+              ...
+              override fun checkServerTrusted(...) = Unit
+              ...
+          }
+      - pattern: InsecureTrustManagerFactory.INSTANCE
+      - pattern: NoopHostnameVerifier.INSTANCE
+      - pattern: SSLSocketFactory.ALLOW_ALL_HOSTNAME_VERIFIER
+
+  - id: outbound-deadline
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      Outbound HTTP client constructed without an explicit timeout can hang coroutines and sockets
+      indefinitely on a stalled peer. Configure `callTimeout(...)` (or `connectTimeout` + `readTimeout`)
+      on OkHttp, `install(HttpTimeout)` on Ktor HttpClient, or `connectTimeout(...)` on java.net.http.HttpClient.
+    metadata:
+      category: reliability
+      cwe: "CWE-1088: Synchronous Access of Remote Resource without Timeout"
+    pattern-either:
+      - pattern: OkHttpClient()
+      - patterns:
+          - pattern: OkHttpClient.Builder(). ... .build()
+          - pattern-not: OkHttpClient.Builder(). ... .callTimeout(...). ... .build()
+          - pattern-not: OkHttpClient.Builder(). ... .connectTimeout(...). ... .readTimeout(...). ... .build()
+          - pattern-not: OkHttpClient.Builder(). ... .readTimeout(...). ... .connectTimeout(...). ... .build()
+          - pattern-not: |
+              OkHttpClient.Builder(). ... .apply {
+                  ...
+                  callTimeout(...)
+                  ...
+              }. ... .build()
+          - pattern-not: |
+              OkHttpClient.Builder(). ... .apply {
+                  ...
+                  connectTimeout(...)
+                  ...
+                  readTimeout(...)
+                  ...
+              }. ... .build()
+          - pattern-not: |
+              OkHttpClient.Builder(). ... .apply {
+                  ...
+                  readTimeout(...)
+                  ...
+                  connectTimeout(...)
+                  ...
+              }. ... .build()
+          - pattern-not: |
+              OkHttpClient.Builder(). ... .connectTimeout(...). ... .apply {
+                  ...
+                  readTimeout(...)
+                  ...
+              }. ... .build()
+          - pattern-not: |
+              OkHttpClient.Builder(). ... .apply {
+                  ...
+                  readTimeout(...)
+                  ...
+              }. ... .connectTimeout(...). ... .build()
+      - patterns:
+          - pattern: HttpClient()
+          - pattern-not: |
+              HttpClient {
+                  ...
+              }
+      - patterns:
+          - pattern: HttpClient($ENGINE)
+          - pattern-not: |
+              HttpClient {
+                  ...
+              }
+          - pattern-not-inside: |
+              HttpClient($ENGINE) {
+                  ...
+              }
+      - patterns:
+          - pattern: |
+              HttpClient {
+                  ...
+              }
+          - pattern-not: |
+              HttpClient {
+                  ...
+                  install(HttpTimeout) { ... }
+                  ...
+              }
+          - pattern-not: |
+              HttpClient {
+                  ...
+                  this.install(HttpTimeout) { ... }
+                  ...
+              }
+          - pattern-not: |
+              HttpClient {
+                  ...
+                  install(HttpTimeout)
+                  ...
+              }
+          - pattern-not: |
+              HttpClient {
+                  ...
+                  this.install(HttpTimeout)
+                  ...
+              }
+      - patterns:
+          - pattern: |
+              HttpClient($ENGINE) {
+                  ...
+              }
+          - pattern-not: |
+              HttpClient($ENGINE) {
+                  ...
+                  install(HttpTimeout) { ... }
+                  ...
+              }
+          - pattern-not: |
+              HttpClient($ENGINE) {
+                  ...
+                  this.install(HttpTimeout) { ... }
+                  ...
+              }
+          - pattern-not: |
+              HttpClient($ENGINE) {
+                  ...
+                  install(HttpTimeout)
+                  ...
+              }
+          - pattern-not: |
+              HttpClient($ENGINE) {
+                  ...
+                  this.install(HttpTimeout)
+                  ...
+              }
+      - pattern: java.net.http.HttpClient.newHttpClient()
+      - patterns:
+          - pattern: java.net.http.HttpClient.newBuilder(). ... .build()
+          - pattern-not: java.net.http.HttpClient.newBuilder(). ... .connectTimeout(...). ... .build()

@@ -1,0 +1,492 @@
+package dev.codingkit.kotlin
+
+import org.jetbrains.kotlin.com.intellij.psi.PsiElement
+import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
+import org.jetbrains.kotlin.psi.KtArrayAccessExpression
+import org.jetbrains.kotlin.psi.KtBinaryExpression
+import org.jetbrains.kotlin.psi.KtBlockExpression
+import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtIfExpression
+import org.jetbrains.kotlin.psi.KtLambdaExpression
+import org.jetbrains.kotlin.psi.KtLiteralStringTemplateEntry
+import org.jetbrains.kotlin.psi.KtNameReferenceExpression
+import org.jetbrains.kotlin.psi.KtNamedFunction
+import org.jetbrains.kotlin.psi.KtPostfixExpression
+import org.jetbrains.kotlin.psi.KtQualifiedExpression
+import org.jetbrains.kotlin.psi.KtStringTemplateExpression
+import org.jetbrains.kotlin.psi.KtWhenCondition
+import org.jetbrains.kotlin.psi.KtWhenEntry
+import org.jetbrains.kotlin.psi.KtWhenExpression
+
+/** A [claim] that holds wherever the guarded code runs. */
+class Guard(
+    val claim: Claim,
+    /** The name `takeIf { ... }` gives the guarded value inside the claim. */
+    val alias: String? = null,
+    /**
+     * Set when the branch assigns a variable instead of leaving: `x = "/"` in `if (bad(x)) x = "/"`.
+     * The claim then holds only for a value of that variable from before the assignment.
+     */
+    val replacement: KtBinaryExpression? = null,
+)
+
+/** Every condition that decides whether this element runs: branches around it, and checks before it whose other side [leaves]. */
+fun PsiElement.guards(leaves: (KtExpression) -> Boolean = KtExpression::endsWithAbort): List<Guard> = buildList {
+    var child = this@guards
+    while (child !is KtNamedFunction) {
+        val parent = child.parent ?: break
+        when (parent) {
+            is KtIfExpression -> parent.condition?.let { condition ->
+                if (PsiTreeUtil.isAncestor(child, parent.then ?: condition, false)) add(Guard(condition.claim(true)))
+                if (PsiTreeUtil.isAncestor(child, parent.`else` ?: condition, false)) add(Guard(condition.claim(false)))
+            }
+            is KtWhenExpression -> if (child is KtWhenEntry) {
+                val subject = parent.subjectVariable?.initializer ?: parent.subjectExpression
+                for (entry in parent.entries.takeWhile { it !== child }) add(Guard(entry.claim(subject, holds = false)))
+                add(Guard(child.claim(subject, holds = true)))
+            }
+            is KtQualifiedExpression -> if (parent.receiverExpression === child) addAll(listOfNotNull(parent.takeGuard()))
+            is KtBlockExpression -> parent.statements.takeWhile { it !== child }.forEach { addAll(it.guardsAfterwards(leaves)) }
+        }
+        child = parent
+    }
+}
+
+private fun KtQualifiedExpression.takeGuard(): Guard? {
+    val call = selectorExpression as? KtCallExpression ?: return null
+    if (call.calleeName() !in setOf("takeIf", "takeUnless")) return null
+    val lambda = call.lambdaArguments.firstOrNull()?.getLambdaExpression() ?: return null
+    val condition = lambda.bodyExpression?.statements?.lastOrNull() ?: return null
+    return Guard(condition.claim(call.calleeName() == "takeIf"), alias = lambda.valueParameters.firstOrNull()?.name ?: "it")
+}
+
+fun KtExpression.guardsAfterwards(leaves: (KtExpression) -> Boolean): List<Guard> = when (this) {
+    is KtIfExpression -> listOfNotNull(guardAfterBranch(then, taken = true, leaves), guardAfterBranch(`else`, taken = false, leaves))
+    is KtCallExpression ->
+        if (calleeName() in setOf("require", "check")) {
+            listOfNotNull(allArgExpressions().firstOrNull()).map { Guard(it.claim(true)) }
+        } else {
+            emptyList()
+        }
+    else -> emptyList()
+}
+
+/** What the code after this `if` knows because [branch] leaves, or replaces the value it was taken for. */
+private fun KtIfExpression.guardAfterBranch(branch: KtExpression?, taken: Boolean, leaves: (KtExpression) -> Boolean): Guard? {
+    val last = (branch as? KtBlockExpression)?.statements?.lastOrNull() ?: branch
+    val assignment = (last as? KtBinaryExpression)?.takeIf { it.operationReference.text == "=" }
+    val claim = condition?.claim(!taken) ?: return null
+    return if (branch?.let(leaves) == true || assignment != null) Guard(claim, replacement = assignment) else null
+}
+
+private val KEYED_READS = setOf("get", "getValue", "getOrDefault", "getParameter", "getHeader", "header", "receive")
+private val HOST_PARTS = setOf("host", "hostname", "authority", "origin")
+private val COPYING_CALLS = setOf("trim", "lowercase", "uppercase", "toString", "orEmpty", "create")
+
+/**
+ * Names the values that this expression passes on unchanged or cleaned up: `next` for `next.trim()`,
+ * `raw` for `URI(raw).host`. A member such as `form.next` is a value of its own. `a ?: b` names only `a`,
+ * and `if` names nothing: a check of the result says nothing about the side that was not chosen.
+ */
+fun KtExpression.valuePaths(): Set<String> = when (val expr = unwrapParens()) {
+    is KtNameReferenceExpression -> setOf(expr.getReferencedName())
+    is KtArrayAccessExpression -> setOf(expr.text)
+    is KtPostfixExpression -> expr.baseExpression?.valuePaths().orEmpty()
+    is KtBinaryExpression ->
+        if (expr.operationReference.text == "?:") {
+            expr.left?.valuePaths().orEmpty()
+        } else {
+            emptySet()
+        }
+    is KtCallExpression -> expr.valueArguments.flatMap { it.getArgumentExpression()?.valuePaths().orEmpty() }.toSet()
+    is KtQualifiedExpression -> {
+        val selector = expr.selectorExpression
+        val owner = (expr.receiverExpression.unwrapParens() as? KtNameReferenceExpression)?.getReferencedName()
+        when {
+            selector is KtCallExpression && selector.calleeName() in KEYED_READS -> setOf(expr.text)
+            selector is KtCallExpression && owner?.firstOrNull()?.isUpperCase() == true -> selector.valuePaths()
+            selector is KtCallExpression || selector?.text in HOST_PARTS -> expr.receiverExpression.valuePaths()
+            else -> setOf(expr.text.replace("?.", ".").replace("!!", ""))
+        }
+    }
+    else -> emptySet()
+}
+
+/** Whether [valuePaths] names the full value, and not a part or a measure such as `next.take(1)`. */
+private fun KtExpression.isWholeValue(): Boolean =
+    descendantsAndSelf<KtCallExpression>().all {
+        val callee = it.calleeName()
+        callee in COPYING_CALLS || callee in KEYED_READS || callee.firstOrNull()?.isUpperCase() == true
+    }
+
+private val ALLOWLIST_WORDS = setOf(
+    "allow", "allowed", "allowlist", "whitelist", "permitted", "trusted", "known", "valid", "safe",
+    "supported", "redirects", "routes",
+)
+private val COLLECTION_BUILDERS = setOf("setOf", "listOf", "arrayOf", "hashSetOf")
+private val RANGE_OPERATORS = setOf("..", "..<", "until", "downTo")
+
+private val LAMBDAS_WITHOUT_IT = setOf(
+    "launch", "async", "withContext", "runBlocking", "coroutineScope", "run", "runCatching", "apply", "with", "synchronized", "transaction",
+)
+
+private val REQUEST_TABLES = arrayOf(
+    "parameters", "queryParameters", "rawQueryParameters", "formParameters", "receiveParameters", "parameterMap", "headers", "cookies",
+)
+private val START_CHANGERS = setOf(
+    "substring", "substringAfter", "substringAfterLast", "removePrefix", "removeRange", "removeSurrounding", "drop", "dropWhile",
+    "takeLast", "takeLastWhile", "replace", "replaceFirst", "replaceBefore", "replaceBeforeLast", "replaceRange",
+    "slice", "subSequence", "split",
+)
+
+/** What a redirect target still needs. A value with both stays on this site. */
+private enum class Fact { LEADING_SLASH, NO_OTHER_HOST }
+
+private val SAFE = Fact.entries.toSet()
+
+/** One place that gives a name its value. */
+private class Definition(
+    val end: Int,
+    /** Null for a parameter that holds a request value. */
+    val value: KtExpression?,
+    /** Where the name exists; null for an assignment, which has no region of its own. */
+    val region: PsiElement? = null,
+    /** Everything later in here reads this value and no earlier one; null when it may be skipped. */
+    val replacesIn: PsiElement? = region,
+    /** The left side of `x += value`. */
+    val appendsTo: KtExpression? = null,
+)
+
+/** A place that reads input. [keepsStart] is false once a call such as `drop(12)` may have cut the start of the text it is in. */
+private data class Input(val expr: KtExpression, val keepsStart: Boolean)
+
+/**
+ * Follows untrusted input through one scope and reports where it arrives unchecked. A check counts
+ * only for the value it reads, only while the name still holds that value, and only where the code
+ * runs because the check passed.
+ *
+ * @param isSource whether an expression reads the input itself
+ * @param redirectChecks whether `safeRedirect(x)`, a single leading slash, and a fixed path in front also make a value safe
+ * @param annotatedParameters whether `@RequestParam` and its kind mark input
+ */
+class InputFlow(
+    private val scope: AnalysisScope,
+    private val redirectChecks: Boolean = false,
+    private val annotatedParameters: Boolean = true,
+    private val isSource: (KtExpression) -> Boolean,
+) {
+    private val named = scope.localValInitializers()
+    private val definitions: Map<String, List<Definition>> = definitionsByName()
+    private val tableEntries: Map<String, List<Definition>> = tableEntriesByName()
+    private val carriers = mutableMapOf<Pair<Definition, Boolean>, Boolean>()
+    private val fixedPaths = mutableMapOf<Definition, Boolean>()
+    private val requestTables = mutableMapOf<Definition, Boolean>()
+
+    private fun definitionsByName(): Map<String, List<Definition>> {
+        val found = mutableListOf<Pair<String, Definition>>()
+        for (param in scope.function?.valueParameters.orEmpty()) {
+            val isRequestValue = param.hasAnnotationNamed("RequestParam", "PathVariable", "RequestHeader", "RequestBody", "CookieValue")
+            if (annotatedParameters && isRequestValue) found.add(param.name.orEmpty() to Definition(param.textRange.endOffset, null))
+        }
+        for (prop in scope.properties) {
+            prop.initializer?.let { found.add(prop.name.orEmpty() to Definition(prop.textRange.endOffset, it, region = prop.parent)) }
+        }
+        for (assignment in scope.descendantsAndSelf<KtBinaryExpression>()) {
+            val operator = assignment.operationReference.text
+            val target = assignment.left as? KtNameReferenceExpression ?: continue
+            val value = assignment.right ?: continue
+            val definition = when (operator) {
+                "=" -> Definition(assignment.textRange.endOffset, value, replacesIn = assignment.parent as? KtBlockExpression)
+                "+=" -> Definition(assignment.textRange.endOffset, value, appendsTo = target)
+                else -> continue
+            }
+            found.add(target.getReferencedName() to definition)
+        }
+        for (call in scope.descendantsAndSelf<KtCallExpression>().filter { it.calleeName() in setOf("let", "also") }) {
+            val receiver = call.receiverExpression() ?: continue
+            val lambda = call.lambdaArguments.firstOrNull()?.getLambdaExpression() ?: continue
+            val name = lambda.valueParameters.firstOrNull()?.name ?: "it"
+            found.add(name to Definition(receiver.textRange.endOffset, receiver, region = lambda))
+        }
+        return found.groupBy({ it.first }, { it.second }).mapValues { (_, all) -> all.sortedBy(Definition::end) }
+    }
+
+    /** What `table[k] = v`, `table.put(k, v)` and `table.putAll(other)` add. */
+    private fun tableEntriesByName(): Map<String, List<Definition>> {
+        val assigned = scope.descendantsAndSelf<KtBinaryExpression>().mapNotNull { assignment ->
+            val table = (assignment.left as? KtArrayAccessExpression)?.arrayExpression
+            if (assignment.operationReference.text == "=") tableName(table) to listOfNotNull(assignment.right) else null
+        }
+        val put = scope.descendantsAndSelf<KtCallExpression>().mapNotNull { call ->
+            when (call.calleeName()) {
+                "put", "set", "putIfAbsent" -> tableName(call.receiverExpression()) to call.allArgExpressions().drop(1)
+                "putAll" -> tableName(call.receiverExpression()) to call.allArgExpressions()
+                else -> null
+            }
+        }
+        return (assigned + put)
+            .flatMap { (name, values) -> values.map { name.orEmpty() to Definition(it.textRange.endOffset, it) } }
+            .groupBy({ it.first }, { it.second })
+    }
+
+    /** The definitions of [name] whose value [use] may read: the last one that always runs, and those after it. */
+    private fun reaching(name: String, use: PsiElement): List<Definition> {
+        val before = definitions[name].orEmpty().filter {
+            it.end <= use.textRange.startOffset && (it.region == null || isVisible(name, it.region, use))
+        }
+        val last = before.indexOfLast { it.replacesIn != null && PsiTreeUtil.isAncestor(it.replacesIn, use, true) }
+        return before.drop(maxOf(last, 0))
+    }
+
+    /** A lambda between a `let` and [use] can give the same name to a value of its own, as most bare lambdas do with `it`. */
+    private fun isVisible(name: String, region: PsiElement, use: PsiElement): Boolean {
+        if (!PsiTreeUtil.isAncestor(region, use, true)) return false
+        val between = generateSequence(use.parent) { it.parent }.takeWhile { it !== region }.filterIsInstance<KtLambdaExpression>()
+        return region !is KtLambdaExpression || between.none { lambda ->
+            val callee = PsiTreeUtil.getParentOfType(lambda, KtCallExpression::class.java)?.calleeName()
+            lambda.valueParameters.any { it.name == name } ||
+                (name == "it" && lambda.valueParameters.isEmpty() && callee !in LAMBDAS_WITHOUT_IT)
+        }
+    }
+
+    /** Whether unchecked input becomes part of the value of [expr]. */
+    fun exposes(expr: KtExpression): Boolean = inputsOf(expr).any { isExposed(it, null) }
+
+    private fun inputsOf(expr: KtExpression, keepsStart: Boolean = true): List<Input> =
+        expr.descendantsAndSelf<KtExpression>()
+            .filter { isSource(it) || (it is KtNameReferenceExpression && it.getReferencedName() in definitions) }
+            .filterNot { isOnlyTestedOrCleaned(it, expr, keepsStart) }
+            .map { Input(it, keepsStart && keepsStart(it, expr)) }
+
+    /** Whether no call between [part] and [whole] may cut or rewrite the start of the text. */
+    private fun keepsStart(part: PsiElement, whole: PsiElement): Boolean =
+        generateSequence(part) { it.parent }.takeWhile { it !== whole }.none { child ->
+            val call = (child.parent as? KtQualifiedExpression)?.takeIf { it.receiverExpression === child }?.selectorExpression as? KtCallExpression
+            // Without an argument, these two remove blanks only.
+            val trimsMore = call?.calleeName() in setOf("trim", "trimStart") && call?.allArgExpressions()?.isNotEmpty() == true
+            trimsMore || call?.calleeName() in START_CHANGERS
+        }
+
+    /** Whether [expr] may hold input at all, before any check. */
+    private fun carriesInput(expr: KtExpression, keepsStart: Boolean = true): Boolean =
+        inputsOf(expr, keepsStart).any { input ->
+            isSource(input.expr) || reaching(input.expr.text, input.expr).any { carriesInput(it, input.keepsStart) }
+        }
+
+    private fun carriesInput(definition: Definition, keepsStart: Boolean): Boolean = carriers.getOrPut(definition to keepsStart) {
+        when {
+            definition.value == null -> true
+            keepsStart && definition.appendsTo != null && startsWithFixedPath(definition.appendsTo) -> false
+            else -> carriesInput(definition.value, keepsStart)
+        }
+    }
+
+    /** `"/login?next=$next"` stays on this site whatever follows the first letters, and so does all that is appended to it. */
+    private fun startsWithFixedPath(expr: KtExpression): Boolean {
+        val value = expr.unwrapParens()
+        val first = (value as? KtStringTemplateExpression)?.entries?.firstOrNull()
+        val literal = value.stringLiteralValue() ?: (first as? KtLiteralStringTemplateEntry)?.text
+        // Browsers drop tabs and line breaks, so a slash, a tab and a slash are two slashes.
+        return when {
+            !redirectChecks -> false
+            literal != null -> literal.length >= 2 && literal[0] == '/' && literal[1] !in "/\\" && !literal[1].isISOControl()
+            first != null -> first.expression?.let(::startsWithFixedPath) == true
+            value is KtBinaryExpression -> value.operationReference.text == "+" && value.left?.let(::startsWithFixedPath) == true
+            value is KtNameReferenceExpression -> {
+                val starts = reaching(value.getReferencedName(), value)
+                starts.isNotEmpty() && starts.all(::startsWithFixedPath)
+            }
+            else -> false
+        }
+    }
+
+    private fun startsWithFixedPath(definition: Definition): Boolean = fixedPaths.getOrPut(definition) {
+        (definition.appendsTo ?: definition.value)?.let(::startsWithFixedPath) == true
+    }
+
+    /** The checks around the final use of a value, and what they say about each definition behind it. */
+    private class Use(val guards: List<Guard>) {
+        val exposed = mutableMapOf<Pair<Definition, Boolean>, Boolean>()
+    }
+
+    /** [finalUse] is null when [read] is the final use itself. */
+    private fun isExposed(read: Input, finalUse: Use?): Boolean {
+        val (input, keepsStart) = read
+        val path = input.wholePath()
+        val names = path.valuePaths() + path.text.substringBefore('.').removeSuffix("?")
+        val (replacing, leaving) = path.guards().partition { it.replacement != null }
+        // `if (next != null) target = next` checks nothing: only a replacement without input makes the claim useful.
+        val clamps = replacing.filter { it.replacement?.left?.text in names && it.replacement?.right?.let(::carriesInput) == false }
+        val always = leaving + finalUse?.guards.orEmpty()
+        fun isChecked(guards: List<Guard>, since: Int): Boolean =
+            guards.flatMap { guard -> guard.claim.proves(named) { readClaim(it, Subject(names, guard.alias, since, input)) } }
+                .toSet() == SAFE
+        if (isSource(input)) return !isChecked(always + clamps, since = 0)
+        val uses = mutableMapOf<List<Guard>, Use>()
+        return reaching(input.text, input).any { definition ->
+            val guards = always + clamps.filter { it.replacement != null && it.replacement.textRange.startOffset >= definition.end }
+            val use = finalUse ?: uses.getOrPut(guards) { Use(guards.filter { it.alias == null }.map { Guard(it.claim) }) }
+            carriesInput(definition, keepsStart) && !isChecked(guards, definition.end) && use.exposed.getOrPut(definition to keepsStart) {
+                definition.value == null || inputsOf(definition.value, keepsStart).any { isExposed(it, use) }
+            }
+        }
+    }
+
+    private fun isOnlyTestedOrCleaned(input: PsiElement, expr: PsiElement, keepsStart: Boolean): Boolean {
+        var child = input
+        while (child !== expr) {
+            val parent = child.parent ?: return false
+            if (parent is KtIfExpression && PsiTreeUtil.isAncestor(child, parent.condition ?: expr, false)) return true
+            if (parent is KtWhenCondition || (parent is KtWhenExpression && child !is KtWhenEntry)) return true
+            if (parent is KtArrayAccessExpression && child !== parent.arrayExpression && isLookupTable(parent.arrayExpression)) return true
+            if (parent is KtQualifiedExpression && child === parent.receiverExpression && parent.isLetWithLambda()) return true
+            if (keepsStart && parent is KtExpression && startsWithFixedPath(parent) && keepsStart(parent, expr)) return true
+            if (parent is KtCallExpression) {
+                if (parent.calleeName() in setOf("takeIf", "takeUnless")) return true
+                if (redirectChecks && parent.calleeName() in setOf("safeRedirect", "isSafeRedirect")) return true
+                val key = parent.valueArguments.firstOrNull()
+                val isLookup = parent.calleeName() in setOf("get", "getValue", "getOrDefault", "getOrElse")
+                if (isLookup && key != null && PsiTreeUtil.isAncestor(key, input, true) && isLookupTable(parent.receiverExpression())) return true
+            }
+            child = parent
+        }
+        return false
+    }
+
+    /** The lambda decides what comes out, and it reads the receiver by a name that is followed on its own. */
+    private fun KtQualifiedExpression.isLetWithLambda(): Boolean =
+        (selectorExpression as? KtCallExpression)?.let { it.calleeName() == "let" && it.lambdaArguments.isNotEmpty() } == true
+
+    /** `ROUTES[next]` and `allowedRedirects[next]` give one of their own values, whatever the key, unless input filled them. */
+    private fun isLookupTable(expr: KtExpression?): Boolean {
+        val name = tableName(expr) ?: return false
+        val isNamedLikeOne = name.isUpperConstantName() || Names.words(name).any { it in ALLOWLIST_WORDS } ||
+            listOf("allow", "redirect", "route").any { it in name.lowercase() }
+        return isNamedLikeOne && expr != null && reaching(name, expr).none(::holdsRequest) &&
+            tableEntries[name].orEmpty().none { it.end <= expr.textRange.startOffset && holdsRequest(it) }
+    }
+
+    private fun tableName(expr: KtExpression?): String? {
+        val table = expr?.unwrapParens()
+        return ((table as? KtQualifiedExpression)?.selectorExpression ?: table).let { it as? KtNameReferenceExpression }?.getReferencedName()
+    }
+
+    /** Whether the value is input, or a whole set of it such as `call.receiveParameters()`. */
+    private fun holdsRequest(definition: Definition): Boolean = requestTables.getOrPut(definition) {
+        carriesInput(definition, keepsStart = false) || definition.value?.hasReferenceNamed(*REQUEST_TABLES) == true ||
+            definition.value?.descendantsAndSelf<KtNameReferenceExpression>().orEmpty()
+                .any { reaching(it.getReferencedName(), it).any(::holdsRequest) }
+    }
+
+    /** Grows `form` to `form.next`, and `receive()` to `call.receive()`. */
+    private fun KtExpression.wholePath(): KtExpression {
+        var path = this
+        while (true) {
+            val parent = path.parent as? KtQualifiedExpression ?: return path
+            val extends = parent.selectorExpression === path ||
+                (parent.selectorExpression is KtNameReferenceExpression && parent.selectorExpression?.text !in HOST_PARTS)
+            if (!extends) return path
+            path = parent
+        }
+    }
+
+    /** The value a check must be about: what [names] hold where [use] reads them, given at offset [since] or later. */
+    private class Subject(val names: Set<String>, val alias: String?, val since: Int, val use: KtExpression)
+
+    private fun Subject.isReadBy(operand: KtExpression): Boolean = operand.valuePaths().any { path ->
+        when (path) {
+            alias -> true
+            in names -> isStillHeldAt(path, operand.textRange.startOffset)
+            else -> reaching(path, operand).singleOrNull()?.value?.let { isReadBy(it) } == true
+        }
+    }
+
+    private fun Subject.isStillHeldAt(name: String, offset: Int): Boolean =
+        offset >= since && definitions[name].orEmpty().none { it.end in use.textRange.endOffset..offset }
+
+    private fun isWhole(operand: KtExpression): Boolean =
+        operand.isWholeValue() && operand.singleDefinition()?.let(::isWhole) != false
+
+    private fun isHost(operand: KtExpression): Boolean {
+        val value = operand.unwrapParens()
+        return (value as? KtQualifiedExpression)?.selectorExpression?.text in setOf("host", "authority") ||
+            value.singleDefinition()?.let(::isHost) == true
+    }
+
+    private fun KtExpression.singleDefinition(): KtExpression? =
+        (unwrapParens() as? KtNameReferenceExpression)?.let { reaching(it.getReferencedName(), it).singleOrNull()?.value }
+
+    private fun readClaim(claim: Claim, subject: Subject): Set<Fact> = when (claim) {
+        is Claim.IsIn -> SAFE.takeIf { claim.holds && isAllowlist(claim.collection) && subject.isReadBy(claim.value) }
+        is Claim.Equals ->
+            listOf(claim.left to claim.right, claim.right to claim.left)
+                .firstOrNull { (operand, fixed) -> claim.holds && fixed.isFixedValue() && isWhole(operand) && subject.isReadBy(operand) }
+                // No input at all is as safe as an allowed one, but no host still leaves the path.
+                ?.let { (operand, fixed) -> if (fixed.text == "null" && isHost(operand)) setOf(Fact.NO_OTHER_HOST) else SAFE }
+        is Claim.Tests -> readCall(claim, subject).takeIf { redirectChecks }
+        else -> null
+    }.orEmpty()
+
+    private fun readCall(claim: Claim.Tests, subject: Subject): Set<Fact>? {
+        val call = claim.expr.let { (it as? KtQualifiedExpression)?.selectorExpression ?: it } as? KtCallExpression ?: return null
+        val prefix = call.allArgExpressions().firstOrNull()?.stringLiteralValue()
+        val isAboutReceiver = call.calleeName() == "startsWith" && call.receiverExpression()?.let { subject.isReadBy(it) } == true
+        return when {
+            call.calleeName() == "isSafeRedirect" && claim.holds && subject.isReadBy(call) -> SAFE
+            isAboutReceiver && prefix == "/" && claim.holds -> setOf(Fact.LEADING_SLASH)
+            isAboutReceiver && prefix == "//" && !claim.holds -> setOf(Fact.NO_OTHER_HOST)
+            else -> null
+        }
+    }
+
+    private fun isAllowlist(expr: KtExpression): Boolean {
+        val list = expr.unwrapParens()
+        if (list is KtBinaryExpression && list.operationReference.text in RANGE_OPERATORS) return false
+        if (list is KtCallExpression && list.calleeName() in COLLECTION_BUILDERS) {
+            return list.allArgExpressions().all { it.isConstantExpr() }
+        }
+        return list.descendantsAndSelf<KtNameReferenceExpression>().any { ref ->
+            ref.getReferencedName().isUpperConstantName() || Names.words(ref.getReferencedName()).any { it in ALLOWLIST_WORDS }
+        }
+    }
+}
+
+/** `"/home"`, `null`, `HOME_PATH`, or `Paths.HOME`. */
+private fun KtExpression.isFixedValue(): Boolean {
+    val value = unwrapParens()
+    val name = ((value as? KtQualifiedExpression)?.selectorExpression ?: value) as? KtNameReferenceExpression
+    return value.isConstantExpr() || name?.getReferencedName()?.isUpperConstantName() == true
+}
+
+fun String.isUpperConstantName(): Boolean = all { it.isUpperCase() || it == '_' || it.isDigit() }
+
+/**
+ * The expression whose lambda hands [this] call its receiver: `Bundle()` for `Bundle().apply { putString(...) }`.
+ * A lambda with an unknown receiver gives its owner, `prefs` for `prefs.edit { putString(...) }`, and
+ * null means that no lambda is involved.
+ */
+fun KtCallExpression.resolvedReceiver(): KtExpression? {
+    val written = receiverExpression()?.unwrapParens()
+    val name = when {
+        written == null || written.text == "this" -> null
+        written is KtNameReferenceExpression -> written.getReferencedName()
+        else -> return written
+    }
+    for (lambda in generateSequence(parent) { it.parent }.takeWhile { it !is KtNamedFunction }.filterIsInstance<KtLambdaExpression>()) {
+        val owner = PsiTreeUtil.getParentOfType(lambda, KtCallExpression::class.java) ?: continue
+        val callee = owner.calleeName()
+        if (name == null) {
+            if (callee in setOf("apply", "run")) return owner.resolvedReceiver()
+            if (callee == "with") return owner.valueArguments.firstOrNull()?.getArgumentExpression()?.unwrapParens()
+            if (callee !in LAMBDAS_WITHOUT_RECEIVER) return owner.receiverExpression() ?: owner
+        } else if (name == (lambda.valueParameters.firstOrNull()?.name ?: "it")) {
+            return if (callee in setOf("also", "let")) owner.resolvedReceiver() else owner.receiverExpression() ?: owner
+        }
+    }
+    return written
+}
+
+private val LAMBDAS_WITHOUT_RECEIVER = setOf(
+    "also", "let", "forEach", "forEachIndexed", "onEach", "map", "use", "repeat", "takeIf", "takeUnless", "runCatching",
+)

@@ -1,0 +1,1930 @@
+# Every built-in SwiftLint 0.65.1 rule decided explicitly with a reason.
+# SourceKit and analyzer rules stay off in default profiles so Linux and macOS match 100%.
+swiftlint: "0.65.1"
+rules:
+  - name: accessibility_label_for_image
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: warning
+    layers: [mobile]
+    why: "Images in UI code should carry an accessibility label or be marked decorative."
+  - name: accessibility_trait_for_button
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: warning
+    layers: [mobile]
+    why: "Interactive custom button controls must declare the .isButton accessibility trait."
+  - name: anonymous_argument_in_multiline_closure
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Noisy taste rule; short closures with $0 are often clearer than inventing parameter names."
+  - name: array_init
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: warning
+    why: "Prefer Array(sequence) over sequence.map { $0 } to express conversion clearly without closure overhead."
+  - name: async_without_await
+    kind: lint
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: on
+    severity: warning
+    why: "Marking a function async when it never awaits misleads callers and adds unnecessary suspension framing."
+  - name: attribute_name_spacing
+    kind: style
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: off
+    why: "Owned by swift format, which enforces canonical spacing around attributes."
+  - name: attributes
+    kind: style
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Attribute placement is owned by swift format to avoid formatter/linter conflicts."
+  - name: balanced_xctest_lifecycle
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: error
+    why: "Mismatched setUp and tearDown calls in XCTest leak state across test cases."
+  - name: blanket_disable_command
+    kind: lint
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: error
+    why: "Blanket swiftlint:disable commands silence every lint check in scope; disable only named rules."
+  - name: block_based_kvo
+    kind: idiomatic
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Block-based KVO avoids unsafe string key paths and manual observer removal bugs."
+  - name: capture_variable
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    analyzer: true
+    uses_sourcekit: true
+    state: off
+    why: "Requires SourceKit and swiftlint analyze; excluded from default Linux/macOS parity verification and documented as optional macOS-only."
+  - name: class_delegate_protocol
+    kind: lint
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: error
+    why: "Delegate protocols should be class-bound (AnyObject) so conforming references can be held weakly."
+  - name: closing_brace
+    kind: style
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: off
+    why: "Brace spacing is owned by swift format."
+  - name: closure_body_length
+    kind: metrics
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Arbitrary line-count metric that causes noisy churn without catching real bugs."
+  - name: closure_end_indentation
+    kind: style
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Indentation is owned by swift format."
+  - name: closure_parameter_position
+    kind: style
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: off
+    why: "Closure header placement is owned by swift format."
+  - name: closure_spacing
+    kind: style
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Closure brace spacing is owned by swift format."
+  - name: collection_alignment
+    kind: style
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Collection element alignment is owned by swift format."
+  - name: colon
+    kind: style
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: off
+    why: "Colon spacing is owned by swift format."
+  - name: comma
+    kind: style
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: off
+    why: "Comma spacing is owned by swift format."
+  - name: comma_inheritance
+    kind: style
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Inheritance list formatting is owned by swift format."
+  - name: comment_spacing
+    kind: lint
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: off
+    why: "Comment spacing is owned by swift format."
+  - name: compiler_protocol_init
+    kind: lint
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: error
+    why: "Calling ExpressibleBy* compiler protocol initializers directly bypasses standard literal semantics."
+  - name: computed_accessors_order
+    kind: style
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: off
+    why: "Stylistic ordering preference; not a bug or safety issue."
+  - name: conditional_returns_on_newline
+    kind: style
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Single-line guard returns are concise and formatted by swift format."
+  - name: contains_over_filter_count
+    kind: performance
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: warning
+    why: "Use contains(where:) instead of filter(...).count to short-circuit in O(1) extra space."
+  - name: contains_over_filter_is_empty
+    kind: performance
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: warning
+    why: "Use contains(where:) instead of !filter(...).isEmpty to avoid allocating a filtered array."
+  - name: contains_over_first_not_nil
+    kind: performance
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: warning
+    why: "Use contains(where:) when only existence matters instead of comparing first(where:) to nil."
+  - name: contains_over_range_nil_comparison
+    kind: performance
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: warning
+    why: "Use contains(_:) instead of comparing range(of:) against nil for clearer substring checks."
+  - name: contrasted_opening_brace
+    kind: style
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Brace placement is owned by swift format."
+  - name: control_statement
+    kind: style
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: off
+    why: "Control statement formatting is owned by swift format."
+  - name: convenience_type
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Caseless enum vs struct for namespaces is a stylistic choice."
+  - name: custom_rules
+    kind: style
+    opt_in: false
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Meta-rule automatically enabled in rendered profiles whenever picks.yaml defines custom rules for that profile."
+  - name: cyclomatic_complexity
+    kind: metrics
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: off
+    why: "Arbitrary complexity cap produces false positives on parsers, switches, and state machines."
+  - name: deployment_target
+    kind: lint
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Flag redundant availability checks for OS versions already below the configured deployment target."
+  - name: direct_return
+    kind: style
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Binding a local variable before returning often aids debugging and readability."
+  - name: discarded_notification_center_observer
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: error
+    why: "Discarding the observer token returned by NotificationCenter.addObserver leaks the subscription."
+  - name: discouraged_assert
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "assert() is idiomatic for debug-only invariant checks in Swift."
+  - name: discouraged_default_parameter
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Default parameters are a core Swift ergonomics feature."
+  - name: discouraged_direct_init
+    kind: lint
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: error
+    why: "Direct initialization of singletons such as Bundle() or UIDevice() produces broken or unsupported instances."
+  - name: discouraged_none_name
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Enum cases named .none are sometimes required to model domain states or protocols."
+  - name: discouraged_object_literal
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Only relevant to Xcode Playgrounds/color literals and noisy otherwise."
+  - name: discouraged_optional_boolean
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Tri-state optional Booleans legitimately model tri-state JSON/patch fields."
+  - name: discouraged_optional_collection
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Distinguishing absent (nil) from empty ([]) is semantically meaningful in API payloads."
+  - name: duplicate_conditions
+    kind: lint
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: error
+    why: "Duplicate branch conditions indicate copy-paste bugs and dead logic."
+  - name: duplicate_enum_cases
+    kind: lint
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: error
+    why: "Duplicate enum case names are invalid or indicate unintended copy-paste."
+  - name: duplicate_imports
+    kind: idiomatic
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Duplicate module imports add clutter and hide unintended re-exports."
+  - name: duplicated_key_in_dictionary_literal
+    kind: lint
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: error
+    why: "Duplicate keys in a dictionary literal trap at runtime in Swift."
+  - name: dynamic_inline
+    kind: lint
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: error
+    why: "Combining dynamic dispatch with @inline(__always) is contradictory and rejected by the runtime model."
+  - name: empty_collection_literal
+    kind: performance
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: warning
+    why: "Prefer isEmpty over comparing collections against [] or [:]."
+  - name: empty_count
+    kind: performance
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: on
+    severity: warning
+    why: "Prefer isEmpty over count == 0 because count is O(n) on String and non-random-access collections."
+  - name: empty_enum_arguments
+    kind: style
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: off
+    why: "Stylistic pattern preference that rarely prevents bugs."
+  - name: empty_parameters
+    kind: style
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: off
+    why: "Closure signature formatting is owned by swift format."
+  - name: empty_parentheses_with_trailing_closure
+    kind: style
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: off
+    why: "Trailing closure syntax is stylistic and can conflict with overloaded APIs."
+  - name: empty_string
+    kind: performance
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: warning
+    why: "Prefer isEmpty over comparing strings against the empty literal."
+  - name: empty_xctest_method
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Owned by coding-kit-swift's failable-tests rule, which covers both Swift Testing @Test and XCTest."
+  - name: enum_case_associated_values_count
+    kind: metrics
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Arbitrary metric threshold that causes needless churn on AST and domain enums."
+  - name: expiring_todo
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Date-stamped TODOs are a workflow convention rather than a universal correctness check."
+  - name: explicit_acl
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Noisy taste rule; Swift's default internal access level is idiomatic."
+  - name: explicit_enum_raw_value
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Implicit raw values on sequential enums are idiomatic and concise."
+  - name: explicit_init
+    kind: idiomatic
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Explicit .init(...) is sometimes needed for metatypes and SwiftUI view builders."
+  - name: explicit_self
+    kind: style
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    analyzer: true
+    uses_sourcekit: true
+    state: off
+    why: "Requires SourceKit and swiftlint analyze; excluded from default verification."
+  - name: explicit_top_level_acl
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Noisy taste rule; default internal access is idiomatic Swift."
+  - name: explicit_type_interface
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Noisy taste rule that fights Swift type inference."
+  - name: extension_access_modifier
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Stylistic preference between extension-level and member-level access modifiers."
+  - name: fallthrough
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: warning
+    why: "Avoid switch fallthrough in favor of explicit combined cases to prevent accidental control flow."
+  - name: fatal_error_message
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: warning
+    layers: [service, mobile, native-module, cli]
+    why: "Require a non-empty diagnostic message whenever fatalError is called outside libraries, which ban fatalError outright."
+  - name: file_header
+    kind: style
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Project-specific copyright headers do not belong in a general kit profile."
+  - name: file_length
+    kind: metrics
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: off
+    why: "Noisy length metric that forces artificial file splitting without improving correctness."
+  - name: file_name
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Overly rigid filename matching breaks multi-type modules and Swift extensions."
+  - name: file_name_no_space
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Whitespace in filenames is better enforced at the repository level if desired."
+  - name: file_types_order
+    kind: style
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Noisy taste rule imposing an arbitrary declaration ordering inside files."
+  - name: final_test_case
+    kind: performance
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: on
+    severity: warning
+    why: "Marking XCTestCase subclasses final enables static dispatch and avoids unintended test inheritance."
+  - name: first_where
+    kind: performance
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: warning
+    why: "Use first(where:) instead of filter(...).first to stop at the first match."
+  - name: flatmap_over_map_reduce
+    kind: performance
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: warning
+    why: "Use flatMap instead of map followed by reduce([], +) to avoid quadratic array copies."
+  - name: for_where
+    kind: idiomatic
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Use for-where clauses instead of a single wrapping if inside a loop body."
+  - name: force_cast
+    kind: idiomatic
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: error
+    why: "Force casts (as!) crash at runtime on unexpected types, especially across JS and network boundaries."
+  - name: force_try
+    kind: idiomatic
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: error
+    why: "Force try (try!) crashes unconditionally on recoverable errors instead of handling or propagating them."
+  - name: force_unwrapping
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: error
+    why: "Force unwrapping (!) turns nil values into runtime traps; bind safely or guard instead."
+  - name: function_body_length
+    kind: metrics
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: off
+    why: "Arbitrary line-count metric that causes churn without preventing bugs."
+  - name: function_default_parameter_at_end
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Swift named parameters allow natural defaults in non-trailing positions (e.g. trailing closures)."
+  - name: function_name_whitespace
+    kind: style
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: off
+    why: "Function declaration spacing is owned by swift format."
+  - name: function_parameter_count
+    kind: metrics
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: off
+    why: "Arbitrary parameter-count metric produces noise on initializers and SwiftUI views."
+  - name: generic_type_name
+    kind: idiomatic
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: off
+    why: "Short or domain-specific generic parameter names vary legitimately across libraries."
+  - name: ibinspectable_in_extension
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: error
+    layers: [mobile]
+    why: "@IBInspectable properties declared in extensions are ignored by Interface Builder."
+  - name: identical_operands
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: error
+    why: "Comparing or combining identical operands almost always signals a typo or logic bug."
+  - name: identifier_name
+    kind: style
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: off
+    why: "Noisy naming length rules trigger constantly on standard math, coordinates (x, y), and DB IDs (id)."
+  - name: implicit_getter
+    kind: style
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: off
+    why: "Stylistic shorthand; explicit get blocks are valid Swift."
+  - name: implicit_optional_initialization
+    kind: style
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Optional variables default to nil automatically without redundant explicit initialization."
+  - name: implicit_return
+    kind: style
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Stylistic preference; explicit return improves clarity in many multi-line expressions."
+  - name: implicitly_unwrapped_optional
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: warning
+    why: "Implicitly unwrapped optionals defer nil traps to arbitrary call sites; use normal optionals or non-optionals."
+  - name: inclusive_language
+    kind: style
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: off
+    why: "Wordlist heuristics trigger false positives on external protocol and API identifiers."
+  - name: incompatible_concurrency_annotation
+    kind: lint
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Swift 5 compatibility rule that flags Swift 6 @Sendable APIs lacking @preconcurrency; swiftc 6 owns concurrency diagnostics natively."
+  - name: indentation_width
+    kind: style
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    uses_sourcekit: true
+    state: off
+    why: "Requires SourceKit and overlaps with swift format, which owns indentation."
+  - name: invalid_swiftlint_command
+    kind: lint
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: error
+    why: "Invalid SwiftLint directive comments fail silently unless flagged as errors."
+  - name: invisible_character
+    kind: lint
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: off
+    why: "Owned by coding-kit-swift's invisible-characters rule, which inspects strings, comments, identifiers, and BiDi/tag codepoints."
+  - name: is_disjoint
+    kind: idiomatic
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Use Set.isDisjoint(with:) instead of intersection(_:).isEmpty to avoid allocating a temporary set."
+  - name: joined_default_parameter
+    kind: idiomatic
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Purely stylistic spacing preference around default parameter assignments."
+  - name: large_tuple
+    kind: metrics
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: off
+    why: "Arbitrary tuple arity cap is noisy in pattern matching and test tables."
+  - name: last_where
+    kind: performance
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: warning
+    why: "Use last(where:) instead of filter(...).last to avoid allocating intermediate arrays."
+  - name: leading_whitespace
+    kind: style
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: off
+    why: "File leading whitespace is owned by swift format."
+  - name: legacy_cggeometry_functions
+    kind: idiomatic
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Use modern Swift CGGeometry properties and methods instead of legacy C functions."
+  - name: legacy_constant
+    kind: idiomatic
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Use Swift type constants such as .pi and .zero instead of legacy C macros."
+  - name: legacy_constructor
+    kind: idiomatic
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Use Swift value initializers instead of legacy C factory functions like CGPointMake."
+  - name: legacy_hashing
+    kind: idiomatic
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Implement hash(into:) instead of the deprecated hashValue property."
+  - name: legacy_multiple
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: warning
+    why: "Use isMultiple(of:) instead of modulo zero comparisons for clarity and overflow safety."
+  - name: legacy_nsgeometry_functions
+    kind: idiomatic
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Use modern Swift NSGeometry properties and methods instead of legacy C functions."
+  - name: legacy_objc_type
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: warning
+    why: "Prefer native Swift value types over bridged Foundation classes like NSString and NSArray."
+  - name: legacy_random
+    kind: idiomatic
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: off
+    why: "`coding-kit-swift guessable-token` reports drand48 where it can be guessed, and arc4random draws from the system's secure generator."
+  - name: legacy_swiftui_aspect_ratio
+    kind: idiomatic
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: on
+    severity: warning
+    layers: [mobile]
+    why: "Use modern SwiftUI aspectRatio(_:contentMode:) instead of legacy overloads."
+  - name: legacy_uigraphics_function
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: warning
+    layers: [mobile]
+    why: "Use UIGraphicsImageRenderer instead of deprecated UIGraphicsBeginImageContext APIs."
+  - name: let_var_whitespace
+    kind: style
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Blank-line spacing between declarations is owned by swift format."
+  - name: line_length
+    kind: metrics
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: off
+    why: "Line wrapping length is owned by swift format (lineLength: 100)."
+  - name: literal_expression_end_indentation
+    kind: style
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    uses_sourcekit: true
+    state: off
+    why: "Requires SourceKit and overlaps with swift format."
+  - name: local_doc_comment
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Noisy on structured local comments; orphaned_doc_comment catches misplaced docs."
+  - name: lower_acl_than_parent
+    kind: lint
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: on
+    severity: warning
+    why: "Ensure member access control does not misleadingly exceed its enclosing type's access level."
+  - name: mark
+    kind: lint
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: off
+    why: "MARK comment formatting is stylistic and owned by team convention rather than blocking builds."
+  - name: missing_docs
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: warning
+    layers: [library]
+    why: "Public and open library APIs require documentation comments for downstream consumers."
+  - name: modifier_order
+    kind: style
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Declaration modifier order is purely stylistic and does not affect semantics."
+  - name: multiline_arguments
+    kind: style
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Multiline argument wrapping is owned by swift format."
+  - name: multiline_arguments_brackets
+    kind: style
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Bracket placement is owned by swift format."
+  - name: multiline_call_arguments
+    kind: style
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Call argument wrapping is owned by swift format."
+  - name: multiline_function_chains
+    kind: style
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    uses_sourcekit: true
+    state: off
+    why: "Requires SourceKit and overlaps with swift format."
+  - name: multiline_literal_brackets
+    kind: style
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Literal bracket placement is owned by swift format."
+  - name: multiline_parameters
+    kind: style
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Parameter wrapping is owned by swift format."
+  - name: multiline_parameters_brackets
+    kind: style
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    uses_sourcekit: true
+    state: off
+    why: "Requires SourceKit and overlaps with swift format."
+  - name: multiple_closures_with_trailing_closure
+    kind: style
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: off
+    why: "Swift 5.3+ supports multiple trailing closures idiomatically, especially in SwiftUI."
+  - name: nesting
+    kind: metrics
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: off
+    why: "Arbitrary nesting-depth metric triggers falsely on SwiftUI views and namespace enums."
+  - name: nimble_operator
+    kind: idiomatic
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Third-party Nimble matcher rule; this kit picks Swift Testing and XCTest."
+  - name: no_empty_block
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Empty protocol conformances and placeholder blocks are valid and common in Swift."
+  - name: no_extension_access_modifier
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Extension-level access modifiers are idiomatic Swift for grouping public/private helpers."
+  - name: no_fallthrough_only
+    kind: idiomatic
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Combine empty switch cases with commas instead of writing fallthrough-only cases."
+  - name: no_grouping_extension
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Extensions in the same file are standard Swift organization for protocol conformances."
+  - name: no_magic_numbers
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Noisy taste rule that flags ordinary constants like 0, 1, 2, HTTP status codes, and bit shifts."
+  - name: no_space_in_method_call
+    kind: style
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: off
+    why: "Call spacing is owned by swift format."
+  - name: non_optional_string_data_conversion
+    kind: lint
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Use non-failable Data(string.utf8) instead of force-unwrapping string.data(using: .utf8)."
+  - name: non_overridable_class_declaration
+    kind: style
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Stylistic preference with high noise in non-UIKit codebases."
+  - name: notification_center_detachment
+    kind: lint
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: error
+    why: "Detaching all NotificationCenter observers outside deinit can break unrelated subscriptions."
+  - name: ns_number_init_as_function_reference
+    kind: lint
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: error
+    why: "Passing NSNumber.init as a function reference triggers known Swift runtime crashes."
+  - name: nslocalizedstring_key
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: warning
+    layers: [mobile]
+    why: "Pass string literals to NSLocalizedString so localization extraction tools can index keys."
+  - name: nslocalizedstring_require_bundle
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: warning
+    layers: [mobile, native-module]
+    why: "Specify the explicit bundle in NSLocalizedString so SDKs and native modules load their own strings."
+  - name: nsobject_prefer_isequal
+    kind: lint
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: error
+    why: "NSObject subclasses must override isEqual(_:) rather than == so Objective-C collections stay consistent."
+  - name: number_separator
+    kind: style
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Numeric literal grouping is stylistic and noisy on ports, HTTP statuses, and years."
+  - name: object_literal
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Deprecated Xcode literal style; not portable outside Xcode."
+  - name: one_declaration_per_file
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Forces excessive file fragmentation for small companion types and errors."
+  - name: opening_brace
+    kind: style
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: off
+    why: "Opening brace placement is owned by swift format."
+  - name: operator_usage_whitespace
+    kind: style
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Operator spacing is owned by swift format."
+  - name: optional_data_string_conversion
+    kind: lint
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Use String(decoding:as:) instead of String(bytes:encoding:) when converting UTF-8 data safely."
+  - name: optional_enum_case_matching
+    kind: style
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Stylistic preference between .some(.case) and .case?."
+  - name: orphaned_doc_comment
+    kind: lint
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Documentation comments that are not attached to a declaration indicate misplaced or stale comments."
+  - name: overridden_super_call
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: error
+    why: "Certain overridden lifecycle methods require calling super to preserve framework invariants."
+  - name: override_in_extension
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: error
+    why: "Overriding declarations inside extensions causes brittle dispatch and Objective-C runtime issues."
+  - name: pattern_matching_keywords
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Stylistic preference on let placement inside tuple switch patterns."
+  - name: period_spacing
+    kind: style
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Dot spacing is owned by swift format."
+  - name: prefer_asset_symbols
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Requires Xcode asset catalog codegen; not portable across packages."
+  - name: prefer_condition_list
+    kind: idiomatic
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Stylistic preference between comma-separated conditions and && in if/guard."
+  - name: prefer_key_path
+    kind: idiomatic
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Stylistic shorthand that can reduce type-checker performance in complex chains."
+  - name: prefer_nimble
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Third-party Nimble rule; this kit picks Swift Testing."
+  - name: prefer_self_in_static_references
+    kind: style
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Stylistic preference; explicit type names are often clearer in static factories."
+  - name: prefer_self_type_over_type_of_self
+    kind: style
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Subtly changes dynamic subclass dispatch semantics when applied blindly."
+  - name: prefer_type_checking
+    kind: idiomatic
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Prefer the is operator over checking as? against nil."
+  - name: prefer_zero_over_explicit_init
+    kind: idiomatic
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Stylistic shorthand specific to CGPoint/CGSize/CGRect."
+  - name: prefixed_toplevel_constant
+    kind: style
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Hungarian k-prefix convention is obsolete Objective-C style."
+  - name: private_action
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: warning
+    layers: [mobile]
+    why: "Keep @IBAction handlers private so view wiring stays encapsulated."
+  - name: private_outlet
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: warning
+    layers: [mobile]
+    why: "Keep @IBOutlet properties private so view hierarchies are not mutated externally."
+  - name: private_over_fileprivate
+    kind: idiomatic
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Prefer private over fileprivate to keep visibility as narrow as possible."
+  - name: private_subject
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: warning
+    layers: [mobile, native-module]
+    why: "Expose Combine publishers via AnyPublisher while keeping PassthroughSubject/CurrentValueSubject private."
+  - name: private_swiftui_state
+    kind: lint
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: on
+    severity: warning
+    layers: [mobile]
+    why: "SwiftUI @State and @StateObject properties should be private to preserve view ownership semantics."
+  - name: private_unit_test
+    kind: lint
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: on
+    severity: error
+    why: "Private XCTest methods are silently skipped by the test runner."
+  - name: prohibited_interface_builder
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: warning
+    layers: [mobile]
+    why: "Prefer programmatic SwiftUI or UIKit views over storyboards and XIBs for diffable, reviewable UI."
+  - name: prohibited_super_call
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: error
+    why: "Calling super in methods like loadView violates platform API contracts."
+  - name: protocol_property_accessors_order
+    kind: style
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: off
+    why: "Accessor ordering in protocols is purely stylistic."
+  - name: quick_discouraged_call
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Third-party Quick test framework rule; this kit picks Swift Testing."
+  - name: quick_discouraged_focused_test
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Third-party Quick test framework rule; this kit picks Swift Testing."
+  - name: quick_discouraged_pending_test
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Third-party Quick test framework rule; this kit picks Swift Testing."
+  - name: raw_value_for_camel_cased_codable_enum
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Opinionated serialization convention that depends on API wire format."
+  - name: reduce_boolean
+    kind: performance
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Prefer allSatisfy or contains over reduce for boolean folding to enable short-circuiting."
+  - name: reduce_into
+    kind: performance
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: warning
+    why: "Prefer reduce(into:_:) over reduce(_:_:) for copy-on-write collections to avoid quadratic copying."
+  - name: redundant_discardable_let
+    kind: style
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Use _ = expr instead of let _ = expr to discard values cleanly."
+  - name: redundant_final
+    kind: idiomatic
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Redundant final inside a final class is harmless and occasionally documents intent."
+  - name: redundant_nil_coalescing
+    kind: idiomatic
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Stylistic; occasionally appears in generic or macro-expanded expressions."
+  - name: redundant_objc_attribute
+    kind: idiomatic
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Omit redundant @objc attributes already implied by another attribute."
+  - name: redundant_self
+    kind: style
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Stylistic preference; explicit self can improve clarity in closures and initializers."
+  - name: redundant_sendable
+    kind: lint
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Avoid redundant Sendable conformances when Sendable is already inherited or synthesized."
+  - name: redundant_set_access_control
+    kind: idiomatic
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Omit redundant private(set) or internal(set) modifiers matching the property's own access level."
+  - name: redundant_string_enum_value
+    kind: idiomatic
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Omit redundant raw string values that match the enum case name."
+  - name: redundant_type_annotation
+    kind: idiomatic
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Explicit type annotations can speed up Swift type checking and document intent."
+  - name: redundant_void_return
+    kind: idiomatic
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Omit explicit -> Void on function declarations returning nothing."
+  - name: required_deinit
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Requiring empty deinit on every class adds pure boilerplate."
+  - name: required_enum_case
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Project-specific configuration rule with no meaningful universal default."
+  - name: return_arrow_whitespace
+    kind: style
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: off
+    why: "Return arrow spacing is owned by swift format."
+  - name: return_value_from_void_function
+    kind: idiomatic
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Swift 6 compiler already diagnoses invalid return values."
+  - name: self_binding
+    kind: style
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Stylistic preference between `if let self` and `if let strongSelf = self`."
+  - name: self_in_property_initialization
+    kind: lint
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: error
+    why: "Referencing self in a stored property initializer reads uninitialized state or creates retain surprises."
+  - name: shorthand_argument
+    kind: style
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Stylistic preference on $0 vs named closure arguments."
+  - name: shorthand_operator
+    kind: style
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Prefer compound assignment operators such as += instead of repeating the target operand."
+  - name: shorthand_optional_binding
+    kind: idiomatic
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Stylistic preference; explicit `if let x = x` remains valid Swift."
+  - name: single_test_class
+    kind: style
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Multiple focused test suites in one file are idiomatic, especially with Swift Testing."
+  - name: sorted_enum_cases
+    kind: style
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Enum cases frequently follow domain or lifecycle order rather than alphabetical order."
+  - name: sorted_first_last
+    kind: performance
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: warning
+    why: "Use min() or max() in O(n) instead of sorted().first or sorted().last in O(n log n)."
+  - name: sorted_imports
+    kind: style
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Noisy taste rule; import order has no semantic effect and conflicts with grouped imports."
+  - name: statement_position
+    kind: style
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    uses_sourcekit: true
+    state: off
+    why: "Requires SourceKit (skipped by swiftlint-static on Linux) and overlaps with swift format."
+  - name: static_operator
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Top-level operator overloads remain valid in generic Swift libraries."
+  - name: static_over_final_class
+    kind: idiomatic
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Prefer static over class declarations inside final classes."
+  - name: strict_fileprivate
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Overly strict; private_over_fileprivate already catches unnecessary fileprivate."
+  - name: strong_iboutlet
+    kind: lint
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: on
+    severity: warning
+    layers: [mobile]
+    why: "@IBOutlet references should be strong unless an ownership cycle requires weak."
+  - name: superfluous_disable_command
+    kind: lint
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: error
+    why: "Stale swiftlint:disable directives must fail so suppressions are removed when no longer needed."
+  - name: superfluous_else
+    kind: style
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Explicit else branches are sometimes clearer in symmetric conditionals."
+  - name: switch_case_alignment
+    kind: style
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: off
+    why: "Switch case indentation is owned by swift format."
+  - name: switch_case_on_newline
+    kind: style
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Single-line switch cases are idiomatic in lookup tables and formatted by swift format."
+  - name: syntactic_sugar
+    kind: idiomatic
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Use shorthand [T], [K: V], and T? instead of verbose Array<T>, Dictionary<K, V>, and Optional<T>."
+  - name: test_case_accessibility
+    kind: lint
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Stylistic visibility rule for test helpers; private_unit_test already catches hidden tests."
+  - name: todo
+    kind: lint
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: off
+    why: "TODO comments are tracked in planning workflows and should not block routine builds."
+  - name: toggle_bool
+    kind: idiomatic
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Stylistic shorthand with no safety impact."
+  - name: trailing_closure
+    kind: style
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Trailing closure choice is stylistic and depends on readability at the call site."
+  - name: trailing_comma
+    kind: style
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: off
+    why: "Trailing comma style is owned by swift format."
+  - name: trailing_newline
+    kind: style
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: off
+    why: "Trailing newline is owned by swift format."
+  - name: trailing_semicolon
+    kind: idiomatic
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: off
+    why: "Semicolon formatting is owned by swift format."
+  - name: trailing_whitespace
+    kind: style
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: off
+    why: "Trailing whitespace is owned by swift format."
+  - name: type_body_length
+    kind: metrics
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: off
+    why: "Noisy length metric that forces artificial splitting of cohesive types."
+  - name: type_contents_order
+    kind: style
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Noisy taste rule imposing an arbitrary declaration ordering inside types."
+  - name: type_name
+    kind: idiomatic
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: off
+    why: "Length bounds on type names trigger falsely on standard acronyms and domain names."
+  - name: typesafe_array_init
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    analyzer: true
+    uses_sourcekit: true
+    state: off
+    why: "Requires SourceKit and swiftlint analyze; excluded from default Linux/macOS parity verification."
+  - name: unavailable_condition
+    kind: idiomatic
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Use #unavailable instead of negated #available checks."
+  - name: unavailable_function
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Unavailable stubs with fatalError are standard for required NSCoder initializers."
+  - name: unhandled_throwing_task
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: error
+    why: "An unawaited throwing Task { try await ... } silently drops thrown errors unless handled inside the closure."
+  - name: unneeded_break_in_switch
+    kind: idiomatic
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Omit redundant break statements in non-empty Swift switch cases."
+  - name: unneeded_escaping
+    kind: lint
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Has false positives across protocol witnesses and concurrency wrappers without type info."
+  - name: unneeded_override
+    kind: lint
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Remove overrides that only forward directly to super without adding behavior."
+  - name: unneeded_parentheses_in_closure_argument
+    kind: style
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Stylistic closure header formatting."
+  - name: unneeded_synthesized_initializer
+    kind: idiomatic
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Remove hand-written initializers identical to the compiler-synthesized memberwise initializer."
+  - name: unneeded_throws_rethrows
+    kind: lint
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Syntax-only heuristic produces false positives on protocol conformances and stubs."
+  - name: unowned_variable_capture
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: error
+    why: "Capturing unowned references in closures traps if the instance deallocates; prefer weak capture."
+  - name: untyped_error_in_catch
+    kind: idiomatic
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Generic catch blocks are standard in Swift error handling and logging."
+  - name: unused_closure_parameter
+    kind: lint
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Replace unused closure parameters with _ to signal intent clearly."
+  - name: unused_control_flow_label
+    kind: lint
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Remove loop and switch labels that are never targeted by break or continue."
+  - name: unused_declaration
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    analyzer: true
+    uses_sourcekit: true
+    state: off
+    why: "Requires SourceKit and swiftlint analyze; documented as optional macOS-only analysis."
+  - name: unused_enumerated
+    kind: idiomatic
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Avoid calling .enumerated() when either the index or element is discarded."
+  - name: unused_import
+    kind: lint
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    analyzer: true
+    uses_sourcekit: true
+    state: off
+    why: "Requires SourceKit and swiftlint analyze; documented as optional macOS-only analysis."
+  - name: unused_optional_binding
+    kind: style
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Check against nil instead of binding an optional value to an unused identifier."
+  - name: unused_parameter
+    kind: lint
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Syntax-only heuristic has false positives on protocol conformances and overridden methods."
+  - name: unused_setter_value
+    kind: lint
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: error
+    why: "A custom setter that ignores newValue is almost always a bug."
+  - name: valid_ibinspectable
+    kind: lint
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: error
+    layers: [mobile]
+    why: "@IBInspectable only supports types recognized by Interface Builder."
+  - name: variable_shadowing
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Shadowing optionals with `if let x = x` or `guard let x` is core idiomatic Swift."
+  - name: vertical_parameter_alignment
+    kind: style
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: off
+    why: "Parameter alignment is owned by swift format."
+  - name: vertical_parameter_alignment_on_call
+    kind: style
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Call argument alignment is owned by swift format."
+  - name: vertical_whitespace
+    kind: style
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: off
+    why: "Vertical blank-line spacing is owned by swift format."
+  - name: vertical_whitespace_between_cases
+    kind: style
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    state: off
+    why: "Blank lines between switch cases are stylistic and owned by swift format."
+  - name: vertical_whitespace_closing_braces
+    kind: style
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    uses_sourcekit: true
+    state: off
+    why: "Requires SourceKit and overlaps with swift format."
+  - name: vertical_whitespace_opening_braces
+    kind: style
+    opt_in: true
+    correctable: true
+    default_enabled: false
+    uses_sourcekit: true
+    state: off
+    why: "Requires SourceKit and overlaps with swift format."
+  - name: void_function_in_ternary
+    kind: idiomatic
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Use an if/else statement instead of calling Void-returning functions inside a ternary expression."
+  - name: void_return
+    kind: style
+    opt_in: false
+    correctable: true
+    default_enabled: true
+    state: off
+    why: "Stylistic preference between -> Void and -> () in closure types."
+  - name: weak_delegate
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: on
+    severity: error
+    why: "Delegate properties should be weak to avoid reference cycles."
+  - name: xct_specific_matcher
+    kind: idiomatic
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Stylistic XCTest preference; this kit picks Swift Testing #expect."
+  - name: xctfail_message
+    kind: idiomatic
+    opt_in: false
+    correctable: false
+    default_enabled: true
+    state: on
+    severity: warning
+    why: "Require a descriptive failure message in XCTFail calls so test failures explain what went wrong."
+  - name: yoda_condition
+    kind: lint
+    opt_in: true
+    correctable: false
+    default_enabled: false
+    state: off
+    why: "Purely stylistic operand ordering rule."

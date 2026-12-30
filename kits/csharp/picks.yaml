@@ -1,0 +1,188 @@
+# One pick per job for the C#/.NET kit.
+#
+# Banned symbols render into profiles/*/BannedSymbols.txt for Microsoft.CodeAnalysis.BannedApiAnalyzers (RS0030).
+# Ecosystem choices render into kits/csharp/STACK.md.
+picks:
+  - id: serialization-safety
+    job: Binary serialization
+    use: System.Text.Json with JsonSerializerContext source generation
+    why: BinaryFormatter allows remote code execution during deserialization and is obsolete across modern .NET.
+    banned_symbols:
+      - symbol: "T:System.Runtime.Serialization.Formatters.Binary.BinaryFormatter"
+        reason: "Use System.Text.Json with source generation; BinaryFormatter is insecure and obsolete."
+    layers: [service, library, cli]
+
+  - id: http-client-legacy
+    job: Outbound HTTP client
+    use: IHttpClientFactory with Microsoft.Extensions.Http.Resilience (AddStandardResilienceHandler)
+    why: WebClient and HttpWebRequest are obsolete and lack pooling, resilience pipelines, and SocketsHttpHandler DNS rotation.
+    banned_symbols:
+      - symbol: "T:System.Net.WebClient"
+        reason: "Use HttpClient via IHttpClientFactory with Microsoft.Extensions.Http.Resilience."
+      - symbol: "T:System.Net.HttpWebRequest"
+        reason: "Use HttpClient via IHttpClientFactory with Microsoft.Extensions.Http.Resilience."
+    layers: [service, library, cli]
+
+  - id: weak-crypto
+    job: Cryptographic hashing and symmetric encryption
+    use: SHA256/SHA512, HMACSHA256, AesGcm, or ChaCha20Poly1305
+    why: "CA5351 reports MD5, DES, and RC2, CA5350 reports SHA1 and TripleDES, and the compiler reports RijndaelManaged as obsolete (SYSLIB0022)."
+    layers: [service, library, cli]
+
+  - id: thread-abort
+    job: Cooperative cancellation
+    use: CancellationToken
+    why: Thread.Abort throws PlatformNotSupportedException on .NET Core/.NET 5+ and corrupts shared state.
+    banned_symbols:
+      - symbol: "M:System.Threading.Thread.Abort"
+        reason: "Use CancellationToken for cooperative cancellation; Thread.Abort is unsupported."
+      - symbol: "M:System.Threading.Thread.Abort(System.Object)"
+        reason: "Use CancellationToken for cooperative cancellation; Thread.Abort is unsupported."
+    layers: [service, library, cli]
+
+  - id: structured-logging
+    job: Structured logging
+    use: Microsoft.Extensions.Logging with [LoggerMessage] source generation
+    why: Console.Write and Console.WriteLine bypass structured log sinks, redaction, correlation IDs, and log levels in services and libraries.
+    banned_symbols:
+      - symbol: "M:System.Console.WriteLine"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.WriteLine."
+      - symbol: "M:System.Console.WriteLine(System.Boolean)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.WriteLine."
+      - symbol: "M:System.Console.WriteLine(System.Char)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.WriteLine."
+      - symbol: "M:System.Console.WriteLine(System.Char[])"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.WriteLine."
+      - symbol: "M:System.Console.WriteLine(System.Char[],System.Int32,System.Int32)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.WriteLine."
+      - symbol: "M:System.Console.WriteLine(System.Decimal)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.WriteLine."
+      - symbol: "M:System.Console.WriteLine(System.Double)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.WriteLine."
+      - symbol: "M:System.Console.WriteLine(System.Single)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.WriteLine."
+      - symbol: "M:System.Console.WriteLine(System.Int32)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.WriteLine."
+      - symbol: "M:System.Console.WriteLine(System.UInt32)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.WriteLine."
+      - symbol: "M:System.Console.WriteLine(System.Int64)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.WriteLine."
+      - symbol: "M:System.Console.WriteLine(System.UInt64)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.WriteLine."
+      - symbol: "M:System.Console.WriteLine(System.Object)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.WriteLine."
+      - symbol: "M:System.Console.WriteLine(System.String)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.WriteLine."
+      - symbol: "M:System.Console.WriteLine(System.ReadOnlySpan{System.Char})"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.WriteLine."
+      - symbol: "M:System.Console.WriteLine(System.String,System.Object)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.WriteLine."
+      - symbol: "M:System.Console.WriteLine(System.String,System.Object,System.Object)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.WriteLine."
+      - symbol: "M:System.Console.WriteLine(System.String,System.Object,System.Object,System.Object)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.WriteLine."
+      - symbol: "M:System.Console.WriteLine(System.String,System.Object[])"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.WriteLine."
+      - symbol: "M:System.Console.WriteLine(System.String,System.ReadOnlySpan{System.Object})"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.WriteLine."
+      - symbol: "M:System.Console.Write(System.Boolean)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.Write."
+      - symbol: "M:System.Console.Write(System.Char)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.Write."
+      - symbol: "M:System.Console.Write(System.Char[])"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.Write."
+      - symbol: "M:System.Console.Write(System.Char[],System.Int32,System.Int32)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.Write."
+      - symbol: "M:System.Console.Write(System.Decimal)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.Write."
+      - symbol: "M:System.Console.Write(System.Double)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.Write."
+      - symbol: "M:System.Console.Write(System.Single)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.Write."
+      - symbol: "M:System.Console.Write(System.Int32)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.Write."
+      - symbol: "M:System.Console.Write(System.UInt32)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.Write."
+      - symbol: "M:System.Console.Write(System.Int64)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.Write."
+      - symbol: "M:System.Console.Write(System.UInt64)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.Write."
+      - symbol: "M:System.Console.Write(System.Object)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.Write."
+      - symbol: "M:System.Console.Write(System.String)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.Write."
+      - symbol: "M:System.Console.Write(System.ReadOnlySpan{System.Char})"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.Write."
+      - symbol: "M:System.Console.Write(System.String,System.Object)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.Write."
+      - symbol: "M:System.Console.Write(System.String,System.Object,System.Object)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.Write."
+      - symbol: "M:System.Console.Write(System.String,System.Object,System.Object,System.Object)"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.Write."
+      - symbol: "M:System.Console.Write(System.String,System.Object[])"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.Write."
+      - symbol: "M:System.Console.Write(System.String,System.ReadOnlySpan{System.Object})"
+        reason: "Use ILogger with [LoggerMessage] source generation instead of Console.Write."
+    layers: [service, library]
+
+  - id: graceful-shutdown
+    job: Process lifecycle
+    use: IHostApplicationLifetime.StopApplication() or returning an exit code from Main
+    why: Environment.Exit terminates the process immediately without flushing telemetry, closing connections, or running finally blocks.
+    banned_symbols:
+      - symbol: "M:System.Environment.Exit(System.Int32)"
+        reason: "Use IHostApplicationLifetime.StopApplication() or return an exit code from Main instead of Environment.Exit."
+    layers: [service, library]
+
+  - id: testable-clock
+    job: Clock and timers
+    use: System.TimeProvider (and FakeTimeProvider in tests)
+    why: Direct calls to DateTime.Now or DateTimeOffset.Now couple services to local wall-clock time and make time-dependent logic untestable.
+    banned_symbols:
+      - symbol: "P:System.DateTime.Now"
+        reason: "Inject System.TimeProvider and call GetUtcNow() instead of DateTime.Now."
+      - symbol: "P:System.DateTime.UtcNow"
+        reason: "Inject System.TimeProvider and call GetUtcNow() instead of DateTime.UtcNow."
+      - symbol: "P:System.DateTime.Today"
+        reason: "Inject System.TimeProvider and derive the date from GetUtcNow() instead of DateTime.Today."
+      - symbol: "P:System.DateTimeOffset.Now"
+        reason: "Inject System.TimeProvider and call GetUtcNow() instead of DateTimeOffset.Now."
+      - symbol: "P:System.DateTimeOffset.UtcNow"
+        reason: "Inject System.TimeProvider and call GetUtcNow() instead of DateTimeOffset.UtcNow."
+    layers: [service]
+
+  - id: http-server
+    job: HTTP server
+    use: ASP.NET Core 11.0.1 Minimal APIs with Microsoft.AspNetCore.OpenApi 11.0.1 and builder.Services.AddValidation()
+    why: Minimal APIs ship in the .NET 11 framework, support AOT and source-generated validation, and expose explicit Kestrel timeout and body limits.
+    layers: [service]
+
+  - id: database-access
+    job: Database access
+    use: Microsoft.EntityFrameworkCore 11.0.1 with Npgsql.EntityFrameworkCore.PostgreSQL 11.0.0, or Dapper 2.1.100 / Dapper.AOT 1.1.0 with Npgsql 11.0.0
+    why: EF Core brings built-in EF1002/EF1003 SQL injection analyzers and migrations, while Dapper.AOT gives zero-reflection parameterized SQL for hand-written queries.
+    layers: [service]
+
+  - id: json
+    job: JSON serialization
+    use: System.Text.Json with JsonSerializerOptions.Strict or JsonSerializerContext source generation
+    why: System.Text.Json ships in-box, rejects unmapped members and duplicate properties in Strict mode, and eliminates reflection overhead.
+    layers: [service, library, cli]
+
+  - id: testing
+    job: Testing and coverage
+    use: xunit.v3 4.0.4 with coverlet.MTP 10.1.1 (and Verify.XunitV3 33.9.4 for snapshots)
+    why: xunit.v3 runs on Microsoft.Testing.Platform with native async lifecycle support and clean integration with Coverlet coverage thresholds.
+    layers: [service, library, cli]
+
+  - id: cli-parsing
+    job: Command-line parsing
+    use: System.CommandLine 3.0.1
+    why: System.CommandLine provides typed option binding, POSIX-compatible help/completion, and zero reflection overhead.
+    layers: [cli]
+
+  - id: container-images
+    job: Container runtime images
+    use: mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled (or -extra for ICU and tzdata)
+    why: Chiseled Ubuntu 26.04 images ship without a shell or package manager and run as a non-root user at 56.5 MiB compressed.
+    layers: [service]
