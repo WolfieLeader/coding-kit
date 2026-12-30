@@ -456,7 +456,8 @@ describe("end-to-end consumer monorepo proof", () => {
   it("passes an ordinary Expo screen, and still finds what is wrong in one", () => {
     const mobile = join(root, "apps", "mobile");
     for (const style of ["plain", "effect"]) {
-      const config = ["-c", `oxlint.${style}.config.ts`];
+      // The formats that Oxlint picks by itself, on GitHub Actions and for agents, leave the help text out.
+      const config = ["--format=default", "-c", `oxlint.${style}.config.ts`];
       const clean = runBin("oxlint", [...config, "--deny-warnings", "src/app/index.tsx"], mobile);
       expect(clean.status, clean.output).toBe(0);
       const bad = runBin("oxlint", [...config, "src/app/bad.tsx"], mobile);

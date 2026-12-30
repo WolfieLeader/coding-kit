@@ -969,9 +969,12 @@ describe("a computer without the linters of shell, workflows and protobuf", () =
   ])("%s", (_, args, status, said) => {
     const repo = mkdtempSync(join(tmpdir(), "coding-kit-linters-"));
     try {
+      // Only what verify itself needs: /usr/bin has a shellcheck on some computers, such as the runners of GitHub.
       const bin = join(repo, "bin");
       mkdirSync(bin);
       symlinkSync(process.execPath, join(bin, "node"));
+      for (const tool of ["git", "sh"])
+        symlinkSync(execFileSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).trim(), join(bin, tool));
       git(repo, ["init", "-b", "main"]);
       git(repo, ["commit", "--allow-empty", "-m", "init"]);
       mkdirSync(join(repo, ".github/workflows"), { recursive: true });
@@ -980,7 +983,7 @@ describe("a computer without the linters of shell, workflows and protobuf", () =
       const result = spawnSync(
         "node",
         [join(import.meta.dirname, "verify.ts"), "--base=main", `--part=${names.join(",")}`, ...args],
-        { cwd: repo, encoding: "utf8", env: { HOME: repo, PATH: `${bin}:/usr/bin:/bin` } },
+        { cwd: repo, encoding: "utf8", env: { HOME: repo, PATH: bin } },
       );
       for (const name of names) expect(`${result.stdout}${result.stderr}`).toContain(`${said}  ${name}`);
       expect(result.status).toBe(status);
@@ -990,7 +993,8 @@ describe("a computer without the linters of shell, workflows and protobuf", () =
   });
 });
 
-describe("copied checks", () => {
+// Each starts verify, and most a linter too. Beside the rest of the suite, that takes longer than Vitest's 5 seconds.
+describe("copied checks", { timeout: 30_000 }, () => {
   const repo = (): string => {
     const dir = mkdtempSync(join(tmpdir(), "verify-steps-"));
     git(dir, ["init", "-b", "main"]);
