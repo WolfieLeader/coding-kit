@@ -50,7 +50,7 @@ def is_token_expired(token: str) -> bool:
 
 Reports a check of rights, a signature, a token or a rate limit that lets the caller through when it breaks:
 
-- an `except` that returns `True`, passes the request on, or only logs before the protected code runs
+- an `except` or `except*` that returns `True`, passes the request on (`call_next(request)`, `self.app(scope, receive, send)`), or only logs before the protected code runs
 - `suppress(...)` around such a check
 - `return True` because a secret or setting is missing
 

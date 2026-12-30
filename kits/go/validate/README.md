@@ -35,7 +35,7 @@ cfg, err := yaml.Parse[Config](v, data) // github.com/WolfieLeader/coding-kit/ki
 | XML | `validate.ParseXML[T](v, data)` | `encoding/xml` | The root element is the `T`, and attributes and child elements are its members. A list member is its element repeated: `<tags>a</tags><tags>b</tags>`, and a lone `<tags/>` is the empty list. Text fills a number or a bool field when it spells one. A DOCTYPE is `malformed`. |
 | YAML | `yaml.Parse[T](v, data)` | `go.yaml.in/yaml/v4`, YAML 1.2 | `no` is a string, not `false`. A date or a `!!binary` value stays the text written: a string field keeps `2026-12-21`, not a midnight time. One document only; an alias bomb is `malformed`. |
 | TOML | `toml.Parse[T](v, data)` | `github.com/pelletier/go-toml/v2` | A local date or time stays the text written; an offset date-time becomes RFC 3339 text. More than about 60,000 keys is `malformed`: the library compares each key with those before it. The tables of one `[[item]]` list don't add up. |
-| TOON | `toon.Parse[T](v, data)` | `github.com/toon-format/toon-go`, strict mode | A row count that does not match its rows is `malformed`. A whole number past 2^53 may have been rounded, so it fills only a float field. |
+| TOON | `toon.Parse[T](v, data)` | `github.com/toon-format/toon-go`, strict mode | A row count that does not match its rows, nesting past 64 levels, or tabular rows whose expansion exceeds the pre-check budget is `malformed`. A whole number past 2^53 may have been rounded, so it fills only a float field. |
 | Any other | `validate.ParseValue[T](v, doc)` | your decoder, into an `any` | Hand integers over as `int64`: a `float64` or `float32` fills only a float field. |
 
 - **A float never fills an integer field** in XML, YAML or TOML: `8080.0` is `invalid_type` for an `int`, as it is in JSON. TOON is the exception, since it has one number type, as JavaScript does.
@@ -54,7 +54,13 @@ cfg, err := yaml.Parse[Config](v, data) // github.com/WolfieLeader/coding-kit/ki
 
 `T` is usually a struct; a slice, array or map of structs works too, and each element's tags run. `Parse[T](v, data)` runs the same checks on JSON that is not a request body, such as a queue message.
 
-**A large document that leaves many fields out is looked at twice**, first one object at a time, and is `malformed` when `validator` would write more than 32 MiB about it. In that first look a rule can't see the rest of the document: `ltecsfield=Max` in a row fails, and `sl.Top()` is the row itself. Check such a rule on the whole `T`.
+**A large document that could produce many failures is looked at twice**, first in pieces, and is `malformed` when that look counts more than 32 MiB of failures (or 8 times the document's size). Each piece sits in a copy of the document, so your tags, aliases, `SetTagName`, `RegisterStructValidationMapRules`, `sl.Top()` and `fl.Top()` work there too.
+
+The count is an estimate, and three kinds of rules can put it off:
+
+- **A rule in a row that reads a whole list** can answer differently, because a list can be shorter than in the document, with its indexes starting at 0. With `len(top.Rows) > 50000` in each row's rule, the first look finds no failure, and the second one writes them all. Check such a rule once, on `T`, and not in each row.
+- **A rule that no piece satisfies**, because it panics on one, adds up all items, or wants a length such as `len=520000`: the items are then checked outside of the document, where `Top` and `Parent` are the same struct. A rule that reads `Top` can be counted wrong, and so can a field whose tag isn't the one in use, because map rules replace it or another tag comes first.
+- **A rule that only the whole list fails**, such as `max=3` or a custom one, keeps `validator` from the items, but the first look can still count them. So a large body can be `malformed` where a smaller one names the rule.
 
 The field rules follow `encoding/json/v2`: a `case:ignore` field is found in any case, an `embed` struct's fields sit in the parent object, a field that shares its name with a shallower or tagged one is not required (v2 never fills it, and drops both of a tie), a `case:ignore` field does not take a key another field names exactly, a field behind a pointer to an unexported embedded struct may be missing (v2 cannot allocate it, and fails a body that sets it), an unexported embedded struct with a JSON name is a member, and an `embed` map or `jsontext.Value` stays empty, because unknown keys are refused. Give free-form data a named field, such as `Meta jsontext.Value` with the tag `json:"meta"`.
 
@@ -86,7 +92,7 @@ type Job struct {
 | --- | --- | --- |
 | `required`, `null` | 400 | A field is missing, or `null` where it cannot be. |
 | `unknown_key`, `duplicate_key`, `invalid_type`, `malformed` | 400 | The document does not fit `T`, or is not valid in its format. |
-| any `validate` tag, such as `email` or `min` | 400 | The tag failed; `param` holds its parameter. |
+| any `validate` tag, such as `email` or `min` | 400 | The tag failed; `param` holds the bound for `min`/`max`/`len`/`gt`/`gte`/`lt`/`lte` or the target JSON member for cross-field rules, omitting server literals such as `eq` and `oneof`. |
 | `unreadable` | 400 | The body could not be read. |
 | `too_large` | 413 | The body is over `MaxBody`. |
 | `unsupported_media_type` | 415 | The `Content-Type` is not `application/json`. |

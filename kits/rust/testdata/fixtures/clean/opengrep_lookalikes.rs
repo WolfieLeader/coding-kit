@@ -25,7 +25,7 @@ pub async fn cache_client_key(redis_client: &Redis, id: u64) {
 pub fn literal_push() -> sqlx::Query {
     let mut query = String::from("SELECT id FROM users");
     query.push_str(" WHERE active");
-    sqlx::query(&query)
+    sqlx::query(sqlx::AssertSqlSafe(query))
 }
 
 pub fn shell_without_a_script(dir: &str) -> std::io::Result<std::process::Output> {
@@ -88,7 +88,7 @@ pub fn pushed_constants(ascending: bool) -> sqlx::Query {
     let mut query = String::from("SELECT id FROM users");
     query.push_str(ONLY_ACTIVE);
     query.push_str(if ascending { " ORDER BY id" } else { " ORDER BY id DESC" });
-    sqlx::query(&query)
+    sqlx::query(sqlx::AssertSqlSafe(query))
 }
 
 pub fn pushed_from_our_list(column: &str) -> Result<sqlx::Query, &'static str> {
@@ -98,7 +98,7 @@ pub fn pushed_from_our_list(column: &str) -> Result<sqlx::Query, &'static str> {
     }
     let mut query = String::from("SELECT id FROM users ORDER BY ");
     query.push_str(column);
-    Ok(sqlx::query(&query))
+    Ok(sqlx::query(sqlx::AssertSqlSafe(query)))
 }
 
 pub async fn path_after_file_name(Path(name): Path<String>) -> std::io::Result<Vec<u8>> {

@@ -865,7 +865,7 @@ describe("the version of a release", () => {
     ["release-blood.yml", {}, `version=${newest("kits/blood")}\n`],
     [
       "release-go.yml",
-      { MODULE: "kits/go/analyzers", INPUT_VERSION: "" },
+      { MODULE: "kits/go/analyzers", INPUT_VERSION: newest("kits/go/analyzers") },
       `module=kits/go/analyzers\nversion=${newest("kits/go/analyzers")}\ngo_module=${go}/analyzers\n`,
     ],
     [
@@ -895,6 +895,25 @@ describe("the version of a release", () => {
       expect(run.status).toBe(1);
       expect(run.stdout + run.stderr).toContain(refusal);
       expect(existsSync(join(temp, "output"))).toBe(false);
+    });
+  });
+
+  // Notes wait under "Unreleased" until a maintainer names the version.
+  it.each([
+    ["## 0.6.0", 0, "module=kits/go/kit\nversion=0.6.0\ngo_module=example.com/kit\n", ""],
+    ["## Unreleased", 1, "", '"Unreleased" is not a semantic version'],
+  ])("release-go.yml with no version takes the first section, %s", (section, status, output, refusal) => {
+    withTemp((temp) => {
+      const dir = "kits/go/kit";
+      mkdirSync(join(temp, dir), { recursive: true });
+      mkdirSync(join(temp, ".github/scripts"), { recursive: true });
+      copyFileSync(join(root, ".github/scripts/release-notes.ts"), join(temp, ".github/scripts/release-notes.ts"));
+      writeFileSync(join(temp, dir, "go.mod"), "module example.com/kit\n");
+      writeFileSync(join(temp, dir, "CHANGELOG.md"), `# Changelog\n\n${section}\n\n- New.\n\n## 0.5.0\n\n- Old.\n`);
+      const run = runStep(".github/workflows/release-go.yml", read, temp, { MODULE: dir, INPUT_VERSION: "" });
+      expect(run.status, run.stderr).toBe(status);
+      expect(run.stdout + run.stderr).toContain(refusal);
+      expect(existsSync(join(temp, "output")) ? readFileSync(join(temp, "output"), "utf8") : "").toBe(output);
     });
   });
 

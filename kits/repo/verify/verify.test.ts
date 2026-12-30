@@ -1027,11 +1027,26 @@ describe("copied checks", () => {
     }
   });
 
+  it("fails when the drift check is gone and its manifest is still there", () => {
+    const dir = repo();
+    try {
+      writeFileSync(join(dir, ".coding-kit.json"), "{}");
+      const result = run(dir, "drift");
+      expect(result.stderr).toMatch(/check-drift\.ts/);
+      expect(result.stderr).toMatch(/drift \(exit 1\)/);
+      expect(result.status).toBe(1);
+      unlinkSync(join(dir, ".coding-kit.json"));
+      expect(run(dir, "drift").stderr).not.toContain("drift (exit");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("gives each check the arguments that the project sets for it", () => {
     const dir = repo();
     try {
       writeFileSync(join(dir, "scripts/check-migrations.sh"), 'echo "$@" >migrations.args\n');
-      for (const name of ["workflows", "docker", "terraform", "deps", "mcp"]) {
+      for (const name of ["workflows", "docker", "terraform", "deps", "mcp", "drift"]) {
         const source = `require("node:fs").writeFileSync("${name}.args", process.argv.slice(2).join(" "))`;
         writeFileSync(join(dir, `scripts/check-${name}.ts`), source);
       }
@@ -1039,7 +1054,7 @@ describe("copied checks", () => {
         join(dir, "scripts/code-shape.ts"),
         'require("node:fs").writeFileSync("shape.args", process.argv.slice(2).join(" "))',
       );
-      const names = ["migrations", "workflows", "docker", "terraform", "deps", "mcp", "shape"];
+      const names = ["migrations", "workflows", "docker", "terraform", "deps", "mcp", "shape", "drift"];
       const saidWith = (env: NodeJS.ProcessEnv): readonly string[] => {
         const script = join(import.meta.dirname, "verify.ts");
         const { status, stderr } = spawnSync(process.execPath, [script, "--base=main", `--part=${names.join(",")}`], {
@@ -1050,7 +1065,7 @@ describe("copied checks", () => {
         expect(status, stderr).toBe(0);
         return names.map((name) => readFileSync(join(dir, `${name}.args`), "utf8").trim());
       };
-      expect(saidWith({ TF_ENGINE: undefined })).toStrictEqual(["", "", "", "--engine=terraform", "", "", ""]);
+      expect(saidWith({ TF_ENGINE: undefined })).toStrictEqual(["", "", "", "--engine=terraform", "", "", "", ""]);
       expect(
         saidWith({
           CHECK_MIGRATIONS_ARGS: " db/migrations  drizzle ",
@@ -1060,6 +1075,7 @@ describe("copied checks", () => {
           CHECK_DEPS_ARGS: "web/package.json pnpm-lock.yaml",
           CHECK_MCP_ARGS: ".cursor/mcp.json",
           CHECK_SHAPE_ARGS: "--allow-raise",
+          CHECK_DRIFT_ARGS: "--kit=../coding-kit",
           TF_ENGINE: "tofu",
         }),
       ).toStrictEqual([
@@ -1070,6 +1086,7 @@ describe("copied checks", () => {
         "web/package.json pnpm-lock.yaml",
         ".cursor/mcp.json",
         "--allow-raise",
+        "--kit=../coding-kit",
       ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });

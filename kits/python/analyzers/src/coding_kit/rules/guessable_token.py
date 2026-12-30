@@ -66,7 +66,7 @@ class _Names:
                 return self._call(node)
             case ast.BinOp(left=left, right=right):
                 return _new(self._any([left, right]))
-            case ast.JoinedStr(values=values):
+            case ast.JoinedStr(values=values) | ast.TemplateStr(values=values):
                 return _new(self._any(values))
             case ast.IfExp(body=body, orelse=other):
                 return self._any([body, other])
@@ -91,6 +91,7 @@ class _Names:
                 ast.Await(value=value)
                 | ast.Attribute(value=value, attr="hex")
                 | ast.FormattedValue(value=value)
+                | ast.Interpolation(value=value)
                 | ast.NamedExpr(value=value)
                 | ast.Starred(value=value)
                 | ast.Lambda(body=value)
@@ -223,14 +224,34 @@ def _is_unguessable(name: str) -> bool:
     return ends_in(name, _UNGUESSABLE)
 
 
-def _makers(tree: ast.Module, imports: dict[str, str]) -> frozenset[str]:
+def _module_generators(tree: ast.Module, imports: dict[str, str]) -> set[str]:
+    """Gives module-level names bound to `random.Random(...)`."""
+    probe = _Names(imports)
+    for node in own_nodes(tree):
+        for target, value in _given(node, tree):
+            if (
+                isinstance(target, ast.Name | ast.Attribute)
+                and (name := last_name(target))
+                and value
+                and probe.is_generator(value)
+            ):
+                probe.generators.add(name)
+    return probe.generators
+
+
+def _makers(
+    tree: ast.Module, imports: dict[str, str], generators: set[str]
+) -> frozenset[str]:
     """Gives the functions that return a new value under a name of no secret, `random_string`."""
     return frozenset(
         scope.name
         for scope in scopes(tree)
         if not isinstance(scope, ast.Module)
         and not _is_unguessable(scope.name)
-        and any(name == scope.name for name, _ in _follow(scope, _Names(imports)))
+        and any(
+            name == scope.name
+            for name, _ in _follow(scope, _Names(imports, generators=set(generators)))
+        )
     )
 
 
@@ -239,7 +260,12 @@ def _check(source: Source) -> Iterator[Report]:
         name.partition(".")[0] == "random" for name in source.imports.values()
     ):
         return
-    module = _Names(source.imports, _makers(source.tree, source.imports))
+    generators = _module_generators(source.tree, source.imports)
+    module = _Names(
+        source.imports,
+        _makers(source.tree, source.imports, generators),
+        set(generators),
+    )
     for scope in scopes(source.tree):
         # The module comes first, and a function sees what it holds.
         names = module

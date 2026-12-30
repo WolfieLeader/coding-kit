@@ -1145,9 +1145,11 @@ function kitChecks(optional: boolean): Step[] {
     { name: "deps", program: "node", args: ["scripts/check-deps.ts"] },
     { name: "mcp", program: "node", args: ["scripts/check-mcp.ts"] },
     { name: "shape", program: "node", args: ["scripts/code-shape.ts"] },
+    { name: "drift", program: "node", args: ["scripts/check-drift.ts"] },
   ];
   return checks
-    .filter(({ args: [file = ""] }) => existsSync(file))
+    // Without its script the drift check would pass, so its manifest alone runs it too, and it fails.
+    .filter(({ name, args: [file = ""] }) => existsSync(file) || (name === "drift" && existsSync(".coding-kit.json")))
     .flatMap((step) => {
       const more = (process.env[`CHECK_${step.name.toUpperCase()}_ARGS`] ?? "").split(/\s+/).filter(Boolean);
       return step.name === "docker" ? dockerCheckSteps(step, more) : [{ ...step, args: [...step.args, ...more] }];

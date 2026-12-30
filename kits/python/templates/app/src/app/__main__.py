@@ -1,5 +1,7 @@
 """Starts the server: `python -m app`."""
 
+import math
+
 import uvicorn
 
 from app.main import create_app
@@ -24,7 +26,7 @@ def main() -> None:
         access_log=False,  # Guard writes one line for each request.
         log_config=None,
         server_header=False,
-        timeout_graceful_shutdown=int(settings.request_seconds) + DRAIN_SECONDS,
+        timeout_graceful_shutdown=math.ceil(settings.request_seconds) + DRAIN_SECONDS,
         timeout_keep_alive=KEEP_ALIVE_SECONDS,
     )
 

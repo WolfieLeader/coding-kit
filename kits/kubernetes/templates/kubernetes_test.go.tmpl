@@ -9,7 +9,7 @@
 //	  k8s.io/apimachinery@v0.38.0 k8s.io/pod-security-admission@v0.38.0
 //
 // Each chart renders with `helm template` once with its values.yaml, and once
-// more for each values-*.yaml beside it. Each manifest folder is read as it
+// more for each values-*.yaml beside it and each file of valuesFiles. Each manifest folder is read as it
 // is. Every finding fails the test as `file: Kind/name: check: message`:
 //
 //	pod-security/<id>         the restricted Pod Security Standard, as the API
@@ -22,7 +22,11 @@
 //	                          automountServiceAccountToken
 //	values-schema             a chart has no values.schema.json, or one that
 //	                          takes values it does not list
-//	chart-dependency-version  a chart dependency takes a version range
+//	chart-dependency-version  a chart dependency takes a version range, or an Argo
+//	                          CD Application or ApplicationSet or a Flux
+//	                          HelmRelease or HelmChart does
+//	outside-values            a file outside of a chart holds its values, and no
+//	                          render uses it
 //	duplicate-object          two objects of one kind, namespace and name in
 //	                          one manifest folder or render
 //	anonymous-binding         a RoleBinding or ClusterRoleBinding binds
@@ -38,8 +42,8 @@
 // would not read fails the test too: a manifest in a subfolder manifestDirs does
 // not name, and a values file in a chart that no render uses.
 //
-// Limits: a values file outside its chart, or in the chart's ci/ folder, which
-// chart-testing renders, is not rendered. A pod template inside a custom
+// Limits: a values file in the chart's ci/ folder, which chart-testing renders,
+// is not rendered, and one above this folder is not found. A pod template inside a custom
 // resource (such as an Argo Rollout) is not checked. A Service and the pods it
 // selects, and a pod and its ServiceAccount, are matched only within one
 // manifest folder or one render. A finding in a render names the chart
@@ -82,6 +86,10 @@ var (
 	// manifestDirs are folders of plain manifests: every .yaml, .yml and .json
 	// file directly in each, applied together.
 	manifestDirs = []string{"manifests"}
+	// valuesFiles are the values files outside of their chart, by the chart in
+	// chartDirs, each rendered on top of the chart's own, for example:
+	//	"chart": {"envs/prod.yaml"},
+	valuesFiles = map[string][]string{}
 	// off turns checks off, by the name their findings carry, each with the
 	// reason, for example:
 	//	"pod-security/hostNamespaces": "node-exporter reads the host's network",
@@ -108,6 +116,8 @@ func TestKubernetes(t *testing.T) {
 	t.Parallel()
 
 	podSecurity := podSecurityChecks(t)
+
+	outsideValues(t)
 
 	for _, dir := range manifestDirs {
 		t.Run(dir, func(t *testing.T) {
@@ -141,7 +151,12 @@ func TestKubernetes(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			for _, values := range append([]string{""}, overlays...) {
+			outside := outsideOf(dir)
+			for _, values := range outside {
+				suppressions(t, values, read(t, values))
+			}
+
+			for _, values := range slices.Concat([]string{""}, overlays, outside) {
 				name := "values.yaml"
 				if values != "" {
 					name = filepath.Base(values)
@@ -188,6 +203,150 @@ func manifestFiles(t *testing.T, dir string) []string {
 	}
 
 	return files
+}
+
+// outsideOf returns what valuesFiles lists for a chart, however each of them writes its folder.
+func outsideOf(dir string) []string {
+	var files []string
+
+	for _, chart := range slices.Sorted(maps.Keys(valuesFiles)) {
+		if filepath.Clean(chart) == filepath.Clean(dir) {
+			files = append(files, valuesFiles[chart]...)
+		}
+	}
+
+	return files
+}
+
+const environments = `prod|production|live|preprod|stage|staging|dev|development|test|testing|qa|uat|preview|sandbox|demo`
+
+var (
+	// ofEnvironment matches a file whose own name says that it holds values, or for which environment: shop-prod.yaml.
+	ofEnvironment = regexp.MustCompile(`(?i)(^|[/._-])(values|` + environments + `)([._-][^/]*)?\.ya?ml$`)
+	// inEnvironment matches a path that says so anywhere: envs/eu/shop.yaml.
+	inEnvironment = regexp.MustCompile(`(?i)(^|[/._-])(values|envs?|environments?|` + environments + `)([/._-]|$)`)
+)
+
+// holdsValues reports whether a file with total keys, of which a chart knows some, holds values of that chart.
+// One key alone can be anybody's, such as the image of config/image.yaml, so then the path has to say it too. In
+// prod.yaml half of the keys are enough: Helm drops a misspelt one without a word.
+func holdsValues(file string, known, total int) bool {
+	switch {
+	case known == 0:
+		return false
+	case known == total:
+		return known > 1 || inEnvironment.MatchString(file)
+	case ofEnvironment.MatchString(file):
+		return known*2 >= total
+	}
+
+	return inEnvironment.MatchString(file) && known > 1 && known*2 > total
+}
+
+// outsideValues reports each file outside of the charts that holds values of one, and that valuesFiles does not
+// name: nothing here checks what that environment runs.
+func outsideValues(t *testing.T) {
+	t.Helper()
+
+	keysOf := func(file string) map[string]any {
+		var values map[string]any
+		if data, err := os.ReadFile(file); err != nil || yaml.Unmarshal(data, &values) != nil {
+			return nil // helm and the manifest tests report a file that they cannot read
+		}
+
+		return values
+	}
+
+	charts := map[string]map[string]any{}
+	used := map[string]bool{} // the folders of the charts, and the files that a render uses
+
+	for _, dir := range chartDirs {
+		charts[filepath.Clean(dir)] = keysOf(filepath.Join(dir, "values.yaml"))
+		used[realPath(dir)] = true
+
+		for _, file := range outsideOf(dir) {
+			used[realPath(file)] = true
+		}
+	}
+
+	for _, chart := range slices.Sorted(maps.Keys(valuesFiles)) {
+		if _, isChart := charts[filepath.Clean(chart)]; !isChart {
+			t.Errorf("valuesFiles names %s, which is not in chartDirs, so no render uses its files", chart)
+		}
+	}
+
+	yamlFiles(t, ".", used, func(file string) {
+		values := keysOf(file)
+		best, most := "", 0
+
+		for _, dir := range slices.Sorted(maps.Keys(charts)) {
+			known := 0
+			for key := range values {
+				if _, has := charts[dir][key]; has || key == "global" { // Helm gives global to every chart
+					known++
+				}
+			}
+
+			if known > most {
+				best, most = dir, known
+			}
+		}
+
+		if holdsValues(filepath.ToSlash(file), most, len(values)) {
+			report(t, file, "outside-values", "it holds values of "+best+", and no render uses it: "+
+				"name it values-<environment>.yaml beside values.yaml, or list it in valuesFiles")
+		}
+	})
+}
+
+// realPath is where a path leads once its links are followed. A path that leads nowhere stays as it is.
+func realPath(file string) string {
+	to, err := filepath.EvalSymlinks(file)
+	if err == nil {
+		to, err = filepath.Abs(to)
+	}
+
+	if err != nil {
+		return file
+	}
+
+	return to
+}
+
+// yamlFiles visits the YAML files below a folder that are in no chart, also through links, and each once: seen holds where
+// it has been.
+func yamlFiles(t *testing.T, dir string, seen map[string]bool, visit func(file string)) {
+	t.Helper()
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	seen[realPath(dir)] = true
+
+	for _, entry := range entries {
+		file := filepath.Join(dir, entry.Name())
+		to := realPath(file)
+
+		// A link to a folder above this one leads back here.
+		info, err := os.Stat(file)
+		if err != nil || seen[to] || strings.HasPrefix(realPath(dir)+string(filepath.Separator), to+string(filepath.Separator)) {
+			continue
+		}
+
+		if info.IsDir() {
+			// What stands in the folder of another chart is that chart's.
+			if _, err := os.Stat(filepath.Join(file, "Chart.yaml")); err == nil {
+				continue
+			}
+
+			yamlFiles(t, file, seen, visit)
+		} else if slices.Contains([]string{".yaml", ".yml"}, filepath.Ext(file)) {
+			seen[to] = true
+			visit(file)
+		}
+	}
 }
 
 // report fails the test with one finding, unless its check is off.
@@ -466,7 +625,7 @@ func checkObjects(t *testing.T, objects []object, podSecurity map[string]policy.
 }
 
 // accessChecks reports RBAC bindings, roles and namespace Pod Security labels
-// that open cluster-wide or unauthenticated access.
+// that open cluster-wide or unauthenticated access, and charts whose version moves.
 func accessChecks(t *testing.T, objects []object) {
 	t.Helper()
 
@@ -480,7 +639,46 @@ func accessChecks(t *testing.T, objects []object) {
 			checkBinding(t, o)
 		case o.group() == "rbac.authorization.k8s.io" && (o.kind() == "Role" || o.kind() == "ClusterRole"):
 			checkRole(t, o)
+		case o.group() == "argoproj.io" && o.kind() == "Application":
+			applicationCharts(t, o, lookup(o.data, "spec"))
+		case o.group() == "argoproj.io" && o.kind() == "ApplicationSet":
+			applicationCharts(t, o, lookup(o.data, "spec", "template", "spec"))
+		case o.group() == "helm.toolkit.fluxcd.io" && o.kind() == "HelmRelease":
+			repositoryChart(t, o, lookup(o.data, "spec", "chart", "spec"))
+		case o.group() == "source.toolkit.fluxcd.io" && o.kind() == "HelmChart":
+			repositoryChart(t, o, lookup(o.data, "spec"))
 		}
+	}
+}
+
+// applicationCharts reads the charts of an Argo CD Application's spec.
+func applicationCharts(t *testing.T, o object, spec any) {
+	t.Helper()
+
+	sources, _ := lookup(spec, "sources").([]any)
+	for _, source := range append(sources, lookup(spec, "source")) {
+		chartVersion(t, o, str(source, "chart"), lookup(source, "targetRevision"))
+	}
+}
+
+// repositoryChart reads the spec of a Flux HelmChart. A chart of a Git repository has its version in that repository.
+func repositoryChart(t *testing.T, o object, spec any) {
+	t.Helper()
+
+	if str(spec, "sourceRef", "kind") == "HelmRepository" {
+		chartVersion(t, o, str(spec, "chart"), lookup(spec, "version"))
+	}
+}
+
+// chartVersion reports a chart that a controller installs at a version that moves.
+func chartVersion(t *testing.T, o object, chart string, version any) {
+	t.Helper()
+
+	text, _ := version.(string)
+	// The generator of an ApplicationSet fills in {{ .version }}.
+	if chart != "" && !exactVersion.MatchString(text) && !strings.Contains(text, "{{") {
+		report(t, o.at(), "chart-dependency-version", fmt.Sprintf("chart %s takes version %q, "+
+			"so the controller installs a new release that nobody reviewed: pin one exact version", chart, fmt.Sprint(cmp.Or(version, any("")))))
 	}
 }
 

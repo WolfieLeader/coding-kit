@@ -25,6 +25,7 @@ Templates marked **CI-tested** below execute directly in this repository's `pnpm
 | [`verify/check-peer-ranges.ts`](verify/check-peer-ranges.ts) | CI-tested (`check-peer-ranges.test.ts`) | Ensures `peerDependencies` ranges stay satisfied by tested `devDependencies` | `scripts/check-peer-ranges.ts` |
 | [`verify/check-mcp.ts`](verify/check-mcp.ts) | CI-tested (`rules.test.ts`, `check-mcp.test.ts`) | Refuses an MCP server in `.mcp.json`, or in the files you name, that runs an npm, Python or Go package with no exact version, a container with no full version, date, commit or digest in its tag (`:1-alpine` moves), or a remote address with no https | `scripts/check-mcp.ts` |
 | [`verify/check-diff-integrity.ts`](verify/check-diff-integrity.ts) | CI-tested (`check-diff-integrity.test.ts`) | Stops a strict compiler option turned off with no reason, an `html-validate` disable with none, and an Oxlint baseline that grows, and lists for the reviewer what else a branch takes away: tests, assertions, new skips, switches of a mock that nothing sets any more, and files that decide what passes, changed or renamed: linter settings, hooks, workflows, and what agents and reviewers are told. `verify.ts` runs it, with `--full` also where the main branch is missing: then it checks only what needs no comparison. CI adds the list to the job summary | `scripts/check-diff-integrity.ts` |
+| [`verify/check-drift.ts`](verify/check-drift.ts) | CI-tested (`rules.test.ts`, `check-drift.test.ts`) | Holds each copied file that `.coding-kit.json` names to the original: an edit that no override names fails, and so does an override whose text is gone. With `--kit=<folder of coding-kit>` it also says which files the kit has changed since. [How to set it up](#know-what-you-changed-in-a-copy) | `scripts/check-drift.ts` |
 | [`betterleaks.toml`](betterleaks.toml) | CI-tested (this repository's `.betterleaks.toml` links to it) | Secret scan policy: provider tokens and private keys fail anywhere; generic passwords, keys and credential URLs fail outside tests, fixtures, docs, `.example` and compose files | `.betterleaks.toml` |
 | [`githooks/commit-msg`](githooks/commit-msg) | CI-tested (`hooks.test.ts`), `shellcheck` + `shfmt` | POSIX `sh` hook enforcing feature branches (only the first commit of a new repository may land on `main`), Conventional Commits, and no AI attribution | `.githooks/commit-msg` |
 | [`githooks/pre-push`](githooks/pre-push) | CI-tested (`hooks.test.ts`), `shellcheck` + `shfmt` | Reads the ref you push. For HEAD and its ancestors it needs a clean tracked tree and runs the checks. A branch on top of HEAD, such as the next one of a stack, is refused, since the checks don't read its newest commits. `ALLOW_PUSH_AHEAD=1 git push` sends it with a notice. A tag or branch for a commit that the remote has passes without checks, and any other ref is refused. POSIX `sh` hook blocking direct `main` pushes (but not the one that creates `main` on a remote with no branch), messages `commit-msg` refuses (`git commit -n` skips it), local-path/private-term leaks (in merge commits too), and failing checks: `node --run verify`, or `make verify` without a `package.json`, which needs `.PHONY: verify` beside a file or folder of that name. A push that only deletes branches runs none. The checks run without the variables that tell git which repository a hook is about, so a test that runs git can't change yours | `.githooks/pre-push` |
@@ -45,6 +46,7 @@ Templates marked **CI-tested** below execute directly in this repository's `pnpm
 | [`invisible-character`](RULES.md#invisible-character) | A character that shows nothing or turns the text around |
 | [`bundle-leak`](RULES.md#bundle-leak) | A word that must never be in a bundle |
 | [`unpinned-mcp`](RULES.md#unpinned-mcp) | An MCP server that runs whatever was published last, or that answers in plain text |
+| [`copied-file`](RULES.md#copied-file)                 | An edit of a copied file that nobody wrote down, and a note about one that is gone                  |
 
 ## Quick start
 
@@ -69,7 +71,7 @@ Templates marked **CI-tested** below execute directly in this repository's `pnpm
 
 3. Fill in `AGENTS.md` and `REVIEW.md` for your repository, and delete the lines that don't apply.
 
-4. Make a person approve changes to the files that decide what passes. In `.github/CODEOWNERS`, give an owner to `/scripts/`, `/.github/`, `/.githooks/`, `/.claude/`, `tsconfig*.json`, `oxlint*` and `.golangci.yml`, and require code owner review in the branch rules. Require the CI check there too, with nobody on the bypass list: [the skill](../../skills/coding-kit/SKILL.md#4-verify-script-hooks-and-pinned-tools) says why, and what to do when you work alone.
+4. Make a person approve changes to the files that decide what passes. In `.github/CODEOWNERS`, give an owner to `/scripts/`, `/.github/`, `/.githooks/`, `/.claude/`, `/.coding-kit.json`, `tsconfig*.json`, `oxlint*` and `.golangci.yml`, and require code owner review in the branch rules. Require the CI check there too, with nobody on the bypass list: [the skill](../../skills/coding-kit/SKILL.md#4-verify-script-hooks-and-pinned-tools) says why, and what to do when you work alone.
 
 ## Many worktrees on one computer
 
@@ -82,6 +84,7 @@ Suites that run at once fill the caches and flood the system's file watcher with
   - `lsof +D <path>` prints no process.
 
   Then run `git worktree remove <path>`. `git worktree prune` forgets every worktree whose folder is missing, and the commits of a detached `HEAD` with it. So first run `git worktree repair <new path>` for a folder that moved, and `git worktree lock <path>` for one on a drive that isn't mounted.
+
 - **Clean temp folders and idle caches:** check from outside that `lsof +D <dir>` shows no process, and run `chmod -R u+rwx <dir>` on read-only test fixtures before `rm -rf <dir>`. Clear a cache only when no build or test that uses the tool is running: `go clean -cache && go clean -modcache`, `pnpm store prune`, `npm cache clean --force` or `docker builder prune -af`. Read the free space from `df -h`, since on APFS `du` counts each clone of a file in full.
 - **Recover without a reboot (macOS):** `sudo kill -TERM $(pgrep -x fseventsd)`, and the system starts it again. One report needed `kill -9` at 8.9 GB, and a restart can erase the event history. Then restart your editors and agents, since their file watching can stay dead.
 
@@ -97,9 +100,37 @@ Suites that run at once fill the caches and flood the system's file watcher with
 
 On your computer, a check whose tool isn't installed prints `skip`. In CI and with `--full` it fails.
 
+## Know what you changed in a copy
+
+`check-drift.ts` needs Git only for `--kit`, and no network.
+
+1. List the files that should stay the kit's in `.coding-kit.json`. Leave out what you write yourself, such as `AGENTS.md`:
+
+   ```json
+   {
+     "files": {
+       ".hadolint.yaml": { "from": "kits/docker/.hadolint.yaml" },
+       "scripts/check-docker.ts": { "from": "kits/docker/scripts/check-docker.ts" }
+     }
+   }
+   ```
+
+2. Add the commit and the hashes. It reads the kit at the commit that is checked out, not files you edited there:
+
+   ```sh
+   node scripts/check-drift.ts --kit=../coding-kit --record
+   ```
+
+3. For each edit it reports, undo it or add an [override](RULES.md#copied-file) with its reason. `kit` and `here` are text, and `here` has to be in the file once.
+4. To upgrade, update your `coding-kit` checkout and run it with `--kit`. It names each file that changed, with the `git diff` to read. Merge that, then run step 2 again.
+
+Name the files themselves, by their path below the root. A link, a folder or a path that leads out of the project is refused, and so is a `--kit` that is part of your own repository.
+
+`verify.ts` runs the offline check. It also runs when only `.coding-kit.json` is left, and then it fails: to stop, remove both files. Give `.coding-kit.json` a code owner: an override is a decision about what passes.
+
 ## Copied checks
 
-The verifier detects `scripts/check-migrations.sh`, `scripts/check-workflows.ts`, `scripts/check-docker.ts`, `scripts/check-terraform.ts`, `scripts/check-deps.ts`, `scripts/check-mcp.ts` and `scripts/code-shape.ts`. When Dockerfiles exist it also runs `hadolint` (requiring `scripts/check-docker.ts` alongside a `.hadolint.yaml` that turns off `DL3002`, `DL3006` or `DL3007`), and when Terraform/OpenTofu files exist it also runs `<engine> fmt` and `tflint` (skipped locally without `--full` when the binary is missing, required in CI and `--full`). Terraform is the default engine. Set `TF_ENGINE=tofu` for OpenTofu. To pass arguments to one, set `CHECK_MIGRATIONS_ARGS`, `CHECK_WORKFLOWS_ARGS`, `CHECK_DOCKER_ARGS`, `CHECK_TERRAFORM_ARGS`, `CHECK_DEPS_ARGS`, `CHECK_MCP_ARGS` or `CHECK_SHAPE_ARGS`, separated by spaces. A `--target` in `CHECK_DOCKER_ARGS` applies to the Dockerfiles that have that stage, the others are checked without it, and it fails when none has it. The migration check needs `squawk`. Put `zizmor.yml` (or `.github/zizmor.yml`) at the root. With `scripts/check-workflows.ts`, that script decides which `zizmor` findings count. Without it, those of medium severity and up do. An empty CI diff runs checks and unit tests. Failures print together in step order and the first failure sets the exit code.
+The verifier detects `scripts/check-migrations.sh`, `scripts/check-workflows.ts`, `scripts/check-docker.ts`, `scripts/check-terraform.ts`, `scripts/check-deps.ts`, `scripts/check-mcp.ts`, `scripts/code-shape.ts` and `scripts/check-drift.ts`. When Dockerfiles exist it also runs `hadolint` (requiring `scripts/check-docker.ts` alongside a `.hadolint.yaml` that turns off `DL3002`, `DL3006` or `DL3007`), and when Terraform/OpenTofu files exist it also runs `<engine> fmt` and `tflint` (skipped locally without `--full` when the binary is missing, required in CI and `--full`). Terraform is the default engine. Set `TF_ENGINE=tofu` for OpenTofu. To pass arguments to one, set `CHECK_MIGRATIONS_ARGS`, `CHECK_WORKFLOWS_ARGS`, `CHECK_DOCKER_ARGS`, `CHECK_TERRAFORM_ARGS`, `CHECK_DEPS_ARGS`, `CHECK_MCP_ARGS`, `CHECK_SHAPE_ARGS` or `CHECK_DRIFT_ARGS`, separated by spaces. A `--target` in `CHECK_DOCKER_ARGS` applies to the Dockerfiles that have that stage, the others are checked without it, and it fails when none has it. The migration check needs `squawk`. Put `zizmor.yml` (or `.github/zizmor.yml`) at the root. With `scripts/check-workflows.ts`, that script decides which `zizmor` findings count. Without it, those of medium severity and up do. An empty CI diff runs checks and unit tests. Failures print together in step order and the first failure sets the exit code.
 
 `auditDiff` includes `.e2e.ts` and `.e2e.tsx`. Extend the defaults with the second argument, for example `{ test: /^cases\//, config: /^policy\// }`.
 

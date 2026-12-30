@@ -11,7 +11,7 @@ picks:
     crates:
       - name: async-std
         reason: "Use tokio; async-std is discontinued (RUSTSEC-2025-0052)."
-    layers: [service, library, cli]
+    layers: [service, library, cli, desktop]
 
   - id: http-server
     job: HTTP server
@@ -34,8 +34,9 @@ picks:
       - name: chrono
         reason: "Use jiff for date, time, and IANA timezone handling."
       - name: time
+        wrappers: [cookie] # axum-extra's cookies come from the cookie crate, whose dates are those of time.
         reason: "Use jiff for date, time, and IANA timezone handling."
-    layers: [service, library, cli]
+    layers: [service, library, cli, desktop]
 
   - id: tls
     job: TLS transport
@@ -49,6 +50,19 @@ picks:
       - name: native-tls
         reason: "Use rustls instead of platform-dependent native TLS."
     layers: [service, library, cli]
+
+  - id: desktop-tls
+    job: Desktop TLS transport
+    use: rustls or platform native-tls (for OS root-store and corporate proxy trust)
+    why: Desktop apps often need OS root certificates via native-tls (which links OpenSSL on Linux) while avoiding direct OpenSSL dependencies in application crates.
+    crates:
+      - name: openssl
+        wrappers: [native-tls] # native-tls uses openssl on Linux targets.
+        reason: "Use rustls or platform native-tls instead of OpenSSL."
+      - name: openssl-sys
+        wrappers: [native-tls, openssl] # native-tls (and its openssl crate on Linux) link openssl-sys.
+        reason: "Use rustls or platform native-tls instead of linking OpenSSL."
+    layers: [desktop]
 
   - id: weak-hashes
     job: Cryptographic hashing
@@ -75,7 +89,7 @@ picks:
     disallowed_methods:
       - path: md5::compute
         reason: "Use sha2::Sha256 or hmac::Hmac<sha2::Sha256>; MD5 is cryptographically broken."
-    layers: [service, library, cli]
+    layers: [service, library, cli, desktop]
 
   - id: logging
     job: Structured logging and tracing
@@ -86,7 +100,7 @@ picks:
         reason: "Use tracing and tracing-subscriber for structured, async-aware logs."
       - name: slog
         reason: "Use tracing and tracing-subscriber for structured, async-aware logs."
-    layers: [service, library, cli]
+    layers: [service, library, cli, desktop]
 
   - id: errors
     job: Error types
@@ -97,7 +111,7 @@ picks:
         reason: "Use thiserror for typed errors or anyhow for application errors; failure is deprecated."
       - name: error-chain
         reason: "Use thiserror for typed errors or anyhow for application errors; error-chain is unmaintained."
-    layers: [service, library, cli]
+    layers: [service, library, cli, desktop]
 
   - id: outbound-http
     job: Outbound HTTP client
@@ -118,18 +132,29 @@ picks:
         reason: "Never disable TLS hostname verification; issue a certificate matching the host instead."
       - path: reqwest::blocking::get
         reason: "Use an async reqwest::Client with explicit timeouts instead of blocking reqwest::blocking::get."
+      - path: reqwest::blocking::ClientBuilder::danger_accept_invalid_certs
+        reason: "Never disable TLS certificate verification; add a custom CA with add_root_certificate instead."
+      - path: reqwest::blocking::ClientBuilder::danger_accept_invalid_hostnames
+        reason: "Never disable TLS hostname verification; issue a certificate matching the host instead."
+      - path: reqwest::blocking::ClientBuilder::tls_danger_accept_invalid_certs
+        reason: "Never disable TLS certificate verification; add a custom CA with tls_certs_merge instead."
+      - path: reqwest::blocking::ClientBuilder::tls_danger_accept_invalid_hostnames
+        reason: "Never disable TLS hostname verification; issue a certificate matching the host instead."
       - path: reqwest::blocking::Client::new
         reason: "Use Client::builder().timeout(...).connect_timeout(...).build() so outbound calls have a deadline."
-    layers: [service, library, cli]
+    layers: [service, library, cli, desktop]
 
   - id: sql-safety
     job: Parameterized SQL queries
     use: sqlx::query! or sqlx::query("... $1").bind(...)
-    why: sqlx::raw_sql executes unparameterized SQL text and opens SQL injection when input reaches it.
+    why: sqlx::raw_sql executes unparameterized SQL text, and sqlx::AssertSqlSafe turns off the check of sqlx 0.9 that a query is a fixed text. Both open SQL injection when input reaches them.
     disallowed_methods:
       - path: sqlx::raw_sql
         reason: "Use parameterized sqlx::query! or sqlx::query(...).bind(...) instead of raw_sql."
-    layers: [service, library, cli]
+      # A tuple struct: disallowed-types misses `sqlx::AssertSqlSafe(text)` and sees only its `use` and type.
+      - path: sqlx::AssertSqlSafe
+        reason: "Write the query as a fixed text and bind its values, or build it with sqlx::QueryBuilder. When only fixed names go in, say so with #[expect(clippy::disallowed_methods, reason = ...)]."
+    layers: [service, library, cli, desktop]
 
   - id: async-blocking
     job: Non-blocking sleep in async services
@@ -139,12 +164,3 @@ picks:
       - path: std::thread::sleep
         reason: "Use tokio::time::sleep in async services; std::thread::sleep blocks a Tokio worker thread."
     layers: [service]
-
-  - id: process-exit
-    job: Graceful shutdown and error propagation
-    use: Result propagation and graceful shutdown handlers
-    why: std::process::exit terminates immediately without running destructors, flushing buffers, or draining active requests.
-    disallowed_methods:
-      - path: std::process::exit
-        reason: "Return Result from main or signal graceful shutdown instead of calling std::process::exit."
-    layers: [service, library]

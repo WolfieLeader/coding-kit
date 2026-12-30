@@ -337,12 +337,64 @@ def test_secret_answer_passes_safe_answers(run: Run, code: str) -> None:
         "def f(signature, expected):\n    return signature == expected\n",
         "from rest_framework.parsers import JSONParser\ndef f(token, expected):\n    return token == expected\n",
         "from .tokenizer import count\ndef f(token, settings):\n    return token == settings.API_TOKEN\n",
+        "def f(request, stored_token):\n    token = request.cookies.get('session')\n    return token != stored_token\n",
+        # Production classes named Fake* / Mock* must NOT be skipped outside test paths.
+        "class FakeDetector:\n    def check(self, api_key: str, expected: str) -> bool:\n        return api_key == expected\n",
+        # Non-signer JSON loads must NOT count as cryptographic verification.
+        "def accept(token_json, invite, token):\n    data = token_json.loads(token)\n    return data and invite.token != token\n",
+        # Conditional verification does NOT verify the token on all paths.
+        "import jwt\ndef accept(flag, invite, token, key):\n    if flag:\n        jwt.decode(token, key, algorithms=['HS256'])\n    return invite.token != token\n",
     ],
 )
 def test_secret_compare_reports_plain_comparisons(run: Run, code: str) -> None:
     found = reports(run, code)
     assert len(found) == 1
     assert found[0][1] == "secret-compare"
+
+
+def test_secret_compare_reports_swallowed_try_verification(run: Run) -> None:
+    code = (
+        "import jwt\n"
+        "def accept(invite, token, key):\n"
+        "    try:\n"
+        "        jwt.decode(token, key, algorithms=['HS256'])\n"
+        "    except Exception:\n"
+        "        pass\n"
+        "    return invite.token != token\n"
+    )
+    found = reports(run, code)
+    assert any(rule == "secret-compare" for _, rule in found)
+
+
+def test_secret_compare_reports_contextlib_suppress_verification(run: Run) -> None:
+    code = (
+        "from contextlib import suppress\n"
+        "import jwt\n"
+        "def accept(invite, token, key):\n"
+        "    with suppress(jwt.InvalidTokenError):\n"
+        "        jwt.decode(token, key, algorithms=['HS256'])\n"
+        "    return invite.token != token\n"
+    )
+    found = reports(run, code)
+    assert any(rule == "secret-compare" for _, rule in found)
+
+
+def test_secret_compare_reports_production_e2e_module(run: Run) -> None:
+    code = "def handle(request, expected):\n    return request.headers.get('authorization') != expected\n"
+    found = reports(run, code, name="app/e2e/handlers.py")
+    assert len(found) == 1
+    assert found[0][1] == "secret-compare"
+
+
+def test_secret_compare_still_reports_unverified_jwt(run: Run) -> None:
+    code = (
+        "import jwt\n"
+        "def f(invite, token):\n"
+        "    jwt.decode(token, options={'verify_signature': False})\n"
+        "    return invite.token != token\n"
+    )
+    found = reports(run, code)
+    assert any(rule == "secret-compare" for _, rule in found)
 
 
 @pytest.mark.parametrize(
@@ -387,10 +439,24 @@ def test_secret_compare_reports_plain_comparisons(run: Run, code: str) -> None:
         "def f(token):\n    return len(token) == LENGTH\n",
         "def f(given):\n    allowed = set(API_KEYS.split(','))\n    return given in allowed\n",
         "def f(kind):\n    return kind == TokenType.ACCESS_TOKEN or kind == Auth.TOKEN\n",
+        # Harness placeholder literal
+        "def handle(request):\n    return request.headers.get('authorization') != 'Bearer harness-token'\n",
+        # Both sides supplied by the same caller request
+        "def callback(request):\n    primary = request.cookies.get('session')\n    alt = request.cookies.get('session_alt')\n    return primary is not None and primary != alt\n",
+        # Token already verified unconditionally by a real cryptographic signer in the same scope
+        "from itsdangerous import URLSafeTimedSerializer\ndef accept(invite, token):\n    serializer = URLSafeTimedSerializer('k')\n    data = serializer.loads(token)\n    return data and invite.token != token\n",
+        "def accept(signer, invite, token):\n    signer.unsign(token)\n    return invite.token != token\n",
+        "import jwt\ndef accept(invite, token, key):\n    jwt.decode(token, key, algorithms=['HS256'])\n    return invite.token != token\n",
+        "import jwt\ndef accept(invite, token, key):\n    try:\n        jwt.decode(token, key, algorithms=['HS256'])\n    except Exception:\n        return False\n    return invite.token != token\n",
     ],
 )
 def test_secret_compare_exclusions(run: Run, code: str) -> None:
     assert reports(run, code) == []
+
+
+def test_secret_compare_skips_test_paths_only(run: Run) -> None:
+    code = "class FakeHasher:\n    def verify(self, password: str, hashed: str) -> bool:\n        return password == hashed\n"
+    assert reports(run, code, name="tests/e2e/fakes.py") == []
 
 
 # --- 7. token-check ---
@@ -419,6 +485,20 @@ def test_secret_compare_exclusions(run: Run, code: str) -> None:
         "from joserfc import jwt\ndef f(u, k):\n    return jwt.encode({'alg': 'HS256'}, {'sub': u}, k)\n",
         "from joserfc import jwt\ndef f(t, k):\n    token = jwt.decode(t, k)\n    return token.claims['sub']\n",
         "import jwt\ndef f(u, k):\n    return jwt.encode(dict(sub=u), k, algorithm='HS256')\n",
+        *(
+            f"import jwt\ndef f(t, k):\n    alg = jwt.get_unverified_header(t)['alg']\n    {check}\n    return jwt.decode(t, k, algorithms=[alg])\n"
+            for check in (
+                "if alg == 'none': raise ValueError(alg)",
+                "if alg in ('none', 'HS256'): raise ValueError(alg)",
+                "if alg != 'none':\n        log(alg)",
+                "if alg not in ALLOWED: log(alg)",
+                "if alg in ALLOWED: log(alg)",
+                "if alg not in ALLOWED and strict: raise ValueError(alg)",
+                "if alg is None: raise ValueError(alg)",
+            )
+        ),
+        "import jwt\ndef f(t, k):\n    alg = jwt.get_unverified_header(t)['alg']\n    if alg != 'none':\n        return jwt.decode(t, k, algorithms=[alg])\n",
+        "import jwt\ndef f(t, k):\n    alg = jwt.get_unverified_header(t)['alg']\n    claims = jwt.decode(t, k, algorithms=[alg])\n    if alg not in ALLOWED: raise ValueError(alg)\n    return claims\n",
     ],
 )
 def test_token_check_reports_unsafe_jwt(run: Run, code: str) -> None:
@@ -443,6 +523,18 @@ def test_token_check_reports_unsafe_jwt(run: Run, code: str) -> None:
         "from joserfc import jwt\ndef f(t, k, registry):\n    token = jwt.decode(t, k)\n    registry.validate(token.claims)\n    return token.claims['sub']\n",
         "from joserfc import jwt\ndef f(u, k, end):\n    return jwt.encode({'alg': 'HS256'}, {'sub': u, 'exp': end}, k)\n",
         "import jwt\ndef f(t):\n    head = jwt.get_unverified_header(t)\n    key = KEYS[head['kid']]\n    return jwt.decode(t, key, algorithms=['RS256'])\n",
+        *(
+            f"import jwt\ndef f(t, k):\n    alg = jwt.get_unverified_header(t)['alg']\n    {check}\n    return jwt.decode(t, k, algorithms=[alg])\n"
+            for check in (
+                "if alg not in ALLOWED: raise ValueError(alg)",
+                "if not alg or alg not in ALLOWED: raise ValueError(alg)",
+                "if not alg in ALLOWED: return None",
+                "if alg != 'RS256': return None",
+                "if alg in ALLOWED:\n        log(alg)\n    else:\n        raise ValueError(alg)",
+            )
+        ),
+        "import jwt\ndef f(t, k):\n    alg = jwt.get_unverified_header(t)['alg']\n    if alg == 'RS256' and k:\n        return jwt.decode(t, k, algorithms=[alg])\n",
+        "import jwt\ndef f(t, k):\n    alg = jwt.get_unverified_header(t)['alg']\n    if alg not in ALLOWED:\n        log(alg)\n    else:\n        return jwt.decode(t, k, algorithms=[alg])\n",
     ],
 )
 def test_token_check_passes_safe_jwt(run: Run, code: str) -> None:
@@ -569,6 +661,102 @@ def test_skips_test_files_for_all_secret_rules(run: Run) -> None:
 )  # fmt: skip
 def test_reports_less_common_forms(run: Run, rule: str, code: str) -> None:
     assert [name for _, name in reports(run, code)] == [rule]
+
+
+AEAD = "from cryptography.hazmat.primitives.ciphers.aead import AESGCM\n"
+MODES = "from cryptography.hazmat.primitives.ciphers import modes\n"
+ROUTE = "from fastapi import APIRouter\nrouter = APIRouter()\n"
+
+
+@pytest.mark.parametrize(
+    ("rule", "code"),
+    [
+        ("cipher-nonce", f"{AEAD}def f(key, d):\n    box: AESGCM = AESGCM(key)\n    return box.encrypt(bytes(12), d, None)\n"),
+        ("cipher-nonce", f"{AEAD}def f(box: AESGCM, d):\n    return box.encrypt(bytes(12), d, None)\n"),
+        ("cipher-nonce", f"{AEAD}def f(d, *, box: 'AESGCM | None'):\n    return box.encrypt(bytes(12), d, None)\n"),
+        ("cipher-nonce", f"{AEAD}class A:\n    box: AESGCM\n    def f(self, d):\n        return self.box.encrypt(bytes(12), d, None)\n"),
+        ("cipher-nonce", f"{MODES}def f():\n    return modes.CTR(b'fixed-nonce-1234')\n"),
+        ("cipher-nonce", "from cryptography.hazmat.primitives.ciphers.modes import CTR\ndef f():\n    return CTR(b'fixed-nonce-1234')\n"),
+        ("password-hash", "import hashlib\ndef f(password):\n    return hashlib.sha256(string=password.encode())\n"),
+        ("password-hash", "import hashlib\nfrom mine import PasswordHasher\ndef f(password):\n    return PasswordHasher().hash(hashlib.sha256(password.encode()).hexdigest())\n"),
+        ("safe-logs", "import structlog\ndef f(password):\n    structlog.contextvars.bind_contextvars(password=password)\n"),
+        ("safe-logs", "from structlog.contextvars import bound_contextvars\ndef f(token):\n    with bound_contextvars(token=token):\n        go()\n"),
+        ("safe-logs", "def f(logger, password):\n    logger.info(t'bad {password}')\n"),
+        ("safe-logs", "def f(logger, request):\n    logger.info('seen', auth=request.headers.get('Authorization'))\n"),
+        ("safe-logs", "def f(logger, request):\n    logger.info('seen', at=request.headers['X-Api-Key'])\n"),
+        ("safe-logs", "def f(logger, request):\n    logger.info('seen', at=request.headers.get('x-reset-token'))\n"),
+        ("secret-answer", f"{ROUTE}@router.get('/me')\ndef me(user):\n    return UserOut(id=user.id, password_hash=user.password_hash)\n"),
+        ("secret-answer", f"{ROUTE}@router.get('/me')\ndef me(user) -> UserOut:\n    return UserOut(id=user.id, password_hash=user.password_hash)\n"),
+        ("secret-answer", f"{ROUTE}@router.get('/me', response_model=UserOut)\ndef me(user):\n    return UserOut(id=user.id, password_hash=user.password_hash)\n"),
+        ("secret-answer", "from fastapi.responses import JSONResponse\ndef f(user):\n    return JSONResponse(UserOut(password_hash=user.password_hash).model_dump())\n"),
+        ("secret-answer", f"{ROUTE}@router.get('/all')\ndef every(users):\n    return [UserOut(password_hash=users[0].password_hash)]\n"),
+        ("secret-answer", "from flask import make_response\ndef f(token):\n    return make_response(t'{token}')\n"),
+        ("token-check", "import jwt\ndef f(t, k):\n    header = jwt.get_unverified_header(t)\n    alg = header['alg']\n    return jwt.decode(t, k, algorithms=[alg])\n"),
+        ("token-check", "import jwt\ndef f(t, k):\n    header = jwt.get_unverified_header(t)\n    alg = header.get('alg')\n    algs = [alg]\n    return jwt.decode(t, k, algorithms=algs)\n"),
+        ("token-check", "import jwt\nOPTIONS = {'verify_exp': False}\ndef f(t, k):\n    return jwt.decode(t, k, algorithms=['HS256'], options=OPTIONS)\n"),
+        ("token-check", "import jwt\nALGORITHMS = ['HS256', 'none']\ndef f(t, k):\n    return jwt.decode(t, k, algorithms=ALGORITHMS)\n"),
+        ("fail-open", "def is_admin(u):\n    try:\n        return lookup(u)\n    except* ValueError:\n        ok = 1\n    return True\ndef may_allow(u):\n    allowed = False\n    try:\n        allowed = lookup(u)\n    except* OSError:\n        allowed = True\n    return allowed\n"),
+        ("fail-open", "def handle(sig, body):\n    if body:\n        try:\n            verify_signature(sig, body)\n        except* ValueError:\n            pass\n        ship()\n"),
+        ("fail-open", "async def handle(logger, t):\n    try:\n        verify_token(t)\n    except Exception:\n        await logger.aerror('bad token')\n    ship()\n"),
+        ("fail-open", "class Gate:\n    async def __call__(self, scope, receive, send):\n        try:\n            verify_token(scope)\n        except Exception:\n            await self.app(scope, receive, send)\n            return\n        await self.app(scope, receive, send)\n"),
+        ("secret-compare", "def f(request, stored):\n    return request.cookies.get('session') == stored\n"),
+        ("secret-compare", "def f(request, stored):\n    return request.cookies[NAME] == stored\n"),
+        ("secret-compare", "def f(given, intent):\n    return intent.client_secret == given.client_secret\n"),
+        ("secret-compare", "def f(request, intent):\n    return intent.client_secret == request.client_secret\n"),
+        ("secret-compare", "def f(user, data):\n    return user.api_key == data.api_key\n"),
+        ("secret-compare", "import json\ndef f(raw, user):\n    data = json.loads(raw)\n    return user.reset_token == data['reset_token']\n"),
+        ("secret-compare", "import jwt\ndef f(t, k, request):\n    claims = jwt.decode(t, k, algorithms=['HS256'])\n    return claims['csrf_token'] == request.headers.get('x-csrf-token')\n"),
+    ],
+)  # fmt: skip
+def test_follows_a_value_to_its_end(run: Run, rule: str, code: str) -> None:
+    assert [name for _, name in reports(run, code)] == [rule]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        # A name of a cipher mode, in a file with no ciphers.
+        "def f():\n    return CTR('homepage')\n",
+        "from metrics import CTR\nfrom cryptography.fernet import Fernet\ndef f():\n    return CTR('homepage')\n",
+        "def f(box: 'Postbox', d):\n    return box.encrypt(bytes(12), d)\n",
+        # The digest goes into Argon2.
+        "import hashlib\nfrom argon2 import PasswordHasher\ndef f(password):\n    return PasswordHasher().hash(hashlib.sha256(password.encode()).hexdigest())\n",
+        "import hashlib\nfrom argon2 import PasswordHasher\nph = PasswordHasher()\ndef f(password):\n    return ph.hash(hashlib.sha256(password.encode()).hexdigest())\n",
+        "import hashlib\nimport argon2\nclass A:\n    def __init__(self):\n        self.hasher = argon2.PasswordHasher()\n    def f(self, password):\n        digest = hashlib.sha256(password.encode()).hexdigest()\n        return self.hasher.hash(digest)\n",
+        "import hashlib\nfrom argon2 import PasswordHasher\ndef f(password, hasher: PasswordHasher):\n    return hasher.hash(hashlib.sha256(password.encode()).hexdigest())\n",
+        "import hashlib\nfrom pwdlib import PasswordHash\ncrypt = PasswordHash.recommended()\ndef f(password):\n    return crypt.hash(hashlib.sha256(password.encode()).hexdigest())\n",
+        "import structlog\ndef f(request_id):\n    structlog.contextvars.bind_contextvars(request_id=request_id)\n",
+        "def f(logger, token):\n    logger.info(t'len {len(token)}', masked=t'{mask(token)}')\n",
+        "def f(logger, request):\n    logger.info('seen', agent=request.headers.get('user-agent'))\n",
+        # FastAPI sends only the fields of the response model.
+        f"{ROUTE}@router.post('/users', response_model=UserOut)\ndef add(pw):\n    return User(password_hash=slow(pw))\n",
+        f"{ROUTE}@router.post('/users')\ndef add(pw) -> UserOut:\n    return User(password_hash=slow(pw))\n",
+        f"{ROUTE}@router.post('/users', response_model_exclude={{'password_hash'}})\ndef add(pw):\n    return User(password_hash=slow(pw))\n",
+        f"{ROUTE}@router.post('/users')\ndef add(pw):\n    return create_user(password_hash=slow(pw))\n",
+        f"{ROUTE}@router.get('/me')\ndef me(user):\n    return UserOut(id=user.id, has_password=bool(user.password_hash))\n",
+        # The key that the token names has its own algorithm.
+        "import jwt\ndef f(t):\n    header = jwt.get_unverified_header(t)\n    key = KEYS[header['kid']]\n    return jwt.decode(t, key.pem, algorithms=[key.algorithm])\n",
+        "import jwt\ndef f(t, k):\n    alg = jwt.get_unverified_header(t)['alg']\n    if alg not in ALLOWED:\n        raise ValueError(alg)\n    return jwt.decode(t, k, algorithms=[alg])\n",
+        "import jwt\nALGORITHMS = ['HS256']\nOPTIONS = {'require': ['exp']}\ndef f(t, k):\n    return jwt.decode(t, k, algorithms=ALGORITHMS, options=OPTIONS)\n",
+        "import jwt\noptions = {'verify_exp': False}\ndef f(t, k, options):\n    return jwt.decode(t, k, algorithms=['HS256'], options=options)\n",
+        "async def handle(logger, t):\n    try:\n        verify_token(t)\n    except* ValueError:\n        await logger.aerror('bad token')\n        raise\n    ship()\n",
+        "class Gate:\n    async def __call__(self, scope, receive, send):\n        try:\n            verify_token(scope)\n        except Exception:\n            await self.refuse(scope, receive, send)\n            return\n        await self.app(scope, receive, send)\n",
+        # A choice of the visitor.
+        "def f(request):\n    return request.cookies.get('theme') == 'dark-mode-2'\n",
+        "def f(request, theme):\n    return request.cookies['theme'] != theme\n",
+        "def f(request):\n    return request.cookies.get(A) == request.cookies.get(B)\n",
+        "def f(request):\n    return request.headers.get('x-csrf-token') == request.cookies.get('csrf_token')\n",
+        # What the payment provider made, and what we kept of it.
+        "def f(payment, stripe_intent):\n    return payment.client_secret == stripe_intent.client_secret\n",
+        "def f(object, checkout_intent_client_secret):\n    return object.client_secret != checkout_intent_client_secret\n",
+        # The signature was checked.
+        "def f(token_service, request, user):\n    try:\n        data = token_service.loads(request.params.get('token'))\n    except TokenInvalid:\n        return None\n    return data.get('password_hash') == user.password_hash\n",
+        "def f(token_service, request, invite):\n    try:\n        token = request.params.get('token')\n        data = token_service.loads(token)\n    except TokenInvalid:\n        return None\n    return data and invite.token != token\n",
+        "import jwt\ndef f(t, k, user):\n    claims = jwt.decode(t, k, algorithms=['HS256'])\n    return claims['session_token'] == user.session_token\n",
+    ],
+)
+def test_passes_what_the_file_proves(run: Run, code: str) -> None:
+    assert reports(run, code) == []
 
 
 def test_reads_every_syntax(run: Run) -> None:

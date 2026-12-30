@@ -25,6 +25,7 @@ An atlas holds facts only. Decisions and opinions belong in [`kits/rust/`](../..
 | [toolchain.md](toolchain.md) | Rust 1.101.0, Edition 2024, `rust-toolchain.toml`, Cargo `[lints]` tables, `.cargo/config.toml` (`global-min-publish-age` stabilized in Rust 1.100.0), Clippy 0.1.101 categories and `clippy.toml`, `rustfmt`. |
 | [picks.md](picks.md) | Ecosystem library facts: Tokio, Axum, `tower-http`, `sqlx`, `reqwest` (rustls), `jiff`, `serde`, `secrecy`, `subtle`, `tracing`, `thiserror`, `anyhow`, `clap`, `cargo-nextest`, `proptest`, `cargo-llvm-cov`, `cargo-machete`. |
 | [security.md](security.md) | `cargo-deny`, `clippy.toml` `disallowed-*` checks, Opengrep 2.2.0 Rust support, `osv-scanner`, and trade-offs between `syn`-based static checks and nightly `dylint` for custom analyzers. |
+| [rune.md](rune.md) | Rune desktop framework facts (2026-12-30 snapshot of `anomalyco/rune` and flagship workspaces), headless verification, `*-core` split, `procwatch`, `size_of` locks, pin parity, `win32-lparam-casts`, and Clippy 0.1.101 async analysis gaps. |
 
 ## Method
 

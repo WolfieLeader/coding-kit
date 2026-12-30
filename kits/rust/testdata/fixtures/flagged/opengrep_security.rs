@@ -4,7 +4,7 @@ use axum::{Path, Query};
 
 pub fn sql_injection(name: &str) -> sqlx::Query {
     let query = format!("DELETE FROM users WHERE name = '{name}'");
-    sqlx::query(&query) // want rust-sql-injection
+    sqlx::query(sqlx::AssertSqlSafe(query)) // want rust-sql-injection
 }
 
 pub fn command_injection(dir: &str) -> std::io::Result<std::process::Output> {
@@ -37,11 +37,11 @@ pub fn default_client() -> reqwest::Client {
 
 pub fn typed_query(order: &str) -> sqlx::Query {
     let query = format!("SELECT id FROM users ORDER BY {order}");
-    sqlx::query_as::<_, User>(&query) // want rust-sql-injection
+    sqlx::query_as::<_, User>(sqlx::AssertSqlSafe(query)) // want rust-sql-injection
 }
 
 pub fn typed_scalar(table: &str) -> sqlx::Query {
-    sqlx::query_scalar::<_, i64>(&format!("SELECT count(*) FROM {table}")) // want rust-sql-injection
+    sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}"))) // want rust-sql-injection
 }
 
 pub fn asserted_safe(name: &str) -> sqlx::Query {
@@ -51,7 +51,7 @@ pub fn asserted_safe(name: &str) -> sqlx::Query {
 pub fn appended_sql(order: &str) -> sqlx::Query {
     let mut query = String::from("SELECT id FROM users ORDER BY ");
     query.push_str(order);
-    sqlx::query(&query) // want rust-sql-injection
+    sqlx::query(sqlx::AssertSqlSafe(query)) // want rust-sql-injection
 }
 
 pub async fn driver_query(pool: &sqlx::Pool, name: &str) {

@@ -1,5 +1,7 @@
+use std::borrow::Cow;
 use std::marker::PhantomData;
 use std::ops::{Deref, DerefMut};
+use std::sync::Arc;
 
 pub type Error = String;
 
@@ -90,16 +92,33 @@ impl<T> QueryAs<T> {
     }
 }
 
+/// Marks SQL text as audited safe against SQL injection, matching `sqlx 0.9`.
+/// Only `&'static str` and explicit `AssertSqlSafe<T>` implement it.
+pub trait SqlSafeStr {}
+
+impl SqlSafeStr for &'static str {}
+
+/// Explicit opt-out wrapper for dynamic SQL strings. It derives nothing and takes the same types as
+/// `AssertSqlSafe` in `sqlx-core` 0.9.1, `src/sql_str.rs`.
+pub struct AssertSqlSafe<T>(pub T);
+
+impl SqlSafeStr for AssertSqlSafe<&str> {}
+impl SqlSafeStr for AssertSqlSafe<String> {}
+impl SqlSafeStr for AssertSqlSafe<Box<str>> {}
+impl SqlSafeStr for AssertSqlSafe<Arc<str>> {}
+impl SqlSafeStr for AssertSqlSafe<Arc<String>> {}
+impl SqlSafeStr for AssertSqlSafe<Cow<'static, str>> {}
+
 #[derive(Debug)]
 pub struct QueryBuilder;
 
 impl QueryBuilder {
     #[must_use]
-    pub fn new(_sql: &str) -> Self {
+    pub fn new(_sql: impl Into<String>) -> Self {
         Self
     }
 
-    pub fn push(&mut self, _sql: &str) -> &mut Self {
+    pub fn push(&mut self, _sql: impl std::fmt::Display) -> &mut Self {
         self
     }
 
@@ -110,25 +129,48 @@ impl QueryBuilder {
     pub fn build(&mut self) -> Query {
         Query
     }
+
+    pub fn build_query_as<T>(&mut self) -> QueryAs<T> {
+        QueryAs(PhantomData)
+    }
+
+    pub fn build_query_scalar<T>(&mut self) -> QueryAs<T> {
+        QueryAs(PhantomData)
+    }
 }
 
 #[must_use]
-pub fn query(_sql: &str) -> Query {
+pub fn query(_sql: impl SqlSafeStr) -> Query {
     Query
 }
 
 #[must_use]
-pub fn query_as<T>(_sql: &str) -> QueryAs<T> {
+pub fn query_as<T>(_sql: impl SqlSafeStr) -> QueryAs<T> {
     QueryAs(PhantomData)
 }
 
 #[must_use]
-pub fn query_scalar<T>(_sql: &str) -> QueryAs<T> {
+pub fn query_scalar<T>(_sql: impl SqlSafeStr) -> QueryAs<T> {
     QueryAs(PhantomData)
 }
 
 #[must_use]
-pub fn raw_sql(_sql: &str) -> Query {
+pub fn query_with<A>(_sql: impl SqlSafeStr, _arguments: A) -> Query {
+    Query
+}
+
+#[must_use]
+pub fn query_as_with<T, A>(_sql: impl SqlSafeStr, _arguments: A) -> QueryAs<T> {
+    QueryAs(PhantomData)
+}
+
+#[must_use]
+pub fn query_scalar_with<T, A>(_sql: impl SqlSafeStr, _arguments: A) -> QueryAs<T> {
+    QueryAs(PhantomData)
+}
+
+#[must_use]
+pub fn raw_sql(_sql: impl SqlSafeStr) -> Query {
     Query
 }
 

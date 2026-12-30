@@ -26,9 +26,9 @@ func (f finding) String() string { return fmt.Sprintf("%s:%d: %s", f.file, f.lin
 // of these tests imports. Each is a stub in which every name is there and has
 // the type Any, so the tests need no network and no virtual environment.
 var packages = []string{
-	"anyio", "app", "fastapi", "fastapi.responses", "httpx", "hypothesis", "paramiko", "psycopg", "psycopg.sql", "psycopg_pool",
+	"anyio", "app", "cloudpickle", "fastapi", "fastapi.responses", "httpx", "httpx2", "hypothesis", "joblib", "numpy", "paramiko", "psycopg", "psycopg.sql", "psycopg_pool",
 	"pydantic", "pydantic_settings", "pytest", "requests", "sqlalchemy", "sqlalchemy.ext", "sqlalchemy.ext.asyncio",
-	"sqlalchemy.orm", "starlette", "starlette.testclient", "structlog", "typer", "typer.testing",
+	"sqlalchemy.orm", "starlette", "starlette.testclient", "structlog", "torch", "typer", "typer.testing", "yaml",
 }
 
 // project writes files into a new folder, beside the profile of the role as

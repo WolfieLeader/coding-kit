@@ -59,7 +59,12 @@ BEGIN
         FROM jsonb_path_query(plan, 'strict $.** ? (exists (@."Node Type"))') AS node
     ) AS nodes;
     -- A node counts the pages of the nodes under it.
-    pages := (plan #>> '{0,Plan,Shared Hit Blocks}')::bigint + (plan #>> '{0,Plan,Shared Read Blocks}')::bigint;
+    pages := coalesce((plan #>> '{0,Plan,Shared Hit Blocks}')::bigint, 0)
+           + coalesce((plan #>> '{0,Plan,Shared Read Blocks}')::bigint, 0)
+           + coalesce((plan #>> '{0,Plan,Local Hit Blocks}')::bigint, 0)
+           + coalesce((plan #>> '{0,Plan,Local Read Blocks}')::bigint, 0)
+           + coalesce((plan #>> '{0,Plan,Temp Read Blocks}')::bigint, 0)
+           + coalesce((plan #>> '{0,Plan,Temp Written Blocks}')::bigint, 0);
 
     IF rows_read > max_rows THEN problems := array_append(problems, format('reads %s rows, want at most %s', round(rows_read), max_rows)); END IF;
     IF pages > max_pages THEN problems := array_append(problems, format('reads %s pages, want at most %s', pages, max_pages)); END IF;
@@ -84,10 +89,42 @@ $$;
 -- so does a rollback.
 CREATE FUNCTION pg_temp.kit_stale_statistics(schema_name text, table_name text, column_name text) RETURNS void
 LANGUAGE plpgsql AS $$
+DECLARE
+    target oid := format('%I.%I', schema_name, table_name)::regclass;
+    kind "char";
+    part record;
 BEGIN
-    PERFORM pg_clear_attribute_stats(schema_name, table_name, column_name, false);
-    PERFORM pg_restore_attribute_stats('schemaname', schema_name, 'relname', table_name, 'attname', column_name,
-        'inherited', false, 'null_frac', 0::real, 'avg_width', 8, 'n_distinct', -1::real);
+    SELECT relkind INTO kind FROM pg_class WHERE oid = target;
+    IF kind = 'p' THEN
+        FOR part IN
+            WITH RECURSIVE tree AS (
+                SELECT c.oid, c.relkind, n.nspname, c.relname
+                FROM pg_class AS c JOIN pg_namespace AS n ON n.oid = c.relnamespace
+                WHERE c.oid = target
+                UNION ALL
+                SELECT c.oid, c.relkind, n.nspname, c.relname
+                FROM pg_inherits AS inh
+                JOIN tree ON tree.oid = inh.inhparent
+                JOIN pg_class AS c ON c.oid = inh.inhrelid
+                JOIN pg_namespace AS n ON n.oid = c.relnamespace
+            )
+            SELECT nspname::text AS nspname, relname::text AS relname, relkind FROM tree
+        LOOP
+            IF part.relkind = 'p' THEN
+                PERFORM pg_clear_attribute_stats(part.nspname, part.relname, column_name, true);
+                PERFORM pg_restore_attribute_stats('schemaname', part.nspname, 'relname', part.relname, 'attname', column_name,
+                    'inherited', true, 'null_frac', 0::real, 'avg_width', 8, 'n_distinct', -1::real);
+            ELSE
+                PERFORM pg_clear_attribute_stats(part.nspname, part.relname, column_name, false);
+                PERFORM pg_restore_attribute_stats('schemaname', part.nspname, 'relname', part.relname, 'attname', column_name,
+                    'inherited', false, 'null_frac', 0::real, 'avg_width', 8, 'n_distinct', -1::real);
+            END IF;
+        END LOOP;
+    ELSE
+        PERFORM pg_clear_attribute_stats(schema_name, table_name, column_name, false);
+        PERFORM pg_restore_attribute_stats('schemaname', schema_name, 'relname', table_name, 'attname', column_name,
+            'inherited', false, 'null_frac', 0::real, 'avg_width', 8, 'n_distinct', -1::real);
+    END IF;
 END
 $$;
 

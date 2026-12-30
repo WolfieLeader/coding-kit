@@ -4,7 +4,6 @@ package analyzers
 import (
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/scannererr"
-	"golang.org/x/tools/go/analysis/passes/sqlrowserr"
 
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/boundedio"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/connectvalidate"
@@ -24,11 +23,13 @@ import (
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/mainrootctx"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/massassign"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/origincheck"
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/osroot"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/passwordhash"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/pgxrowsaffected"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/plainhttp"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/pooledsession"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/protojson"
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/queryloop"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/regexloop"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/requestcode"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/secretanswer"
@@ -54,11 +55,12 @@ import (
 // project's role (service, library, or cli).
 const RoleEnv = typeutil.RoleEnv
 
-// All returns every analyzer the coding-kit command runs: upstream x/tools passes not yet
-// wired into golangci-lint's govet plus the kit's custom analyzers.
+// All returns every analyzer the coding-kit command runs: scannererr of x/tools, which
+// golangci-lint doesn't have yet, plus the kit's custom analyzers. sqlrowserr of x/tools
+// is left out, because rowserrcheck finds the same and reads pgx too.
 func All() []*analysis.Analyzer {
-	all := make([]*analysis.Analyzer, 0, 2+len(Custom()))
-	all = append(all, outsideTests(scannererr.Analyzer), sqlrowserr.Analyzer)
+	all := make([]*analysis.Analyzer, 0, 1+len(Custom()))
+	all = append(all, outsideTests(scannererr.Analyzer))
 
 	return append(all, Custom()...)
 }
@@ -101,11 +103,13 @@ func Custom() []*analysis.Analyzer {
 		mainrootctx.Analyzer,
 		massassign.Analyzer,
 		origincheck.Analyzer,
+		osroot.Analyzer,
 		passwordhash.Analyzer,
 		pgxrowsaffected.Analyzer,
 		plainhttp.Analyzer,
 		pooledsession.Analyzer,
 		protojson.Analyzer,
+		queryloop.Analyzer,
 		regexloop.Analyzer,
 		requestcode.Analyzer,
 		secretanswer.Analyzer,

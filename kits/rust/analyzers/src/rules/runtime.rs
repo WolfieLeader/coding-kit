@@ -24,6 +24,16 @@ use crate::source::{Report, Rule, Source};
 
 pub const RULES: &[Rule] = &[
     Rule {
+        name: "blocking-in-async",
+        says: "blocking I/O, sleep or sync subprocess inside async code",
+        check: blocking_in_async,
+    },
+    Rule {
+        name: "detached-spawn",
+        says: "a tokio::spawn JoinHandle dropped without tracking",
+        check: detached_spawn,
+    },
+    Rule {
         name: "failable-tests",
         says: "a test that passes whatever the code does",
         check: failable_tests,
@@ -47,6 +57,11 @@ pub const RULES: &[Rule] = &[
         name: "test-clock",
         says: "a test that sleeps for a set time",
         check: test_clock,
+    },
+    Rule {
+        name: "unbounded-channel",
+        says: "an unbounded channel that can grow without limit",
+        check: unbounded_channel,
     },
 ];
 
@@ -528,7 +543,7 @@ fn failable_tests(source: &Source) -> Vec<Report> {
 /// The crates that send a request to the address they get.
 #[rustfmt::skip]
 const CLIENTS: &[&str] = &[
-    "async_tungstenite", "attohttpc", "awc", "isahc", "minreq", "reqwest", "surf", "tokio_tungstenite", "tungstenite",
+    "async_tungstenite", "attohttpc", "awc", "hyper_util", "isahc", "minreq", "reqwest", "surf", "tokio_tungstenite", "tungstenite",
     "ureq",
 ];
 #[rustfmt::skip]
@@ -755,11 +770,50 @@ fn plain_http(source: &Source) -> Vec<Report> {
 /// They send a signal, and handle none.
 const SENDS: &[&str] = &["kill", "killpg", "raise", "send_signal"];
 
+/// Whether the manifest beside a file, or that of its workspace, asks `ctrlc` to handle SIGTERM too.
+fn has_termination_feature(path: &str) -> bool {
+    std::path::Path::new(path)
+        .ancestors()
+        .skip(1)
+        .any(|folder| {
+            std::fs::read_to_string(folder.join("Cargo.toml")).is_ok_and(|manifest| {
+                manifest
+                    .split_once("ctrlc")
+                    .is_some_and(|(_, rest)| rest.contains("\"termination\""))
+            })
+        })
+}
+
+/// Whether a file is a command that a person starts in a terminal, and stops with Ctrl+C: it reads arguments, and
+/// prints or asks. One that serves, or works until someone stops it, can read arguments and print too.
+fn is_terminal_tool(source: &Source) -> bool {
+    #[rustfmt::skip]
+    const TALKS: &[&str] = &[
+        "print", "println", "eprint", "eprintln", "stdin", "IsTerminal", "dialoguer", "indicatif", "rpassword",
+        "crossterm", "ratatui",
+    ];
+    #[rustfmt::skip]
+    const STAYS: &[&str] = &[
+        "loop", "spawn", "worker", "workers", "queue", "consumer", "consume", "daemon", "server", "serve", "listen",
+        "listener", "subscribe", "subscriber", "poll", "poller", "recv", "job", "jobs", "schedule", "scheduler",
+    ];
+    if !super::secrets::reads_arguments(source) || super::secrets::serves(source) {
+        return false;
+    }
+    let names = super::secrets::idents(source.file.to_token_stream());
+    names.iter().any(|name| TALKS.contains(&name.as_str()))
+        && !names
+            .iter()
+            .flat_map(|name| words(name))
+            .any(|word| STAYS.contains(&word.as_str()))
+}
+
 fn stop_signal(source: &Source) -> Vec<Report> {
     if source.is_test
-        || !["ctrl_c", "interrupt"]
+        || !["ctrl_c", "ctrlc", "interrupt"]
             .iter()
             .any(|hint| source.text.contains(hint))
+        || is_terminal_tool(source)
     {
         return Vec::new();
     }
@@ -779,6 +833,9 @@ fn stop_signal(source: &Source) -> Vec<Report> {
             return true;
         };
         if path == "tokio::signal::ctrl_c" || path.ends_with("SignalKind::interrupt") {
+            first.get_or_insert_with(|| expr.span());
+        }
+        if path == "ctrlc::set_handler" && !has_termination_feature(&source.path) {
             first.get_or_insert_with(|| expr.span());
         }
         !SENDS.contains(&last_part(&path))
@@ -1142,10 +1199,18 @@ fn last_assert(block: &Block) -> Option<LineColumn> {
     found.0
 }
 
-/// Whether a test runs on a clock of `tokio` that stands still: `start_paused = true`, or a call of `pause()`.
+/// Whether a test runs on a clock of `tokio` that stands still: `start_paused = true`, `.start_paused(true)`, or a call
+/// of `pause()` that is no method.
 fn is_paused(tokens: TokenStream) -> bool {
-    tokens.into_iter().any(|token| match token {
-        TokenTree::Ident(name) => name == "start_paused" || name == "pause",
+    let tokens: Vec<TokenTree> = tokens.into_iter().collect();
+    let text = |at: usize| tokens.get(at).map(ToString::to_string).unwrap_or_default();
+    tokens.iter().enumerate().any(|(at, token)| match token {
+        TokenTree::Ident(name) if name == "start_paused" => {
+            text(at + 1) == "=" && text(at + 2) == "true" || text(at + 1) == "(true)"
+        }
+        TokenTree::Ident(name) if name == "pause" => {
+            text(at + 1) == "()" && (at == 0 || text(at - 1) != ".")
+        }
         TokenTree::Group(group) => is_paused(group.stream()),
         _ => false,
     })
@@ -1226,6 +1291,15 @@ fn shows_nothing(block: &Block, at: usize) -> bool {
     if is_assert && before.iter().any(|node| text(node) == text(check)) {
         return true;
     }
+    // `let queued = !writer.is_finished();` observes that a spawned task is still blocked.
+    if let Stmt::Local(node) = check
+        && let Some(init) = &node.init
+        && let Expr::Unary(unary) = bare(&init.expr)
+        && matches!(unary.op, UnOp::Not(_))
+        && matches!(bare(&unary.expr), Expr::MethodCall(call) if name_of(&call.method) == "is_finished")
+    {
+        return true;
+    }
     // `let rows = load();` looks, and the next statement about `rows` checks.
     if let Stmt::Local(node) = check
         && let Some(name) = pattern_name(&node.pat)
@@ -1233,7 +1307,192 @@ fn shows_nothing(block: &Block, at: usize) -> bool {
         let about = |node: &&Stmt| names(node.to_token_stream(), &name);
         check = rest[1..].iter().find(about).unwrap_or(check);
     }
-    expects_nothing(check)
+    expects_nothing(check) || compares_with_before(check, before, rest)
+}
+
+/// Whether a check holds what is there now against what the same call gave before the wait:
+/// `let before = rows(); sleep(...); assert_eq!(rows(), before);`.
+fn compares_with_before(check: &Stmt, before: &[Stmt], after: &[Stmt]) -> bool {
+    let Stmt::Macro(node) = check else {
+        return false;
+    };
+    let given = arguments(&node.mac);
+    let [left, right, ..] = given.as_slice() else {
+        return false;
+    };
+    let value = |name: &Expr, block: &[Stmt]| {
+        let name = last_name(name).filter(|_| matches!(name, Expr::Path(_)))?;
+        block.iter().rev().find_map(|statement| match statement {
+            Stmt::Local(node) if pattern_name(&node.pat).as_ref() == Some(&name) => {
+                let value = &node.init.as_ref()?.expr;
+                // A number that the test wrote down says what it waits for.
+                (!is_literal(value)).then(|| value.to_token_stream().to_string())
+            }
+            _ => None,
+        })
+    };
+    let now = |expr: &Expr| value(expr, after).unwrap_or(expr.to_token_stream().to_string());
+    macros::name(&node.mac) == "assert_eq"
+        && [(left, right), (right, left)]
+            .iter()
+            .any(|(old, new)| value(old, before).is_some_and(|old| old == now(new)))
+}
+
+/// Whether a sleep sits immediately between acquiring a lock + spawning a task and releasing that lock,
+/// with no assertion before release and a short duration (< 500ms), letting the task queue behind the lock.
+fn holds_lock_across_sleep(block: &Block, at: usize, duration: Option<&Expr>) -> bool {
+    if !is_short_lock_wait(duration) {
+        return false;
+    }
+    let (before, after_inc) = block.stmts.split_at(at);
+    let after = &after_inc[1..];
+    if before.is_empty() || after.is_empty() {
+        return false;
+    }
+    let mut lock_vars = HashSet::new();
+    let mut has_sql_lock = false;
+    let mut has_spawn = false;
+    for stmt in before {
+        let code = stmt.to_token_stream().to_string();
+        if code.contains("spawn") {
+            has_spawn = true;
+        }
+        if code.contains("BEGIN IMMEDIATE") || code.contains("BEGIN EXCLUSIVE") {
+            has_sql_lock = true;
+        }
+        if let Stmt::Local(local) = stmt
+            && let Some(name) = pattern_name(&local.pat)
+            && let Some(init) = &local.init
+            && acquires_lock(&init.expr)
+        {
+            lock_vars.insert(name);
+        }
+    }
+    if !has_spawn || (lock_vars.is_empty() && !has_sql_lock) {
+        return false;
+    }
+    let releases = |stmt: &Stmt| {
+        let code = stmt.to_token_stream().to_string();
+        (has_sql_lock && (code.contains("COMMIT") || code.contains("ROLLBACK")))
+            || lock_vars.iter().any(|var| {
+                code.contains(&format!("drop ({var})"))
+                    || code.contains(&format!("{var} . release"))
+                    || code.contains(&format!("{var} . unlock"))
+            })
+    };
+    let Some(release_pos) = after.iter().position(releases) else {
+        return false;
+    };
+    // Any assertion before the lock is released means the sleep is waiting for a side effect, not lock queueing.
+    !after[..release_pos]
+        .iter()
+        .any(|stmt| stmt.to_token_stream().to_string().contains("assert"))
+}
+
+fn is_short_lock_wait(duration: Option<&Expr>) -> bool {
+    let Some(expr) = duration else {
+        return false;
+    };
+    let Expr::Call(call) = bare(expr) else {
+        return false;
+    };
+    let Some(name) = last_name(&call.func) else {
+        return false;
+    };
+    let first = call.args.first().and_then(uint_literal);
+    match name.as_str() {
+        "from_millis" => first.is_some_and(|ms| ms < 500),
+        "from_micros" => first.is_some_and(|us| us < 500_000),
+        "from_nanos" => first.is_some_and(|ns| ns < 500_000_000),
+        "new" => {
+            let second = call.args.iter().nth(1).and_then(uint_literal);
+            first == Some(0) && second.is_some_and(|ns| ns < 500_000_000)
+        }
+        _ => false,
+    }
+}
+
+fn uint_literal(expr: &Expr) -> Option<u64> {
+    match bare(expr) {
+        Expr::Lit(syn::ExprLit {
+            lit: Lit::Int(n), ..
+        }) => n.base10_parse::<u64>().ok(),
+        _ => None,
+    }
+}
+
+fn acquires_lock(expr: &Expr) -> bool {
+    struct LockCall(bool);
+    impl Visit<'_> for LockCall {
+        fn visit_expr_method_call(&mut self, node: &ExprMethodCall) {
+            let name = name_of(&node.method);
+            let parts = words(&name);
+            let is_rw_write = name == "write"
+                && node.args.is_empty()
+                && !last_name(&node.receiver).is_some_and(|r| {
+                    words(&r).iter().any(|w| {
+                        matches!(
+                            w.as_str(),
+                            "file"
+                                | "writer"
+                                | "buf"
+                                | "stream"
+                                | "out"
+                                | "stdout"
+                                | "stderr"
+                                | "socket"
+                        )
+                    })
+                });
+            let is_mutex_lock = (matches!(name.as_str(), "lock" | "try_lock")
+                || parts.first().is_some_and(|w| w == "lock"))
+                && node.args.is_empty();
+            if is_rw_write || is_mutex_lock {
+                self.0 = true;
+            }
+            visit::visit_expr_method_call(self, node);
+        }
+    }
+    let mut found = LockCall(false);
+    found.visit_expr(expr);
+    found.0
+}
+
+/// Whether a sleep inside a loop computes bounded sub-millisecond jitter
+/// (`Duration::from_micros(trial * 97 % 2000)` or `Duration::from_nanos(x & 0xfff)`).
+fn is_computed_subms_jitter(duration: &Expr, in_loop: bool) -> bool {
+    if !in_loop {
+        return false;
+    }
+    let Expr::Call(call) = bare(duration) else {
+        return false;
+    };
+    let max_bound = match last_name(&call.func).as_deref() {
+        Some("from_micros") => 5_000_u64,
+        Some("from_nanos") => 5_000_000_u64,
+        _ => return false,
+    };
+    call.args
+        .first()
+        .is_some_and(|arg| is_bounded_expr(arg, max_bound))
+}
+
+fn is_bounded_expr(expr: &Expr, max_bound: u64) -> bool {
+    match bare(expr) {
+        Expr::Binary(bin) if matches!(bin.op, BinOp::Rem(_) | BinOp::BitAnd(_)) => {
+            !is_literal(&bin.left)
+                && uint_literal(&bin.right).is_some_and(|bound| bound <= max_bound)
+        }
+        Expr::MethodCall(call) if call.method == "min" && call.args.len() == 1 => {
+            !is_literal(&call.receiver)
+                && call
+                    .args
+                    .first()
+                    .and_then(uint_literal)
+                    .is_some_and(|bound| bound <= max_bound)
+        }
+        _ => false,
+    }
 }
 
 /// Whether a sleep lasts no time: `Duration::ZERO` and `Duration::from_millis(0)`.
@@ -1286,10 +1545,14 @@ impl<'a> Waits<'a> {
         if let Expr::Call(node) = expr
             && called(expr, self.imports).is_some_and(|path| path == wanted)
             && !node.args.first().is_none_or(is_zero)
+            && !node
+                .args
+                .first()
+                .is_some_and(|arg| is_computed_subms_jitter(arg, !self.loops.is_empty()))
             && self.until.is_none_or(|until| expr.span().start() < until)
-            && !self
-                .place
-                .is_some_and(|(block, at)| shows_nothing(block, at))
+            && !self.place.is_some_and(|(block, at)| {
+                shows_nothing(block, at) || holds_lock_across_sleep(block, at, node.args.first())
+            })
             && !self.loops.iter().any(|one| Polling::new(one).polls())
         {
             self.found.push((expr.span(), wanted));
@@ -1310,7 +1573,10 @@ impl<'a> Visit<'a> for Waits<'a> {
     fn visit_expr(&mut self, node: &'a Expr) {
         match node {
             // `timeout(limit, sleep(long)).await` waits for no sleep.
-            Expr::Await(node) => self.sleep(&node.base, "tokio::time::sleep"),
+            Expr::Await(node) => {
+                self.sleep(&node.base, "tokio::time::sleep");
+                self.sleep(&node.base, "tokio::time::sleep_until");
+            }
             Expr::Call(_) => self.sleep(node, "std::thread::sleep"),
             // A closure that sleeps and then asserts nothing stands in for slow code.
             Expr::Closure(closure) => {
@@ -1585,7 +1851,7 @@ fn test_clock(source: &Source) -> Vec<Report> {
             continue;
         }
         for (span, name) in Waits::of(function.body, &source.imports, until) {
-            let instead = if name == "tokio::time::sleep" {
+            let instead = if name.starts_with("tokio::") {
                 "or run the test with start_paused = true"
             } else {
                 "or give the code a clock that the test moves"
@@ -1598,6 +1864,467 @@ fn test_clock(source: &Source) -> Vec<Report> {
                 ),
             ));
         }
+    }
+    found
+}
+
+// ---- blocking-in-async
+
+const BLOCKING_IN_ASYNC: &str = "blocking I/O or sleep inside async code parks a worker thread and stalls other tasks: \
+                                 use the async equivalent or offload to tokio::task::spawn_blocking";
+
+const BLOCKING_FS_FUNCS: &[&str] = &[
+    "std::fs::read",
+    "std::fs::read_to_string",
+    "std::fs::write",
+    "std::fs::copy",
+    "std::fs::rename",
+    "std::fs::remove_file",
+    "std::fs::remove_dir",
+    "std::fs::remove_dir_all",
+    "std::fs::create_dir",
+    "std::fs::create_dir_all",
+    "std::fs::read_dir",
+    "std::fs::metadata",
+    "std::fs::symlink_metadata",
+    "std::fs::canonicalize",
+    "std::fs::hard_link",
+    "std::fs::soft_link",
+    "std::fs::read_link",
+    "std::fs::set_permissions",
+    "std::fs::exists",
+    "std::fs::try_exists",
+    "std::fs::File::open",
+    "std::fs::File::create",
+    "std::fs::File::create_new",
+];
+
+fn is_blocking_call_path(path: &str) -> bool {
+    path == "std::thread::sleep"
+        || BLOCKING_FS_FUNCS.contains(&path)
+        || path.starts_with("reqwest::blocking::")
+}
+
+fn is_std_command_new(expr: &Expr, imports: &Imports) -> bool {
+    matches!(
+        bare(expr),
+        Expr::Call(call)
+            if called(bare(expr), imports).is_some_and(|p| p == "std::process::Command::new")
+                && !call.args.is_empty()
+    )
+}
+
+fn is_std_open_options(expr: &Expr, imports: &Imports) -> bool {
+    called(bare(expr), imports).is_some_and(|p| {
+        matches!(
+            p.as_str(),
+            "std::fs::OpenOptions::new" | "std::fs::File::options"
+        )
+    })
+}
+
+fn is_thread_builder(expr: &Expr, imports: &Imports) -> bool {
+    called(bare(expr), imports).is_some_and(|p| p == "std::thread::Builder::new")
+}
+
+fn is_offload_call(expr: &Expr, imports: &Imports) -> bool {
+    let Some(path) = called(expr, imports) else {
+        return false;
+    };
+    let last = path.rsplit("::").next().unwrap_or("");
+    matches!(last, "spawn_blocking" | "block_in_place")
+        || path.ends_with("thread::spawn")
+        || path.ends_with("rayon::spawn")
+        || path.ends_with("rayon::spawn_fifo")
+        || path.ends_with("web::block")
+        || path.ends_with("blocking::unblock")
+}
+
+fn is_async_main(attrs: &[syn::Attribute], name: &str, is_async: bool) -> bool {
+    is_async
+        && (name == "main"
+            || attrs.iter().any(|attr| {
+                attr.path()
+                    .segments
+                    .last()
+                    .is_some_and(|s| s.ident == "main")
+            }))
+}
+
+fn stmt_starts_async_work(stmt: &Stmt) -> bool {
+    struct HasAsync(bool);
+    impl Visit<'_> for HasAsync {
+        fn visit_expr(&mut self, node: &Expr) {
+            match node {
+                Expr::Await(_)
+                | Expr::Async(_)
+                | Expr::Loop(_)
+                | Expr::While(_)
+                | Expr::ForLoop(_) => {
+                    self.0 = true;
+                    return;
+                }
+                Expr::Call(call)
+                    if last_name(&call.func)
+                        .is_some_and(|n| matches!(n.as_str(), "spawn" | "spawn_local")) =>
+                {
+                    self.0 = true;
+                    return;
+                }
+                Expr::MethodCall(call)
+                    if matches!(name_of(&call.method).as_str(), "spawn" | "spawn_local") =>
+                {
+                    self.0 = true;
+                    return;
+                }
+                _ => {}
+            }
+            visit::visit_expr(self, node);
+        }
+        fn visit_item(&mut self, _: &Item) {}
+    }
+    let mut check = HasAsync(false);
+    check.visit_stmt(stmt);
+    check.0
+}
+
+struct BlockingInAsync<'a> {
+    imports: &'a Imports,
+    in_async: bool,
+    std_commands: HashSet<String>,
+    open_options: HashSet<String>,
+    thread_builders: HashSet<String>,
+    found: Vec<Report>,
+}
+
+impl BlockingInAsync<'_> {
+    fn is_std_command_chain(&self, expr: &Expr) -> bool {
+        match bare(expr) {
+            Expr::MethodCall(call) => self.is_std_command_chain(&call.receiver),
+            Expr::Path(_) => last_name(expr).is_some_and(|name| self.std_commands.contains(&name)),
+            other => is_std_command_new(other, self.imports),
+        }
+    }
+
+    fn is_open_options_chain(&self, expr: &Expr) -> bool {
+        match bare(expr) {
+            Expr::MethodCall(call) => self.is_open_options_chain(&call.receiver),
+            Expr::Path(_) => last_name(expr).is_some_and(|name| self.open_options.contains(&name)),
+            other => is_std_open_options(other, self.imports),
+        }
+    }
+
+    fn is_thread_builder_chain(&self, expr: &Expr) -> bool {
+        match bare(expr) {
+            Expr::MethodCall(call) => self.is_thread_builder_chain(&call.receiver),
+            Expr::Path(_) => {
+                last_name(expr).is_some_and(|name| self.thread_builders.contains(&name))
+            }
+            other => is_thread_builder(other, self.imports),
+        }
+    }
+
+    fn is_offload_method(&self, call: &ExprMethodCall) -> bool {
+        let method = name_of(&call.method);
+        if method == "spawn_blocking" {
+            return true;
+        }
+        if method == "spawn" && self.is_thread_builder_chain(&call.receiver) {
+            return true;
+        }
+        // Rayon thread-pool offloading (`pool.spawn(|| ...)`, `pool.spawn_fifo(|| ...)`, `pool.install(|| ...)`).
+        if matches!(method.as_str(), "spawn" | "spawn_fifo" | "install")
+            && call
+                .args
+                .first()
+                .is_some_and(|arg| matches!(bare(arg), Expr::Closure(_)))
+            && last_name(&call.receiver).is_some_and(|recv| {
+                words(&recv)
+                    .iter()
+                    .any(|w| matches!(w.as_str(), "pool" | "rayon"))
+            })
+        {
+            return true;
+        }
+        false
+    }
+}
+
+impl Visit<'_> for BlockingInAsync<'_> {
+    fn visit_local(&mut self, node: &Local) {
+        if let (Some(name), Some(init)) = (pattern_name(&node.pat), &node.init) {
+            if self.is_std_command_chain(&init.expr) {
+                self.std_commands.insert(name.clone());
+            } else {
+                self.std_commands.remove(&name);
+            }
+            if self.is_open_options_chain(&init.expr) {
+                self.open_options.insert(name.clone());
+            } else {
+                self.open_options.remove(&name);
+            }
+            if self.is_thread_builder_chain(&init.expr) {
+                self.thread_builders.insert(name);
+            } else {
+                self.thread_builders.remove(&name);
+            }
+        }
+        visit::visit_local(self, node);
+    }
+
+    fn visit_expr(&mut self, node: &Expr) {
+        match node {
+            Expr::Async(async_block) => {
+                let before = self.in_async;
+                self.in_async = true;
+                self.visit_block(&async_block.block);
+                self.in_async = before;
+                return;
+            }
+            Expr::Call(call) => {
+                if is_offload_call(node, self.imports) {
+                    let before = self.in_async;
+                    self.in_async = false;
+                    for arg in &call.args {
+                        self.visit_expr(arg);
+                    }
+                    self.in_async = before;
+                    return;
+                }
+                if self.in_async
+                    && let Some(path) = called(node, self.imports)
+                    && is_blocking_call_path(&path)
+                {
+                    self.found.push(Report::at(call.span(), BLOCKING_IN_ASYNC));
+                }
+            }
+            Expr::MethodCall(call) => {
+                if self.is_offload_method(call) {
+                    self.visit_expr(&call.receiver);
+                    let before = self.in_async;
+                    self.in_async = false;
+                    for arg in &call.args {
+                        self.visit_expr(arg);
+                    }
+                    self.in_async = before;
+                    return;
+                }
+                if self.in_async {
+                    let method = name_of(&call.method);
+                    let is_blocking_cmd = matches!(method.as_str(), "output" | "status")
+                        && self.is_std_command_chain(&call.receiver);
+                    let is_blocking_open =
+                        method == "open" && self.is_open_options_chain(&call.receiver);
+                    if is_blocking_cmd || is_blocking_open {
+                        self.found.push(Report::at(call.span(), BLOCKING_IN_ASYNC));
+                    }
+                }
+            }
+            _ => {}
+        }
+        visit::visit_expr(self, node);
+    }
+
+    // Nested functions are visited separately by `functions(&source.file)`.
+    fn visit_item_fn(&mut self, _: &ItemFn) {}
+}
+
+fn blocking_in_async(source: &Source) -> Vec<Report> {
+    if source.is_test || !source.text.contains("async") {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    for function in functions(&source.file) {
+        if function.is_test {
+            continue;
+        }
+        let is_async = function.signature.asyncness.is_some();
+        let mut checker = BlockingInAsync {
+            imports: &source.imports,
+            in_async: is_async,
+            std_commands: HashSet::new(),
+            open_options: HashSet::new(),
+            thread_builders: HashSet::new(),
+            found: Vec::new(),
+        };
+        if is_async_main(function.attrs, &function.name, is_async) {
+            // Top-of-`#[tokio::main]` startup reads before the first `.await` or spawn run before concurrent tasks start.
+            let mut started_async = false;
+            for stmt in &function.body.stmts {
+                if !started_async && stmt_starts_async_work(stmt) {
+                    started_async = true;
+                }
+                checker.in_async = started_async;
+                checker.visit_stmt(stmt);
+            }
+        } else {
+            checker.visit_block(function.body);
+        }
+        found.extend(checker.found);
+    }
+    found
+}
+
+// ---- unbounded-channel
+
+const UNBOUNDED_CHANNEL: &str = "an unbounded channel can grow without limit under backpressure: \
+                                 use a bounded channel with an explicit capacity";
+
+fn is_unbounded_channel_path(path: &str) -> bool {
+    matches!(
+        path,
+        "tokio::sync::mpsc::unbounded_channel"
+            | "mpsc::unbounded_channel"
+            | "flume::unbounded"
+            | "crossbeam_channel::unbounded"
+            | "crossbeam::channel::unbounded"
+            | "async_channel::unbounded"
+            | "futures::channel::mpsc::unbounded"
+            | "futures_channel::mpsc::unbounded"
+    )
+}
+
+fn is_sync_cli_entrypoint(source: &Source) -> bool {
+    let mentions = |hints: &[&str]| hints.iter().any(|hint| source.text.contains(hint));
+    let reads_cli = mentions(&["clap::", "argh::", "pico_args::", "env::args"]);
+    let has_sync_main = source
+        .file
+        .items
+        .iter()
+        .any(|item| matches!(item, Item::Fn(node) if node.sig.ident == "main" && node.sig.asyncness.is_none()));
+    let is_async_or_server = mentions(&[
+        "async ",
+        "tokio::",
+        "actix_web",
+        "axum",
+        "hyper",
+        "poem",
+        "rocket",
+        "salvo",
+        "tonic",
+        "warp",
+    ]);
+    reads_cli && has_sync_main && !is_async_or_server
+}
+
+fn unbounded_channel(source: &Source) -> Vec<Report> {
+    if source.is_test || !source.text.contains("unbounded") || is_sync_cli_entrypoint(source) {
+        return Vec::new();
+    }
+    struct Finder<'a> {
+        imports: &'a Imports,
+        found: Vec<Report>,
+    }
+    impl Visit<'_> for Finder<'_> {
+        fn visit_expr_call(&mut self, node: &ExprCall) {
+            if let Some(path) = called(&Expr::Call(node.clone()), self.imports)
+                && is_unbounded_channel_path(&path)
+            {
+                self.found.push(Report::at(node.span(), UNBOUNDED_CHANNEL));
+            }
+            visit::visit_expr_call(self, node);
+        }
+
+        fn visit_item_fn(&mut self, _: &ItemFn) {}
+    }
+    let mut found = Vec::new();
+    for function in functions(&source.file) {
+        if function.is_test {
+            continue;
+        }
+        let mut finder = Finder {
+            imports: &source.imports,
+            found: Vec::new(),
+        };
+        finder.visit_block(function.body);
+        found.extend(finder.found);
+    }
+    found
+}
+
+// ---- detached-spawn
+
+const DETACHED_SPAWN: &str = "dropping a tokio::spawn JoinHandle detaches the task and silently loses panics and shutdown: \
+                              track it in a JoinSet or TaskTracker, or use drop(tokio::spawn(...)) with a comment";
+
+fn is_tokio_spawn(mut expr: &Expr, imports: &Imports) -> bool {
+    while let Expr::Paren(p) = expr {
+        expr = &p.expr;
+    }
+    matches!(
+        expr,
+        Expr::Call(_)
+            if called(expr, imports)
+                .is_some_and(|p| matches!(p.as_str(), "tokio::spawn" | "tokio::task::spawn"))
+    )
+}
+
+fn has_comment_near(lines: &[&str], line_1: usize) -> bool {
+    let cur = line_1.saturating_sub(1);
+    if lines.get(cur).is_some_and(|l| l.contains("//")) {
+        return true;
+    }
+    cur > 0
+        && lines
+            .get(cur - 1)
+            .is_some_and(|l| l.trim_start().starts_with("//"))
+}
+
+fn is_supervisor_fn(name: &str) -> bool {
+    const SUPERVISORS: &[&str] = &[
+        "serve",
+        "listen",
+        "accept",
+        "supervise",
+        "supervisor",
+        "background",
+    ];
+    words(name)
+        .iter()
+        .any(|word| SUPERVISORS.contains(&word.as_str()))
+}
+
+fn detached_spawn(source: &Source) -> Vec<Report> {
+    if source.is_test || !source.text.contains("spawn") {
+        return Vec::new();
+    }
+    let lines: Vec<&str> = source.text.lines().collect();
+    struct Finder<'a> {
+        imports: &'a Imports,
+        lines: &'a [&'a str],
+        is_supervisor: bool,
+        found: Vec<Report>,
+    }
+    impl Visit<'_> for Finder<'_> {
+        fn visit_stmt(&mut self, node: &Stmt) {
+            // Bare `tokio::spawn(...);` statement drops the JoinHandle (Clippy's `let_underscore_future`
+            // already rejects `let _ = tokio::spawn(...)`).
+            if let Stmt::Expr(expr, Some(_)) = node
+                && is_tokio_spawn(expr, self.imports)
+            {
+                let line = expr.span().start().line;
+                if !(self.is_supervisor && has_comment_near(self.lines, line)) {
+                    self.found.push(Report::at(expr.span(), DETACHED_SPAWN));
+                }
+            }
+            visit::visit_stmt(self, node);
+        }
+
+        fn visit_item_fn(&mut self, _: &ItemFn) {}
+    }
+    let mut found = Vec::new();
+    for function in functions(&source.file) {
+        if function.is_test {
+            continue;
+        }
+        let mut finder = Finder {
+            imports: &source.imports,
+            lines: &lines,
+            is_supervisor: is_supervisor_fn(&function.name),
+            found: Vec::new(),
+        };
+        finder.visit_block(function.body);
+        found.extend(finder.found);
     }
     found
 }

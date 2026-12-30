@@ -56,7 +56,7 @@ def rotated(secret: object) -> None:
 
 ## Details
 
-Reads `logging`, `structlog`, `loguru`, any name that ends in `logger` or `log`, and `print` outside command-line programs. It looks in the message, f-strings, `%` arguments, `extra={}` and keywords, and reports:
+Reads `logging`, `structlog`, `loguru`, any name that ends in `logger` or `log`, `bind_contextvars` of `structlog`, and `print` outside command-line programs. It looks in the message, f-strings, t-strings, `%` arguments, `extra={}` and keywords, and reports:
 
 - secrets, tokens, password hashes, one-time codes and private keys
 - all headers, or one such as `authorization` or `cookie`

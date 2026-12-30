@@ -50,7 +50,7 @@ pub fn remove(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
 ```rs
 pub fn remove(name: &str) -> sqlx::Query {
     let text = format!("DELETE FROM users WHERE name = '{name}'");
-    sqlx::query(&text) // bad
+    sqlx::query(sqlx::AssertSqlSafe(text)) // bad
 }
 ```
 
@@ -95,7 +95,7 @@ def remove(db: Connection, name: str) -> None:
 ```rs
 pub fn remove(name: &str) -> sqlx::Query {
     let text = format!("DELETE FROM users WHERE name = '{name}'");
-    sqlx::raw_sql(&text) // bad
+    sqlx::raw_sql(sqlx::AssertSqlSafe(text)) // bad
 }
 ```
 
@@ -141,7 +141,7 @@ pub fn sorted(order: str) -> sql.Query {
 
 ```rs
 pub fn sorted(order: &str) -> sqlx::Query {
-    sqlx::query(&format!("SELECT id FROM users ORDER BY {order}")) // bad
+    sqlx::query(sqlx::AssertSqlSafe(format!("SELECT id FROM users ORDER BY {order}"))) // bad
 }
 ```
 
@@ -206,13 +206,11 @@ pub fn sorted(order: &str, raw_fields: &str) -> Option<sqlx::Query> {
     if !fields.contains(&order) {
         return None;
     }
-    Some(sqlx::query(&format!("SELECT id FROM users ORDER BY {order}"))) // bad
+    Some(sqlx::query(sqlx::AssertSqlSafe(format!("SELECT id FROM users ORDER BY {order}")))) // bad
 }
 ```
 
 ## Bad: the text goes through our own function
-
-> **Rust differs:** Opengrep's Rust SQL taint check is intra-procedural and does not follow dynamic query text into helper functions yet.
 
 ```ts
 import type { Client } from "pg";
@@ -273,11 +271,11 @@ pub fn remove(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
 
 ```rs
 fn run(text: &str) -> sqlx::Query {
-    sqlx::query(text)
+    sqlx::query(sqlx::AssertSqlSafe(text)) // bad
 }
 
 pub fn remove(name: &str) -> sqlx::Query {
-    run(&format!("DELETE FROM users WHERE name = '{name}'")) // bad
+    run(&format!("DELETE FROM users WHERE name = '{name}'"))
 }
 ```
 
@@ -498,12 +496,13 @@ pub fn sorted(column: str) -> sql.Query {
 ```
 
 ```rs
+#[expect(clippy::disallowed_methods, reason = "the name comes from COLUMNS")]
 pub fn sorted(column: &str) -> Result<sqlx::Query, &'static str> {
     const COLUMNS: &[&str] = &["id", "name"];
     if !COLUMNS.contains(&column) {
         return Err("no such column");
     }
-    Ok(sqlx::query(&format!("SELECT id FROM users ORDER BY {column}")))
+    Ok(sqlx::query(sqlx::AssertSqlSafe(format!("SELECT id FROM users ORDER BY {column}"))))
 }
 ```
 

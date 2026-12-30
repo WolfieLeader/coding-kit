@@ -2,6 +2,7 @@
 access.tf:13: oidc-wildcard-sub
 access.tf:23: public-database-port
 access.tf:43: oidc-wildcard-sub
+access.tf:53: public-bucket
 extra.tofu:1: tofu-files
 main.tf:11: state-locking
 main.tf:14: secret-variables

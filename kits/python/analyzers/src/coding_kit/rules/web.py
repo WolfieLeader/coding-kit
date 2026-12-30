@@ -6,14 +6,24 @@ The others look at one call, and at what else its function reads.
 """
 
 import ast
+import importlib
 import re
+import warnings
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import suppress
 from http import HTTPStatus
 from pathlib import PurePath
+from typing import Any
 
-from coding_kit.names import is_secret, words
-from coding_kit.scope import Function, full_name, last_name, own_nodes, scopes
+from coding_kit.names import is_secret, signs_in, words
+from coding_kit.scope import (
+    Function,
+    every_node,
+    full_name,
+    last_name,
+    own_nodes,
+    scopes,
+)
 from coding_kit.source import Report, Rule, Source
 
 # A value has the name of the place that it was read from, `args[next]`, and one that is built from two has both.
@@ -73,6 +83,168 @@ _OTHER_PARTS = frozenset(
     {"scheme", "path", "query", "fragment", "params", "port", "username", "password"}
 )
 _SITE_START = re.compile(r"https?://[^/\\?#]+[/?#]")
+_DOT_HOST = re.compile(r"\.\w")
+_MODEL_SUFFIX = re.compile(
+    r".+(?:In|Input|Create|Update|Patch|Body|Payload|Form|Filters?|Query|Params|Request)$"
+)
+# Addresses of somebody else. A browser reads `/\` as `//`.
+_FOREIGN = tuple(
+    start + host + rest
+    for host in (
+        "attacker.invalid",
+        "evil.com",
+        "e.com",
+        "e.org",
+        "e.net",
+        "e.io",
+        "e.co",
+    )
+    for start in ("//", "/\\", "https://", "http://")
+    for rest in ("", "/a")
+)
+# What `re` makes of a pattern. It has no public name.
+_parse = importlib.import_module("re._parser").parse
+
+
+class _Matcher:
+    """Finds where a pattern can end in a text, once for each place, so that no pattern takes long.
+
+    `re` tries every way to cut the text in pieces: 2 ** 12 ways for `([a-z]+)*!` and 12 letters.
+    """
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.known: dict[tuple[int, frozenset[int], bool], frozenset[int]] = {}
+        # The pattern goes on after the text: `/.*!` after `//e.com/a`.
+        self.goes_on = False
+
+    def ends(
+        self, parts: Any, starts: frozenset[int], *, folds: bool
+    ) -> frozenset[int]:
+        """Gives each place where the parts can end, one after the other, from one of the starts."""
+        key = (id(parts), starts, folds)
+        if key not in self.known:
+            now = starts
+            for op, given in parts:
+                now = self._after(op.name, given, now, folds=folds) if now else now
+            self.known[key] = now
+        return self.known[key]
+
+    def _after(
+        self, op: str, given: Any, starts: frozenset[int], *, folds: bool
+    ) -> frozenset[int]:
+        match op:
+            case "SUBPATTERN":
+                _, on, off, parts = given
+                folds = (folds or bool(on & re.IGNORECASE)) and not off & re.IGNORECASE
+                return self.ends(parts, starts, folds=folds)
+            case "ATOMIC_GROUP":
+                return self.ends(given, starts, folds=folds)
+            case "BRANCH":
+                ways = (self.ends(way, starts, folds=folds) for way in given[1])
+                return frozenset[int]().union(*ways)
+            case "MAX_REPEAT" | "MIN_REPEAT" | "POSSESSIVE_REPEAT":
+                return self._repeated(given, starts, folds=folds)
+            case "ASSERT" | "ASSERT_NOT":
+                behind, parts = given
+                goes_on = self.goes_on
+                passed = {
+                    at
+                    for at in starts
+                    if self._looks(parts, at, behind, folds=folds) == (op == "ASSERT")
+                }
+                self.goes_on = goes_on
+                return frozenset(passed)
+            case "AT":
+                return frozenset(at for at in starts if self._is_at(given.name, at))
+            case "GROUPREF" | "GROUPREF_EXISTS":
+                return frozenset(range(min(starts), len(self.text) + 1))
+            case _:
+                self.goes_on |= len(self.text) in starts
+                return frozenset(
+                    at + 1
+                    for at in starts
+                    if at < len(self.text)
+                    and _is_one(op, given, self.text[at], folds=folds)
+                )
+
+    def _repeated(
+        self, given: Any, starts: frozenset[int], *, folds: bool
+    ) -> frozenset[int]:
+        least, most, parts = given
+        found = frozenset[int]() if least else starts
+        now, times = starts, 0
+        while now and times < most:
+            before, now = now, self.ends(parts, now, folds=folds)
+            times += 1
+            if times >= least:
+                if now <= found:
+                    break
+                found |= now
+            elif now == before:
+                return now
+        return found
+
+    def _looks(self, parts: Any, at: int, behind: int, *, folds: bool) -> bool:
+        if behind > 0:
+            return bool(self.ends(parts, frozenset({at}), folds=folds))
+        width = parts.getwidth()[0]
+        return at >= width and at in self.ends(
+            parts, frozenset({at - width}), folds=folds
+        )
+
+    def _is_at(self, place: str, at: int) -> bool:
+        if "BOUNDARY" in place:
+            around = [
+                0 <= one < len(self.text) and _is_word(self.text[one])
+                for one in (at - 1, at)
+            ]
+            return (around[0] != around[1]) == (place == "AT_BOUNDARY")
+        return at == (0 if "BEGINNING" in place else len(self.text))
+
+
+def _is_word(letter: str) -> bool:
+    return letter.isalnum() or letter == "_"
+
+
+def _is_one(op: str, given: Any, letter: str, *, folds: bool) -> bool:
+    """Says whether one part of a pattern takes the letter: `a`, `.`, `[^a-z]` or `\\d`."""
+    letters = {letter, letter.upper(), letter.lower()} if folds else {letter}
+    match op:
+        case "LITERAL":
+            return chr(given) in letters
+        case "NOT_LITERAL":
+            return chr(given) not in letters
+        case "RANGE":
+            return any(given[0] <= ord(one) <= given[1] for one in letters)
+        case "CATEGORY":
+            kind = given.name.removeprefix("CATEGORY_")
+            is_it = {"DIGIT": str.isdigit, "SPACE": str.isspace, "WORD": _is_word}
+            return is_it[kind.removeprefix("NOT_")](letter) != kind.startswith("NOT_")
+        case "IN":
+            is_not = given[0][0].name == "NEGATE"
+            items = given[1:] if is_not else given
+            return is_not != any(
+                _is_one(item.name, one, letter, folds=folds) for item, one in items
+            )
+        case _:  # `.`, as no address has a line in it
+            return True
+
+
+def _is_open_pattern(pattern: str) -> bool:
+    """Says whether a regex lets an address of somebody else in, as `/.*` and `/(?:.*)` do."""
+    try:
+        with warnings.catch_warnings(action="ignore"):
+            parts = _parse(pattern)
+    except re.error:
+        return False
+    folds = bool(parts.state.flags & re.IGNORECASE)
+    for address in _FOREIGN:
+        matcher = _Matcher(address)
+        ends = matcher.ends(parts, frozenset({0}), folds=folds)
+        if len(address) in ends or (matcher.goes_on and address.endswith("/a")):
+            return True
+    return False
 
 
 def _constants(tree: ast.Module) -> dict[str, ast.expr]:
@@ -253,11 +425,12 @@ class _Flow:
         }
         self.models = {
             node.name: node
-            for node in ast.walk(source.tree)
+            for node in every_node(source.tree)
             if isinstance(node, ast.ClassDef)
             and any(last_name(base) in _MODELS for base in node.bases)
         }
         self.held: dict[str, _Taint] = {}
+        self.imported_models: set[str] = set()
         # The names that got a value since the branch started: only these can differ after it.
         self.changed: set[str] = set()
         self.checked: _Taint = _CLEAN
@@ -270,6 +443,7 @@ class _Flow:
                 continue
             self.requests.enter(function)
             self.function = function
+            self.imported_models = set()
             self.held = {name: frozenset({name}) for name in self.given(function)}
             self.checked = _CLEAN
             # A table of a thousand texts that are joined with `+` is nested too deep, and is no handler.
@@ -318,6 +492,14 @@ class _Flow:
                             target=ast.Name(id=key), annotation=kind
                         ) if not self.texts.isdisjoint(_names_in(kind)):
                             yield f"{name}.{key}"
+            if not (named & self.models.keys()) and any(
+                one[:1].isupper()
+                and one not in _REQUEST_TYPES
+                and _MODEL_SUFFIX.fullmatch(one)
+                for one in named
+            ):
+                self.imported_models.add(name)
+                yield name
 
     def joined(self, pieces: list[str | _Taint]) -> _Taint:
         """Gives the names in a text that is built, from what is written in it and the names of each value."""
@@ -355,13 +537,21 @@ class _Flow:
                     found := self.held.get(f"{owner.id}.{name}")
                 ):
                     return found
+                if isinstance(owner, ast.Name) and owner.id in self.imported_models:
+                    if name in {"id", "uuid"} or name.endswith(("_id", "_uuid")):
+                        return _CLEAN
+                    return frozenset({f"{owner.id}.{name}"})
                 is_part = self.parts is None or name in self.parts
                 return self.taint(owner) if is_part else _CLEAN
             case ast.Subscript(value=owner, slice=key):
                 return self._inside(self.taint(owner), key)
             case ast.Call():
                 return self._called(node)
-            case ast.JoinedStr() | ast.BinOp(op=ast.Add() | ast.Mod()):
+            case (
+                ast.JoinedStr()
+                | ast.TemplateStr()
+                | ast.BinOp(op=ast.Add() | ast.Mod())
+            ):
                 return self.joined(self._known(self.pieces(node)))
             case ast.IfExp(test=test, body=body, orelse=other):
                 yes, no = self.checks(test)
@@ -380,6 +570,7 @@ class _Flow:
                 | ast.NamedExpr(value=value)
                 | ast.Starred(value=value)
                 | ast.FormattedValue(value=value)
+                | ast.Interpolation(value=value)
             ):
                 return self.taint(value)
             case (
@@ -426,9 +617,9 @@ class _Flow:
     def pieces(self, node: ast.expr) -> list[str | ast.expr]:
         """Cuts a text that is built into what is written in the code, and what is not."""
         match node:
-            case ast.JoinedStr(values=values):
+            case ast.JoinedStr(values=values) | ast.TemplateStr(values=values):
                 found = [piece for value in values for piece in self.pieces(value)]
-            case ast.FormattedValue(value=value):
+            case ast.FormattedValue(value=value) | ast.Interpolation(value=value):
                 return self.pieces(value)
             case ast.BinOp(left=left, op=ast.Add(), right=right):
                 found = self.pieces(left) + self.pieces(right)
@@ -534,17 +725,20 @@ class _Flow:
         if isinstance(call.func, ast.Attribute) and self.taint(call.func.value):
             is_host = self.is_host or last_name(call.func.value) in _HOST_PARTS
             return self._proves(name, first, is_host=is_host)
-        if name == "fullmatch":
-            return True
-        if name == "match":
-            # `re.match(PATTERN, next)`, and `PATTERN.match(next)`.
-            is_module = full_name(call.func, self.file.imports) == "re.match"
+        if name in {"fullmatch", "match"}:
+            # `re.fullmatch(PATTERN, next)`, `re.match(PATTERN, next)`, and `PATTERN.match(next)`.
+            is_module = full_name(call.func, self.file.imports) == f"re.{name}"
             pattern = (
                 first
                 if is_module or not isinstance(call.func, ast.Attribute)
                 else call.func.value
             )
-            return (_text(pattern, self.constants) or "").endswith(("$", r"\Z", r"\z"))
+            if pattern is None or self.taint(pattern):
+                return False
+            written = _text(pattern, self.constants)
+            if name == "match" and not (written or "").endswith(("$", r"\Z", r"\z")):
+                return False
+            return written is None or not _is_open_pattern(written)
         if name in self.functions:
             return self._is_real(self.functions[name])
         return name is not None and not _OURS.isdisjoint(words(name))
@@ -552,18 +746,24 @@ class _Flow:
     def _proves(
         self, method: str | None, text: ast.expr | None, *, is_host: bool
     ) -> bool:
-        if method not in {"startswith", "endswith"} or (
-            method == "endswith" and not is_host
+        if (
+            method not in {"startswith", "endswith"}
+            or (method == "endswith" and not is_host)
+            or text is None
         ):
             return False
         values = text.elts if isinstance(text, ast.Tuple) else [text]
+        if not values:
+            return False
         for value in values:
+            if self.taint(value):
+                return False
             written = _text(value, self.constants)
             # A text from the settings is ours.
             if written is not None and not (
                 _SITE_START.match(written)
                 if method == "startswith"
-                else re.match(r"\.\w", written)
+                else _DOT_HOST.match(written)
             ):
                 return False
         return True
@@ -863,8 +1063,14 @@ _UNPACKERS = frozenset({
     "zlib.decompressobj", "bz2.BZ2Decompressor", "lzma.LZMADecompressor", "compression.zlib.decompressobj",
     "compression.bz2.BZ2Decompressor", "compression.lzma.LZMADecompressor", "compression.zstd.ZstdDecompressor",
 })  # fmt: skip
-_READERS = frozenset({"gzip.GzipFile", "bz2.BZ2File", "lzma.LZMAFile"})
-_OPENERS = frozenset({"gzip.open", "bz2.open", "lzma.open"})
+_READERS = frozenset({
+    "gzip.GzipFile", "bz2.BZ2File", "lzma.LZMAFile",
+    "compression.gzip.GzipFile", "compression.bz2.BZ2File", "compression.lzma.LZMAFile", "compression.zstd.ZstdFile",
+})  # fmt: skip
+_OPENERS = frozenset({
+    "gzip.open", "bz2.open", "lzma.open",
+    "compression.gzip.open", "compression.bz2.open", "compression.lzma.open", "compression.zstd.open",
+})  # fmt: skip
 _APPS = frozenset({"fastapi.FastAPI", "starlette.applications.Starlette"})
 _DECRYPTED = "decrypted"
 _LIMITS = re.compile(
@@ -881,24 +1087,14 @@ _BODY_MESSAGE = (
 )
 
 
-def _in_loops(function: ast.AST) -> set[int]:
-    """Gives the nodes that run once for each chunk."""
-    return {
-        id(node)
-        for loop in ast.walk(function)
-        if isinstance(loop, ast.For | ast.AsyncFor | ast.While)
-        for node in ast.walk(loop)
-    }
-
-
 def _bounded_read(source: Source) -> Iterator[Report]:
     # A middleware can limit every body, and is added where the app is made. A file of routes can't show that it isn't.
     makes_app = any(
         isinstance(node, ast.Call) and full_name(node.func, source.imports) in _APPS
-        for node in ast.walk(source.tree)
+        for node in every_node(source.tree)
     )
-    has_limit = not makes_app or _LIMITS.search(source.text) is not None
-    in_loops = _in_loops(source.tree)
+    has_file_limit = _LIMITS.search(source.text) is not None
+    has_body_limit = not makes_app or has_file_limit
     for scope in scopes(source.tree):
         made: dict[str, str] = {}
         requests: set[str] = set()
@@ -931,10 +1127,12 @@ def _bounded_read(source: Source) -> Iterator[Report]:
                 return "gzip.GzipFile" if is_reader else called
             return made.get(node.id) if isinstance(node, ast.Name) else None
 
+        counted = _counted(scope)
         for node in own_nodes(scope):
             match node:
                 case (
                     ast.Assign(targets=[ast.Name(id=name)], value=value)
+                    | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value)
                     | ast.withitem(context_expr=value, optional_vars=ast.Name(id=name))
                 ):
                     made[name] = kind(value) or ""
@@ -960,7 +1158,7 @@ def _bounded_read(source: Source) -> Iterator[Report]:
                         ):
                             if (
                                 _argument(node, 1, "max_length") is None
-                                and id(node) not in in_loops
+                                and id(node) not in counted
                             ):
                                 yield source.at(node, _UNPACK_MESSAGE)
                         case ast.Attribute(value=owner, attr="read") if kind(
@@ -968,7 +1166,7 @@ def _bounded_read(source: Source) -> Iterator[Report]:
                         ) in _READERS and not _size(node):
                             yield source.at(node, _UNPACK_MESSAGE)
                         case ast.Attribute(value=ast.Name(id=name), attr="body") if (
-                            name in requests and not has_limit
+                            name in requests and not has_body_limit
                         ):
                             yield source.at(node, _BODY_MESSAGE)
                         case (
@@ -979,8 +1177,118 @@ def _bounded_read(source: Source) -> Iterator[Report]:
                                 ),
                                 attr="read",
                             )
-                        ) if name in uploads and not has_limit and not _size(node):
+                        ) if name in uploads and not has_file_limit and not _size(node):
                             yield source.at(node, _BODY_MESSAGE)
+
+
+def _counted(scope: ast.Module | Function) -> set[int]:
+    """Gives each `decompress` in a loop that adds up what comes out, and stops when that is too much.
+
+    What came in says nothing: `total += len(chunk)` stays small while each chunk unpacks to a thousand times more.
+    """
+    found: set[int] = set()
+    for loop in own_nodes(scope):
+        if not isinstance(loop, ast.For | ast.AsyncFor | ast.While):
+            continue
+        nodes = [node for one in loop.body for node in ast.walk(one)]
+        for call in nodes:
+            if (
+                isinstance(call, ast.Call)
+                and last_name(call.func) == "decompress"
+                and _stops_at(loop, nodes, _totals(nodes, call))
+            ):
+                found.add(id(call))
+    return found
+
+
+def _totals(nodes: list[ast.AST], call: ast.Call) -> set[str]:
+    """Gives the names that grow by what a call gives: `out` of `out += call`, `total` of `total += len(data)`."""
+    held: set[str] = set()
+
+    def has_output(value: ast.expr) -> bool:
+        return any(
+            one is call or (isinstance(one, ast.Name) and one.id in held)
+            for one in ast.walk(value)
+        )
+
+    for node in nodes:
+        match node:
+            case (
+                ast.Assign(targets=[ast.Name(id=name)], value=value)
+                | ast.NamedExpr(target=ast.Name(id=name), value=value)
+            ) if has_output(value):
+                held.add(name)
+    totals: set[str] = set()
+    for node in nodes:
+        match node:
+            case (
+                ast.AugAssign(target=ast.Name(id=name), op=ast.Add(), value=value)
+                | ast.Call(
+                    func=ast.Attribute(
+                        value=ast.Name(id=name), attr="extend" | "write"
+                    ),
+                    args=[value],
+                )
+            ) if has_output(value):
+                totals.add(name)
+            # `total = total + len(data)`
+            case (
+                ast.Assign(
+                    targets=[ast.Name(id=name)],
+                    value=ast.BinOp(
+                        left=ast.Name(id=before), op=ast.Add(), right=value
+                    ),
+                )
+                | ast.NamedExpr(
+                    target=ast.Name(id=name),
+                    value=ast.BinOp(
+                        left=ast.Name(id=before), op=ast.Add(), right=value
+                    ),
+                )
+            ) if name == before and has_output(value):
+                totals.add(name)
+    return totals
+
+
+def _stops_at(
+    loop: ast.For | ast.AsyncFor | ast.While, nodes: list[ast.AST], totals: set[str]
+) -> bool:
+    """Says whether a loop leaves when one of the totals is over a limit."""
+
+    def is_over(test: ast.expr) -> bool | None:
+        """Says whether a test holds above the limit or below it, and None when it is about something else."""
+        match test:
+            # `if LIMIT and total > LIMIT`
+            case ast.BoolOp(values=values):
+                return next(
+                    (over for one in values if (over := is_over(one)) is not None), None
+                )
+            case ast.Compare(left=left, ops=[op], comparators=[right]):
+                for one, over, under in (
+                    (left, ast.Gt | ast.GtE, ast.Lt | ast.LtE),
+                    (right, ast.Lt | ast.LtE, ast.Gt | ast.GtE),
+                ):
+                    if any(
+                        isinstance(part, ast.Name) and part.id in totals
+                        for part in ast.walk(one)
+                    ):
+                        return (
+                            True
+                            if isinstance(op, over)
+                            else False
+                            if isinstance(op, under)
+                            else None
+                        )
+        return None
+
+    if isinstance(loop, ast.While) and is_over(loop.test) is False:
+        return True
+    for node in nodes:
+        if isinstance(node, ast.If) and (over := is_over(node.test)) is not None:
+            leaves = node.body if over else node.orelse
+            if leaves and isinstance(leaves[-1], ast.Raise | ast.Return | ast.Break):
+                return True
+    return False
 
 
 def _size(node: ast.Call) -> ast.expr | None:
@@ -1031,9 +1339,48 @@ _LOADS = {
     "quart.render_template_string": (0, "source"),
 }
 _RUNS = frozenset({"eval", "exec", "compile", "__import__"})
+_JINJA_ENVS = frozenset(
+    {
+        "jinja2.Environment",
+        "jinja2.environment.Environment",
+        "jinja2.sandbox.SandboxedEnvironment",
+        "jinja2.sandbox.ImmutableSandboxedEnvironment",
+    }
+)
+
+
+def _jinja_env_names(scope: ast.Module | Function, imports: dict[str, str]) -> set[str]:
+    """Names bound to a Jinja2 Environment or SandboxedEnvironment in a scope."""
+    found: set[str] = set()
+    if not isinstance(scope, ast.Module):
+        for parameter, _ in _parameters(scope):
+            if any(
+                (full_name(one, imports) or "") in _JINJA_ENVS
+                for one in ast.walk(parameter.annotation or ast.Constant(None))
+                if isinstance(one, ast.Name | ast.Attribute)
+            ):
+                found.add(parameter.arg)
+    for node in own_nodes(scope):
+        match node:
+            case (
+                ast.Assign(targets=[target], value=ast.Call(func=func))
+                | ast.AnnAssign(target=target, value=ast.Call(func=func))
+            ) if (full_name(func, imports) or "") in _JINJA_ENVS:
+                if name := last_name(target):
+                    found.add(name)
+    return found
 
 
 class _Code(_Flow):
+    def __init__(self, source: Source) -> None:
+        super().__init__(source)
+        self.module_envs = _jinja_env_names(source.tree, source.imports)
+        self.envs: set[str] = set()
+
+    def given(self, function: Function) -> Iterator[str]:
+        self.envs = self.module_envs | _jinja_env_names(function, self.file.imports)
+        yield from super().given(function)
+
     def sink(self, node: ast.AST) -> None:
         if not isinstance(node, ast.Call):
             return
@@ -1046,12 +1393,20 @@ class _Code(_Flow):
             ):
                 code = _argument(node, 0)
             case ast.Attribute(value=owner, attr="from_string"):
-                named = _names_in(owner)
-                if any(
-                    {"env", "environment", "jinja", "engine", "templates"}
-                    & {*words(one)}
-                    for one in named
-                ):
+                is_env = (
+                    (
+                        isinstance(owner, ast.Call)
+                        and (full_name(owner.func, self.file.imports) or "")
+                        in _JINJA_ENVS
+                    )
+                    or (last_name(owner) in self.envs)
+                    or any(
+                        {"env", "environment", "jinja", "engine", "templates"}
+                        & {*words(one)}
+                        for one in _names_in(owner)
+                    )
+                )
+                if is_env:
                     code = _argument(node, 0, "source", "template_code")
         if self.taint(code):
             self.report(node, _CODE_MESSAGE)
@@ -1108,7 +1463,7 @@ class _Errors(_Flow):
         super().__init__(source)
         self.classes = {
             node.name
-            for node in ast.walk(source.tree)
+            for node in every_node(source.tree)
             if isinstance(node, ast.ClassDef)
         }
 
@@ -1189,7 +1544,7 @@ def _debug_apps(source: Source) -> Iterator[Report]:
 
     apps: set[str] = set()
     debugging: set[int] = set()
-    for node in ast.walk(source.tree):
+    for node in every_node(source.tree):
         match node:
             case (
                 ast.Assign(targets=[ast.Name(id=name)], value=value)
@@ -1199,7 +1554,7 @@ def _debug_apps(source: Source) -> Iterator[Report]:
             case ast.If(test=test) | ast.IfExp(test=test) if _asks_debug(test):
                 body = node.body if isinstance(node, ast.If) else [node.body]
                 debugging |= {id(one) for line in body for one in ast.walk(line)}
-    for node in ast.walk(source.tree):
+    for node in every_node(source.tree):
         if id(node) in debugging:
             continue
         match node:
@@ -1323,7 +1678,7 @@ def _allows_all(node: ast.Call, source: Source, constants: dict[str, ast.expr]) 
 def _partial_checks(source: Source) -> Iterator[Report]:
     constants = _constants(source.tree)
     requests = _Requests(source)
-    for node in ast.walk(source.tree):
+    for node in every_node(source.tree):
         match node:
             case ast.Compare(
                 left=left, ops=[ast.In() | ast.NotIn()], comparators=[right]
@@ -1489,6 +1844,7 @@ class _Links(_Flow):
                 pieces = [piece for one in args for piece in self.pieces(one)]
             case (
                 ast.JoinedStr()
+                | ast.TemplateStr()
                 | ast.BinOp()
                 | ast.Call(func=ast.Attribute(attr="format"))
             ):
@@ -1551,6 +1907,8 @@ class _Redirects(_Flow):
     texts = frozenset({"str", "HttpUrl", "AnyUrl", "AnyHttpUrl"})
 
     def joined(self, pieces: list[str | _Taint]) -> _Taint:
+        if not pieces:
+            return _CLEAN
         if isinstance(pieces[0], str) and _FIXED.match(pieces[0]):
             return _CLEAN
         # `f"{settings.site}/{path}"`: the first value picks the site.
@@ -1652,7 +2010,10 @@ class _Html(_Flow):
         routes = list(_routes(self.function))
         if isinstance(value, ast.Tuple) and value.elts:
             value = value.elts[0]
-        if isinstance(value, ast.Call) and last_name(value.func) != "format":
+        if isinstance(value, ast.Call) and last_name(value.func) not in {
+            "format",
+            "join",
+        }:
             return
         if any(
             "HTMLResponse" in _names_in(_argument(one, 9, "response_class"))
@@ -1674,12 +2035,6 @@ class _Html(_Flow):
 
 # session-cookie
 
-_SIGNS_IN = frozenset(
-    {"session", "sessionid", "sid", "auth", "jwt", "token", "sso", "remember", "login"}
-)
-_SCRIPTS_READ = frozenset({"csrf", "xsrf", "csrftoken"})
-# Last words of a name that says something about a sign-in, and opens nothing: last_login_method.
-_ABOUT = frozenset({"method", "hint", "provider", "type", "count", "at", "expires"})
 _COOKIE_MESSAGE = (
     "whoever has this cookie is signed in, and a script, the network or another site can reach it: "
     "add {}"
@@ -1694,13 +2049,15 @@ def _session_cookie(source: Source) -> Iterator[Report]:
         for name in source.imports.values()
     )
     for scope in scopes(source.tree):
-        local = {
-            target.id: node.value
-            for node in own_nodes(scope)
-            if isinstance(node, ast.Assign)
-            for target in node.targets
-            if isinstance(target, ast.Name)
-        }
+        local: dict[str, ast.expr] = {}
+        for node in own_nodes(scope):
+            match node:
+                case ast.Assign(targets=targets, value=value):
+                    for target in targets:
+                        if isinstance(target, ast.Name):
+                            local[target.id] = value
+                case ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value):
+                    local[name] = value
         for node in own_nodes(scope):
             for header, value in _headers(node):
                 if header == "set-cookie":
@@ -1724,7 +2081,7 @@ def _session_cookie(source: Source) -> Iterator[Report]:
                     )
                     if (
                         flags is None
-                        or not _signs_in(name)
+                        or not signs_in(name)
                         or _is_taken_away(node, flags)
                     ):
                         continue
@@ -1744,6 +2101,23 @@ def _session_cookie(source: Source) -> Iterator[Report]:
                         yield source.at(
                             node, _COOKIE_MESSAGE.format(", ".join(missing))
                         )
+                case ast.Call() if last_name(node.func) == "SessionMiddleware" or (
+                    last_name(node.func) in {"add_middleware", "Middleware"}
+                    and bool(node.args)
+                    and last_name(node.args[0]) == "SessionMiddleware"
+                ):
+                    flags = _flags(node, constants | local)
+                    if flags is None:
+                        continue
+                    missing = []
+                    if _is_off(flags.get("https_only")):
+                        missing.append("https_only=True")
+                    if _is_off(flags.get("same_site", ast.Constant(value="lax"))):
+                        missing.append('same_site="lax"')
+                    if missing:
+                        yield source.at(
+                            node, _COOKIE_MESSAGE.format(", ".join(missing))
+                        )
 
 
 def _missing_in_text(text: str) -> list[str]:
@@ -1754,7 +2128,7 @@ def _missing_in_text(text: str) -> list[str]:
     # A value can hold more of them, and a cookie that ends at once is taken away.
     if (
         not value
-        or not _signs_in(name)
+        or not signs_in(name)
         or any(
             flag.startswith("?") or flag == "max-age=0" or "1970" in flag
             for flag in flags
@@ -1801,15 +2175,6 @@ def _is_off(value: ast.expr | None) -> bool:
     return value is None or (isinstance(value, ast.Constant) and not value.value)
 
 
-def _signs_in(name: str) -> bool:
-    parts = words(name)
-    return (
-        not _SIGNS_IN.isdisjoint(parts)
-        and _SCRIPTS_READ.isdisjoint(parts)
-        and parts[-1] not in _ABOUT
-    )
-
-
 def _is_taken_away(node: ast.Call, flags: dict[str, ast.expr]) -> bool:
     value = _argument(node, 1, "value")
     # `set_cookie(name, "done")` holds a mark, and nobody's session.
@@ -1831,8 +2196,9 @@ _CACHE_MESSAGE = (
 _CDN_HEADERS = frozenset(
     {"cdn-cache-control", "cloudflare-cdn-cache-control", "surrogate-control"}
 )
-_SHARED = re.compile(r"\bpublic\b|\bs-maxage=(?!0\b)")
-_KEPT = re.compile(r"\bpublic\b|\b(?:s-maxage|max-age)=(?!0\b)")
+_SHARED = re.compile(r"\bpublic\b|\bs-maxage=(?!0\b)", re.I)
+_KEPT = re.compile(r"\bpublic\b|\b(?:s-maxage|max-age)=(?!0\b)", re.I)
+_PRIVATE = re.compile(r"\b(?:private|no-store)\b", re.I)
 _VISITOR_HEADERS = frozenset({"cookie", "authorization", "x-forwarded-host"})
 _VISITOR_PARTS = frozenset(
     {"cookies", "COOKIES", "session", "user", "auth", "authorization", "get_cookie"}
@@ -1859,13 +2225,17 @@ def _reads_visitor(node: ast.AST, source: Source, requests: _Requests) -> bool:
             return False
 
 
-def _takes_visitor(function: Function) -> bool:
-    """Says whether a parameter is the visitor: a cookie, or what `Depends(current_user)` gives."""
+def _visitor_params(function: Function) -> set[str]:
+    """Gives parameter names that hold the visitor: a cookie, or what `Depends(current_user)` gives."""
+    found: set[str] = set()
     for one, default in _parameters(function):
         # FastAPI's own name for `Annotated[User, Depends(current_user)]`: `user: CurrentUser`.
-        for name in _names_in(one.annotation):
-            if "current" in words(name) and not _PEOPLE.isdisjoint(words(name)):
-                return True
+        if any(
+            "current" in words(name) and not _PEOPLE.isdisjoint(words(name))
+            for name in _names_in(one.annotation)
+        ):
+            found.add(one.arg)
+            continue
         for node in [
             *ast.walk(one.annotation or ast.Constant(None)),
             *ast.walk(default or ast.Constant(None)),
@@ -1874,14 +2244,56 @@ def _takes_visitor(function: Function) -> bool:
                 case ast.Call(func=func, args=args):
                     name = last_name(func)
                     if name in {"Cookie", "Security"}:
-                        return True
+                        found.add(one.arg)
+                        break
                     # `Depends(get_session)` mostly opens the database.
                     asked = {
                         word for arg in args for word in words(last_name(arg) or "")
                     }
                     if name == "Depends" and asked & (_PEOPLE - {"session"}):
-                        return True
-    return False
+                        found.add(one.arg)
+                        break
+    return found
+
+
+def _takes_visitor(function: Function) -> bool:
+    """Says whether a parameter is the visitor: a cookie, or what `Depends(current_user)` gives."""
+    return bool(_visitor_params(function))
+
+
+def _is_visitor_expr(node: ast.expr, reads: set[int], held: set[str]) -> bool:
+    return id(node) in reads or (isinstance(node, ast.Name) and node.id in held)
+
+
+def _strangers(test: ast.expr, reads: set[int], held: set[str]) -> tuple[bool, bool]:
+    """Says whether nobody is signed in when a test holds, and when it doesn't."""
+    match test:
+        case ast.UnaryOp(op=ast.Not(), operand=operand):
+            yes, no = _strangers(operand, reads, held)
+            return no, yes
+        case ast.BoolOp(op=op, values=values):
+            yes, no = zip(
+                *(_strangers(one, reads, held) for one in values), strict=True
+            )
+            # An `and` that holds and an `or` that doesn't settle every part. The other way, one part is enough.
+            return (
+                (any(yes), all(no)) if isinstance(op, ast.And) else (all(yes), any(no))
+            )
+        case ast.Compare(left=left, ops=[op], comparators=[right]):
+            is_absence = any(
+                _is_visitor_expr(one, reads, held)
+                and isinstance(other, ast.Constant)
+                and not other.value
+                for one, other in ((left, right), (right, left))
+            )
+            return (
+                is_absence and isinstance(op, ast.Is | ast.Eq),
+                is_absence and isinstance(op, ast.IsNot | ast.NotEq),
+            )
+        case ast.Call(func=ast.Name(id="bool"), args=[arg]):
+            return False, _is_visitor_expr(arg, reads, held)
+        case _:
+            return False, _is_visitor_expr(test, reads, held)
 
 
 def _shared_cache(source: Source) -> Iterator[Report]:
@@ -1898,23 +2310,69 @@ def _shared_cache(source: Source) -> Iterator[Report]:
             for node in nodes
         )
         reads = {id(node) for node in nodes if _reads_visitor(node, source, requests)}
-        if not (reads or sets_cookie or _takes_visitor(scope)):
+        visitor_params = _visitor_params(scope)
+        if not (reads or sets_cookie or visitor_params):
             continue
         if any(
             name == "vary" and _names_visitor(_text(value, constants))
             for name, value in sets
         ):
             continue
-        in_branches = {
-            id(node)
-            for branch in nodes
-            if isinstance(branch, ast.If | ast.Match | ast.IfExp)
-            for node in ast.walk(branch)
-        }
+        held = set(visitor_params)
+        for node in nodes:
+            match node:
+                case ast.Assign(targets=targets, value=value) if any(
+                    id(one) in reads for one in ast.walk(value)
+                ):
+                    held.update(
+                        target.id for target in targets if isinstance(target, ast.Name)
+                    )
+                case ast.AnnAssign(
+                    target=ast.Name(id=name), value=ast.expr() as value
+                ) if any(id(one) in reads for one in ast.walk(value)):
+                    held.add(name)
+        for_strangers: set[int] = set()
+        conditional: set[int] = set()
+        for branch in nodes:
+            if isinstance(branch, ast.If | ast.Match | ast.IfExp):
+                conditional.update(id(one) for one in ast.walk(branch))
+            match branch:
+                case ast.If(test=test, body=body, orelse=orelse):
+                    for is_for, block in zip(
+                        _strangers(test, reads, held), (body, orelse), strict=True
+                    ):
+                        if is_for:
+                            for_strangers.update(
+                                id(one) for stmt in block for one in ast.walk(stmt)
+                            )
+                case ast.IfExp(test=test, body=body, orelse=orelse):
+                    for is_for, value in zip(
+                        _strangers(test, reads, held), (body, orelse), strict=True
+                    ):
+                        if is_for:
+                            for_strangers.update(id(one) for one in ast.walk(value))
+                case ast.Match(subject=subject, cases=cases) if _is_visitor_expr(
+                    subject, reads, held
+                ):
+                    for case in cases:
+                        if case.guard is None and (
+                            (
+                                isinstance(case.pattern, ast.MatchSingleton)
+                                and case.pattern.value is None
+                            )
+                            or (
+                                isinstance(case.pattern, ast.MatchValue)
+                                and isinstance(case.pattern.value, ast.Constant)
+                                and not case.pattern.value.value
+                            )
+                        ):
+                            for_strangers.update(
+                                id(one) for stmt in case.body for one in ast.walk(stmt)
+                            )
         kept = [
             (name, value, _written(value, constants))
             for name, value in sets
-            if id(value) not in in_branches
+            if id(value) not in for_strangers
         ]
         for at, (name, value, text) in enumerate(kept):
             pattern = (
@@ -1927,10 +2385,12 @@ def _shared_cache(source: Source) -> Iterator[Report]:
             if pattern is None or not pattern.search(text):
                 continue
             is_replaced = any(
-                later == name and re.search(r"\b(?:private|no-store)\b", text)
-                for later, _, text in kept[at + 1 :]
+                later == name
+                and id(later_value) not in conditional
+                and _PRIVATE.search(later_text)
+                for later, later_value, later_text in kept[at + 1 :]
             )
-            if not is_replaced and not _is_for_strangers(scope, value, reads):
+            if not is_replaced and not _is_for_strangers(scope, value, reads, held):
                 yield source.at(value, _CACHE_MESSAGE)
 
 
@@ -1942,9 +2402,9 @@ def _names_visitor(vary: str | None) -> bool:
 
 def _written(value: ast.expr, constants: dict[str, ast.expr]) -> str:
     """Gives what is written of a text: `s-maxage=?` for `f"s-maxage={ttl}"`."""
-    if isinstance(value, ast.JoinedStr):
+    if isinstance(value, ast.JoinedStr | ast.TemplateStr):
         return "".join(_written(one, constants) for one in value.values)
-    if isinstance(value, ast.FormattedValue):
+    if isinstance(value, ast.FormattedValue | ast.Interpolation):
         return _written(value.value, constants)
     # A text of a thousand parts is as many pairs, each in the left side of the next.
     parts: list[ast.expr] = []
@@ -1956,16 +2416,10 @@ def _written(value: ast.expr, constants: dict[str, ast.expr]) -> str:
     return _text(value, constants) or "?"
 
 
-def _is_for_strangers(function: Function, value: ast.expr, reads: set[int]) -> bool:
+def _is_for_strangers(
+    function: Function, value: ast.expr, reads: set[int], held: set[str]
+) -> bool:
     """Says whether everyone who is signed in has left before this line: `if session: return page(session)`."""
-    held = {
-        target.id
-        for node in own_nodes(function)
-        if isinstance(node, ast.Assign)
-        and any(id(one) in reads for one in ast.walk(node.value))
-        for target in node.targets
-        if isinstance(target, ast.Name)
-    }
     for node in own_nodes(function):
         if (
             not isinstance(node, ast.If)
@@ -1973,13 +2427,7 @@ def _is_for_strangers(function: Function, value: ast.expr, reads: set[int]) -> b
             or not isinstance(node.body[-1], ast.Return)
         ):
             continue
-        test = node.test
-        match test:
-            case ast.Compare(
-                left=left, ops=[ast.IsNot()], comparators=[ast.Constant(value=None)]
-            ):
-                test = left
-        if id(test) in reads or (isinstance(test, ast.Name) and test.id in held):
+        if _strangers(node.test, reads, held)[1]:
             return True
     return False
 
@@ -1994,18 +2442,19 @@ _SOCKET_MESSAGE = (
 
 def _websocket_origin(source: Source) -> Iterator[Report]:
     requests = _Requests(source)
-    functions = {
-        one.name: one for one in scopes(source.tree) if not isinstance(one, ast.Module)
-    }
+    all_functions = [
+        one for one in scopes(source.tree) if not isinstance(one, ast.Module)
+    ]
+    functions = {one.name: one for one in all_functions}
     # A middleware of this file reads the header for every socket.
     if any(
         isinstance(node, ast.ClassDef)
         and "Middleware" in node.name
         and _reads_origin(node, functions)
-        for node in ast.walk(source.tree)
+        for node in every_node(source.tree)
     ):
         return
-    for function in functions.values():
+    for function in all_functions:
         requests.enter(function)
         nodes = list(own_nodes(function))
         accepts = [
@@ -2069,7 +2518,8 @@ def _reads_origin(node: ast.AST, functions: dict[str, Function]) -> bool:
 def _asks_if_there(test: ast.Compare) -> bool:
     """Says whether this only asks if there is a value: `origin is None` and `origin == ""`."""
     return any(
-        isinstance(one, ast.Constant) and not one.value for one in test.comparators
+        isinstance(one, ast.Constant) and not one.value
+        for one in (test.left, *test.comparators)
     )
 
 
@@ -2098,7 +2548,7 @@ RULES: tuple[Rule, ...] = (
         "a request's body or unpacked data that is read with no limit",
         _bounded_read,
         re.compile(
-            r"ecompress|GzipFile|BZ2File|LZMAFile|(?:gzip|bz2|lzma)\.open|\.body\(|UploadFile"
+            r"ecompress|GzipFile|BZ2File|LZMAFile|ZstdFile|(?:gzip|bz2|lzma|zstd)\.open|\.body\(|UploadFile"
         ),
     ),
     _rule(
@@ -2146,7 +2596,7 @@ RULES: tuple[Rule, ...] = (
         "session-cookie",
         "a session cookie without its protections",
         _session_cookie,
-        re.compile(r"(?i)set[-_](?:signed_)?cookie"),
+        re.compile(r"(?i)set[-_](?:signed_)?cookie|SessionMiddleware"),
     ),
     _rule(
         "shared-cache",

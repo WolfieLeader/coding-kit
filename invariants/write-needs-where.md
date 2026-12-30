@@ -212,6 +212,64 @@ pub async fn remove(db: &DatabaseConnection, name: Option<&str>) -> Result<(), D
 }
 ```
 
+## Bad: a delete before an insert with no WHERE
+
+```ts
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { users } from "./schema.ts";
+
+export async function saveUser(db: NodePgDatabase, id: string, name: string) {
+  await db.delete(users); // bad
+  await db.insert(users).values({ id, name });
+}
+```
+
+```go
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+)
+
+func saveUser(ctx context.Context, db *sql.DB, id int64) error {
+	if _, err := db.ExecContext(ctx, "DELETE FROM users"); err != nil { // bad
+		return fmt.Errorf("delete: %w", err)
+	}
+	if _, err := db.ExecContext(ctx, "INSERT INTO users (id) VALUES ($1)", id); err != nil {
+		return fmt.Errorf("insert: %w", err)
+	}
+	return nil
+}
+```
+
+```blood
+namespace app
+
+pub fn save_user(id: i64) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql"DELETE FROM users".exec()? // bad
+    sql"INSERT INTO users (id) VALUES ($id)".exec()?
+}
+```
+
+```py
+from psycopg import Connection
+
+
+def save_user(conn: Connection, user_id: int) -> None:
+    conn.execute("DELETE FROM users")  # bad
+    conn.execute("INSERT INTO users (id) VALUES (%s)", (user_id,))
+```
+
+```rs
+pub async fn save_user(pool: &sqlx::PgPool, id: i64) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM users").execute(pool).await?; // bad
+    sqlx::query("INSERT INTO users (id) VALUES ($1)").bind(id).execute(pool).await?;
+    Ok(())
+}
+```
+
 ## Good: one row
 
 ```ts

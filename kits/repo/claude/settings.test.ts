@@ -1,4 +1,4 @@
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -53,6 +53,11 @@ const CHECKOUT_LOSES_WORK =
   "git checkout with a file or --force throws away changes that no commit has: commit them first. To change to a branch, use git switch.";
 
 const ROOT = join(import.meta.dirname, "../../..");
+/** Half the time of a hook goes to reading its TypeScript, which is the same for each of the 1,000 runs here. */
+const COMPILED = mkdtempSync(join(tmpdir(), "coding-kit-compiled-"));
+afterAll(() => {
+  rmSync(COMPILED, { recursive: true, force: true });
+});
 
 /** The hooks that see a shell command before it runs. */
 function bashHandlers({ hooks }: Settings): readonly Hook[] {
@@ -84,33 +89,31 @@ function bashCall(command: string, cwd = ROOT): string {
   return JSON.stringify({ cwd, tool_name: "Bash", tool_input: { command } });
 }
 
-function runHookOn(
-  hook: Hook,
-  input: string,
-  root = ROOT,
-  env = process.env,
-): { readonly status: number | null; readonly said: string } {
-  const { status, stderr } = spawnSync(hook.command, argsOf(hook, root), {
-    input,
-    env,
-    encoding: "utf8",
-    timeout: 10_000,
+type Answer = { readonly status: number | null; readonly said: string };
+
+async function runHookOn(hook: Hook, input: string, root = ROOT, env = process.env): Promise<Answer> {
+  return new Promise((resolve) => {
+    const options = { env: { ...env, NODE_COMPILE_CACHE: COMPILED }, timeout: 10_000 };
+    const child = execFile(hook.command, argsOf(hook, root), options, (_error, _stdout, stderr) => {
+      resolve({ status: child.exitCode, said: stderr.trim() });
+    });
+    // A hook that ends before it read everything closes the pipe, and its exit code says the rest.
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(input);
   });
-  return { status, said: stderr.trim() };
 }
 
-function runHook(hook: Hook, command: string, root = ROOT): ReturnType<typeof runHookOn> {
-  const answer = runHookOn(hook, bashCall(command), root);
+async function runHook(hook: Hook, command: string, root = ROOT): Promise<Answer> {
+  const answer = await runHookOn(hook, bashCall(command), root);
   // It also says 2 when it read nothing, and then it says nothing about the command.
   expect(answer.said).not.toContain("can't read");
   return answer;
 }
 
 /** A hook that stops a command comes before every rule, and deny rules before ask rules, whatever their order. */
-function decide(settings: Settings, command: string): "deny" | "ask" | "neither" {
-  const ran = bashHandlers(settings)
-    .filter((hook) => matches(hook.if, command))
-    .map((hook) => runHook(hook, command));
+async function decide(settings: Settings, command: string): Promise<"deny" | "ask" | "neither"> {
+  const hooks = bashHandlers(settings).filter((hook) => matches(hook.if, command));
+  const ran = await Promise.all(hooks.map(async (hook) => runHook(hook, command)));
   // Any other code is a hook that broke. `onFailure` stops the command then, but not for what is in it.
   expect(ran.filter(({ status }) => status !== 0 && status !== 2)).toStrictEqual([]);
   if (ran.some(({ status }) => status === 2)) return "deny";
@@ -205,7 +208,7 @@ describe("Claude Code settings template", () => {
     });
 
     // An option can follow what it is about.
-    it.each([
+    it.concurrent.each([
       ["git clean . -f", "deny"],
       ["git clean -d src -f", "deny"],
       ["git clean src --force", "deny"],
@@ -405,8 +408,8 @@ describe("Claude Code settings template", () => {
       ["npm x drizzle-kit push", "ask"],
       ["drizzle-kit generate", "neither"],
       ["pnpm exec drizzle-kit generate", "neither"],
-    ])("reads %j as %s", (command, answer) => {
-      expect(decide(settings, command)).toBe(answer);
+    ])("reads %j as %s", async (command, answer) => {
+      await expect(decide(settings, command)).resolves.toBe(answer);
     });
 
     it("leaves noisy text-pattern rules out of settings while keeping zero-FP fallbacks", () => {
@@ -445,28 +448,38 @@ describe("Claude Code settings template", () => {
 
     describe.each(["git", "git -C ../w"])("%s branch", (start) => {
       // Git takes `-D` for `--delete --force`, and each half in its short or long form, in any order.
-      it.each(["-D old", "-Dq old", "-df old", "-fd old", "-rD origin/old", "-d -f old", "-f -d old", "-d old -f"])(
+      it.concurrent.each([
+        "-D old",
+        "-Dq old",
+        "-df old",
+        "-fd old",
+        "-rD origin/old",
+        "-d -f old",
+        "-f -d old",
+        "-d old -f",
+      ])("asks before %s", async (rest) => {
+        await expect(decide(settings, `${start} branch ${rest}`)).resolves.toBe("ask");
+      });
+      it.concurrent.each(["-d --force old", "-d old --force", "-f --delete old", "--delete -f old", "--delete old -f"])(
         "asks before %s",
-        (rest) => {
-          expect(decide(settings, `${start} branch ${rest}`)).toBe("ask");
+        async (rest) => {
+          await expect(decide(settings, `${start} branch ${rest}`)).resolves.toBe("ask");
         },
       );
-      it.each(["-d --force old", "-d old --force", "-f --delete old", "--delete -f old", "--delete old -f"])(
-        "asks before %s",
-        (rest) => {
-          expect(decide(settings, `${start} branch ${rest}`)).toBe("ask");
-        },
-      );
-      it.each(["-d fix/foo", "-d fix-f", "-d feat/Dark", "-m old-D new", "-f main origin/main", "--list '*-f'"])(
-        "leaves %s alone",
-        (rest) => {
-          expect(decide(settings, `${start} branch ${rest}`)).toBe("neither");
-        },
-      );
+      it.concurrent.each([
+        "-d fix/foo",
+        "-d fix-f",
+        "-d feat/Dark",
+        "-m old-D new",
+        "-f main origin/main",
+        "--list '*-f'",
+      ])("leaves %s alone", async (rest) => {
+        await expect(decide(settings, `${start} branch ${rest}`)).resolves.toBe("neither");
+      });
     });
   });
 
-  it.each([
+  it.concurrent.each([
     "terraform apply -auto-approve",
     "terraform -chdir=infra apply",
     "terraform -chdir=infra destroy -auto-approve",
@@ -490,11 +503,11 @@ describe("Claude Code settings template", () => {
     "git -C ../main worktree remove --force ../old",
     "git -C ../main worktree remove -ff ../old",
     "git -C ../main worktree remove ../old -f",
-  ])("asks before %j", (command) => {
-    expect(decide(template, command)).toBe("ask");
+  ])("asks before %j", async (command) => {
+    await expect(decide(template, command)).resolves.toBe("ask");
   });
 
-  it.each([
+  it.concurrent.each([
     "git push --tags",
     "git push origin --tags",
     "git push origin main --follow-tags",
@@ -704,12 +717,12 @@ describe("Claude Code settings template", () => {
     "git -C ../w switch --force main",
     "git -C ../w switch main -f",
     "git -C ../w switch main --force",
-  ])("denies %j", (command) => {
-    expect(decide(template, command)).toBe("deny");
+  ])("denies %j", async (command) => {
+    await expect(decide(template, command)).resolves.toBe("deny");
   });
 
   // Each one sits next to a command above.
-  it.each([
+  it.concurrent.each([
     "git push",
     "git push -u origin fix/first-tags",
     "git push origin release/v1.2",
@@ -808,8 +821,8 @@ describe("Claude Code settings template", () => {
     "git -C ../w switch -c fix/new-flag",
     "terraform plan",
     "kubectl get pods",
-  ])("leaves %j alone", (command) => {
-    expect(decide(template, command)).toBe("neither");
+  ])("leaves %j alone", async (command) => {
+    await expect(decide(template, command)).resolves.toBe("neither");
   });
 
   // A rule sees only text, and these spell the same command in other ways. The hook reads them as the shell and git do.
@@ -820,7 +833,7 @@ describe("Claude Code settings template", () => {
     const keys = ["include.path", "'include.path'", '"include.path"', 'include".path"', "Include.Path"]
       .concat("includeIf.gitdir:/.path", "'includeif.gitdir:~/a b/.path'", "includeIf.onbranch:main.path")
       .concat("'includeIf.hasconfig:remote.*.url:https://example.com/**.path'");
-    it.each([
+    it.concurrent.each([
       ...keys.map((key) => `git config ${key} ../no-hooks`),
       ...["--local", "--global", "--system", "--worktree", "--file .git/config", "-f .git/config", "--type path"].map(
         (scope) => `git config ${scope} include.path ../no-hooks`,
@@ -860,13 +873,13 @@ describe("Claude Code settings template", () => {
       'git config include.path "$HOME/no-hooks"',
       "git config include.path $(pwd)/no-hooks",
       "true && git config include.path ../no-hooks",
-    ])("stops %j", (command) => {
-      const { status, said } = runHook(hook, command);
+    ])("stops %j", async (command) => {
+      const { status, said } = await runHook(hook, command);
       expect(said).toContain("git config");
       expect(status).toBe(2);
     });
 
-    it.each([
+    it.concurrent.each([
       "git config --get include.path --show-origin",
       "git config --show-origin --get include.path",
       "git -C ../w config --get include.path",
@@ -894,11 +907,11 @@ describe("Claude Code settings template", () => {
       "git log --grep 'config include.path x'",
       "git commit -m 'git config include.path x'",
       "echo git-config include.path x",
-    ])("lets %j pass", (command) => {
-      expect(runHook(hook, command)).toStrictEqual({ status: 0, said: "" });
+    ])("lets %j pass", async (command) => {
+      await expect(runHook(hook, command)).resolves.toStrictEqual({ status: 0, said: "" });
     });
 
-    it.each([
+    it.concurrent.each([
       ["git -c push.default=current push --force", "git push"],
       ["git -c a.b=c push origin main -f", "git push"],
       ["git push origin +main", "git push"],
@@ -966,13 +979,13 @@ describe("Claude Code settings template", () => {
       ['gh api "repos/$REPO/$PATH" -X POST', "gh api"],
       ['gh api "repos/$REPO/git/$TARGET" -X POST', "gh api"],
       ['gh api "repos/$REPO/issues/12/../../$TARGET" -X POST', "gh api"],
-    ])("stops %j and says what to do", (command, name) => {
-      const { status, said } = runHook(hook, command);
+    ])("stops %j and says what to do", async (command, name) => {
+      const { status, said } = await runHook(hook, command);
       expect(said).toMatch(new RegExp(`^${name} .*: .+\\.$`));
       expect(status).toBe(2);
     });
 
-    it.each([
+    it.concurrent.each([
       "git push",
       "git push --force-with-lease",
       "git push --force-with-lease=main:abc --force-if-includes origin main",
@@ -1027,8 +1040,8 @@ describe("Claude Code settings template", () => {
       "echo git commit --no-verify",
       "gh pr create --title 'git reset --hard'",
       "cat > a.md <<'EOF'\ngit push --force\nEOF",
-    ])("lets %j pass, which throws nothing away", (command) => {
-      expect(runHook(hook, command)).toStrictEqual({ status: 0, said: "" });
+    ])("lets %j pass, which throws nothing away", async (command) => {
+      await expect(runHook(hook, command)).resolves.toStrictEqual({ status: 0, said: "" });
     });
 
     it("runs once for each command that has git in it", () => {
@@ -1043,7 +1056,7 @@ describe("Claude Code settings template", () => {
 
   // Claude Code runs the hook when any part of a command matches, and when it can't tell the parts apart:
   // https://code.claude.com/docs/en/hooks ("How `if` patterns match Bash commands").
-  it.each([
+  it.concurrent.each([
     ["git add . && git restore src/a.ts", 2],
     ["git restore --staged src/a.ts; git restore src/b.ts", 2],
     ["GIT_TRACE=1 git restore src/a.ts", 2],
@@ -1086,30 +1099,35 @@ describe("Claude Code settings template", () => {
     ["cat <<A <<B\ngit restore a.ts\nA\ngit restore b.ts\nB", 0],
     // A shift, and no heredoc.
     ["echo $((1<<n))\ngit restore a.ts", 2],
-  ])("reads each part of %j", (command, status) => {
-    expect(bashHooks(template).map((hook) => runHook(hook, command).status)).toStrictEqual([status]);
+  ])("reads each part of %j", async (command, status) => {
+    await expect(
+      Promise.all(bashHooks(template).map(async (hook) => (await runHook(hook, command)).status)),
+    ).resolves.toStrictEqual([status]);
   });
 
   // Only 2 stops the command, so a hook that can't read its input must say 2 as well.
-  it.each([
+  it.concurrent.each([
     ["nothing", "", 2],
     ["broken JSON", '{"tool_name": "Bash"', 2],
     ["no object", "null", 2],
     ["a Bash call with no command", '{"tool_name": "Bash", "tool_input": {}}', 2],
     ["another tool", '{"tool_name": "Read", "tool_input": {"file_path": "git restore a.ts"}}', 0],
-  ])("answers %s", (_, input, status) => {
-    expect(bashHooks(template).map((hook) => runHookOn(hook, input).status)).toStrictEqual([status]);
+  ])("answers %s", async (_, input, status) => {
+    await expect(
+      Promise.all(bashHooks(template).map(async (hook) => (await runHookOn(hook, input)).status)),
+    ).resolves.toStrictEqual([status]);
   });
 
   // The hook is `.mts`: in this folder Node reads a `.ts` file as CommonJS, and `import` fails.
-  it("works in a repository whose code is CommonJS", () => {
+  it("works in a repository whose code is CommonJS", async () => {
     const dir = mkdtempSync(join(tmpdir(), "coding-kit-hook-"));
     try {
       cpSync(import.meta.dirname, join(dir, ".claude"), { recursive: true });
       writeFileSync(join(dir, "package.json"), '{"type": "commonjs"}');
-      const run = (command: string): unknown => bashHooks(template).map((hook) => runHook(hook, command, dir).status);
-      expect(run("git restore src/a.ts")).toStrictEqual([2]);
-      expect(run("git restore --staged src/a.ts")).toStrictEqual([0]);
+      const run = async (command: string): Promise<unknown> =>
+        Promise.all(bashHooks(template).map(async (hook) => (await runHook(hook, command, dir)).status));
+      await expect(run("git restore src/a.ts")).resolves.toStrictEqual([2]);
+      await expect(run("git restore --staged src/a.ts")).resolves.toStrictEqual([0]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -1122,7 +1140,7 @@ describe("Claude Code settings template", () => {
   });
 
   // Far more than a command has. A hook that reads a part again for each part before it takes minutes here.
-  it.each([
+  it.concurrent.each([
     ["options", `git ${"-C -a ".repeat(200_000)}restore a.ts`],
     ["git", `${"git -C ".repeat(200_001)}x status; git restore a.ts`],
     ["heredocs that never end", `${"cat <<a\n".repeat(200_000)}git restore a.ts`],
@@ -1132,23 +1150,25 @@ describe("Claude Code settings template", () => {
     ["braces", `git checkout ${"{".repeat(400_000)}; git restore a.ts`],
   ])(
     "reads a command with 200,000 or more %s in time",
-    (_, command) => {
-      expect(bashHooks(template).map((hook) => runHook(hook, command))).toStrictEqual([
-        { status: 2, said: LOSES_WORK },
-      ]);
+    async (_, command) => {
+      await expect(Promise.all(bashHooks(template).map(async (hook) => runHook(hook, command)))).resolves.toStrictEqual(
+        [{ status: 2, said: LOSES_WORK }],
+      );
     },
     20_000,
   );
 
-  it.each([
+  it.concurrent.each([
     [50, LOSES_WORK],
     [
       50_000,
       "The safety hook can't read this command, so it doesn't run. RangeError: its commands are nested too deep",
     ],
-  ])("answers a git restore that is %i commands deep", (depth, said) => {
+  ])("answers a git restore that is %i commands deep", async (depth, said) => {
     const input = bashCall(`${"$(".repeat(depth)}git restore a.ts${")".repeat(depth)}`);
-    expect(bashHooks(template).map((hook) => runHookOn(hook, input))).toStrictEqual([{ status: 2, said }]);
+    await expect(Promise.all(bashHooks(template).map(async (hook) => runHookOn(hook, input)))).resolves.toStrictEqual([
+      { status: 2, said },
+    ]);
   });
 
   // Claude Code starts the hook and then writes to it, so the hook can read before the command is there.
@@ -1178,15 +1198,18 @@ describe("Claude Code settings template", () => {
     }
   });
 
-  it("reads a command of 1 MB", () => {
+  it("reads a command of 1 MB", async () => {
     const long = "x".repeat(1_000_000);
-    const run = (command: string): unknown => bashHooks(template).map((hook) => runHook(hook, command).status);
-    expect(run(`echo restored ${long}`)).toStrictEqual([0]);
-    expect(run(`echo ${long}; git restore a.ts`)).toStrictEqual([2]);
+    const run = async (command: string): Promise<unknown> =>
+      Promise.all(bashHooks(template).map(async (hook) => (await runHook(hook, command)).status));
+    await expect(run(`echo restored ${long}`)).resolves.toStrictEqual([0]);
+    await expect(run(`echo ${long}; git restore a.ts`)).resolves.toStrictEqual([2]);
   });
 
-  it("says what to do in place of a git restore that it stops", () => {
-    expect(bashHooks(template).map((hook) => runHook(hook, "git restore src/a.ts").said)).toStrictEqual([LOSES_WORK]);
+  it("says what to do in place of a git restore that it stops", async () => {
+    await expect(
+      Promise.all(bashHooks(template).map(async (hook) => (await runHook(hook, "git restore src/a.ts")).said)),
+    ).resolves.toStrictEqual([LOSES_WORK]);
   });
 
   describe("a git checkout in a repository", () => {
@@ -1197,8 +1220,12 @@ describe("Claude Code settings template", () => {
         env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" },
       });
     // The repository is the home folder as well.
-    const answers = (command: string): unknown =>
-      bashHooks(template).map((hook) => runHookOn(hook, bashCall(command, dir), ROOT, { ...process.env, HOME: dir }));
+    const answers = async (command: string): Promise<unknown> =>
+      Promise.all(
+        bashHooks(template).map(async (hook) =>
+          runHookOn(hook, bashCall(command, dir), ROOT, { ...process.env, HOME: dir }),
+        ),
+      );
 
     beforeAll(() => {
       dir = mkdtempSync(join(tmpdir(), "coding-kit-checkout-"));
@@ -1217,7 +1244,7 @@ describe("Claude Code settings template", () => {
       rmSync(dir, { recursive: true, force: true });
     });
 
-    it.each([
+    it.concurrent.each([
       "git checkout src/a.ts",
       "git checkout HEAD src/a.ts",
       "git checkout HEAD~1 gone.ts src/a.ts",
@@ -1279,11 +1306,11 @@ describe("Claude Code settings template", () => {
       'git checkout HEAD "$(echo src/a.ts)"',
       "git checkout HEAD $(echo src/a.ts)",
       'git checkout HEAD "$file"',
-    ])("stops %j", (command) => {
-      expect(answers(command)).toStrictEqual([{ status: 2, said: CHECKOUT_LOSES_WORK }]);
+    ])("stops %j", async (command) => {
+      await expect(answers(command)).resolves.toStrictEqual([{ status: 2, said: CHECKOUT_LOSES_WORK }]);
     });
 
-    it.each([
+    it.concurrent.each([
       // There is a folder with this name too, and git changes to the branch.
       "git checkout main",
       "git checkout main --",
@@ -1324,12 +1351,14 @@ describe("Claude Code settings template", () => {
       'git checkout -b "$(cat branch)"',
       "git checkout -b fix/2",
       "git checkout -b2",
-    ])("lets %j pass", (command) => {
-      expect(answers(command)).toStrictEqual([{ status: 0, said: "" }]);
+    ])("lets %j pass", async (command) => {
+      await expect(answers(command)).resolves.toStrictEqual([{ status: 0, said: "" }]);
     });
 
-    it("answers a command that goes into its folder 200 times in time", () => {
-      expect(answers("cd . && git checkout main; ".repeat(200))).toStrictEqual([{ status: 0, said: "" }]);
+    it("answers a command that goes into its folder 200 times in time", async () => {
+      await expect(answers("cd . && git checkout main; ".repeat(200))).resolves.toStrictEqual([
+        { status: 0, said: "" },
+      ]);
     }, 20_000);
 
     it("runs its hook for a git checkout, in another folder too", () => {
@@ -1356,8 +1385,8 @@ describe("Claude Code settings template", () => {
       git("add", ".");
       git("commit", "-q", "--no-verify", "-m", text);
     };
-    const answer = (command: string): unknown =>
-      bashHooks(template).map((hook) => runHookOn(hook, bashCall(command, dir), ROOT, NO_CONFIG));
+    const answer = async (command: string): Promise<unknown> =>
+      Promise.all(bashHooks(template).map(async (hook) => runHookOn(hook, bashCall(command, dir), ROOT, NO_CONFIG)));
 
     beforeAll(() => {
       dir = mkdtempSync(join(tmpdir(), "coding-kit-merge-"));
@@ -1382,7 +1411,7 @@ describe("Claude Code settings template", () => {
       expect(found.toSorted()).toStrictEqual(inConflict.toSorted());
     });
 
-    it.each([
+    it.concurrent.each([
       "git checkout --ours a.ts",
       "git checkout --theirs a.ts src/a.ts",
       "git checkout --theirs -- a.ts",
@@ -1392,11 +1421,11 @@ describe("Claude Code settings template", () => {
       "git checkout --ours a.ts && git add a.ts",
       "git status; git -C web checkout --ours a.ts",
       "cd src && git checkout --theirs b.ts",
-    ])("lets %j pass", (command) => {
-      expect(answer(command)).toStrictEqual([{ status: 0, said: "" }]);
+    ])("lets %j pass", async (command) => {
+      await expect(answer(command)).resolves.toStrictEqual([{ status: 0, said: "" }]);
     });
 
-    it.each([
+    it.concurrent.each([
       // Nothing says which side to take.
       "git checkout a.ts",
       "git restore a.ts",
@@ -1455,9 +1484,9 @@ describe("Claude Code settings template", () => {
       "export GIT_WORK_TREE=../other && git restore --ours a.ts",
       "GIT_INDEX_FILE=../index; export GIT_INDEX_FILE; git checkout --ours a.ts",
       "git restore --ours a.ts; git restore clean.ts",
-    ])("stops %j", (command) => {
+    ])("stops %j", async (command) => {
       const said = command.includes(" checkout ") ? CHECKOUT_LOSES_WORK : LOSES_WORK;
-      expect(answer(command)).toStrictEqual([{ status: 2, said }]);
+      await expect(answer(command)).resolves.toStrictEqual([{ status: 2, said }]);
     });
   });
 
@@ -1478,8 +1507,8 @@ describe("Claude Code settings template", () => {
     };
     // Two conflicts with a line between them that both sides have, as `git merge-file` and a merge may cut differently.
     const lines = (text: string): string => `first\n${text} 1\n}\n${text} 2\nlast\n`;
-    const answer = (command: string): unknown =>
-      bashHooks(template).map((hook) => runHookOn(hook, bashCall(command, dir), ROOT, NO_CONFIG));
+    const answer = async (command: string): Promise<unknown> =>
+      Promise.all(bashHooks(template).map(async (hook) => runHookOn(hook, bashCall(command, dir), ROOT, NO_CONFIG)));
     const PASSES = [{ status: 0, said: "" }];
     const STOPS = [{ status: 2, said: CHECKOUT_LOSES_WORK }];
 
@@ -1521,11 +1550,11 @@ describe("Claude Code settings template", () => {
         ["-c", "merge.conflictStyle=diff3", "rebase", "-q", "--apply", "other"],
       ],
       ["cherry-pick that shows the base too", ["-c", "merge.conflictStyle=diff3", "cherry-pick", "other"]],
-    ])("passes in a %s until a file is edited by hand", (_name, start) => {
+    ])("passes in a %s until a file is edited by hand", async (_name, start) => {
       if (start.includes("merge.conflictStyle=diff3")) git("config", "merge.conflictStyle", "diff3");
       git(...start);
       expect(unmerged()).toStrictEqual(ALL);
-      for (const file of ALL) expect(answer(`git checkout --theirs ${file}`)).toStrictEqual(PASSES);
+      for (const file of ALL) await expect(answer(`git checkout --theirs ${file}`)).resolves.toStrictEqual(PASSES);
 
       // A note beside the name of a side, on the line that git wrote.
       const written = readFileSync(join(dir, "a.ts"), "utf8");
@@ -1536,30 +1565,30 @@ describe("Claude Code settings template", () => {
           "a.ts",
           written.replace(marker, () => `${marker} and mine`),
         );
-        expect({ marker, answer: answer("git checkout --ours a.ts") }).toStrictEqual({ marker, answer: STOPS });
+        expect({ marker, answer: await answer("git checkout --ours a.ts") }).toStrictEqual({ marker, answer: STOPS });
       }
 
       write("a.ts", lines("solved"));
       expect(unmerged()).toStrictEqual(ALL);
-      expect(answer("git checkout --ours a.ts")).toStrictEqual(STOPS);
-      expect(answer("git checkout --ours new.ts a.ts")).toStrictEqual(STOPS);
-      expect(answer("git checkout --ours new.ts")).toStrictEqual(PASSES);
+      await expect(answer("git checkout --ours a.ts")).resolves.toStrictEqual(STOPS);
+      await expect(answer("git checkout --ours new.ts a.ts")).resolves.toStrictEqual(STOPS);
+      await expect(answer("git checkout --ours new.ts")).resolves.toStrictEqual(PASSES);
     });
 
-    it("passes when git writes the lines of a file with CRLF", () => {
+    it("passes when git writes the lines of a file with CRLF", async () => {
       git("config", "core.autocrlf", "true");
       git("merge", "-q", "other");
-      expect(answer("git checkout --ours a.ts")).toStrictEqual(PASSES);
+      await expect(answer("git checkout --ours a.ts")).resolves.toStrictEqual(PASSES);
     });
 
-    it("stops after one line is solved, and the other conflict is still open", () => {
+    it("stops after one line is solved, and the other conflict is still open", async () => {
       git("merge", "-q", "other");
       const written = readFileSync(join(dir, "a.ts"), "utf8");
       write("a.ts", written.replace("last", "last, and mine"));
-      expect(answer("git checkout --theirs a.ts")).toStrictEqual(STOPS);
+      await expect(answer("git checkout --theirs a.ts")).resolves.toStrictEqual(STOPS);
     });
 
-    it("stops after an edit of a line that only looks like the end of a conflict", () => {
+    it("stops after an edit of a line that only looks like the end of a conflict", async () => {
       const quotes = "<<<<<<< HEAD\n||||||| old quote\n>>>>>>> old quote\n";
       write("a.ts", quotes + lines("main"));
       commit("main quotes");
@@ -1570,19 +1599,19 @@ describe("Claude Code settings template", () => {
       git("merge", "-q", "other");
       const written = readFileSync(join(dir, "a.ts"), "utf8");
       expect(written).toContain(quotes);
-      expect(answer("git checkout --ours a.ts")).toStrictEqual(PASSES);
+      await expect(answer("git checkout --ours a.ts")).resolves.toStrictEqual(PASSES);
       for (const [quote, edit] of [
         [">>>>>>> old quote", ">>>>>>> MY EDIT"],
         ["||||||| old quote", "||||||| MY EDIT"],
         ["<<<<<<< HEAD", "<<<<<<< MY EDIT"],
       ] as const) {
         write("a.ts", written.replace(quote, edit));
-        expect({ quote, answer: answer("git checkout --ours a.ts") }).toStrictEqual({ quote, answer: STOPS });
+        expect({ quote, answer: await answer("git checkout --ours a.ts") }).toStrictEqual({ quote, answer: STOPS });
       }
     });
 
     // Then git writes `HEAD:moved.ts` for a side, and it takes the first line of a long subject.
-    it.each(["merge", "rebase", "cherry-pick"])("passes in a %s of a file that one side moved", (start) => {
+    it.each(["merge", "rebase", "cherry-pick"])("passes in a %s of a file that one side moved", async (start) => {
       const long = (text: string): string => `${"same\n".repeat(20)}${text}\nlast\n`;
       write("long.ts", long("base"));
       commit("long");
@@ -1596,38 +1625,38 @@ describe("Claude Code settings template", () => {
       git(start, "right");
       expect(unmerged()).toStrictEqual(["moved.ts"]);
       expect(readFileSync(join(dir, "moved.ts"), "utf8")).toMatch(/^<{7} HEAD:.*\.ts$/m);
-      expect(answer("git checkout --ours moved.ts")).toStrictEqual(PASSES);
+      await expect(answer("git checkout --ours moved.ts")).resolves.toStrictEqual(PASSES);
     });
 
-    it("stops when a link stands where the file was", () => {
+    it("stops when a link stands where the file was", async () => {
       git("merge", "-q", "other");
       cpSync(join(dir, "a.ts"), join(dir, "copy.ts"));
       rmSync(join(dir, "a.ts"));
       symlinkSync("copy.ts", join(dir, "a.ts"));
-      expect(answer("git checkout --theirs a.ts")).toStrictEqual(STOPS);
+      await expect(answer("git checkout --theirs a.ts")).resolves.toStrictEqual(STOPS);
     });
 
-    it("stops after git checkout -m, whose conflict holds work that no commit has", () => {
+    it("stops after git checkout -m, whose conflict holds work that no commit has", async () => {
       write("a.ts", lines("mine"));
       git("checkout", "-q", "-m", "other");
       expect(unmerged()).toStrictEqual(["a.ts"]);
-      expect(answer("git checkout --ours a.ts")).toStrictEqual(STOPS);
-      expect(answer("git checkout --theirs a.ts")).toStrictEqual(STOPS);
+      await expect(answer("git checkout --ours a.ts")).resolves.toStrictEqual(STOPS);
+      await expect(answer("git checkout --theirs a.ts")).resolves.toStrictEqual(STOPS);
     });
 
-    it("stops after a stash that doesn't fit", () => {
+    it("stops after a stash that doesn't fit", async () => {
       write("a.ts", lines("mine"));
       git("stash", "-q");
       write("a.ts", lines("later"));
       commit("later");
       git("stash", "pop", "-q");
       expect(unmerged()).toStrictEqual(["a.ts"]);
-      expect(answer("git checkout --theirs a.ts")).toStrictEqual(STOPS);
+      await expect(answer("git checkout --theirs a.ts")).resolves.toStrictEqual(STOPS);
     });
 
-    it("looks where git does when a folder is a link", () => {
+    it("looks where git does when a folder is a link", async () => {
       git("merge", "-q", "other");
-      expect(answer("git -C apps/ui checkout --ours ../k.ts")).toStrictEqual(PASSES);
+      await expect(answer("git -C apps/ui checkout --ours ../k.ts")).resolves.toStrictEqual(PASSES);
       write("packages/k.ts", lines("solved"));
       write("apps/k.ts", lines("mine"));
       for (const command of [
@@ -1640,33 +1669,33 @@ describe("Claude Code settings template", () => {
         "cd apps/ui && cd .. && git checkout --ours k.ts",
         "git -C apps/ui checkout ../k.ts",
       ]) {
-        expect({ command, answer: answer(command) }).toStrictEqual({ command, answer: STOPS });
+        expect({ command, answer: await answer(command) }).toStrictEqual({ command, answer: STOPS });
       }
     });
 
-    it("sees a file that is there only behind the link", () => {
+    it("sees a file that is there only behind the link", async () => {
       rmSync(join(dir, "apps/k.ts"));
       write("packages/k.ts", lines("mine"));
-      expect(answer("git -C apps/ui checkout ../k.ts")).toStrictEqual(STOPS);
-      expect(answer("cd apps/ui && git checkout ../k.ts")).toStrictEqual(STOPS);
+      await expect(answer("git -C apps/ui checkout ../k.ts")).resolves.toStrictEqual(STOPS);
+      await expect(answer("cd apps/ui && git checkout ../k.ts")).resolves.toStrictEqual(STOPS);
     });
   });
 
-  it("stops this repository's Go module and Blood kit tags, and no branch or path beside them", () => {
-    expect(decide(repo, "git push origin kits/go/analyzers/v0.4.0")).toBe("deny");
-    expect(decide(repo, "git push origin kits/blood/v0.4.0")).toBe("deny");
-    expect(decide(repo, "git -C . push origin kits/go/analyzers/v0.4.0")).toBe("deny");
-    expect(decide(repo, "git -C . push origin kits/blood/v0.4.0")).toBe("deny");
-    expect(decide(repo, "git push -u origin fix/kits-go")).toBe("neither");
-    expect(decide(repo, "git -C . push -u origin fix/kits-go")).toBe("neither");
-    expect(decide(repo, "git add kits/go/README.md")).toBe("neither");
+  it("stops this repository's Go module and Blood kit tags, and no branch or path beside them", async () => {
+    await expect(decide(repo, "git push origin kits/go/analyzers/v0.4.0")).resolves.toBe("deny");
+    await expect(decide(repo, "git push origin kits/blood/v0.4.0")).resolves.toBe("deny");
+    await expect(decide(repo, "git -C . push origin kits/go/analyzers/v0.4.0")).resolves.toBe("deny");
+    await expect(decide(repo, "git -C . push origin kits/blood/v0.4.0")).resolves.toBe("deny");
+    await expect(decide(repo, "git push -u origin fix/kits-go")).resolves.toBe("neither");
+    await expect(decide(repo, "git -C . push -u origin fix/kits-go")).resolves.toBe("neither");
+    await expect(decide(repo, "git add kits/go/README.md")).resolves.toBe("neither");
   });
 
   describe.each([
     ["the template", template],
     ["this repository", repo],
   ])("broad process kills in %s", (_, settings) => {
-    it.each([
+    it.concurrent.each([
       "pkill server",
       "pkill -f 'my-app'",
       "pkill -9 node",
@@ -1709,11 +1738,11 @@ describe("Claude Code settings template", () => {
       "if /usr/bin/pkill x; then true; fi",
       "while /usr/bin/pkill x; do break; done",
       "until /usr/bin/pkill x; do break; done",
-    ])("denies %s", (command) => {
-      expect(decide(settings, command)).toBe("deny");
+    ])("denies %s", async (command) => {
+      await expect(decide(settings, command)).resolves.toBe("deny");
     });
 
-    it.each([
+    it.concurrent.each([
       "kill 12345",
       "kill -TERM 12345",
       'kill -9 "$pid"',
@@ -1732,8 +1761,8 @@ describe("Claude Code settings template", () => {
       'git commit -m "deny pkill and killall"',
       'echo "kill -9 -1"',
       'printf "pkill -f test\\n"',
-    ])("passes %s", (command) => {
-      expect(decide(settings, command)).toBe("neither");
+    ])("passes %s", async (command) => {
+      await expect(decide(settings, command)).resolves.toBe("neither");
     });
   });
 

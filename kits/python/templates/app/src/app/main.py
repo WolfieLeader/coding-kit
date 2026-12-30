@@ -8,6 +8,7 @@ import structlog
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 
 from app.modules.orders.routes import OrdersClient
 from app.modules.orders.routes import router as orders
@@ -35,6 +36,8 @@ def create_app(settings: Settings) -> FastAPI:
         logger.info("stopped")
 
     app = FastAPI(title="app", lifespan=lifespan)
+    # FastAPI's own `max_body_size` goes around Guard, so its 413 would have no request ID.
+    app.add_middleware(RequestBodyLimitMiddleware, max_body_size=settings.max_body_size)
     app.add_middleware(Guard, seconds=settings.request_seconds)
     app.add_exception_handler(RequestValidationError, refuse)
     app.include_router(orders)

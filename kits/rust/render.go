@@ -81,7 +81,6 @@ func (k *Kit) renderClippyTOML(profile string) []byte {
 	b.WriteString("allow-panic-in-tests = true\n")
 	b.WriteString("allow-dbg-in-tests = true\n")
 	b.WriteString("allow-print-in-tests = true\n")
-	b.WriteString("allow-indexing-slicing-in-tests = true\n")
 
 	var methods, types []DisallowedItem
 
@@ -193,6 +192,11 @@ func (k *Kit) renderDenyTOML(profile string) []byte {
 	b.WriteString("unknown-registry = \"deny\"\n")
 	b.WriteString("unknown-git = \"deny\"\n")
 	b.WriteString("allow-registry = [\"https://github.com/rust-lang/crates.io-index\"]\n")
+
+	if profile == "desktop" {
+		b.WriteString("# Rune desktop workspaces pin Rune to an immutable dev commit.\n")
+		b.WriteString("allow-git = [\"https://github.com/anomalyco/rune\"]\n")
+	}
 
 	return b.Bytes()
 }

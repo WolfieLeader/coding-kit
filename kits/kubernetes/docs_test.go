@@ -33,6 +33,8 @@ func TestDocs(t *testing.T) {
 		if _, isChart := e.Files["Chart.yaml"]; isChart {
 			charts = append(charts, e.Name)
 			completeChart(e)
+		} else if _, isInside := e.Files["shop/Chart.yaml"]; isInside {
+			charts = append(charts, e.Name+"/shop")
 		} else {
 			manifests = append(manifests, e.Name)
 		}
@@ -47,7 +49,7 @@ func TestDocs(t *testing.T) {
 	for _, line := range goTest(t, filepath.Dir(deploy)) {
 		for _, check := range checks {
 			if strings.Contains(line, ": "+check+": ") {
-				name, _, _ := strings.Cut(strings.TrimPrefix(line, "go test "), ":")
+				name, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(line, "go test "), "TestKubernetes: "), ":")
 				name, _, _ = strings.Cut(name, "/")
 				reports[name] = append(reports[name], check)
 			}

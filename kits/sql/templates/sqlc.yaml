@@ -13,11 +13,42 @@ sql:
     rules:
       - write-needs-where
 rules:
-  # A query that starts with UPDATE or DELETE (after any comments) and has no WHERE outside its
-  # strings and comments. sqlc drops the -- lines above a query and keeps the rest. A WHERE in a
-  # subquery or a CTE hides a missing one. When every row is meant, write WHERE true.
+  # A query that runs UPDATE or DELETE (at the top level or inside/after a WITH CTE, skipping
+  # FOR UPDATE and DO UPDATE) and has no WHERE outside its strings and comments. sqlc drops the
+  # -- lines above a query and keeps the rest. A WHERE in a subquery or a CTE hides a missing
+  # one. When every row is meant, write WHERE true. A WITH that the rule cannot read, such as
+  # one with comments nested more than eight deep, needs a WHERE too.
+  #
+  # The rule splits a query into PostgreSQL's tokens. CEL has no variables, so each
+  # [value].exists(name, ...) names a piece of the regular expressions at the end.
   - name: write-needs-where
     message: "UPDATE or DELETE with no WHERE changes every row: add a WHERE, or write WHERE true when every row is meant"
     rule: |
-      query.sql.matches(r"""(?is)^(?:\s+|--[^\n]*\n|/\*.*?\*/)*(?:update|delete)\b""") &&
-      !query.sql.matches(r"""(?is)^(?:[^'"/-]|'[^']*'|"[^"]*"|--[^\n]*(?:\n|$)|/\*.*?\*/|-[^-'"]|/[^*'"])*?\bwhere\b""")
+      // The start and the end of a block comment. Comments nest.
+      [r"""/\*(?:[^*/]|\*+[^*/]|/+[^*/]|/*"""].exists(open,
+      [r""")*\*+/"""].exists(close,
+      [r"""\s|--[^\r\n]*(?:[\r\n]|$)|""" + open + open + open + open + open + open + open + open +
+        "[^*/]" + close + close + close + close + close + close + close + close].exists(gap,
+      // A character that a name can go on with, and one that it can start with.
+      [r"""\w$\x{80}-\x{10FFFF}"""].exists(more,
+      [r"""a-zA-Z_\x{80}-\x{10FFFF}"""].exists(first,
+      // A name, number or parameter, but not e alone: e' starts a string with escapes.
+      [r"""(?:[a-df-zA-DF-Z_\x{80}-\x{10FFFF}][""" + more + "]*|[eE][" + more + r"""]+|\$?[0-9]\w*)"""].exists(word,
+      [r"""(?:[eE]|[eE]'(?:[^'\\]|\\.|'')*')"""].exists(e,
+      [r"""'(?:[^']|'')*'"""].exists(text,
+      // $$text$$ and $tag$text$tag$, then any other token but a run of - / *, which can start a comment.
+      [r"""\$\$(?:[^$]|\$[^$])*\$\$|\$[""" + first + r"""][\w\x{80}-\x{10FFFF}]*\$(?:[^$]|\$+(?:[^$""" + first +
+        "]|[" + first + r"""][\w\x{80}-\x{10FFFF}]*[^""" + more + r"""]))*\$+[""" + first + r"""][\w\x{80}-\x{10FFFF}]*\$"""].exists(dollar,
+      ["(?:" + gap + "|" + dollar + r"""|"(?:[^"]|"")*"|[^\s'"/*\-""" + more + "])"].exists(other,
+      [r"""(?:(?:(?:-?/+)*-)?\*)*(?:-?/+)*-?"""].exists(signs,
+      [r"""(?:(?:(?:(?:-?/+)*-)?\*)+(?:-?/+)*-?|(?:-?/+)+-?|-)"""].exists(some_signs,
+      // A query up to a place where a word can start.
+      ["(?s)^" + signs + "(?:" + word + "?" + text + signs + "|(?:" + word + "|" + e + ")?" + other + signs +
+        "|(?:" + word + "|" + e + ")" + some_signs + ")*"].exists(before,
+      [r"""(?:[^""" + more + "]|$)"].exists(end,
+        (query.sql.matches("(?s)^(?:" + gap + ")*(?i:update|delete)" + end) ||
+         (query.sql.matches("(?s)^(?:" + gap + ")*(?i:with)" + end) &&
+          (query.sql.matches(before + "(?:" + word + "|" + e + ")?[()](?:" + gap + ")*(?i:update|delete)" + end) ||
+           !query.sql.matches(before + "(?:" + word + "|" + e + ")?$")))) &&
+        !query.sql.matches(before + "(?i:where)" + end)
+      ))))))))))))))

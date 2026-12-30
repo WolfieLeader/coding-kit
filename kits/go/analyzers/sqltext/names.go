@@ -11,7 +11,19 @@ import (
 )
 
 var (
+	// quotes names a function that makes another text of a name. What it makes is read in its body.
 	quotes = regexp.MustCompile(`(?i)quote|escape|sanitize`)
+	// quoters are the functions of the drivers that put quotes around a name or a text, and double those in it. Between
+	// other quotes that is no help. Another function that is named so has to show what it does: html.EscapeString is
+	// safe in a page, and not in a query.
+	quoters = regexp.MustCompile(`^(?:\(github\.com/jackc/pgx/v\d+\.Identifier\)\.Sanitize|github\.com/lib/pq\.Quote(?:Identifier|Literal)|` +
+		`\(\*gorm\.io/gorm\.Statement\)\.Quote|vitess\.io/vitess/go/sqlescape\.EscapeIDs?)$`)
+	// escapers double the single quotes in a text, and leave it to the code to put it between two.
+	escapers = regexp.MustCompile(`^\(\*github\.com/jackc/pgx/v\d+/pgconn\.PgConn\)\.EscapeString$`)
+	postgres = regexp.MustCompile(`^github\.com/(?:jackc/pgx|lib/pq)(?:/|$)`)
+	// escapes names the functions of Go that escape a text for something else than SQL.
+	escapes = regexp.MustCompile(`^(?:html\.EscapeString|net/url\.(?:Path|Query)Escape)$`)
+
 	quoted = regexp.MustCompile(`(?i)(?:quote|escape|sanitize)d`)
 	undoes = regexp.MustCompile(`(?i)un(?:quote|escape|sanitize)`)
 
@@ -34,12 +46,17 @@ var (
 	plain = regexp.MustCompile(`^(?:time|strconv|math|crypto|hash|encoding/(?:hex|base64)|embed|os|runtime)(?:/|$)`)
 )
 
-// saysSafe reports a name such as quotedColumn.
+// saysSafe reports a name such as quotedColumn, which asks the code that fills it for a quoted name.
 func saysSafe(name string) bool { return quoted.MatchString(name) && !undoes.MatchString(name) }
 
-// makesSafe reports a function that quotes a name, such as pgx.Identifier.Sanitize.
-func makesSafe(fn *types.Func) bool {
-	return quotes.MatchString(fn.Name()) && !undoes.MatchString(fn.Name()) && !handsOn.MatchString(fn.FullName())
+// makesSafe reports a driver's function whose answer is safe with this quote open around it.
+func makesSafe(fn *types.Func, open byte) bool {
+	return open == 0 && quoters.MatchString(fn.FullName()) || open == '\'' && escapers.MatchString(fn.FullName())
+}
+
+// isSanitizer reports a function that makesSafe knows, in any place.
+func isSanitizer(fn *types.Func) bool {
+	return quoters.MatchString(fn.FullName()) || escapers.MatchString(fn.FullName())
 }
 
 // isCheck reports a function that holds its arguments against a list or a pattern.

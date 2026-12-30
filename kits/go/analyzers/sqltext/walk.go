@@ -7,6 +7,7 @@ import (
 	"go/types"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/httpreq"
@@ -19,7 +20,15 @@ type visit struct {
 	of          *types.Var
 	joined      bool
 	since, upTo token.Pos
+	open        byte // the quote around the place where the text lands, or 0
 }
+
+// opens are the quotes that a text can land between, and none.
+var opens = []byte{0, '\'', '"', '`'}
+
+// cutOff stands for the quote around a text that the code cuts to a length. It is the end of
+// no text, so no escape helps there: half of a doubled quote closes the value.
+const cutOff = byte(1)
 
 // farthest is how many variables a walk for a fact goes by before it gives up, so
 // that a package with thousands of functions behind each other stays quick.
@@ -55,20 +64,24 @@ func (c *checker) text(e ast.Expr, result int, joined bool) source {
 	}
 
 	if since, ok := c.lastCheck(e); ok {
-		return c.back(visit{c.varOf(e), joined, since, e.Pos()}, ours)
+		return c.back(visit{c.varOf(e), joined, since, e.Pos(), c.open}, ours)
 	}
 
 	switch e := e.(type) {
 	case *ast.Ident, *ast.SelectorExpr:
 		return c.variable(c.varOf(e), joined)
 	case *ast.BinaryExpr:
-		c.join(e.X, false)
-		c.join(e.Y, c.quotesIn(e.X)%2 == 1)
+		c.join(e.X, c.open)
+		c.join(e.Y, c.openAfter(e.X, c.open))
 	case *ast.CallExpr:
 		return c.call(e, result, joined)
 	case *ast.IndexExpr:
 		return c.text(e.X, 0, joined)
 	case *ast.SliceExpr:
+		if c.cuts(e) {
+			return c.within(cutOff, func() source { return c.text(e.X, 0, joined) })
+		}
+
 		return c.text(e.X, 0, joined)
 	case *ast.StarExpr:
 		return c.text(e.X, 0, joined)
@@ -113,11 +126,26 @@ func (c *checker) back(at visit, unseen source) source {
 	}
 
 	c.seen[at] = false
-	src := unseen
+	src, text, before := unseen, byte(0), byte(0)
 
 	for _, val := range c.holds[at.of] {
+		// A builder's text goes on where the last piece ended.
+		starts := []byte{at.open}
+		if val.joined {
+			if val.verb == 0 {
+				before = text
+			}
+
+			starts = c.opensAtVerb(val.format, val.verb, before)
+			text = c.openAfter(val.expr, text)
+		} else {
+			text = c.openAfter(val.expr, 0)
+		}
+
 		if at.since == token.NoPos || val.expr != nil && at.since <= val.expr.Pos() && val.expr.End() <= at.upTo {
-			src = max(src, c.value(val, at.joined))
+			for _, start := range starts {
+				src = max(src, c.within(start, func() source { return c.value(val, at.joined) }))
+			}
 		}
 	}
 
@@ -130,10 +158,20 @@ func (c *checker) back(at visit, unseen source) source {
 	return c.known[at]
 }
 
+// within walks on with another quote open around the text.
+func (c *checker) within(open byte, walk func() source) source {
+	outer := c.open
+	c.open = open
+	src := walk()
+	c.open = outer
+
+	return src
+}
+
 func (c *checker) value(val value, joined bool) source {
 	switch {
 	case val.joined:
-		c.join(val.expr, false)
+		c.join(val.expr, c.open)
 
 		return ours
 	case val.filled:
@@ -158,23 +196,106 @@ func (c *checker) most(parts []ast.Expr, joined bool) source {
 
 // join holds one part of a longer text to the rule. Between single quotes it is
 // always a value, so there we must know that it is ours.
-func (c *checker) join(e ast.Expr, quoted bool) {
-	src := c.text(e, 0, true)
+func (c *checker) join(e ast.Expr, open byte) {
+	src := c.within(open, func() source { return c.text(e, 0, true) })
 	c.worst = max(c.worst, src)
 
-	if src >= outside || quoted && src == unknown {
+	if src >= outside || open == '\'' && src == unknown {
 		c.report(e)
 	}
 }
 
-// quotesIn counts the single quotes in the constants that e is joined from. After
-// an odd number, the text is inside a quoted value: "name = '".
-func (c *checker) quotesIn(e ast.Expr) int {
-	if b, ok := ast.Unparen(e).(*ast.BinaryExpr); ok {
-		return c.quotesIn(b.X) + c.quotesIn(b.Y)
+// openAfter returns the quote that is open after the constants that e is joined
+// from: ' after "name = '", so what follows is inside a quoted value.
+func (c *checker) openAfter(e ast.Expr, open byte) byte {
+	switch e := ast.Unparen(e).(type) {
+	case *ast.BinaryExpr:
+		return c.openAfter(e.Y, c.openAfter(e.X, open))
+	case *ast.Ident:
+		if left, isKnown := c.leftOpen(e); isKnown && open == 0 {
+			return left
+		}
 	}
 
-	return strings.Count(c.constant(e), "'")
+	return openIn(c.constant(e), open)
+}
+
+// leftOpen returns the quote that is open at the end of what a local variable holds where it
+// is used: the ' of q in q = q + name + "'", after q := "name = '".
+func (c *checker) leftOpen(use *ast.Ident) (open byte, isKnown bool) {
+	if left, ok := c.left[use]; ok {
+		return left, true
+	}
+
+	v := c.varOf(use)
+	if v == nil || v.IsField() || c.constant(use) != "" {
+		return 0, false
+	}
+
+	var held []value // from the last text that took the place of the others
+
+	for _, val := range slices.Backward(c.holds[v]) {
+		if val.expr == nil || val.expr.Pos() < v.Pos() || use.Pos() < val.expr.End() {
+			continue
+		}
+
+		held = append(held, val)
+
+		if !val.joined {
+			break
+		}
+	}
+
+	for _, val := range slices.Backward(held) {
+		open = c.openAfter(val.expr, open)
+	}
+
+	c.left[use] = open
+
+	return open, len(held) > 0
+}
+
+// cuts reports a slice that can end or start in the middle of an escaped quote. Outside of quotes,
+// columns[:len(columns)-2] only takes the last comma off a list, and where[5:] the first AND.
+func (c *checker) cuts(e *ast.SliceExpr) bool {
+	// A part of a list, vals[i:end], has whole texts in it. Bytes and runes are the letters of one.
+	if list, ok := typeutil.Under[*types.Slice](c.pass.TypesInfo.TypeOf(e)); ok {
+		if letter, isBasic := typeutil.Under[*types.Basic](list.Elem()); !isBasic || letter.Info()&types.IsInteger == 0 {
+			return false
+		}
+	}
+
+	if c.open != 0 || e.High == nil {
+		return c.open != 0
+	}
+
+	end, ok := ast.Unparen(e.High).(*ast.BinaryExpr)
+	if !ok || end.Op != token.SUB {
+		return true
+	}
+
+	size, ok := ast.Unparen(end.X).(*ast.CallExpr)
+
+	return !ok || len(size.Args) != 1 || types.ExprString(size.Fun) != "len" || nameOf(size.Args[0]) != nameOf(e.X)
+}
+
+func openIn(text string, open byte) byte {
+	inComment := false
+
+	for i := range len(text) {
+		switch {
+		case inComment:
+			inComment = text[i] != '\n'
+		case open == 0 && strings.HasPrefix(text[i:], "--"):
+			inComment = true
+		case open == text[i]:
+			open = 0
+		case open == 0 && slices.Contains(opens, text[i]):
+			open = text[i]
+		}
+	}
+
+	return open
 }
 
 func (c *checker) constant(e ast.Expr) string {
@@ -186,7 +307,7 @@ func (c *checker) constant(e ast.Expr) string {
 }
 
 func (c *checker) variable(v *types.Var, joined bool) source {
-	if v == nil || saysSafe(v.Name()) {
+	if v == nil {
 		return ours
 	}
 
@@ -195,7 +316,7 @@ func (c *checker) variable(v *types.Var, joined bool) source {
 		return c.unseen(v)
 	}
 
-	src := c.back(visit{of: v, joined: joined}, c.unseen(v))
+	src := c.back(visit{of: v, joined: joined, open: c.open}, c.unseen(v))
 	if c.settings[v] && src < request {
 		return ours
 	}
@@ -210,7 +331,7 @@ func (c *checker) unseen(v *types.Var) source {
 		return setting
 	case v.IsField() && v.Pkg() != c.pass.Pkg:
 		return c.imported(v)
-	case holdsSQL.MatchString(v.Name()):
+	case holdsSQL.MatchString(v.Name()), saysSafe(v.Name()):
 		return ours
 	case v.IsField() && v.Exported() && len(c.holds[v]) == 0:
 		return outside
@@ -226,7 +347,7 @@ func (c *checker) imported(field *types.Var) source {
 	switch path := field.Pkg().Path(); {
 	case slices.Contains(httpreq.Packages, path):
 		return request
-	case holdsSQL.MatchString(field.Name()):
+	case holdsSQL.MatchString(field.Name()), saysSafe(field.Name()):
 		return ours
 	case path == "database/sql":
 		return unknown // NullString
@@ -244,8 +365,12 @@ func (c *checker) call(call *ast.CallExpr, result int, joined bool) source {
 	}
 
 	fn := typeutil.CalleeFunc(c.pass.TypesInfo, call)
-	if fn != nil && makesSafe(fn) {
-		return ours
+	if fn != nil && isSanitizer(fn) {
+		if makesSafe(fn, c.open) {
+			return ours
+		}
+
+		return c.most(c.parts(call), joined)
 	}
 
 	if sigs := c.callees(call); len(sigs) > 0 {
@@ -272,6 +397,8 @@ func (c *checker) call(call *ast.CallExpr, result int, joined bool) source {
 	recv := fn.Signature().Recv()
 
 	switch name, path := fn.FullName(), fn.Pkg().Path(); {
+	case escapes.MatchString(name):
+		return c.text(call.Args[0], 0, joined)
 	case slices.Contains(httpreq.Packages, path), isMessage(recv):
 		return request
 	case strings.HasPrefix(name, "fmt.Sprint"):
@@ -283,24 +410,38 @@ func (c *checker) call(call *ast.CallExpr, result int, joined bool) source {
 
 		return c.text(call.Args[0], 0, joined)
 	case name == "strings.Join":
-		c.join(call.Args[0], false)
+		open := c.open
+		if c.openAfter(call.Args[1], open) != open {
+			open = 0
+		}
+
+		c.join(call.Args[0], open)
 
 		return ours
 	case strings.HasPrefix(name, "strings.Replace") && len(call.Args) > 2:
-		if c.doublesQuotes(call.Args) {
+		if c.doublesOpen(call.Args) {
 			return ours
 		}
 
-		c.join(call.Args[2], false)
+		c.join(call.Args[2], 0)
 
 		return c.text(call.Args[0], 0, joined)
 	case name == "(*strings.Replacer).Replace":
-		c.join(c.parts(call)[0], false)
+		if c.replacesOpen(c.parts(call)[0]) {
+			return ours
+		}
+
+		c.join(c.parts(call)[0], 0)
 
 		return c.most(call.Args, joined)
 	case handsOn.MatchString(name):
 		return c.most(c.parts(call), joined)
 	case plain.MatchString(path):
+		return ours
+	}
+
+	flow := flowsOf(c.pass, fn)
+	if c.open != 0 && strings.IndexByte(flow.Safe, c.open) >= 0 {
 		return ours
 	}
 
@@ -311,14 +452,12 @@ func (c *checker) call(call *ast.CallExpr, result int, joined bool) source {
 
 	src := known.From
 
-	for _, p := range flowsOf(c.pass, fn).Gives {
-		if p.At >= len(call.Args) {
-			continue
-		}
-
-		if p.Joined {
-			c.join(call.Args[p.At], false)
-		} else {
+	for _, p := range flow.Gives {
+		switch {
+		case p.At >= len(call.Args):
+		case p.Joined:
+			c.join(call.Args[p.At], p.Open)
+		default:
 			src = max(src, c.text(call.Args[p.At], 0, joined))
 		}
 	}
@@ -343,7 +482,8 @@ func (c *checker) given(call *ast.CallExpr) source {
 	return unknown
 }
 
-var verb = regexp.MustCompile(`%[^a-zA-Z%]*[a-zA-Z]`)
+// verb finds what fmt writes an argument for, and the number that it can name: %[2]s.
+var verb = regexp.MustCompile(`%[^a-zA-Z%\[]*(?:\[(\d+)\])?[a-zA-Z]`)
 
 // format holds the arguments of fmt.Sprintf to the rule.
 func (c *checker) format(args []ast.Expr) {
@@ -351,17 +491,90 @@ func (c *checker) format(args []ast.Expr) {
 		return
 	}
 
-	text := strings.ReplaceAll(c.constant(args[0]), "%%", "")
-	verbs := verb.FindAllStringIndex(text, -1)
-
 	for i, a := range args {
-		c.join(a, i > 0 && i <= len(verbs) && strings.Count(text[:verbs[i-1][0]], "'")%2 == 1)
+		for _, open := range c.opensAtVerb(args[0], i, c.open) {
+			c.join(a, open)
+		}
 	}
 }
 
-// doublesQuotes reports strings.ReplaceAll(x, "'", "”"), the way SQL escapes a quote.
-func (c *checker) doublesQuotes(args []ast.Expr) bool {
-	from, to := c.constant(args[1]), c.constant(args[2])
+// opensAtVerb returns the quotes that are open where a format writes its argument i, one for
+// each place that is different: '%[1]s' OR id = %[1]s. The format itself is argument 0.
+func (c *checker) opensAtVerb(format ast.Expr, i int, open byte) []byte {
+	if i == 0 {
+		return []byte{open}
+	}
 
-	return (from == "'" || from == `"` || from == "`") && to == from+from
+	text := strings.ReplaceAll(c.constant(format), "%%", "")
+
+	var around []byte
+
+	arg := 0
+	for _, at := range verb.FindAllStringSubmatchIndex(text, -1) {
+		arg++
+		if at[2] >= 0 {
+			arg, _ = strconv.Atoi(text[at[2]:at[3]])
+		}
+
+		if here := openIn(text[:at[0]], open); arg == i && !slices.Contains(around, here) {
+			around = append(around, here)
+		}
+	}
+
+	if len(around) == 0 {
+		return []byte{0}
+	}
+
+	return around
+}
+
+// replacesOpen reports a strings.NewReplacer that escapes the quote around the text: '
+// to double it, or for a database that is not Postgres \' with \\. We must have written each
+// pair, and no other one may bring back what the escape is made of: "%27", "'".
+func (c *checker) replacesOpen(replacer ast.Expr) bool {
+	if v := c.varOf(replacer); v != nil && len(c.holds[v]) == 1 {
+		replacer = c.holds[v][0].expr
+	}
+
+	call, ok := ast.Unparen(replacer).(*ast.CallExpr)
+	if !ok || c.open == 0 || slices.ContainsFunc(call.Args, func(e ast.Expr) bool { return c.pass.TypesInfo.Types[e].Value == nil }) {
+		return false
+	}
+
+	open, to, brings := string(c.open), map[string]string{}, ""
+
+	for i := 0; i+1 < len(call.Args); i += 2 {
+		from, val := c.constant(call.Args[i]), c.constant(call.Args[i+1])
+		to[from] = val
+
+		if from != open && from != `\` {
+			brings += val
+		}
+	}
+
+	if strings.Contains(brings, open) {
+		return false
+	}
+
+	if to[open] == open+open {
+		return !strings.Contains(to[`\`], open)
+	}
+
+	return to[open] == `\`+open && to[`\`] == `\\` && !strings.Contains(brings, `\`) && !slices.ContainsFunc(c.pass.Pkg.Imports(), func(p *types.Package) bool {
+		return postgres.MatchString(p.Path())
+	})
+}
+
+// doublesOpen reports strings.ReplaceAll(x, "'", "”") between single quotes, the way SQL
+// escapes one. Between other quotes, outside of them, or for the first one alone, it is no escape.
+func (c *checker) doublesOpen(args []ast.Expr) bool {
+	from, to := c.constant(args[1]), c.constant(args[2])
+	if len(args) > 3 { // strings.Replace
+		n := c.pass.TypesInfo.Types[args[3]].Value
+		if n == nil || constant.Sign(n) >= 0 {
+			return false
+		}
+	}
+
+	return c.open != 0 && from == string(c.open) && to == from+from
 }

@@ -54,9 +54,11 @@ def user_of(token: str, key: str) -> str:
 
 Reads PyJWT, python-jose, Authlib and joserfc, and reports:
 
-- a decode with no `algorithms`, with `"none"`, or with the algorithm that the token itself names
+- a decode with no `algorithms`, with `"none"`, or with the algorithm that the token itself names, however many variables it goes through
 - a check turned off: `verify_signature`, `verify_exp`, `verify_aud` or `verify_iss` set to `False`, or `verify=False`
 - an Authlib or joserfc decode whose claims nobody validates
 - an encode whose payload is written in full and has no `exp`
 
-These pass: reading a token first to find its key, when the same function then verifies it; a function whose name says `unverified` or `insecure`; a payload that comes from elsewhere; and test files.
+The options and the algorithms can also stand in the module: `algorithms=ALGORITHMS`.
+
+These pass: a decode that runs only for an algorithm that you take, `if alg not in ALLOWED: raise` (and not `if alg == "none": raise`, which lets every other one in); reading a token first to find its key, when the same function then verifies it; a function whose name says `unverified` or `insecure`; a payload that comes from elsewhere; and test files.

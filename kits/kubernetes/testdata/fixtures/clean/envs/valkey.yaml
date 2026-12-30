@@ -1,0 +1,3 @@
+# The values of a chart that is not in this repository.
+image: registry.example.com/valkey:9.0.0
+architecture: standalone

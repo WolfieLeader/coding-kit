@@ -10,11 +10,12 @@ Targets Rust `1.101.0`, Edition `2024`, Clippy `0.1.101`, `rustfmt`, `cargo-deny
 | [`picks.yaml`](picks.yaml) | One pick per job, rendering `deny.toml` crate bans and `clippy.toml` `disallowed-*` bans. |
 | [`checks.yaml`](checks.yaml) | The kit's 6 Opengrep security and reliability checks with severities and rationales. |
 | [`opengrep/request-input.yaml`](opengrep/request-input.yaml) | Opengrep 2.2.0 rules for SQL injection, command injection, SSRF, path traversal, TLS verification off, and unbounded HTTP clients. |
-| [`analyzers/`](analyzers/README.md) | The Rust analyzers, `cargo coding-kit`: 30 rules for what `rustc` and Clippy accept, [a page for each](analyzers/docs/README.md). On crates.io as `coding-kit`. |
-| `profiles/{service,library,cli}/` | Generated `Cargo.lints.toml`, `clippy.toml`, `deny.toml`, `rustfmt.toml`, `rust-toolchain.toml`, and `.cargo/config.toml` per role. |
+| [`analyzers/`](analyzers/README.md) | The Rust analyzers, `cargo coding-kit`: 34 rules for what `rustc` and Clippy accept ([a page for each](analyzers/docs/README.md)), plus `cargo coding-kit compare` for cross-language rewrite verification. On crates.io as `coding-kit`. |
+| `profiles/{service,library,cli,desktop}/` | Generated `Cargo.lints.toml`, `clippy.toml`, `deny.toml`, `rustfmt.toml`, `rust-toolchain.toml`, and `.cargo/config.toml` per role (`desktop` is experimental for native Rune workspaces). |
 | [`RULES.md`](RULES.md) | Severity, rationale, bad code, and good code for each kit check, verified by `docs_test.go`. |
 | [`templates/Makefile`](templates/Makefile) | Copy-and-adapt verification `Makefile` (`make verify`, `make full`, `make fix`). |
 | [`templates/service/`](templates/service/src/main.rs) | Minimal Axum 0.8.9 starter with `RequestBodyLimitLayer`, `TimeoutLayer`, `/readyz`, structured `tracing`, and a graceful `SIGTERM`/`Ctrl+C` shutdown that ends within 20 s. In public, run it [behind a reverse proxy](#known-limits). |
+| [`templates/rune/`](templates/rune/README.md) | Experimental Rune desktop workspace guardrail (`check-workspace.py` for headless-first `*-core` boundaries, Rune git pin parity, and workspace lint inheritance) plus a `size_of` layout-lock and headless snapshot test starter. |
 | [`scripts/install-rust.sh`](scripts/install-rust.sh) | SHA-256-verified standalone Rust `1.101.0` installer for Linux and macOS (`amd64` and `arm64`). |
 
 ## Quick start
@@ -27,7 +28,7 @@ Targets Rust `1.101.0`, Edition `2024`, Clippy `0.1.101`, `rustfmt`, `cargo-deny
    cargo install --locked coding-kit
    ```
 
-2. **Copy a profile** (`service`, `library`, or `cli`) into your workspace root:
+2. **Copy a profile** (`service`, `library`, `cli`, or experimental `desktop`) into your workspace root:
 
    ```sh
    cp kits/rust/profiles/service/rust-toolchain.toml .
@@ -71,6 +72,10 @@ Targets Rust `1.101.0`, Edition `2024`, Clippy `0.1.101`, `rustfmt`, `cargo-deny
    osv-scanner scan --lockfile Cargo.lock
    ```
 
+   When porting an existing program into Rust, hold the rewrite to the original with `cargo coding-kit compare port.json` (compatible with Blood's `port.json`, plus `--passing` ratchet, `--cheat` self-check, and output normalizers; see [`analyzers/README.md`](analyzers/README.md#comparing-a-rewrite-compare)).
+
+   For native Rune desktop workspaces (experimental), copy `profiles/desktop/` and [`templates/rune/`](templates/rune/README.md), and run `python3 scripts/check-workspace.py` in CI.
+
 4. **Containerize services** with [`kits/docker/templates/rust.Dockerfile`](../docker/templates/rust.Dockerfile) and its matching `.dockerignore` (pinned multi-stage build onto distroless `cc-debian13:nonroot`, `USER 65532:65532`, `ENV TZ=UTC`), alongside the Docker kit's lint settings and checks:
 
    ```sh
@@ -101,7 +106,7 @@ Targets Rust `1.101.0`, Edition `2024`, Clippy `0.1.101`, `rustfmt`, `cargo-deny
   - **Correctness & async/concurrency:** all 67 `correctness` lints plus `await_holding_lock`, `await_holding_refcell_ref`, `await_holding_invalid_type`, `let_underscore_future`, `arc_with_non_send_sync`, and `mutable_key_type` denied; `future_not_send` warned.
   - **Performance:** all 39 `perf` lints plus `large_futures`, `needless_collect`, `inefficient_to_string`, `or_fun_call`, `mutex_atomic`, `clone_on_ref_ptr`, `collection_is_never_read`, `large_stack_arrays`, `large_types_passed_by_value`, and `redundant_clone`.
   - **Panic-free production:** `unwrap_used`, `expect_used`, `panic`, `dbg_macro`, `todo`, and `unimplemented` denied in production code while allowed in `#[cfg(test)]` via `clippy.toml`. `print_stdout`, `print_stderr`, and `exit` denied in `service` and `library`, allowed in `cli`.
-    A helper function in `tests/*.rs` is outside `#[cfg(test)]`, and in a member of a workspace Clippy reads it as production code. Put this at the top of that file:
+    A helper function in `tests/*.rs` is outside `#[cfg(test)]`, and in a member of a workspace Clippy reads it as production code. That holds for all six lints that `clippy.toml` turns off in tests: `unwrap_used`, `expect_used`, `panic`, `dbg_macro`, `print_stdout` and `print_stderr`. Name the ones that the file needs at its top:
 
     ```rust
     #![expect(clippy::unwrap_used, reason = "a helper that fails stops its test")]
@@ -110,13 +115,13 @@ Targets Rust `1.101.0`, Edition `2024`, Clippy `0.1.101`, `rustfmt`, `cargo-deny
     It covers the file's modules too, such as `tests/common/mod.rs`. Leave it out in a repository that is one package: Clippy 0.1.101 knows `tests/` at the root, and an `expect` with nothing to expect fails.
 
   - **Suppressions:** `allow_attributes` and `allow_attributes_without_reason` require `#[expect(..., reason = "...")]` so stale suppressions fail automatically.
-  - **Disallowed APIs (`clippy.toml`):** bans `reqwest::get`, `reqwest::Client::new`, `danger_accept_invalid_certs`, `danger_accept_invalid_hostnames` and their `tls_danger_*` names, `sqlx::raw_sql`, `md5::Md5`/`sha1::Sha1`, and (in `service`) `std::thread::sleep` and `std::process::exit`.
-- **Supply chain & hygiene:** `.cargo/config.toml` sets `[registry] global-min-publish-age = "1 day"` (stabilized in Rust 1.100.0); `deny.toml` enforces SPDX licenses, bans `chrono`, `time`, `async-std`, `openssl`/`openssl-sys`/`native-tls`, `md-5`/`sha1` (except below `sqlx`, `axum` and `tungstenite`, whose protocols need them), `actix-web`/`rocket`/`warp` (in `service`), `env_logger`/`slog`, and `failure`/`error-chain`; `cargo-machete` flags unused dependencies.
+  - **Disallowed APIs (`clippy.toml`):** bans `reqwest::get`, `reqwest::Client::new`, `danger_accept_invalid_certs`, `danger_accept_invalid_hostnames` and their `tls_danger_*` names (also on `reqwest::blocking::ClientBuilder`), `sqlx::raw_sql`, `sqlx::AssertSqlSafe`, `md5::Md5`/`sha1::Sha1`, and (in `service`) `std::thread::sleep`. A query with fixed names from a list needs `AssertSqlSafe`: put `#[expect(clippy::disallowed_methods, reason = "...")]` on it, and say where the names come from.
+- **Supply chain & hygiene:** `.cargo/config.toml` sets `[registry] global-min-publish-age = "1 day"` (stabilized in Rust 1.100.0); `deny.toml` enforces SPDX licenses, bans `chrono`, `time` (except below `cookie`, which `axum-extra` needs), `async-std`, `openssl`/`openssl-sys`/`native-tls`, `md-5`/`sha1` (except below `sqlx`, `axum` and `tungstenite`, whose protocols need them), `actix-web`/`rocket`/`warp` (in `service`), `env_logger`/`slog`, and `failure`/`error-chain`; `cargo-machete` flags unused dependencies.
 
 ## Change the kit
 
 1. Edit `decisions.yaml`, `rustc-lints.yaml`, `clippy.yaml`, `picks.yaml`, or `checks.yaml`.
-2. Run `go run ./kits/rust/cmd/render` from the repository root to regenerate `profiles/{service,library,cli}/`.
+2. Run `go run ./kits/rust/cmd/render` from the repository root to regenerate `profiles/{service,library,cli,desktop}/`.
 3. When bumping Rust, run `sh kits/rust/rules.sh` to refresh `testdata/rules/` and decide every added or removed lint.
 4. Run `go test -count=1 ./kits/rust/...` and `sh kits/repo/tools/check.sh`.
 

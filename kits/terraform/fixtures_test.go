@@ -711,6 +711,147 @@ func TestPublicDatabasePort(t *testing.T) {
 	}
 }
 
+// TestPublicBucket holds what makes a bucket public in each cloud. S3 keeps a new bucket private when nothing
+// is said (https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-block-public-access.html), and
+// aws_s3_bucket_public_access_block turns off each setting that it leaves out.
+func TestPublicBucket(t *testing.T) {
+	t.Parallel()
+
+	block := func(kind, name, body string) string {
+		return "resource \"" + kind + "\" \"" + name + "\" {\n  " + strings.ReplaceAll(body, "; ", "\n  ") + "\n}\n"
+	}
+
+	const (
+		private = "bucket = aws_s3_bucket.a.id; block_public_acls = true; ignore_public_acls = true; block_public_policy = true; "
+		open    = "bucket = aws_s3_bucket.a.id; block_public_policy = false"
+		site    = "bucket = google_storage_bucket.a.name; role = \"roles/storage.objectViewer\"; member = \"allUsers\""
+		read    = "Effect = \"Allow\", Action = \"s3:GetObject\", Resource = \"*\""
+	)
+
+	policy := func(statement string) string {
+		return block("aws_s3_bucket_policy", "a", "bucket = aws_s3_bucket.a.id; policy = jsonencode({ Statement = [{ "+statement+" }] })")
+	}
+	document := func(statement string) string {
+		return "data " + strings.TrimPrefix(block("aws_iam_policy_document", "a", "statement {; "+statement+"; }"), "resource ") +
+			block("aws_s3_bucket_policy", "a", "bucket = aws_s3_bucket.a.id; policy = data.aws_iam_policy_document.a.json")
+	}
+	grant := func(uri string) string {
+		return "grant {; grantee {; type = \"Group\"; uri = \"http://acs.amazonaws.com/groups/" + uri + "\"; }; permission = \"READ\"; }"
+	}
+	reader := func(member string) string {
+		return "data " + strings.TrimPrefix(block("google_iam_policy", "a", "binding {; role = \"roles/storage.objectViewer\"; members = [\""+member+"\"]; }"), "resource ") +
+			block("google_storage_bucket_iam_policy", "a", "bucket = google_storage_bucket.a.name; policy_data = data.google_iam_policy.a.policy_data")
+	}
+	// The website is one bucket, and the other one is open.
+	beside := func(site, opened string) string {
+		return block("aws_s3_bucket_website_configuration", "site", "bucket = "+site) +
+			block("aws_s3_bucket_public_access_block", "a", "bucket = "+opened+"; block_public_policy = false")
+	}
+
+	for _, tc := range []struct {
+		name  string
+		files []string
+		want  bool
+	}{
+		{"a public ACL", []string{block("aws_s3_bucket_acl", "a", "acl = \"public-read\"")}, true},
+		{"an ACL that lets anyone write", []string{block("aws_s3_bucket", "a", "acl = \"public-read-write\"")}, true},
+		{"an ACL for every AWS account", []string{block("aws_s3_object", "a", "acl = \"authenticated-read\"")}, true},
+		{"a setting that is off", []string{block("aws_s3_bucket_public_access_block", "a", private+"restrict_public_buckets = false")}, true},
+		{"a setting that is left out", []string{block("aws_s3_bucket_public_access_block", "a", private)}, true},
+		{"the settings of the whole account", []string{block("aws_s3_account_public_access_block", "a", "block_public_acls = true")}, true},
+		{"everyone on Google Cloud", []string{block("google_storage_bucket_iam_member", "a", site)}, true},
+		{"everyone in a list", []string{block("google_storage_bucket_iam_binding", "a", "members = [var.reader, \"allAuthenticatedUsers\"]")}, true},
+		{"everyone in Google's ACL", []string{block("google_storage_bucket_acl", "a", "role_entity = [\"READER:allUsers\"]")}, true},
+		{"everyone as an entity", []string{block("google_storage_default_object_access_control", "a", "entity = \"allUsers\"")}, true},
+		{"a named ACL of Google", []string{block("google_storage_bucket_acl", "a", "predefined_acl = \"publicRead\"")}, true},
+		{"an account on Azure", []string{block("azurerm_storage_account", "a", "allow_nested_items_to_be_public = true")}, true},
+		{"a container on Azure", []string{block("azurerm_storage_container", "a", "container_access_type = \"blob\"")}, true},
+		{"only the grant is called public", []string{block("google_storage_bucket_iam_member", "public", site)}, true},
+		{"a name that says it is not public", []string{block("azurerm_storage_container", "non_public", "container_access_type = \"blob\"")}, true},
+		{"another bucket is the website", []string{block("google_storage_bucket", "b", "website {}") + block("google_storage_bucket_iam_member", "a", site)}, true},
+		{"a policy for everyone", []string{policy(read + ", Principal = \"*\"")}, true},
+		{"a policy for every account", []string{policy(read + ", Principal = { AWS = \"*\" }")}, true},
+		{"a policy for every account in a list", []string{policy(read + ", Principal = { AWS = [\"*\"] }")}, true},
+		{"a policy that only asks for TLS", []string{policy(read + ", Principal = \"*\", Condition = { Bool = { \"aws:SecureTransport\" = \"true\" } }")}, true},
+		{"a policy in a heredoc", []string{block("aws_s3_bucket_policy", "a", "bucket = aws_s3_bucket.a.id; policy = <<EOF\n{\"Statement\": {\"Effect\": \"Allow\", \"Principal\": \"*\", \"Action\": \"s3:GetObject\", \"Resource\": \"*\"}}\nEOF")}, true},
+		{"a policy document", []string{document("principals {; type = \"*\"; identifiers = [\"*\"]; }")}, true},
+		{"a grant to everyone", []string{block("aws_s3_bucket_acl", "a", "access_control_policy {; "+grant("global/AllUsers")+"; }")}, true},
+		{"a grant to every account", []string{block("aws_s3_bucket_acl", "a", "access_control_policy {; "+grant("global/AuthenticatedUsers")+"; }")}, true},
+		{"a grant of the bucket", []string{block("aws_s3_bucket", "a", "grant {; type = \"Group\"; uri = \"http://acs.amazonaws.com/groups/global/AllUsers\"; }")}, true},
+		{"a policy of Google Cloud", []string{reader("allUsers")}, true},
+		{"anyone with an account in Google's ACL", []string{block("google_storage_bucket_acl", "a", "predefined_acl = \"authenticatedRead\"")}, true},
+		{"another output of the module is the website", []string{beside("module.s3.site_bucket_id", "module.s3.invoices_bucket_id")}, true},
+		{"another local is the website", []string{beside("local.buckets.site", "local.buckets.invoices")}, true},
+		{"another name is the website", []string{beside("\"shop.example.com\"", "\"shop.example.net\"")}, true},
+		{"another variable is the website", []string{beside("\"${var.site}\"", "\"${var.invoices}\"")}, true},
+		{"a website that names no bucket", []string{block("aws_s3_bucket_website_configuration", "a", "index_document {; }") + block("aws_s3_account_public_access_block", "a", "block_public_acls = true")}, true},
+		{"a name that says in its middle it is not public", []string{block("azurerm_storage_container", "internal_non_public", "container_access_type = \"blob\"")}, true},
+		{"a container beside a website", []string{block("azurerm_storage_account", "a", "static_website {; }") + block("azurerm_storage_container", "invoices", "storage_account_id = azurerm_storage_account.a.id; container_access_type = \"blob\"")}, true},
+
+		{"another one of the set is the website", []string{beside("aws_s3_bucket.this[\"site\"].id", "aws_s3_bucket.this[\"invoices\"].id")}, true},
+		{"another one of the set, in quotes", []string{beside("\"${aws_s3_bucket.this[\"site\"].id}\"", "aws_s3_bucket.this[\"invoices\"].id")}, true},
+		{"another one of the list is the website", []string{beside("aws_s3_bucket.this[0].id", "aws_s3_bucket.this[1].id")}, true},
+		{"another local of the map is the website", []string{beside("local.buckets[\"site\"]", "local.buckets[\"invoices\"]")}, true},
+		{"each of other buckets is the website", []string{beside("each.key; for_each = local.sites", "each.key; for_each = local.private")}, true},
+		{"each value of other buckets is the website", []string{beside("each.value.bucket; for_each = local.sites", "each.value.bucket; for_each = local.private")}, true},
+		{"each name put together of other buckets", []string{beside("\"shop-${each.key}\"; for_each = local.sites", "\"shop-${each.key}\"; for_each = local.private")}, true},
+		{"each of nobody knows what", []string{beside("each.key", "each.key")}, true},
+		{"the count of other buckets", []string{beside("var.sites[count.index]; count = 2", "var.sites[count.index]; count = 9")}, true},
+		{"a website's bucket that a set names", []string{block("aws_s3_bucket", "site", "for_each = local.sites; bucket = each.key; website {; }") + block("aws_s3_bucket_public_access_block", "a", "for_each = local.private; bucket = each.key; block_public_policy = false")}, true},
+		{"a website on Azure, which needs no public account", []string{block("azurerm_storage_account", "a", "allow_nested_items_to_be_public = true; static_website {; index_document = \"index.html\"; }")}, true},
+		{"a website on Azure, beside its account", []string{block("azurerm_storage_account", "a", "allow_nested_items_to_be_public = true") + block("azurerm_storage_account_static_website", "a", "storage_account_id = azurerm_storage_account.a.id")}, true},
+
+		{"a policy that refuses", []string{policy("Effect = \"Deny\", Principal = \"*\", Action = \"s3:*\", Resource = \"*\"")}, false},
+		{"a policy for one account", []string{policy(read + ", Principal = { AWS = \"arn:aws:iam::123456789012:root\" }")}, false},
+		{"a policy for a service", []string{policy(read + ", Principal = { Service = \"cloudfront.amazonaws.com\" }")}, false},
+		{"a policy for one network", []string{policy(read + ", Principal = \"*\", Condition = { StringEquals = { \"aws:SourceVpce\" = \"vpce-1\" } }")}, false},
+		{"a policy with a condition of its own", []string{policy(read + ", Principal = \"*\", Condition = var.condition")}, false},
+		{"a policy document for one organization", []string{document("principals {; type = \"AWS\"; identifiers = [\"*\"]; }; condition {; test = \"StringEquals\"; variable = \"aws:PrincipalOrgID\"; values = [\"o-1\"]; }")}, false},
+		{"a policy document that refuses", []string{document("effect = \"Deny\"; principals {; type = \"*\"; identifiers = [\"*\"]; }")}, false},
+		{"a grant for the logs", []string{block("aws_s3_bucket_acl", "a", "access_control_policy {; "+grant("s3/LogDelivery")+"; }")}, false},
+		{"a policy of Google Cloud for one account", []string{reader("serviceAccount:api@shop.iam.gserviceaccount.com")}, false},
+		{"a policy of a website", []string{policy(read+", Principal = \"*\"") + block("aws_s3_bucket_website_configuration", "a", "bucket = aws_s3_bucket.a.id")}, false},
+		{"a website in quotes", []string{beside("\"${aws_s3_bucket.site.id}\"", "aws_s3_bucket.site.id")}, false},
+		{"a website with a name put together", []string{beside("\"${var.name}-site\"", "\"${var.name}-site\"")}, false},
+		{"a website by the name of its bucket", []string{block("aws_s3_bucket", "site", "bucket = local.site_name; website {; }") + block("aws_s3_bucket_public_access_block", "a", "bucket = local.site_name; block_public_policy = false")}, false},
+		{"a website out of a module", []string{beside("module.s3.site_bucket_id", "module.s3.site_bucket_name")}, false},
+		{"the same one of the set", []string{beside("aws_s3_bucket.this[\"site\"].id", "\"${aws_s3_bucket.this[\"site\"].bucket}\"")}, false},
+		{"the set that the website is one of", []string{beside("aws_s3_bucket.this[each.key].id; for_each = local.sites", "aws_s3_bucket.this[\"site\"].id")}, false},
+		{"a website with a count", []string{block("aws_s3_bucket", "a", "count = 1; acl = \"public-read\"") + block("aws_s3_bucket_website_configuration", "a", "bucket = aws_s3_bucket.a[0].id")}, false},
+		{"each of the same buckets", []string{beside("each.key; for_each = local.sites", "each.key; for_each = local.sites")}, false},
+		{"one of the website's buckets", []string{beside("aws_s3_bucket.site[0].id", "aws_s3_bucket.site[each.key].bucket")}, false},
+		{"a container of a public account", []string{block("azurerm_storage_container", "images", "storage_account_id = azurerm_storage_account.public_assets.id; container_access_type = \"blob\"")}, false},
+		{"every setting is on", []string{block("aws_s3_bucket_public_access_block", "a", private+"restrict_public_buckets = true")}, false},
+		{"a new bucket is private", []string{block("aws_s3_bucket", "a", "bucket = \"files\"")}, false},
+		{"a private ACL", []string{block("aws_s3_bucket_acl", "a", "acl = \"private\"")}, false},
+		{"a module's own choice", []string{block("aws_s3_bucket_public_access_block", "a", private+"restrict_public_buckets = var.is_private")}, false},
+		{"one account on Google Cloud", []string{block("google_storage_bucket_iam_member", "a", "member = \"serviceAccount:api@shop.iam.gserviceaccount.com\"")}, false},
+		{"a public service that is no bucket", []string{block("google_cloud_run_v2_service_iam_member", "a", "member = \"allUsers\"")}, false},
+		{"private on Azure", []string{block("azurerm_storage_account", "a", "allow_nested_items_to_be_public = false") + block("azurerm_storage_container", "a", "container_access_type = \"private\"")}, false},
+		{"a website on S3, in another file", []string{block("aws_s3_bucket_public_access_block", "a", open), block("aws_s3_bucket_website_configuration", "a", "bucket = aws_s3_bucket.a.id")}, false},
+		{"a bucket whose name says so", []string{block("aws_s3_bucket_public_access_block", "assets", "bucket = aws_s3_bucket.public_assets.id; block_public_policy = false")}, false},
+		{"one of the buckets whose name says so", []string{block("aws_s3_bucket_public_access_block", "assets", "bucket = aws_s3_bucket.public[0].id; block_public_policy = false")}, false},
+		{"a container whose name says so", []string{block("azurerm_storage_container", "public", "container_access_type = \"blob\"")}, false},
+		{"a website with its own ACL", []string{block("aws_s3_bucket", "a", "bucket = \"shop-site\"; acl = \"public-read\"; website {; index_document = \"index.html\"; }")}, false},
+		{"a website on Google Cloud", []string{block("google_storage_bucket", "a", "website {; main_page_suffix = \"index.html\"; }") + block("google_storage_bucket_iam_member", "a", site)}, false},
+		{"files behind a load balancer", []string{block("google_compute_backend_bucket", "a", "bucket_name = google_storage_bucket.a.name") + block("google_storage_bucket_iam_member", "a", site)}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			files := map[string]string{}
+			for i, content := range tc.files {
+				files[fmt.Sprintf("f%d.tf", i)] = content
+			}
+
+			got := short(checkTerraform(t, project(t, files), "--engine=tofu"))
+			if is := len(got) == 1 && strings.HasSuffix(got[0], ": public-bucket"); is != tc.want || !tc.want && len(got) > 0 {
+				t.Errorf("got %v, want a report: %t\n%s", got, tc.want, tc.files)
+			}
+		})
+	}
+}
+
 // TestExposureInJSON: a .tf.json file writes the same blocks as objects.
 func TestExposureInJSON(t *testing.T) {
 	t.Parallel()
@@ -722,6 +863,25 @@ func TestExposureInJSON(t *testing.T) {
 		"    \"condition\": {\"test\": \"StringLike\", \"variable\": \"token.actions.githubusercontent.com:sub\",\n      \"values\": [\"repo:acme/*\"]}\n  }}}}\n}\n"})
 
 	want := []string{"main.tf.json:11: oidc-wildcard-sub", "main.tf.json:5: public-database-port"}
+	if got := short(checkTerraform(t, dir, "--engine=tofu")); !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestPublicBucketInJSON(t *testing.T) {
+	t.Parallel()
+
+	dir := project(t, map[string]string{"main.tf.json": `{
+  "data": {"google_iam_policy": {"all": {"binding": {"role": "roles/storage.objectViewer", "members": ["allUsers"]}}}},
+  "resource": {
+    "google_storage_bucket_iam_policy": {"all": {
+      "bucket": "${google_storage_bucket.a.name}", "policy_data": "${data.google_iam_policy.all.policy_data}"}},
+    "aws_s3_bucket_acl": {"all": {"access_control_policy": {
+      "grant": {"permission": "READ", "grantee": {"type": "Group", "uri": "http://acs.amazonaws.com/groups/global/AllUsers"}}}}}
+  }
+}`})
+
+	want := []string{"main.tf.json:4: public-bucket", "main.tf.json:6: public-bucket"}
 	if got := short(checkTerraform(t, dir, "--engine=tofu")); !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}

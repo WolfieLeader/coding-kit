@@ -406,7 +406,7 @@ CREATE POLICY every_product ON products FOR SELECT USING (true);
 
 ## locks-whole-table
 
-`LOCK TABLE` stops every reader and writer until the migration ends. In `SHARE`, `SHARE ROW EXCLUSIVE` or `EXCLUSIVE` mode it stops every writer. `SET LOGGED` and `SET UNLOGGED` stop both, and write the whole table again meanwhile. The four modes that let others write pass.
+`LOCK TABLE` stops every reader and writer until the migration ends. In `SHARE`, `SHARE ROW EXCLUSIVE` or `EXCLUSIVE` mode it stops every writer. `SET LOGGED` and `SET UNLOGGED` stop both, and write the whole table again meanwhile, and so does `SET TABLESPACE`, also on an index. The four modes that let others write pass.
 
 ❌ The shop stops while this runs:
 
@@ -429,7 +429,7 @@ ALTER TABLE orders ADD COLUMN note text;
 
 ## unread-sql
 
-These checks read the SQL in the file. They cannot read SQL that a `DO` block puts together or hides in `U&''` escapes, a `DO` block in another language than PL/pgSQL, a rule that changes other statements, or who may see the rows of a materialized view, which has no row-level security.
+These checks read the SQL in the file. They cannot read SQL that a `DO` block puts together or hides in `U&''` escapes, a quoted `DO` body with an `E''` string in it, a `DO` block in another language than PL/pgSQL, a rule that changes other statements, or who may see the rows of a materialized view, which has no row-level security.
 
 ❌ The policy is gone, and no check saw it:
 

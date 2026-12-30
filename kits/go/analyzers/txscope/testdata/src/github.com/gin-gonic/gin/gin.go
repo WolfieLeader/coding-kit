@@ -9,6 +9,8 @@ type Context struct {
 	keys    map[string]any
 }
 
+type H map[string]any
+
 type HandlerFunc func(*Context)
 
 type Engine struct{}
@@ -27,6 +29,10 @@ func (c *Context) Cookie(name string) (string, error) { return "", nil }
 
 func (c *Context) String(code int, format string, args ...any) {}
 
+func (c *Context) JSON(code int, body any) {}
+
+func (c *Context) AbortWithStatusJSON(code int, body any) {}
+
 func (c *Context) Next() {}
 
 func (c *Context) AbortWithStatus(code int) {}
@@ -38,3 +44,5 @@ func (c *Context) GetString(key string) string {
 }
 
 func (c *Context) ShouldBindJSON(to any) error { return nil }
+
+func (c *Context) Param(name string) string { return "" }

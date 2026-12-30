@@ -77,7 +77,7 @@ def read(path: str) -> Source:
         text = io.TextIOWrapper(io.BytesIO(data), encoding).read()
         with warnings.catch_warnings(action="ignore", category=SyntaxWarning):
             tree = ast.parse(text)
-        allows = list(_allows(text))
+        allows = list(_allows(text, tree))
     except OSError as error:
         raise Unreadable(f"{path}: {error.strerror}") from error
     except SyntaxError as error:
@@ -107,7 +107,22 @@ def read(path: str) -> Source:
 _ALLOW = re.compile(r"# coding-kit: allow(?:\[([^\]]*)\])?(?: -- (\S))?")
 
 
-def _allows(text: str) -> Iterator[Allow]:
+def _decorated_lines(tree: ast.Module | None) -> dict[int, int]:
+    """Maps each decorator line to the line of the `def`/`class` beneath it."""
+    if tree is None:
+        return {}
+    found: dict[int, int] = {}
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
+            and node.decorator_list
+        ):
+            for dec in node.decorator_list:
+                found[dec.lineno] = node.lineno
+    return found
+
+
+def _allows(text: str, tree: ast.Module | None = None) -> Iterator[Allow]:
     """Reads the exceptions. One beside code covers its line, and one above covers what is below it."""
     if "# coding-kit: allow" not in text:
         return
@@ -122,6 +137,7 @@ def _allows(text: str) -> Iterator[Allow]:
         for row, column in (t.start for t in comments)
         if not lines[row - 1][:column].strip()
     }
+    decorated = _decorated_lines(tree)
     for comment in comments:
         found = _ALLOW.search(comment.string)
         if not found:
@@ -133,6 +149,9 @@ def _allows(text: str) -> Iterator[Allow]:
             # Two exceptions for one line stand on two lines above it.
             while last in alone:
                 last += 1
+            # An exception above decorators reaches the function or class beneath them.
+            if last in decorated:
+                last = max(last, decorated[last])
         yield Allow(
             line,
             column + found.start() + 1,

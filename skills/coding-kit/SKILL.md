@@ -85,8 +85,9 @@ Before calling adoption done:
 
 The templates live in the repository so it can adapt them:
 
-1. Record the `coding-kit` commit you copied from in a short comment at the top of each copied file, or in `AGENTS.md`.
-2. To upgrade, run a 3-way merge (`git merge-file local-file old-template new-template`) or read `git diff <old-sha>..<new-sha> -- <path>` in `coding-kit`, so local changes survive.
+1. Copy `kits/repo/verify/check-drift.ts` to `scripts/`, list the files that should stay the kit's in `.coding-kit.json`, and run `node scripts/check-drift.ts --kit=<folder of coding-kit> --record`. It writes the commit and a hash of each original. From then on an edit fails until an override gives its reason, and so does an override whose text is gone. [The setup](https://github.com/WolfieLeader/coding-kit/blob/main/kits/repo/README.md#know-what-you-changed-in-a-copy) has four steps.
+2. For a file that you rewrote, such as `AGENTS.md`, record the commit in a short comment at its top.
+3. To see what the kit changed since, run it with `--kit=<folder of coding-kit>`. To upgrade, run a 3-way merge (`git merge-file local-file old-template new-template`) or read `git diff <old-sha>..<new-sha> -- <path>` in `coding-kit`, so local changes survive.
 
 For skills beyond this one, see the recommended list in [`SKILLS.md`](https://github.com/WolfieLeader/coding-kit/blob/main/SKILLS.md).
 

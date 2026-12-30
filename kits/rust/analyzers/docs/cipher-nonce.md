@@ -54,7 +54,7 @@ pub fn open(cipher: &Aes256Gcm, sealed: &[u8]) -> Result<Vec<u8>, Error> {
 
 Reports a nonce or IV that is written in the code, made of zeros, a `const` or `static`, or used for two messages. A second message counts in a loop too, unless only one of the two calls can run. It reads:
 
-- `encrypt`, `encrypt_in_place` and `encrypt_in_place_detached` of the RustCrypto AEADs
+- `encrypt`, `encrypt_in_place` and `encrypt_in_place_detached` of the RustCrypto AEADs, also as `Aead::encrypt(&cipher, nonce, text)`
 - `seal_in_place_append_tag` and `seal_in_place_separate_tag` of a `LessSafeKey` of `ring`
 - `encrypt` and `encrypt_aead` of `openssl::symm`
 - a fixed IV in `Aes256CbcEnc::new(key, iv)` or `ChaCha20::new(key, nonce)`

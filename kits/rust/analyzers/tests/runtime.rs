@@ -543,8 +543,33 @@ fn passes_a_wait_with_a_reason() {
         "loop { if !ready() { sleep(WAIT).await; continue; } break; }",
         // A clock of its own.
         "tokio::time::pause(); sleep(WAIT).await; assert!(saved());",
+        // Holding a lock while a spawned task queues behind it, then releasing the lock.
+        "let guard = state.lock().await; let h = tokio::spawn(async move { work().await }); sleep(Duration::from_millis(50)).await; drop(guard); h.await.unwrap();",
+        "let guard = state.lock().await; let h = tokio::spawn(async move { work().await }); sleep(Duration::new(0, 50_000_000)).await; drop(guard); h.await.unwrap();",
+        "let lock = store.lock_store().await; let h = tokio::spawn(async move { work().await }); sleep(Duration::from_millis(50)).await; lock.release().await; h.await.unwrap();",
+        "db::query(\"BEGIN IMMEDIATE\").execute(&mut *locker).await.unwrap(); let h = tokio::spawn(async move { work().await }); sleep(Duration::from_millis(50)).await; db::query(\"COMMIT\").execute(&mut *locker).await.unwrap(); h.await.unwrap();",
+        // Observing that a spawned task is still blocked (negated is_finished).
+        "let writer = tokio::spawn(async move { work().await }); sleep(WAIT).await; let queued = !writer.is_finished(); assert!(queued);",
+        // Computed sub-millisecond jitter in a concurrency loop.
+        "for trial in 0..100u64 { work(trial); thread::sleep(Duration::from_micros(trial * 97 % 2000)); }",
     ] {
         assert_eq!(waits(body), NONE, "{body}");
+    }
+    // Fixed sub-ms sleep, unbounded multiplication, unreadable/long durations under a guard,
+    // assert before lock release, non-lock write, and positive is_finished still report.
+    for bad in [
+        "for _ in 0..10 { thread::sleep(Duration::from_micros(500)); }",
+        "for ms in 1..5u64 { thread::sleep(Duration::from_micros(ms * 1_000_000)); }",
+        "let writer = tokio::spawn(async move { work().await }); sleep(WAIT).await; let done = writer.is_finished(); assert!(done);",
+        "let guard = state.lock().await; let h = tokio::spawn(async move { work().await }); sleep(Duration::from_millis(50)).await; assert!(saved()); drop(guard); h.await.unwrap();",
+        "let guard = state.lock().await; let h = tokio::spawn(async move { work().await }); sleep(Duration::from_secs(5)).await; drop(guard); h.await.unwrap(); assert!(saved());",
+        "const WAIT: Duration = Duration::from_secs(5); let guard = state.lock().await; let h = tokio::spawn(async move { work().await }); sleep(WAIT).await; drop(guard); h.await.unwrap();",
+        "let guard = state.lock().await; let h = tokio::spawn(async move { work().await }); sleep(Duration::new(5, 0)).await; drop(guard); h.await.unwrap();",
+        "let guard = state.lock().await; let h = tokio::spawn(async move { work().await }); sleep(Duration::from_mins(1)).await; drop(guard); h.await.unwrap();",
+        "let guard = state.lock().await; let h = tokio::spawn(async move { work().await }); sleep(Duration::from_millis(5 * 1000)).await; drop(guard); h.await.unwrap();",
+        "let f = file.write(b\"hi\"); let h = tokio::spawn(async move { work().await }); sleep(Duration::from_millis(50)).await; drop(f); h.await.unwrap();",
+    ] {
+        assert_eq!(waits(bad), [1], "{bad}");
     }
 }
 
@@ -566,4 +591,354 @@ fn reads_what_a_test_file_checks() {
     );
     assert_eq!(found("test-clock", "tests/orders_e2e.rs", &code), NONE);
     assert_eq!(found("test-clock", "e2e-tests/src/orders.rs", &code), NONE);
+}
+
+// ---- blocking-in-async
+
+#[test]
+fn reports_blocking_calls_in_async() {
+    for (code, want) in [
+        (
+            "async fn load(p: &str) { let _ = std::fs::read_to_string(p); }\n",
+            [1],
+        ),
+        (
+            "use std::fs;\nasync fn load(p: &str) { let _ = fs::read(p); }\n",
+            [2],
+        ),
+        (
+            "use std::fs::File;\nasync fn open(p: &str) { let _ = File::open(p); }\n",
+            [2],
+        ),
+        (
+            "async fn wait() { std::thread::sleep(std::time::Duration::from_millis(10)); }\n",
+            [1],
+        ),
+        (
+            "use std::thread::sleep;\nasync fn wait(d: std::time::Duration) { sleep(d); }\n",
+            [2],
+        ),
+        (
+            "async fn fetch(url: &str) { let _ = reqwest::blocking::get(url); }\n",
+            [1],
+        ),
+        (
+            "use reqwest::blocking::Client;\nasync fn fetch() { let _ = Client::new(); }\n",
+            [2],
+        ),
+        (
+            "async fn run() { let _ = std::process::Command::new(\"ls\").output(); }\n",
+            [1],
+        ),
+        (
+            "use std::process::Command;\nasync fn run() {\n    let mut cmd = Command::new(\"ls\");\n    let _ = cmd.arg(\"-l\").status();\n}\n",
+            [4],
+        ),
+        (
+            "fn start() {\n    let _ = async {\n        let _ = std::fs::write(\"a\", b\"x\");\n    };\n}\n",
+            [3],
+        ),
+        (
+            "use std::fs::OpenOptions;\nasync fn open(p: &str) {\n    let _ = OpenOptions::new().read(true).open(p);\n}\n",
+            [3],
+        ),
+        (
+            "#[tokio::main]\nasync fn main() {\n    init().await;\n    let _ = std::fs::read_to_string(\"late.toml\");\n}\n",
+            [4],
+        ),
+    ] {
+        assert_eq!(found("blocking-in-async", "main.rs", code), want, "{code}");
+    }
+}
+
+#[test]
+fn passes_non_blocking_and_offloaded_calls() {
+    for code in [
+        "fn sync_load(p: &str) { let _ = std::fs::read_to_string(p); }\n",
+        "async fn async_load(p: &str) { let _ = tokio::fs::read_to_string(p).await; }\n",
+        "use tokio::fs::File;\nasync fn open(p: &str) { let _ = File::open(p).await; }\n",
+        "use tokio::process::Command;\nasync fn run() { let _ = Command::new(\"ls\").output().await; }\n",
+        "async fn wait(d: std::time::Duration) { tokio::time::sleep(d).await; }\n",
+        "async fn offloaded(p: String) {\n    let _ = tokio::task::spawn_blocking(move || std::fs::read_to_string(p)).await;\n}\n",
+        "async fn handle_offload(p: String) {\n    let _ = tokio::runtime::Handle::current().spawn_blocking(move || std::fs::read_to_string(p)).await;\n}\n",
+        "async fn joinset_offload(set: &mut JoinSet<()>, p: String) {\n    set.spawn_blocking(move || { let _ = std::fs::read_to_string(p); });\n}\n",
+        "async fn tracker_offload(tracker: &TaskTracker, p: String) {\n    tracker.spawn_blocking(move || { let _ = std::fs::read_to_string(p); });\n}\n",
+        "async fn thread_builder(p: String) {\n    let _ = std::thread::Builder::new().name(\"io\".into()).spawn(move || std::fs::read_to_string(p));\n}\n",
+        "async fn actix_block(p: String) {\n    let _ = actix_web::web::block(move || std::fs::read_to_string(p)).await;\n}\n",
+        "async fn unblock_io(p: String) {\n    let _ = blocking::unblock(move || std::fs::read_to_string(p)).await;\n}\n",
+        "async fn rayon_offload(p: String) {\n    rayon::spawn(move || { let _ = std::fs::read_to_string(p); });\n}\n",
+        "async fn rayon_pool(pool: &rayon::ThreadPool, p: String) {\n    pool.spawn(move || { let _ = std::fs::read_to_string(p); });\n}\n",
+        "async fn perms() {\n    let _ = std::fs::Permissions::from_mode(0o644);\n    let _ = std::fs::OpenOptions::new();\n}\n",
+        "#[tokio::main]\nasync fn main() {\n    let _cfg = std::fs::read_to_string(\"config.toml\");\n    serve().await;\n}\n",
+        "async fn in_place(p: &str) {\n    let _ = tokio::task::block_in_place(|| std::fs::read_to_string(p));\n}\n",
+        "async fn on_thread(p: String) {\n    let _ = std::thread::spawn(move || std::fs::read_to_string(p));\n}\n",
+        "async fn nested_sync() {\n    fn helper(p: &str) { let _ = std::fs::read(p); }\n    let _ = helper;\n}\n",
+        "#[tokio::test] async fn in_test() { let _ = std::fs::read_to_string(\"a\"); }\n",
+    ] {
+        assert_eq!(found("blocking-in-async", "main.rs", code), NONE, "{code}");
+    }
+}
+
+// ---- unbounded-channel
+
+#[test]
+fn reports_unbounded_channels() {
+    for (code, want) in [
+        (
+            "fn q() { let _ = tokio::sync::mpsc::unbounded_channel::<u8>(); }\n",
+            [1],
+        ),
+        (
+            "use tokio::sync::mpsc;\nfn q() { let _ = mpsc::unbounded_channel::<u8>(); }\n",
+            [2],
+        ),
+        (
+            "use tokio::sync::mpsc::unbounded_channel;\nfn q() { let _ = unbounded_channel::<u8>(); }\n",
+            [2],
+        ),
+        ("fn q() { let _ = flume::unbounded::<u8>(); }\n", [1]),
+        (
+            "fn q() { let _ = crossbeam_channel::unbounded::<u8>(); }\n",
+            [1],
+        ),
+        (
+            "fn q() { let _ = crossbeam::channel::unbounded::<u8>(); }\n",
+            [1],
+        ),
+        (
+            "fn q() { let _ = async_channel::unbounded::<u8>(); }\n",
+            [1],
+        ),
+        (
+            "fn q() { let _ = futures::channel::mpsc::unbounded::<u8>(); }\n",
+            [1],
+        ),
+        // Async CLI / service entrypoint using Tokio unbounded channel still reports.
+        (
+            "use clap::Parser;\n#[tokio::main]\nasync fn main() { let _ = tokio::sync::mpsc::unbounded_channel::<u8>(); }\n",
+            [3],
+        ),
+    ] {
+        assert_eq!(found("unbounded-channel", "main.rs", code), want, "{code}");
+    }
+}
+
+#[test]
+fn passes_bounded_channels() {
+    for code in [
+        "use tokio::sync::mpsc;\nfn q() { let _ = mpsc::channel::<u8>(64); }\n",
+        "fn q() { let _ = flume::bounded::<u8>(64); }\n",
+        "fn q() { let _ = crossbeam_channel::bounded::<u8>(64); }\n",
+        "fn q() { let _ = async_channel::bounded::<u8>(64); }\n",
+        "fn q(r: &Range) { let _ = r.unbounded(); }\n",
+        // Synchronous CLI binary with no async runtime or server.
+        "use clap::Parser;\nfn main() { let _ = crossbeam_channel::unbounded::<u8>(); }\n",
+        "#[test] fn in_test() { let _ = flume::unbounded::<u8>(); }\n",
+    ] {
+        assert_eq!(found("unbounded-channel", "main.rs", code), NONE, "{code}");
+    }
+}
+
+// ---- detached-spawn
+
+#[test]
+fn reports_detached_tokio_spawn() {
+    for (code, want) in [
+        (
+            "async fn f() {\n    tokio::spawn(async move { work().await });\n}\n",
+            [2],
+        ),
+        (
+            "async fn f() {\n    tokio::task::spawn(async move { work().await });\n}\n",
+            [2],
+        ),
+        (
+            "use tokio::spawn;\nasync fn f() {\n    spawn(async move { work().await });\n}\n",
+            [3],
+        ),
+    ] {
+        assert_eq!(found("detached-spawn", "main.rs", code), want, "{code}");
+    }
+}
+
+#[test]
+fn passes_tracked_and_documented_spawns() {
+    for code in [
+        "async fn f() { let handle = tokio::spawn(async move { work().await }); handle.await.ok(); }\n",
+        "async fn f(mut set: JoinSet<()>) { set.spawn(async move { work().await }); }\n",
+        "async fn f(tracker: &TaskTracker) { tracker.spawn(async move { work().await }); }\n",
+        "async fn f(handles: &mut Vec<JoinHandle<()>>) { handles.push(tokio::spawn(async move { work().await })); }\n",
+        "async fn f() -> JoinHandle<()> { tokio::spawn(async move { work().await }) }\n",
+        "async fn f() { let _ = tokio::spawn(async move { work().await }).await; }\n",
+        // Clippy's `let_underscore_future` handles `let _ = tokio::spawn(...)`; explicit `drop(...)` is Clippy-clean.
+        "async fn f() {\n    // Background supervisor cancelled by shutdown token.\n    drop(tokio::spawn(async move { supervise().await }));\n}\n",
+        "async fn f() {\n    let _ = tokio::spawn(async move { supervise().await });\n}\n",
+        "async fn supervise(token: CancellationToken) {\n    // Runs until cancellation token fires.\n    tokio::spawn(async move { run(token).await });\n}\n",
+        "#[tokio::test] async fn in_test() { tokio::spawn(async {}); }\n",
+    ] {
+        assert_eq!(found("detached-spawn", "main.rs", code), NONE, "{code}");
+    }
+}
+
+// Forms that got past a rule, and correct code that a rule refused.
+
+#[test]
+fn a_clock_stands_still_only_when_the_code_says_so() {
+    let sleep = "sleep(WAIT).await;\nassert!(saved());";
+    for (attribute, body, reported) in [
+        (
+            "tokio::test(start_paused = true)",
+            sleep.to_owned(),
+            &[][..],
+        ),
+        ("tokio::test(start_paused = false)", sleep.to_owned(), &[3]),
+        ("tokio::test", format!("time::pause(); {sleep}"), &[]),
+        ("tokio::test", format!("pause(); {sleep}"), &[]),
+        (
+            "tokio::test",
+            format!("let pause = Duration::from_secs(1); {sleep}"),
+            &[3],
+        ),
+        ("tokio::test", format!("player.pause(); {sleep}"), &[3]),
+    ] {
+        let code = format!(
+            "use std::time::Duration; use tokio::time::{{self, pause, sleep}};\n#[{attribute}] async fn saves() {{\n{body}\n}}\n"
+        );
+        assert_eq!(found("test-clock", "main.rs", &code), reported, "{code}");
+    }
+}
+
+#[test]
+fn a_wait_has_more_than_one_name() {
+    for (uses, body, reported) in [
+        ("tokio::time", "time::sleep_until(at).await;", &[3][..]),
+        ("tokio::time::*", "sleep(WAIT).await;", &[3]),
+        ("tokio::time::*", "sleep_until(at).await;", &[3]),
+        ("std::thread::*", "sleep(WAIT);", &[3]),
+        ("crate::clock::*", "sleep(WAIT).await;", &[]),
+        (
+            "tokio::time::*; use crate::clock::sleep",
+            "sleep(WAIT).await;",
+            &[],
+        ),
+        (
+            "crate::clock::sleep; use tokio::time::*",
+            "sleep(WAIT).await;",
+            &[],
+        ),
+        (
+            "tokio::time::*; async fn sleep(_: Duration) {} use crate::a",
+            "sleep(WAIT).await;",
+            &[],
+        ),
+    ] {
+        let code = format!(
+            "use {uses};\n#[tokio::test] async fn saves() {{\n{body}\nassert!(saved());\n}}\n"
+        );
+        assert_eq!(found("test-clock", "main.rs", &code), reported, "{code}");
+    }
+}
+
+#[test]
+fn a_wait_can_show_that_nothing_changed() {
+    for body in [
+        "let before = rows();\nsleep(WAIT).await;\nassert_eq!(rows(), before);",
+        "let before = rows().await;\nsleep(WAIT).await;\nassert_eq!(before, rows().await, \"no more\");",
+        "let before = rows();\nsleep(WAIT).await;\nlet after = rows();\nassert_eq!(before, after);",
+    ] {
+        assert_eq!(waits(body), NONE, "{body}");
+    }
+    for (body, line) in [
+        (
+            "let before = rows();\nsleep(WAIT).await;\nassert_eq!(rows(), before + 1);",
+            2,
+        ),
+        (
+            "let before = rows();\nsleep(WAIT).await;\nassert_ne!(rows(), before);",
+            2,
+        ),
+        (
+            "let wanted = 3;\nsleep(WAIT).await;\nassert_eq!(rows(), wanted);",
+            2,
+        ),
+        (
+            "let before = rows();\nsave();\nsleep(WAIT).await;\nassert_eq!(calls(), before);",
+            3,
+        ),
+    ] {
+        assert_eq!(waits(body), [line], "{body}");
+    }
+}
+
+#[test]
+fn a_stop_signal_has_more_than_one_name() {
+    for (code, reported) in [
+        ("fn a() { ctrlc::set_handler(stop).unwrap(); }", &[1][..]),
+        (
+            "use tokio::signal::*;\nasync fn a() { ctrl_c().await; serve(); }",
+            &[2],
+        ),
+        (
+            "use tokio::signal::*;\nasync fn a() { ctrl_c().await; unix::signal(unix::SignalKind::terminate()); }",
+            &[],
+        ),
+        // A program that a person runs in a terminal. A worker reads flags too, and an orchestrator stops it.
+        (
+            "use clap::Parser;\nasync fn a() { tokio::select! { _ = tokio::signal::ctrl_c() => {} _ = run(opt) => println!(\"done\") } }",
+            &[],
+        ),
+        (
+            "async fn a() { let to = std::env::args().nth(1); let sure = dialoguer::Confirm::new();\ntokio::signal::ctrl_c().await; }",
+            &[],
+        ),
+        (
+            "use clap::Parser;\nasync fn a() { tokio::signal::ctrl_c().await; }",
+            &[2],
+        ),
+        (
+            "use clap::Parser;\nasync fn a() { println!(\"started\"); tokio::select! { _ = tokio::signal::ctrl_c() => {} _ = consumer::run(args) => {} } }",
+            &[2],
+        ),
+        (
+            "use clap::Parser;\nasync fn a() { println!(\"started\"); tokio::select! { _ = tokio::signal::ctrl_c() => {} _ = async { loop { take(&jobs).await; } } => {} } }",
+            &[2],
+        ),
+        (
+            "use clap::Parser; use axum::Router;\nasync fn a() { tokio::signal::ctrl_c().await; }",
+            &[2],
+        ),
+        (
+            "async fn main() { work();\ntokio::signal::ctrl_c().await; }",
+            &[2],
+        ),
+    ] {
+        assert_eq!(found("stop-signal", "main.rs", code), reported, "{code}");
+    }
+}
+
+#[test]
+fn the_termination_feature_of_ctrlc_handles_sigterm() {
+    let code = "fn a() { ctrlc::set_handler(stop).unwrap(); }";
+    for (manifest, count) in [
+        ("[dependencies]\nctrlc = \"3\"\n", 1),
+        (
+            "[dependencies]\nctrlc = { version = \"3\", features = [\"termination\"] }\n",
+            0,
+        ),
+    ] {
+        let folder = Folder::new(&[("app/src/main.rs", code), ("app/Cargo.toml", manifest)]);
+        let (_, out, _) = folder.run(&[]);
+        assert_eq!(out.len(), count, "{manifest}: {out:?}");
+    }
+}
+
+#[test]
+fn a_client_of_hyper_util_sends_a_request() {
+    let make = "use hyper_util::client::legacy::Client;\nfn a() { let web = Client::builder(TokioExecutor::new()).build_http();";
+    let code = format!("{make}\nweb.get(\"http://api.example.com/\".parse()?); }}");
+    assert_eq!(found("plain-http", "main.rs", &code), [3]);
+    let code = "use hyper_util::client::legacy::Builder;\nfn a() { let web = Builder::new(TokioExecutor::new()).build(tls);\nweb.get(\"http://api.example.com/\".parse()?); }";
+    assert_eq!(found("plain-http", "main.rs", code), [3]);
+    let code = format!("{make}\nweb.get(\"http://localhost/\".parse()?); }}");
+    assert_eq!(found("plain-http", "main.rs", &code), NONE);
 }

@@ -2,6 +2,34 @@
 
 All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-kit/kits/go/analyzers`) are documented in this file. A tag `kits/go/analyzers/vX.Y.Z` releases the `## X.Y.Z` section.
 
+## Unreleased
+
+**Two new analyzers, and two that see more,** so a project that passed 0.5.0 can get new reports.
+
+### Added
+- **`queryloop`** reports a query that a loop sends for each item of a list, or for each row of another query. Send all the keys in one, or queue them in a `pgx.Batch`. SQLite, a list of three, a chunk of the keys and a statement that is tried again until it works pass.
+- **`osroot`** reports a file that a request names, opened with `os.Open` and the like, `os.OpenRoot`, `os.DirFS` or `http.ServeFile`. Open the folder with `os.OpenRoot`: what comes out of that can't leave it. It also follows a name out of a decoded body. `os.RemoveAll` is reported too where the name can be the folder itself, such as `a/..`: check that the joined path starts with the folder and a slash.
+
+### Changed
+- **`txscope`** reads an explicit `pool.Begin(ctx)` up to its `Commit` or `Rollback`, and reports a helper such as `r.debit(ctx)` that runs its query on `r.pool`. A handle that is made again from the transaction (`stmt, err = tx.Prepare(…)`) passes.
+- **`secretequal`** knows an HMAC that a function of the package returns, and what `Expose()` returns of the kit's `redacted.Secret`. It follows both through more variables, and an HMAC through conversions, encodings, `strings.ToUpper`, `strings.ToLower` and `fmt.Sprintf`, one in another.
+- **`regexloop`** reads a function that is called where it stands, `func() { … }()`, as part of the loop, and reports `if cache[id] == nil { cache[id] = regexp.MustCompile("^a$") }`, which compiles the pattern for each key.
+- **`sqltext`** reads a function that quotes or escapes a value, when the package has it. `strings.ReplaceAll(x, "'", "''")` is safe between single quotes and nowhere else, and `html.EscapeString` and `url.QueryEscape` don't make a value safe in SQL. Nor does `pq.QuoteLiteral(x)` inside another pair of quotes, an escaped text that is cut after it, or a `strings.NewReplacer` that puts a quote or a value of the caller in.
+- **`tokencheck`** asks for a comparison of the issuer and the audience: a log line that shows them is none. It reports `"none"` and `SigningMethodNone`, `ParseUnverified` after a check such as `verifyNotRevoked`, claims without an end that only went to a function that reads them, and a dropped error beside the `Valid` of another token.
+- **`httperrortext`** follows a variable that holds the error's text on one of the ways to the answer, a writer in a field (`s.w.WriteHeader(500)`), a text put in a field or a map (`p.Detail = err.Error()`), and the answers of Gin, Echo, Fiber, gRPC and Connect v1.
+- **`httpclienttimeout`** reports an `http.Transport` that sets no limit, such as one with only a `TLSClientConfig`, and a client beside another one whose request has the deadline. A client that is only copied, when each copy gets a `Timeout`, passes. So does one that stands in for a nil client, when the requests carry the caller's context.
+- **`boundedio`** counts a limit only where every way to the read has gone through it, and a middleware only for the handlers it gets, when the package shows them.
+- **`stalewrite`** takes `FOR UPDATE` for a lock only in a query that runs before the write: not in a log line, nor in a comment in the SQL.
+- **`failopen`** reads `nil != err`, and a named result that is set to `true` before a bare `return`.
+- **`pooledsession`** reads the statements of a `pgx.Batch` and of `Prepare`.
+- **`txscope`** reads generic helpers whose callback gets the transaction.
+- **`slogsafe`** knows bodies that `encoding/json/v2` and the kit's `validate` decoded.
+- **`secretequal`** passes the same field of two values of one type, which asks whether it changed: `cluster.Token != updated.Token`. A password, a name such as `req` or `given`, and a value that was decoded or built from a request are still reported.
+- **`jsonv2omitempty`** passes a struct with a `toml` or `yaml` tag that its package never encodes, and an exported struct under `internal/` that is named as an input, such as `ResetRequest`, and that its package neither fills in nor encodes.
+
+### Removed
+- **`sqlrowserr`** no longer runs in `coding-kit`: `rowserrcheck` of `golangci-lint` finds the same and reads `pgx` too. Without `golangci-lint`, run the [pass of `golang.org/x/tools`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/sqlrowserr) by itself.
+
 ## 0.5.0
 
 **Three new analyzers, and more code is read,** so a project that passed 0.4.2 can get new reports.

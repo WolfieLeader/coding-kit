@@ -48,6 +48,11 @@ pub const RULES: &[Rule] = &[
         says: "a setting or a lock that stays on a connection of the pool",
         check: pooled_session,
     },
+    Rule {
+        name: "query-in-loop",
+        says: "a database query run inside a loop (N+1)",
+        check: query_in_loop,
+    },
 ];
 
 // ---------------------------------------------------------------------------------------------------------
@@ -415,6 +420,8 @@ fn asks_for_no_row(tokens: &[Token], start: usize, depth: isize) -> bool {
 /// An UPDATE or a DELETE in a statement: what stands after its table.
 struct Write<'t> {
     is_update: bool,
+    is_temp: bool,
+    table: &'t str,
     depth: isize,
     rest: &'t [Token],
 }
@@ -444,10 +451,15 @@ fn writes(tokens: &[Token]) -> Vec<Write<'_>> {
         if !at(tokens, table).is_name() || at(tokens, table).is_word(&["SET"]) {
             return None;
         }
+        let first_name = at(tokens, table).text.as_str();
+        let mut has_schema = false;
         let mut start = table + 1;
         while at(tokens, start).is_sign(&["."]) {
+            has_schema = true;
             start += 2;
         }
+        let name = start - 1;
+        let is_temp = has_schema && matches!(first_name, "TEMP" | "PG_TEMP");
         if at(tokens, start).is_word(&["AS"]) {
             start += 1;
         }
@@ -464,6 +476,8 @@ fn writes(tokens: &[Token]) -> Vec<Write<'_>> {
             .unwrap_or(tokens.len());
         Some(Write {
             is_update,
+            is_temp,
+            table: &at(tokens, name).text,
             depth: token.depth,
             rest: &tokens[start..end],
         })
@@ -471,15 +485,17 @@ fn writes(tokens: &[Token]) -> Vec<Write<'_>> {
     tokens.iter().enumerate().filter_map(read).collect()
 }
 
-/// Whether a statement has a write with no WHERE. A part that the code puts there may be one.
+/// Whether a statement has a write with no WHERE. A part that the code puts there may be one, and a bound value such
+/// as `$1` can't be.
 fn changes_every_row(tokens: &[Token]) -> bool {
     writes(tokens).iter().any(|write| {
-        !write.rest.iter().enumerate().any(|(i, token)| {
-            let is_value =
-                before(write.rest, i).is_sign(&["=", "+", "-", "*", "/", "|", "::", "<", ">"]);
-            token.depth == write.depth
-                && (token.is_word(&["WHERE", "LIMIT"]) || token.is_part() && !is_value)
-        })
+        !write.is_temp
+            && !write.rest.iter().enumerate().any(|(i, token)| {
+                let is_value =
+                    before(write.rest, i).is_sign(&["=", "+", "-", "*", "/", "|", "::", "<", ">"]);
+                token.depth == write.depth
+                    && (token.is_word(&["WHERE", "LIMIT"]) || token.sort == Sort::Hole && !is_value)
+            })
     })
 }
 
@@ -1759,10 +1775,18 @@ impl Names<'_> {
 /// Whether a file sets a database up: a migration, or a program that seeds it.
 fn is_setup(path: &str) -> bool {
     #[rustfmt::skip]
-    const SETUP: &[&str] = &["migration", "migrations", "migrate", "migrator", "setup", "bootstrap", "seed", "seeds"];
+    const SETUP: &[&str] = &["migration", "migrations", "migrate", "migrator", "setup", "schema_setup", "bootstrap", "seed", "seeds"];
+    // Inside a longer name of a folder these still say it, and "setup" doesn't: `db_migrations`, `account_setup`.
+    const IN_A_NAME: &[&str] = &["migration", "migrations", "migrator", "seed", "seeds"];
     let path = Path::new(path);
     let folders = path.parent().into_iter().flat_map(Path::components);
-    let folders = folders.map(|one| one.as_os_str().to_string_lossy().into_owned());
+    let folders = folders.flat_map(|one| {
+        let name = one.as_os_str().to_string_lossy().into_owned();
+        let mut parts = words(&name);
+        parts.retain(|word| IN_A_NAME.contains(&word.as_str()));
+        parts.push(name);
+        parts
+    });
     let stem = path.file_stem().map(|stem| words(&stem.to_string_lossy()));
     folders
         .chain(stem.into_iter().flatten())
@@ -1842,6 +1866,15 @@ fn write_needs_where(source: &Source) -> Vec<Report> {
     let mut all = all_names(&functions, &module);
     all.retain(|names| !names.means_every_row());
     let mut found = wrong_texts(&module, &all, changes_every_row, WRITE);
+    let refills: Vec<Report> = all.iter().flat_map(|names| names.refills(WRITE)).collect();
+    found.retain(|report| !refills.contains(report));
+    let has_dsl = |name: &str| {
+        source.text.contains("dsl::*")
+            || source
+                .imports
+                .get(name)
+                .is_some_and(|path| path.contains("dsl::"))
+    };
     for names in &all {
         let runs = names.chains.iter().filter(|chain| {
             chain
@@ -1849,7 +1882,7 @@ fn write_needs_where(source: &Source) -> Vec<Report> {
                 .iter()
                 .any(|one| EXECUTES.contains(&one.name.as_str()) && !one.given.is_empty())
         });
-        let writes = runs.filter_map(|chain| names.bare_write(chain));
+        let writes = runs.filter_map(|chain| names.bare_write(chain, &has_dsl));
         found.extend(writes.map(|span| Report::at(span, WRITE)));
     }
     found
@@ -1858,24 +1891,136 @@ fn write_needs_where(source: &Source) -> Vec<Report> {
 impl Names<'_> {
     /// Whether a function has every row in its name, and gets nothing that says which: `delete_all(pool)`.
     fn means_every_row(&self) -> bool {
-        words(&self.function.name).iter().any(|word| word == "all")
+        const WHOLE_TABLE: &[&str] = &["all", "truncate", "purge", "wipe", "rebuild"];
+        words(&self.function.name)
+            .iter()
+            .any(|word| WHOLE_TABLE.contains(&word.as_str()))
             && self
                 .parameters
                 .iter()
                 .all(|(name, kind)| kind.or_else(|| named_kind(name)).is_some())
     }
 
+    /// What would be reported for each DELETE of a table that the same transaction then fills again.
+    ///
+    /// The new rows come one after another from a loop, or all at once from `push_values`. When they get a parameter
+    /// that is no list, such as the ID of one user, that is what the DELETE should have asked for.
+    fn refills(&self, message: &str) -> Vec<Report> {
+        let queries = self.queries();
+        let is_in_transaction = |query: &Query| {
+            query
+                .runs_on
+                .as_ref()
+                .is_some_and(|chain| self.kind(chain) == Some(Kind::Transaction))
+        };
+        let inputs = self.function.signature.inputs.iter();
+        let single: HashSet<String> = inputs
+            .filter_map(|input| match input {
+                FnArg::Typed(input) => Some(single_names(&input.pat, &input.ty)),
+                FnArg::Receiver(_) => None,
+            })
+            .flatten()
+            .collect();
+        let mut loops = Loops::default();
+        loops.visit_block(self.function.body);
+        let is_free = |value: &Expr| !self.is_of_one(value, &single, &loops.lists, &mut Vec::new());
+        // Each text that fills a table, and where the filling starts.
+        let mut fills: Vec<(Text, Range<usize>)> = Vec::new();
+        for query in &queries {
+            let place = query.span.byte_range();
+            if is_in_transaction(query) && query.values.iter().all(is_free) {
+                let around = loops
+                    .whole
+                    .iter()
+                    .filter(|one| one.start <= place.start && place.end <= one.end);
+                fills
+                    .extend(around.flat_map(|one| {
+                        query.texts.iter().map(|text| (text.clone(), one.clone()))
+                    }));
+            }
+        }
+        for chain in &self.chains {
+            let given = chain.methods.iter().find(|one| one.name == "push_values");
+            if given.is_some_and(|one| one.given.first().is_some_and(is_free)) {
+                let texts = self.texts(&chain.root).into_iter();
+                fills.extend(texts.map(|text| (text, place(&chain.root))));
+            }
+        }
+        let filled: Vec<(String, usize)> = fills
+            .iter()
+            .flat_map(|(text, place)| {
+                let tables = statements(&text.text).into_iter();
+                tables
+                    .filter_map(|tokens| inserts_into(&tokens))
+                    .map(|table| (table, place.start))
+            })
+            .collect();
+        let empties = |tokens: &Vec<Token>, end: usize| {
+            let writes = writes(tokens);
+            !writes.is_empty()
+                && writes.iter().all(|write| {
+                    !write.is_update
+                        && filled
+                            .iter()
+                            .any(|(table, start)| table == write.table && end <= *start)
+                })
+        };
+        queries
+            .iter()
+            .filter(|query| is_in_transaction(query))
+            .flat_map(|query| {
+                let end = query.span.byte_range().end;
+                query.texts.iter().filter(move |text| {
+                    statements(&text.text)
+                        .iter()
+                        .all(|tokens| empties(tokens, end))
+                })
+            })
+            .map(|text| Report::at(text.span, message))
+            .collect()
+    }
+
+    /// Whether a value comes from a parameter that is no list, also through variables: `let user_id = user.id;`.
+    /// What a loop gives is one of its list.
+    fn is_of_one(
+        &self,
+        value: &Expr,
+        single: &HashSet<String>,
+        lists: &[Range<usize>],
+        seen: &mut Vec<Range<usize>>,
+    ) -> bool {
+        let used = place(value);
+        if seen.contains(&used) {
+            return false;
+        }
+        seen.push(used.clone());
+        reads(value).iter().any(|name| {
+            let given = self.reach(name, &used);
+            let is_parameter = !given.iter().any(|one| one.how == How::Is);
+            is_parameter && single.contains(name)
+                || given.iter().any(|one| {
+                    !lists.contains(&one.place) && self.is_of_one(&one.value, single, lists, seen)
+                })
+        })
+    }
+
     /// The `User::delete_many()` or `diesel::delete(users::table)` of a chain with no filter, or with one that can be
     /// left out.
-    fn bare_write(&self, chain: &Chain) -> Option<Span> {
+    fn bare_write(&self, chain: &Chain, has_dsl: &dyn Fn(&str) -> bool) -> Option<Span> {
         if self.has_filter(chain) {
             return None;
         }
         if let Some((path, given)) = chain.function() {
-            let is_table = |one: &Expr| matches!(inner(one), Expr::Path(path) if path.path.segments.last().is_some_and(|last| last.ident == "table"));
-            let is_bare = match path.last()?.as_str() {
+            let last = path.last()?.as_str();
+            let is_table = matches!(
+                given.first().map(inner),
+                Some(Expr::Path(path)) if path.path.segments.last().is_some_and(|one| one.ident == "table")
+                    // `use schema::users::dsl::*;`, and no name that this function gives to something else
+                    || path.path.get_ident().map(name_of).is_some_and(|name| has_dsl(&name) && !self.is_own(&name))
+            );
+            let is_bare = match last {
                 "delete_many" | "update_many" => given.is_empty(),
-                "delete" | "update" => given.len() == 1 && is_table(&given[0]),
+                "delete" | "update" => given.len() == 1 && is_table,
                 _ => false,
             };
             return is_bare.then(|| chain.root.span());
@@ -1887,12 +2032,26 @@ impl Names<'_> {
             let value = Chain::new(&given.value);
             if given.how == How::Is {
                 // A value that names itself is one that changes.
-                found = found.or_else(|| self.bare_write(&value));
+                found = found.or_else(|| self.bare_write(&value, has_dsl));
             } else if self.has_filter(&value) && self.always(given, &name, &used) {
                 return None;
             }
         }
         found
+    }
+
+    /// Whether a name is a parameter or a variable of this function.
+    fn is_own(&self, name: &str) -> bool {
+        struct Own<'n>(&'n str, bool);
+        impl Visit<'_> for Own<'_> {
+            fn visit_pat_ident(&mut self, node: &PatIdent) {
+                self.1 |= node.ident == self.0;
+                visit::visit_pat_ident(self, node);
+            }
+        }
+        let mut own = Own(name, self.parameters.contains_key(name));
+        own.visit_block(self.function.body);
+        own.1
     }
 
     fn has_filter(&self, chain: &Chain) -> bool {
@@ -1928,6 +2087,98 @@ impl Names<'_> {
                         .all(|one| one.name != "add_option");
                 is_added && self.always(one, &name, &place(node))
             })
+    }
+}
+
+/// The table that an INSERT fills.
+fn inserts_into(tokens: &[Token]) -> Option<String> {
+    let into = tokens.iter().position(|token| token.is_word(&["INTO"]))?;
+    if !tokens[..into]
+        .iter()
+        .any(|token| token.is_word(&["INSERT", "REPLACE"]))
+    {
+        return None;
+    }
+    let mut table = into + 1;
+    while at(tokens, table + 1).is_sign(&["."]) {
+        table += 2;
+    }
+    let table = at(tokens, table);
+    matches!(table.sort, Sort::Word | Sort::Name).then(|| table.text.clone())
+}
+
+/// The names that a parameter gives to one value, and not to a list or to a connection: the `user_id` of
+/// `Json((user_id, names)): Json<(i64, Vec<String>)>`.
+fn single_names(pattern: &Pat, kind: &Type) -> Vec<String> {
+    match (pattern, kind) {
+        (Pat::Reference(pattern), Type::Reference(kind)) => {
+            return single_names(&pattern.pat, &kind.elem);
+        }
+        (Pat::Tuple(pattern), Type::Tuple(kind)) if pattern.elems.len() == kind.elems.len() => {
+            let parts = pattern.elems.iter().zip(&kind.elems);
+            return parts
+                .flat_map(|(pattern, kind)| single_names(pattern, kind))
+                .collect();
+        }
+        (Pat::TupleStruct(pattern), Type::Path(kind)) if pattern.elems.len() == 1 => {
+            if let Some(last) = kind.path.segments.last()
+                && let syn::PathArguments::AngleBracketed(given) = &last.arguments
+                && let Some(syn::GenericArgument::Type(kind)) = given.args.first()
+                && given.args.len() == 1
+            {
+                return single_names(&pattern.elems[0], kind);
+            }
+        }
+        _ => {}
+    }
+    if is_list(kind) || type_kind(kind).is_some() {
+        return Vec::new();
+    }
+    let mut names = pattern_names(pattern);
+    names.retain(|name| named_kind(name).is_none());
+    names
+}
+
+/// Whether a type holds many values: `Vec<Tag>`, `&[Tag]` or `impl Iterator<Item = Tag>`.
+fn is_list(node: &Type) -> bool {
+    struct Lists(bool);
+    impl Visit<'_> for Lists {
+        fn visit_path_segment(&mut self, node: &syn::PathSegment) {
+            #[rustfmt::skip]
+            const LISTS: &[&str] = &[
+                "Vec", "VecDeque", "HashMap", "HashSet", "BTreeMap", "BTreeSet", "IndexMap", "Iterator", "IntoIterator",
+                "Stream",
+            ];
+            self.0 |= LISTS.contains(&name_of(&node.ident).as_str());
+            visit::visit_path_segment(self, node);
+        }
+
+        fn visit_type_slice(&mut self, _: &syn::TypeSlice) {
+            self.0 = true;
+        }
+    }
+    let mut lists = Lists(false);
+    lists.visit_type(node);
+    lists.0
+}
+
+/// Where each loop of a function starts and ends.
+#[derive(Default)]
+struct Loops {
+    whole: Vec<Range<usize>>,
+    /// The `names` of each `for name in names`.
+    lists: Vec<Range<usize>>,
+}
+
+impl Visit<'_> for Loops {
+    fn visit_expr(&mut self, node: &Expr) {
+        if matches!(node, Expr::ForLoop(_) | Expr::While(_) | Expr::Loop(_)) {
+            self.whole.push(place(node));
+        }
+        if let Expr::ForLoop(node) = node {
+            self.lists.push(place(&node.expr));
+        }
+        visit::visit_expr(self, node);
     }
 }
 
@@ -2605,4 +2856,272 @@ impl Transaction<'_> {
             Kind::Transaction => None,
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// query-in-loop
+// ---------------------------------------------------------------------------------------------------------
+
+const QUERY_IN_LOOP: &str = "running a database query inside a loop causes N+1 round trips: \
+                             batch with ANY($1)/UNNEST, QueryBuilder::push_values, or .chunks(...)";
+
+fn is_tiny_literal_iter(expr: &Expr) -> bool {
+    match inner(expr) {
+        Expr::Array(arr) => arr.elems.len() <= 4,
+        Expr::Range(range) => {
+            let start = range.start.as_deref().and_then(small_uint).unwrap_or(0);
+            let end = range.end.as_deref().and_then(small_uint);
+            end.is_some_and(|e| e.saturating_sub(start) <= 4)
+        }
+        _ => false,
+    }
+}
+
+fn small_uint(expr: &Expr) -> Option<u64> {
+    match inner(expr) {
+        Expr::Lit(lit) => match &lit.lit {
+            Lit::Int(n) => n.base10_parse::<u64>().ok(),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn is_chunked_loop(for_loop: &syn::ExprForLoop) -> bool {
+    let pat_batch = pattern_names(&for_loop.pat).iter().any(|name| {
+        words(name)
+            .iter()
+            .any(|w| matches!(w.as_str(), "chunk" | "batch"))
+    });
+    if pat_batch {
+        return true;
+    }
+    let iter_chain = Chain::new(&for_loop.expr);
+    iter_chain.methods.iter().any(|m| {
+        matches!(
+            m.name.as_str(),
+            "chunks" | "chunks_exact" | "rchunks" | "rchunks_exact" | "array_chunks"
+        )
+    }) || key(&for_loop.expr).is_some_and(|name| {
+        words(&name)
+            .iter()
+            .any(|w| matches!(w.as_str(), "chunks" | "batches"))
+    })
+}
+
+fn has_batch_comment(lines: &[&str], loop_line_1: usize) -> bool {
+    let idx = loop_line_1.saturating_sub(1);
+    let start = idx.saturating_sub(2);
+    lines[start..=idx.min(lines.len().saturating_sub(1))]
+        .iter()
+        .any(|line| {
+            let lower = line.to_lowercase();
+            lower.contains("//")
+                && [
+                    "batch",
+                    "chunk",
+                    "bulk",
+                    "prepared",
+                    "transaction",
+                    "pipeline",
+                ]
+                .iter()
+                .any(|word| lower.contains(word))
+        })
+}
+
+fn is_retry_match(node: &syn::ExprMatch) -> bool {
+    node.arms.iter().any(|arm| {
+        let is_ok = matches!(&arm.pat, Pat::TupleStruct(p) if p.path.segments.last().is_some_and(|s| s.ident == "Ok"));
+        is_ok && is_leaving(&arm.body)
+    })
+}
+
+fn is_db_query_expr(expr: &Expr, names: &Names<'_>) -> bool {
+    let chain = Chain::new(expr);
+    // `sqlx::query(...)` / `sqlx::query_as(...)` / `sqlx::query!(...)` / `query!(...)`
+    let has_made = made_query(&chain.root).is_some();
+    let has_exec = chain
+        .methods
+        .iter()
+        .any(|m| EXECUTES.contains(&m.name.as_str()));
+    if has_made && has_exec {
+        return true;
+    }
+    // `conn.execute("DELETE ...", ...)` / `tx.execute(...)` / `pool.fetch_one(...)`
+    chain.methods.iter().any(|m| {
+        if !RUNS.contains(&m.name.as_str()) {
+            return false;
+        }
+        let runs_on_db = names.kind(&chain.up_to(0)).is_some();
+        let has_sql = m
+            .given
+            .first()
+            .and_then(literal)
+            .is_some_and(|t| starts_as_query(&t));
+        runs_on_db && has_sql
+    })
+}
+
+fn uses_transaction_handle(expr: &Expr, names: &Names<'_>) -> bool {
+    let chain = Chain::new(expr);
+    if names.kind(&chain.up_to(0)) == Some(Kind::Transaction) {
+        return true;
+    }
+    chain.methods.iter().any(|m| {
+        EXECUTES.contains(&m.name.as_str())
+            && m.given
+                .first()
+                .is_some_and(|arg| names.kind(&Chain::new(arg)) == Some(Kind::Transaction))
+    })
+}
+
+fn expr_uses_any(expr: &Expr, wanted: &HashSet<String>) -> bool {
+    fn tokens_use_any(stream: proc_macro2::TokenStream, wanted: &HashSet<String>) -> bool {
+        stream.into_iter().any(|tt| match tt {
+            proc_macro2::TokenTree::Ident(id) => wanted.contains(&name_of(&id)),
+            proc_macro2::TokenTree::Group(g) => tokens_use_any(g.stream(), wanted),
+            _ => false,
+        })
+    }
+    !wanted.is_empty() && tokens_use_any(quote::ToTokens::to_token_stream(expr), wanted)
+}
+
+fn query_uses_loop_var(expr: &Expr, loop_vars: &HashSet<String>) -> bool {
+    if loop_vars.is_empty() {
+        return false;
+    }
+    let chain = Chain::new(expr);
+    if let Expr::Macro(m) = inner(&chain.root)
+        && macros::expressions(&m.mac)
+            .iter()
+            .skip(1)
+            .any(|arg| expr_uses_any(arg, loop_vars))
+    {
+        return true;
+    }
+    chain.methods.iter().any(|m| {
+        if m.name == "bind" {
+            return m.given.iter().any(|arg| expr_uses_any(arg, loop_vars));
+        }
+        if RUNS.contains(&m.name.as_str()) {
+            return m
+                .given
+                .iter()
+                .skip(1)
+                .any(|arg| expr_uses_any(arg, loop_vars));
+        }
+        false
+    })
+}
+
+fn query_in_loop(source: &Source) -> Vec<Report> {
+    if source.is_test || is_setup(&source.path) || !source.text.contains("for ") {
+        return Vec::new();
+    }
+    let lines: Vec<&str> = source.text.lines().collect();
+    let (functions, module) = (functions(&source.file), Module::new(source));
+    let mut found = Vec::new();
+    for names in all_names(&functions, &module) {
+        struct LoopQueries<'a> {
+            names: &'a Names<'a>,
+            lines: &'a [&'a str],
+            loop_vars: Vec<HashSet<String>>,
+            has_batch_note: bool,
+            in_retry: bool,
+            found: Vec<Report>,
+        }
+        impl LoopQueries<'_> {
+            fn active_vars(&self) -> HashSet<String> {
+                self.loop_vars
+                    .iter()
+                    .flat_map(|set| set.iter().cloned())
+                    .collect()
+            }
+        }
+        impl Visit<'_> for LoopQueries<'_> {
+            fn visit_local(&mut self, node: &Local) {
+                if let Some(init) = &node.init
+                    && !self.loop_vars.is_empty()
+                {
+                    let active = self.active_vars();
+                    let derived = expr_uses_any(&init.expr, &active);
+                    if let Some(top) = self.loop_vars.last_mut() {
+                        for name in pattern_names(&node.pat) {
+                            if derived {
+                                top.insert(name);
+                            } else {
+                                top.remove(&name);
+                            }
+                        }
+                    }
+                }
+                visit::visit_local(self, node);
+            }
+
+            fn visit_expr(&mut self, node: &Expr) {
+                match node {
+                    Expr::ForLoop(for_loop) => {
+                        if is_tiny_literal_iter(&for_loop.expr) || is_chunked_loop(for_loop) {
+                            // Exempt only this outer loop's binding; nested loops inside its body are still checked.
+                            self.visit_block(&for_loop.body);
+                            return;
+                        }
+                        let bound: HashSet<String> = pattern_names(&for_loop.pat)
+                            .into_iter()
+                            .filter(|name| name != "_")
+                            .collect();
+                        let was_batch = self.has_batch_note;
+                        self.loop_vars.push(bound);
+                        self.has_batch_note |=
+                            has_batch_comment(self.lines, for_loop.span().start().line);
+                        self.visit_block(&for_loop.body);
+                        self.loop_vars.pop();
+                        self.has_batch_note = was_batch;
+                        return;
+                    }
+                    Expr::Match(m) if !self.loop_vars.is_empty() && is_retry_match(m) => {
+                        let was_retry = self.in_retry;
+                        self.in_retry = true;
+                        visit::visit_expr_match(self, m);
+                        self.in_retry = was_retry;
+                        return;
+                    }
+                    Expr::MethodCall(_) | Expr::Call(_)
+                        if !self.loop_vars.is_empty() && !self.in_retry =>
+                    {
+                        if is_db_query_expr(node, self.names) {
+                            let active = self.active_vars();
+                            if query_uses_loop_var(node, &active)
+                                && !(self.has_batch_note
+                                    && uses_transaction_handle(node, self.names))
+                            {
+                                self.found.push(Report::at(node.span(), QUERY_IN_LOOP));
+                            }
+                            // Stop descending into this chain so we report once per query.
+                            return;
+                        }
+                    }
+                    Expr::Closure(_) => return,
+                    _ => {}
+                }
+                visit::visit_expr(self, node);
+            }
+
+            fn visit_item_fn(&mut self, _: &ItemFn) {}
+            fn visit_item_impl(&mut self, _: &ItemImpl) {}
+            fn visit_item_mod(&mut self, _: &ItemMod) {}
+        }
+        let mut visitor = LoopQueries {
+            names: &names,
+            lines: &lines,
+            loop_vars: Vec::new(),
+            has_batch_note: false,
+            in_retry: false,
+            found: Vec::new(),
+        };
+        visitor.visit_block(names.function.body);
+        found.extend(visitor.found);
+    }
+    found
 }

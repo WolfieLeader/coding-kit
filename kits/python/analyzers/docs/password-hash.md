@@ -54,7 +54,7 @@ Reports a password, passphrase, PIN or passcode that goes into MD5, SHA-1, SHA-2
 
 These pass:
 
-- a digest that then goes into Argon2, scrypt, bcrypt or PBKDF2
+- a digest that then goes into Argon2, scrypt, bcrypt or PBKDF2, also through an object of `argon2`, `pwdlib` or `passlib`: `PasswordHasher().hash(digest)`
 - a random token, a file or a cache key
 - a password that belongs to the program, such as `db_password`
 - SHA-1 for a lookup in Pwned Passwords

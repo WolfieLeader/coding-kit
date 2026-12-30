@@ -201,14 +201,19 @@ func Allowed(ctx context.Context, conn *pgx.Conn, order string) (pgx.Rows, error
 
 func escape(name string) string {
 	var b strings.Builder
+	b.WriteByte('"')
 	for _, r := range name {
-		b.WriteString(strconv.QuoteRune(r) + name)
+		if r == '"' {
+			b.WriteRune(r)
+		}
+		b.WriteRune(r)
 	}
+	b.WriteByte('"')
 
 	return b.String()
 }
 
-func Escaped(ctx context.Context, conn *pgx.Conn, table, order, quotedColumn string) (pgx.Rows, error) {
+func Escaped(ctx context.Context, conn *pgx.Conn, table, order, quotedColumn string) (pgx.Rows, error) { // want Escaped:"4 true"
 	table = escape(table)
 
 	return conn.Query(ctx, "SELECT "+quotedColumn+", "+escape("id")+" FROM "+table+" ORDER BY "+escape(order))
@@ -260,4 +265,16 @@ func Theirs(ctx context.Context, conn *pgx.Conn, text string) (pgx.Rows, error) 
 	node := store.Parse(text)
 
 	return conn.Query(ctx, "SELECT id FROM users WHERE state IN ('"+strings.Join(store.States(), "', '")+"') "+node.Op+" name = $1", node.Term)
+}
+
+// A verb with a number names its argument.
+func Numbered(ctx context.Context, conn *pgx.Conn, table named) (pgx.Rows, error) {
+	return conn.Query(ctx, fmt.Sprintf("SELECT '%[2]s', id -- don't stop\n FROM %[1]s WHERE state = '%[2]s'", table.Name(), "active"))
+}
+
+var literal = strings.NewReplacer("\x00", "", `'`, `''`)
+
+// The replacer escapes each quote of the text.
+func ByReplacer(ctx context.Context, conn *pgx.Conn, name string) (pgx.Rows, error) {
+	return conn.Query(ctx, "SELECT id FROM users WHERE name = '"+literal.Replace(name)+"'")
 }

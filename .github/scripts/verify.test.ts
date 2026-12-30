@@ -203,21 +203,10 @@ describe("selectSteps", () => {
     }
   });
 
-  // analysistest loads real packages from source, which -race makes about four times slower. TestStrangeCode runs
-  // every analyzer, so it alone keeps the race detector there.
   it.each([
-    [
-      "kits/go/analyzers",
-      [
-        "test -race -count=1 -run ^TestStrangeCode$ .",
-        expect.stringMatching(/^test (?:-p \d+ )?-count=1 -coverpkg=\.\/\.\.\. -coverprofile=\S+ \.\/\.\.\.$/),
-      ],
-    ],
-    [
-      "kits/go/validate",
-      [expect.stringMatching(/^test (?:-p \d+ )?-race -count=1 -coverpkg=\.\/\.\.\. -coverprofile=\S+ \.\/\.\.\.$/)],
-    ],
-  ])("runs the tests of %s for data races and for coverage", (module, commands) => {
+    ["kits/go/analyzers", "-run ^TestStrangeCode$ ."],
+    ["kits/go/validate", "-skip ^(TestMemory.*|TestLargeDocuments)$ ./..."],
+  ])("runs the tests of %s for data races and for coverage", (module, raced) => {
     const step = selectSteps(undefined).find(({ name }) => name === `go test (${module})`);
     const dir = mkdtempSync(join(tmpdir(), "race-"));
     try {
@@ -229,7 +218,13 @@ describe("selectSteps", () => {
       );
       const env = { ...process.env, PATH: `${dir}:${String(process.env["PATH"])}` };
       expect(spawnSync("sh", [...(step?.args ?? [])], { env }).status).toBe(0);
-      expect(readFileSync(log, "utf8").trim().split("\n")).toEqual(commands);
+      const [race, cover, ...more] = readFileSync(log, "utf8")
+        .trim()
+        .replaceAll(/-p \d+ /g, "")
+        .split("\n");
+      expect(race).toBe(`test -race -count=1 ${raced}`);
+      expect(cover).toMatch(/^test -count=1 -coverpkg=\.\/\.\.\. -coverprofile=\S+ \.\/\.\.\.$/);
+      expect(more).toEqual([]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

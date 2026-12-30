@@ -130,7 +130,7 @@ From `checks.yaml`. Each of these linters runs many checks, and each check is de
 | --- | ---: | ---: |
 | `gocritic` | 38 | 70 |
 | `godoclint` | 1 | 8 |
-| `gosec` | 57 | 5 |
+| `gosec` | 56 | 6 |
 | `govet` | 40 | 6 |
 | `modernize` | 25 | 1 |
 | `revive` | 4 | 101 |
@@ -169,7 +169,7 @@ From `checks.yaml`. Each of these linters runs many checks, and each check is de
 
 | Decision | Checks | Why |
 | --- | --- | --- |
-| on | `G102`, `G103`, `G106`, `G107`, `G108`, `G109`, `G110`, `G111`, `G112`, `G113`, `G114`, `G117`, `G118`, `G119`, `G120`, `G121`, `G122`, `G123`, `G124`, `G125` | Unsafe calls, servers without timeouts, URL path traversal, and contexts that are dropped. |
+| on | `G102`, `G103`, `G106`, `G107`, `G108`, `G109`, `G110`, `G111`, `G112`, `G113`, `G114`, `G117`, `G118`, `G119`, `G121`, `G122`, `G123`, `G124`, `G125` | Unsafe calls, servers without timeouts, archives unpacked with no limit, URL path traversal, and contexts that are dropped. |
 | on | `G201`, `G202`, `G203`, `G204` | Injection: SQL built from strings, templates fed unescaped data, commands built from input. |
 | on | `G301`, `G302`, `G303`, `G305`, `G306`, `G307` | Files: permissions wider than settings.yaml allows, temporary files at a guessable path, archives that write outside their folder. |
 | on | `G401`, `G402`, `G403`, `G404`, `G405`, `G406`, `G407`, `G408` | Cryptography: broken hashes and ciphers, short keys, a weak source of random numbers, bad TLS settings. |
@@ -178,6 +178,7 @@ From `checks.yaml`. Each of these linters runs many checks, and each check is de
 | on | `G701`, `G702`, `G703`, `G704`, `G705`, `G706`, `G707`, `G708`, `G709`, `G710` | Taint analysis: data from a request that reaches a query, a command, a path, a log or a response. |
 | off | `G101` | betterleaks owns secrets in the code. G101 goes by the name of a variable too, and reports an address such as tokenURL = "https://auth.example.com/oauth/token". |
 | off | `G104` | errcheck owns unchecked errors, with the kit's one list of calls whose error may be dropped. |
+| off | `G120` | boundedio, of the kit's analyzers, owns a body that is read with no limit. It also knows http.MaxBytesHandler, io.ReadAll, encoding/json/v2 and FormFile. |
 | off | `G116` | bidichk owns bidirectional control characters. |
 | off | `G115` | It reports every integer conversion that could overflow, and most it reports cannot: the bound is checked a line above, or the truncation is the point, as in byte(n>>8); lnd, Cosmos SDK, celestia-node and thornode turn it off (atlases/go-lint/recurring-checks.md). gocritic truncateCmp reports the comparison that goes wrong. |
 | off | `G304` | It reports every file opened from a variable, such as a config path the operator gave, and its usual fix, filepath.Clean, adds no safety; G703 reports a path built from request data. |

@@ -920,13 +920,13 @@ export function walkAst(root: AstNode | null | undefined, visit: (node: AstNode)
   if (root === null || root === undefined) return;
   if (visit(root) === false) return;
 
-  for (const [key, value] of Object.entries(root)) {
-    if (SKIP_WALK_KEYS.has(key) || value === null || value === undefined) continue;
+  // `Object.entries` would make a pair of each field, and rules walk millions of nodes.
+  for (const key of Object.keys(root)) {
+    if (SKIP_WALK_KEYS.has(key)) continue;
+    const value: unknown = Reflect.get(root, key);
     if (Array.isArray(value)) {
       for (const item of value) {
-        if (isAstNode(item)) {
-          walkAst(item, visit);
-        }
+        if (isAstNode(item)) walkAst(item, visit);
       }
     } else if (isAstNode(value)) {
       walkAst(value, visit);

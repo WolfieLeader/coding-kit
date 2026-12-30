@@ -21,6 +21,11 @@ type value struct {
 	result         int
 	of             *types.Var
 	joined, filled bool
+
+	// format and verb say where fmt.Fprintf writes expr: at that verb of the format.
+	format ast.Expr
+	verb   int
+	open   byte // the quote that another package puts around it
 }
 
 // span is the code that relies on a check. The value counts as ours in it, with
@@ -296,8 +301,10 @@ func (c *checker) assign(n *ast.AssignStmt) {
 
 	switch from := ast.Unparen(n.Rhs[0]).(type) {
 	case *ast.CallExpr:
-		if fn := typeutil.CalleeFunc(c.pass.TypesInfo, from); fn != nil && makesSafe(fn) {
-			c.check(n.Lhs[0], c.since(n.End())) // the variable now holds the quoted name
+		if fn := typeutil.CalleeFunc(c.pass.TypesInfo, from); fn != nil && quotes.MatchString(fn.Name()) && !undoes.MatchString(fn.Name()) {
+			replaced := c.since(n.End()) // the variable now holds what the function made of the name, and nothing else
+			replaced.since = from.Pos()
+			c.check(n.Lhs[0], replaced)
 		}
 	}
 }
@@ -800,8 +807,13 @@ func (c *checker) follow(call *ast.CallExpr) {
 
 	switch name := fn.FullName(); {
 	case strings.HasPrefix(name, "fmt.Fprint"), name == "io.WriteString":
-		for _, a := range call.Args[1:] {
-			c.give(c.varOf(call.Args[0]), value{expr: a, joined: true})
+		for i, a := range call.Args[1:] {
+			val := value{expr: a, joined: true}
+			if name == "fmt.Fprintf" {
+				val.format, val.verb = call.Args[1], i
+			}
+
+			c.give(c.varOf(call.Args[0]), val)
 		}
 	case fn.Name() == "WriteString", fn.Name() == "Write":
 		if len(parts) == 2 {
@@ -816,7 +828,7 @@ func (c *checker) follow(call *ast.CallExpr) {
 
 	for _, p := range flowsOf(c.pass, fn).Runs {
 		if p.At < len(args) {
-			c.queries = append(c.queries, value{expr: args[p.At], joined: p.Joined})
+			c.queries = append(c.queries, value{expr: args[p.At], joined: p.Joined, open: p.Open})
 			c.asks[c.around] = true
 		}
 	}

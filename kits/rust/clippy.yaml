@@ -827,8 +827,8 @@ lints:
     category: restriction
     default: allow
     level: deny
-    layers: [service, library]
-    why: "std::process::exit skips destructors and graceful shutdown handlers in services and libraries."
+    layers: [service, library, desktop]
+    why: "std::process::exit skips destructors and graceful shutdown handlers in services, libraries, and desktop apps."
   - name: expect_fun_call
     category: perf
     default: warn

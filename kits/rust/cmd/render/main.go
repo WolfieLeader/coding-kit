@@ -1,4 +1,4 @@
-// Command render regenerates kits/rust/profiles/{service,library,cli}/ from
+// Command render regenerates kits/rust/profiles/{service,library,cli,desktop}/ from
 // the kit's YAML decision files. Run it from the repository root or kits/rust.
 package main
 

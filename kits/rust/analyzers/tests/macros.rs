@@ -1,4 +1,7 @@
+mod common;
+
 use coding_kit::macros::{Format, captures, expressions, format, json, log, select};
+use common::Folder;
 use quote::ToTokens;
 use syn::{Macro, parse_quote};
 
@@ -294,5 +297,122 @@ fn reads_how_a_field_of_the_crate_log_is_shown() {
     assert_eq!(
         fields,
         wanted.map(|(name, sigil, value)| (name, sigil, value.to_owned()))
+    );
+}
+
+#[test]
+fn reads_tracing_keyword_fields_and_log_name_modifiers() {
+    let node: Macro = parse_quote!(tracing::info!(
+        type = "login",
+        event.type = "auth",
+        in = 1,
+        match = 2,
+        ref = 3,
+        password
+    ));
+    let found = log(&node).expect("keyword fields must not blind tracing macros");
+    let fields: Vec<(&str, String)> = found
+        .fields
+        .iter()
+        .map(|field| (field.name.as_str(), text(&field.value)))
+        .collect();
+    assert_eq!(
+        fields,
+        [
+            ("type", "\"login\"".to_owned()),
+            ("event.type", "\"auth\"".to_owned()),
+            ("in", "1".to_owned()),
+            ("match", "2".to_owned()),
+            ("ref", "3".to_owned()),
+            ("password", "password".to_owned()),
+        ]
+    );
+    // Shorthand keyword without `=` is not a valid expression.
+    assert!(log(&parse_quote!(tracing::info!(type))).is_none());
+
+    let node: Macro = parse_quote!(log::info!(name:debug = user; "pw={password}"));
+    let found = log(&node).expect("log kv modifier on `name` must not be parsed as setting");
+    assert_eq!(found.fields.len(), 1);
+    assert_eq!(found.fields[0].name, "name");
+    assert_eq!(found.fields[0].sigil, Some('?'));
+    assert_eq!(text(&found.fields[0].value), "user");
+    let message = found.message.expect("message after semicolon");
+    assert_eq!(message.captures, ["password"]);
+
+    let shorthand: Macro = parse_quote!(log::info!(name:debug; "pw={password}"));
+    let found = log(&shorthand).expect("log kv shorthand on `name`");
+    assert_eq!(found.fields.len(), 1);
+    assert_eq!(found.fields[0].name, "name");
+    assert_eq!(found.fields[0].sigil, Some('?'));
+    assert_eq!(text(&found.fields[0].value), "name");
+    assert_eq!(found.message.unwrap().captures, ["password"]);
+
+    // Real tracing `name:` setting still works.
+    let setting: Macro = parse_quote!(tracing::info!(name: "login", password));
+    let found = log(&setting).unwrap();
+    assert_eq!(found.fields.len(), 1);
+    assert_eq!(found.fields[0].name, "password");
+
+    // End-to-end: safe-logs catches both patterns.
+    for code in [
+        r#"fn f(password: &str) { tracing::info!(type = "login", password); }"#,
+        r#"fn f(user: &str, password: &str) { log::info!(name:debug = user; "pw={password}"); }"#,
+    ] {
+        let (exit, out, err) = Folder::new(&[("main.rs", code)]).run(&[]);
+        assert!(err.is_empty(), "{err:?}: {code}");
+        assert_eq!(exit, 1, "{code}: {out:?}");
+        assert!(
+            out.iter().any(|line| line.contains(": safe-logs: ")),
+            "{code}: {out:?}"
+        );
+    }
+}
+
+#[test]
+fn reads_json_with_block_expressions() {
+    let node: Macro = parse_quote!(serde_json::json!({
+        "ok": { true },
+        "computed": { let x = 1; x + 2 },
+        "chained": { true }.to_string(),
+        "password": pw,
+    }));
+    let entries = json(&node).expect("block expression must not break json! parsing");
+    let found: Vec<(String, String)> = entries
+        .iter()
+        .map(|entry| (entry.keys.join("."), text(&entry.value)))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("ok".to_owned(), "{true}".to_owned()),
+            ("computed".to_owned(), "{letx=1;x+2}".to_owned()),
+            ("chained".to_owned(), "{true}.to_string()".to_owned()),
+            ("password".to_owned(), "pw".to_owned()),
+        ]
+    );
+    assert_eq!(expressions(&node).len(), 4);
+
+    // Top-level block expression in json! also parses.
+    let top: Macro = parse_quote!(json!({
+        let x = 1;
+        x
+    }));
+    let entries = json(&top).unwrap();
+    assert_eq!(entries.len(), 1);
+    assert!(entries[0].keys.is_empty());
+
+    // End-to-end: secret-answer and safe-logs catch secrets alongside block expressions in json!.
+    let code = r#"
+        use axum::Json;
+        async fn f(pw: &str) -> Json<serde_json::Value> {
+            Json(serde_json::json!({ "ok": { true }, "password": pw }))
+        }
+    "#;
+    let (exit, out, err) = Folder::new(&[("main.rs", code)]).run(&[]);
+    assert!(err.is_empty(), "{err:?}");
+    assert_eq!(exit, 1, "{out:?}");
+    assert!(
+        out.iter().any(|line| line.contains(": secret-answer: ")),
+        "{out:?}"
     );
 }

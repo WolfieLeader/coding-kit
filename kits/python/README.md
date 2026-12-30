@@ -1,6 +1,6 @@
 # Python kit
 
-What it is: every rule of Ruff and ty decided, one pick per job, seven Opengrep rules of its own, and a FastAPI starter that passes all of it.
+What it is: every rule of Ruff and ty decided, one pick per job, eight Opengrep rules of its own, and a FastAPI starter that passes all of it.
 Why: Python runs whatever you write, so a missing type, a query built from text or a call without a deadline shows only when a user meets it.
 The one rule: copy a profile whole, and change a rule in your copy with a comment that says why.
 
@@ -38,7 +38,7 @@ A new service starts from [templates/app](templates/app): copy the folder with i
 | Check | Catches | Decided in |
 | --- | --- | --- |
 | Ruff 0.17.8 | Bugs, security holes, missing annotations and banned imports, one file at a time: 275 of its 980 rules are on for a service | [ruff.yaml](ruff.yaml) |
-| ty 1.5.0 | What the types say can't work: 146 of its 164 rules are errors, and none is a warning | [ty.yaml](ty.yaml) |
+| ty 1.5.0 | What the types say can't work: 147 of its 164 rules are errors, and none is a warning | [ty.yaml](ty.yaml) |
 | The kit's Opengrep rules | A value from outside that reaches a query, a shell, an address or a path, and the TLS and deadline switches that Ruff doesn't see | [checks.yaml](checks.yaml) |
 | [The Python analyzers](analyzers/README.md) | What a value is for: a token made with `random`, a check whose answer nobody reads, an `UPDATE` with no `WHERE`. 30 rules | [their pages](analyzers/docs/README.md) |
 | [test_architecture.py](templates/test_architecture.py) | A module that imports another one, shared code that imports a module, and code in no declared folder | The policy at its top |
@@ -54,6 +54,7 @@ The kit's own rules. [RULES.md](RULES.md) shows bad and good code for each:
 | [`python-tar-fully-trusted`](RULES.md#python-tar-fully-trusted) | 🟠 High | `extractall()` and `extract()` with `filter="fully_trusted"`, which lets a file of the archive land outside the folder |
 | [`python-tls-verify-off`](RULES.md#python-tls-verify-off) | 🟠 High | `CERT_NONE`, `check_hostname = False`, `session.verify = False`, and `verify=VERIFY` where `VERIFY = False` |
 | [`python-http-timeout`](RULES.md#python-http-timeout) | 🟡 Medium | a call on a client, a socket or a mail server that waits forever |
+| [`python-unsafe-deserialization`](RULES.md#python-unsafe-deserialization) | 🟠 High | unsafe YAML, `_pickle`, `cloudpickle`, `joblib`, `numpy`, and `torch` deserialization loaders that Ruff misses |
 
 ## Picks
 

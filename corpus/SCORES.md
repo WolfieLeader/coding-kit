@@ -163,6 +163,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `jsonduration` | ➖ no report |  | 0 | 0 |  |  |
 | `massassign` | ➖ no report |  | 0 | 0 |  |  |
 | `origincheck` | ➖ no report |  | 0 | 0 |  |  |
+| `osroot` | ➖ no report |  | 0 | 0 |  |  |
 | `passwordhash` | ➖ no report |  | 0 | 0 |  |  |
 | `plainhttp` | ➖ no report |  | 0 | 0 |  |  |
 | `pooledsession` | ➖ no report |  | 0 | 0 |  |  |

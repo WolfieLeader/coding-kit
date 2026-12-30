@@ -24,9 +24,11 @@
 // hash (accountPasswordResetPath, apiKeyEnv), but not the hash of a signature
 // or a password.
 //
-// The Sum of an HMAC from hmac.New is a secret whatever its name, and so is a
-// variable set from one, through one encoding call or conversion and a constant
-// prefix ("sha256="+hex.EncodeToString(mac.Sum(nil))). A plain hash's Sum is a
+// The Sum of an HMAC from hmac.New is a secret whatever its name, also when a
+// function of the package returns it (expected := signPayload(body)), and so is a
+// variable set from one, also in steps, through encoding calls, conversions,
+// fmt.Sprintf("sha256=%x", …) and a constant prefix
+// ("sha256="+hex.EncodeToString(mac.Sum(nil))). A plain hash's Sum is a
 // checksum anyone can compute, so it is not.
 //
 // A token is also a word of a text and a mark in a list, and a signature the
@@ -59,6 +61,7 @@ import (
 	"golang.org/x/tools/go/analysis/passes/inspect"
 	"golang.org/x/tools/go/ast/inspector"
 
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/httpreq"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/typeutil"
 )
 
@@ -113,6 +116,12 @@ var againWords = []string{"confirm", "confirmed", "confirmation", "repeat", "rep
 // requestWords mark one the caller did send, whatever else the name says: currentReq.
 var requestWords = []string{"req", "request", "body", "query", "header", "params", "form"}
 
+// sentWords mark one that a caller may have sent, beside another of the same type.
+var sentWords = []string{
+	"auth", "caller", "client", "creds", "credentials", "given", "got", "guess", "hello", "in", "incoming", "input", "login", "msg", "message",
+	"payload", "presented", "provided", "received", "sent", "submitted", "supplied",
+}
+
 // scheme matches what stands before the secret of an Authorization header, also
 // in the format of a Sprintf: "Bearer ", "Token %s".
 var scheme = regexp.MustCompile(`^(?:[A-Za-z][\w-]* (?:%[sv])?|(?i:bearer))$`)
@@ -164,17 +173,17 @@ func run(pass *analysis.Pass) (any, error) {
 					return true
 				}
 
-				if x, y := sides(pass, n); comparesSecret(pass, vars, guessed, x, y) && !asksChange(pass.TypesInfo, kept, condition(stack)) {
+				if x, y := sides(pass, n); comparesSecret(pass, vars.at(stack), guessed, x, y) && !asksChange(pass.TypesInfo, kept, condition(stack)) {
 					pass.Reportf(n.OpPos, message)
 				}
 			case *ast.SwitchStmt:
 				for _, e := range casesOf(n) {
-					if comparesSecret(pass, vars, guessed, n.Tag, e) {
+					if comparesSecret(pass, vars.at(stack), guessed, n.Tag, e) {
 						pass.Reportf(e.Pos(), message)
 					}
 				}
 			case *ast.CallExpr:
-				if callCompares(pass, vars, guessed, stack, n) {
+				if callCompares(pass, vars.at(stack), guessed, stack, n) {
 					pass.Reportf(n.Pos(), message)
 				}
 			}
@@ -235,13 +244,22 @@ func sides(pass *analysis.Pass, bin *ast.BinaryExpr) (x, y ast.Expr) {
 	return bin.X, bin.Y
 }
 
-// held holds the variables set from hmac.New (macs), from an HMAC's Sum (sums)
-// and from a text around a secret (texts), such as "Bearer "+cfg.Token, and those
+// held holds the variables set from hmac.New (macs), from an HMAC's Sum (sums) and from
+// what a redacted.Secret holds (exposed), the functions that return a sum (signs), and the variables set from a text around a secret (texts), such as "Bearer "+cfg.Token, and those
 // that go through the words of a header (words), which HTTP calls tokens. Those
 // in cut hold a list of the words of a text, which is no secret itself.
 type held struct {
-	macs, sums, words, cut map[types.Object]bool
-	texts                  map[types.Object]ast.Expr
+	macs, sums, exposed, signs, words, cut map[types.Object]bool
+	texts                                  map[types.Object]ast.Expr
+	scopes                                 map[ast.Node]*httpreq.Scope // one of each declaration
+	in                                     *httpreq.Scope              // that of the declaration at hand
+}
+
+// at returns what is known in the declaration that a stack of nodes goes through.
+func (vars held) at(stack []ast.Node) held {
+	vars.in = vars.scopes[stack[1]]
+
+	return vars
 }
 
 // heldBy finds the variables that hold an HMAC or a text around a secret.
@@ -256,16 +274,13 @@ func heldBy(pass *analysis.Pass, insp *inspector.Inspector) held {
 		}
 	})
 
-	sums, cut, texts := map[types.Object]bool{}, map[types.Object]bool{}, map[types.Object]ast.Expr{}
+	sums, signs := sumsOf(info, insp, macs)
+	cut, texts := map[types.Object]bool{}, map[types.Object]ast.Expr{}
 	envs := map[types.Object]bool{} // variables set from an environment variable that holds secrets
 	assignments(info, insp, func(id *ast.Ident, value ast.Expr) {
 		obj := info.ObjectOf(id)
 		if obj == nil {
 			return
-		}
-
-		if isMACSum(info, macs, unwrap(info, value)) {
-			sums[obj] = true
 		}
 
 		// What a variable holds last counts, other than a default: if raw == "" { raw = "dev" }.
@@ -280,7 +295,91 @@ func heldBy(pass *analysis.Pass, insp *inspector.Inspector) held {
 		}
 	})
 
-	return held{macs, sums, headerWords(info, insp), cut, texts}
+	scopes := map[ast.Node]*httpreq.Scope{}
+	httpreq.Decls(pass, func(s *httpreq.Scope) { scopes[s.Decl] = s })
+
+	return held{scopes: scopes, macs: macs, sums: sums, exposed: exposedIn(info, insp), signs: signs, words: headerWords(info, insp), cut: cut, texts: texts}
+}
+
+// exposedIn finds the variables that hold what a Secret exposes, also in steps: line := "Bearer " + given.
+func exposedIn(info *types.Info, insp *inspector.Inspector) map[types.Object]bool {
+	exposed := map[types.Object]bool{}
+
+	for found := -1; found != len(exposed); {
+		found = len(exposed)
+
+		assignments(info, insp, func(id *ast.Ident, value ast.Expr) {
+			isIt := func(e ast.Expr) bool {
+				call, isCall := e.(*ast.CallExpr)
+
+				return isCall && isExposed(info, call) || isIn(info, exposed, e)
+			}
+
+			if obj := info.ObjectOf(id); obj != nil && holds(info, value, isIt) {
+				exposed[obj] = true
+			}
+		})
+	}
+
+	return exposed
+}
+
+// isIn reports a variable in vars.
+func isIn(info *types.Info, vars map[types.Object]bool, e ast.Expr) bool {
+	id, ok := e.(*ast.Ident)
+
+	return ok && vars[info.Uses[id]]
+}
+
+// sumsOf finds the variables that hold an HMAC's Sum, and the functions of the
+// package that return one. A function can hand on what another one returns, so it
+// looks again until it finds no more. What a function such as hashToken or rowKey makes of one
+// value finds a row, and opens nothing.
+func sumsOf(info *types.Info, insp *inspector.Inspector, macs map[types.Object]bool) (sums, signs map[types.Object]bool) {
+	sums, signs = map[types.Object]bool{}, map[types.Object]bool{}
+
+	holdsSum := func(e ast.Expr) bool {
+		return holds(info, e, func(e ast.Expr) bool { return isMACSum(info, macs, signs, e) || isIn(info, sums, e) })
+	}
+
+	for found := -1; found != len(signs)+len(sums); {
+		found = len(signs) + len(sums)
+
+		assignments(info, insp, func(id *ast.Ident, value ast.Expr) {
+			if obj := info.ObjectOf(id); obj != nil && holdsSum(value) {
+				sums[obj] = true
+			}
+		}, func(call ast.Expr) bool { return isMACSum(info, macs, signs, call) })
+
+		insp.Preorder([]ast.Node{(*ast.FuncDecl)(nil)}, func(n ast.Node) {
+			fn, _ := n.(*ast.FuncDecl)
+			if fn.Body == nil || findsRow(typeutil.Words(fn.Name.Name)) {
+				return
+			}
+
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				if ret, ok := n.(*ast.ReturnStmt); ok &&
+					(len(ret.Results) > 0 && holdsSum(ret.Results[0]) || len(ret.Results) == 0 && sums[firstResult(info, fn)]) {
+					signs[info.Defs[fn.Name]] = true
+				}
+
+				_, isFunc := n.(*ast.FuncLit)
+
+				return !isFunc
+			})
+		})
+	}
+
+	return sums, signs
+}
+
+// firstResult returns the sig of func sign() (sig string), which a return alone hands on.
+func firstResult(info *types.Info, fn *ast.FuncDecl) types.Object {
+	if fn.Type.Results.NumFields() == 0 || len(fn.Type.Results.List[0].Names) == 0 {
+		return nil
+	}
+
+	return info.Defs[fn.Type.Results.List[0].Names[0]]
 }
 
 // isCutFromText says whether list has a call of strings.Split or strings.Fields
@@ -359,12 +458,17 @@ func headerWords(info *types.Info, insp *inspector.Inspector) map[types.Object]b
 }
 
 // assignments calls record with each identifier an assignment or a var
-// declaration sets, and its value: raw in raw, ok := os.LookupEnv("API_TOKENS").
-func assignments(info *types.Info, insp *inspector.Inspector, record func(id *ast.Ident, value ast.Expr)) {
+// declaration sets, and its value: raw in raw, ok := os.LookupEnv("API_TOKENS"),
+// and in raw, err := f(), when one of firsts wants the first result of f.
+func assignments(info *types.Info, insp *inspector.Inspector, record func(id *ast.Ident, value ast.Expr), firsts ...func(ast.Expr) bool) {
+	hasFirst := func(value ast.Expr) bool {
+		return readsEnv(info, value) || slices.ContainsFunc(firsts, func(wants func(ast.Expr) bool) bool { return wants(value) })
+	}
+
 	insp.Preorder([]ast.Node{(*ast.AssignStmt)(nil), (*ast.ValueSpec)(nil)}, func(n ast.Node) {
 		switch n := n.(type) {
 		case *ast.AssignStmt:
-			if len(n.Lhs) != len(n.Rhs) && !readsEnv(info, n.Rhs[0]) {
+			if len(n.Lhs) != len(n.Rhs) && !hasFirst(n.Rhs[0]) {
 				return
 			}
 			for i, value := range n.Rhs {
@@ -373,7 +477,7 @@ func assignments(info *types.Info, insp *inspector.Inspector, record func(id *as
 				}
 			}
 		case *ast.ValueSpec:
-			if len(n.Values) == 0 || len(n.Names) != len(n.Values) && !readsEnv(info, n.Values[0]) {
+			if len(n.Values) == 0 || len(n.Names) != len(n.Values) && !hasFirst(n.Values[0]) {
 				return
 			}
 			for i, value := range n.Values {
@@ -383,34 +487,76 @@ func assignments(info *types.Info, insp *inspector.Inspector, record func(id *as
 	})
 }
 
-// unwrap looks through a constant prefix ("sha256="+x) and one encoding
-// call or conversion: hex.EncodeToString(x), base64.StdEncoding.EncodeToString(x), string(x).
-func unwrap(info *types.Info, e ast.Expr) ast.Expr {
-	e = ast.Unparen(e)
-	if bin, ok := e.(*ast.BinaryExpr); ok && bin.Op == token.ADD && info.Types[bin.X].Value != nil {
-		e = ast.Unparen(bin.Y)
-	}
+// findsRow reports the name of a function whose keyed hash finds a row, and opens nothing: hashToken, rowKey, touchID.
+func findsRow(words []string) bool {
+	last := words[len(words)-1]
 
-	call, ok := e.(*ast.CallExpr)
-	if !ok || len(call.Args) != 1 {
-		return e
-	}
-
-	fn := typeutil.CalleeFunc(info, call)
-	if tv := info.Types[call.Fun]; tv.IsType() || typeutil.IsFunc(fn, "encoding/hex", "EncodeToString") ||
-		typeutil.IsMethod(fn, "encoding/base64", "Encoding", "EncodeToString") {
-		return ast.Unparen(call.Args[0])
-	}
-
-	return e
+	return words[0] == "hash" || (last == "id" || last == "key") && !secretWordsIn(words, true)
 }
 
-// isMACSum says whether e calls Sum on an HMAC: hmac.New(...).Sum(nil), or
-// mac.Sum(nil) with mac in macs.
-func isMACSum(info *types.Info, macs map[types.Object]bool, e ast.Expr) bool {
+// verb matches one verb of a format, or "%%". Its letter says how the text or the bytes come out.
+var verb = regexp.MustCompile(`%(?:%|[-+# 0]*\d*(?:\.\d+)?([A-Za-z]))`)
+
+// holds reports whether is says so of e, or of what e is made of: a constant prefix ("sha256="+x), an encoding, a
+// conversion or other letters: hex.EncodeToString(x), base64.StdEncoding.EncodeToString(x), string(x), strings.ToUpper(x),
+// and each text in fmt.Sprintf("%s=%x", name, x).
+func holds(info *types.Info, e ast.Expr, is func(ast.Expr) bool) bool {
+	e = ast.Unparen(e)
+
+	switch x := e.(type) {
+	case *ast.BinaryExpr:
+		if x.Op == token.ADD && info.Types[x.X].Value != nil {
+			return holds(info, x.Y, is)
+		}
+	case *ast.CallExpr:
+		fn := typeutil.CalleeFunc(info, x)
+
+		switch {
+		case len(x.Args) == 1 && (info.Types[x.Fun].IsType() || typeutil.IsFunc(fn, "encoding/hex", "EncodeToString") ||
+			typeutil.IsMethod(fn, "encoding/base64", "Encoding", "EncodeToString") ||
+			typeutil.IsFunc(fn, "strings", "ToLower") || typeutil.IsFunc(fn, "strings", "ToUpper")):
+			return holds(info, x.Args[0], is)
+		case typeutil.IsFunc(fn, "fmt", "Sprintf"):
+			return slices.ContainsFunc(written(info, x), func(e ast.Expr) bool { return holds(info, e, is) })
+		}
+	}
+
+	return is(e)
+}
+
+// written returns the arguments of a Sprintf that come out as a text, and none for a format that isn't read here: "%[2]x", "%*d".
+func written(info *types.Info, call *ast.CallExpr) []ast.Expr {
+	format := constantText(info, call.Args[0])
+	if strings.Contains(verb.ReplaceAllString(format, ""), "%") {
+		return nil
+	}
+
+	verbs := slices.DeleteFunc(verb.FindAllStringSubmatch(format, -1), func(found []string) bool { return found[1] == "" })
+	if len(verbs) != len(call.Args)-1 {
+		return nil
+	}
+
+	var texts []ast.Expr
+
+	for i, found := range verbs {
+		if slices.Contains([]string{"s", "x", "X", "v"}, found[1]) {
+			texts = append(texts, call.Args[i+1])
+		}
+	}
+
+	return texts
+}
+
+// isMACSum says whether e calls Sum on an HMAC, hmac.New(...).Sum(nil) or
+// mac.Sum(nil) with mac in macs, or one of the functions in signs.
+func isMACSum(info *types.Info, macs, signs map[types.Object]bool, e ast.Expr) bool {
 	call, ok := ast.Unparen(e).(*ast.CallExpr)
 	if !ok {
 		return false
+	}
+
+	if fn := typeutil.CalleeFunc(info, call); fn != nil && signs[fn.Origin()] {
+		return true
 	}
 
 	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
@@ -441,7 +587,7 @@ func comparesSecret(pass *analysis.Pass, vars held, guessed bool, x, y ast.Expr)
 	}
 
 	return !public(pass, x) && !public(pass, y) && !typedTwice(pass, x, y) && (secretName(pass, vars, guessed, x) || secretName(pass, vars, guessed, y)) &&
-		!storedFields(pass.TypesInfo, x, y)
+		!storedFields(pass.TypesInfo, vars.in, x, y)
 }
 
 // findsSecret says whether looking for sought in list compares it with secrets:
@@ -624,8 +770,10 @@ func public(pass *analysis.Pass, e ast.Expr) bool {
 }
 
 // text returns the constant text of e, or "".
-func text(pass *analysis.Pass, e ast.Expr) string {
-	if value := pass.TypesInfo.Types[e].Value; value != nil && value.Kind() == exact.String {
+func text(pass *analysis.Pass, e ast.Expr) string { return constantText(pass.TypesInfo, e) }
+
+func constantText(info *types.Info, e ast.Expr) string {
+	if value := info.Types[e].Value; value != nil && value.Kind() == exact.String {
 		return exact.StringVal(value)
 	}
 
@@ -695,14 +843,39 @@ func ofPackage(pass *analysis.Pass, id *ast.Ident) bool {
 }
 
 // storedFields says whether x and y are the same field, no password, of two
-// values both named as stored: row.Token and current.Token.
-func storedFields(info *types.Info, x, y ast.Expr) bool {
+// values both named as stored: row.Token and current.Token. Two of one type,
+// such as cluster.Token and updated.Token, count too, when no name says that a
+// caller sent one of them, and neither comes from a request (data.Token after
+// Decode(&data)): that asks whether something changed.
+func storedFields(info *types.Info, in *httpreq.Scope, x, y ast.Expr) bool {
 	sx, okX := ast.Unparen(x).(*ast.SelectorExpr)
 	sy, okY := ast.Unparen(y).(*ast.SelectorExpr)
 
 	return okX && okY && sx.Sel.Name == sy.Sel.Name && info.Selections[sx] != nil && info.Selections[sy] != nil &&
 		!containsAny(typeutil.Words(sx.Sel.Name), passwordWords) &&
-		stored(sx.X) && stored(sy.X)
+		(stored(sx.X) && stored(sy.X) || sameStruct(info, sx.X, sy.X) && !sent(info, sx.X) && !sent(info, sy.X) && !in.IsSent(sx) && !in.IsSent(sy))
+}
+
+func sameStruct(info *types.Info, x, y ast.Expr) bool {
+	_, isStruct := typeutil.Under[*types.Struct](pointed(info.TypeOf(x)))
+
+	return isStruct && types.Identical(pointed(info.TypeOf(x)), pointed(info.TypeOf(y)))
+}
+
+func pointed(t types.Type) types.Type {
+	if p, ok := types.Unalias(t).(*types.Pointer); ok {
+		return p.Elem()
+	}
+
+	return t
+}
+
+// sent says whether the name of e, or that of its type, tells that a caller sent it, or whether e has no name.
+func sent(info *types.Info, e ast.Expr) bool {
+	names := pathWords(e)
+
+	return len(names) == 0 || containsAny(names, requestWords) || containsAny(names, sentWords) ||
+		containsAny(typeutil.Words(typeutil.TypeName(info.TypeOf(e))), requestWords)
 }
 
 func stored(e ast.Expr) bool {
@@ -729,12 +902,9 @@ func containsAny(names, set []string) bool {
 
 // holdsMAC says whether e is an HMAC's Sum, or a variable set from one.
 func holdsMAC(pass *analysis.Pass, vars held, e ast.Expr) bool {
-	inner := unwrap(pass.TypesInfo, e)
-	if id, ok := inner.(*ast.Ident); ok && vars.sums[pass.TypesInfo.Uses[id]] {
-		return true
-	}
-
-	return isMACSum(pass.TypesInfo, vars.macs, inner)
+	return holds(pass.TypesInfo, e, func(e ast.Expr) bool {
+		return isIn(pass.TypesInfo, vars.sums, e) || isMACSum(pass.TypesInfo, vars.macs, vars.signs, e)
+	})
 }
 
 func constant(pass *analysis.Pass, e ast.Expr) bool {
@@ -775,6 +945,10 @@ func secretName(pass *analysis.Pass, vars held, guessed bool, e ast.Expr) bool {
 			return false
 		}
 
+		if vars.exposed[pass.TypesInfo.Uses[e]] {
+			return true
+		}
+
 		// Without the texts, as want = "Bearer " + want leads back to itself.
 		if inside := vars.texts[pass.TypesInfo.Uses[e]]; inside != nil && secretName(pass, held{words: vars.words, cut: vars.cut}, guessed, inside) {
 			return true
@@ -786,10 +960,17 @@ func secretName(pass *analysis.Pass, vars held, guessed bool, e ast.Expr) bool {
 	case *ast.IndexExpr:
 		return guessed && listsSecrets(pass, vars, e.X)
 	case *ast.CallExpr:
-		return secretName(pass, vars, guessed, e.Fun)
+		return isExposed(pass.TypesInfo, e) || secretName(pass, vars, guessed, e.Fun)
 	}
 
 	return secretWordsIn(typeutil.Words(withoutNumber(name)), guessed)
+}
+
+// isExposed reports key.Expose(), with key a Secret of the kit's template templates/redacted.
+func isExposed(info *types.Info, call *ast.CallExpr) bool {
+	fn := typeutil.CalleeFunc(info, call)
+
+	return fn != nil && fn.Name() == "Expose" && fn.Signature().Recv() != nil && typeutil.TypeName(fn.Signature().Recv().Type()) == "Secret"
 }
 
 // withoutNumber returns token for token2 and api_key for api_key_2.

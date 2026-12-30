@@ -216,8 +216,26 @@ fn safe_logs_passes_safe_calls() {
         r#"fn f(headers: HeaderMap) { tracing::info!(agent = ?headers.get("user-agent"), n = headers.len(), "seen"); }"#,
         r#"fn f(user: &User) { tracing::info!(user.id, "password changed"); }"#,
         r#"fn f(password: &str) { let ok = check(password); tracing::info!("password ok: {ok}"); }"#,
+        r#"fn f(id_token: &str) { if config.sso_debug_tokens() { tracing::debug!("id: {id_token}"); } }"#,
+        r#"fn f(token: &str) { if cfg!(debug_assertions) { tracing::debug!("token: {token}"); } }"#,
     ] {
         assert_eq!(reports("main.rs", code), [], "{code}");
+    }
+    // Non-debug toggle, negated flag, debug-named function, generic request toggle, or info-level log must report.
+    for bad in [
+        r#"fn f(id_token: &str) { if config.sso_debug_tokens() { tracing::info!("id: {id_token}"); } }"#,
+        r#"fn f(token: &str) { if config.mail_enabled() { tracing::debug!("token: {token}"); } }"#,
+        r#"fn debug_login(password: &str) { tracing::debug!("pw={password}"); }"#,
+        r#"async fn debug_requests(req: Request) { tracing::debug!("q={:?}", req.uri().query()); }"#,
+        r#"fn f(password: &str) { if config.disable_debug_logging() { tracing::debug!("{password}"); } }"#,
+        r#"fn f(token: &str) { if config.debug_requests() { tracing::debug!("{token}"); } }"#,
+        r#"fn f(token: &str) { if !config.debug_tokens() { tracing::debug!("{token}"); } }"#,
+        r#"fn f(token: &str) { if config.disable_debug_tokens() { tracing::debug!("{token}"); } }"#,
+        r#"fn f(token: &str) { if config.debug_tokens() == false { tracing::debug!("{token}"); } }"#,
+    ] {
+        let found = reports("main.rs", bad);
+        assert_eq!(found.len(), 1, "{bad}: {found:?}");
+        assert_eq!(found[0].1, "safe-logs", "{bad}");
     }
 }
 
@@ -589,4 +607,230 @@ fn checks() {
         reports("tests/auth.rs", "fn f(a: &str, b: &str) -> bool { a == b }"),
         []
     );
+}
+
+// --- Forms that got past a rule, and correct code that a rule refused ---
+
+/// Runs every case before it fails, so that one run shows them all.
+fn each_reports(rule: &str, codes: &[&str]) {
+    let wrong: Vec<&&str> = codes
+        .iter()
+        .filter(|code| reports("main.rs", code) != [(1, rule.to_owned())])
+        .collect();
+    assert!(wrong.is_empty(), "{rule} must report: {wrong:#?}");
+}
+
+fn each_passes(codes: &[&str]) {
+    let wrong: Vec<&&str> = codes
+        .iter()
+        .filter(|code| !reports("main.rs", code).is_empty())
+        .collect();
+    assert!(wrong.is_empty(), "must pass: {wrong:#?}");
+}
+
+#[test]
+fn safe_logs_allows_only_a_short_piece() {
+    each_reports(
+        "safe-logs",
+        &[
+            r#"fn f(password: &str) { tracing::info!("p={}", &password[..]); }"#,
+            r#"fn f(api_key: &str) { tracing::info!("k={}", &api_key[0..api_key.len()]); }"#,
+            r#"fn f(api_key: &str) { tracing::info!("k={}", &api_key[1..]); }"#,
+            r#"fn f(api_key: &str) { tracing::info!("k={}", &api_key[..32]); }"#,
+            r#"fn f(api_key: &str, n: usize) { tracing::info!("k={}", &api_key[..n]); }"#,
+            r#"fn f(api_key: &str) { tracing::info!("k={}", &api_key[api_key.len() - 40..]); }"#,
+        ],
+    );
+    each_passes(&[
+        r#"fn f(token: &str) { tracing::info!("t={}", &token[0..4]); }"#,
+        r#"fn f(token: &str) { tracing::info!("t={}", &token[..=8]); }"#,
+        r#"fn f(token: &str) { tracing::info!("t={}", &token[4..8]); }"#,
+        r#"fn f(token: &str) { tracing::info!("t={}", &token[token.len() - 4..]); }"#,
+        r#"fn f(token: &str) { tracing::info!("t={}", &token[..token.len().min(6)]); }"#,
+        r#"fn f(token: &str) { tracing::info!("t={}", &token[..PREFIX_LENGTH]); }"#,
+    ]);
+}
+
+#[test]
+fn safe_logs_reads_the_field_functions_of_tracing() {
+    each_reports(
+        "safe-logs",
+        &[
+            r#"fn f(password: &str) { tracing::info!(p = tracing::field::debug(&password), "u"); }"#,
+            r#"use tracing::field; fn f(password: &str) { tracing::info!(p = field::display(password), "u"); }"#,
+            r#"use tracing::field::display; fn f(password: &str) { tracing::info!(password = display(password), "u"); }"#,
+        ],
+    );
+    each_passes(&[
+        r#"fn f(password: &str) { tracing::info!(password = tracing::field::display(mask(password)), "u"); }"#,
+        r#"fn f(id: u64) { tracing::info!(id = tracing::field::display(id), "u"); }"#,
+        r#"fn f() { tracing::info_span!("u", password = tracing::field::Empty); }"#,
+    ]);
+}
+
+#[test]
+fn safe_logs_reads_what_instrument_records() {
+    each_reports(
+        "safe-logs",
+        &[
+            r#"#[tracing::instrument] fn login(user: &str, password: &str) { go(user); }"#,
+            r#"use tracing::instrument; #[instrument(level = "debug", err)] async fn login(password: String) { go(); }"#,
+            r#"#[tracing::instrument(skip(user))] fn login(user: &str, password: &str) { go(user); }"#,
+            r#"use http::HeaderMap; #[tracing::instrument] async fn seen(headers: HeaderMap) { go(); }"#,
+            r#"use axum::extract::Request; #[tracing::instrument] async fn seen(r: Request) { go(); }"#,
+            r#"use axum::extract::OriginalUri; #[tracing::instrument] async fn seen(OriginalUri(at): OriginalUri) { go(); }"#,
+            r#"use axum_extra::extract::CookieJar; #[tracing::instrument] async fn seen(jar: CookieJar) { go(); }"#,
+            r#"#[tracing::instrument(skip_all, fields(token = %token))] fn seen(token: &str) { go(); }"#,
+            r#"#[tracing::instrument(skip_all, fields(?token))] fn seen(token: &str) { go(); }"#,
+            r#"struct A; impl A { #[tracing::instrument(skip(self))] fn seen(&self, api_key: &str) { go(); } }"#,
+        ],
+    );
+    each_passes(&[
+        r#"#[tracing::instrument(skip(password))] fn login(user: &str, password: &str) { go(user); }"#,
+        r#"#[tracing::instrument(level = "info", skip_all, err)] fn login(password: &str) { go(); }"#,
+        r#"#[tracing::instrument(skip_all, fields(user_id = %user.id))] fn login(user: &User, password: &str) { go(); }"#,
+        r#"#[tracing::instrument(fields(password = "[redacted]"))] fn login(password: &str) { go(); }"#,
+        r#"#[tracing::instrument] fn login(password: SecretString, token_count: usize) { go(); }"#,
+        r#"#[tracing::instrument] fn seen(uri_count: u32, id: Uuid) { go(); }"#,
+        r#"#[my::instrument] fn login(password: &str) { go(); }"#,
+    ]);
+}
+
+#[test]
+fn safe_logs_knows_a_request_by_its_type() {
+    each_reports(
+        "safe-logs",
+        &[
+            r#"use axum::extract::OriginalUri; async fn f(OriginalUri(at): OriginalUri) { tracing::info!(%at, "seen"); }"#,
+            r#"use axum::extract::RawQuery; async fn f(RawQuery(q): RawQuery) { tracing::info!(?q, "seen"); }"#,
+            r#"use axum::http::Uri; async fn f(uri: Uri) { tracing::info!(%uri, "seen"); }"#,
+            r#"use axum::http::Uri; async fn f(at: Uri) { tracing::info!(q = ?at.query(), "seen"); }"#,
+            r#"use axum::extract::Request; async fn f(r: Request) { tracing::info!(?r, "seen"); }"#,
+            r#"use axum::extract::Request; async fn f(r: Request) { tracing::info!(uri = %r.uri(), "seen"); }"#,
+            r#"use axum::extract::Request; async fn f(r: Request) { tracing::info!(h = ?r.headers(), "seen"); }"#,
+            r#"use http::request::Parts; fn f(parts: &Parts) { tracing::info!(uri = %parts.uri, "seen"); }"#,
+            r#"use http::request::Parts; fn f(parts: &Parts) { tracing::info!(h = ?parts.headers, "seen"); }"#,
+            r#"fn f(ctx: &Context) { tracing::info!(uri = %ctx.req.uri(), "seen"); }"#,
+        ],
+    );
+    each_passes(&[
+        r#"use axum::extract::OriginalUri; async fn f(OriginalUri(at): OriginalUri) { tracing::info!(at = at.path(), "seen"); }"#,
+        r#"use crate::rpc::Request; fn f(r: Request) { tracing::info!(?r, "seen"); }"#,
+        r#"use http::Uri; struct Dial; impl Dial { fn call(&mut self, dst: Uri) { tracing::info!(%dst, "dial"); } }"#,
+        r#"use http::request::Parts; fn f(parts: &Parts) { tracing::info!(m = %parts.method, at = parts.uri.path(), "seen"); }"#,
+        r#"fn f(ctx: &Context) { tracing::info!(path = ctx.req.uri().path(), "seen"); }"#,
+    ]);
+}
+
+#[test]
+fn password_hash_passes_pwned_lookups_only() {
+    each_reports(
+        "password-hash",
+        &[
+            r#"/* see also: pwned */ use sha2::Sha256; fn store(password: &str) { save(Sha256::digest(password)); }"#,
+            r#"use sha1::Sha1; fn store(password: &str) { save(Sha1::digest(password)); } fn is_pwned(password: &str) -> bool { ask(password) }"#,
+            r#"use sha1::Sha1; fn register(password: &str) { if is_pwned(password) { return; } save(Sha1::digest(password)); }"#,
+        ],
+    );
+    each_passes(&[
+        r#"use sha1::Sha1; fn leaked(password: &str) -> bool { ask("https://api.pwnedpasswords.com/range/", Sha1::digest(password)) }"#,
+        r#"use sha1::Sha1; fn sum(password: &str) -> String { hex(Sha1::digest(password)) } fn is_pwned(password: &str) -> bool { ask(sum(password)) }"#,
+        r#"use sha1::Sha1; struct PwnedClient; impl PwnedClient { fn seen(&self, password: &str) -> bool { self.ask(Sha1::digest(password)) } }"#,
+    ]);
+    assert_eq!(
+        reports(
+            "src/pwned.rs",
+            "use sha1::Sha1; fn sum(password: &str) -> String { hex(Sha1::digest(password)) }"
+        ),
+        []
+    );
+}
+
+#[test]
+fn token_check_follows_claims_and_algorithms() {
+    each_reports(
+        "token-check",
+        &[
+            r#"use jsonwebtoken::encode; struct Claims { sub: String } impl Claims { fn new(sub: String) -> Self { Self { sub } } } fn f(k: &Key) { let _ = encode(&h(), &Claims::new(id()), k); }"#,
+            r#"use jsonwebtoken::encode; #[derive(Default)] struct Claims { sub: String } fn f(k: &Key) { let c = Claims::default(); let _ = encode(&h(), &c, k); }"#,
+            r#"use jsonwebtoken::{decode_header, Validation}; fn f(t: &str) -> R { let header = decode_header(t)?; let alg = header.alg; let v = Validation::new(alg); go(v) }"#,
+            r#"use jsonwebtoken::{decode_header, Algorithm, Validation}; fn f(t: &str) -> R { let header = decode_header(t)?; if header.alg != Algorithm::RS256 { warn!("odd"); } go(Validation::new(header.alg)) }"#,
+            r#"use jsonwebtoken::{decode_header, Algorithm, Validation}; fn f(t: &str) -> R { let header = decode_header(t)?; if header.alg == Algorithm::HS256 { return no(); } go(Validation::new(header.alg)) }"#,
+            r#"use jsonwebtoken::{decode_header, Algorithm, Validation}; fn f(t: &str) -> R { let header = decode_header(t)?; if BLOCKED.contains(&header.alg) { return no(); } go(Validation::new(header.alg)) }"#,
+            r#"use jsonwebtoken::{decode_header, Algorithm, Validation}; fn f(t: &str) -> R { let header = decode_header(t)?; let known = ALLOWED.contains(&header.alg); info!(known); go(Validation::new(header.alg)) }"#,
+            r#"use jsonwebtoken::{decode_header, Algorithm, Validation}; fn f(t: &str) -> R { let header = decode_header(t)?; if strict { if header.alg != Algorithm::RS256 { return no(); } } go(Validation::new(header.alg)) }"#,
+            r#"use jsonwebtoken::{decode_header, Algorithm, Validation}; fn f(t: &str) -> R { let header = decode_header(t)?; if strict && header.alg != Algorithm::RS256 { return no(); } go(Validation::new(header.alg)) }"#,
+            r#"use jsonwebtoken::{decode_header, Algorithm, Validation}; fn f(t: &str) -> R { let header = decode_header(t)?; let v = go(Validation::new(header.alg)); if header.alg != Algorithm::RS256 { return no(); } v }"#,
+            r#"use jsonwebtoken::{decode_header, Algorithm, Validation}; fn f(t: &str) -> R { let header = decode_header(t)?; match header.alg { Algorithm::RS256 => info!("rsa"), _ => warn!("odd") } go(Validation::new(header.alg)) }"#,
+            r#"use jsonwebtoken::{decode_header, Algorithm, Validation}; fn f(t: &str) -> R { let header = decode_header(t)?; match header.alg { Algorithm::HS256 => no(), other => go(Validation::new(header.alg)) } }"#,
+            r#"use jsonwebtoken::{decode_header, Algorithm, Validation}; fn f(t: &str) -> R { let header = decode_header(t)?; if ALLOWED.contains(&header.alg) { info!("known"); } go(Validation::new(header.alg)) }"#,
+        ],
+    );
+    each_passes(&[
+        r#"use jsonwebtoken::encode; struct Claims { sub: String, exp: u64 } impl Claims { fn new(sub: String) -> Self { Self { sub, exp: end() } } } fn f(k: &Key) { let _ = encode(&h(), &Claims::new(id()), k); }"#,
+        r#"use jsonwebtoken::encode; struct Login { sub: String } impl Login { fn claims(&self) -> Full { full(self) } } fn f(k: &Key) { let _ = encode(&h(), &Login::claims(&l), k); }"#,
+        r#"use jsonwebtoken::{decode_header, Validation, Algorithm}; fn f(t: &str) -> R { let alg = decode_header(t)?.alg; if alg != Algorithm::RS256 { return no(); } go(Validation::new(alg)) }"#,
+        r#"use jsonwebtoken::{decode_header, Validation}; fn f(t: &str) -> R { let header = decode_header(t)?; if !ALLOWED.contains(&header.alg) { return no(); } go(Validation::new(header.alg)) }"#,
+        r#"use jsonwebtoken::{decode_header, Algorithm, Validation}; fn f(t: &str) -> R { let header = decode_header(t)?; if ALLOWED.contains(&header.alg) { go(Validation::new(header.alg)) } else { no() } }"#,
+        r#"use jsonwebtoken::{decode_header, Algorithm, Validation}; fn f(t: &str) -> R { let header = decode_header(t)?; if header.alg != Algorithm::RS256 && header.alg != Algorithm::ES256 { return no(); } go(Validation::new(header.alg)) }"#,
+        r#"use jsonwebtoken::{decode_header, Algorithm, Validation}; fn f(t: &str) -> R { let header = decode_header(t)?; if !(header.alg == Algorithm::RS256 || header.alg == Algorithm::ES256) { return no(); } go(Validation::new(header.alg)) }"#,
+        r#"use jsonwebtoken::{decode_header, Algorithm, Validation}; fn f(t: &str) -> R { let header = decode_header(t)?; if !matches!(header.alg, Algorithm::RS256 | Algorithm::ES256) { bail!("odd"); } go(Validation::new(header.alg)) }"#,
+        r#"use jsonwebtoken::{decode_header, Algorithm, Validation}; fn f(t: &str) -> R { let header = decode_header(t)?; if header.alg != Algorithm::RS256 { no() } else { go(Validation::new(header.alg)) } }"#,
+        r#"use jsonwebtoken::{decode_header, Algorithm, Validation}; fn f(t: &str) -> R { let header = decode_header(t)?; let known = ALLOWED.contains(&header.alg); if !known { return no(); } go(Validation::new(header.alg)) }"#,
+        r#"use jsonwebtoken::{decode_header, Algorithm, Validation}; fn f(t: &str) -> R { let header = decode_header(t)?; ensure!(ALLOWED.contains(&header.alg), "odd"); go(Validation::new(header.alg)) }"#,
+        r#"use jsonwebtoken::{decode_header, Algorithm, Validation}; fn f(t: &str) -> R { let header = decode_header(t)?; match header.alg { Algorithm::RS256 | Algorithm::ES256 => go(Validation::new(header.alg)), _ => no() } }"#,
+        r#"use jsonwebtoken::{decode_header, Algorithm, Validation}; fn f(t: &str) -> R { let header = decode_header(t)?; let key = match header.alg { Algorithm::RS256 => rsa(), _ => return no() }; go(Validation::new(header.alg)) }"#,
+        r#"use jsonwebtoken::{decode_header, Algorithm, Validation}; fn f(t: &str) -> R { let header = decode_header(t)?; let Algorithm::RS256 = header.alg else { return no(); }; go(Validation::new(header.alg)) }"#,
+        r#"use jsonwebtoken::{decode_header, Algorithm, Validation}; fn f(t: &str) -> R { let header = decode_header(t)?; if let Algorithm::RS256 = header.alg { go(Validation::new(header.alg)) } else { no() } }"#,
+        r#"use jsonwebtoken::{decode_header, Algorithm, Validation}; fn f(t: &str) -> R { let header = decode_header(t)?; if header.alg != Algorithm::RS256 { return no(); } for key in keys { go(Validation::new(header.alg)); } ok() }"#,
+        r#"use jsonwebtoken::Validation; fn parse_unverified_jwt(t: &str) { let mut v = Validation::default(); v.validate_exp = false; go(v); }"#,
+        r#"use jsonwebtoken::Validation; fn parse_unverified_jwt(t: &str) { let mut v = Validation::default(); v.required_spec_claims.clear(); go(v); }"#,
+    ]);
+    let code = "use jsonwebtoken::Validation; fn f(v: &mut Validation) { v.validate_aud = false; }";
+    let (_, out, _) = Folder::new(&[("main.rs", code)]).run(&[]);
+    assert_eq!(out.len(), 1, "{out:?}");
+    assert!(out[0].contains("another service"), "{out:?}");
+}
+
+#[test]
+fn cipher_nonce_reads_a_call_through_the_trait() {
+    each_reports(
+        "cipher-nonce",
+        &[
+            r#"fn f(c: &C, d: &[u8]) { let _ = Aead::encrypt(c, &[0u8; 12].into(), d); }"#,
+            r#"fn f(c: &C, d: &mut Vec<u8>) { let n = [0u8; 12]; let _ = aead::AeadInPlace::encrypt_in_place(c, &n.into(), b"", d); }"#,
+            r#"fn f(c: &C, a: &[u8], b: &[u8]) { let n = Aes256Gcm::generate_nonce(&mut OsRng); let _ = Aead::encrypt(c, &n, a); let _ = Aead::encrypt(c, &n, b); }"#,
+        ],
+    );
+    each_passes(&[
+        r#"fn f(c: &C, d: &[u8]) { let n = Aes256Gcm::generate_nonce(&mut OsRng); let _ = Aead::encrypt(c, &n, d); }"#,
+        r#"fn f(k: &RsaPublicKey, rng: &mut R, d: &[u8]) { let _ = RsaPublicKey::encrypt(k, rng, Pkcs1v15Encrypt, d); }"#,
+        r#"fn f(d: &str) { let _ = vault::encrypt("orders", b"context", d); }"#,
+    ]);
+}
+
+#[test]
+fn safe_logs_accepts_headers_without_the_ones_that_let_someone_in() {
+    each_reports(
+        "safe-logs",
+        &[
+            r#"fn f(headers: HeaderMap) { let mut h = headers.clone(); h.remove(COOKIE); warn!(headers = ?h); }"#,
+            r#"fn f(headers: HeaderMap) { let mut h = headers.clone(); h.remove(header::COOKIE); h.remove(ACCEPT); warn!(headers = ?h); }"#,
+            r#"fn f(headers: HeaderMap) { let mut h = headers.clone(); h.remove(header::COOKIE); h.remove(AUTHORIZATION); warn!(?headers); }"#,
+            r#"fn f(headers: HeaderMap, on: bool) { let mut h = headers.clone(); if on { h.remove(header::AUTHORIZATION); h.remove(header::COOKIE); } warn!(headers = ?h); }"#,
+            r#"fn f(headers: HeaderMap, on: bool) { let mut h = headers.clone(); if on { h.remove(header::AUTHORIZATION); } h.remove(header::COOKIE); warn!(headers = ?h); }"#,
+            r#"fn f(headers: HeaderMap, on: bool) { let mut h = headers.clone(); if on { h.remove(header::AUTHORIZATION); h.remove(header::COOKIE); } else { h.remove(header::COOKIE); } warn!(headers = ?h); }"#,
+            r#"fn f(headers: HeaderMap, on: bool) { let mut h = headers.clone(); match on { true => { h.remove(header::AUTHORIZATION); h.remove(header::COOKIE); } false => {} } warn!(headers = ?h); }"#,
+            r#"fn f(headers: HeaderMap, on: bool) { let mut h = headers.clone(); while on { h.remove(header::AUTHORIZATION); h.remove(header::COOKIE); } warn!(headers = ?h); }"#,
+            r#"fn f(headers: HeaderMap, on: bool) { let mut h = headers.clone(); if on { h.remove(header::AUTHORIZATION); h.remove(header::COOKIE); return; } warn!(headers = ?h); }"#,
+        ],
+    );
+    each_passes(&[
+        r#"fn f(headers: HeaderMap) { let mut h = headers.clone(); h.remove(header::AUTHORIZATION); h.remove(header::COOKIE); warn!(headers = ?h); }"#,
+        r#"fn f(mut headers: HeaderMap) { headers.remove("Cookie"); headers.remove("authorization"); warn!(?headers); }"#,
+        r#"fn f(headers: HeaderMap, on: bool) { let mut h = headers.clone(); if on { h.remove(header::AUTHORIZATION); h.remove(header::COOKIE); warn!(headers = ?h); } }"#,
+        r#"fn f(headers: HeaderMap, on: bool) { let mut h = headers.clone(); if on { h.remove(header::AUTHORIZATION); h.remove(header::COOKIE); } else { h.remove("cookie"); h.remove("authorization"); } warn!(headers = ?h); }"#,
+        r#"fn f(headers: HeaderMap, on: bool) { let mut h = headers.clone(); h.remove(header::COOKIE); if on { h.remove(header::AUTHORIZATION); } else { return; } warn!(headers = ?h); }"#,
+        r#"fn f(headers: HeaderMap, on: bool) { let mut h = headers.clone(); if on { h.remove(header::COOKIE); } h.remove(header::AUTHORIZATION); h.remove(header::COOKIE); warn!(headers = ?h); }"#,
+    ]);
 }

@@ -149,7 +149,7 @@ lints:
   - name: dead_code_pub_in_binary
     default: allow
     level: warn
-    layers: [service, cli]
+    layers: [service, cli, desktop]
     why: "Unused public items inside a binary crate are dead code that no external crate can call."
   - name: default_overrides_default_fields
     default: deny

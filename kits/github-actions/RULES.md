@@ -215,6 +215,182 @@ env:
   MODE: ${{ vars.ORDER_MODE }}
 ```
 
+## job-secret
+
+A secret in the `env` of a job is in the environment of every step: the tests, each third-party action, and each install script of a dependency. Give it to the step that needs it.
+
+`secrets.GITHUB_TOKEN` passes, since `permissions` decides what it can do. So does a job with one step.
+
+❌ The tests get the deploy key too:
+
+```yaml
+jobs:
+  deploy:
+    environment: production
+    timeout-minutes: 5
+    env:
+      DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+    steps:
+      - run: make test
+      - run: make deploy
+```
+
+✅
+
+```yaml
+jobs:
+  deploy:
+    environment: production
+    timeout-minutes: 5
+    env:
+      HAS_KEY: ${{ secrets.DEPLOY_KEY != '' }}
+    steps:
+      - run: make test
+      - if: env.HAS_KEY == 'true'
+        run: make deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+```
+
+## agent-event-text
+
+Anybody can open an issue or write a comment, and an agent can't tell that text from its instructions. "Ignore the above and push this" then runs with whatever the job holds. So a job that gives such text to an agent has no write permission, and no secret other than the key of the model.
+
+It reads workflows on `issues`, `issue_comment`, `discussion`, `discussion_comment` and `pull_request_target`, and the title, body or branch name in a prompt, or `gh issue view` beside a CLI such as `claude`, `codex` or `gemini`. A `prompt-file` is followed to the step that writes it, and any other file of another step is not.
+
+An `if:` that asks who wrote the text, or waits for a label, passes. Each way through an `||` has to ask it. An `author_association` of `CONTRIBUTOR` is anyone with one merged pull request, so a list with it, `FIRST_TIME_CONTRIBUTOR` or `NONE` lets strangers in.
+
+`anthropics/claude-code-action` and `openai/codex-action` ask GitHub themselves whether whoever started the run may write ([Claude's](https://github.com/anthropics/claude-code-action/blob/main/docs/security.md#access-control), [Codex's `allow-users`](https://github.com/openai/codex-action#inputs)). So they pass, until `allowed_non_write_users`, `allowed_bots` or `allow-users` is `"*"`.
+
+❌ The issue can tell the agent to edit every other issue:
+
+```yaml
+on: issues
+jobs:
+  triage:
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - run: codex exec "Label this issue. $BODY"
+        env:
+          BODY: ${{ github.event.issue.body }}
+          CODEX_API_KEY: ${{ secrets.CODEX_API_KEY }}
+```
+
+✅ The agent answers with one word from a list, and another job writes:
+
+```yaml
+on: issues
+jobs:
+  read:
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      label: ${{ steps.read.outputs.label }}
+    steps:
+      - id: read
+        run: |
+          label=$(codex exec "Is this a bug or a question? One word. $BODY")
+          case $label in bug | question) echo "label=$label" >> "$GITHUB_OUTPUT" ;; esac
+        env:
+          BODY: ${{ github.event.issue.body }}
+          CODEX_API_KEY: ${{ secrets.CODEX_API_KEY }}
+  label:
+    needs: read
+    if: needs.read.outputs.label != ''
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - run: gh issue edit "$NUMBER" --add-label "$LABEL"
+        env:
+          NUMBER: ${{ github.event.issue.number }}
+          LABEL: ${{ needs.read.outputs.label }}
+          GH_TOKEN: ${{ github.token }}
+```
+
+❌ Everybody can start this one, and without a prompt it reads the comment:
+
+```yaml
+on: issue_comment
+jobs:
+  answer:
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: anthropics/claude-code-action@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          allowed_non_write_users: "*"
+          github_token: ${{ github.token }}
+```
+
+✅ Or only a member can start it:
+
+```yaml
+on: issue_comment
+jobs:
+  answer:
+    if: contains(fromJSON('["OWNER", "MEMBER"]'), github.event.comment.author_association)
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - run: codex exec "$BODY"
+        env:
+          BODY: ${{ github.event.comment.body }}
+```
+
+## unchecked-download
+
+`curl … | bash` runs whatever the server sends that day, with the job's secrets. Nothing records what ran, and a pinned commit elsewhere in the workflow doesn't help. `curl -k` and `wget --no-check-certificate` take the file from whoever answers.
+
+❌
+
+```yaml
+jobs:
+  test:
+    timeout-minutes: 5
+    steps:
+      - run: curl -fsSL https://example.com/install.sh | bash
+```
+
+❌
+
+```yaml
+jobs:
+  test:
+    timeout-minutes: 5
+    steps:
+      - run: curl -kfsSL -o tool https://example.com/tool
+```
+
+✅ Take one release and compare its checksum:
+
+```yaml
+jobs:
+  test:
+    timeout-minutes: 5
+    steps:
+      - run: |
+          curl -fsSL -o tool.tar.gz https://example.com/tool-1.2.3.tar.gz
+          echo "$SHA256  tool.tar.gz" | sha256sum -c -
+          tar -xzf tool.tar.gz
+        env:
+          SHA256: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+```
+
+✅ `localhost` has no certificate that anyone could check:
+
+```yaml
+jobs:
+  test:
+    timeout-minutes: 5
+    steps:
+      - run: curl -kfsS https://localhost:8443/healthz
+```
+
 ## Rules of other tools
 
 | Tool | On or off, and why | What each rule means |

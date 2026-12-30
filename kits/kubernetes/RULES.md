@@ -192,6 +192,85 @@ dependencies:
     repository: oci://registry.example.com/charts
 ```
 
+❌ Argo CD takes each new 9.x by itself. An `ApplicationSet`, and a Flux `HelmRelease` or `HelmChart` with a range or with no `version`, do too:
+
+```yaml
+# app.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: valkey
+  namespace: argocd
+spec:
+  project: shop
+  source:
+    repoURL: https://charts.example.com
+    chart: valkey
+    targetRevision: 9.x
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop
+```
+
+✅ One release of the chart, and the project's own chart at the branch that is deployed:
+
+```yaml
+# app.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: shop
+  namespace: argocd
+spec:
+  project: shop
+  sources:
+    - repoURL: https://charts.example.com
+      chart: valkey
+      targetRevision: 9.0.0
+    - repoURL: https://example.com/shop.git
+      path: deploy/chart
+      targetRevision: main
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop
+```
+
+## outside-values
+
+**Severity:** 🟠 High
+
+A values file beside the chart, such as `envs/prod.yaml`, is what production runs. No check here renders it, so `replicas: 0` or an image with no tag passes. The check knows such a file by its keys: they are keys of the chart's own `values.yaml`, or `global`. One key alone counts where the path says `values`, `envs` or an environment, so `config/image.yaml` passes. A file in the folder of another chart, one with a `Chart.yaml`, is that chart's, and passes. In `prod.yaml` half of the keys are enough, since a misspelt key is one that Helm drops without a word.
+
+❌ `envs/prod.yaml` reaches the cluster unread:
+
+```yaml
+# shop/Chart.yaml
+apiVersion: v2
+name: shop
+version: 1.0.0
+# shop/values.yaml
+image: registry.example.com/shop:1.0.0
+# shop/values.schema.json
+{"additionalProperties": false, "properties": {"image": {"type": "string"}}}
+# envs/prod.yaml
+image: registry.example.com/shop
+```
+
+✅ Beside `values.yaml` it's rendered and checked. When it has to stay outside, list it in `valuesFiles` at the top of the test:
+
+```yaml
+# shop/Chart.yaml
+apiVersion: v2
+name: shop
+version: 1.0.0
+# shop/values.yaml
+image: registry.example.com/shop:1.0.0
+# shop/values.schema.json
+{"additionalProperties": false, "properties": {"image": {"type": "string"}}}
+# shop/values-prod.yaml
+image: registry.example.com/shop:1.0.1
+```
+
 ## duplicate-object
 
 **Severity:** 🟡 Medium

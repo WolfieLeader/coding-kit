@@ -52,8 +52,8 @@ def open_box(key: bytes, sealed: bytes) -> bytes:
 
 Reports a nonce or IV that is written in the code, made of zeros, made once for a module, or used for two messages. A second message counts in a loop too, unless only one of the two calls can run. It reads:
 
-- `AESGCM`, `AESCCM`, `AESOCB3` and `ChaCha20Poly1305`, and cipher modes such as `modes.GCM(nonce)`, of `cryptography`
+- `AESGCM`, `AESCCM`, `AESOCB3` and `ChaCha20Poly1305`, also behind a type (`box: AESGCM`), and cipher modes such as `modes.GCM(nonce)`, of `cryptography`
 - `AES.new(key, mode, nonce)` and `ChaCha20.new` of PyCryptodome
 - `SecretBox.encrypt(text, nonce)` of PyNaCl
 
-Decryption is left out, and so are test files.
+Decryption is left out, and so are test files and a `CTR(...)` that is no cipher mode, such as a click-through rate.

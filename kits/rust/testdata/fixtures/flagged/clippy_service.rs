@@ -72,8 +72,24 @@ pub fn disallowed_tls_off_renamed() -> Result<reqwest::Client, String> {
         .build()
 }
 
-pub fn disallowed_raw_sql(query: &str) -> sqlx::Query {
-    sqlx::raw_sql(query) // want clippy::disallowed_methods
+pub fn disallowed_tls_off_blocking() -> reqwest::blocking::ClientBuilder {
+    reqwest::blocking::Client::builder()
+        .danger_accept_invalid_certs(true) // want clippy::disallowed_methods
+        .danger_accept_invalid_hostnames(true) // want clippy::disallowed_methods
+        .tls_danger_accept_invalid_certs(true) // want clippy::disallowed_methods
+        .tls_danger_accept_invalid_hostnames(true) // want clippy::disallowed_methods
+}
+
+pub fn disallowed_raw_sql() -> sqlx::Query {
+    sqlx::raw_sql("VACUUM") // want clippy::disallowed_methods
+}
+
+pub fn disallowed_assert_sql_safe(query: String) -> sqlx::Query {
+    sqlx::query(sqlx::AssertSqlSafe(query)) // want clippy::disallowed_methods
+}
+
+pub fn exit_in_service() {
+    std::process::exit(1); // want clippy::exit
 }
 
 pub fn disallowed_thread_sleep() {

@@ -11,8 +11,23 @@ from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import PurePath
 
-from coding_kit.names import ends_in, is_password, is_password_hash, is_secret, words
-from coding_kit.scope import Function, Scope, full_name, last_name, own_nodes, scopes
+from coding_kit.names import (
+    ends_in,
+    is_password,
+    is_password_hash,
+    is_secret,
+    signs_in,
+    words,
+)
+from coding_kit.scope import (
+    Function,
+    Scope,
+    every_node,
+    full_name,
+    last_name,
+    own_nodes,
+    scopes,
+)
 from coding_kit.source import Report, Rule, Source
 
 # --- Names ---
@@ -191,9 +206,11 @@ def _held_name(node: ast.AST, imported: dict[str, str]) -> str | None:
 def _parts(node: ast.AST) -> list[ast.expr]:
     """What a text is put together from: `f"{a}"`, `a + b`, `"%s" % a`, `"{}".format(a)` and `"".join([a])`."""
     match node:
-        case ast.JoinedStr(values=values):
+        case ast.JoinedStr(values=values) | ast.TemplateStr(values=values):
             return [
-                value.value for value in values if isinstance(value, ast.FormattedValue)
+                value.value
+                for value in values
+                if isinstance(value, ast.FormattedValue | ast.Interpolation)
             ]
         case ast.BinOp(op=ast.Add(), left=left, right=right):
             return [left, right]
@@ -261,9 +278,35 @@ def _parameters(scope: Scope) -> list[ast.arg]:
     return [*every.posonlyargs, *every.args, *every.kwonlyargs]
 
 
-def _checked_scopes(source: Source) -> Iterator[Scope]:
+def _is_from(name: str | None, packages: tuple[str, ...]) -> bool:
+    """Says whether a full name starts at one of these packages."""
+    return name is not None and name.partition(".")[0] in packages
+
+
+def _named_as(annotation: ast.expr | None) -> Iterator[str]:
+    """Gives the names in a type, also in one that is written as a text: `"AESGCM | None"`."""
+    for node in ast.walk(annotation) if annotation is not None else ():
+        if name := last_name(node):
+            yield name
+        elif text := _text(node):
+            yield from re.findall(r"\w+", text)
+
+
+def _typed(tree: ast.Module) -> Iterator[tuple[str, ast.expr]]:
+    """Gives each name of a file that has a type, and that type."""
+    for node in every_node(tree):
+        match node:
+            case ast.arg(arg=name, annotation=ast.expr() as kind):
+                yield name, kind
+            case ast.AnnAssign(
+                target=ast.Name(id=name) | ast.Attribute(attr=name), annotation=kind
+            ):
+                yield name, kind
+
+
+def _checked_scopes(source: Source) -> tuple[Scope, ...]:
     """Gives the scopes to check: a test makes up its secrets."""
-    return iter(()) if source.is_test else scopes(source.tree)
+    return () if source.is_test else scopes(source.tree)
 
 
 # --- check-answer ---
@@ -323,7 +366,7 @@ def _check_answer(source: Source) -> Iterator[Report]:
     every = list(_checked_scopes(source))
     in_class = {
         id(node)
-        for owner in ast.walk(source.tree)
+        for owner in every_node(source.tree)
         if isinstance(owner, ast.ClassDef)
         for node in owner.body
     }
@@ -388,6 +431,7 @@ _CIPHER_WORDS = frozenset({
     "aead", "aes", "aesccm", "aesgcm", "chacha", "chacha20", "cipher", "gcm",
 })  # fmt: skip
 _MODES = frozenset({"GCM", "CTR", "CBC", "CFB", "OFB"})
+_CIPHER_PACKAGES = ("cryptography", "Crypto", "Cryptodome")
 _CIPHER_MODULES = frozenset({"AES", "ChaCha20", "ChaCha20_Poly1305"})
 _FROM_TEXT = frozenset({"b64decode", "fromhex", "unhexlify", "urlsafe_b64decode"})
 _SIZES = frozenset({"bytes", "len", "length", "size"})
@@ -481,6 +525,7 @@ def _repeats_in_loop(scope: Scope, call: ast.Call, name: str) -> bool:
 class _Ciphers:
     """What a file says of its ciphers and of its fixed bytes, by name."""
 
+    imports: dict[str, str]
     aeads: set[str] = field(default_factory=set)
     boxes: set[str] = field(default_factory=set)
     # Set once, when the module or the class is made.
@@ -509,14 +554,26 @@ class _Ciphers:
             return _argument(call, 2, "nonce", "iv", "IV")
         return (
             _argument(call, 0, "nonce", "initialization_vector")
-            if name in _MODES
+            if name in _MODES and self.is_mode(call)
             else None
         )
 
+    def is_mode(self, call: ast.Call) -> bool:
+        """Says whether a call makes a cipher mode: `CTR` is a click-through rate too."""
+        name = full_name(call.func, self.imports)
+        if name is not None:
+            return _is_from(name, _CIPHER_PACKAGES)
+        owner = _owner(call)
+        return owner is not None and last_name(owner) == "modes"
+
 
 def _ciphers(source: Source) -> _Ciphers:
-    found = _Ciphers()
-    for node in ast.walk(source.tree):
+    found = _Ciphers(source.imports)
+    for name, kind in _typed(source.tree):
+        for made_by, known in ((_AEADS, found.aeads), (_BOXES, found.boxes)):
+            if not made_by.isdisjoint(_named_as(kind)):
+                known.add(name)
+    for node in every_node(source.tree):
         if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
             made, kinds = (
                 _called(node.value),
@@ -603,6 +660,9 @@ _FAST = re.compile(
     r"(?:md5|sha1|sha224|sha256|sha384|sha512|sha3_\d+|blake2[bs]|blake3)"
 )
 _SLOW = ("argon2", "bcrypt", "scrypt", "pbkdf2", "hashpw", "hash_password")
+# Their objects hash slowly: `PasswordHasher().hash(password)`.
+_SLOW_PACKAGES = ("argon2", "passlib", "pwdlib")
+_SLOW_HASHERS = frozenset({"CryptContext", "PasswordHash", "PasswordHasher"})
 
 
 def _fast_data(call: ast.Call, imported: dict[str, str]) -> list[ast.expr] | None:
@@ -629,7 +689,7 @@ def _fast_data(call: ast.Call, imported: dict[str, str]) -> list[ast.expr] | Non
             return []
     if not fast:
         return None
-    data = _argument(call, at, "data", "msg")
+    data = _argument(call, at, "data", "msg", "string")
     return [] if data is None else [data]
 
 
@@ -661,16 +721,42 @@ def _made_of(scope: Scope, given: Iterable[ast.expr]) -> set[int]:
     return seen
 
 
-def _right_sums(source: Source, scope: Scope) -> set[int]:
+def _slow_hashers(source: Source) -> set[str]:
+    """Gives the names that hold an object of a library for passwords: `hasher = PasswordHasher()`."""
+    found = {
+        name
+        for name, kind in _typed(source.tree)
+        if any(
+            one in _SLOW_HASHERS and _is_from(source.imports.get(one), _SLOW_PACKAGES)
+            for one in _named_as(kind)
+        )
+    }
+    for node in every_node(source.tree):
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
+            if _is_from(full_name(node.value.func, source.imports), _SLOW_PACKAGES):
+                found.update(filter(None, map(last_name, node.targets)))
+    return found
+
+
+def _is_slow(call: ast.Call, hashers: set[str], imported: dict[str, str]) -> bool:
+    name = full_name(call.func, imported) or ast.unparse(call.func)
+    if any(slow in name.lower() for slow in _SLOW):
+        return True
+    owner = _owner(call)
+    if isinstance(owner, ast.Call):
+        return _is_from(full_name(owner.func, imported), _SLOW_PACKAGES)
+    return owner is not None and last_name(owner) in hashers
+
+
+def _right_sums(source: Source, scope: Scope, hashers: set[str]) -> set[int]:
     """Gives what goes into a slow hash, and the sums of two texts that `compare_digest` gets to have one length."""
     right: set[int] = set()
     calls = [node for node in own_nodes(scope) if isinstance(node, ast.Call)]
     sums = {id(call) for call in calls if _fast_data(call, source.imports) is not None}
     for call in calls:
-        name = full_name(call.func, source.imports) or ast.unparse(call.func)
-        if any(slow in name.lower() for slow in _SLOW):
+        if _is_slow(call, hashers, source.imports):
             right |= _made_of(scope, [*call.args, *(kw.value for kw in call.keywords)])
-        elif name.endswith("compare_digest") and len(call.args) == 2:
+        elif _called(call) == "compare_digest" and len(call.args) == 2:
             one, two = (_made_of(scope, [arg]) & sums for arg in call.args)
             if one and two:
                 right |= one | two
@@ -680,14 +766,15 @@ def _right_sums(source: Source, scope: Scope) -> set[int]:
 def _check_password_hash(source: Source) -> Iterator[Report]:
     # Pwned Passwords is asked with the first characters of a SHA-1.
     is_lookup = "pwned" in source.text.lower()
+    slow: set[str] | None = None
     for scope in _checked_scopes(source):
         passwords: set[str] = set()
-        hashers: dict[str, ast.Call] = {}
+        sums: dict[str, ast.Call] = {}
         found: list[tuple[ast.Call, ast.Call]] = []
         for node in own_nodes(scope):
             for name, value in _bindings(node):
                 passwords.discard(name)
-                hashers.pop(name, None)
+                sums.pop(name, None)
                 if value is None:
                     continue
                 if _holds_password(value, passwords, source.imports):
@@ -696,14 +783,14 @@ def _check_password_hash(source: Source) -> Iterator[Report]:
                     isinstance(value, ast.Call)
                     and _fast_data(value, source.imports) is not None
                 ):
-                    hashers[name] = value
+                    sums[name] = value
             if not isinstance(node, ast.Call):
                 continue
             data = _fast_data(node, source.imports)
             made = node
             owner = _owner(node)
             if data is None and _called(node) == "update" and owner is not None:
-                made = hashers.get(last_name(owner) or "", node)
+                made = sums.get(last_name(owner) or "", node)
                 data = node.args if made is not node else None
             if data and any(
                 _holds_password(one, passwords, source.imports) for one in data
@@ -711,7 +798,9 @@ def _check_password_hash(source: Source) -> Iterator[Report]:
                 found.append((node, made))
         if not found:
             continue
-        right = _right_sums(source, scope)
+        if slow is None:
+            slow = _slow_hashers(source)
+        right = _right_sums(source, scope, slow)
         for node, made in found:
             is_sha1 = (full_name(made.func, source.imports) or "").endswith("sha1")
             says_so = _argument(made, None, "usedforsecurity") is not None
@@ -734,6 +823,11 @@ _SAFE_LOGS = (
 )
 _LEVELS = frozenset({
     "trace", "debug", "info", "success", "warning", "warn", "error", "critical", "exception", "fatal", "log", "msg", "bind",
+})  # fmt: skip
+# They add a value to each log line that follows.
+_BINDS = frozenset({
+    "structlog.contextvars.bind_contextvars", "structlog.contextvars.bound_contextvars",
+    "structlog.threadlocal.bind_threadlocal", "structlog.threadlocal.bound_threadlocal",
 })  # fmt: skip
 _MASKS = frozenset({"mask", "masked", "redact", "redacted"})
 _HASHES = frozenset({"digest", "hash", "hashed", "sha256"})
@@ -838,7 +932,7 @@ def _hides(node: ast.AST | None, safe: set[str], *, is_hash: bool = False) -> bo
         # The first letters of a token.
         case ast.Subscript(slice=ast.Slice()):
             return True
-        case ast.JoinedStr():
+        case ast.JoinedStr() | ast.TemplateStr():
             return all(_hides(part, safe, is_hash=is_hash) for part in _parts(node))
         case ast.Name(id=name) if name in safe:
             return True
@@ -892,7 +986,7 @@ class _Logged:
                 )
             case ast.Call():
                 return self._call_leaks(node)
-            case ast.BinOp() | ast.JoinedStr():
+            case ast.BinOp() | ast.JoinedStr() | ast.TemplateStr():
                 return any(map(self.leaks, _parts(node)))
         return not _hides(node, self.safe) and self._is_named_secret(node)
 
@@ -942,8 +1036,10 @@ def _is_logger(node: ast.expr, imported: dict[str, str]) -> bool:
 
 
 def _is_log_call(source: Source, call: ast.Call, loggers: set[str]) -> bool:
+    name = full_name(call.func, source.imports) or ""
+    if name in _BINDS:
+        return True
     if isinstance(call.func, ast.Name):
-        name = full_name(call.func, source.imports) or ""
         return name.startswith("logging.") and name.removeprefix("logging.") in _LEVELS
     owner = _owner(call)
     level = _called(call)
@@ -1010,6 +1106,7 @@ _TEXT_ANSWERS = frozenset({"PlainTextResponse", "HTMLResponse", "HttpResponse", 
 _JSON_ANSWERS = frozenset({
     "JSONResponse", "JsonResponse", "ORJSONResponse", "UJSONResponse", "json_response", "jsonify",
 })  # fmt: skip
+_DUMPS = frozenset({"dict", "json", "model_dump", "model_dump_json"})
 _ROUTES = frozenset({"get", "post", "put", "patch", "delete", "head", "options", "api_route", "route"})  # fmt: skip
 _FOR_THE_PAGE = frozenset({"csrf", "nosurf", "public", "publishable", "xsrf"})
 # An endpoint may hand a new token or key to its owner under its name. These go back to nobody: a reset token goes by
@@ -1036,10 +1133,19 @@ def _is_said(value: ast.expr) -> bool:
     return not _ERRORS.isdisjoint(words(last_name(value) or ""))
 
 
+def _is_model(call: ast.Call) -> bool:
+    """Says whether a call makes an object to answer with: `UserOut(name=name)`."""
+    name = _called(call)
+    return name[:1].isupper() and name not in _TEXT_ANSWERS | _JSON_ANSWERS
+
+
 @dataclass(frozen=True, slots=True)
 class _Answer:
     imports: dict[str, str]
     values: dict[str, list[ast.expr]]
+    # The model whose fields FastAPI sends, whatever the route returns.
+    shown_as: str | None = None
+    leaves_out: bool = False
 
     def json_leaks(self, node: ast.expr | None) -> bool:
         if node is None:
@@ -1070,6 +1176,18 @@ class _Answer:
                         for keyword in keywords
                         if _called(node) == "dict"
                     ]
+                )
+            # `UserOut(...).model_dump()`
+            case ast.Call(
+                func=ast.Attribute(value=ast.Call() as model, attr=attr), args=[]
+            ) if attr in _DUMPS:
+                return self.json_leaks(model)
+            case ast.Call(keywords=keywords) if _is_model(node):
+                is_shown = self.shown_as in {None, _called(node)}
+                return (
+                    is_shown
+                    and not self.leaves_out
+                    and self._entries_leak([(kw.arg, kw.value) for kw in keywords])
                 )
             case _:
                 return False
@@ -1117,9 +1235,29 @@ def _is_route(scope: Scope) -> bool:
     )
 
 
+def _route_answer(source: Source, scope: Scope) -> _Answer:
+    """What a route answers with. FastAPI leaves out what is no field of its `response_model`, or of its return type."""
+    values = _values(scope)
+    if isinstance(scope, ast.Module) or not _is_route(scope):
+        return _Answer(source.imports, values)
+    options = {
+        keyword.arg: keyword.value
+        for decorator in scope.decorator_list
+        if isinstance(decorator, ast.Call)
+        for keyword in decorator.keywords
+    }
+    shown = options.get("response_model", scope.returns)
+    return _Answer(
+        source.imports,
+        values,
+        None if shown is None else _text(shown) or last_name(shown),
+        not {"response_model_exclude", "response_model_include"}.isdisjoint(options),
+    )
+
+
 def _check_secret_answer(source: Source) -> Iterator[Report]:
     for scope in _checked_scopes(source):
-        answer = _Answer(source.imports, _values(scope))
+        answer = _route_answer(source, scope)
         for node in own_nodes(scope):
             if isinstance(node, ast.Return) and _is_route(scope):
                 if answer.json_leaks(node.value):
@@ -1178,6 +1316,7 @@ _STORED = _BEFORE | {
     "cached",
 }
 _WRITES = frozenset({"create", "insert", "save", "set", "store", "update", "write"})
+_PROVIDERS = frozenset({"adyen", "braintree", "intent", "paypal", "stripe"})
 _EXPECTED = frozenset({"actual", "computed", "configured", "correct", "expected", "stored", "valid"})  # fmt: skip
 _SENT = frozenset({"req", "request", "body", "query", "header", "headers", "params", "form"})  # fmt: skip
 _AGAIN = frozenset({"again", "confirm", "confirmation", "confirmed", "repeat", "repeated", "retyped", "verify"})  # fmt: skip
@@ -1188,10 +1327,134 @@ _LEXES = re.compile(
 # A text that is compared with one of these names is a credential, and not the token of a lexer.
 _CREDENTIALS = frozenset({"password", "passwd", "secret", "key", "authorization", "header", "bearer", "apikey"})  # fmt: skip
 _PLACEHOLDER = re.compile(
-    r"[\W_]*|.*(?:change.?me|default|dummy|example|placeholder|replace|your|xxx).*",
+    r"[\W_]*|.*(?:change.?me|default|dummy|example|harness|placeholder|replace|your|xxx).*",
     re.IGNORECASE,
 )
 _KEY_SHAPED = re.compile(r"(?=.*\d)(?=.*[a-zA-Z])[\w.+/=-]{8,}")
+_CALLER_ATTRS = frozenset({
+    "cookies", "headers", "GET", "POST", "query_params", "form", "args", "values", "params", "META",
+})  # fmt: skip
+_UNSIGN_METHODS = frozenset({"unsign", "unsign_object", "decrypt", "decrypt_at_time"})
+_SIGNER_OWNERS = frozenset({"signer", "fernet", "itsdangerous"})
+_SERIALIZER_OWNERS = frozenset({"signer", "serializer", "itsdangerous"})
+_PLAIN_PARSERS = frozenset({"json", "yaml", "toml", "pickle", "marshal", "msgpack"})
+_SIGNING_MODULES = ("itsdangerous", "django.core.signing", "cryptography.fernet")
+
+
+def _is_caller_request_value(node: ast.AST) -> bool:
+    """Says whether a value was read directly from the incoming request (cookies, headers, form, query)."""
+    match node:
+        case ast.Await(value=inner):
+            return _is_caller_request_value(inner)
+        case ast.Subscript(value=owner):
+            return _is_caller_request_value(owner)
+        case ast.Attribute(value=owner, attr=attr):
+            return (_is_request(owner) and attr in _CALLER_ATTRS) or (
+                _is_caller_request_value(owner)
+            )
+        case ast.Call(func=ast.Attribute(value=owner, attr=name)):
+            if name in _SAME_TEXT | {"get", "pop"}:
+                return _is_caller_request_value(owner)
+            return False
+        case ast.Call(args=[first, *_]):
+            return _called(node) in _COPIES and _is_caller_request_value(first)
+        case _:
+            return False
+
+
+def _is_cookie_of_nobody(node: ast.AST) -> bool:
+    """Says whether this reads a cookie whose name says that it lets nobody in: `request.cookies.get("theme")`."""
+    match node:
+        case (
+            ast.Call(
+                func=ast.Attribute(value=ast.Attribute(attr=held), attr="get"),
+                args=[key, *_],
+            )
+            | ast.Subscript(value=ast.Attribute(attr=held), slice=key)
+        ) if held.lower() == "cookies":
+            name = _text(key)
+            return name is not None and not (signs_in(name) or is_secret(name))
+        case _:
+            return False
+
+
+def _lets_in(node: ast.AST) -> bool:
+    return _is_secret_header(node) and not _is_cookie_of_nobody(node)
+
+
+def _is_intent(node: ast.AST) -> bool:
+    """Says whether this is the `client_secret` of a payment, as the provider or our database holds it."""
+    parts = words(last_name(node) or "")
+    return (
+        parts[-2:] == ["client", "secret"]
+        and (isinstance(node, ast.Attribute) or len(parts) > 2)
+        and not _has(node, _SENT | _EXPECTED | {"given", "input", "data", "payload"})
+    )
+
+
+def _verifies_token(call: ast.Call, imported: dict[str, str]) -> bool:
+    """Says whether a call checks the signature of a token, and raises on a bad one."""
+    full = full_name(call.func, imported) or ""
+    if full in _DECODES:
+        if _is_off(_argument(call, None, "verify")):
+            return False
+        opts = _entries(_argument(call, None, "options"))
+        if opts is not None and (
+            _is_off(opts.get("verify_signature")) or _is_off(opts.get("verify"))
+        ):
+            return False
+        algs = _argument(call, 2, "algorithms")
+        if isinstance(algs, ast.List | ast.Tuple) and any(
+            (_text(item) or "").lower() == "none" for item in algs.elts
+        ):
+            return False
+        return True
+    if full == "django.core.signing.loads":
+        return True
+    owner = _owner(call)
+    if owner is None:
+        return False
+    owner_words = set(words(last_name(owner) or ""))
+    if not _PLAIN_PARSERS.isdisjoint(owner_words):
+        return False
+    method = _called(call)
+    if method in _UNSIGN_METHODS and not _SIGNER_OWNERS.isdisjoint(owner_words):
+        return True
+    # `token_service.loads(token)`, where the application wraps its signer.
+    if method == "loads" and {"token", "service"} <= owner_words:
+        return True
+    has_signing_import = any(
+        mod == prefix or mod.startswith(f"{prefix}.")
+        for mod in imported.values()
+        for prefix in _SIGNING_MODULES
+    )
+    return (
+        method == "loads"
+        and has_signing_import
+        and not _SERIALIZER_OWNERS.isdisjoint(owner_words)
+    )
+
+
+def _verified_token_arg(call: ast.Call, imported: dict[str, str]) -> str | None:
+    """The name of the token that a call verifies."""
+    first = _argument(call, 0, "jwt", "token", "s", "value")
+    is_verified = isinstance(first, ast.Name) and _verifies_token(call, imported)
+    return first.id if isinstance(first, ast.Name) and is_verified else None
+
+
+def _always_exits(stmts: list[ast.stmt]) -> bool:
+    """Says whether a statement block always terminates via return/raise/break/continue."""
+    for stmt in stmts:
+        if isinstance(stmt, ast.Return | ast.Raise | ast.Break | ast.Continue):
+            return True
+        if (
+            isinstance(stmt, ast.If)
+            and stmt.orelse
+            and _always_exits(stmt.body)
+            and _always_exits(stmt.orelse)
+        ):
+            return True
+    return False
 
 
 def _has(node: ast.AST, listed: frozenset[str]) -> bool:
@@ -1208,6 +1471,9 @@ def _is_two_of_ours(left: ast.AST, right: ast.AST) -> bool:
     one, two = last_name(left), last_name(right)
     if one is None or two is None:
         return False
+    if _is_intent(left) and _is_intent(right):
+        if _has(left, _PROVIDERS) or _has(right, _PROVIDERS):
+            return True
     first, second = words(_strip_number(one)), words(_strip_number(two))
     has_password = not _PASSWORD_WORDS.isdisjoint(first + second)
     if has_password and (
@@ -1242,12 +1508,26 @@ class _Compared:
     lists: set[str] = field(default_factory=set)
     secrets: set[str] = field(default_factory=set)
     plain: set[str] = field(default_factory=set)
+    caller: set[str] = field(default_factory=set)
+    verified: set[str] = field(default_factory=set)
+    # What was in a token whose signature was checked.
+    claims: set[str] = field(default_factory=set)
 
     def bind(self, name: str, value: ast.expr | None) -> None:
-        for names in (self.macs, self.lists, self.secrets, self.plain):
+        for names in (
+            self.macs,
+            self.lists,
+            self.secrets,
+            self.plain,
+            self.caller,
+            self.verified,
+            self.claims,
+        ):
             names.discard(name)
         if value is None:
             return
+        if self.is_caller_value(value):
+            self.caller.add(name)
         if self.is_mac(value):
             self.macs.add(name)
         elif self.is_list(value):
@@ -1256,6 +1536,45 @@ class _Compared:
             isinstance(value, ast.Call) and _called(value) in _CUTS_TEXT
         ):
             self.plain.add(name)
+
+    def is_caller_value(self, node: ast.AST) -> bool:
+        match node:
+            case ast.Name(id=name):
+                return name in self.caller
+            case ast.Call(func=ast.Attribute(value=owner, attr=name)) if (
+                name in _SAME_TEXT
+            ):
+                return self.is_caller_value(owner)
+            case ast.Call(args=[first, *_]) if _called(node) in _COPIES:
+                return self.is_caller_value(first)
+            case _:
+                return _is_caller_request_value(node)
+
+    def is_verified_token(self, node: ast.AST) -> bool:
+        match node:
+            case ast.Name(id=name):
+                return name in self.verified
+            case ast.Call(func=ast.Attribute(value=owner, attr=name)) if (
+                name in _SAME_TEXT
+            ):
+                return self.is_verified_token(owner)
+            case _:
+                return False
+
+    def is_claim(self, node: ast.AST) -> bool:
+        """Says whether this was read from a token whose signature was checked: `claims["jti"]`."""
+        match node:
+            case (
+                ast.Subscript(value=ast.Name(id=name))
+                | ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr="get"))
+            ):
+                return name in self.claims
+            case ast.Call(func=ast.Attribute(value=owner, attr=name)) if (
+                name in _SAME_TEXT
+            ):
+                return self.is_claim(owner)
+            case _:
+                return False
 
     def bind_item(self, target: ast.expr, items: ast.expr) -> None:
         """`for key in api_keys` gives a secret, and `for token in text.split()` a word."""
@@ -1304,7 +1623,7 @@ class _Compared:
         return is_plural and _is_compared_secret(name[:-1])
 
     def is_secret(self, node: ast.AST) -> bool:
-        if self.is_mac(node) or _is_secret_header(node):
+        if self.is_mac(node) or _lets_in(node):
             return True
         if parts := _parts(node):
             return any(map(self.is_secret, parts))
@@ -1333,9 +1652,7 @@ class _Compared:
                     is_header
                     or bool(_PLACEHOLDER.fullmatch(text))
                     or not (
-                        is_credential
-                        or _KEY_SHAPED.fullmatch(text)
-                        or _is_secret_header(other)
+                        is_credential or _KEY_SHAPED.fullmatch(text) or _lets_in(other)
                     )
                 )
             # The first bytes of a file.
@@ -1371,6 +1688,13 @@ class _Compared:
         )
 
     def leaks(self, left: ast.AST, right: ast.AST) -> bool:
+        if self.is_caller_value(left) and self.is_caller_value(right):
+            return False
+        if self.is_verified_token(left) or self.is_verified_token(right):
+            return False
+        for claim, other in ((left, right), (right, left)):
+            if self.is_claim(claim) and not self.is_caller_value(other):
+                return False
         return (
             (self.is_secret(left) or self.is_secret(right))
             and not self.is_harmless(left, right)
@@ -1464,7 +1788,7 @@ def _is_mapping(value: ast.expr | None) -> bool:
 
 def _mappings(tree: ast.Module) -> Iterator[str]:
     """Gives the names of the dicts and sets that objects hold: `self.passwords = {}`."""
-    for node in ast.walk(tree):
+    for node in every_node(tree):
         match node:
             case ast.Assign(targets=[ast.Attribute(attr=name)], value=value) if (
                 _is_mapping(value)
@@ -1474,6 +1798,205 @@ def _mappings(tree: ast.Module) -> Iterator[str]:
                 target=ast.Attribute(attr=name) | ast.Name(id=name), annotation=kind
             ) if _is_mapping(kind):
                 yield name
+
+
+def _walk_expr_nodes(root: ast.AST) -> Iterator[ast.AST]:
+    """Yields nodes inside an expression in evaluation order iteratively, stopping at nested scopes."""
+    stack: list[ast.AST] = [root]
+    while stack:
+        node = stack.pop()
+        yield node
+        match node:
+            case (
+                ast.GeneratorExp(elt=elt, generators=gens)
+                | ast.ListComp(elt=elt, generators=gens)
+                | ast.SetComp(elt=elt, generators=gens)
+            ):
+                stack.append(elt)
+                stack.extend(reversed(gens))
+            case ast.DictComp(key=key, value=value, generators=gens):
+                if value is not None:
+                    stack.append(value)
+                stack.append(key)
+                stack.extend(reversed(gens))
+            case _:
+                children = [
+                    child
+                    for child in ast.iter_child_nodes(node)
+                    if not isinstance(
+                        child, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
+                    )
+                ]
+                stack.extend(reversed(children))
+
+
+def _check_expr(
+    expr: ast.AST | None,
+    held: _Compared,
+    ours: set[int],
+    source: Source,
+    *,
+    record_verified: bool,
+) -> Iterator[Report]:
+    if expr is None:
+        return
+    for node in _walk_expr_nodes(expr):
+        for name, value in _bindings(node):
+            held.bind(name, value)
+        match node:
+            case ast.Call() if record_verified:
+                if (tok := _verified_token_arg(node, source.imports)) is not None:
+                    held.verified.add(tok)
+            case ast.comprehension():
+                held.bind_item(node.target, node.iter)
+            case ast.Compare() if id(node) not in ours:
+                sides = [node.left, *node.comparators]
+                if any(
+                    held.leaks(left, right)
+                    if isinstance(op, ast.Eq | ast.NotEq)
+                    else isinstance(op, ast.In | ast.NotIn)
+                    and held.is_found_in(left, right)
+                    for left, op, right in zip(sides, node.ops, sides[1:], strict=False)
+                ):
+                    yield source.at(node, _SECRET_COMPARE)
+
+
+def _claims(stmt: ast.stmt) -> Iterator[str]:
+    """Gives the name that gets what is in a token: `data`, also in `data, signed_at = signer.loads(token)`."""
+    match stmt:
+        case (
+            ast.Assign(
+                targets=[ast.Name(id=name) | ast.Tuple(elts=[ast.Name(id=name), *_])]
+            )
+            | ast.AnnAssign(target=ast.Name(id=name))
+        ):
+            yield name
+
+
+def _check_stmts(
+    stmts: list[ast.stmt],
+    held: _Compared,
+    ours: set[int],
+    source: Source,
+) -> Iterator[Report]:
+    for stmt in stmts:
+        if isinstance(stmt, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            continue
+        match stmt:
+            case ast.If(test=test, body=body, orelse=orelse):
+                yield from _check_expr(test, held, ours, source, record_verified=False)
+                before = set(held.verified)
+                yield from _check_stmts(body, held, ours, source)
+                held.verified = set(before)
+                yield from _check_stmts(orelse, held, ours, source)
+                held.verified = before
+            case (
+                ast.Try(
+                    body=body, handlers=handlers, orelse=orelse, finalbody=finalbody
+                )
+                | ast.TryStar(
+                    body=body, handlers=handlers, orelse=orelse, finalbody=finalbody
+                )
+            ):
+                before = set(held.verified)
+                yield from _check_stmts(body, held, ours, source)
+                after_try = set(held.verified)
+                all_handlers_exit = bool(handlers) and all(
+                    _always_exits(h.body) for h in handlers
+                )
+                for handler in handlers:
+                    held.verified = set(before)
+                    yield from _check_stmts(handler.body, held, ours, source)
+                held.verified = set(after_try)
+                yield from _check_stmts(orelse, held, ours, source)
+                after_else = set(held.verified)
+                held.verified = after_else if all_handlers_exit else before
+                yield from _check_stmts(finalbody, held, ours, source)
+            case (
+                ast.For(target=target, iter=items, body=body, orelse=orelse)
+                | ast.AsyncFor(target=target, iter=items, body=body, orelse=orelse)
+            ):
+                yield from _check_expr(items, held, ours, source, record_verified=False)
+                held.bind_item(target, items)
+                before = set(held.verified)
+                yield from _check_stmts(body, held, ours, source)
+                held.verified = set(before)
+                yield from _check_stmts(orelse, held, ours, source)
+                held.verified = before
+            case ast.While(test=test, body=body, orelse=orelse):
+                yield from _check_expr(test, held, ours, source, record_verified=False)
+                before = set(held.verified)
+                yield from _check_stmts(body, held, ours, source)
+                held.verified = set(before)
+                yield from _check_stmts(orelse, held, ours, source)
+                held.verified = before
+            case (
+                ast.With(items=items, body=body) | ast.AsyncWith(items=items, body=body)
+            ):
+                suppressing = _suppresses(stmt, source.imports)
+                before = set(held.verified) if suppressing else None
+                for item in items:
+                    yield from _check_expr(
+                        item.context_expr,
+                        held,
+                        ours,
+                        source,
+                        record_verified=not suppressing,
+                    )
+                    if item.optional_vars is not None:
+                        for name, value in _bindings(
+                            ast.Assign([item.optional_vars], item.context_expr)
+                        ):
+                            held.bind(name, value)
+                yield from _check_stmts(body, held, ours, source)
+                if before is not None:
+                    held.verified = before
+            case ast.Match(subject=subject, cases=cases):
+                yield from _check_expr(
+                    subject, held, ours, source, record_verified=False
+                )
+                is_sec = held.is_secret(subject)
+                before = set(held.verified)
+                for case in cases:
+                    held.verified = set(before)
+                    if (
+                        is_sec
+                        and isinstance(case.pattern, ast.MatchAs)
+                        and case.pattern.name
+                    ):
+                        held.secrets.add(case.pattern.name)
+                    yield from _check_expr(
+                        case.guard, held, ours, source, record_verified=False
+                    )
+                    yield from _check_stmts(case.body, held, ours, source)
+                held.verified = before
+            case _:
+                # Straight-line statement: bindings and unconditional signature checks take effect.
+                for name, value in _bindings(stmt):
+                    held.bind(name, value)
+                # Note: boolean short-circuiting (`a and verify(tok)`) is conditional, so only
+                # top-level calls (e.g. `verify(tok)` or `data = verify(tok)`) count as unconditional.
+                top_value: ast.expr | None = None
+                if isinstance(stmt, ast.Expr):
+                    top_value = stmt.value
+                elif isinstance(stmt, ast.Assign | ast.AnnAssign):
+                    top_value = stmt.value
+                if isinstance(top_value, ast.Await):
+                    top_value = top_value.value
+                if (
+                    isinstance(top_value, ast.Call)
+                    and (tok := _verified_token_arg(top_value, source.imports))
+                    is not None
+                ):
+                    held.verified.add(tok)
+                if isinstance(top_value, ast.Call) and _verifies_token(
+                    top_value, source.imports
+                ):
+                    held.claims.update(_claims(stmt))
+                for child in ast.iter_child_nodes(stmt):
+                    yield from _check_expr(
+                        child, held, ours, source, record_verified=False
+                    )
 
 
 def _check_secret_compare(source: Source) -> Iterator[Report]:
@@ -1506,30 +2029,7 @@ def _check_secret_compare(source: Source) -> Iterator[Report]:
             if _is_mapping(parameter.annotation):
                 held.plain.add(parameter.arg)
         ours = _asks_nobody(scope)
-        for node in _in_order(scope):
-            for name, value in _bindings(node):
-                held.bind(name, value)
-            match node:
-                case ast.For() | ast.AsyncFor() | ast.comprehension():
-                    held.bind_item(node.target, node.iter)
-                case ast.Match(subject=subject, cases=cases) if held.is_secret(subject):
-                    held.secrets.update(
-                        case.pattern.name
-                        for case in cases
-                        if isinstance(case.pattern, ast.MatchAs) and case.pattern.name
-                    )
-                case ast.Compare() if id(node) not in ours:
-                    sides = [node.left, *node.comparators]
-                    if any(
-                        held.leaks(left, right)
-                        if isinstance(op, ast.Eq | ast.NotEq)
-                        else isinstance(op, ast.In | ast.NotIn)
-                        and held.is_found_in(left, right)
-                        for left, op, right in zip(
-                            sides, node.ops, sides[1:], strict=False
-                        )
-                    ):
-                        yield source.at(node, _SECRET_COMPARE)
+        yield from _check_stmts(scope.body, held, ours, source)
 
 
 def _in_order(scope: Scope) -> Iterator[ast.AST]:
@@ -1595,6 +2095,21 @@ def _is_off(node: ast.expr | None) -> bool:
     return isinstance(node, ast.Constant) and node.value is False
 
 
+def _allowed(test: ast.expr, answer: bool) -> set[str]:
+    """Gives the names that are one of ours when the test says so. One that isn't "none" can be anything else."""
+    match test:
+        case ast.UnaryOp(op=ast.Not(), operand=inner):
+            return _allowed(inner, not answer)
+        case ast.BoolOp(op=op, values=parts) if isinstance(op, ast.And) is answer:
+            return set().union(*(_allowed(part, answer) for part in parts))
+        case ast.Compare(left=ast.Name(id=name), ops=[op], comparators=[ours]):
+            is_same = ast.In | ast.Eq if answer else ast.NotIn | ast.NotEq
+            is_none = (_text(ours) or "").lower() == "none"
+            return {name} if isinstance(op, is_same) and not is_none else set()
+        case _:
+            return set()
+
+
 @dataclass(frozen=True, slots=True)
 class _Tokens:
     """What one scope does with its tokens."""
@@ -1603,6 +2118,10 @@ class _Tokens:
     values: dict[str, list[ast.expr]]
     # The names of tokens that this scope, or another method of its class, verifies.
     verified: set[str]
+    # What the module gives to the names that this scope only reads.
+    settings: dict[str, list[ast.expr]]
+    # The conditions of the scope: `if alg not in ALLOWED: raise`.
+    guards: list[ast.If]
 
     def one(self, node: ast.expr | None) -> ast.expr | None:
         """The value of a name that gets one, or the node itself."""
@@ -1610,24 +2129,66 @@ class _Tokens:
             return self.values[node.id][0]
         return node
 
-    def is_from_header(self, algorithms: ast.expr | None) -> bool:
-        """Says whether the token itself chooses the algorithm that checks it."""
-        nodes = [algorithms, self.one(algorithms)]
-        for node in [one for one in nodes if one is not None]:
-            for part in ast.walk(node):
-                given = self.one(part) if isinstance(part, ast.Name) else part
-                if isinstance(given, ast.Call) and _called(given).startswith(
-                    "get_unverified_header"
-                ):
-                    return True
+    def setting(self, node: ast.expr | None) -> ast.expr | None:
+        """The value of an option, which the module may hold: `algorithms=ALGORITHMS`."""
+        if isinstance(node, ast.Name) and len(self.settings.get(node.id, [])) == 1:
+            return self.settings[node.id][0]
+        return self.one(node)
+
+    def is_header(self, node: ast.expr) -> bool:
+        """Says whether this is the header of a token that nobody checked yet."""
+        given = self.one(node)
+        return isinstance(given, ast.Call) and _called(given).startswith(
+            "get_unverified_header"
+        )
+
+    def is_allowed(self, name: str, call: ast.Call) -> bool:
+        """Says whether the call runs only when the name is one of ours."""
+        return any(
+            name in _allowed(guard.test, answer)
+            for guard in self.guards
+            for answer, block, other in (
+                (True, guard.body, guard.orelse),
+                (False, guard.orelse, guard.body),
+            )
+            if _holds(block, call)
+            or (_leaves(other) and (guard.end_lineno or 0) < call.lineno)
+        )
+
+    def is_from_header(self, call: ast.Call) -> bool:
+        """Says whether the token itself chooses the algorithm that checks it, however many names that goes through."""
+        algorithms = _argument(call, 2, "algorithms")
+        left = [] if algorithms is None else [algorithms]
+        seen: set[str] = set()
+        while left:
+            match node := left.pop():
+                case ast.Name(id=name):
+                    if name not in seen and not self.is_allowed(name, call):
+                        seen.add(name)
+                        left.extend(self.values.get(name, []))
+                case (
+                    ast.Subscript(value=owner, slice=key)
+                    | ast.Call(
+                        func=ast.Attribute(value=owner, attr="get"), args=[key, *_]
+                    )
+                ) if self.is_header(owner):
+                    # `KEYS[header["kid"]]` finds our key, and that key has its own algorithm.
+                    if _text(key) in {None, "alg"}:
+                        return True
+                case _:
+                    left.extend(
+                        one
+                        for one in ast.iter_child_nodes(node)
+                        if isinstance(one, ast.expr)
+                    )
         return False
 
     def is_unchecked(self, call: ast.Call) -> bool:
         """Says whether a `decode` leaves out a part of the check."""
         if any(keyword.arg is None for keyword in call.keywords):
             return False
-        options = _entries(self.one(_argument(call, 3, "options"))) or {}
-        algorithms = self.one(_argument(call, 2, "algorithms"))
+        options = _entries(self.setting(_argument(call, 3, "options"))) or {}
+        algorithms = self.setting(_argument(call, 2, "algorithms"))
         names = (
             algorithms.elts
             if isinstance(algorithms, ast.List | ast.Tuple | ast.Set)
@@ -1640,13 +2201,13 @@ class _Tokens:
             )
             or algorithms is None
             or any((_text(name) or "").lower() == "none" for name in names)
-            or self.is_from_header(_argument(call, 2, "algorithms"))
+            or self.is_from_header(call)
         )
 
     def is_read_only(self, call: ast.Call) -> bool:
         """Says whether a call reads a token without its signature."""
         name = full_name(call.func, self.imports)
-        options = _entries(self.one(_argument(call, 3, "options"))) or {}
+        options = _entries(self.setting(_argument(call, 3, "options"))) or {}
         return name in _READS or (
             name in _DECODES
             and (
@@ -1660,6 +2221,14 @@ class _Tokens:
             return False
         entries = _entries(self.one(claims))
         return entries is not None and None not in entries and "exp" not in entries
+
+
+def _tokens(source: Source, scope: Scope, module: dict[str, list[ast.expr]]) -> _Tokens:
+    values = _values(scope)
+    own = values.keys() | {parameter.arg for parameter in _parameters(scope)}
+    guards = [node for node in own_nodes(scope) if isinstance(node, ast.If)]
+    settings = {name: given for name, given in module.items() if name not in own}
+    return _Tokens(source.imports, values, set(), settings, guards)
 
 
 def _verified_names(scope: Scope, tokens: _Tokens) -> Iterator[str]:
@@ -1682,13 +2251,13 @@ def _check_token_check(source: Source) -> Iterator[Report]:
         return
     class_of = {
         id(method): id(owner)
-        for owner in ast.walk(source.tree)
+        for owner in every_node(source.tree)
         if isinstance(owner, ast.ClassDef)
         for method in owner.body
     }
+    module = _values(source.tree)
     every = [
-        (scope, _Tokens(source.imports, _values(scope), set()))
-        for scope in _checked_scopes(source)
+        (scope, _tokens(source, scope, module)) for scope in _checked_scopes(source)
     ]
     by_class: dict[int, set[str]] = defaultdict(set)
     for scope, tokens in every:
@@ -1813,7 +2382,7 @@ def _says(value: ast.expr | None, answer: bool) -> bool:
     return isinstance(value, ast.Constant) and value.value is answer
 
 
-def _inside(block: list[ast.stmt]) -> Iterator[ast.AST]:
+def _inside(block: list[ast.stmt]) -> tuple[ast.AST, ...]:
     return own_nodes(ast.Module(block, []))
 
 
@@ -1830,15 +2399,29 @@ def _answers_after_failure(
     return None
 
 
+def _is_next_app(call: ast.Call) -> bool:
+    """`self.app(scope, receive, send)`, and not an answer such as `refuse(scope, receive, send)`."""
+    given = [last_name(arg) for arg in call.args]
+    return given == ["scope", "receive", "send"] and not {
+        "app",
+        "application",
+        "next",
+    }.isdisjoint(words(_called(call)))
+
+
 def _hands_on(block: list[ast.stmt]) -> ast.stmt | None:
     """The statement that gives the request to the next handler."""
     return next(
         (
             node
             for node in _inside(block)
-            if isinstance(node, ast.Return) and node.value is not None
+            if isinstance(node, ast.Return | ast.Expr) and node.value is not None
             for part in ast.walk(node.value)
-            if isinstance(part, ast.Call) and _called(part) in _NEXT
+            if isinstance(part, ast.Call)
+            and (
+                (_called(part) in _NEXT and isinstance(node, ast.Return))
+                or _is_next_app(part)
+            )
         ),
         None,
     )
@@ -1846,18 +2429,22 @@ def _hands_on(block: list[ast.stmt]) -> ast.stmt | None:
 
 def _only_says_so(block: list[ast.stmt]) -> bool:
     """Says whether a handler does nothing about an error but write it down."""
+
+    def says(value: ast.expr) -> bool:
+        is_awaited = isinstance(value, ast.Await)
+        if isinstance(value, ast.Await):
+            value = value.value
+        if isinstance(value, ast.Constant):
+            return True
+        if not isinstance(value, ast.Call):
+            return False
+        name = _called(value)
+        # `await logger.aerror(...)` of structlog.
+        return name in _SAYS or (is_awaited and name[:1] == "a" and name[1:] in _LEVELS)
+
     return all(
         isinstance(statement, ast.Pass)
-        or (
-            isinstance(statement, ast.Expr)
-            and (
-                isinstance(statement.value, ast.Constant)
-                or (
-                    isinstance(statement.value, ast.Call)
-                    and _called(statement.value) in _SAYS
-                )
-            )
-        )
+        or (isinstance(statement, ast.Expr) and says(statement.value))
         for statement in block
     )
 
@@ -1935,7 +2522,7 @@ def _blocks(
                 parts = [statement.orelse]
             case ast.With() | ast.AsyncWith():
                 parts = [statement.body]
-            case ast.Try():
+            case ast.Try() | ast.TryStar():
                 bodies = [handler.body for handler in statement.handlers]
                 parts = [statement.body, *bodies, statement.orelse, statement.finalbody]
             case ast.Match():
@@ -1978,7 +2565,10 @@ def _check_fail_open(source: Source) -> Iterator[Report]:
         for statement, follows in _blocks(scope.body):
             yes: ast.stmt | None = None
             match statement:
-                case ast.Try(body=body, handlers=handlers, orelse=orelse):
+                case (
+                    ast.Try(body=body, handlers=handlers, orelse=orelse)
+                    | ast.TryStar(body=body, handlers=handlers, orelse=orelse)
+                ):
                     protects = any(
                         isinstance(node, ast.Call) and _protects(node, source.imports)
                         for node in _inside(body)

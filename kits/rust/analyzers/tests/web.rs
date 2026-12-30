@@ -102,6 +102,10 @@ fn bounded_read_of_our_own_format() {
             round_trip("use axum::body::Bytes;", " // bad"),
             // Two functions that a server can call.
             "fn pack(data: &[u8]) -> R { zstd::encode_all(data, 3) }\nfn unpack(data: &[u8]) -> R { zstd::decode_all(data) } // bad".to_owned(),
+            // Untrusted file read via fs::read must still be bounded.
+            "fn load() -> R { let raw = std::fs::read(\"/tmp/up.gz\")?; zstd::decode_all(raw.as_slice()) } // bad".to_owned(),
+            // Private decoder on a struct with no sibling compressor must still report even if file mentions rusqlite + Compress.
+            "use rusqlite::Connection;\nenum StoreError { Compress(std::io::Error), Decompress(std::io::Error) }\nstruct LocalStore;\nimpl LocalStore {\n    fn unpack_download(bytes: &[u8]) -> Result<Vec<u8>, StoreError> { zstd::stream::decode_all(bytes).map_err(StoreError::Decompress) } // bad\n}".to_owned(),
         ],
     );
 }
@@ -229,6 +233,19 @@ fn error_text_of_the_project() {
         "async fn a() -> R { Path::<T>::from_request_parts(parts, state).await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())) }",
         "async fn a() -> R {\nclient.post(URL).body(page).send().await.map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string())) // bad\n}",
         "fn a() -> R {\nlet read = if b { HeaderValue::from_str(c) } else { open(c) };\nread.map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string())) // bad\n}",
+        // Response serialization errors describe our own value, never internal DB/host details.
+        "fn make_response(buf: Vec<u8>, ser_result: serde_json::Result<()>) -> Response {\nmatch ser_result {\nOk(()) => buf.into_response(),\nErr(err) => (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),\n}\n}",
+        "fn make_response(ser_result: Result<String, serde_html_form::ser::Error>) -> Response {\nmatch ser_result {\nOk(body) => body.into_response(),\nErr(err) => (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),\n}\n}",
+        "struct OutJson(Result<Bytes, Arc<serde_json::Error>>);\nimpl IntoResponse for OutJson {\nfn into_response(self) -> Response {\nmatch self.0 {\nOk(bytes) => bytes.into_response(),\nErr(err) => (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),\n}\n}\n}",
+        "struct OutProto<T>(T);\nimpl<T: Message> IntoResponse for OutProto<T> {\nfn into_response(self) -> Response {\nlet mut buf = BytesMut::new();\nmatch &self.0.encode(&mut buf) {\nOk(()) => buf.into_response(),\nErr(err) => (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),\n}\n}\n}",
+        // Reading the caller's own HTTP body stream.
+        "fn app() -> Router { Router::new().layer(RequestBodyLimitLayer::new(9)) }\nasync fn buffer_body(request: Request) -> Result<Bytes, Response> {\nlet (_parts, body) = request.into_parts();\nlet bytes = body.collect().await.map_err(|err| (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response())?.to_bytes();\nOk(bytes)\n}",
+        // Upstream HTTP response body collection can leak upstream internals and MUST report.
+        "async fn proxy(client: Client) -> Result<Bytes, Response> {\nlet body = client.get(URL).send().await?.into_body();\nlet bytes = body.collect().await.map_err(|err| (StatusCode::BAD_GATEWAY, err.to_string()).into_response())?.to_bytes(); // bad\nOk(bytes)\n}",
+        // Mixed error tuple containing a foreign DB error alongside serde_json::Error MUST report.
+        "fn mixed(e: (serde_json::Error, sqlx::Error)) -> Response {\n(StatusCode::INTERNAL_SERVER_ERROR, e.1.to_string()).into_response() // bad\n}",
+        // Writing JSON to a file/writer can fail with disk/OS errors and MUST report.
+        "fn write_file(file: &mut std::fs::File, v: &Value) -> Response {\nserde_json::to_writer(file, v).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()) // bad\n}",
     ];
     check_all("error-text", &cases.map(str::to_owned));
 }
@@ -789,4 +806,266 @@ to @ _ => Redirect::to(to), // bad
 if path != "/a" { std::process::exit(1); }
 Redirect::to(&path)"#],
     );
+}
+
+// Forms that got past a rule, and correct code that a rule refused.
+
+fn cases(rule: &str, codes: &[&str]) {
+    let codes: Vec<String> = codes.iter().map(|&code| code.to_owned()).collect();
+    check_all(rule, &codes);
+}
+
+#[test]
+fn bounded_read_of_a_layer_with_no_limit() {
+    cases(
+        "bounded-read",
+        &[
+            "use axum::extract::DefaultBodyLimit;\nfn app() -> Router {\nRouter::new()\n.layer(DefaultBodyLimit::disable()) // bad\n}",
+            "use axum::extract::DefaultBodyLimit;\nfn app() -> Router {\nRouter::new()\n.layer(DefaultBodyLimit::max(usize::MAX)) // bad\n}",
+            "fn app() -> App {\nApp::new()\n.app_data(web::PayloadConfig::new(usize::MAX)) // bad\n}",
+            "fn app() -> App {\nApp::new()\n.app_data(web::PayloadConfig::default().limit(usize::MAX)) // bad\n}",
+            "fn app() -> App {\nApp::new()\n.app_data(web::JsonConfig::default().limit(usize::MAX)) // bad\n}",
+            // The other layer has the limit, here or on the router around this one.
+            "use axum::extract::DefaultBodyLimit;\nfn app() -> Router {\nRouter::new().layer(DefaultBodyLimit::disable()).layer(RequestBodyLimitLayer::new(9))\n}",
+            "use axum::extract::DefaultBodyLimit;\nfn files() -> Router { Router::new().layer(DefaultBodyLimit::disable()) }\nfn app() -> Router { files().layer(RequestBodyLimitLayer::new(9)) }",
+            "use axum::extract::DefaultBodyLimit;\nfn app() -> Router { Router::new().layer(DefaultBodyLimit::max(9)) }",
+            "fn app() -> App { App::new().app_data(web::PayloadConfig::default().limit(9)) }",
+            "fn page(rows: Rows) -> Rows { rows.limit(usize::MAX) }",
+        ],
+    );
+}
+
+#[test]
+fn bounded_read_of_a_collected_body() {
+    let uses = "use http_body_util::{BodyExt, Limited};";
+    let case = |code: &str| format!("{uses}\n{code}");
+    check_all(
+        "bounded-read",
+        &[
+            case(
+                "async fn a(request: Request<Incoming>) -> R {\nlet body = request.into_body().collect().await?.to_bytes(); // bad\nOk(body)\n}",
+            ),
+            case(
+                "async fn a(request: Request<Incoming>) -> R {\nlet body = request.collect().await?.to_bytes(); // bad\nOk(body)\n}",
+            ),
+            case(
+                "async fn a(body: Incoming) -> R {\nlet body = body.collect().await?.to_bytes(); // bad\nOk(body)\n}",
+            ),
+            case(
+                "async fn a(body: Incoming) -> R {\nlet body = Limited::new(body, 9).collect().await?.to_bytes();\nOk(body)\n}",
+            ),
+            case(
+                "const MAX_BODY: u64 = 9;\nasync fn a(body: Incoming) -> R {\nif body.size_hint().upper().unwrap_or(u64::MAX) > MAX_BODY { return Err(TooLarge); }\nlet body = body.collect().await?.to_bytes();\nOk(body)\n}",
+            ),
+            case(
+                "async fn a(body: Body) -> R {\nlet body = body.collect().await?.to_bytes();\nOk(body)\n}\nfn app() -> Router { Router::new().layer(RequestBodyLimitLayer::new(9)) }",
+            ),
+            case(
+                "async fn a(response: Response<Incoming>) -> R {\nlet body = response.into_body().collect().await?.to_bytes();\nOk(body)\n}",
+            ),
+            case(
+                "async fn a(request: Request) -> R {\nlet names: Vec<_> = request.headers().keys().collect();\nOk(names)\n}",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn bounded_read_looks_for_a_limit_beside_the_read() {
+    let read = "let body = to_bytes(request.into_body(), usize::MAX).await?;";
+    let handler =
+        |bad: &str| format!("async fn a(request: Request) -> R {{\n{read}{bad}\nOk(body)\n}}");
+    let uses = "use axum::body::to_bytes;";
+    check_all(
+        "bounded-read",
+        &[
+            // A comment, and what another function limits.
+            format!(
+                "{uses}\n// content-length is checked by the proxy, max_file too\n{}",
+                handler(" // bad")
+            ),
+            format!(
+                "{uses}\nfn save(size: u64) -> bool {{ size < max_file_size() }}\n{}",
+                handler(" // bad")
+            ),
+            // A function that this one asks, and a middleware of the file.
+            format!(
+                "{uses}\nfn check(headers: &HeaderMap) -> bool {{ headers.get(\"content-length\").is_some_and(small) }}\nasync fn a(request: Request) -> R {{\nif !check(request.headers()) {{ return refuse(); }}\n{read}\nOk(body)\n}}"
+            ),
+            format!(
+                "{uses}\nasync fn limit(request: Request, next: Next) -> R {{\nif request.headers()[CONTENT_LENGTH] > 9 {{ return refuse(); }}\nnext.run(request).await\n}}\n{}",
+                handler("")
+            ),
+            format!(
+                "{uses}\nfn app() -> Router {{ Router::new().layer(RequestBodyLimitLayer::new(9)) }}\n{}",
+                handler("")
+            ),
+        ],
+    );
+}
+
+#[test]
+fn bounded_read_of_a_written_decoder_and_a_zip() {
+    cases(
+        "bounded-read",
+        &[
+            "use flate2::write::GzDecoder;\nfn a(packed: &[u8]) -> R {\nlet mut decoder = GzDecoder::new(Vec::new());\ndecoder.write_all(packed)?; // bad\ndecoder.finish()\n}",
+            "fn a(packed: &[u8]) -> R {\nlet mut out = Vec::new();\nlet mut decoder = flate2::write::ZlibDecoder::new(&mut out);\ndecoder.write_all(packed)?; // bad\nOk(out)\n}",
+            "use flate2::write::GzDecoder;\nfn a(mut packed: impl Read) -> R {\nlet mut decoder = GzDecoder::new(vec![]);\nio::copy(&mut packed, &mut decoder)?; // bad\ndecoder.finish()\n}",
+            "use flate2::write::GzDecoder;\nfn a(packed: &[u8], file: File) -> R {\nlet mut decoder = GzDecoder::new(file);\ndecoder.write_all(packed)?;\ndecoder.finish()\n}",
+            "use flate2::write::GzDecoder;\nfn a(packed: &[u8]) -> R {\nlet mut decoder = GzDecoder::new(Vec::new());\nfor chunk in packed.chunks(1024) {\ndecoder.write_all(chunk)?;\nif decoder.get_ref().len() > MAX_UNPACKED { return Err(TooLarge); }\n}\ndecoder.finish()\n}",
+            "use flate2::write::GzEncoder;\nfn a(text: &[u8]) -> R {\nlet mut encoder = GzEncoder::new(Vec::new(), FAST);\nencoder.write_all(text)?;\nencoder.finish()\n}",
+            "use zip::ZipArchive;\nfn a(packed: &[u8]) -> R {\nlet mut archive = ZipArchive::new(Cursor::new(packed))?;\nlet mut file = archive.by_index(0)?;\nfile.read_to_end(&mut out)?; // bad\nOk(out)\n}",
+            "fn a(packed: &[u8]) -> R {\nlet mut archive = zip::ZipArchive::new(Cursor::new(packed))?;\nfor at in 0..archive.len() {\nio::copy(&mut archive.by_index(at)?, &mut out)?; // bad\n}\nOk(out)\n}",
+            "use zip::ZipArchive;\nfn a(packed: &[u8]) -> R {\nlet mut archive = ZipArchive::new(Cursor::new(packed))?;\nlet mut file = archive.by_name(\"a.txt\")?.take(9);\nfile.read_to_end(&mut out)?;\nOk(out)\n}",
+            "use zip::ZipArchive;\nfn a(packed: &[u8]) -> R {\nlet mut archive = ZipArchive::new(Cursor::new(packed))?;\nlet mut file = archive.by_index(0)?;\nif file.size() > MAX_ENTRY { return Err(TooLarge); }\nfile.read_to_end(&mut out)?;\nOk(out)\n}",
+            "use zip::ZipArchive;\nfn a(path: &Path) -> R {\nlet mut archive = ZipArchive::new(File::open(path)?)?;\narchive.by_index(0)?.read_to_end(&mut out)?;\nOk(out)\n}",
+        ],
+    );
+}
+
+#[test]
+fn error_text_of_self() {
+    let answer = |own: &str, bad: &str| {
+        format!(
+            "{own}\nimpl IntoResponse for AppError {{\nfn into_response(self) -> Response {{\n(StatusCode::INTERNAL_SERVER_ERROR, self.to_string()).into_response(){bad}\n}}\n}}"
+        )
+    };
+    let leaks = " // bad";
+    let show = |body: &str| {
+        format!(
+            "enum AppError {{ Database(sqlx::Error), Gone }}\nimpl fmt::Display for AppError {{\nfn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {{\nmatch self {{ {body}, Self::Gone => f.write_str(\"gone\") }}\n}}\n}}"
+        )
+    };
+    let transparent = "#[derive(Error)]\nenum AppError {\n#[error(transparent)]\nDatabase(#[from] sqlx::Error),\n#[error(\"gone\")]\nGone,\n}";
+    check_all(
+        "error-text",
+        &[
+            answer(transparent, leaks),
+            answer(
+                "#[derive(Error)]\nenum AppError {\n#[error(\"database: {0}\")]\nDatabase(#[from] sqlx::Error),\n}",
+                leaks,
+            ),
+            answer(
+                "#[derive(Error)]\nenum AppError {\n#[error(\"database: {source}\")]\nDatabase { source: sqlx::Error },\n}",
+                leaks,
+            ),
+            answer(
+                "#[derive(Error)]\nenum AppError {\n#[error(\"database: {}\", .0)]\nDatabase(sqlx::Error),\n}",
+                leaks,
+            ),
+            answer(
+                "#[derive(Error)]\n#[error(transparent)]\nstruct AppError(#[from] anyhow::Error);",
+                leaks,
+            ),
+            answer(
+                &show("Self::Database(e) => write!(f, \"database: {e}\")"),
+                leaks,
+            ),
+            // The text is the project's own, and names nothing of the inner error.
+            answer(
+                "#[derive(Error)]\nenum AppError {\n#[error(\"the database is down\")]\nDatabase(#[from] sqlx::Error),\n}",
+                "",
+            ),
+            answer(
+                &show("Self::Database(_) => f.write_str(\"the database is down\")"),
+                "",
+            ),
+            answer(
+                "#[derive(Error)]\nenum AppError {\n#[error(\"no user {0}\")]\nMissing(String),\n}",
+                "",
+            ),
+            answer("struct AppError { name: String }", ""),
+            format!(
+                "{transparent}\nimpl IntoResponse for AppError {{\nfn into_response(self) -> Response {{\n(StatusCode::INTERNAL_SERVER_ERROR, format!(\"failed: {{self}}\")).into_response() // bad\n}}\n}}"
+            ),
+            format!(
+                "{transparent}\nimpl IntoResponse for AppError {{\nfn into_response(self) -> Response {{\nlet status = match &self {{ Self::Gone => StatusCode::GONE, Self::Database(_) => StatusCode::INTERNAL_SERVER_ERROR }};\n(status, self.to_string()).into_response() // bad\n}}\n}}"
+            ),
+            // The branch above answers the one that leaks.
+            format!(
+                "{transparent}\nimpl IntoResponse for AppError {{\nfn into_response(self) -> Response {{\nmatch &self {{\nSelf::Database(_) => (StatusCode::INTERNAL_SERVER_ERROR, \"failed\").into_response(),\n_ => (StatusCode::BAD_GATEWAY, self.to_string()).into_response(),\n}}\n}}\n}}"
+            ),
+            format!(
+                "{transparent}\nimpl IntoResponse for AppError {{\nfn into_response(self) -> Response {{\nmatch &self {{\nSelf::Database(_) => (StatusCode::INTERNAL_SERVER_ERROR, self.to_string()).into_response(), // bad\n_ => StatusCode::GONE.into_response(),\n}}\n}}\n}}"
+            ),
+        ],
+    );
+}
+
+#[test]
+fn error_text_with_a_status_in_a_variable() {
+    cases(
+        "error-text",
+        &[
+            "fn a(e: sqlx::Error) -> R {\nlet status = StatusCode::INTERNAL_SERVER_ERROR;\n(status, e.to_string()) // bad\n}",
+            "fn a(e: sqlx::Error) -> R {\nlet status = match e { sqlx::Error::RowNotFound => StatusCode::NOT_FOUND, _ => StatusCode::BAD_GATEWAY };\nResponse::builder().status(status).body(e.to_string()) // bad\n}",
+            "fn a(e: sqlx::Error) -> R {\nlet code = 500;\nHttpResponse::build(code).body(e.to_string()) // bad\n}\nconst S: StatusCode = StatusCode::BAD_GATEWAY;",
+            "fn a(e: sqlx::Error) -> R {\nlet status = StatusCode::BAD_REQUEST;\nlog(StatusCode::BAD_GATEWAY);\n(status, e.to_string())\n}",
+            "fn a(e: sqlx::Error) -> R {\nlet status = pick(StatusCode::BAD_GATEWAY);\nlet text = if status.is_server_error() { \"failed\".to_owned() } else { e.to_string() };\n(status, text)\n}",
+            "fn a(e: sqlx::Error) -> R {\nlet status = if gone(&e) { StatusCode::GONE } else { StatusCode::BAD_GATEWAY };\nlet text = if status == StatusCode::BAD_GATEWAY { \"failed\".to_owned() } else { e.to_string() };\n(status, text)\n}",
+        ],
+    );
+}
+
+#[test]
+fn error_text_of_a_report() {
+    cases(
+        "error-text",
+        &[
+            "struct AppError(eyre::Report);\nimpl IntoResponse for AppError {\nfn into_response(self) -> Response {\n(StatusCode::INTERNAL_SERVER_ERROR, format!(\"{}\", self.0)).into_response() // bad\n}\n}",
+            "use color_eyre::Report;\nfn a(e: Report) -> R { (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()) } // bad",
+            "fn a(e: miette::Report) -> R { (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()) } // bad",
+            "use crate::sales::Report;\nfn a(e: Report) -> R { (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()) }",
+        ],
+    );
+}
+
+#[test]
+fn a_macro_without_a_text_also_ends_a_function() {
+    check_each(
+        "redirect-target",
+        "",
+        NEXT,
+        &[
+            "if !PAGES.contains(&q.next) { bail!(MyError::Unknown); }\nRedirect::to(&q.next)",
+            "if !PAGES.contains(&q.next) { panic!(); }\nRedirect::to(&q.next)",
+            "if !PAGES.contains(&q.next) { unreachable!(); }\nRedirect::to(&q.next)",
+            "if !PAGES.contains(&q.next) { log!(MyError::Unknown); }\nRedirect::to(&q.next) // bad",
+        ],
+    );
+}
+
+#[test]
+fn known_origin_of_a_layer_in_a_variable() {
+    check_each(
+        "known-origin",
+        "",
+        "",
+        &[
+            "let cors = CorsLayer::new().allow_origin(AllowOrigin::mirror_request());\ncors.allow_credentials(true) // bad",
+            "let mut cors = CorsLayer::new().allow_credentials(true);\ncors = cors.allow_origin(AllowOrigin::mirror_request()); // bad",
+            "let cors = CorsLayer::new().allow_origin(ORIGINS);\ncors.allow_credentials(true)",
+            "let open = CorsLayer::new().allow_origin(AllowOrigin::mirror_request());\nlet cors = CorsLayer::new().allow_origin(ORIGINS);\n(open, cors.allow_credentials(true))",
+        ],
+    );
+}
+
+#[test]
+fn shared_cache_of_a_branch() {
+    const PUBLIC: &str = "headers.insert(CACHE_CONTROL, \"public, max-age=60\".parse()?);";
+    let bodies = [
+        format!("if page.is_static {{\n{PUBLIC} // bad\n}}"),
+        format!("match page.kind {{\nKind::Post => {{\n{PUBLIC} // bad\n}}\n_ => {{}}\n}}"),
+        format!("if let Some(user) = &user {{\n{PUBLIC} // bad\n}}"),
+        format!("if user.is_some() {{\n{PUBLIC} // bad\n}}"),
+        // Nobody is signed in there.
+        format!("if user.is_none() {{ {PUBLIC} }}"),
+        format!("if user.is_some() {{ private(); }} else {{ {PUBLIC} }}"),
+        format!("if let Some(user) = &user {{ greet(user); }} else {{ {PUBLIC} }}"),
+        format!("match user {{ Some(user) => page(user), None => {{ {PUBLIC} page() }} }}"),
+        format!("if !is_signed_in(&user) {{ {PUBLIC} }}"),
+    ];
+    let bodies: Vec<&str> = bodies.iter().map(String::as_str).collect();
+    check_each("shared-cache", "", "user: Option<AuthUser>", &bodies);
 }

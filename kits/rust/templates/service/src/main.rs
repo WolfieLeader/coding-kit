@@ -1,3 +1,4 @@
+use std::env::VarError;
 use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -6,12 +7,13 @@ use std::time::Duration;
 
 use anyhow::Context as _;
 use axum::Router;
-use axum::extract::{Request, State};
+use axum::extract::{DefaultBodyLimit, Request, State};
 use axum::http::StatusCode;
 use axum::routing::get;
 use tokio::net::TcpListener;
 use tokio::signal;
 use tokio::sync::oneshot;
+use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::{DefaultOnResponse, TraceLayer};
@@ -24,16 +26,17 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// and `REQUEST_TIMEOUT` together stay under the 30 s that Kubernetes waits before it kills a pod.
 const DRAIN_DELAY: Duration = Duration::from_secs(5);
 
-fn router(ready: Arc<AtomicBool>) -> Router {
-    Router::new()
-        .route("/readyz", get(readyz))
-        .with_state(ready)
+fn with_layers(app: Router, request_timeout: Duration) -> Router {
+    app
+        // Disable Axum's 2 MiB extractor limit so `RequestBodyLimitLayer` is the single body cap.
+        .layer(DefaultBodyLimit::disable())
         .layer(RequestBodyLimitLayer::new(MAX_BODY_BYTES))
         .layer(TimeoutLayer::with_status_code(
-            StatusCode::REQUEST_TIMEOUT,
-            REQUEST_TIMEOUT,
+            StatusCode::GATEWAY_TIMEOUT,
+            request_timeout,
         ))
-        // The last layer is the outermost, so it also logs the 408 and the 413 of the two above.
+        .layer(CatchPanicLayer::new())
+        // The last layer is the outermost, so it also logs the 500, 504, and 413 of the layers above.
         .layer(
             TraceLayer::new_for_http()
                 // The path alone: a query can hold a token.
@@ -46,6 +49,15 @@ fn router(ready: Arc<AtomicBool>) -> Router {
                 })
                 .on_response(DefaultOnResponse::new().level(Level::INFO)),
         )
+}
+
+fn router(ready: Arc<AtomicBool>) -> Router {
+    with_layers(
+        Router::new()
+            .route("/readyz", get(readyz))
+            .with_state(ready),
+        REQUEST_TIMEOUT,
+    )
 }
 
 async fn readyz(State(ready): State<Arc<AtomicBool>>) -> StatusCode {
@@ -68,6 +80,10 @@ async fn drain(ready: &AtomicBool, delay: Duration) {
 /// `TimeoutLayer` starts once a request's header is in, and `axum::serve` 0.8 sets no limit on the
 /// header (<https://github.com/tokio-rs/axum/pull/3478> will). Without `limit`, one client that
 /// sends half a header holds the process until Kubernetes kills it.
+///
+/// When `limit` elapses, `serve` drops the accept loop and returns `Ok(())` so `main` exits and
+/// the Tokio runtime tears down any remaining connection tasks spawned by `axum::serve` (those
+/// tasks are not cancelled by dropping the `serve` future alone).
 async fn serve(
     listener: TcpListener,
     app: Router,
@@ -80,8 +96,11 @@ async fn serve(
         drain_done.send(()).ok();
     });
     let overdue = async move {
-        draining.await.ok();
-        tokio::time::sleep(limit).await;
+        if draining.await.is_ok() {
+            tokio::time::sleep(limit).await;
+        } else {
+            std::future::pending::<()>().await;
+        }
     };
 
     tokio::select! {
@@ -93,23 +112,17 @@ async fn serve(
     }
 }
 
-async fn shutdown_signal() {
+async fn shutdown_signal(#[cfg(unix)] mut terminate: signal::unix::Signal) {
     let ctrl_c = async {
         if let Err(err) = signal::ctrl_c().await {
             tracing::error!(error = %err, "failed to install Ctrl+C handler");
+            std::future::pending::<()>().await;
         }
     };
 
     #[cfg(unix)]
     let terminate = async {
-        match signal::unix::signal(signal::unix::SignalKind::terminate()) {
-            Ok(mut sig) => {
-                sig.recv().await;
-            }
-            Err(err) => {
-                tracing::error!(error = %err, "failed to install SIGTERM handler");
-            }
-        }
+        terminate.recv().await;
     };
 
     #[cfg(not(unix))]
@@ -121,19 +134,44 @@ async fn shutdown_signal() {
     }
 }
 
+/// Builds the log filter from `RUST_LOG`, defaulting to `info` when unset or invalid.
+/// Returns any parse error alongside the fallback filter so `main` can warn once initialized.
+fn env_filter(value: Option<&str>) -> (EnvFilter, Option<String>) {
+    match value {
+        None => (EnvFilter::new("info"), None),
+        Some(raw) => match EnvFilter::try_new(raw) {
+            Ok(filter) => (filter, None),
+            Err(err) => (EnvFilter::new("info"), Some(err.to_string())),
+        },
+    }
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    let (filter, filter_warning) = match std::env::var(EnvFilter::DEFAULT_ENV) {
+        Ok(raw) => env_filter(Some(&raw)),
+        Err(VarError::NotPresent) => env_filter(None),
+        Err(VarError::NotUnicode(_)) => (
+            EnvFilter::new("info"),
+            Some("RUST_LOG is not valid UTF-8".to_owned()),
+        ),
+    };
     tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
-        )
+        .with_env_filter(filter)
         .json()
         .init();
+    if let Some(error) = filter_warning {
+        tracing::warn!(%error, "invalid RUST_LOG; falling back to info");
+    }
 
     let addr: SocketAddr = std::env::var("BIND_ADDR")
         .unwrap_or_else(|_| "0.0.0.0:8080".to_owned())
         .parse()
         .context("invalid BIND_ADDR")?;
+
+    #[cfg(unix)]
+    let terminate = signal::unix::signal(signal::unix::SignalKind::terminate())
+        .context("install SIGTERM handler")?;
 
     let listener = TcpListener::bind(addr)
         .await
@@ -145,6 +183,9 @@ async fn main() -> anyhow::Result<()> {
 
     let app = router(Arc::clone(&ready));
     let shutdown = async move {
+        #[cfg(unix)]
+        shutdown_signal(terminate).await;
+        #[cfg(not(unix))]
         shutdown_signal().await;
         drain(&ready, DRAIN_DELAY).await;
     };
@@ -157,7 +198,8 @@ async fn main() -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use axum::body::Body;
+    use axum::body::{Body, Bytes};
+    use axum::routing::post;
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     use tokio::net::TcpStream;
     use tokio::time::{Instant, timeout};
@@ -195,6 +237,73 @@ mod tests {
         let ready = Arc::new(AtomicBool::new(true));
 
         assert_eq!(status(&ready, request).await, StatusCode::PAYLOAD_TOO_LARGE);
+    }
+
+    /// Sends `length` bytes in one chunk, with no `content-length`, and returns the start of the answer.
+    async fn upload_chunked(length: usize) -> String {
+        let app = with_layers(
+            Router::new().route("/upload", post(async |body: Bytes| body.len().to_string())),
+            REQUEST_TIMEOUT,
+        );
+        let (addr, _stop, _server) = start(app, REQUEST_TIMEOUT).await;
+
+        let head = "POST /upload HTTP/1.1\r\nhost: a\r\ntransfer-encoding: chunked\r\n\r\n";
+        let mut stream = send(addr, &format!("{head}{length:x}\r\n")).await;
+        stream.write_all(&vec![b'a'; length]).await.unwrap();
+        // A body over the limit has its answer before it ends.
+        if length <= MAX_BODY_BYTES {
+            stream.write_all(b"\r\n0\r\n\r\n").await.unwrap();
+        }
+
+        let mut answer = [0; "HTTP/1.1 200".len()];
+        timeout(Duration::from_secs(5), stream.read_exact(&mut answer))
+            .await
+            .expect("the server waits for the rest of the body")
+            .unwrap();
+        String::from_utf8(answer.to_vec()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn refuses_a_chunked_body_over_the_limit() {
+        assert_eq!(upload_chunked(MAX_BODY_BYTES).await, "HTTP/1.1 200");
+        assert_eq!(upload_chunked(MAX_BODY_BYTES + 1).await, "HTTP/1.1 413");
+    }
+
+    #[tokio::test]
+    async fn times_out_with_gateway_timeout() {
+        let app = with_layers(
+            Router::new().route(
+                "/slow",
+                get(async || {
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                    StatusCode::OK
+                }),
+            ),
+            Duration::from_millis(20),
+        );
+        let request = Request::get("/slow").body(Body::empty()).unwrap();
+        let response = app.oneshot(request).await.unwrap();
+
+        assert_eq!(response.status(), StatusCode::GATEWAY_TIMEOUT);
+    }
+
+    #[tokio::test]
+    async fn catches_handler_panic_as_internal_server_error() {
+        let app = with_layers(
+            Router::new().route("/boom", get(async || -> StatusCode { panic!("boom") })),
+            REQUEST_TIMEOUT,
+        );
+        let request = Request::get("/boom").body(Body::empty()).unwrap();
+        let response = app.oneshot(request).await.unwrap();
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    #[test]
+    fn warns_on_invalid_rust_log_syntax() {
+        assert!(env_filter(None).1.is_none());
+        assert!(env_filter(Some("info,service_starter=debug")).1.is_none());
+        assert!(env_filter(Some("[invalid")).1.is_some());
     }
 
     /// Connects to `app`, whose drain takes at most `limit`. The sender starts the shutdown.

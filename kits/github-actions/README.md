@@ -6,10 +6,10 @@ The one rule: every `zizmor` audit, every `actionlint` check, and every kit chec
 
 | File | What it is |
 | --- | --- |
-| [`decisions.yaml`](decisions.yaml) | The 43 `zizmor` audits, 18 `actionlint` checks, and 6 kit checks, on or off with reasons; `zizmor` settings; and `actionlint-gaps` where the pinned release predates GitHub syntax. |
+| [`decisions.yaml`](decisions.yaml) | The 43 `zizmor` audits, 18 `actionlint` checks, and 9 kit checks, on or off with reasons; `zizmor` settings; and `actionlint-gaps` where the pinned release predates GitHub syntax. |
 | [`actionlint.yaml`](actionlint.yaml) | Copyable `actionlint` config matching [`decisions.yaml`](decisions.yaml): it ignores the messages of the checks that are off and of the `actionlint-gaps`. |
 | [`zizmor.yml`](zizmor.yml) | Copyable `zizmor` config matching [`decisions.yaml`](decisions.yaml) (both offline and online audits). |
-| [`scripts/check-workflows.ts`](scripts/check-workflows.ts) | Dependency-free Node 26 TypeScript script running the kit checks: `pin-parity` (action SHA, version comment, toolchain version, and container image across workflows), `timeout-minutes`, `update-bot`, `cache-key-arch`, `caller-permissions`, and `secret-variable`. Each finding prints as `file:line: rule: message`, and [RULES.md](RULES.md) shows bad and good workflows for each. |
+| [`scripts/check-workflows.ts`](scripts/check-workflows.ts) | Dependency-free Node 26 TypeScript script running the kit checks: `pin-parity` (action SHA, version comment, toolchain version, and container image across workflows), `timeout-minutes`, `update-bot`, `cache-key-arch`, `caller-permissions`, `secret-variable`, `job-secret`, `agent-event-text`, and `unchecked-download`. Each finding prints as `file:line: rule: message`, and [RULES.md](RULES.md) shows bad and good workflows for each. |
 | [`rules.sh`](rules.sh) | Writes `testdata/zizmor-audits.txt` (from `zizmor`'s source at the pinned tag) and `testdata/actionlint-checks.txt` (from the installed `actionlint`). Tests fail on any undecided or removed rule. |
 | [`testdata/fixtures/`](testdata/fixtures) | Flagged and clean fixtures per active rule. `go test ./kits/github-actions/...` runs the pinned `actionlint` with [`actionlint.yaml`](actionlint.yaml), `zizmor` with [`zizmor.yml`](zizmor.yml), and [`check-workflows.ts`](scripts/check-workflows.ts) over each, as the quick start does. |
 
@@ -99,7 +99,9 @@ npm refuses a version that is older than another release, so nobody goes back to
 | Timeouts | `timeout-minutes` on every job that runs steps (a reusable workflow call inherits the callee's). | [`check-workflows.ts`](scripts/check-workflows.ts) [`timeout-minutes`](RULES.md#timeout-minutes). |
 | Cache keys | Include the runner architecture on restore and save. | [`cache-key-arch`](RULES.md#cache-key-arch) |
 | Local workflow calls | Grant the permissions the called jobs need. | [`caller-permissions`](RULES.md#caller-permissions) |
-| Secrets | Use distinct names for secrets and variables in a workflow. | [`secret-variable`](RULES.md#secret-variable) |
+| Secrets | Use distinct names for secrets and variables in a workflow. Give a secret to the step that needs it, not to the job. | [`secret-variable`](RULES.md#secret-variable), [`job-secret`](RULES.md#job-secret) |
+| Agents | An agent that reads an issue, a comment or a pull request of a stranger only answers. Another job writes. | [`agent-event-text`](RULES.md#agent-event-text) |
+| Downloads | One release with a checksum. No `curl … \| bash`, and no `curl -k`. | [`unchecked-download`](RULES.md#unchecked-download) |
 | Update bot | Renovate, self-hosted and run by CI. Avoid `.github/dependabot.yml`; Dependabot security alerts need no file. | [`check-workflows.ts`](scripts/check-workflows.ts) [`update-bot`](RULES.md#update-bot). |
 | Own actions | `uses: $/path` loads actions/workflows from the repository at the running commit instead of `./path` from the workspace. | `zizmor` `self-repository`. |
 

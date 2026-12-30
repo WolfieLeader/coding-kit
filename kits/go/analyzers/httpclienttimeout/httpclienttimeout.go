@@ -4,10 +4,12 @@
 // The zero-value http.Client has no timeout and can hang a goroutine
 // indefinitely on a stalled peer. Clients that configure a custom Transport
 // (e.g. streaming or SSE clients with Transport-level timeouts) are allowed, but
-// nil, http.DefaultTransport and &http.Transport{} are no custom ones.
-// So is a local client whose requests carry a context with a deadline, and one
-// with Timeout: 0 written out: on public code that is a stream that must stay
-// open.
+// nil, http.DefaultTransport and an http.Transport that sets no limit are no
+// custom ones. So is a local client when each request that it sends carries a
+// context with a deadline, one that only gets copied, when the copies have a
+// limit, and one that stands in for a client that the caller left out, when the
+// requests carry the caller's context. Timeout: 0 written out passes too: on
+// public code that is a stream that must stay open.
 package httpclienttimeout
 
 import (
@@ -36,7 +38,7 @@ var Analyzer = &analysis.Analyzer{
 
 func run(pass *analysis.Pass) (any, error) {
 	return typeutil.RunInspect(pass, func(insp *inspector.Inspector) {
-		configured, inline := configuredClients(pass)
+		c := newChecker(pass)
 		nodes := []ast.Node{
 			(*ast.File)(nil),
 			(*ast.CompositeLit)(nil),
@@ -49,7 +51,7 @@ func run(pass *analysis.Pass) (any, error) {
 				return false
 			}
 
-			if inline[n] {
+			if c.inline[n] {
 				return true
 			}
 
@@ -57,11 +59,11 @@ func run(pass *analysis.Pass) (any, error) {
 			case *ast.File:
 				return !typeutil.IsGenerated(node) && !typeutil.IsTestFile(pass, node)
 			case *ast.CompositeLit:
-				checkCompositeLit(pass, node, stack, configured)
+				c.checkCompositeLit(node, stack)
 			case *ast.CallExpr:
-				checkNewCall(pass, node, stack, configured)
+				c.checkNewCall(node, stack)
 			case *ast.ValueSpec:
-				checkValueSpec(pass, node, configured)
+				c.checkValueSpec(node)
 			}
 
 			return true
@@ -69,53 +71,65 @@ func run(pass *analysis.Pass) (any, error) {
 	})
 }
 
-// configuredClients returns the variables whose client another statement gives a
-// limit, and the clients in no variable whose requests carry a deadline.
-func configuredClients(pass *analysis.Pass) (configured map[types.Object]bool, inline map[ast.Node]bool) {
-	configured, inline = map[types.Object]bool{}, map[ast.Node]bool{}
+type checker struct {
+	pass *analysis.Pass
+	info *types.Info
+	// open holds the variables whose *http.Transport nobody gives a limit.
+	open map[types.Object]bool
+	// configured holds the variables whose client another statement gives a limit.
+	configured map[types.Object]bool
+	// inline holds the clients in no variable whose requests carry a deadline.
+	inline map[ast.Node]bool
+}
+
+func newChecker(pass *analysis.Pass) *checker {
+	c := &checker{pass: pass, info: pass.TypesInfo, configured: map[types.Object]bool{}, inline: map[ast.Node]bool{}}
+	c.open = c.openTransports()
 
 	for _, f := range pass.Files {
 		ast.Inspect(f, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.AssignStmt:
-				recordClientConfig(pass.TypesInfo, n, configured)
+				c.recordClientConfig(n)
 			case *ast.FuncDecl:
-				recordDeadline(pass.TypesInfo, n, configured, inline)
+				c.recordDeadline(n)
 			}
 
 			return true
 		})
 	}
 
-	return configured, inline
+	c.recordPrototypes()
+
+	return c
 }
 
-func recordClientConfig(info *types.Info, assign *ast.AssignStmt, out map[types.Object]bool) {
+func (c *checker) recordClientConfig(assign *ast.AssignStmt) {
 	for i, lhs := range assign.Lhs {
 		client, value := lhs, assign.Rhs[min(i, len(assign.Rhs)-1)]
 
-		if field, ok := limitOf(info, lhs, value); ok {
+		if field, ok := c.limitOf(lhs, value); ok {
 			client = field.X
-		} else if _, isWhole := ast.Unparen(lhs).(*ast.Ident); !isWhole || assign.Tok != token.ASSIGN || hasNoLimit(info, value) {
+		} else if _, isWhole := ast.Unparen(lhs).(*ast.Ident); !isWhole || assign.Tok != token.ASSIGN || c.hasNoLimit(value) {
 			continue
 		}
 
 		// A field is one for every value of its type, so it says nothing about the others.
-		if v, ok := clientVar(info, client).(*types.Var); ok && !v.IsField() && typeutil.IsNamedOrPtr(v.Type(), "net/http", "Client") {
-			out[v] = true
+		if v, ok := clientVar(c.info, client).(*types.Var); ok && !v.IsField() && typeutil.IsNamedOrPtr(v.Type(), "net/http", "Client") {
+			c.configured[v] = true
 		}
 	}
 }
 
 // limitOf returns the client.Timeout that a value is put in, when that is a limit.
-func limitOf(info *types.Info, to, value ast.Expr) (*ast.SelectorExpr, bool) {
+func (c *checker) limitOf(to, value ast.Expr) (*ast.SelectorExpr, bool) {
 	sel, ok := ast.Unparen(to).(*ast.SelectorExpr)
 
-	return sel, ok && isLimit(info, sel.Sel.Name, value)
+	return sel, ok && c.isLimit(sel.Sel.Name, value)
 }
 
 // isLimit reports a Timeout, and a Transport other than the ones that wait for ever.
-func isLimit(info *types.Info, field string, value ast.Expr) bool {
+func (c *checker) isLimit(field string, value ast.Expr) bool {
 	if field != "Transport" {
 		return slices.Contains(limits, field)
 	}
@@ -126,185 +140,69 @@ func isLimit(info *types.Info, field string, value ast.Expr) bool {
 	}
 
 	if lit, ok := value.(*ast.CompositeLit); ok {
-		return len(lit.Elts) > 0 || !typeutil.IsNamedType(info.TypeOf(lit), "net/http", "Transport")
+		return !c.isOpenTransport(lit)
 	}
 
-	obj := clientVar(info, value)
+	obj := clientVar(c.info, value)
 
-	return !info.Types[value].IsNil() && (obj == nil || obj.Pkg() == nil || obj.Pkg().Path() != "net/http" || obj.Name() != "DefaultTransport")
+	return !c.info.Types[value].IsNil() && !c.open[obj] && (obj == nil || obj.Pkg() == nil || obj.Pkg().Path() != "net/http" || obj.Name() != "DefaultTransport")
 }
 
 // hasNoLimit reports a new client that has none: http.Client{}, &http.Client{} and new(http.Client).
-func hasNoLimit(info *types.Info, e ast.Expr) bool {
+func (c *checker) hasNoLimit(e ast.Expr) bool {
 	e = ast.Unparen(e)
 	if addr, ok := e.(*ast.UnaryExpr); ok {
 		e = ast.Unparen(addr.X)
 	}
 
-	if call, ok := e.(*ast.CallExpr); ok && isNew(info, call) {
-		return info.Types[call.Args[0]].IsType() || hasNoLimit(info, call.Args[0])
+	if call, ok := e.(*ast.CallExpr); ok && isNew(c.info, call) {
+		return c.info.Types[call.Args[0]].IsType() || c.hasNoLimit(call.Args[0])
 	}
 
 	lit, ok := e.(*ast.CompositeLit)
 
-	return ok && !setsLimit(info, lit)
-}
-
-// recordDeadline records the local clients of fn whose requests get a context
-// with a deadline: all of them when a request is made with that context, or the
-// one that a call takes together with it.
-func recordDeadline(info *types.Info, fn *ast.FuncDecl, out map[types.Object]bool, inline map[ast.Node]bool) {
-	var (
-		deadlines = map[types.Object]token.Pos{}
-		clients   []types.Object
-		senders   []ast.Node // the new clients whose method is called at once
-		onRequest bool
-	)
-
-	ast.Inspect(fn, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.Ident:
-			if obj := info.Defs[n]; obj != nil && typeutil.IsNamedOrPtr(obj.Type(), "net/http", "Client") {
-				clients = append(clients, obj)
-			}
-		case *ast.AssignStmt:
-			call, isCall := n.Rhs[0].(*ast.CallExpr)
-			if id, isIdent := n.Lhs[0].(*ast.Ident); isIdent && isCall && setsDeadline(typeutil.CalleeFunc(info, call)) {
-				deadlines[info.ObjectOf(id)] = n.End()
-			}
-		case *ast.CallExpr:
-			senders = append(senders, newClients(info, n.Fun)...)
-
-			used := variables(info, n)
-			if !slices.ContainsFunc(used, func(obj types.Object) bool {
-				from, ok := deadlines[obj]
-
-				return ok && n.Pos() > from
-			}) {
-				return true
-			}
-
-			onRequest = onRequest || setsContext(typeutil.CalleeFunc(info, n))
-
-			for _, obj := range used {
-				if slices.Contains(clients, obj) {
-					out[obj] = true
-				}
-			}
-
-			for _, client := range newClients(info, n) {
-				inline[client] = true
-			}
-		}
-
-		return true
-	})
-
-	if onRequest {
-		for _, obj := range clients {
-			out[obj] = true
-		}
-
-		for _, client := range senders {
-			inline[client] = true
-		}
-	}
-}
-
-// newClients returns the clients that n makes, outside of a function in it.
-func newClients(info *types.Info, n ast.Node) []ast.Node {
-	var out []ast.Node
-
-	ast.Inspect(n, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.FuncLit:
-			return false
-		case *ast.CompositeLit:
-			if typeutil.IsNamedOrPtr(info.TypeOf(n), "net/http", "Client") {
-				out = append(out, n)
-			}
-		case *ast.CallExpr:
-			if isNew(info, n) {
-				out = append(out, n)
-			}
-		}
-
-		return true
-	})
-
-	return out
-}
-
-// variables returns the variables that a call takes, its receiver included:
-// client in dial(ctx, &Options{Client: &client}).
-func variables(info *types.Info, call *ast.CallExpr) []types.Object {
-	var out []types.Object
-
-	ast.Inspect(call, func(n ast.Node) bool {
-		if id, ok := n.(*ast.Ident); ok {
-			out = append(out, info.Uses[id])
-		}
-
-		_, isFunc := n.(*ast.FuncLit)
-
-		return !isFunc
-	})
-
-	return out
-}
-
-// setsContext matches the calls that give a request its context.
-func setsContext(fn *types.Func) bool {
-	return typeutil.IsFunc(fn, "net/http", "NewRequestWithContext") ||
-		typeutil.IsMethod(fn, "net/http", "Request", "WithContext") ||
-		typeutil.IsMethod(fn, "net/http", "Request", "Clone")
-}
-
-func setsDeadline(fn *types.Func) bool {
-	return slices.ContainsFunc([]string{"WithTimeout", "WithDeadline", "WithTimeoutCause", "WithDeadlineCause"}, func(name string) bool {
-		return typeutil.IsFunc(fn, "context", name)
-	})
+	return ok && !c.setsLimit(lit)
 }
 
 // setsLimit reports a literal that writes a Timeout or a Transport. One without
 // field names writes them all.
-func setsLimit(info *types.Info, lit *ast.CompositeLit) bool {
+func (c *checker) setsLimit(lit *ast.CompositeLit) bool {
 	return slices.ContainsFunc(lit.Elts, func(e ast.Expr) bool {
 		field, ok := e.(*ast.KeyValueExpr)
 
-		return !ok || isLimit(info, types.ExprString(field.Key), field.Value)
+		return !ok || c.isLimit(types.ExprString(field.Key), field.Value)
 	})
 }
 
-func checkCompositeLit(pass *analysis.Pass, lit *ast.CompositeLit, stack []ast.Node, configured map[types.Object]bool) {
+func (c *checker) checkCompositeLit(lit *ast.CompositeLit, stack []ast.Node) {
 	// In []*http.Client{{}} the inner literal has the pointer's type.
-	if !typeutil.IsNamedOrPtr(pass.TypesInfo.TypeOf(lit), "net/http", "Client") {
+	if !typeutil.IsNamedOrPtr(c.info.TypeOf(lit), "net/http", "Client") {
 		return
 	}
 
-	if setsLimit(pass.TypesInfo, lit) || isLimited(pass.TypesInfo, stack, configured) {
+	if c.setsLimit(lit) || c.isLimited(stack) || c.isFallback(stack) {
 		return
 	}
 
-	pass.Reportf(lit.Pos(), "http.Client literal has no Timeout; set a positive Timeout")
+	c.pass.Reportf(lit.Pos(), "http.Client literal has no Timeout; set a positive Timeout")
 }
 
-func checkNewCall(pass *analysis.Pass, call *ast.CallExpr, stack []ast.Node, configured map[types.Object]bool) {
-	if !isNew(pass.TypesInfo, call) || !typeutil.IsNamedType(pass.TypesInfo.TypeOf(call.Args[0]), "net/http", "Client") {
+func (c *checker) checkNewCall(call *ast.CallExpr, stack []ast.Node) {
+	if !isNew(c.info, call) || !typeutil.IsNamedType(c.info.TypeOf(call.Args[0]), "net/http", "Client") {
 		return
 	}
 
 	// new(http.Client{...}) is a literal, and checked as one. A copy of another
 	// client has its limit, which http.DefaultClient lacks.
-	if !pass.TypesInfo.Types[call.Args[0]].IsType() && !isDefaultClient(pass.TypesInfo, call.Args[0]) {
+	if !c.info.Types[call.Args[0]].IsType() && !isDefaultClient(c.info, call.Args[0]) {
 		return
 	}
 
-	if isLimited(pass.TypesInfo, stack, configured) {
+	if c.isLimited(stack) || c.isFallback(stack) {
 		return
 	}
 
-	pass.Reportf(call.Pos(), "%s has no Timeout; set a positive Timeout", types.ExprString(call))
+	c.pass.Reportf(call.Pos(), "%s has no Timeout; set a positive Timeout", types.ExprString(call))
 }
 
 func isNew(info *types.Info, call *ast.CallExpr) bool {
@@ -330,8 +228,8 @@ func isDefaultClient(info *types.Info, e ast.Expr) bool {
 	return obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == "net/http" && obj.Name() == "DefaultClient"
 }
 
-func checkValueSpec(pass *analysis.Pass, spec *ast.ValueSpec, configured map[types.Object]bool) {
-	if len(spec.Values) > 0 || !typeutil.IsNamedType(pass.TypesInfo.TypeOf(spec.Type), "net/http", "Client") {
+func (c *checker) checkValueSpec(spec *ast.ValueSpec) {
+	if len(spec.Values) > 0 || !typeutil.IsNamedType(c.info.TypeOf(spec.Type), "net/http", "Client") {
 		return
 	}
 
@@ -340,25 +238,25 @@ func checkValueSpec(pass *analysis.Pass, spec *ast.ValueSpec, configured map[typ
 			continue
 		}
 
-		obj := pass.TypesInfo.Defs[name]
-		if obj != nil && configured[obj] {
+		obj := c.info.Defs[name]
+		if obj != nil && c.configured[obj] {
 			continue
 		}
 
-		pass.Reportf(name.Pos(), "zero-value http.Client %s has no Timeout; set a positive Timeout", name.Name)
+		c.pass.Reportf(name.Pos(), "zero-value http.Client %s has no Timeout; set a positive Timeout", name.Name)
 	}
 }
 
 // isLimited reports whether the client at the end of stack is stored where other
 // code gives it a limit: in a variable, or in an s.client that the same
 // declaration sets later.
-func isLimited(info *types.Info, stack []ast.Node, configured map[types.Object]bool) bool {
-	place := storedIn(info, stack)
+func (c *checker) isLimited(stack []ast.Node) bool {
+	place := storedIn(c.info, stack)
 	if place == nil {
 		return false
 	}
 
-	if configured[clientVar(info, place)] {
+	if c.configured[clientVar(c.info, place)] {
 		return true
 	}
 
@@ -369,7 +267,7 @@ func isLimited(info *types.Info, stack []ast.Node, configured map[types.Object]b
 		}
 
 		for i, e := range assign.Lhs {
-			set, ok := limitOf(info, e, assign.Rhs[min(i, len(assign.Rhs)-1)])
+			set, ok := c.limitOf(e, assign.Rhs[min(i, len(assign.Rhs)-1)])
 			if ok && types.ExprString(set.X) == types.ExprString(place) {
 				return true
 			}

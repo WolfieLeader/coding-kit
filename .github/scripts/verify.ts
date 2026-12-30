@@ -37,24 +37,24 @@ const goModules = repoFiles("go.mod", "*/go.mod")
 // in percent. It is no goal: a line that ran can still be wrong. The npm package has the same in
 // kits/typescript/coding-kit/vitest.config.ts.
 const coverageFloor = 90;
-const publishedGoModules = ["kits/go/analyzers", "kits/go/validate"];
 
-// The test that runs every analyzer at once, on a package and its tests. The race detector watches it alone:
-// analysistest loads the packages of each fixture from source, and -race makes that about four times slower.
-const raceOnly: Readonly<Record<string, string>> = { "kits/go/analyzers": "TestStrangeCode" };
+// The published Go modules, with the tests of each that run with -race, as arguments of `go test`. It makes the
+// others many times slower, and the tests that stay run the same code at the same time:
+// - analysistest loads the packages of each fixture from source. TestStrangeCode runs every analyzer at once.
+// - The three tests that `validate` leaves out read documents of up to 1 MB, one after the other.
+const publishedGoModules: Readonly<Record<string, readonly [flag: string, tests: string, packages: string]>> = {
+  "kits/go/analyzers": ["-run", "^TestStrangeCode$", "."],
+  "kits/go/validate": ["-skip", "^(TestMemory.*|TestLargeDocuments)$", "./..."],
+};
 
-// Runs a module's tests, then compares the total of `go tool cover` with $3. Optional $1 caps `-p`, and
-// optional $2 names the one test that runs with -race, before the others run without it.
+// Runs the tests $2 to $4 of a module with -race and then all of them without it, and compares the total of
+// `go tool cover` with $5. Optional $1 caps `-p`.
 const goTestWithFloor = `
 profile=$(mktemp) || exit
 trap 'rm -f "$profile"' EXIT
-race=-race
-if [ -n "$2" ]; then
-  go test -race -count=1 -run "^$2$" . || exit
-  race=
-fi
-go test \${1:+-p "$1"} $race -count=1 -coverpkg=./... -coverprofile="$profile" ./... || exit
-go tool cover -func="$profile" | awk -v floor="$3" '
+go test \${1:+-p "$1"} -race -count=1 "$2" "$3" "$4" || exit
+go test \${1:+-p "$1"} -count=1 -coverpkg=./... -coverprofile="$profile" ./... || exit
+go tool cover -func="$profile" | awk -v floor="$5" '
   /^total:/ { seen++; reached = $NF + 0 }
   END { if (seen != 1) { print "go tool cover printed no total"; exit 1 }
     print "the tests reach " reached "% of the code, and at least " floor "% is asked"; exit reached < floor }'
@@ -534,6 +534,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
           "kits/repo/verify/check-peer-ranges.test.ts",
           "kits/repo/verify/check-mcp.test.ts",
           "kits/repo/verify/check-diff-integrity.test.ts",
+          "kits/repo/verify/check-drift.test.ts",
           "kits/typescript/templates/evals/decoy-harness.test.ts",
           "kits/typescript/templates/dev/local.test.ts",
           "kits/typescript/templates/native-modules",
@@ -705,11 +706,12 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
       ...(runFull ? ["-race", "-count=1"] : []),
       "./...",
     ];
+    const raced = publishedGoModules[dir];
     const test =
-      runFull && publishedGoModules.includes(dir)
+      runFull && raced !== undefined
         ? {
             program: "sh",
-            args: ["-c", goTestWithFloor, "sh", goPackageCap, raceOnly[dir] ?? "", String(coverageFloor)],
+            args: ["-c", goTestWithFloor, "sh", goPackageCap, ...raced, String(coverageFloor)],
           }
         : { program: "go", args: goArgs };
     steps.push({ ...test, name: `go test (${label})`, cwd: dir, suite: true });

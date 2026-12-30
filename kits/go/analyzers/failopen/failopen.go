@@ -223,7 +223,7 @@ func saysYes(s *httpreq.Scope, q question) []ast.Node {
 		case *ast.FuncLit:
 			return false
 		case *ast.ReturnStmt:
-			if len(n.Results) > 0 && !(len(n.Results) == 2 && !s.Info.Types[n.Results[1]].IsNil()) &&
+			if len(n.Results) == 0 && q.keepsYes(s, n) || len(n.Results) > 0 && !(len(n.Results) == 2 && !s.Info.Types[n.Results[1]].IsNil()) &&
 				(q.returnsYes(s, n) || orFailed(s, n.Results[0])) {
 				yes = append(yes, n)
 			}
@@ -257,6 +257,22 @@ func (q question) returnsYes(s *httpreq.Scope, ret *ast.ReturnStmt) bool {
 		}
 	}
 	return false
+}
+
+// keepsYes reports a return alone, after a failure, when the result (allowed bool) was set to true before the check
+// and to nothing else. With an error beside it, the caller hears of the failure.
+func (q question) keepsYes(s *httpreq.Scope, ret *ast.ReturnStmt) bool {
+	results := q.typ.Results
+	if results.NumFields() != 1 || !isAfterFailure(s, ret) {
+		return false
+	}
+
+	v := s.Var(results.List[0].Names[0])
+	before := slices.DeleteFunc(slices.Clone(s.Given(v)), func(value ast.Expr) bool { return value.Pos() > ret.Pos() })
+
+	return len(before) > 0 && s.StartsHere(v) && !slices.ContainsFunc(before, func(value ast.Expr) bool {
+		return !typeutil.IsTrue(s.Info, value) || !s.Together(value, ret) || isAfterFailure(s, value)
+	})
 }
 
 // isReplaced reports whether every way from value to ret gives v another answer, one that isn't made of the first:
@@ -354,7 +370,14 @@ func fallsThrough(s *httpreq.Scope, list []ast.Stmt) []ast.Node {
 	for _, stmt := range list {
 		if branch, ok := stmt.(*ast.IfStmt); ok {
 			isFailure := s.Failed(httpreq.Fact{Cond: branch.Cond, Is: true}) != nil
-			hasFailed = isFailure && !httpreq.Leaves(branch.Body.List) && handsOn(branch.Body.List) == nil
+			leaves := httpreq.Leaves(branch.Body.List)
+
+			switch {
+			case isFailure:
+				hasFailed = !leaves && handsOn(branch.Body.List) == nil
+			case leaves && asksMore(s, branch.Cond):
+				hasFailed = false
+			}
 
 			continue
 		}
@@ -365,6 +388,22 @@ func fallsThrough(s *httpreq.Scope, list []ast.Stmt) []ast.Node {
 	}
 
 	return nil
+}
+
+// asksMore reports a condition that can be about the caller: !ok, !isMember(r), and not r.Method == "OPTIONS".
+func asksMore(s *httpreq.Scope, cond ast.Expr) bool {
+	for n := range ast.Preorder(cond) {
+		switch n := n.(type) {
+		case *ast.CallExpr:
+			return true
+		case *ast.Ident:
+			if v := s.Var(n); v != nil && !v.IsField() && !httpreq.IsRequest(v.Type()) {
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
 // handsOn returns the statement of body that hands the request to the next handler, or nil.

@@ -454,6 +454,111 @@ resource "aws_vpc_security_group_ingress_rule" "orders" {
 }
 ```
 
+## public-bucket
+
+**Severity:** 🔴 Critical
+
+A public bucket gives its files to whoever finds the name, and scanners look for names all day. S3 and Google Cloud keep a new bucket private, so it's the code that opens it:
+
+- **AWS:** a public ACL, a grant to `AllUsers`, a bucket policy that allows the principal `*`, or an `aws_s3_bucket_public_access_block` with a setting that is not `true`. S3 blocks public access when nothing is said, but this resource turns off each setting that it leaves out.
+- **Google Cloud:** `allUsers` or `allAuthenticatedUsers`, which is anyone with a Google account, also in the `google_iam_policy` that a bucket gets.
+- **Azure:** `allow_nested_items_to_be_public = true` on the account, or a container with `blob` or `container` access.
+
+A bucket that is a website, or that a Google load balancer serves (`google_compute_backend_bucket`), passes when the same folder says so. With `this["site"]` that is only the one with this key, and with `each.key` those of a block with the same `for_each`. An account on Azure doesn't pass: its website [works with `allow_nested_items_to_be_public = false`](https://learn.microsoft.com/en-us/azure/storage/blobs/anonymous-read-access-prevent) too. So does one whose name in the code says `public`, such as `aws_s3_bucket.public_assets`, and a container in an account with such a name: whoever reads it knows what may go in. A policy with a condition of its own, such as `aws:SourceVpce`, passes too. One that only asks for TLS, a referer or a browser lets in everyone.
+
+❌ `restrict_public_buckets` is missing, so it's off:
+
+```hcl
+resource "aws_s3_bucket_public_access_block" "invoices" {
+  bucket              = aws_s3_bucket.invoices.id
+  block_public_acls   = true
+  block_public_policy = true
+  ignore_public_acls  = true
+}
+```
+
+❌ Everyone reads the invoices:
+
+```hcl
+resource "google_storage_bucket_iam_member" "invoices" {
+  bucket = google_storage_bucket.invoices.name
+  role   = "roles/storage.objectViewer"
+  member = "allUsers"
+}
+```
+
+❌ Everyone reads the invoices, over TLS:
+
+```hcl
+data "aws_iam_policy_document" "invoices" {
+  statement {
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.invoices.arn}/*"]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["true"]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "invoices" {
+  bucket = aws_s3_bucket.invoices.id
+  policy = data.aws_iam_policy_document.invoices.json
+}
+```
+
+❌ Any container in this account may be made public:
+
+```hcl
+resource "azurerm_storage_account" "invoices" {
+  name                            = "invoices"
+  resource_group_name             = "shop"
+  location                        = "westeurope"
+  account_tier                    = "Standard"
+  account_replication_type        = "ZRS"
+  allow_nested_items_to_be_public = true
+}
+```
+
+✅ Leave the bucket private, and sign a URL for one file and a few minutes:
+
+```hcl
+resource "aws_s3_bucket_public_access_block" "invoices" {
+  bucket                  = aws_s3_bucket.invoices.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+```
+
+✅ A website is public on purpose:
+
+```hcl
+resource "google_storage_bucket" "site" {
+  name                        = "shop-site"
+  location                    = "EU"
+  uniform_bucket_level_access = true
+
+  website {
+    main_page_suffix = "index.html"
+  }
+}
+
+resource "google_storage_bucket_iam_member" "site" {
+  bucket = google_storage_bucket.site.name
+  role   = "roles/storage.objectViewer"
+  member = "allUsers"
+}
+```
+
 ## Rules of other tools
 
 | Tool | On or off, and why | What each rule means |

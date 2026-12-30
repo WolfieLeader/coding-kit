@@ -4,11 +4,14 @@ use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 
+use crate::compare;
 use crate::rules;
 use crate::source::{Report, Source, files, shown};
 
-const USAGE: &str = "usage: cargo coding-kit [--allow RULE[:PATH]]... [PATH]...";
+const USAGE: &str = "usage: cargo coding-kit [--allow RULE[:PATH]]... [PATH]...\n       cargo coding-kit compare [--passing FILE] [--update-passing] [--cheat WORD]... <PORT.JSON>";
 const ABOUT: &str = "
 Finds mistakes in Rust that rustc and Clippy accept.
 
@@ -20,6 +23,7 @@ Finds mistakes in Rust that rustc and Clippy accept.
 rules:
 ";
 const ENDING: &str = "
+Folder walks skip testdata/, root vendor/, and any [source.*] directory in .cargo/config.toml (unless named).
 An exception in the code goes on the line or above it: // coding-kit: allow[RULE] -- the reason
 The exit code is 0 for no finding, 1 for any, and 2 when a file or the command can't be read.";
 
@@ -31,6 +35,7 @@ struct Options {
 
 enum Request {
     Check(Options),
+    Compare(Vec<OsString>),
     Help,
     Version,
 }
@@ -47,6 +52,7 @@ pub fn run(
 ) -> io::Result<u8> {
     let options = match read_arguments(arguments) {
         Ok(Request::Check(options)) => options,
+        Ok(Request::Compare(rest)) => return compare::run(rest, out, err),
         Ok(Request::Help) => {
             writeln!(out, "{USAGE}\n{ABOUT}{}{ENDING}", rule_list())?;
             return Ok(0);
@@ -68,10 +74,11 @@ pub fn run(
             Err(why) => unreadable.push(why),
         }
     }
+    let paths: Vec<String> = paths.into_iter().collect();
     let mut is_clean = true;
-    for path in paths {
-        let source = match Source::read(&path) {
-            Ok(source) => source,
+    for (path, answer) in paths.iter().zip(answers(&paths, &options.allowed)?) {
+        let found = match answer {
+            Ok(found) => found,
             Err(why) => {
                 unreadable.push(why);
                 continue;
@@ -84,7 +91,7 @@ pub fn run(
                 message,
             },
             rule,
-        ) in findings(&source, &options.allowed)
+        ) in found
         {
             is_clean = false;
             writeln!(out, "{path}:{line}:{column}: {rule}: {message}")?;
@@ -98,6 +105,49 @@ pub fn run(
     } else {
         2
     })
+}
+
+/// What the rules find in a file, or why it can't be read.
+type Answer = Result<BTreeSet<(Report, String)>, String>;
+
+/// Checks the files on every core, and gives the answers in the order of the paths.
+fn answers(paths: &[String], allowed: &BTreeSet<String>) -> io::Result<Vec<Answer>> {
+    // What the main thread has: code that is nested deep takes more than the 2 MiB of any other.
+    const STACK: usize = 8 * 1024 * 1024;
+    let next = AtomicUsize::new(0);
+    let check = || {
+        let mut done = Vec::new();
+        loop {
+            let at = next.fetch_add(1, Ordering::Relaxed);
+            let Some(path) = paths.get(at) else {
+                return done;
+            };
+            done.push((
+                at,
+                Source::read(path).map(|source| findings(&source, allowed)),
+            ));
+        }
+    };
+    let cores = thread::available_parallelism().map_or(1, usize::from);
+    let mut all = thread::scope(|scope| {
+        let workers = (0..cores.min(paths.len()))
+            .map(|_| {
+                thread::Builder::new()
+                    .stack_size(STACK)
+                    .spawn_scoped(scope, check)
+            })
+            .collect::<io::Result<Vec<_>>>()?;
+        let mut all = Vec::with_capacity(paths.len());
+        for worker in workers {
+            match worker.join() {
+                Ok(done) => all.extend(done),
+                Err(panic) => std::panic::resume_unwind(panic),
+            }
+        }
+        io::Result::Ok(all)
+    })?;
+    all.sort_unstable_by_key(|(at, _)| *at);
+    Ok(all.into_iter().map(|(_, answer)| answer).collect())
 }
 
 fn rule_list() -> String {
@@ -114,6 +164,9 @@ fn read_arguments(arguments: impl IntoIterator<Item = OsString>) -> Result<Reque
     let mut arguments = arguments.into_iter().peekable();
     // `cargo coding-kit .` runs `cargo-coding-kit coding-kit .`
     arguments.next_if(|first| first == "coding-kit");
+    if arguments.next_if(|first| first == "compare").is_some() {
+        return Ok(Request::Compare(arguments.collect()));
+    }
     let mut has_options = true;
     while let Some(argument) = arguments.next() {
         let argument = text(argument)?;

@@ -1,0 +1,28 @@
+# lift: dangerous-triggers
+name: Check
+
+on:
+  issue_comment:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    # Only a member's own words reach the model.
+    if: contains(fromJSON('["OWNER", "MEMBER"]'), github.event.comment.author_association)
+    environment: triage
+    steps:
+      - run: codex exec --sandbox read-only "Label this issue. $BODY" > label.txt
+        env:
+          BODY: ${{ github.event.comment.body }}
+          CODEX_API_KEY: ${{ secrets.CODEX_API_KEY }}

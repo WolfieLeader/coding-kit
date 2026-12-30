@@ -1,6 +1,6 @@
 //! Answers what a rule asks of a syntax tree: what a name was imported as, and what a function holds.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use proc_macro2::{TokenStream, TokenTree};
 use syn::ext::IdentExt as _;
@@ -13,6 +13,7 @@ use syn::{
 /// A function with a body: free, in an `impl`, in a trait or in another function.
 pub struct Function<'a> {
     pub name: String,
+    pub attrs: &'a [Attribute],
     pub signature: &'a Signature,
     pub body: &'a Block,
     /// Whether it is a test, or stands in a `#[cfg(test)]` module.
@@ -37,11 +38,12 @@ struct Functions<'a> {
 
 impl<'a> Functions<'a> {
     /// Adds a function, then reads on in it.
-    fn add(&mut self, attrs: &[Attribute], signature: &'a Signature, body: &'a Block) {
+    fn add(&mut self, attrs: &'a [Attribute], signature: &'a Signature, body: &'a Block) {
         self.within(attrs, |functions| {
             let is_test = functions.is_test;
             functions.found.push(Function {
                 name: name_of(&signature.ident),
+                attrs,
                 signature,
                 body,
                 is_test,
@@ -123,11 +125,46 @@ fn names_test(tokens: TokenStream) -> bool {
 pub fn imports(file: &File) -> HashMap<String, String> {
     let mut imports = Imports::default();
     imports.visit_file(file);
-    imports.0
+    let Imports { mut named, globs } = imports;
+    let own: Vec<String> = file
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            syn::Item::Fn(node) => Some(name_of(&node.sig.ident)),
+            _ => None,
+        })
+        .collect();
+    // What the file names itself comes before what a `*` brings.
+    let known = GLOBS.iter().filter(|(path, _)| globs.contains(*path));
+    for (path, names) in known {
+        for name in names
+            .iter()
+            .filter(|name| !own.iter().any(|one| one == *name))
+        {
+            named
+                .entry((*name).to_owned())
+                .or_insert_with(|| format!("{path}::{name}"));
+        }
+    }
+    named
 }
 
+/// The names that rules ask about in the modules that code imports with a `*`.
+const GLOBS: &[(&str, &[&str])] = &[
+    ("std::thread", &["sleep", "spawn"]),
+    ("tokio::signal", &["ctrl_c", "unix"]),
+    ("tokio::signal::unix", &["SignalKind", "signal"]),
+    (
+        "tokio::time",
+        &["interval", "pause", "sleep", "sleep_until", "timeout"],
+    ),
+];
+
 #[derive(Default)]
-struct Imports(HashMap<String, String>);
+struct Imports {
+    named: HashMap<String, String>,
+    globs: HashSet<String>,
+}
 
 impl Imports {
     fn add(&mut self, before: &str, tree: &UseTree) {
@@ -142,13 +179,15 @@ impl Imports {
             UseTree::Name(tree) => {
                 let path = path(&tree.ident);
                 let name = path.rsplit("::").next().unwrap_or(&path).to_owned();
-                self.0.insert(name, path);
+                self.named.insert(name, path);
             }
             UseTree::Rename(tree) => {
-                self.0.insert(name_of(&tree.rename), path(&tree.ident));
+                self.named.insert(name_of(&tree.rename), path(&tree.ident));
             }
             UseTree::Group(tree) => tree.items.iter().for_each(|item| self.add(before, item)),
-            _ => {}
+            UseTree::Glob(_) => {
+                self.globs.insert(before.to_owned());
+            }
         }
     }
 }

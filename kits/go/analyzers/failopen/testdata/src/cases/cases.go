@@ -386,3 +386,108 @@ func canHandleDelete(path string) bool {
 	}
 	return ok
 }
+
+func count(string) {}
+
+// The question between the two is about something else, so the failure still counts.
+func RequireMember(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ok, err := check(r)
+		if err != nil {
+			log.Print(err)
+		} else if !ok {
+			http.Error(w, "no", 403)
+			return
+		}
+		if r.Method == http.MethodPost {
+			count("post")
+		}
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(204)
+			return
+		}
+		next.ServeHTTP(w, r) // want `RequireMember says yes when the check itself`
+	})
+}
+
+// This one asks again.
+func RequireOwner(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ok, err := check(r)
+		if err != nil {
+			log.Print(err)
+		}
+		if !ok {
+			http.Error(w, "no", 403)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func RequireStaff(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := check(r); nil != err {
+			log.Print(err)
+		}
+		next.ServeHTTP(w, r) // want `RequireStaff says yes when the check itself`
+	})
+}
+
+func canApprove(id string) (allowed bool) {
+	allowed = true
+	ok, err := has(id)
+	if err != nil {
+		return // want `canApprove says yes when the check itself`
+	}
+	allowed = ok
+	return
+}
+
+func canAssign(id string) (allowed bool) {
+	ok, err := has(id)
+	if err != nil {
+		return
+	}
+	allowed = ok
+	return
+}
+
+func canChange(id string) (allowed bool) {
+	allowed = true
+	if id == "" {
+		allowed = false
+	}
+	ok, err := has(id)
+	if err != nil {
+		allowed = false
+		return
+	}
+	allowed = ok
+	return
+}
+
+// The error says that it failed.
+func canCreate(id string) (allowed bool, err error) {
+	allowed = true
+	if _, err = has(id); err != nil {
+		return
+	}
+	return
+}
+
+func isAdminYoda(id string) bool {
+	ok, err := has(id)
+	if nil != err {
+		return true // want `isAdminYoda says yes when the check itself`
+	}
+	return ok
+}
+
+func isAdminYodaAnswer(id string) bool {
+	ok, err := has(id)
+	if http.ErrNoCookie == err {
+		return true
+	}
+	return ok
+}

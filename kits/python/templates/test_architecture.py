@@ -28,7 +28,9 @@ class Edge(NamedTuple):
 # The policy names folders by their path from SOURCE: "app/shared" is that folder, and
 # "app/modules/*" is each folder in app/modules.
 
-# The only folders that may hold code. An __init__.py with no code in it may be anywhere.
+# The only folders that may hold code, with every folder inside a module, however deep: each one of
+# "app/modules/orders/store" is part of app/modules/orders. A folder inside another one of these is
+# not: "app/shared/db" needs its own line. An __init__.py with no code in it may be anywhere.
 FOLDERS: Sequence[str] = ("app", "app/shared", "app/modules/*")
 # Modules import each other only through an edge. Shared code, which is neither a module nor a
 # root, imports no module.
@@ -43,10 +45,26 @@ EDGES: Sequence[Edge] = (
 def test_modules_import_each_other_only_through_edges() -> None:
     problems: list[str] = []
     used: set[Edge] = set()
+    containers = {
+        pattern.removesuffix("/*") for pattern in MODULES if pattern.endswith("/*")
+    }
     for file, tree in read_files():
         folder = file.parent.as_posix()
         start = owner(MODULES, folder)
+        is_root = owner(ROOTS, folder) == folder
         for line, imported in read_imports(file, tree):
+            if imported in containers and not is_root:
+                if start:
+                    problems.append(
+                        f"{file}:{line}: {start} may not import {imported}: "
+                        "import from a module through an edge, or move what both need to shared code"
+                    )
+                else:
+                    problems.append(
+                        f"{file}:{line}: shared code may not import {imported}: "
+                        "pass in what it needs, or move this file into a module"
+                    )
+                continue
             end = owner(MODULES, imported)
             if end in {"", start}:
                 continue
@@ -58,7 +76,7 @@ def test_modules_import_each_other_only_through_edges() -> None:
                     f"{file}:{line}: {start} may not import {end}: "
                     "move what both need to shared code, or add an edge that says why"
                 )
-            elif owner(ROOTS, folder) != folder:
+            elif not is_root:
                 problems.append(
                     f"{file}:{line}: shared code may not import the module {end}: "
                     "pass in what it needs, or move this file into a module"
@@ -77,13 +95,14 @@ def test_code_is_in_its_folders() -> None:
     folders = {
         file.parent.as_posix()
         for file, tree in read_files()
-        # A folder's own docstring is one statement.
-        if len(tree.body) > (ast.get_docstring(tree) is not None)
+        # An __init__.py with no code (or only a docstring) may be anywhere.
+        if file.name != "__init__.py"
+        or len(tree.body) > (ast.get_docstring(tree) is not None)
     }
     problems = [
         f"{folder}: no code may be here: move it, or add the folder to the policy"
         for folder in sorted(folders)
-        if owner(FOLDERS, folder) != folder
+        if owner(FOLDERS, folder) != folder and not owner(MODULES, folder)
     ]
     problems += [
         f'"{pattern}" matches no folder: correct it, or remove it from the policy'
@@ -110,7 +129,9 @@ def read_imports(file: Path, tree: ast.Module) -> Iterator[tuple[int, str]]:
             names = [alias.name for alias in node.names]
         elif isinstance(node, ast.ImportFrom):
             # One dot is the file's own folder, and each more is one folder up.
-            above = file.parts[: len(file.parts) - node.level] if node.level else ()
+            above = (
+                file.parts[: max(len(file.parts) - node.level, 0)] if node.level else ()
+            )
             parent = ".".join([*above, *([node.module] if node.module else [])])
             # `from app.modules import billing` imports the folder app/modules/billing.
             names = [f"{parent}.{alias.name}" for alias in node.names]

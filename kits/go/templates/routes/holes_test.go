@@ -144,6 +144,10 @@ func TestWalk(t *testing.T) {
 			public: map[string]string{"OPTIONS /open": "a browser asks with no session"},
 		},
 
+		{
+			name: "a write whose session is another one", add: map[string]http.Handler{"POST /admin": csrf.Handler(answerWith(http.StatusUnauthorized, "Www-Authenticate", "Basic"))},
+			want: "POST /admin: answers 401 to a signed-in caller too",
+		},
 		{name: "no session check", add: map[string]http.Handler{"GET /orders": ok}, want: "GET /orders: answers 204 without a session"},
 		{name: "a 404 for the example value", add: map[string]http.Handler{"GET /invoices/{id}": missing}, want: "GET /invoices/{id}: answers 404 without a session"},
 		{name: "a route for every method", add: map[string]http.Handler{"/rpc": csrf.Handler(ok)}, want: "/rpc: answers 204 without a session"},

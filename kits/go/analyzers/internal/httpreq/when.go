@@ -90,6 +90,15 @@ func (s *Scope) IsCheckedAt(e ast.Expr, at ast.Node) bool {
 	return slices.ContainsFunc(s.When(at), func(f Fact) bool { return s.proves(f, s.about(e), answers{}) })
 }
 
+// IsHeld is IsChecked and IsCheckedAt for a caller that says itself which expressions hold the value of e, such as
+// not filepath.Base(name) for name.
+func (s *Scope) IsHeld(e ast.Expr, at ast.Node, isIt func(ast.Expr) bool) bool {
+	v := s.Var(e)
+	ends := func(body []ast.Stmt) bool { return Leaves(body) || v != nil && s.replaces(body, v) }
+
+	return slices.ContainsFunc(append(s.when(e, ends), s.when(at, ends)...), func(f Fact) bool { return s.proves(f, isIt, answers{}) })
+}
+
 func (s *Scope) isChecked(e ast.Expr, seen map[*types.Var]bool) bool {
 	if sum, ok := ast.Unparen(e).(*ast.BinaryExpr); ok && sum.Op == token.ADD {
 		return !slices.ContainsFunc([]ast.Expr{sum.X, sum.Y}, func(part ast.Expr) bool { return s.Read(part) != nil && !s.isChecked(part, seen) })
@@ -736,11 +745,16 @@ func (s *Scope) Failed(f Fact) *ast.CallExpr {
 	hasFailed := f.Says(func(f Fact) bool {
 		switch e := f.Cond.(type) {
 		case *ast.BinaryExpr:
-			if e.Op != token.EQL && e.Op != token.NEQ || f.Is != (e.Op == token.NEQ) || !s.Info.Types[e.Y].IsNil() {
+			err, other := e.X, e.Y
+			if s.Info.Types[err].IsNil() { // nil != err
+				err, other = other, err
+			}
+
+			if e.Op != token.EQL && e.Op != token.NEQ || f.Is != (e.Op == token.NEQ) || !s.Info.Types[other].IsNil() {
 				return false
 			}
 
-			if call := s.ErrorOf(e.X); call != nil {
+			if call := s.ErrorOf(err); call != nil {
 				failed = call
 				return true
 			}
@@ -770,7 +784,11 @@ func (s *Scope) IsAnswer(f Fact) bool {
 	return f.Says(func(f Fact) bool {
 		switch e := f.Cond.(type) {
 		case *ast.BinaryExpr:
-			return f.Is == (e.Op == token.EQL) && typeutil.IsError(s.Info.TypeOf(e.X)) && noSuch.MatchString(types.ExprString(e.Y))
+			names := func(err, one ast.Expr) bool {
+				return typeutil.IsError(s.Info.TypeOf(err)) && noSuch.MatchString(types.ExprString(one))
+			}
+
+			return f.Is == (e.Op == token.EQL) && (names(e.X, e.Y) || names(e.Y, e.X))
 		case *ast.CallExpr:
 			return f.Is && typeutil.IsFunc(typeutil.CalleeFunc(s.Info, e), "errors", "Is") && !s.isFilledByOne(e) &&
 				noSuch.MatchString(types.ExprString(e.Args[1]))

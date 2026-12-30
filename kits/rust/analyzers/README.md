@@ -27,7 +27,7 @@ cargo coding-kit .
 
 - **A folder:** every `.rs` file that git tracks or would add. Outside a repository, every one but those in hidden folders, `target` and `node_modules`.
 - **A file:** that file, whatever its name is.
-- **`testdata`:** left out, because it holds mistakes on purpose. Name the folder or the file to read it.
+- **`testdata` and root `vendor`:** left out in folder walks (`testdata` holds mistakes on purpose; root `vendor/` and any `[source.*] directory` in `.cargo/config.toml` hold vendored third-party crates). Nested first-party modules such as `src/vendor/` are still checked, and naming a file or folder directly always reads it.
 
 `syn` parses the code, and two kinds of file are beyond it: one with a trait object that has no `dyn`, which only the editions before 2021 accept, and a script with a `---cargo` header. Each gives exit code 2, and never a clean answer.
 
@@ -47,6 +47,23 @@ For a file that you can't edit, such as a generated one, or to turn a rule off:
 cargo coding-kit --allow invisible-characters:src/generated.rs .
 cargo coding-kit --allow guessable-token .
 ```
+
+## Comparing a rewrite (`compare`)
+
+`cargo coding-kit compare` holds a Rust rewrite to the program it replaces (compatible with `kits/blood`'s `port.json` format), running both across CLI cases and comparing exit codes, stdout, stderr, and filesystem changes:
+
+```sh
+cargo coding-kit compare port.json
+cargo coding-kit compare --passing passing.txt --update-passing port.json
+cargo coding-kit compare --cheat ./broken-bin port.json
+```
+
+- **`differs`:** accepts documented intentional differences per part (`exit`, `stdout`, `stderr`, `files`) and fails once the part agrees again so stale reasons are removed.
+- **`refused`:** verifies unported cases fail cleanly (non-zero exit, empty stdout, expected stderr text, zero file changes) and fails once implemented.
+- **Oracle checks:** fails if `old` is nondeterministic across two runs or returns identical output for every case.
+- **Ratchet (`--passing`):** fails if any previously passing case regresses, turns `refused`, or disappears; `--update-passing` ratchets the list upward when the run passes.
+- **Planted cheat (`--cheat` / `"cheat"`):** proves the suite rejects a known-broken binary.
+- **Normalizers (`"normalize"`):** scrubs volatile output (`"iso-timestamp"`, `"uuid"`, `"temp-path"`, literal `replace`, or `prefix`/`suffix` spans).
 
 ## Work on it
 

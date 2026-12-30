@@ -65,7 +65,10 @@ func openFallback(raw string, key jwt.Keyfunc) any {
 	return t.Claims
 }
 
-func dropped(raw string, key jwt.Keyfunc) any { t, _ := jwt.Parse(raw, key, checks...); return t.Claims } // want `Parse says with its error that the signature i`
+func dropped(raw string, key jwt.Keyfunc) any {
+	t, _ := jwt.Parse(raw, key, checks...) // want `Parse says with its error that the signature i`
+	return t.Claims
+}
 
 func droppedOtherValid(raw string, key jwt.Keyfunc, u dbUser) any {
 	t, _ := jwt.Parse(raw, key, checks...) // want `Parse says with its error that the signature i`

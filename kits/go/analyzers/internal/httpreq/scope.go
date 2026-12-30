@@ -38,7 +38,9 @@ type Scope struct {
 
 // Decls calls visit for each declaration outside tests and generated files.
 func Decls(pass *analysis.Pass, visit func(*Scope)) {
-	shared := &pkg{pass: pass}
+	shared := &pkg{pass: pass, scopes: map[ast.Decl]*Scope{}}
+
+	var all []*Scope
 
 	for _, f := range pass.Files {
 		if typeutil.IsGenerated(f) || typeutil.IsTestFile(pass, f) {
@@ -46,8 +48,14 @@ func Decls(pass *analysis.Pass, visit func(*Scope)) {
 		}
 
 		for _, decl := range f.Decls {
-			visit(&Scope{Info: pass.TypesInfo, Decl: decl, pkg: shared})
+			s := &Scope{Info: pass.TypesInfo, Decl: decl, pkg: shared}
+			shared.scopes[decl] = s
+			all = append(all, s)
 		}
+	}
+
+	for _, s := range all {
+		visit(s)
 	}
 }
 

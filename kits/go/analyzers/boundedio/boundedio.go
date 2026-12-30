@@ -57,7 +57,7 @@ func run(pass *analysis.Pass) (any, error) {
 		for _, decl := range file.Decls {
 			c := checker{
 				pass: pass, limits: limits, limited: limits.all || limits.functions[decl] || sends(pass.TypesInfo, decl),
-				bounded: map[types.Object]bool{}, parsed: map[types.Object]bool{}, raw: map[types.Object]bool{}, inflated: map[types.Object]bool{}, bodies: map[types.Object]bool{},
+				parsed: map[types.Object]bool{}, closures: map[types.Object]*closure{}, state: newState(),
 			}
 			c.check(decl)
 		}
@@ -94,6 +94,9 @@ type limits struct {
 	limited map[*ast.CallExpr]bool
 	// all says that any handler of the package may be one of them.
 	all bool
+	// wrapped holds the handlers that each middleware of the package gets, and isOpen the ones that may get others.
+	wrapped map[next][]ast.Expr
+	isOpen  map[types.Object]bool
 }
 
 func findLimits(pass *analysis.Pass, files []*ast.File) *limits {
@@ -109,6 +112,8 @@ func findLimits(pass *analysis.Pass, files []*ast.File) *limits {
 		}
 	}
 
+	l.findWrapped(files, pass.Pkg.Name() != "main")
+
 	isLimiter := func(e ast.Expr) bool {
 		id := typeutil.UsedIdent(e)
 		fn, _ := l.info.Uses[id].(*types.Func)
@@ -119,12 +124,12 @@ func findLimits(pass *analysis.Pass, files []*ast.File) *limits {
 	for _, file := range files {
 		called := map[*ast.Ident]bool{}
 
-		ast.Inspect(file, func(n ast.Node) bool {
+		ast.PreorderStack(file, nil, func(n ast.Node, stack []ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.CallExpr:
 				if isLimiter(n.Fun) {
 					called[typeutil.UsedIdent(n.Fun)] = true
-					l.addHandler(pass.Pkg, n.Args[0])
+					l.addNextHandler(pass.Pkg, n.Args[0], stack)
 				}
 			case *ast.Ident:
 				// Kept under another name, it can wrap any handler.
@@ -136,7 +141,7 @@ func findLimits(pass *analysis.Pass, files []*ast.File) *limits {
 
 		ast.PreorderStack(file, nil, func(n ast.Node, stack []ast.Node) bool {
 			if assign, ok := n.(*ast.AssignStmt); ok && limitsBody(l.info, assign) {
-				l.addNext(assign, stack)
+				l.addNext(pass.Pkg, assign, stack)
 			}
 
 			return true
@@ -211,7 +216,7 @@ func (l *limits) innermost(stack []ast.Node) (around ast.Node, params map[types.
 
 // addNext notes the calls that get the limited request, or a copy of it, after the limit. When one of
 // them runs the next handler of a middleware, any handler of the package may be that one.
-func (l *limits) addNext(limit *ast.AssignStmt, stack []ast.Node) {
+func (l *limits) addNext(pkg *types.Package, limit *ast.AssignStmt, stack []ast.Node) {
 	around, params := l.innermost(stack)
 	held := map[types.Object]bool{requestBodyOwner(l.info, limit.Lhs[0]): true}
 	isHeld := func(e ast.Expr) bool {
@@ -235,7 +240,10 @@ func (l *limits) addNext(limit *ast.AssignStmt, stack []ast.Node) {
 		case *ast.CallExpr:
 			if n.Pos() > limit.End() && slices.ContainsFunc(l.requests(n), isHeld) {
 				l.limited[n] = true
-				l.all = l.all || l.isNext(n, params, held)
+
+				if next := l.next(n, params, held); next != nil {
+					l.addNextHandler(pkg, next, stack)
+				}
 			}
 		}
 	}
@@ -255,16 +263,16 @@ func (l *limits) follow(to types.Object, from ast.Expr, held map[types.Object]bo
 	}
 }
 
-// isNext reports a middleware's next(w, r), next.ServeHTTP(w, r), and Gin's c.Next(). A function that gets the
+// next returns the next of a middleware's next(w, r) and next.ServeHTTP(w, r), and the c of Gin's c.Next(). A function that gets the
 // handler beside the request can run it on a request of its own, so there the limit must be on the one that it got.
 // Another function that it gets, such as decode(r), is no handler.
-func (l *limits) isNext(call *ast.CallExpr, params, held map[types.Object]bool) bool {
+func (l *limits) next(call *ast.CallExpr, params, held map[types.Object]bool) ast.Expr {
 	next, isHandler := call.Fun, handles(l.info.TypeOf(call.Fun))
 
 	if callee := typeutil.CalleeFunc(l.info, call); callee != nil {
 		sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 		if !ok {
-			return false
+			return nil
 		}
 
 		next, isHandler = sel.X, isHandler && callee.Name() == "ServeHTTP" ||
@@ -272,21 +280,25 @@ func (l *limits) isNext(call *ast.CallExpr, params, held map[types.Object]bool) 
 	}
 
 	if !isHandler {
-		return false
+		return nil
 	}
 
 	name := typeutil.UsedIdent(next)
 	if name == nil {
-		return false
+		return nil
 	}
 
 	isBeside, isParam := params[l.info.Uses[name]]
 
-	return isParam && (!isBeside || slices.ContainsFunc(slices.Collect(maps.Keys(held)), func(of types.Object) bool {
+	if !isParam || isBeside && !slices.ContainsFunc(slices.Collect(maps.Keys(held)), func(of types.Object) bool {
 		_, isGiven := params[of]
 
 		return isGiven
-	}))
+	}) {
+		return nil
+	}
+
+	return next
 }
 
 // handles reports func(http.ResponseWriter, *http.Request), the type of an http.HandlerFunc and of each ServeHTTP.
@@ -417,6 +429,116 @@ func (l *limits) addHandler(pkg *types.Package, handler ast.Expr) {
 	}
 }
 
+// next is a parameter of a middleware: that of limit(next), or that of the function which limit(n) returns.
+type next struct {
+	of      types.Object
+	isInner bool
+	param   int
+}
+
+// findWrapped notes which handlers the package gives to its own middleware: limit(upload), limit(10)(upload). One
+// that is a value somewhere, or that another package can call, may get others.
+func (l *limits) findWrapped(files []*ast.File, canBeImported bool) {
+	l.wrapped, l.isOpen = map[next][]ast.Expr{}, map[types.Object]bool{}
+
+	for _, file := range files {
+		called := map[*ast.Ident]bool{}
+
+		ast.PreorderStack(file, nil, func(n ast.Node, stack []ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.CallExpr:
+				name := typeutil.UsedIdent(n.Fun)
+				if name == nil {
+					break
+				}
+
+				of := l.info.Uses[name]
+				called[name] = true
+
+				for i, arg := range n.Args {
+					l.wrapped[next{of, false, i}] = append(l.wrapped[next{of, false, i}], arg)
+				}
+
+				if outer, ok := stack[len(stack)-1].(*ast.CallExpr); ok && outer.Fun == ast.Expr(n) {
+					for i, arg := range outer.Args {
+						l.wrapped[next{of, true, i}] = append(l.wrapped[next{of, true, i}], arg)
+					}
+				}
+			case *ast.Ident:
+				if fn, ok := l.info.Uses[n].(*types.Func); ok && (!called[n] || canBeImported && fn.Exported()) {
+					l.isOpen[fn] = true
+				}
+			}
+
+			return true
+		})
+	}
+}
+
+// addNextHandler adds the handlers that a middleware gets, when handler is one of its parameters and the package
+// shows each of them. Otherwise it is any handler of the package.
+func (l *limits) addNextHandler(pkg *types.Package, handler ast.Expr, stack []ast.Node) {
+	at, isParam := l.nextOf(handler, stack)
+	if !isParam {
+		l.addHandler(pkg, handler)
+
+		return
+	}
+
+	given := l.wrapped[at]
+	if len(given) == 0 || l.isOpen[at.of] {
+		l.all = true
+	}
+
+	for _, handler := range given {
+		l.addHandler(pkg, handler)
+	}
+}
+
+// nextOf returns the place of a handler among the parameters of the middleware around it.
+func (l *limits) nextOf(handler ast.Expr, stack []ast.Node) (next, bool) {
+	fn, ok := stack[min(1, len(stack)-1)].(*ast.FuncDecl)
+	name, isName := ast.Unparen(handler).(*ast.Ident)
+
+	if !ok || !isName {
+		return next{}, false
+	}
+
+	of, param := l.info.Defs[fn.Name], l.info.Uses[name]
+	if i := paramAt(l.info, fn.Type, param); i >= 0 {
+		return next{of, false, i}, true
+	}
+
+	for i, n := range stack {
+		if ret, ok := n.(*ast.ReturnStmt); ok && i+1 < len(stack) {
+			lit, isLit := stack[i+1].(*ast.FuncLit)
+			if isLit && len(ret.Results) == 1 {
+				at := paramAt(l.info, lit.Type, param)
+
+				return next{of, true, at}, at >= 0
+			}
+		}
+	}
+
+	return next{}, false
+}
+
+func paramAt(info *types.Info, fn *ast.FuncType, param types.Object) int {
+	at := 0
+
+	for _, field := range fn.Params.List {
+		for _, name := range field.Names {
+			if info.Defs[name] == param {
+				return at
+			}
+
+			at++
+		}
+	}
+
+	return -1
+}
+
 // add adds fn, which http.MaxBytesHandler limits, and the functions it hands its request on to.
 func (l *limits) add(fn ast.Node) {
 	if l.functions[fn] {
@@ -499,19 +621,28 @@ type checker struct {
 	limits *limits
 	// limited says that a limit stands before the function at hand.
 	limited bool
-	// bounded holds each request whose Body, and each variable that, got a limit.
-	bounded map[types.Object]bool
 	// parsed holds each request whose form is read already.
 	parsed map[types.Object]bool
-	// raw holds each variable that is a request's body without one.
-	raw map[types.Object]bool
-	// bodies holds each variable made of a request's body, and inflated the ones that decompress it.
-	bodies, inflated map[types.Object]bool
+	// closures holds the functions that a variable names.
+	closures map[types.Object]*closure
+	state
+}
+
+// closure is a function in the one at hand, and what its limits are on: limit := func() { r.Body = … }.
+type closure struct {
+	lit     *ast.FuncLit
+	bounded map[types.Object]bool
 }
 
 // check walks a function, and the ones in it, in the order they are written.
 func (c *checker) check(fn ast.Node) {
+	atOnce := map[*ast.FuncLit]bool{}
+
 	ast.Inspect(fn, func(n ast.Node) bool {
+		if c.checkBranches(n) {
+			return false
+		}
+
 		switch n := n.(type) {
 		case *ast.FuncLit:
 			if n == fn {
@@ -520,7 +651,18 @@ func (c *checker) check(fn ast.Node) {
 
 			inner := *c
 			inner.limited = c.limited || c.limits.functions[n] || sends(c.pass.TypesInfo, n)
+
+			if !atOnce[n] {
+				inner.state = c.clone()
+			}
+
 			inner.check(n)
+
+			for _, named := range c.closures {
+				if named.lit == n {
+					named.bounded = inner.bounded
+				}
+			}
 
 			return false
 		case *ast.AssignStmt:
@@ -532,6 +674,14 @@ func (c *checker) check(fn ast.Node) {
 				c.record(n.Names[i], n.Values[i])
 			}
 		case *ast.CallExpr:
+			if lit, ok := ast.Unparen(n.Fun).(*ast.FuncLit); ok {
+				atOnce[lit] = true
+			}
+
+			if named := c.closures[boundedTarget(c.pass.TypesInfo, n.Fun)]; named != nil {
+				maps.Copy(c.bounded, named.bounded)
+			}
+
 			c.checkCall(n)
 		}
 
@@ -547,6 +697,10 @@ func (c *checker) record(target, value ast.Expr) {
 
 	if isBoundingCall(c.pass.TypesInfo, value) || isOwnRequest(c.pass.TypesInfo, value) {
 		c.bounded[obj] = true
+	}
+
+	if lit, ok := ast.Unparen(value).(*ast.FuncLit); ok {
+		c.closures[obj] = &closure{lit: lit}
 	}
 
 	if _, isVariable := ast.Unparen(target).(*ast.Ident); isVariable {

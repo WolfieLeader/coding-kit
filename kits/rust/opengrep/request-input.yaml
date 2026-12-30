@@ -7,58 +7,364 @@ rules:
     severity: ERROR
     message: >-
       Dynamic SQL text built with format! or string concatenation opens SQL injection.
-      Pass a static query literal and bind values with `.bind(...)` or `sqlx::query!`.
+      Pass a static query literal and bind values with `.bind(...)`, `QueryBuilder::push_bind(...)`,
+      or `sqlx::query!`.
     metadata:
       category: security
       cwe: "CWE-89: SQL Injection"
+    # A pattern with several statements matches them in one block, and not in a block inside it. So a check of a
+    # list counts only when its own block returns.
+    options:
+      go_deeper_stmt: false
     mode: taint
+    # TEXT is text that this code put together, and INPUT is what a request sent. Text is wrong wherever it reaches
+    # a database. Input is wrong only where nothing but SQL text can go: `pool.execute(job)` may run a job.
     pattern-sources:
-      - pattern: format!(...)
-      - patterns:
+      # An Axum extractor. The source is the parameter, so a second variable with its name starts clean.
+      - label: INPUT
+        patterns: &extractor_parameter
+          - pattern-either:
+              - pattern: |
+                  fn $FN(..., $EX($VAR): $EX<$TY>, ...) { ... }
+              - pattern: |
+                  async fn $FN(..., $EX($VAR): $EX<$TY>, ...) { ... }
+              - pattern: |
+                  fn $FN(..., $EX($VAR): $EX<$TY>, ...) -> $RET { ... }
+              - pattern: |
+                  async fn $FN(..., $EX($VAR): $EX<$TY>, ...) -> $RET { ... }
+          - metavariable-regex: &extractor
+              metavariable: $EX
+              regex: ^(?:[\w:]+::)?(?:Query|Path|Json|Form|OptionalQuery)$
+          # A number or a UUID holds no text of the sender.
+          - metavariable-regex: &may_hold_text
+              metavariable: $TY
+              regex: ^(?!\(?(?:(?:[iu](?:8|16|32|64|128|size)|f32|f64|bool|(?:uuid::)?Uuid)(?:,\s*|\)?$))+$)
+          - focus-metavariable: $VAR
+      - label: INPUT
+        patterns: &raw_extractor_parameter
+          - pattern-either:
+              - pattern: |
+                  fn $FN(..., $REX($VAR): $REX, ...) { ... }
+              - pattern: |
+                  async fn $FN(..., $REX($VAR): $REX, ...) { ... }
+              - pattern: |
+                  fn $FN(..., $REX($VAR): $REX, ...) -> $RET { ... }
+              - pattern: |
+                  async fn $FN(..., $REX($VAR): $REX, ...) -> $RET { ... }
+              - pattern: |
+                  fn $FN(..., $REX(Some($VAR)): $REX, ...) { ... }
+              - pattern: |
+                  async fn $FN(..., $REX(Some($VAR)): $REX, ...) { ... }
+              - pattern: |
+                  fn $FN(..., $REX(Some($VAR)): $REX, ...) -> $RET { ... }
+              - pattern: |
+                  async fn $FN(..., $REX(Some($VAR)): $REX, ...) -> $RET { ... }
+          - metavariable-regex: &raw_extractor
+              metavariable: $REX
+              regex: ^(?:[\w:]+::)?(?:RawQuery|RawForm|OriginalUri)$
+          - focus-metavariable: $VAR
+      # format!("... {name}"): each name in the text has to be known.
+      - label: TEXT
+        patterns:
+          - patterns: &capture_of_text
+              - pattern-either:
+                  - pattern: format!($FMT, ...)
+                  - pattern: format_args!($FMT, ...)
+              - metavariable-pattern:
+                  metavariable: $FMT
+                  language: regex
+                  # A doubled brace is a plain one, and a number names an argument.
+                  pattern-regex: (?<!\{)(?:\{\{)*\{(?P<HOLE>[A-Za-z_]\w*)
+          - metavariable-regex:
+              metavariable: $HOLE
+              regex: ^(?![A-Z][A-Z0-9_]*$)
+          - pattern-not:
+              patterns:
+                - patterns: *capture_of_text
+                - pattern-either: &known_value
+                    # A name that is on a constant list, or the block returns.
+                    - patterns:
+                        - pattern-inside: |
+                            const $LIST: $LIST_TY = $NAMES;
+                            ...
+                        - pattern-either:
+                            - pattern-inside: |
+                                if !$LIST.contains(&$X) { ... $EXIT }
+                                ...
+                            - pattern-inside: |
+                                if !$LIST.contains(&$X.as_str()) { ... $EXIT }
+                                ...
+                            - pattern-inside: |
+                                if !$LIST.contains(&$X) || $MORE { ... $EXIT }
+                                ...
+                            - pattern-inside: |
+                                if !$LIST.contains(&$X.as_str()) || $MORE { ... $EXIT }
+                                ...
+                            - pattern-inside: |
+                                if $MORE || !$LIST.contains(&$X) { ... $EXIT }
+                                ...
+                            - pattern-inside: |
+                                if $MORE || !$LIST.contains(&$X.as_str()) { ... $EXIT }
+                                ...
+                        - metavariable-regex:
+                            metavariable: $EXIT
+                            regex: ^(?:return\b|break\b|continue\b|(?:\w+::)*(?:bail|panic)!|(?:(?:std::)?process::)?exit\(|Err\([^?]*\)\?;?$)
+                    # A number.
+                    - patterns:
+                        - pattern-either: &number_parameter
+                            - pattern-inside: |
+                                fn $FN(..., $X: $NUMBER, ...) { ... }
+                            - pattern-inside: |
+                                fn $FN(..., $X: $NUMBER, ...) -> $RET { ... }
+                            - pattern-inside: |
+                                fn $FN(..., $EX($X): $EX<$NUMBER>, ...) { ... }
+                            - pattern-inside: |
+                                fn $FN(..., $EX($X): $EX<$NUMBER>, ...) -> $RET { ... }
+                        - metavariable-regex: &number
+                            metavariable: $NUMBER
+                            regex: ^(?:[iu](?:8|16|32|64|128|size)|f32|f64|bool|(?:uuid::)?Uuid)$
+                # Until the name gets another value. `n.min(100)` and `n.checked_add(1)` are still numbers.
+                - pattern-not-inside: &has_new_value
+                    pattern-either:
+                      - patterns:
+                          - pattern-either: &after_check
+                              - pattern-inside: |
+                                  if <... !$LIST.contains(&$X) ...> { ... $EXIT }
+                                  ...
+                              - pattern-inside: |
+                                  if <... !$LIST.contains(&$X.as_str()) ...> { ... $EXIT }
+                                  ...
+                          - pattern-either:
+                              - pattern: |
+                                  $X = $NEW;
+                                  ...
+                              - pattern: |
+                                  $X += $NEW;
+                                  ...
+                              - pattern: |
+                                  $X.push_str($NEW);
+                                  ...
+                              - pattern: |
+                                  $X.insert_str($AT, $NEW);
+                                  ...
+                              # The same at any depth of an `if`, a `match`, a loop or a block.
+                              - patterns:
+                                  - pattern: |
+                                      $INNER;
+                                      ...
+                                  - metavariable-regex:
+                                      metavariable: $INNER
+                                      regex: ^(?:(?:'\w+:\s*)?(?:for|while|loop)\b|if\b|match\b|unsafe\b|\{)
+                                  - pattern-either: *after_check
+                                  - metavariable-pattern:
+                                      metavariable: $INNER
+                                      pattern-either:
+                                        - pattern: $X = $NEW
+                                        - pattern: $X += $NEW
+                                        - pattern: $X.push_str($NEW)
+                                        - pattern: $X.insert_str($AT, $NEW)
+                      - patterns:
+                          - pattern-either: *after_check
+                          - pattern-either: &rebinding
+                              - pattern: |
+                                  let $SAME = $NEW;
+                                  ...
+                              - pattern: |
+                                  let ($SAME, $OTHER) = $NEW;
+                                  ...
+                              - pattern: |
+                                  let ($OTHER, $SAME) = $NEW;
+                                  ...
+                              - pattern: |
+                                  let $P($SAME) = $NEW else { ... };
+                                  ...
+                              - pattern: |
+                                  if let $P($SAME) = $NEW { ... }
+                              - pattern: |
+                                  while let $P($SAME) = $NEW { ... }
+                              # An arm at any place of the `match`.
+                              - pattern: |
+                                  match $NEW { $P($SAME) => $BODY, }
+                              - pattern: |
+                                  match $NEW { $P($SAME) if $TEST => $BODY, }
+                              - pattern: |
+                                  match $NEW { $SAME => $BODY, }
+                              - pattern: |
+                                  for $SAME in $NEW { ... }
+                              - pattern: |
+                                  for ($SAME, $OTHER) in $NEW { ... }
+                              - pattern: |
+                                  for ($OTHER, $SAME) in $NEW { ... }
+                              - pattern: '|$SAME| $BODY'
+                              - pattern: '|$SAME: $T| $BODY'
+                              - pattern: '|($SAME, $OTHER)| $BODY'
+                              - pattern: '|($OTHER, $SAME)| $BODY'
+                          - metavariable-comparison:
+                              comparison: str($SAME) == str($X)
+                      - patterns:
+                          - pattern-either: *number_parameter
+                          - metavariable-regex: *number
+                          - pattern-either: *rebinding
+                          - pattern-not: |
+                              let $SAME = $X.$METHOD(...);
+                              ...
+                          # Opengrep reads this second name as the new one, so it isn't $X.
+                          - pattern-not:
+                              patterns:
+                                - pattern: |
+                                    let $P($SAME) = $NUMBER_NAME.$METHOD(...) else { ... };
+                                    ...
+                                - metavariable-comparison:
+                                    comparison: str($NUMBER_NAME) == str($SAME)
+                          - pattern-not: |
+                              if let $P($SAME) = $X.$METHOD(...) { ... }
+                          - metavariable-comparison:
+                              comparison: str($SAME) == str($X)
+                - metavariable-comparison:
+                    comparison: str($HOLE) == str($X)
+      # format!("... {}", name): each argument has to be known, a literal or a constant.
+      - label: TEXT
+        patterns:
+          - pattern-either: &argument_of_text
+              - pattern: format!($FMT, ..., $X, ...)
+              - pattern: format_args!($FMT, ..., $X, ...)
+          - metavariable-regex:
+              metavariable: $X
+              regex: ^(?!(?:"[^"]*"|&?(?:\w+::)*[A-Z][A-Z0-9_]*)$)
+          - pattern-not:
+              patterns:
+                - pattern-either: *known_value
+                - pattern-either: *argument_of_text
+                - pattern-not-inside: *has_new_value
+      # Opengrep doesn't read the arguments when one has a name or calls something, so they count as unknown.
+      - label: TEXT
+        patterns:
+          - pattern-either:
+              - pattern: format!(...)
+              - pattern: format_args!(...)
+          - pattern-not: format!($FMT, ...)
+          - pattern-not: format_args!($FMT, ...)
+      - label: TEXT
+        patterns:
           - pattern: $A + $B
           - metavariable-regex:
               metavariable: $B
               regex: ^(?!").+
+          - pattern-not:
+              patterns:
+                - pattern-either: *known_value
+                - pattern-either:
+                    - pattern: $A + $X
+                    - pattern: $A + &$X
+                - pattern-not-inside: *has_new_value
       # Text appended to a String makes the String dynamic. A literal, a constant or a checked name doesn't.
-      - by-side-effect: true
+      - label: TEXT
+        by-side-effect: true
         patterns:
-          - pattern: $S.push_str($X)
+          - pattern: $S.push_str($ARG)
           - metavariable-regex: &appended_value
-              metavariable: $X
+              metavariable: $ARG
               regex: ^(?!"|(?:if|match)\b|&?(?:\w+::)*[A-Z][A-Z0-9_]*$).+
-          - pattern-not-inside: |
-              const $LIST: $TY = $INIT;
-              ...
-              if !$LIST.contains(&$X) {
-                  ...
-              }
-              ...
+          - pattern-not:
+              patterns:
+                - pattern-either: *known_value
+                - pattern-either:
+                    - pattern: $S.push_str($X)
+                    - pattern: $S.push_str(&$X)
+                - pattern-not-inside: *has_new_value
+          - pattern-not: $S.push_str($ENUM.sql())
+          - pattern-not: $S.push_str($ENUM.as_sql())
           - focus-metavariable: $S
     pattern-sanitizers:
       - patterns:
+          - pattern-either: *known_value
+          - pattern: $X
+          - pattern-not-inside: *has_new_value
+      # The driver sends a bound value beside the text.
+      - patterns:
           - pattern-either:
-              - pattern: format!($FMT)
-              - pattern: format!($FMT, ...)
-          - pattern-inside: |
-              const $LIST: $TY = $INIT;
-              ...
-              if !$LIST.contains(&$X) {
-                  ...
-              }
-              ...
+              - pattern: $QUERY.bind($V)
+              - pattern: $QUERY.push_bind($V)
+          - focus-metavariable: $V
+      # An enum's own SQL.
+      - exact: true
+        pattern-either:
+          - pattern: $ENUM.sql()
+          - pattern: $ENUM.as_sql()
     # Only the text is a sink: a dynamic value is right in bind() and in a driver's parameters.
     pattern-sinks:
-      - patterns:
+      # sqlx 0.9 takes a `&'static str` here, or AssertSqlSafe, which has its own sink.
+      - requires: TEXT
+        patterns:
           - pattern-either:
               - pattern: sqlx::query($Q)
               - pattern: sqlx::query::<$A>($Q)
               - pattern: sqlx::query_as($Q)
+              - pattern: sqlx::query_as::<$A>($Q)
               - pattern: sqlx::query_as::<$A, $B>($Q)
               - pattern: sqlx::query_scalar($Q)
+              - pattern: sqlx::query_scalar::<$A>($Q)
               - pattern: sqlx::query_scalar::<$A, $B>($Q)
+              - pattern: sqlx::query_with($Q, ...)
+              - pattern: sqlx::query_with::<$A, $B>($Q, ...)
+              - pattern: sqlx::query_as_with($Q, ...)
+              - pattern: sqlx::query_as_with::<$A, $B, $C>($Q, ...)
+              - pattern: sqlx::query_scalar_with($Q, ...)
+              - pattern: sqlx::query_scalar_with::<$A, $B, $C>($Q, ...)
               - pattern: sqlx::raw_sql($Q)
           - focus-metavariable: $Q
-      - patterns:
+      - requires: INPUT and not TEXT
+        patterns:
+          - pattern-either:
+              - pattern: sqlx::AssertSqlSafe($Q)
+              - pattern: AssertSqlSafe($Q)
+          - focus-metavariable: $Q
+      - requires: TEXT or INPUT
+        patterns:
+          - pattern-either:
+              - pattern: $NEW($Q)
+              - pattern: $NEW($Q, $ARGUMENTS)
+          - metavariable-regex: &query_builder_new
+              metavariable: $NEW
+              regex: ^(?:sqlx::(?:query_builder::)?)?QueryBuilder(?:::<.*>)?::(?:new|with_arguments)$
+          - focus-metavariable: $Q
+      - requires: TEXT or INPUT
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: $NEW(...). ... .push($Q)
+                      - patterns:
+                          - pattern-inside: |
+                              let mut $QB = $NEW(...);
+                              ...
+                          - pattern: $QB. ... .push($Q)
+                  - metavariable-regex: *query_builder_new
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          let mut $QB: $BUILDER = ...;
+                          ...
+                      - pattern-inside: |
+                          fn $FN(..., $QB: $BUILDER, ...) { ... }
+                      - pattern-inside: |
+                          fn $FN(..., $QB: $BUILDER, ...) -> $RET { ... }
+                  - metavariable-regex:
+                      metavariable: $BUILDER
+                      regex: ^(?:&\s*(?:'\w+\s+)?mut\s+)?(?:sqlx::(?:query_builder::)?)?QueryBuilder\b
+                  - pattern: $QB. ... .push($Q)
+              - patterns:
+                  - pattern-inside: |
+                      let mut $LIST = $QB.separated(...);
+                      ...
+                  - pattern-either:
+                      - pattern: $LIST. ... .push($Q)
+                      - pattern: $LIST. ... .push_unseparated($Q)
+              - pattern: $QB.separated(...). ... .push($Q)
+              - pattern: $QB.separated(...). ... .push_unseparated($Q)
+          - focus-metavariable: $Q
+      - requires: TEXT
+        patterns:
           - pattern-either:
               - pattern: $DB.execute($Q, ...)
               - pattern: $DB.query($Q, ...)
@@ -83,7 +389,15 @@ rules:
       cwe: "CWE-78: OS Command Injection"
     mode: taint
     pattern-sources:
+      - patterns: *extractor_parameter
+      - patterns: *raw_extractor_parameter
       - pattern: format!(...)
+      - patterns:
+          - pattern: $X.args($V)
+          - metavariable-regex:
+              metavariable: $V
+              regex: (?s)^&?vec!\[.*(?:\bformat!\(|\+)
+          - focus-metavariable: $V
       - patterns:
           - pattern: $A + $B
           - metavariable-regex:
@@ -91,13 +405,15 @@ rules:
               regex: ^(?!").+
       - by-side-effect: true
         patterns:
-          - pattern: $S.push_str($X)
+          - pattern: $S.push_str($ARG)
           - metavariable-regex: *appended_value
           - focus-metavariable: $S
     pattern-sinks:
       - patterns:
           - pattern-either:
-              - pattern: $CMD::new($SHELL). ... .arg($FLAG).arg($SCRIPT)
+              - patterns:
+                  - pattern: $CMD::new($SHELL). ... .arg($FLAG). ... .arg($SCRIPT)
+                  - pattern-not: $CMD::new($SHELL). ... .arg($FLAG). ... .arg($OTHER). ... .arg($SCRIPT)
               - pattern: $CMD::new($SHELL). ... .args([..., $FLAG, $SCRIPT, ...])
               - pattern: $CMD::new($SHELL). ... .args(&[..., $FLAG, $SCRIPT, ...])
               - patterns:
@@ -105,7 +421,9 @@ rules:
                       let mut $C = $CMD::new($SHELL);
                       ...
                   - pattern-either:
-                      - pattern: $C. ... .arg($FLAG).arg($SCRIPT)
+                      - patterns:
+                          - pattern: $C. ... .arg($FLAG). ... .arg($SCRIPT)
+                          - pattern-not: $C. ... .arg($FLAG). ... .arg($OTHER). ... .arg($SCRIPT)
                       - pattern: $C. ... .args([..., $FLAG, $SCRIPT, ...])
                       - pattern: $C. ... .args(&[..., $FLAG, $SCRIPT, ...])
                       # The script is the first argument after the flag. The ones after it are its $0, $1, ...
@@ -125,11 +443,29 @@ rules:
               regex: ^(?:(?:std|tokio)::process::)?Command$
           - metavariable-regex:
               metavariable: $SHELL
-              regex: ^"(?:/bin/|/usr/bin/)?(?:sh|bash|dash|zsh|ash)"$
+              regex: ^"(?:/bin/|/usr/bin/)?(?:sh|bash|dash|zsh|ash|cmd(?:\.exe)?)"$
           - metavariable-regex:
               metavariable: $FLAG
-              regex: ^"-[A-Za-z]*c"$
+              regex: ^"(?:-[A-Za-z]*c[A-Za-z]*|/[Cc])"$
           - focus-metavariable: $SCRIPT
+      - patterns:
+          - pattern-either:
+              - pattern: $CMD::new($SHELL). ... .args($V)
+              - patterns:
+                  - pattern-inside: |
+                      let mut $C = $CMD::new($SHELL);
+                      ...
+                  - pattern: $C. ... .args($V)
+          - metavariable-regex:
+              metavariable: $CMD
+              regex: ^(?:(?:std|tokio)::process::)?Command$
+          - metavariable-regex:
+              metavariable: $SHELL
+              regex: ^"(?:/bin/|/usr/bin/)?(?:sh|bash|dash|zsh|ash|cmd(?:\.exe)?)"$
+          - metavariable-regex:
+              metavariable: $V
+              regex: (?s)^&?vec!\[\s*(?:[^,\]]+,\s*)*"(?:-[A-Za-z]*c[A-Za-z]*|/[Cc])"\s*,\s*(?!\s|(?:r#*)?"(?:[^"\\]|\\.)*"#*\s*[,\]]).*\]$
+          - focus-metavariable: $V
 
   - id: rust-ssrf
     languages: [rust]
@@ -143,26 +479,18 @@ rules:
       cwe: "CWE-918: Server-Side Request Forgery (SSRF)"
     mode: taint
     pattern-sources:
-      # An Axum extractor. The source is the parameter, so a second variable with its name starts clean.
-      - patterns: &extractor_parameter
+      - patterns: *extractor_parameter
+      - patterns: *raw_extractor_parameter
+      - patterns: &header_get_source
           - pattern-either:
-              - pattern: |
-                  fn $FN(..., $EX($VAR): $EX<$TY>, ...) { ... }
-              - pattern: |
-                  async fn $FN(..., $EX($VAR): $EX<$TY>, ...) { ... }
-              - pattern: |
-                  fn $FN(..., $EX($VAR): $EX<$TY>, ...) -> $RET { ... }
-              - pattern: |
-                  async fn $FN(..., $EX($VAR): $EX<$TY>, ...) -> $RET { ... }
-          - metavariable-regex: &extractor
-              metavariable: $EX
-              regex: ^(?:Query|Path|Json|Form)$
-          - focus-metavariable: $VAR
-      - patterns:
-          - pattern: $HEADERS.get(...)
+              - pattern: $HEADERS.get(...)
+              - pattern: $HEADERS[$K]
           - metavariable-regex:
               metavariable: $HEADERS
               regex: ^(?:headers|header_map|req_headers)$
+      - pattern-either: &req_header_source
+          - pattern: $REQ.headers().get(...)
+          - pattern: $REQ.headers()[$K]
       - patterns:
           - pattern: $E
           - metavariable-regex:
@@ -217,6 +545,29 @@ rules:
                       metavariable: $CLIENT
                       regex: *http_client
           - focus-metavariable: $U
+      # Hyper takes one request, and its address comes from Request::builder().uri($U) or Request::get($U). What
+      # stands around the builder, such as `?` or .unwrap(), doesn't matter.
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: let $REQ = $MADE;
+                  # Also in the head of a `match`, an `if` or an `if let`.
+                  - pattern-inside: |
+                      let $REQ = $MADE;
+                      ...
+                      <... $CLIENT.request($REQ) ...>;
+              - pattern-inside: $CLIENT.request($SENT)
+          - pattern-either:
+              - pattern: $BUILDER::builder(). ... .uri($U)
+              - patterns:
+                  - pattern: $BUILDER::$METHOD($U)
+                  - metavariable-regex:
+                      metavariable: $METHOD
+                      regex: ^(?:get|post|put|patch|delete|head)$
+          - metavariable-regex:
+              metavariable: $BUILDER
+              regex: ^(?:(?:hyper|http|axum::http)::)?Request$
+          - focus-metavariable: $U
 
   - id: rust-path-traversal
     languages: [rust]
@@ -231,6 +582,9 @@ rules:
     mode: taint
     pattern-sources:
       - patterns: *extractor_parameter
+      - patterns: *raw_extractor_parameter
+      - patterns: *header_get_source
+      - pattern-either: *req_header_source
       # format!("uploads/{name}") names the variable inside a string, which taint doesn't look into.
       - patterns:
           - pattern-either: &in_handler
@@ -243,6 +597,7 @@ rules:
               - pattern-inside: |
                   async fn $FN(..., $EX($VAR): $EX<$TY>, ...) -> $RET { ... }
           - metavariable-regex: *extractor
+          - metavariable-regex: *may_hold_text
           - patterns: &capture
               - pattern: format!($FMT, ...)
               - metavariable-pattern:
@@ -269,6 +624,28 @@ rules:
                 - patterns: *capture
                 - metavariable-comparison:
                     comparison: str($HOLE) == str($VAR) and str($X) == str($VAR)
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  fn $FN(..., $REX(Some($VAR)): $REX, ...) { ... }
+              - pattern-inside: |
+                  async fn $FN(..., $REX(Some($VAR)): $REX, ...) { ... }
+              - pattern-inside: |
+                  fn $FN(..., $REX(Some($VAR)): $REX, ...) -> $RET { ... }
+              - pattern-inside: |
+                  async fn $FN(..., $REX(Some($VAR)): $REX, ...) -> $RET { ... }
+              - pattern-inside: |
+                  fn $FN(..., $REX($VAR): $REX, ...) { ... }
+              - pattern-inside: |
+                  async fn $FN(..., $REX($VAR): $REX, ...) { ... }
+              - pattern-inside: |
+                  fn $FN(..., $REX($VAR): $REX, ...) -> $RET { ... }
+              - pattern-inside: |
+                  async fn $FN(..., $REX($VAR): $REX, ...) -> $RET { ... }
+          - metavariable-regex: *raw_extractor
+          - patterns: *capture
+          - metavariable-comparison:
+              comparison: str($HOLE) == str($VAR)
     pattern-propagators:
       - pattern: $S.push_str($X)
         from: $X
@@ -322,27 +699,76 @@ rules:
           - pattern-either:
               - pattern: File::open($P)
               - pattern: File::create($P)
+              - pattern: File::create_new($P)
               - pattern: std::fs::File::open($P)
               - pattern: std::fs::File::create($P)
+              - pattern: std::fs::File::create_new($P)
               - pattern: tokio::fs::File::open($P)
               - pattern: tokio::fs::File::create($P)
+              - pattern: tokio::fs::File::create_new($P)
+              - pattern: OpenOptions::new(). ... .open($P)
+              - pattern: std::fs::OpenOptions::new(). ... .open($P)
+              - pattern: tokio::fs::OpenOptions::new(). ... .open($P)
+              - pattern: fs::OpenOptions::new(). ... .open($P)
+              - pattern: File::options(). ... .open($P)
+              - pattern: std::fs::File::options(). ... .open($P)
+              - pattern: tokio::fs::File::options(). ... .open($P)
+              - pattern: fs::File::options(). ... .open($P)
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          let mut $O = OpenOptions::new();
+                          ...
+                      - pattern-inside: |
+                          let mut $O = std::fs::OpenOptions::new();
+                          ...
+                      - pattern-inside: |
+                          let mut $O = tokio::fs::OpenOptions::new();
+                          ...
+                      - pattern-inside: |
+                          let mut $O = fs::OpenOptions::new();
+                          ...
+                      - pattern-inside: |
+                          let mut $O = File::options();
+                          ...
+                      - pattern-inside: |
+                          let mut $O = std::fs::File::options();
+                          ...
+                      - pattern-inside: |
+                          let mut $O = tokio::fs::File::options();
+                          ...
+                      - pattern-inside: |
+                          let mut $O = fs::File::options();
+                          ...
+                  - pattern-either:
+                      - pattern: $O.open($P)
+                      - pattern: $O. ... .open($P)
           - focus-metavariable: $P
 
   - id: rust-tls-verify-off
     languages: [rust]
     severity: ERROR
     message: >-
-      TLS certificate or hostname verification is disabled. Remove the `danger_accept_invalid_*(true)`
-      or `tls_danger_accept_invalid_*(true)` call, and trust private CAs with `add_root_certificate`.
+      TLS certificate or hostname verification is disabled. Remove the `danger_accept_invalid_*`
+      or `tls_danger_accept_invalid_*` call (or custom `rustls` verifier bypass), and trust private
+      CAs with `tls_certs_merge`.
     metadata:
       category: security
       cwe: "CWE-295: Improper Certificate Validation"
     pattern-either:
-      - pattern: $B.danger_accept_invalid_certs(true)
-      - pattern: $B.danger_accept_invalid_hostnames(true)
-      # The names since reqwest 0.13.
-      - pattern: $B.tls_danger_accept_invalid_certs(true)
-      - pattern: $B.tls_danger_accept_invalid_hostnames(true)
+      - patterns:
+          - pattern-either:
+              - pattern: $B.danger_accept_invalid_certs($ARG)
+              - pattern: $B.danger_accept_invalid_hostnames($ARG)
+              # The names since reqwest 0.13.
+              - pattern: $B.tls_danger_accept_invalid_certs($ARG)
+              - pattern: $B.tls_danger_accept_invalid_hostnames($ARG)
+          - pattern-not: $B.danger_accept_invalid_certs(false)
+          - pattern-not: $B.danger_accept_invalid_hostnames(false)
+          - pattern-not: $B.tls_danger_accept_invalid_certs(false)
+          - pattern-not: $B.tls_danger_accept_invalid_hostnames(false)
+      - pattern: $B.dangerous().with_custom_certificate_verifier(...)
+      - pattern: $B.dangerous().set_certificate_verifier(...)
 
   - id: rust-unbounded-client
     languages: [rust]
@@ -360,6 +786,11 @@ rules:
       - pattern: reqwest::Client::new()
       - pattern: reqwest::Client::default()
       - pattern: reqwest::get(...)
+      - pattern: reqwest::blocking::Client::builder()
+      - pattern: reqwest::blocking::ClientBuilder::new()
+      - pattern: reqwest::blocking::Client::new()
+      - pattern: reqwest::blocking::Client::default()
+      - pattern: reqwest::blocking::get(...)
     pattern-sanitizers:
       - pattern: $B.timeout(...)
     pattern-sinks:
@@ -367,3 +798,6 @@ rules:
       - pattern: reqwest::Client::new()
       - pattern: reqwest::Client::default()
       - pattern: reqwest::get(...)
+      - pattern: reqwest::blocking::Client::new()
+      - pattern: reqwest::blocking::Client::default()
+      - pattern: reqwest::blocking::get(...)

@@ -39,7 +39,7 @@ const DECIDES_RE = new RegExp(
     // Where the kit keeps them: a link such as `.githooks` runs them from here.
     String.raw`^kits/repo/(?:claude|githooks|verify)/`,
     String.raw`(?:^|/)\.claude/(?:settings\.json$|hooks/)`,
-    String.raw`(?:^|/)\.mcp\.json$`,
+    String.raw`(?:^|/)\.(?:mcp|coding-kit)\.json$`,
     String.raw`(?:^|/)(?:AGENTS|CLAUDE|REVIEW)\.md$`,
     String.raw`(?:^|/)CODEOWNERS$`,
     String.raw`(?:^|/)\.gitattributes$`,

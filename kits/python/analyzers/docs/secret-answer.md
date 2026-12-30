@@ -46,6 +46,6 @@ def grant(access_token: str) -> JSONResponse:
 
 ## Details
 
-Reads the responses of FastAPI, Starlette, Flask and Django, Django REST Framework, and what a route returns. In JSON it reports a password, its hash, a private key, a reset token, a cookie and the `authorization` header. In a text or HTML body it reports any secret, and in both the whole of `os.environ`.
+Reads the responses of FastAPI, Starlette, Flask and Django, Django REST Framework, and what a route returns. In JSON, and in an object that a route returns (`return UserOut(password_hash=...)`), it reports a password, its hash, a private key, a reset token, a cookie and the `authorization` header. In a text or HTML body it reports any secret, and in both the whole of `os.environ`.
 
-A token or API key under its own name in JSON passes, because its owner may ask for it. So do a CSRF token, a public key, a message about a field (`{"password": "is too short"}`) and test files.
+A token or API key under its own name in JSON passes, because its owner may ask for it. So do a CSRF token, a public key, a message about a field (`{"password": "is too short"}`), an object of another class than the route's `response_model` or return type, because FastAPI sends only the fields of that one, and test files.

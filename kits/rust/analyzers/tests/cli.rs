@@ -314,6 +314,54 @@ fn reads_what_git_tracks_or_would_add() {
 }
 
 #[test]
+fn skips_root_vendor_only_and_checks_nested_vendor_modules() {
+    let folder = Folder::new(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n",
+        ),
+        ("src/main.rs", "fn ok() {}\n"),
+        ("src/vendor/onboarding.rs", BAD),
+        ("vendor/dep/src/lib.rs", BAD),
+    ]);
+    // Root `vendor/` is skipped, while first-party `src/vendor/onboarding.rs` is checked.
+    let (code, out, err) = folder.run(&[]);
+    assert_eq!((code, out.len(), err.len()), (1, 1, 0), "{out:?} {err:?}");
+    assert!(out[0].starts_with("src/vendor/onboarding.rs:"), "{out:?}");
+
+    // Scanning `src` or `./src` directly MUST still scan `src/vendor/onboarding.rs`.
+    for target in ["src", "./src"] {
+        let (code, out, err) = folder.run(&[target]);
+        assert_eq!(
+            (code, out.len(), err.len()),
+            (1, 1, 0),
+            "{target}: {out:?} {err:?}"
+        );
+        assert!(
+            out[0].starts_with("src/vendor/onboarding.rs:"),
+            "{target}: {out:?}"
+        );
+    }
+
+    // Naming a vendored folder or file directly still scans it.
+    let (code, out, err) = folder.run(&["vendor/dep/src/lib.rs"]);
+    assert_eq!((code, out.len(), err.len()), (1, 1, 0), "{err:?}");
+    let (code, out, err) = folder.run(&["vendor"]);
+    assert_eq!((code, out.len(), err.len()), (1, 1, 0), "{err:?}");
+
+    // Custom Cargo-configured vendor directory in `.cargo/config.toml` is also skipped.
+    let custom = Folder::new(&[
+        (
+            ".cargo/config.toml",
+            "[source.vendored-sources]\ndirectory = \"third_party/crates\"\n",
+        ),
+        ("src/vendor/onboarding.rs", "fn ok() {}\n"),
+        ("third_party/crates/dep/src/lib.rs", BAD),
+    ]);
+    assert_eq!(custom.run(&[]), (0, vec![], vec![]));
+}
+
+#[test]
 fn works_without_git() {
     let folder = Folder::new(&[("main.rs", BAD)]);
     assert_eq!(answer(command(&folder.0).env("PATH", "")).0, 1);

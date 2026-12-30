@@ -31,21 +31,38 @@ BEGIN
             END IF;
 
             kinds := CASE test WHEN 'column' THEN ARRAY['timestamptz'::regtype]
-                               ELSE ARRAY['timestamp'::regtype, 'timestamp[]'::regtype] END;
+                               ELSE ARRAY['timestamp'::regtype, 'timestamp[]'::regtype,
+                                          'tsrange'::regtype, 'tsrange[]'::regtype,
+                                          'tsmultirange'::regtype, 'tsmultirange[]'::regtype] END;
 
-            -- A column outside the system schemas that is timestamp without time zone stores the wall-clock time of
-            -- whatever zone the writer was in. The tstamp of goose's own table passes, whatever the table's name:
-            -- goose creates it so.
+            -- A column outside the system schemas and extensions that is timestamp without time zone
+            -- (directly, as a range/multirange, in a composite type, or through a domain) stores the
+            -- wall-clock time of whatever zone the writer was in. The tstamp of goose's own table
+            -- passes, whatever the table's name: goose creates it so.
+            WITH RECURSIVE naive_types (oid) AS (
+                SELECT unnest(kinds)::oid
+                UNION
+                SELECT t.oid
+                FROM pg_type AS t
+                JOIN naive_types AS nt ON t.typbasetype = nt.oid OR t.typelem = nt.oid
+                WHERE t.typtype = 'd' OR (t.typelem <> 0 AND t.typsubscript = 'array_subscript_handler'::regproc)
+            )
             SELECT string_agg(format('%I.%I.%I', n.nspname, c.relname, a.attname), ', ' ORDER BY 1)
             INTO naive
             FROM pg_attribute AS a
             JOIN pg_class AS c ON c.oid = a.attrelid
             JOIN pg_namespace AS n ON n.oid = c.relnamespace
-            WHERE a.atttypid = ANY (kinds)
+            WHERE a.atttypid IN (SELECT oid FROM naive_types)
               AND a.attnum > 0 AND NOT a.attisdropped
-              AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+              AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'c')
               AND CASE test WHEN 'column' THEN c.oid = 'pg_catalog.pg_stat_activity'::regclass
                             ELSE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_%' END
+              AND NOT EXISTS (
+                  SELECT FROM pg_depend AS d
+                  WHERE d.deptype = 'e'
+                    AND ((d.classid = 'pg_class'::regclass AND d.objid = c.oid)
+                      OR (d.classid = 'pg_type'::regclass AND d.objid = c.reltype))
+              )
               AND NOT (a.attname = 'tstamp' AND 2 = (
                   SELECT count(*)
                   FROM pg_attribute AS goose

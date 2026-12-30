@@ -70,7 +70,7 @@ func lock(ctx context.Context, tx *sql.Tx) error {
 
 ## Details
 
-**What it reads:** the text of a query on a pool, or in a transaction, whose connection goes back to the pool after it. That text is a constant, or one that the function puts together.
+**What it reads:** the text of a query on a pool, or in a transaction, whose connection goes back to the pool after it, also one that `Prepare` gets or that a `pgx.Batch` sends there. That text is a constant, or one that the function puts together.
 
 | In the query | Verdict |
 | --- | --- |

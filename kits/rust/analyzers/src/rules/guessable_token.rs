@@ -10,8 +10,8 @@ use proc_macro2::Span;
 use syn::spanned::Spanned as _;
 use syn::visit::{self, Visit};
 use syn::{
-    BinOp, Expr, ExprAssign, ExprBinary, ExprCall, ExprMethodCall, ExprReturn, FieldValue, FnArg,
-    ItemFn, ItemImpl, ItemMod, Local, Macro, Type,
+    BinOp, Expr, ExprAssign, ExprBinary, ExprCall, ExprMethodCall, ExprReference, ExprReturn,
+    FieldValue, FnArg, ItemFn, ItemImpl, ItemMod, Local, Macro, Type, UnOp,
 };
 
 use crate::macros;
@@ -87,7 +87,7 @@ impl Drawn {
 
 fn check(source: &Source) -> Vec<Report> {
     if source.is_test
-        || !["fastrand", "seed_from_u64"]
+        || !["fastrand", "seed_from_u64", "from_seed"]
             .iter()
             .chain(FAST)
             .any(|hint| source.text.contains(hint))
@@ -129,6 +129,7 @@ fn follow(
         imports,
         makers,
         generators: HashSet::new(),
+        fixed: HashSet::new(),
         values: HashMap::new(),
         found: Vec::new(),
     };
@@ -152,6 +153,8 @@ struct Names<'a> {
     /// The functions of the file that return a new value.
     makers: &'a HashSet<String>,
     generators: HashSet<String>,
+    /// Local variables holding a constant or zero seed (e.g. `let seed = [0u8; 32];`).
+    fixed: HashSet<String>,
     values: HashMap<String, Drawn>,
     found: Vec<(String, Span)>,
 }
@@ -166,6 +169,50 @@ impl Names<'_> {
                 .any(|part| FAST.iter().any(|name| part.starts_with(name)))
     }
 
+    fn is_fast_call(
+        &self,
+        path: &syn::Path,
+        args: &syn::punctuated::Punctuated<Expr, syn::Token![,]>,
+    ) -> bool {
+        if self.is_fast(path) {
+            return true;
+        }
+        full_path(path, self.imports).ends_with("::from_seed")
+            && args.first().is_some_and(|seed| self.is_constant_seed(seed))
+    }
+
+    fn is_constant_seed(&self, expr: &Expr) -> bool {
+        match strip_wrappers(expr) {
+            Expr::Lit(_) => true,
+            Expr::Repeat(node) => is_literal(&node.expr),
+            Expr::Array(node) => node.elems.iter().all(is_literal),
+            Expr::Call(call) => {
+                call.args.is_empty()
+                    && matches!(&*call.func, Expr::Path(path) if path
+                        .path
+                        .segments
+                        .last()
+                        .is_some_and(|last| name_of(&last.ident) == "default"))
+            }
+            Expr::MethodCall(call) => {
+                call.args.is_empty()
+                    && matches!(
+                        name_of(&call.method).as_str(),
+                        "into" | "clone" | "to_owned"
+                    )
+                    && self.is_constant_seed(&call.receiver)
+            }
+            Expr::Macro(node) => macros::name(&node.mac) == "hex",
+            Expr::Path(node) => node
+                .path
+                .segments
+                .last()
+                .map(|last| name_of(&last.ident))
+                .is_some_and(|name| self.fixed.contains(&name) || is_constant_name(&name)),
+            _ => false,
+        }
+    }
+
     fn is_fast_type(&self, node: &Type) -> bool {
         match node {
             Type::Reference(node) => self.is_fast_type(&node.elem),
@@ -177,7 +224,9 @@ impl Names<'_> {
     /// Whether this makes a generator, or names one.
     fn is_generator(&self, expr: &Expr) -> bool {
         match expr {
-            Expr::Call(node) => matches!(&*node.func, Expr::Path(path) if self.is_fast(&path.path)),
+            Expr::Call(node) => {
+                matches!(&*node.func, Expr::Path(path) if self.is_fast_call(&path.path, &node.args))
+            }
             Expr::Try(node) => self.is_generator(&node.expr),
             _ => last_name(expr).is_some_and(|name| self.generators.contains(&name)),
         }
@@ -304,6 +353,13 @@ impl Names<'_> {
         }
     }
 
+    /// Notes that a seed no longer holds only what it started with.
+    fn unfix(&mut self, seed: &Expr) {
+        if let Some(name) = last_name(seed) {
+            self.fixed.remove(&name);
+        }
+    }
+
     /// Notes what a name gets.
     fn give(&mut self, name: Option<String>, value: Option<Drawn>) {
         let Some(name) = name else { return };
@@ -325,6 +381,27 @@ impl Names<'_> {
     }
 }
 
+fn strip_wrappers(mut expr: &Expr) -> &Expr {
+    loop {
+        expr = match expr {
+            Expr::Reference(node) => &node.expr,
+            Expr::Paren(node) => &node.expr,
+            Expr::Group(node) => &node.expr,
+            Expr::Cast(node) => &node.expr,
+            Expr::Unary(node) if matches!(node.op, UnOp::Deref(_)) => &node.expr,
+            _ => return expr,
+        }
+    }
+}
+
+fn is_literal(expr: &Expr) -> bool {
+    matches!(strip_wrappers(expr), Expr::Lit(_))
+}
+
+fn is_constant_name(name: &str) -> bool {
+    name.contains(char::is_uppercase) && !name.contains(char::is_lowercase)
+}
+
 fn is_answer(op: &BinOp) -> bool {
     matches!(
         op,
@@ -339,11 +416,34 @@ fn is_answer(op: &BinOp) -> bool {
     )
 }
 
+fn is_compound_assignment(op: &BinOp) -> bool {
+    matches!(
+        op,
+        BinOp::AddAssign(_)
+            | BinOp::SubAssign(_)
+            | BinOp::MulAssign(_)
+            | BinOp::DivAssign(_)
+            | BinOp::RemAssign(_)
+            | BinOp::BitXorAssign(_)
+            | BinOp::BitAndAssign(_)
+            | BinOp::BitOrAssign(_)
+            | BinOp::ShlAssign(_)
+            | BinOp::ShrAssign(_)
+    )
+}
+
 impl Visit<'_> for Names<'_> {
     fn visit_local(&mut self, node: &Local) {
         visit::visit_local(self, node);
         let Some(init) = &node.init else { return };
         let name = pattern_name(&node.pat);
+        if let Some(var) = &name {
+            if self.is_constant_seed(&init.expr) {
+                self.fixed.insert(var.clone());
+            } else {
+                self.fixed.remove(var);
+            }
+        }
         if self.is_generator(&init.expr) {
             self.generators.extend(name);
         } else {
@@ -351,13 +451,38 @@ impl Visit<'_> for Names<'_> {
         }
     }
 
+    fn visit_expr_reference(&mut self, node: &ExprReference) {
+        visit::visit_expr_reference(self, node);
+        if node.mutability.is_some() {
+            self.unfix(&node.expr);
+        }
+    }
+
     fn visit_expr_assign(&mut self, node: &ExprAssign) {
         visit::visit_expr_assign(self, node);
+        let target = match strip_wrappers(&node.left) {
+            Expr::Index(part) => {
+                self.unfix(&part.expr);
+                None
+            }
+            Expr::Path(_) => last_name(&node.left),
+            _ => None,
+        };
+        if let Some(name) = target {
+            if self.is_constant_seed(&node.right) {
+                self.fixed.insert(name);
+            } else {
+                self.fixed.remove(&name);
+            }
+        }
         self.give(last_name(&node.left), self.drawn(&node.right));
     }
 
     fn visit_expr_binary(&mut self, node: &ExprBinary) {
         visit::visit_expr_binary(self, node);
+        if is_compound_assignment(&node.op) {
+            self.unfix(&node.left);
+        }
         if matches!(node.op, BinOp::AddAssign(_)) {
             self.add(last_name(&node.left), self.drawn(&node.right));
         }
@@ -404,6 +529,13 @@ impl Visit<'_> for Names<'_> {
                     last_name(&node.receiver),
                     first.and_then(|value| self.drawn(value)),
                 );
+            }
+            "copy_from_slice" | "clone_from_slice" | "fill" | "fill_with" | "swap_with_slice" => {
+                self.unfix(&node.receiver);
+            }
+            // `seed.as_mut()`, `seed.iter_mut()`, `seed.split_at_mut(16)`: whoever gets this can fill it.
+            name if name.starts_with("as_mut") || name.ends_with("_mut") => {
+                self.unfix(&node.receiver);
             }
             _ => {}
         }

@@ -1,0 +1,59 @@
+false	binwiederhier/ntfy/tools/pgimport/main.go:1124:10	a tool that a person runs once checks every 100th row of the copy
+real	e2b-dev/infra/packages/api/internal/management/members.go:97:20	a query for each of `Identities`: one statement takes all the keys
+false	kenn-io/agentsview/internal/postgres/codex_page_pins.go:126:17	a rare move with a dozen steps for each page, and a later step reads what an earlier one wrote
+false	kenn-io/agentsview/internal/postgres/codex_page_pins.go:177:13	a rare move with a dozen steps for each page, and a later step reads what an earlier one wrote
+real	kenn-io/agentsview/internal/postgres/commit_links.go:161:16	an INSERT for each of `rows`: one INSERT takes all the rows
+real	kenn-io/agentsview/internal/postgres/friction_digest.go:369:15	an INSERT for each of `subjects`: one INSERT takes all the rows
+real	kenn-io/agentsview/internal/postgres/friction_digest.go:380:14	a SELECT for each of `subjects`: one query with ANY or IN reads them all
+real	kenn-io/agentsview/internal/postgres/friction_digest.go:389:16	an INSERT for each of `patterns`: one INSERT takes all the rows
+real	kenn-io/agentsview/internal/postgres/machine_labels.go:57:17	an INSERT for each of `values`: one INSERT takes all the rows
+real	kenn-io/agentsview/internal/postgres/push.go:1811:17	an UPDATE for each of `batch`: one UPDATE takes all the keys
+real	kenn-io/agentsview/internal/postgres/push.go:3951:16	a DELETE for each of `pins`: one DELETE takes all the keys
+real	kenn-io/agentsview/internal/postgres/push.go:3993:16	an INSERT for each of `ordinals`: one INSERT takes all the rows
+real	kenn-io/agentsview/internal/postgres/raw_projection.go:132:13	an INSERT for each of `ordered`: one INSERT takes all the rows
+real	kenn-io/agentsview/internal/postgres/raw_projection.go:138:9	a SELECT for each of `ordered`: one query with ANY or IN reads them all
+real	kenn-io/agentsview/internal/postgres/raw_projection.go:231:10	a SELECT for each of `ordered`: one query with ANY or IN reads them all
+real	kenn-io/agentsview/internal/postgres/raw_projection.go:271:20	an INSERT for each of `ordered`: one INSERT takes all the rows
+real	kenn-io/agentsview/internal/postgres/raw_projection.go:313:12	an INSERT for each of `ordered`: one INSERT takes all the rows
+real	kenn-io/agentsview/internal/postgres/raw_projection.go:324:12	an INSERT for each of `ordered`: one INSERT takes all the rows
+real	kenn-io/agentsview/internal/postgres/raw_projection.go:328:12	an INSERT for each of `ordered`: one INSERT takes all the rows
+real	kenn-io/agentsview/internal/postgres/raw_projection.go:336:13	an INSERT for each of `ordered`: one INSERT takes all the rows
+real	kenn-io/agentsview/internal/postgres/raw_projection.go:351:13	an UPDATE for each of `prior`: one UPDATE takes all the keys
+real	kenn-io/agentsview/internal/postgres/raw_projection_pins.go:274:12	an INSERT for each of `refs`: one INSERT takes all the rows
+real	kenn-io/agentsview/internal/postgres/raw_projection_prefix.go:71:13	an UPDATE for each of `branches`: one UPDATE takes all the keys
+real	kenn-io/agentsview/internal/postgres/raw_projection_rows.go:174:16	a query for each of `contents`: one statement takes all the keys
+real	kenn-io/agentsview/internal/postgres/raw_projection_rows.go:177:16	a DELETE for each of `contents`: one DELETE takes all the keys
+real	kenn-io/agentsview/internal/postgres/raw_projection_rows.go:199:16	a query for each of `contents`: one statement takes all the keys
+real	kenn-io/agentsview/internal/postgres/raw_projection_rows.go:80:9	a query for each of `ids`: one statement takes all the keys
+real	kenn-io/agentsview/internal/postgres/raw_runtime.go:56:12	a SELECT for each of `groups`: one query with ANY or IN reads them all
+real	kenn-io/agentsview/internal/postgres/raw_runtime.go:63:9	a SELECT for each of `candidates`: one query with ANY or IN reads them all
+real	kenn-io/agentsview/internal/postgres/vector_push.go:1123:16	a DELETE for each of `genIDs`: one DELETE takes all the keys
+real	kenn-io/agentsview/internal/postgres/vector_push.go:1199:16	an INSERT for each of `docs`: one INSERT takes all the rows
+real	kenn-io/agentsview/internal/postgres/worktree_mappings_push.go:126:17	a DELETE for each of `deletes`: one DELETE takes all the keys
+real	kenn-io/agentsview/internal/postgres/worktree_mappings_push.go:136:16	an INSERT for each of `mappings`: one INSERT takes all the rows
+real	kenn-io/agentsview/internal/postgres/worktree_mappings_push.go:167:16	an INSERT for each of `mappings`: one INSERT takes all the rows
+real	kenn-io/msgvault/internal/vector/checkpoints.go:116:15	an INSERT for each of `entries`: one INSERT takes all the rows
+real	kenn-io/roborev/internal/storage/postgres_legacy_conversion.go:167:13	a SELECT for each of `records`: one query with ANY or IN reads them all
+real	kenn-io/roborev/internal/storage/postgres_legacy_restore.go:27:14	a SELECT for each of `records`: one query with ANY or IN reads them all
+real	kenn-io/roborev/internal/storage/postgres_legacy_restore.go:47:14	an INSERT for each of `records`: one INSERT takes all the rows
+real	kenn-io/roborev/internal/storage/postgres_legacy_reviews.go:175:16	an INSERT for each of `updates`: one INSERT takes all the rows
+real	kenn-io/roborev/internal/storage/postgres_legacy_reviews.go:181:17	a DELETE for each of `updates`: one DELETE takes all the keys
+real	kenn-io/roborev/internal/storage/postgres_legacy_reviews.go:185:17	an UPDATE for each of `updates`: one UPDATE takes all the keys
+real	usememos/memos/store/db/mysql/attachment.go:325:18	a DELETE for each of `deletes`: one DELETE takes all the keys
+real	usememos/memos/store/db/mysql/attachment_delete.go:42:18	a DELETE for each of `attachmentIDs`: one DELETE takes all the keys
+real	usememos/memos/store/db/mysql/attachment_delete.go:71:13	a SELECT for each of `memoIDs`: one query with ANY or IN reads them all
+real	usememos/memos/store/db/mysql/memo_attachment.go:102:13	a SELECT for each of `Bindings`: one query with ANY or IN reads them all
+real	usememos/memos/store/db/mysql/memo_attachment.go:115:16	an UPDATE for each of `Bindings`: one UPDATE takes all the keys
+real	usememos/memos/store/db/mysql/memo_attachment.go:120:18	a DELETE for each of `removedAttachments`: one DELETE takes all the keys
+real	usememos/memos/store/db/mysql/memo_attachment.go:133:13	a SELECT for each of `RequiredAttachmentIDs`: one query with ANY or IN reads them all
+real	usememos/memos/store/db/mysql/memo_attachment.go:179:16	an INSERT for each of `relations`: one INSERT takes all the rows
+real	usememos/memos/store/db/mysql/space.go:605:13	a SELECT for each of `userIDs`: one query with ANY or IN reads them all
+real	usememos/memos/store/db/postgres/attachment.go:314:18	a DELETE for each of `deletes`: one DELETE takes all the keys
+real	usememos/memos/store/db/postgres/attachment_delete.go:42:18	a DELETE for each of `attachmentIDs`: one DELETE takes all the keys
+real	usememos/memos/store/db/postgres/attachment_delete.go:84:13	a SELECT for each of `memoIDs`: one query with ANY or IN reads them all
+real	usememos/memos/store/db/postgres/memo_attachment.go:100:13	a SELECT for each of `Bindings`: one query with ANY or IN reads them all
+real	usememos/memos/store/db/postgres/memo_attachment.go:113:16	an UPDATE for each of `Bindings`: one UPDATE takes all the keys
+real	usememos/memos/store/db/postgres/memo_attachment.go:118:18	a DELETE for each of `removedAttachments`: one DELETE takes all the keys
+real	usememos/memos/store/db/postgres/memo_attachment.go:131:13	a SELECT for each of `RequiredAttachmentIDs`: one query with ANY or IN reads them all
+real	usememos/memos/store/db/postgres/memo_attachment.go:177:16	an INSERT for each of `relations`: one INSERT takes all the rows
+real	usememos/memos/store/db/postgres/space.go:597:13	a SELECT for each of `userIDs`: one query with ANY or IN reads them all

@@ -87,7 +87,7 @@ var states = []struct {
 }{
 	{is: setsSession, what: "SET", instead: "use SET LOCAL in a transaction"},
 	{
-		is:   regexp.MustCompile(`(?i)\bset_config\s*\((?:[^()']|'[^']*'|\([^()]*\))*,\s*(?:false|'f(?:alse)?')\s*\)`).MatchString,
+		is:   regexp.MustCompile(`(?i)\bset_config\s*\((?:[^()']|'[^']*'|\([^()]*\))*,\s*(?:false|'f(?:alse)?')\s*(?:::\s*bool(?:ean)?\s*)?\)`).MatchString,
 		what: "set_config(…, false)", instead: "pass true, in a transaction",
 	},
 	{
@@ -107,7 +107,13 @@ func check(pass *analysis.Pass, s *httpreq.Scope, isStrict bool) {
 		}
 
 		isPooled := isOwnedBy(fn, pooled)
-		if !isPooled && (!isStrict || !isOwnedBy(fn, held)) {
+		isHeld := isOwnedBy(fn, held)
+
+		if typeutil.IsMethod(fn, "github.com/jackc/pgx/v5", "Batch", "Queue") {
+			isPooled, isHeld = sentOn(s, call)
+		}
+
+		if !isPooled && (!isStrict || !isHeld) {
 			continue
 		}
 
@@ -115,11 +121,10 @@ func check(pass *analysis.Pass, s *httpreq.Scope, isStrict bool) {
 
 		var queries []string
 
+		// The last one is the query: pgx has Prepare(ctx, name, sql).
 		for i := range min(len(call.Args), params.Len()) {
 			if basic, ok := typeutil.Under[*types.Basic](params.At(i).Type()); ok && basic.Info()&types.IsString != 0 {
-				queries = append(queries, texts(s, call.Args[i], map[*types.Var]bool{})...)
-
-				break
+				queries = texts(s, call.Args[i], map[*types.Var]bool{})
 			}
 		}
 
@@ -147,6 +152,31 @@ func check(pass *analysis.Pass, s *httpreq.Scope, isStrict bool) {
 			break
 		}
 	}
+}
+
+// sentOn says where the declaration sends the batch that queue adds to: on a pool or in a transaction, or on a
+// connection that the code holds. A batch that another function sends can go to either.
+func sentOn(s *httpreq.Scope, queue *ast.CallExpr) (isPooled, isHeld bool) {
+	batchOf := func(e ast.Expr) *types.Var {
+		if addr, ok := ast.Unparen(e).(*ast.UnaryExpr); ok {
+			e = addr.X
+		}
+
+		return s.Var(e)
+	}
+
+	sel, ok := ast.Unparen(queue.Fun).(*ast.SelectorExpr)
+	if !ok || batchOf(sel.X) == nil {
+		return false, false
+	}
+
+	for call, fn := range s.Calls {
+		if fn.Name() == "SendBatch" && slices.ContainsFunc(call.Args, func(e ast.Expr) bool { return batchOf(e) == batchOf(sel.X) }) {
+			isPooled, isHeld = isPooled || isOwnedBy(fn, pooled), isHeld || isOwnedBy(fn, held)
+		}
+	}
+
+	return isPooled, isHeld
 }
 
 func isOwnedBy(fn *types.Func, owners []owner) bool {
@@ -205,33 +235,48 @@ func texts(s *httpreq.Scope, e ast.Expr, seen map[*types.Var]bool) []string {
 }
 
 var (
-	quotedOrComment = regexp.MustCompile(`'(?:''|[^'])*'|--[^\n]*|(?s:/\*.*?\*/)`)
-	isFalse         = regexp.MustCompile(`(?i)^'f(?:alse)?'$`)
-	dollar          = regexp.MustCompile(`\$\w*\$`)
+	isFalse = regexp.MustCompile(`(?i)^'f(?:alse)?'$`)
+	// skipped starts with what a query doesn't run: a comment, a text, or the body of a function. A name between double
+	// quotes comes with them, because a quote in it opens nothing.
+	skipped = regexp.MustCompile(`^(?:--[^\n]*|(?s:/\*.*?\*/)|[eE]'(?:''|\\(?s:.)|[^'\\])*'|'(?:''|[^'])*'|"[^"]*")`)
+	dollar  = regexp.MustCompile(`^\$(?:[A-Za-z_]\w*)?\$`)
+	word    = regexp.MustCompile(`^[\w$]+`)
 )
 
 // bare returns a query without its comments, and without what stands in its texts and in the bodies of its functions.
+// It reads from left to right, so $$ in a comment or a text opens nothing.
 func bare(query string) string {
-	for {
-		at := dollar.FindStringIndex(query)
-		if at == nil {
-			break
+	var b strings.Builder
+
+	for query != "" {
+		part := skipped.FindString(query)
+		tag := dollar.FindString(query)
+
+		switch _, rest, isClosed := strings.Cut(query[len(tag):], tag); {
+		case tag != "" && isClosed:
+			part = query[:len(query)-len(rest)]
+			b.WriteString("''")
+		case strings.HasPrefix(part, "--"), strings.HasPrefix(part, "/*"):
+			b.WriteByte(' ')
+		case strings.HasPrefix(part, `"`):
+			b.WriteString(`""`)
+		case isFalse.MatchString(part):
+			b.WriteString(part)
+		case part != "":
+			b.WriteString("''")
+		default:
+			// The $ in a$b$ belongs to the name.
+			if part = word.FindString(query); part == "" || tag != "" {
+				part = query[:1]
+			}
+
+			b.WriteString(part)
 		}
 
-		_, rest, _ := strings.Cut(query[at[1]:], query[at[0]:at[1]])
-		query = query[:at[0]] + "''" + rest
+		query = query[len(part):]
 	}
 
-	return quotedOrComment.ReplaceAllStringFunc(query, func(part string) string {
-		switch {
-		case !strings.HasPrefix(part, "'"):
-			return " "
-		case isFalse.MatchString(part):
-			return part
-		default:
-			return "''"
-		}
-	})
+	return b.String()
 }
 
 var set = regexp.MustCompile(`(?i)(?:^|;)\s*SET\s+(["\w?]+)`)

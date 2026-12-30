@@ -237,3 +237,15 @@ func joinTexts(a, b string) string { return a + b }
 func fromTwo(ctx context.Context, db *sql.DB) {
 	_, _ = db.QueryContext(ctx, joinTexts(twoTexts()))
 }
+
+func numbered(ctx context.Context, conn *pgx.Conn, table named) {
+	conn.Query(ctx, fmt.Sprintf("SELECT %[2]s FROM users WHERE state = '%[1]s'", table.Name(), "id")) // want `table.Name\(\) becomes part`
+}
+
+// Postgres reads a backslash as a letter.
+var halfLiteral = strings.NewReplacer(`\`, `\\`, `'`, `\'`)
+
+func halfEscaped(ctx context.Context, conn *pgx.Conn, r *http.Request) {
+	conn.Query(ctx, "SELECT id FROM users WHERE name = '"+halfLiteral.Replace(r.FormValue("name"))+"'") // want `becomes part`
+	conn.Query(ctx, "SELECT id FROM users WHERE name = "+literal.Replace(r.FormValue("name")))          // want `becomes part`
+}

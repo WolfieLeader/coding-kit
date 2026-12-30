@@ -100,3 +100,24 @@ func (s *Store) GoodInner(ctx context.Context, queries Querier) error {
 		return queries.Pay(ctx) // want "uses outer queries instead of transaction parameter tx"
 	})
 }
+
+func WithTx[T any](ctx context.Context, db DB, run func(q DB, tx Tx) (T, error)) (T, error) {
+	return run(nil, nil)
+}
+
+// A helper with a type argument is the same helper.
+func (s *Store) BadGeneric(ctx context.Context) (int, error) {
+	return WithTx[int](ctx, s.db, func(_ DB, tx Tx) (int, error) {
+		_ = tx
+
+		return 1, s.db.Exec(ctx, "SELECT 1") // want "uses outer s.db instead of transaction parameter tx"
+	})
+}
+
+func (s *Store) BadVarHandle(ctx context.Context) error {
+	return withTx(func(tx Tx) error {
+		var pool = s.db
+
+		return pool.Exec(ctx, "SELECT 1") // want "uses outer pool instead of transaction parameter tx"
+	})
+}

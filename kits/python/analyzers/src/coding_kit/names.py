@@ -37,6 +37,11 @@ OPENS_NOTHING = frozenset({
 })  # fmt: skip
 # They come before an address that is ours, and not a visitor's.
 OWN_MACHINES = frozenset({"server", "host", "node", "pod"})
+# Words in the name of a cookie that signs someone in.
+SIGNS_IN = frozenset({"session", "sessionid", "sid", "auth", "jwt", "token", "sso", "remember", "login"})  # fmt: skip
+SCRIPTS_READ = frozenset({"csrf", "xsrf", "csrftoken"})
+# Last words of a name that says something about a sign-in, and opens nothing: last_login_method.
+ABOUT = frozenset({"method", "hint", "provider", "type", "count", "at", "expires"})
 
 _SEPARATOR = re.compile(r"[._\- ]+")
 
@@ -111,4 +116,14 @@ def is_personal(name: str) -> bool:
     at = _find(parts, PERSONAL)
     return at is not None and not (
         parts[at] == "ip" and at > 0 and parts[at - 1] in OWN_MACHINES
+    )
+
+
+def signs_in(name: str) -> bool:
+    """Says whether a cookie with this name signs someone in: session_id does, theme and csrf_token don't."""
+    parts = words(name)
+    return (
+        not SIGNS_IN.isdisjoint(parts)
+        and SCRIPTS_READ.isdisjoint(parts)
+        and parts[-1] not in ABOUT
     )

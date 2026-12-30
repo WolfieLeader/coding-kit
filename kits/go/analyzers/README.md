@@ -1,6 +1,6 @@
 # Go kit analyzers (`go tool coding-kit`)
 
-Custom `go/analysis` passes and upstream `golang.org/x/tools` passes not yet wired into `golangci-lint`'s `govet`. They ship as a standalone Go module (`github.com/WolfieLeader/coding-kit/kits/go/analyzers`), released by `kits/go/analyzers/vX.Y.Z` tags with notes in [`CHANGELOG.md`](CHANGELOG.md).
+Custom `go/analysis` passes and one upstream `golang.org/x/tools` pass, `scannererr`, that `golangci-lint` doesn't have yet. They ship as a standalone Go module (`github.com/WolfieLeader/coding-kit/kits/go/analyzers`), released by `kits/go/analyzers/vX.Y.Z` tags with notes in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Install
 
@@ -44,14 +44,13 @@ Set `CODING_KIT_ROLE` (`service`, `library`, or `cli`) when a role skips an anal
 CODING_KIT_ROLE=cli coding-kit ./...
 ```
 
-## Included analyzers (43)
+## Included analyzers (44)
 
 Each name opens its page: why the analyzer is there, a bad example, a good one, and exactly what it reports. The tests run each example.
 
 | Analyzer | [Severity](../../README.md#severity) | Source | In one line |
 | --- | --- | --- | --- |
 | [`scannererr`](docs/scannererr.md) | 🟡 Medium | `golang.org/x/tools` | Ask a `bufio.Scanner` for its error after the loop. |
-| [`sqlrowserr`](docs/sqlrowserr.md) | 🟡 Medium | `golang.org/x/tools` | Ask `sql.Rows` for its error after the loop. |
 | [`boundedio`](docs/boundedio.md) | 🟠 High | custom | Read a request's body and unpacked data only up to a limit. |
 | [`connectvalidate`](docs/connectvalidate.md) | 🟠 High | custom | Check requests on a Connect server. |
 | [`connstream`](docs/connstream.md) | 🟠 High | custom | Read a raw connection only up to a limit. |
@@ -69,11 +68,13 @@ Each name opens its page: why the analyzer is there, a bad example, a good one, 
 | [`mainrootctx`](docs/mainrootctx.md) | ⚪ Low | custom | Make the root context in `main()` and pass it on. |
 | [`massassign`](docs/massassign.md) | 🟠 High | custom | Decode a request into a type with only the fields that the caller may choose. |
 | [`origincheck`](docs/origincheck.md) | 🟠 High | custom | Compare the whole origin, and answer only the sites that you know. |
+| [`osroot`](docs/osroot.md) | 🟠 High | custom | Open a file that a request names through an `os.Root`. |
 | [`passwordhash`](docs/passwordhash.md) | 🟠 High | custom | Hash a password with a slow hash: Argon2id or bcrypt. |
 | [`pgxrowsaffected`](docs/pgxrowsaffected.md) | 🟡 Medium | custom | Check that an `UPDATE` of one row found it. |
 | [`plainhttp`](docs/plainhttp.md) | 🟠 High | custom | Call other machines over `https://` and `wss://`. |
 | [`pooledsession`](docs/pooledsession.md) | 🟠 High | custom | Leave no setting, lock or `LISTEN` behind on a connection of the pool. |
 | [`protojson`](docs/protojson.md) | 🟡 Medium | custom | Write protobuf messages as JSON with `protojson`. |
+| [`queryloop`](docs/queryloop.md) | 🟡 Medium | custom | Send one query for all the keys, not one for each. |
 | [`regexloop`](docs/regexloop.md) | 🟡 Medium | custom | Compile a pattern once, before the loop. |
 | [`requestcode`](docs/requestcode.md) | 🔴 Critical | custom | Don't run or load what a request sends. |
 | [`secretanswer`](docs/secretanswer.md) | 🟠 High | custom | Keep passwords, their hashes and bare tokens out of an answer. |
@@ -104,7 +105,7 @@ Each was built or checked and then left out, because an agent that applies its m
 | --- | --- |
 | `Deprecated:` declarations and `V2`/`Legacy`/`Old` twins in a service or cli ("no second way") | 7 findings, 2 right. The rest marked user-facing compatibility that outlives code callers: config fields of a deprecated component, a template function users call in their Taskfiles, and enum values for stored data formats. Deleting them breaks users. |
 | A test that runs code and asserts nothing | 6 findings, 1 right. The rest checked on purpose that code does not panic or race (`go test -race`), so an added assertion is noise. `unfailabletest` keeps the one case that was right: a test that runs no code. |
-| A secret type revealed into a log or an error | The kit has no secret type to match. It needs a pick first. |
+| A secret type revealed into a log or an error | Not built yet. The kit had no secret type to match until [`templates/redacted`](../templates/redacted), whose `Expose` is the call to look for. |
 | A credential in a URL | The right fix depends on the other side: a partner API that takes only a query key, a presigned URL, a link in an e-mail that carries a token, a database DSN with `password=` in its query. The one hit in the projects above was a DSN. |
 | The client IP read outside one helper | The kit has no client-IP helper, and which proxy hops to trust is deployment config the code does not show. The projects above read no forwarding header outside such code. |
 | Money: a float in a money type, map-order leftovers | Needs a money pick first. |

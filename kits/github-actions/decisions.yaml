@@ -321,3 +321,12 @@ kit-checks:
   - name: secret-variable
     state: on
     why: "Reading a secret as a variable can put its value into an unmasked log."
+  - name: job-secret
+    state: on
+    why: "A secret in the env of a job or a workflow is in the environment of every step, also of a third-party action and of the install scripts of the dependencies; zizmor's secrets-outside-env asks only for a deployment environment."
+  - name: agent-event-text
+    state: on
+    why: "A stranger's issue or comment can tell an agent what to do, and the agent then does it with the job's write permissions and secrets; zizmor's template-injection reads scripts and not prompts."
+  - name: unchecked-download
+    state: on
+    why: "A script that goes from curl straight into a shell runs whatever the server sends that day, and a download without a certificate check is whatever the network sends; zizmor, actionlint and ShellCheck pass both."

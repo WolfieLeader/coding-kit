@@ -151,6 +151,6 @@ rules:
   - state: off
     why: "Preview in 1.5.0: it needs ty's uv integration, which is not stable either."
     rules: [missing-direct-dependency]
-  - state: off
-    why: "It reports nothing unless a project sets strict-generic-narrowing."
+  - state: on
+    why: "Calling a value whose callable signature is unknown fails whenever the runtime function expects different arguments."
     rules: [call-to-function-with-unknown-signature]

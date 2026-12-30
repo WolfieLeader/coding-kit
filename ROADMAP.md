@@ -19,13 +19,13 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 | --- | --- | --- | --- |
 | **TypeScript (`coding-kit` npm package)** | Node 26, Bun 1.5, Cloudflare Workers, TypeScript 7 (`tsrs`), Oxlint, Oxfmt, Vitest 5, Knip, React 19 (+ React Compiler), TanStack Start / Router / Query, Next.js 16, Astro 7, Expo 58 / React Native 0.88, Vue 3 + Nuxt 4, Svelte 5 + SvelteKit 3, Effect 4, Zod 4, Hono, Drizzle ORM | `runtime`: `node`, `bun`, `bun-compile`, `cloudflare-workers`, `browser`, `react-native`, `universal`. `style`: `effect` (recommended), `plain`. `frontend`: `react`, `effect-ui`, `vue`, `svelte`. `framework`: `tanstack-start`, `nextjs`, `astro`, `nuxt`, `sveltekit`, `expo`. `nativeModules`: `expo`, `nitro`, `turbo`. `server`: `hono`, `effect-server`. `schema`: `zod`, `effect-schema`, `valibot`, `arktype`, `typebox`, `none`. `kind`: `service`, `library` (`tsdown` + `publint` + `attw`), `cli`. 109 custom Oxlint rules (`coding-kit/plugin`) + `eslint-plugin-regexp`. | [typescript](atlases/typescript/README.md), [picks](atlases/picks/README.md) |
 | **HTML & CSS (`coding-kit` npm package)** | Stylelint 18, `stylelint-plugin-use-baseline`, `html-validate`, Oxfmt, Tailwind CSS 4 | `base` (Baseline target), `tailwind`, `logical` (RTL/flow-relative), motion/UI static checks. | [html-css](atlases/html-css/README.md), [ui-ux](atlases/ui-ux/README.md) |
-| **Go** | Go 1.27, `golangci-lint` 2.16, Go analyzers | Roles: `service`, `library`, `cli`. 43 `go/analysis` passes, parallel `Makefile`, architecture & route test templates. | [go-lint](atlases/go-lint/README.md) |
+| **Go** | Go 1.27, `golangci-lint` 2.16, Go analyzers | Roles: `service`, `library`, `cli`. 45 `go/analysis` passes, parallel `Makefile`, architecture & route test templates. | [go-lint](atlases/go-lint/README.md) |
 | **Python** *(experimental)* | Python 3.15, uv 0.14, Ruff 0.17, ty 1.5, Opengrep 2.2 | Roles: `service`, `library`, `cli`. Every Ruff and ty rule decided, 7 Opengrep rules, Python analyzers (`coding-kit` on PyPI, 30 rules), parallel `Makefile`, module-boundary test, FastAPI starter, distroless Dockerfile. | [python](atlases/python/README.md) |
 | **SQL** | PostgreSQL 18 / 19, `squawk`, `sqlc`, `goose`, Drizzle | Decided `squawk` rules, migration immutability & runner checks, DB invariant SQL templates (`utc`, `roles`, `indexes`, `query-plans`). | [sql](atlases/sql/README.md) |
-| **GitHub Actions** | `actionlint`, `zizmor` | Decided audits, `zizmor.yml`, reusable CI templates, `check-workflows.ts` for pin parity, job timeouts and the update bot. | [github-actions](atlases/github-actions/README.md) |
+| **GitHub Actions** | `actionlint`, `zizmor` | Decided audits, `zizmor.yml`, reusable CI templates, `check-workflows.ts` for pin parity, job timeouts the update bot, secrets of a whole job, agents that read public text, and downloads. | [github-actions](atlases/github-actions/README.md) |
 | **Docker** | `hadolint` (+ ShellCheck), BuildKit, Compose Spec | Decided rules, copyable `.hadolint.yaml`, `check-docker.ts` for pins, users, UTC, `.dockerignore` and Compose security, distroless Dockerfile templates. | [docker](atlases/docker/README.md) |
-| **Kubernetes** | Kubernetes 1.38, Helm 4, `kubeconform`, `kube-linter`, Pod Security Admission | Decided checks, Pod Security restricted, Helm values & drain test templates. | [kubernetes](atlases/kubernetes/README.md) |
-| **Terraform** | OpenTofu 1.13 / Terraform 1.17, TFLint 0.66 (`aws`, `google`, `azurerm`) | Decided rules, copyable `tflint/*.hcl`, `check-terraform.ts` for lock files, pins, state locking and secrets. | [terraform](atlases/terraform/README.md) |
+| **Kubernetes** | Kubernetes 1.38, Helm 4, `kubeconform`, `kube-linter`, Pod Security Admission | Decided checks, Pod Security restricted, Helm values & drain test templates, also for values files outside a chart. | [kubernetes](atlases/kubernetes/README.md) |
+| **Terraform** | OpenTofu 1.13 / Terraform 1.17, TFLint 0.66 (`aws`, `google`, `azurerm`) | Decided rules, copyable `tflint/*.hcl`, `check-terraform.ts` for lock files, pins, state locking, secrets, open database ports and public buckets. | [terraform](atlases/terraform/README.md) |
 | **Blood** *(experimental)* | Blood 0.0.23 | A Blood package: 33 checks for what the compiler and linter accept, in SQL, attacks and secrets, and a comparison for rewrites. Every `blood lint` rule decided, pinned installer. Blood is a pre-alpha, so the kit stays thin and moves with each release. | [blood](atlases/craft-orgs/blood.md), [ports](atlases/craft-orgs/blood-ports.md) |
 | **Rust** | Rust 1.101.0 (Edition 2024), Clippy 0.1.101, `cargo-deny` 0.22.3, `cargo-nextest` 0.9.154, `cargo-llvm-cov` 0.9.4, `cargo-machete` 0.10.1, Opengrep 2.2.0 | Roles: `service`, `library`, `cli`. All 258 `rustc` and 841 Clippy lints decided, `deny.toml` & `clippy.toml` picks, 6 Opengrep security/reliability checks, Rust analyzers (`coding-kit` on crates.io, 30 rules), Axum service starter, distroless Dockerfile. | [rust](atlases/rust/README.md) |
 | **Agent settings & Tools** | [`kits/repo/claude/settings.json`](kits/repo/claude/settings.json), `kits/repo/tools/tools.tsv` | Claude Code permission rules (secret reads, release tags, publishing, manual workflow runs, force pushes and git commands that throw work away denied; merges and deploys ask first; attribution off); checksum-verified macOS & Ubuntu CLI installers (`rg`, `fd`, `jq`, `yq`, `ast-grep`, `gh`, `betterleaks`, `osv-scanner`, `typos`, `lychee`, `rumdl`, `scc`, `shellcheck`, `shfmt`). | [cli-tools](atlases/cli-tools/README.md) |
@@ -59,7 +59,7 @@ Until 1.0 the kits get better, not wider: a new rule, framework or atlas enters 
 | 0.4.0 | Attacks. The kits name 58 of 68 attack samples in TypeScript, 48 of 57 in Go and 35 of 44 in Blood, up from 34, 32 and 15. The [Blood kit](kits/blood/README.md). A tested page and a severity for every check. Tests to copy for what only the running app knows. One version for the npm package, the Go analyzers, `validate` and Blood | Nine of the 71 attacks are left that no kit names, and each depends on what the app allows | done |
 | 0.5.0 | Python and Rust. Analyzers with 30 rules each, on PyPI and crates.io. 38 [invariants](invariants/README.md) that up to five languages agree on, and a [corpus](corpus/README.md) of 29 repositories in four. Four more TypeScript rules and three more Go analyzers. One version for all six packages | Each package is released from `main` with its own notes | ready to release |
 | 0.6 | A measured answer to "does the kit help?": the same tasks with nothing, with the instructions only, with the checks only, and with both. Hidden tests decide | The result is published, whatever it says | next |
-| 1.0 | A production repository runs the kit, and a check that tells when a copied config has drifted | An upgrade there needs no hand edits, and no rule is off without a reason | later |
+| 1.0 | A production repository runs the kit. [`check-drift.ts`](kits/repo/README.md#know-what-you-changed-in-a-copy), which tells when a copied config has drifted, is there | An upgrade there needs no hand edits, and no rule is off without a reason | later |
 
 ### How 0.6 measures
 
@@ -86,19 +86,16 @@ The nine attacks that no kit names depend on what the app allows. Seven have a t
 
 ### Mistakes that shouldn't compile
 
-A checker that follows values has to guess. A type doesn't, and one yes-or-no question beside it holds what goes around the type. SQL has both: `query.SQL` and `-sqltext.strict` in Go, `trustedTypes` and `requireStaticDriverText` in TypeScript.
+A checker that follows values has to guess. A type doesn't, and one yes-or-no question beside it holds what goes around the type. SQL has both: `query.SQL` and `-sqltext.strict` in Go, `trustedTypes` and `requireStaticDriverText` in TypeScript. In Go so do files (`os.Root` and `osroot`), and a secret has a type that prints as `[redacted]`.
 
-- [ ] **Files:** `os.Root` in Go, which can't leave its folder, and a rule against `os.Open` with a name from outside.
 - [ ] **HTML:** a type that only the sanitizer makes.
 - [ ] **Redirects:** a type that only a check of the path makes.
-- [ ] **Secrets:** a type that prints as `[redacted]`, in Go too.
 - [ ] **Outbound calls:** one client that knows its hosts.
 
 ### Slow habits
 
-On 2026-12-24, one of 14 samples was reported: text joined with `+` in a loop, in Go. The two rules named below came later.
+On 2026-12-24, one of 14 samples was reported: text joined with `+` in a loop, in Go. Three rules came later: `no-query-in-loop` in TypeScript, `queryloop` and `regexloop` in Go.
 
-- [ ] **A query for each row, in Go:** in a loop over a parameter or over the rows of another query. A fixed list of three is fine. TypeScript has `no-query-in-loop`
 - [ ] **A list with no end:** `db.select().from(accounts)` in a handler, with no `LIMIT` and no condition on a unique column.
 - [ ] **A pattern compiled for each line, in TypeScript:** `new RegExp(…)` in a loop. Go has `regexloop`
 - [ ] **Corpus first,** because with ten items all three are fine: everything at once (`Promise.all(urls.map(fetch))`, a goroutine per item), waits that don't need each other, and a search inside a search.
@@ -110,23 +107,10 @@ On 2026-12-24, one of 14 samples was reported: text joined with `+` in a loop, i
 - [ ] `no-plain-secret-compare`: a secret in a name such as `pin`
 - [ ] Rules on inline handlers miss a handler with a name, and `Effect.fn` generators
 
-**Go**
-
-- [ ] `txscope`: `r.debit(ctx)` that uses `r.pool`, and an explicit `pool.Begin`
-- [ ] `secretequal`: an HMAC that a helper returns
-
-### Platform kits
-
-First check whether `kube-linter`, TFLint, Trivy or `hadolint` has it. A rule enters only where nothing else reports the mistake.
-
-- [ ] **Kubernetes:** a values file outside the chart
-- [ ] **Terraform:** a public bucket
-
 ### Agent settings and supply chain
 
-- [ ] **What gets installed:** `curl … | bash`, and flags that turn a certificate check off
-- [ ] **Publishing:** a secret given to a whole job instead of one step, and tests that run in the job that packs
-- [ ] **A workflow in which an agent reads the text of an issue**
+- [ ] **What gets installed, outside of workflows:** `curl … | bash` and `curl -k` in a script or a Dockerfile. In a workflow `unchecked-download` reports them
+- [ ] **Publishing:** tests that run in the job that packs
 
 ### Proof
 

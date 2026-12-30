@@ -29,7 +29,7 @@ func TestAllAnalyzersValid(t *testing.T) {
 		names = append(names, a.Name)
 	}
 
-	for _, want := range []string{"scannererr", "sqlrowserr", "timeequal", "txscope"} {
+	for _, want := range []string{"scannererr", "timeequal", "txscope"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("All() is missing %q (got %v)", want, names)
 		}

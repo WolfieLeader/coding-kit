@@ -142,3 +142,117 @@ func TestList(t *testing.T) {
 		t.Errorf("an item twice: got %q, %v", got, err)
 	}
 }
+
+func TestAliasKeysMergeAndAnchorPreservation(t *testing.T) {
+	t.Parallel()
+
+	v := validator.New(validator.WithRequiredStructEnabled())
+
+	t.Run("alias numeric keys do not overwrite", func(t *testing.T) {
+		t.Parallel()
+
+		type doc struct {
+			X int               `json:"x"`
+			Y int               `json:"y"`
+			M map[string]string `json:"m"`
+		}
+		for _, tc := range []struct {
+			name string
+			in   string
+			k1   string
+			k2   string
+		}{
+			{"hex", "x: &a 1\ny: &b 0x1\nm:\n  *a: user\n  *b: admin\n", "1", "0x1"},
+			{"octal", "x: &a 8\ny: &b 0o10\nm:\n  *a: user\n  *b: admin\n", "8", "0o10"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				got, err := yaml.Parse[doc](v, []byte(tc.in))
+				if err != nil {
+					t.Fatalf("got unexpected error %v", err)
+				}
+				if got.M[tc.k1] != "user" || got.M[tc.k2] != "admin" || len(got.M) != 2 {
+					t.Errorf("got M = %v, want {%q: user, %q: admin}", got.M, tc.k1, tc.k2)
+				}
+			})
+		}
+	})
+
+	t.Run("numeric alias key colliding with string key is malformed", func(t *testing.T) {
+		t.Parallel()
+
+		type doc struct {
+			X int               `json:"x"`
+			M map[string]string `json:"m"`
+		}
+		_, err := yaml.Parse[doc](v, []byte("x: &a 1\nm:\n  *a: user\n  \"1\": admin\n"))
+		verr, ok := errors.AsType[*validate.Error](err)
+		if !ok || !slices.Equal(verr.Issues, []validate.Issue{{Code: "malformed"}}) {
+			t.Errorf("got %v, want malformed", err)
+		}
+	})
+
+	t.Run("non-scalar mapping keys are malformed", func(t *testing.T) {
+		t.Parallel()
+
+		type doc struct {
+			X []int             `json:"x,omitzero"`
+			M map[string]string `json:"m"`
+		}
+		for _, in := range []string{
+			"x: &a [1]\nm:\n  *a: user\n",
+			"m:\n  [1]: user\n",
+		} {
+			_, err := yaml.Parse[doc](v, []byte(in))
+			verr, ok := errors.AsType[*validate.Error](err)
+			if !ok || !slices.Equal(verr.Issues, []validate.Issue{{Code: "malformed"}}) {
+				t.Errorf("%q: got %v, want malformed", in, err)
+			}
+		}
+	})
+
+	t.Run("explicit !!merge bypass is malformed", func(t *testing.T) {
+		t.Parallel()
+
+		type doc struct {
+			A map[string]int `json:"a"`
+			B map[string]int `json:"b"`
+			M map[string]int `json:"m"`
+		}
+		_, err := yaml.Parse[doc](v, []byte("a: &a {x: 1}\nb: &b {y: 2}\nm:\n  <<: *a\n  !!merge bypass: *b\n"))
+		verr, ok := errors.AsType[*validate.Error](err)
+		if !ok || !slices.Equal(verr.Issues, []validate.Issue{{Code: "malformed"}}) {
+			t.Errorf("got %v, want malformed", err)
+		}
+	})
+
+	t.Run("quoted << alongside merge key stays valid", func(t *testing.T) {
+		t.Parallel()
+
+		type doc struct {
+			A map[string]int `json:"a"`
+			M map[string]int `json:"m"`
+		}
+		got, err := yaml.Parse[doc](v, []byte("a: &a {x: 1}\nm:\n  <<: *a\n  \"<<\": 2\n"))
+		if err != nil || got.M["x"] != 1 || got.M["<<"] != 2 {
+			t.Fatalf("got %+v, %v; want M={x:1, <<:2}", got, err)
+		}
+	})
+
+	t.Run("anchor on mapping key preserves value type for aliases", func(t *testing.T) {
+		t.Parallel()
+
+		type doc struct {
+			Labels map[string]string `json:"labels"`
+			Port   int               `json:"port"`
+		}
+		got, err := yaml.Parse[doc](v, []byte("labels:\n  &p 8080: ok\nport: *p\n"))
+		if err != nil {
+			t.Fatalf("got %v, want no error", err)
+		}
+		if got.Labels["8080"] != "ok" || got.Port != 8080 {
+			t.Errorf("got %+v, want Labels[8080]=ok Port=8080", got)
+		}
+	})
+}

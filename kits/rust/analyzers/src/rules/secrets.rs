@@ -4,14 +4,16 @@
 //! answers with a bool, a name that holds a secret, or a call of a known library.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use proc_macro2::{Span, TokenStream, TokenTree};
 use quote::ToTokens;
+use syn::parse::{ParseStream, Parser as _};
 use syn::spanned::Spanned as _;
 use syn::visit::{self, Visit};
 use syn::{
     Attribute, BinOp, Block, Expr, ExprCall, ExprMethodCall, Fields, FnArg, Item, Lit, Local,
-    Macro, Pat, ReturnType, Stmt, Type, UnOp,
+    Macro, Pat, ReturnType, Stmt, Token, Type, UnOp,
 };
 
 use crate::macros;
@@ -333,7 +335,7 @@ fn is_environment(expr: &Expr, imports: &Imports) -> bool {
 }
 
 /// Every name in a piece of code: `Vec` and `User` for `Vec<User>`.
-fn idents(tokens: TokenStream) -> Vec<String> {
+pub(super) fn idents(tokens: TokenStream) -> Vec<String> {
     let mut found = Vec::new();
     for token in tokens {
         match token {
@@ -374,14 +376,26 @@ fn parameters<'a>(function: &Function<'a>) -> Vec<(String, &'a Type)> {
 
 /// Whether a file talks to the person who runs it, and to nobody else.
 fn is_command(source: &Source) -> bool {
-    let mentions = |hints: &[&str]| hints.iter().any(|hint| source.text.contains(hint));
-    let reads_arguments = mentions(&["clap::", "argh::", "pico_args::", "env::args"]);
     let is_program = source
         .file
         .items
         .iter()
         .any(|item| matches!(item, Item::Fn(node) if node.sig.ident == "main"));
-    let serves = mentions(&[
+    (reads_arguments(source) || is_program) && !serves(source)
+}
+
+fn mentions(source: &Source, hints: &[&str]) -> bool {
+    hints.iter().any(|hint| source.text.contains(hint))
+}
+
+/// Whether a person starts the program with arguments of their own.
+pub(super) fn reads_arguments(source: &Source) -> bool {
+    mentions(source, &["clap::", "argh::", "pico_args::", "env::args"])
+}
+
+/// Whether a file answers requests.
+pub(super) fn serves(source: &Source) -> bool {
+    let crates = [
         "actix_web",
         "axum",
         "hyper",
@@ -391,8 +405,8 @@ fn is_command(source: &Source) -> bool {
         "tonic",
         "tower",
         "warp",
-    ]);
-    (reads_arguments || is_program) && !serves
+    ];
+    mentions(source, &crates)
 }
 
 /// The functions to check: a test makes up its secrets.
@@ -409,7 +423,6 @@ fn checked_functions(source: &Source) -> Vec<Function<'_>> {
 enum Node<'a> {
     Expr(&'a Expr),
     Local(&'a Local),
-    Macro(&'a Macro),
     Stmt(&'a Stmt),
 }
 
@@ -432,7 +445,6 @@ impl<F: FnMut(Node<'_>)> Visit<'_> for Walk<F> {
         for expr in macros::expressions(node) {
             self.visit_expr(&expr);
         }
-        (self.0)(Node::Macro(node));
     }
 
     fn visit_stmt(&mut self, node: &Stmt) {
@@ -607,16 +619,21 @@ fn nonce_bytes(mut expr: &Expr) -> &Expr {
 /// The nonce of a call that encrypts, by the number of its arguments: that of RSA has other ones, and a
 /// `SealingKey` of `ring` counts its nonces itself.
 fn nonce_of(call: &ExprMethodCall) -> Option<&Expr> {
-    let takes = match name_of(&call.method).as_str() {
-        "encrypt" => 2,
+    let takes = nonce_argument(&name_of(&call.method))?;
+    call.args.first().filter(|_| call.args.len() == takes)
+}
+
+/// How many arguments a method takes that has a nonce as its first one.
+fn nonce_argument(method: &str) -> Option<usize> {
+    match method {
+        "encrypt" => Some(2),
         "encrypt_in_place"
         | "encrypt_in_place_detached"
         | "encrypt_inout_detached"
         | "seal_in_place_append_tag"
-        | "seal_in_place_separate_tag" => 3,
-        _ => return None,
-    };
-    call.args.first().filter(|_| call.args.len() == takes)
+        | "seal_in_place_separate_tag" => Some(3),
+        _ => None,
+    }
 }
 
 struct Nonces<'a> {
@@ -783,6 +800,14 @@ impl Visit<'_> for Nonces<'_> {
                 let path = called_path(call, self.imports);
                 let cipher = path.rsplit("::").nth(1).unwrap_or_default();
                 let is_cipher = cipher.ends_with("Enc") || cipher.contains("ChaCha20");
+                // `Aead::encrypt(&cipher, &nonce, text)`
+                let is_method = cipher.starts_with(char::is_uppercase)
+                    && nonce_argument(&called(call))
+                        .is_some_and(|takes| call.args.len() == takes + 1);
+                if is_method {
+                    let cipher = bare(&call.args[0]).to_token_stream().to_string();
+                    self.encrypts(call.span(), cipher, &call.args[1]);
+                }
                 let nonce = match called(call).as_str() {
                     "encrypt" | "encrypt_aead" if path.starts_with("openssl::symm::") => {
                         call.args.get(2)
@@ -1021,17 +1046,60 @@ fn made_from(expr: &Expr, imports: &Imports) -> (Names, HashSet<Place>) {
     (idents(expr.to_token_stream()).into_iter().collect(), sums)
 }
 
+fn says_pwned(name: &str) -> bool {
+    name.to_lowercase().contains("pwned")
+}
+
+/// Whether code has the address of the service that knows leaked passwords in a text.
+fn names_pwned_host(tokens: TokenStream) -> bool {
+    tokens.into_iter().any(|token| match token {
+        TokenTree::Literal(text) => {
+            let text = text.to_string();
+            text.contains("pwnedpasswords") || text.contains("haveibeenpwned")
+        }
+        TokenTree::Group(group) => names_pwned_host(group.stream()),
+        _ => false,
+    })
+}
+
+/// The functions that look a password up in Pwned Passwords, which asks for its SHA-1, and those that they call.
+fn pwned_lookups(source: &Source, functions: &[Function<'_>]) -> Names {
+    let in_client = source.file.items.iter().filter_map(|item| match item {
+        Item::Impl(node) if says_pwned(&type_name(&node.self_ty)) => Some(&node.items),
+        _ => None,
+    });
+    let mut found: Names = in_client
+        .flatten()
+        .filter_map(|item| match item {
+            syn::ImplItem::Fn(node) => Some(name_of(&node.sig.ident)),
+            _ => None,
+        })
+        .collect();
+    for function in functions {
+        if says_pwned(&function.name) || names_pwned_host(function.body.to_token_stream()) {
+            found.insert(function.name.clone());
+            found.extend(idents(function.body.to_token_stream()));
+        }
+    }
+    found
+}
+
 fn check_password_hash(source: &Source) -> Vec<Report> {
     let mut reports = Vec::new();
-    let asks_pwned = source.text.to_lowercase().contains("pwned");
-    for function in checked_functions(source) {
+    let stem = source.path.rsplit('/').next().unwrap_or_default();
+    if says_pwned(stem) {
+        return reports;
+    }
+    let functions = checked_functions(source);
+    let lookups = pwned_lookups(source, &functions);
+    for function in functions {
         let given = parameters(&function);
         let is_challenge = given
             .iter()
             .map(|(name, _)| name)
             .chain([&function.name])
             .any(|name| has_any(&words(name), CHALLENGES));
-        if asks_pwned || is_challenge {
+        if lookups.contains(&function.name) || is_challenge {
             continue;
         }
         let imports = &source.imports;
@@ -1110,8 +1178,80 @@ const NUMBERS: &[&str] = &[
     "bool", "char", "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64",
 ];
 
-fn is_request(expr: &Expr) -> bool {
-    variable(expr).is_some_and(|name| has(&["req", "request"], &name))
+/// Crates whose types carry a request.
+const WEB: &[&str] = &[
+    "actix_web",
+    "axum",
+    "axum_core",
+    "axum_extra",
+    "http",
+    "hyper",
+    "poem",
+    "reqwest",
+    "rocket",
+    "salvo",
+    "tonic",
+    "warp",
+];
+/// Their `Debug` writes the URL and the headers.
+const REQUESTS: &[&str] = &["HttpRequest", "Parts", "Request", "ServiceRequest"];
+/// A piece of a secret that is no longer than this tells two of them apart, and opens nothing.
+const SHORT: u64 = 8;
+
+/// The name of a type that comes from a web framework: `Request` for `axum::extract::Request`.
+fn web_type(kind: &Type, imports: &Imports) -> Option<String> {
+    match kind {
+        Type::Reference(node) => web_type(&node.elem, imports),
+        Type::Path(node) => {
+            let path = full_path(&node.path, imports);
+            let is_web = has(WEB, path.split("::").next()?) && !path.contains("::response::");
+            is_web.then(|| type_name(kind))
+        }
+        _ => None,
+    }
+}
+
+fn small_number(expr: &Expr) -> Option<u64> {
+    match bare(expr) {
+        Expr::Lit(node) => match &node.lit {
+            Lit::Int(number) => number.base10_parse().ok(),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Whether a range takes only a short piece: `..4`, `4..8`, `len - 4..` and `..text.len().min(4)`, but not `..`.
+fn is_short(range: &syn::ExprRange) -> bool {
+    let from_end = |start: &Expr| {
+        matches!(bare(start), Expr::Binary(node) if matches!(node.op, BinOp::Sub(_))
+            && small_number(&node.right).is_some_and(|size| size <= SHORT))
+    };
+    let start = match &range.start {
+        Some(start) => match small_number(start) {
+            Some(start) => start,
+            None => return from_end(start),
+        },
+        None => 0,
+    };
+    let Some(end) = &range.end else { return false };
+    let limit = match bare(end) {
+        // `.min(4)`
+        Expr::MethodCall(call) if call.method == "min" => call.args.first().and_then(small_number),
+        // `..PREFIX_LENGTH`
+        Expr::Path(_) if last_name(end).is_some_and(|name| is_constant(&name)) => return true,
+        other => small_number(other),
+    };
+    limit.is_some_and(|limit| limit.saturating_sub(start) <= SHORT)
+}
+
+/// The header that a call names: `authorization` in `headers.get(header::AUTHORIZATION)`.
+fn header_name(call: &ExprMethodCall) -> Option<String> {
+    let name = match call.args.first()? {
+        Expr::Path(node) => name_of(&node.path.segments.last()?.ident).replace('_', "-"),
+        other => literal_text(bare(other))?,
+    };
+    Some(name.to_lowercase())
 }
 
 /// Whether this is one header that lets someone in, or a cookie: `headers.get(AUTHORIZATION)`.
@@ -1119,31 +1259,16 @@ fn is_secret_header(expr: &Expr) -> bool {
     let Expr::MethodCall(call) = plain(expr) else {
         return false;
     };
-    let name = match call.args.first() {
-        Some(Expr::Path(node)) => node
-            .path
-            .segments
-            .last()
-            .map(|last| name_of(&last.ident).replace('_', "-")),
-        Some(other) => literal_text(bare(other)),
-        None => None,
-    };
     name_of(&call.method) == "get"
-        && name.is_some_and(|name| has(SECRET_HEADERS, &name.to_lowercase()))
-}
-
-/// Whether this is the URL of a request with its query.
-fn is_raw_url(expr: &Expr) -> bool {
-    matches!(plain(expr), Expr::MethodCall(call) if match name_of(&call.method).as_str() {
-        "uri" => is_request(&call.receiver),
-        "query" | "path_and_query" => is_raw_url(&call.receiver),
-        _ => false,
-    })
+        && header_name(call).is_some_and(|name| has(SECRET_HEADERS, &name))
 }
 
 /// What the names of a function hold.
 struct Logged<'a> {
     imports: &'a Imports,
+    /// Requests by their type, and their addresses.
+    requests: Names,
+    urls: Names,
     headers: Names,
     bodies: Names,
     leaking: Names,
@@ -1151,14 +1276,83 @@ struct Logged<'a> {
     safe: Names,
 }
 
-impl Logged<'_> {
+impl<'a> Logged<'a> {
+    /// What the parameters of a function hold.
+    fn new(function: &Function<'_>, imports: &'a Imports) -> Self {
+        let mut logged = Self {
+            imports,
+            requests: Names::new(),
+            urls: Names::new(),
+            headers: Names::new(),
+            bodies: Names::new(),
+            leaking: Names::new(),
+            safe: Names::new(),
+        };
+        let is_handler =
+            function.signature.asyncness.is_some() && function.signature.receiver().is_none();
+        for input in &function.signature.inputs {
+            let FnArg::Typed(input) = input else { continue };
+            let Some(name) = bound_name(&input.pat) else {
+                continue;
+            };
+            let kind = type_name(&input.ty);
+            let from_web = web_type(&input.ty, imports).unwrap_or_default();
+            if kind == "HeaderMap" {
+                logged.headers.insert(name);
+            } else if has(HIDES_ITSELF, &kind) || has(NUMBERS, &kind) {
+                logged.safe.insert(name);
+            } else if has(REQUESTS, &from_web) {
+                logged.requests.insert(name);
+            } else if has(&["OriginalUri", "RawQuery"], &from_web)
+                || from_web == "Uri" && is_handler
+            {
+                logged.urls.insert(name);
+            }
+        }
+        logged
+    }
+
+    fn is_request(&self, expr: &Expr) -> bool {
+        match bare(expr) {
+            // `ctx.req`
+            Expr::Field(node) => {
+                member_name(&node.member).is_some_and(|name| has(&["req", "request"], &name))
+            }
+            other => variable(other).is_some_and(|name| {
+                has(&["req", "request"], &name) || self.requests.contains(&name)
+            }),
+        }
+    }
+
+    /// Whether this is the URL of a request with its query.
+    fn is_raw_url(&self, expr: &Expr) -> bool {
+        match plain(expr) {
+            Expr::MethodCall(call) => match name_of(&call.method).as_str() {
+                "uri" => self.is_request(&call.receiver),
+                "query" | "path_and_query" => self.is_raw_url(&call.receiver),
+                _ => false,
+            },
+            // `parts.uri`
+            Expr::Field(node) => {
+                member_name(&node.member).is_some_and(|name| name == "uri")
+                    && variable(&node.base).is_some_and(|name| self.requests.contains(&name))
+            }
+            other => variable(other).is_some_and(|name| self.urls.contains(&name)),
+        }
+    }
+
     fn is_headers(&self, expr: &Expr) -> bool {
         match plain(expr) {
             Expr::MethodCall(call) => match name_of(&call.method).as_str() {
-                "headers" => is_request(&call.receiver),
+                "headers" => self.is_request(&call.receiver),
                 "iter" => self.is_headers(&call.receiver),
                 _ => false,
             },
+            // `parts.headers`
+            Expr::Field(node) => {
+                member_name(&node.member).is_some_and(|name| name == "headers")
+                    && variable(&node.base).is_some_and(|name| self.requests.contains(&name))
+            }
             other => variable(other).is_some_and(|name| self.headers.contains(&name)),
         }
     }
@@ -1166,7 +1360,8 @@ impl Logged<'_> {
     fn is_body(&self, expr: &Expr) -> bool {
         match plain(expr) {
             Expr::MethodCall(call) => {
-                has(&["body", "into_body"], &name_of(&call.method)) && is_request(&call.receiver)
+                has(&["body", "into_body"], &name_of(&call.method))
+                    && self.is_request(&call.receiver)
             }
             Expr::Call(call) => {
                 let reads = ["from_slice", "from_str", "from_reader", "to_bytes"];
@@ -1184,7 +1379,7 @@ impl Logged<'_> {
         };
         match bare(expr) {
             Expr::Lit(_) | Expr::Binary(_) | Expr::Unary(_) => true,
-            Expr::Index(node) => matches!(*node.index, Expr::Range(_)),
+            Expr::Index(node) => matches!(&*node.index, Expr::Range(range) if is_short(range)),
             Expr::MethodCall(call) => {
                 let name = name_of(&call.method);
                 if name != "expose_secret" && keeps_text(call) {
@@ -1193,9 +1388,15 @@ impl Logged<'_> {
                 hiding(&name) || has(&["len", "is_empty"], &name) || name.starts_with("is_")
             }
             Expr::Call(call) => match call.args.first() {
-                Some(arg) if has(COPIES, &called(call)) => self.hides(arg, is_hash),
+                Some(arg) if has(COPIES, &called(call)) || self.is_field_value(call) => {
+                    self.hides(arg, is_hash)
+                }
                 _ => hiding(&called(call)),
             },
+            // A span declares the field, and has no value for it yet.
+            Expr::Path(node) if full_path(&node.path, self.imports).ends_with("field::Empty") => {
+                true
+            }
             other => {
                 variable(other).is_some_and(|name| self.safe.contains(&name))
                     || last_name(other).is_some_and(|name| has(DESCRIBES, endings(&words(&name)).0))
@@ -1203,17 +1404,32 @@ impl Logged<'_> {
         }
     }
 
+    /// `tracing::field::debug(value)` writes the value, as `?value` does.
+    fn is_field_value(&self, call: &ExprCall) -> bool {
+        let path = called_path(call, self.imports);
+        path.ends_with("field::debug") || path.ends_with("field::display")
+    }
+
     fn leaks(&self, expr: &Expr) -> bool {
+        if let Expr::Call(call) = bare(expr)
+            && self.is_field_value(call)
+        {
+            return call.args.iter().any(|arg| self.leaks(arg));
+        }
         if matches!(bare(expr), Expr::MethodCall(call) if call.method == "expose_secret")
             || self.is_headers(expr)
             || is_secret_header(expr)
-            || is_raw_url(expr)
+            || self.is_raw_url(expr)
             || self.is_body(expr)
             || is_environment(expr, self.imports)
         {
             return true;
         }
         let inner = plain(expr);
+        // The `Debug` of a request writes its URL and its headers.
+        if variable(inner).is_some_and(|name| self.requests.contains(&name)) {
+            return true;
+        }
         if let Some(name) = variable(inner).filter(|name| self.leaking.contains(name)) {
             return !self.safe.contains(&name);
         }
@@ -1258,11 +1474,15 @@ impl Logged<'_> {
     }
 
     fn bind(&mut self, name: &str, value: &Expr) {
+        let is_request = variable(value).is_some_and(|name| self.requests.contains(&name));
+        let is_url = self.is_raw_url(value);
         let is_headers = self.is_headers(value);
         let is_body = self.is_body(value);
         let is_leak = self.leaks(value);
         let is_safe = self.hides(value, false);
         for (names, holds) in [
+            (&mut self.requests, is_request),
+            (&mut self.urls, is_url),
             (&mut self.headers, is_headers),
             (&mut self.bodies, is_body),
             (&mut self.leaking, is_leak),
@@ -1298,6 +1518,270 @@ impl Logged<'_> {
             _ => false,
         }
     }
+    /// Whether a macro logs at debug/trace level only (as opposed to info/warn/error/span/event).
+    fn is_debug_only_log(node: &Macro) -> bool {
+        matches!(macros::name(node).as_str(), "debug" | "trace")
+    }
+}
+
+/// Whether an `if` condition explicitly and positively gates debug-only logging of tokens, secrets, or headers.
+fn is_debug_log_guard(cond: &Expr) -> bool {
+    const TARGETS: &[&str] = &[
+        "token",
+        "tokens",
+        "secret",
+        "secrets",
+        "auth",
+        "credential",
+        "credentials",
+        "header",
+        "headers",
+    ];
+    const NEGATED: &[&str] = &[
+        "disable", "disabled", "no", "not", "off", "skip", "suppress", "hide", "redact", "without",
+    ];
+    let is_positive_debug_name = |name: &str| {
+        let parts = words(name);
+        has_any(&parts, &["debug"]) && has_any(&parts, TARGETS) && !has_any(&parts, NEGATED)
+    };
+    match bare(cond) {
+        Expr::Unary(u) if matches!(u.op, syn::UnOp::Not(_)) => false,
+        Expr::Macro(node) => {
+            macros::name(&node.mac) == "cfg" && node.mac.tokens.to_string() == "debug_assertions"
+        }
+        Expr::MethodCall(call) => is_positive_debug_name(&name_of(&call.method)),
+        Expr::Binary(bin) if matches!(bin.op, BinOp::And(_)) => {
+            is_debug_log_guard(&bin.left) || is_debug_log_guard(&bin.right)
+        }
+        Expr::Binary(bin) if matches!(bin.op, BinOp::Eq(_)) => {
+            let is_true = |e: &Expr| matches!(bare(e), Expr::Lit(lit) if matches!(&lit.lit, syn::Lit::Bool(b) if b.value));
+            (is_true(&bin.right) && is_debug_log_guard(&bin.left))
+                || (is_true(&bin.left) && is_debug_log_guard(&bin.right))
+        }
+        Expr::Path(_) | Expr::Field(_) => {
+            last_name(bare(cond)).is_some_and(|name| is_positive_debug_name(&name))
+        }
+        _ => false,
+    }
+}
+
+const INSTRUMENT_MESSAGE: &str = "#[instrument] writes every argument on the span, and this one holds a secret, raw \
+                                  headers or a raw URL: name it in skip(...), or use skip_all and list safe fields";
+
+/// Every name that a pattern gives, as `#[instrument]` records them.
+#[derive(Default)]
+struct Given(Vec<syn::Ident>);
+
+impl Visit<'_> for Given {
+    fn visit_pat_ident(&mut self, node: &syn::PatIdent) {
+        self.0.push(node.ident.clone());
+    }
+}
+
+/// Reads what `#[tracing::instrument]` writes: its own fields, and each argument that it doesn't skip.
+fn check_instrument(function: &Function<'_>, logged: &Logged<'_>) -> Vec<Report> {
+    let mut reports = Vec::new();
+    let Some(attr) = function
+        .attrs
+        .iter()
+        .find(|attr| full_path(attr.path(), logged.imports) == "tracing::instrument")
+    else {
+        return reports;
+    };
+    let mut hidden = Names::new();
+    let mut skips_all = false;
+    if let syn::Meta::List(list) = &attr.meta {
+        let mut last = String::new();
+        for token in list.tokens.clone() {
+            match token {
+                TokenTree::Ident(name) => {
+                    last = name_of(&name);
+                    skips_all |= last == "skip_all";
+                }
+                TokenTree::Group(group) if last == "skip" => {
+                    hidden.extend(idents(group.stream()));
+                }
+                TokenTree::Group(group) if last == "fields" => {
+                    let fields = group.stream();
+                    let log = macros::log(&syn::parse_quote!(info!(#fields)));
+                    for field in log.into_iter().flat_map(|log| log.fields) {
+                        // `fields(password)` only declares it, for a later `record`.
+                        let is_empty = field.sigil.is_none()
+                            && field.span.start() == field.value.span().start();
+                        if !is_empty && logged.entry_leaks(Some(&field.name), &field.value) {
+                            reports.push(Report::at(field.span, SAFE_LOGS_MESSAGE));
+                        }
+                        // A field takes the place of the argument with its name.
+                        hidden.insert(field.name);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    if skips_all {
+        return reports;
+    }
+    for input in &function.signature.inputs {
+        let FnArg::Typed(input) = input else { continue };
+        let names = idents(input.ty.to_token_stream());
+        let is_text = has_any(&names, &["String", "str", "u8"]) && !has_any(&names, HIDES_ITSELF);
+        let from_web = web_type(&input.ty, logged.imports).unwrap_or_default();
+        let holds_login = has(&["CookieJar", "TypedHeader"], &from_web)
+            && has_any(&names, &["CookieJar", "Authorization"]);
+        let mut given = Given::default();
+        given.visit_pat(&input.pat);
+        for name in given.0 {
+            let text = name_of(&name);
+            let leaks = holds_login
+                || is_text && is_logged_secret(&text)
+                || [&logged.requests, &logged.urls, &logged.headers]
+                    .iter()
+                    .any(|names| names.contains(&text));
+            if leaks && !hidden.contains(&text) {
+                reports.push(Report::at(name.span(), INSTRUMENT_MESSAGE));
+            }
+        }
+    }
+    reports
+}
+
+struct SafeLogWalk<'a> {
+    logged: Logged<'a>,
+    is_command: bool,
+    in_debug_guard: bool,
+    /// The header maps that lost `Authorization` or `Cookie`, with the one that they lost.
+    without: Vec<(String, String)>,
+    reports: Vec<Report>,
+}
+
+impl SafeLogWalk<'_> {
+    /// Reads branches of which one runs, or none when they are not complete. A map lets nobody in once it lost its
+    /// headers on each way.
+    fn either<T>(
+        &mut self,
+        arms: impl Iterator<Item = T>,
+        is_complete: bool,
+        read: impl Fn(&mut Self, T) -> bool,
+    ) {
+        let now = |walk: &Self| {
+            let logged = &walk.logged;
+            (
+                logged.headers.clone(),
+                logged.leaking.clone(),
+                walk.without.clone(),
+            )
+        };
+        let before = now(self);
+        let mut ends = if is_complete {
+            Vec::new()
+        } else {
+            vec![before.clone()]
+        };
+        for arm in arms {
+            (self.logged.headers, self.logged.leaking, self.without) = before.clone();
+            if !read(self, arm) {
+                ends.push(now(self));
+            }
+        }
+        let mut ends = ends.into_iter();
+        let (mut headers, mut leaking, mut without) = ends.next().unwrap_or(before);
+        for end in ends {
+            headers.extend(end.0);
+            leaking.extend(end.1);
+            without.retain(|one| end.2.contains(one));
+        }
+        (self.logged.headers, self.logged.leaking, self.without) = (headers, leaking, without);
+    }
+}
+
+impl Visit<'_> for SafeLogWalk<'_> {
+    fn visit_local(&mut self, node: &Local) {
+        if let Some((name, value)) = binding(node) {
+            self.logged.bind(&name, value);
+        }
+        visit::visit_local(self, node);
+    }
+
+    fn visit_expr_method_call(&mut self, node: &ExprMethodCall) {
+        if name_of(&node.method) == "remove"
+            && let (Some(map), Some(header)) = (variable(&node.receiver), header_name(node))
+            && has(&["authorization", "cookie"], &header)
+        {
+            let other = self.without.iter().any(|(m, h)| *m == map && *h != header);
+            if other && self.logged.headers.remove(&map) {
+                self.logged.leaking.remove(&map);
+            }
+            self.without.push((map, header));
+        }
+        visit::visit_expr_method_call(self, node);
+    }
+
+    fn visit_expr_if(&mut self, node: &syn::ExprIf) {
+        self.visit_expr(&node.cond);
+        let was_debug = self.in_debug_guard;
+        if is_debug_log_guard(&node.cond) {
+            self.in_debug_guard = true;
+        }
+        let is_debug = self.in_debug_guard;
+        let other = node.else_branch.as_ref().map(|(_, other)| &**other);
+        let arms = [Some(Ok(&node.then_branch)), other.map(Err)];
+        self.either(
+            arms.into_iter().flatten(),
+            other.is_some(),
+            |walk, arm| match arm {
+                Ok(block) => {
+                    walk.in_debug_guard = is_debug;
+                    walk.visit_block(block);
+                    leaves(block)
+                }
+                Err(other) => {
+                    walk.in_debug_guard = was_debug;
+                    walk.visit_expr(other);
+                    leaves_expr(other)
+                }
+            },
+        );
+        self.in_debug_guard = was_debug;
+    }
+
+    fn visit_expr_match(&mut self, node: &syn::ExprMatch) {
+        self.visit_expr(&node.expr);
+        self.either(node.arms.iter(), true, |walk, arm| {
+            walk.visit_arm(arm);
+            leaves_expr(&arm.body)
+        });
+    }
+
+    fn visit_expr_while(&mut self, node: &syn::ExprWhile) {
+        self.visit_expr(&node.cond);
+        self.either(std::iter::once(&node.body), false, |walk, body| {
+            walk.visit_block(body);
+            false
+        });
+    }
+
+    fn visit_expr_for_loop(&mut self, node: &syn::ExprForLoop) {
+        self.visit_expr(&node.expr);
+        self.either(std::iter::once(&node.body), false, |walk, body| {
+            walk.visit_block(body);
+            false
+        });
+    }
+
+    fn visit_macro(&mut self, node: &Macro) {
+        if !(self.in_debug_guard && Logged::is_debug_only_log(node))
+            && self.logged.is_leak(node, self.is_command)
+        {
+            self.reports
+                .push(Report::at(node.span(), SAFE_LOGS_MESSAGE));
+        }
+        for expr in macros::expressions(node) {
+            self.visit_expr(&expr);
+        }
+    }
+
+    fn visit_item(&mut self, _: &Item) {}
 }
 
 fn check_safe_logs(source: &Source) -> Vec<Report> {
@@ -1308,32 +1792,17 @@ fn check_safe_logs(source: &Source) -> Vec<Report> {
         let at_terminal = idents(function.body.to_token_stream())
             .iter()
             .any(|name| has(&["rpassword", "stdin"], name));
-        let mut logged = Logged {
-            imports: &source.imports,
-            headers: Names::new(),
-            bodies: Names::new(),
-            leaking: Names::new(),
-            safe: Names::new(),
+        let logged = Logged::new(&function, &source.imports);
+        reports.extend(check_instrument(&function, &logged));
+        let mut walker = SafeLogWalk {
+            logged,
+            is_command: is_command || at_terminal,
+            in_debug_guard: false,
+            without: Vec::new(),
+            reports: Vec::new(),
         };
-        for (name, kind) in parameters(&function) {
-            let kind = type_name(kind);
-            if kind == "HeaderMap" {
-                logged.headers.insert(name);
-            } else if has(HIDES_ITSELF, &kind) || has(NUMBERS, &kind) {
-                logged.safe.insert(name);
-            }
-        }
-        walk(function.body, |node| match node {
-            Node::Local(local) => {
-                if let Some((name, value)) = binding(local) {
-                    logged.bind(&name, value);
-                }
-            }
-            Node::Macro(node) if logged.is_leak(node, is_command || at_terminal) => {
-                reports.push(Report::at(node.span(), SAFE_LOGS_MESSAGE));
-            }
-            _ => {}
-        });
+        walker.visit_block(function.body);
+        reports.extend(walker.reports);
     }
     reports
 }
@@ -2100,6 +2569,8 @@ fn check_secret_compare(source: &Source) -> Vec<Report> {
 
 const TOKEN_UNVERIFIED: &str = "this reads a JWT without checking its signature or expiration, so anyone can \
                                 forge one: verify it with jsonwebtoken::decode and Validation";
+const TOKEN_FOR_ANYONE: &str = "this takes a JWT that was made for another service: keep validate_aud on, and name \
+                                your own service with set_audience";
 const TOKEN_ENDLESS: &str = "this JWT has no expiration claim (exp), so a stolen token works forever: \
                              add an exp timestamp field to the claims";
 
@@ -2148,16 +2619,33 @@ fn claims_structs(source: &Source) -> HashMap<String, bool> {
         .collect()
 }
 
+/// Whether `Claims::new(...)` gives the claims themselves, as far as the file shows.
+fn makes_itself(kind: &str, maker: &str, functions: &[Function<'_>]) -> bool {
+    let mut known = functions.iter().filter(|one| one.name == maker).peekable();
+    if known.peek().is_none() {
+        return maker == "default";
+    }
+    known.any(|one| match &one.signature.output {
+        ReturnType::Type(_, made) => has(&["Self", kind], &type_name(made)),
+        ReturnType::Default => false,
+    })
+}
+
 /// What one function does with its tokens.
 struct Tokens<'a> {
     imports: &'a Imports,
     /// The structs of the file, and whether each leaves out `exp`.
     structs: &'a HashMap<String, bool>,
+    functions: &'a [Function<'a>],
     verified: Names,
     /// Tokens and claims that a name says it of: `let unverified = ...`.
     honest: HashSet<Place>,
     /// What `decode_header` gave: whoever sent the token wrote it.
     headers: Names,
+    /// The `alg` of such a header.
+    algorithms: Names,
+    /// The code that runs only when it is one that we take.
+    allowed: Vec<Range<usize>>,
     endless: Names,
     /// Each `Validation` that checks no signature.
     blind: Names,
@@ -2178,6 +2666,16 @@ impl Tokens<'_> {
                     None => node.rest.is_none() && !has_exp,
                 })
             }
+            // `Claims::new(user)`
+            Expr::Call(call) => {
+                let path = called_path(call, self.imports);
+                let mut parts = path.rsplit("::");
+                let (maker, kind) = (
+                    parts.next().unwrap_or_default(),
+                    parts.next().unwrap_or_default(),
+                );
+                self.structs.get(kind) == Some(&true) && makes_itself(kind, maker, self.functions)
+            }
             Expr::Macro(node) => macros::json(&node.mac).is_some_and(|entries| {
                 !entries.is_empty()
                     && !entries
@@ -2195,6 +2693,17 @@ impl Tokens<'_> {
         }
     }
 
+    /// Whether this is the algorithm that the token itself names: `header.alg`.
+    fn is_algorithm(&self, expr: &Expr) -> bool {
+        match plain(expr) {
+            Expr::Field(field) => {
+                member_name(&field.member).is_some_and(|name| name == "alg")
+                    && self.is_header(&field.base)
+            }
+            other => variable(other).is_some_and(|name| self.algorithms.contains(&name)),
+        }
+    }
+
     fn note(&mut self, node: &Node<'_>) {
         match node {
             Node::Local(local) => {
@@ -2203,6 +2712,9 @@ impl Tokens<'_> {
                 };
                 if self.is_header(value) {
                     self.headers.insert(name.clone());
+                }
+                if self.is_algorithm(value) {
+                    self.algorithms.insert(name.clone());
                 }
                 if says_so(&name) {
                     self.honest.insert(place(plain(value).span()));
@@ -2244,9 +2756,166 @@ impl Tokens<'_> {
             return self.is_endless(claims).then_some(TOKEN_ENDLESS);
         }
         // `Validation::new(header.alg)` lets the token choose how it is checked.
+        let at = call.span().byte_range().start;
         let is_chosen = path.ends_with("Validation::new")
-            && matches!(call.args.first().map(bare), Some(Expr::Field(field)) if self.is_header(&field.base));
+            && !self.allowed.iter().any(|one| one.contains(&at))
+            && call
+                .args
+                .first()
+                .is_some_and(|given| self.is_algorithm(given));
         is_chosen.then_some(TOKEN_UNVERIFIED)
+    }
+}
+
+/// Finds the code that runs only when the `alg` of a header is one that the program takes. A comparison that goes on
+/// all the same proves nothing, and so does one that refuses a single algorithm.
+struct Allowed<'a> {
+    tokens: &'a Tokens<'a>,
+    /// `let known = ALLOWED.contains(&header.alg);`
+    answers: HashMap<String, Expr>,
+    found: Vec<Range<usize>>,
+}
+
+impl Allowed<'_> {
+    /// Whether the algorithm is one of ours when a condition gives this answer.
+    fn says(&self, condition: &Expr, answer: bool) -> bool {
+        match bare(condition) {
+            Expr::Unary(node) if matches!(node.op, UnOp::Not(_)) => self.says(&node.expr, !answer),
+            Expr::Binary(node) => match node.op {
+                BinOp::And(_) if answer => {
+                    self.says(&node.left, true) || self.says(&node.right, true)
+                }
+                BinOp::Or(_) if answer => {
+                    self.says(&node.left, true) && self.says(&node.right, true)
+                }
+                BinOp::And(_) => self.says(&node.left, false) && self.says(&node.right, false),
+                BinOp::Or(_) => self.says(&node.left, false) || self.says(&node.right, false),
+                BinOp::Eq(_) | BinOp::Ne(_) => {
+                    matches!(node.op, BinOp::Eq(_)) == answer
+                        && (self.tokens.is_algorithm(&node.left)
+                            || self.tokens.is_algorithm(&node.right))
+                }
+                _ => false,
+            },
+            Expr::MethodCall(call) if call.method == "contains" => {
+                answer && call.args.iter().any(|arg| self.tokens.is_algorithm(arg))
+            }
+            // `ALLOWED.iter().any(|one| *one == header.alg)`
+            Expr::MethodCall(call) if call.method == "any" => matches!(
+                call.args.first(),
+                Some(Expr::Closure(one)) if answer && self.says(&one.body, true)
+            ),
+            Expr::Let(node) => {
+                answer && is_named(&node.pat) && self.tokens.is_algorithm(&node.expr)
+            }
+            Expr::Macro(node) if macros::name(&node.mac) == "matches" => {
+                let parts = |input: ParseStream<'_>| {
+                    let value: Expr = input.parse()?;
+                    input.parse::<Token![,]>()?;
+                    let pattern = Pat::parse_multi_with_leading_vert(input)?;
+                    input.parse::<TokenStream>()?;
+                    Ok((value, pattern))
+                };
+                answer
+                    && parts
+                        .parse2(node.mac.tokens.clone())
+                        .is_ok_and(|(value, pattern)| {
+                            is_named(&pattern) && self.tokens.is_algorithm(&value)
+                        })
+            }
+            other => variable(other)
+                .and_then(|name| self.answers.get(&name))
+                .is_some_and(|value| variable(value).is_none() && self.says(value, answer)),
+        }
+    }
+
+    /// Whether the code goes on after this only when the algorithm is one of ours.
+    fn refuses(&self, expr: &Expr) -> bool {
+        match bare(expr) {
+            Expr::If(node) => {
+                let other = node.else_branch.as_ref();
+                leaves(&node.then_branch) && self.says(&node.cond, false)
+                    || other.is_some_and(|(_, other)| leaves_expr(other))
+                        && self.says(&node.cond, true)
+            }
+            Expr::Match(node) => {
+                self.tokens.is_algorithm(&node.expr)
+                    && node
+                        .arms
+                        .iter()
+                        .all(|arm| is_named(&arm.pat) || leaves_expr(&arm.body))
+            }
+            Expr::Macro(node) => self.asserts(&node.mac),
+            _ => false,
+        }
+    }
+
+    fn asserts(&self, node: &Macro) -> bool {
+        has(&["assert", "ensure"], &macros::name(node))
+            && macros::expressions(node)
+                .first()
+                .is_some_and(|condition| self.says(condition, true))
+    }
+}
+
+impl Visit<'_> for Allowed<'_> {
+    fn visit_block(&mut self, node: &Block) {
+        let end = node.span().byte_range().end;
+        for stmt in &node.stmts {
+            let refuses = match stmt {
+                Stmt::Local(local) => local.init.as_ref().is_some_and(|init| {
+                    let is_ours = is_named(&local.pat) && self.tokens.is_algorithm(&init.expr);
+                    init.diverge.is_some() && is_ours || self.refuses(&init.expr)
+                }),
+                Stmt::Expr(expr, _) => self.refuses(expr),
+                Stmt::Macro(node) => self.asserts(&node.mac),
+                Stmt::Item(_) => false,
+            };
+            if refuses {
+                self.found.push(stmt.span().byte_range().end..end);
+            }
+            self.visit_stmt(stmt);
+            if let Stmt::Local(local) = stmt
+                && let Some((name, value)) = binding(local)
+            {
+                self.answers.insert(name, value.clone());
+            }
+        }
+    }
+
+    fn visit_expr_if(&mut self, node: &syn::ExprIf) {
+        if self.says(&node.cond, true) {
+            self.found.push(node.then_branch.span().byte_range());
+        }
+        if let Some((_, other)) = &node.else_branch
+            && self.says(&node.cond, false)
+        {
+            self.found.push(other.span().byte_range());
+        }
+        visit::visit_expr_if(self, node);
+    }
+
+    fn visit_expr_match(&mut self, node: &syn::ExprMatch) {
+        if self.tokens.is_algorithm(&node.expr) {
+            let ours = node.arms.iter().filter(|arm| is_named(&arm.pat));
+            self.found
+                .extend(ours.map(|arm| arm.body.span().byte_range()));
+        }
+        visit::visit_expr_match(self, node);
+    }
+
+    fn visit_item(&mut self, _: &Item) {}
+}
+
+/// Whether a pattern names what it takes, `Algorithm::RS256 | Algorithm::ES256`, and not `_` or `other`.
+fn is_named(pattern: &Pat) -> bool {
+    match pattern {
+        Pat::Or(node) => node.cases.iter().all(is_named),
+        Pat::Paren(node) => is_named(&node.pat),
+        Pat::Reference(node) => is_named(&node.pat),
+        Pat::Ident(node) => node.ident.to_string().starts_with(char::is_uppercase),
+        Pat::Path(_) => true,
+        _ => false,
     }
 }
 
@@ -2267,8 +2936,16 @@ fn drops_exp(call: &ExprMethodCall) -> bool {
     }
 }
 
-fn is_check_off(name: Option<String>, value: &Expr) -> bool {
-    name.is_some_and(|name| has(&["validate_exp", "validate_aud"], &name)) && is_bool(value, false)
+/// What is wrong with a `Validation` that turns a check off.
+fn check_off(name: Option<String>, value: &Expr) -> Option<&'static str> {
+    if !is_bool(value, false) {
+        return None;
+    }
+    match name?.as_str() {
+        "validate_exp" => Some(TOKEN_UNVERIFIED),
+        "validate_aud" => Some(TOKEN_FOR_ANYONE),
+        _ => None,
+    }
 }
 
 fn check_token_check(source: &Source) -> Vec<Report> {
@@ -2281,8 +2958,9 @@ fn check_token_check(source: &Source) -> Vec<Report> {
     }
     let structs = claims_structs(source);
     let stem = source.path.rsplit('/').next().unwrap_or_default();
-    for function in checked_functions(source) {
-        let endless = parameters(&function)
+    let functions = checked_functions(source);
+    for function in &functions {
+        let endless = parameters(function)
             .into_iter()
             .filter(|(_, kind)| structs.get(&type_name(kind)) == Some(&true))
             .map(|(name, _)| name)
@@ -2290,13 +2968,25 @@ fn check_token_check(source: &Source) -> Vec<Report> {
         let mut tokens = Tokens {
             imports: &source.imports,
             structs: &structs,
+            functions: &functions,
             verified: Names::new(),
             honest: HashSet::new(),
             headers: Names::new(),
+            algorithms: Names::new(),
+            allowed: Vec::new(),
             endless,
             blind: Names::new(),
         };
         walk(function.body, |node| tokens.note(&node));
+        if !(tokens.headers.is_empty() && tokens.algorithms.is_empty()) {
+            let mut allowed = Allowed {
+                tokens: &tokens,
+                answers: HashMap::new(),
+                found: Vec::new(),
+            };
+            allowed.visit_block(function.body);
+            tokens.allowed = allowed.found;
+        }
         let mut verified = Names::new();
         walk(function.body, |node| {
             if let Node::Expr(Expr::Call(call)) = node
@@ -2315,17 +3005,13 @@ fn check_token_check(source: &Source) -> Vec<Report> {
                 Expr::Call(call) => tokens.call_report(call, is_known),
                 Expr::MethodCall(call) => {
                     let is_blind = call.method == "insecure_disable_signature_validation";
-                    (is_blind && !is_known || drops_exp(call)).then_some(TOKEN_UNVERIFIED)
+                    ((is_blind || drops_exp(call)) && !is_known).then_some(TOKEN_UNVERIFIED)
                 }
-                Expr::Assign(node) => {
-                    let name = last_name(&node.left);
-                    is_check_off(name, &node.right).then_some(TOKEN_UNVERIFIED)
-                }
-                Expr::Struct(node) => node
+                Expr::Assign(node) if !is_known => check_off(last_name(&node.left), &node.right),
+                Expr::Struct(node) if !is_known => node
                     .fields
                     .iter()
-                    .any(|field| is_check_off(member_name(&field.member), &field.expr))
-                    .then_some(TOKEN_UNVERIFIED),
+                    .find_map(|field| check_off(member_name(&field.member), &field.expr)),
                 _ => None,
             };
             if let Some(message) = message {

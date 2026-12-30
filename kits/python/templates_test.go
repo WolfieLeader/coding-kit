@@ -103,6 +103,21 @@ func TestArchitectureTemplate(t *testing.T) {
 			files: map[string]string{orders: "import json\n\nfrom app.modules.billing.funds import reserve\n"},
 			want:  "app/modules/orders/order.py:3: " + refused,
 		},
+		"a module that imports the modules package": {
+			files: map[string]string{orders: "import app.modules\n"},
+			want:  "app/modules/orders/order.py:1: app/modules/orders may not import app/modules",
+		},
+		"a module that imports modules from app": {
+			files: map[string]string{orders: "from app import modules\n"},
+			want:  "app/modules/orders/order.py:1: app/modules/orders may not import app/modules",
+		},
+		"shared code that imports the modules package": {
+			files: map[string]string{"src/app/shared/bus.py": "import app.modules\n"},
+			want:  "app/shared/bus.py:1: shared code may not import app/modules",
+		},
+		"a root that imports the modules package": {
+			files: map[string]string{"src/app/main.py": "import app.modules\nfrom app.modules.billing import funds\nfrom app.modules.orders import routes\n"},
+		},
 		"the folder of another module": {
 			files: map[string]string{orders: "from app.modules import billing\n"},
 			want:  "app/modules/orders/order.py:1: " + refused,
@@ -155,9 +170,23 @@ func TestArchitectureTemplate(t *testing.T) {
 			edit: []string{noEdges, edge},
 			want: "nothing uses the edge from app/modules/orders to app/modules/billing: remove it",
 		},
-		"code in no declared folder": {
+		"a nested subfolder inside a module": {
 			files: map[string]string{"src/app/modules/orders/store/rows.py": "ROWS = 1\n"},
-			want:  "app/modules/orders/store: no code may be here",
+		},
+		"a nested subfolder that imports another module": {
+			files: map[string]string{"src/app/modules/orders/store/rows.py": "from app.modules.billing import funds\n"},
+			want:  "app/modules/orders/store/rows.py:1: " + refused,
+		},
+		"code in no declared folder": {
+			files: map[string]string{"src/app/extra/rows.py": "ROWS = 1\n"},
+			want:  "app/extra: no code may be here",
+		},
+		"an empty non-init file in no declared folder": {
+			files: map[string]string{"src/app/extra/empty.py": "\"\"\"Empty.\"\"\"\n"},
+			want:  "app/extra: no code may be here",
+		},
+		"a relative import past the source root": {
+			files: map[string]string{"src/app/shared/bus.py": "from .....modules import orders\n"},
 		},
 		"code beside the modules": {
 			files: map[string]string{"src/app/modules/__init__.py": "\"\"\"The modules.\"\"\"\n\nCOUNT = 2\n"},

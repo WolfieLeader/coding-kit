@@ -9,7 +9,15 @@ from dataclasses import dataclass
 from pathlib import PurePath
 
 from coding_kit.names import is_personal, words
-from coding_kit.scope import Function, Scope, full_name, last_name, own_nodes, scopes
+from coding_kit.scope import (
+    Function,
+    Scope,
+    every_node,
+    full_name,
+    last_name,
+    own_nodes,
+    scopes,
+)
 from coding_kit.source import Report, Rule, Source
 
 type Values = dict[str, ast.expr]
@@ -271,8 +279,12 @@ def _failable_tests(source: Source) -> Iterator[Report]:
 # ---- plain-http
 
 _CLIENTS = (
-    "aiohttp.", "httpx.", "requests.", "urllib.request.", "urllib3.", "websocket.", "websockets.",
+    "aiohttp.", "httpx.", "httpx2.", "requests.", "urllib.request.", "urllib3.", "websocket.", "websockets.",
 )  # fmt: skip
+_CLIENT_TYPES = frozenset({
+    "AsyncClient", "Client", "ClientConnection", "ClientSession", "HTTPConnectionPool", "HTTPSConnectionPool",
+    "PoolManager", "ProxyManager", "Session", "WebSocket", "WebSocketApp", "WebSocketClientProtocol",
+})  # fmt: skip
 _OPENS = frozenset({
     "AsyncClient", "Client", "ClientSession", "Request", "WebSocketApp", "connect", "create_connection", "delete",
     "get", "head", "options", "patch", "post", "put", "request", "stream", "urlopen", "urlretrieve", "ws_connect",
@@ -322,9 +334,9 @@ def _text(
             return whole
         case ast.Name(id=name) if name in values and name not in seen:
             return _text(values[name], values, seen | {name})
-        case ast.JoinedStr(values=parts):
+        case ast.JoinedStr(values=parts) | ast.TemplateStr(values=parts):
             return "".join(map(text, parts))
-        case ast.FormattedValue(value=value):
+        case ast.FormattedValue(value=value) | ast.Interpolation(value=value):
             return text(value)
         case ast.BinOp(left=left, op=ast.Add(), right=right):
             return text(left) + text(right)
@@ -345,8 +357,44 @@ def _text(
             return _HOLE
 
 
-def _is_client(node: ast.expr, values: Values, imported: dict[str, str]) -> bool:
-    """Says whether this is a client, by how it is made or by its name."""
+def _is_client_annotation(
+    annotation: ast.expr | None, imported: dict[str, str]
+) -> bool:
+    if annotation is None:
+        return False
+    return any(
+        isinstance(part, ast.Name | ast.Attribute)
+        and (full_name(part, imported) or "").startswith(_CLIENTS)
+        and last_name(part) in _CLIENT_TYPES
+        for part in ast.walk(annotation)
+    )
+
+
+def _typed_clients(scope: Scope, imported: dict[str, str]) -> set[str]:
+    found: set[str] = set()
+    if not isinstance(scope, ast.Module):
+        for param in (
+            *scope.args.posonlyargs,
+            *scope.args.args,
+            *scope.args.kwonlyargs,
+        ):
+            if _is_client_annotation(param.annotation, imported):
+                found.add(param.arg)
+    for node in own_nodes(scope):
+        match node:
+            case ast.AnnAssign(target=ast.Name(id=name), annotation=ann) if (
+                _is_client_annotation(ann, imported)
+            ):
+                found.add(name)
+    return found
+
+
+def _is_client(
+    node: ast.expr, values: Values, imported: dict[str, str], typed: set[str]
+) -> bool:
+    """Says whether this is a client, by its type annotation, how it is made, or its name."""
+    if isinstance(node, ast.Name) and node.id in typed:
+        return True
     made = _held(node, values)
     maker = full_name(made.func, imported) if isinstance(made, ast.Call) else None
     if maker and maker.startswith(_CLIENTS):
@@ -358,35 +406,55 @@ def _is_client(node: ast.expr, values: Values, imported: dict[str, str]) -> bool
 def _plain_http(source: Source) -> Iterator[Report]:
     if source.is_test or "://" not in source.text:
         return
-    for call, values in _calls(source):
-        opens = last_name(call.func)
-        if opens not in _OPENS:
-            continue
-        if not (full_name(call.func, source.imports) or "").startswith(_CLIENTS) and (
-            not isinstance(call.func, ast.Attribute)
-            or not _is_client(call.func.value, values, source.imports)
-        ):
-            continue
-        named = [
-            given.value
-            for given in call.keywords
-            if given.arg in {"base_url", "uri", "url"}
-        ]
-        places = 2 if opens in _TAKE_METHOD else 1
-        for address in [*call.args[:places], *named]:
-            found = _PLAIN.match(_text(address, values))
-            if found and not _is_inside(found[2]):
-                yield source.at(
-                    address,
-                    f"everyone between here and {found[2].replace(_HOLE, '*')} can read and change this, "
-                    f"tokens and card numbers included: use {found[1].lower()}s://",
-                )
+    module_values = _values(source.tree)
+    module_typed = _typed_clients(source.tree, source.imports)
+    for scope in scopes(source.tree):
+        values = module_values
+        typed = module_typed
+        if not isinstance(scope, ast.Module):
+            stored = {
+                node.id
+                for node in own_nodes(scope)
+                if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
+            }
+            hidden = stored | _parameters(scope)
+            seen = {
+                name: value
+                for name, value in module_values.items()
+                if name not in hidden
+            }
+            values = seen | _values(scope)
+            typed = (module_typed - hidden) | _typed_clients(scope, source.imports)
+        for node in own_nodes(scope):
+            if not isinstance(node, ast.Call):
+                continue
+            opens = last_name(node.func)
+            if opens not in _OPENS:
+                continue
+            if not (full_name(node.func, source.imports) or "").startswith(
+                _CLIENTS
+            ) and (
+                not isinstance(node.func, ast.Attribute)
+                or not _is_client(node.func.value, values, source.imports, typed)
+            ):
+                continue
+            named = [
+                given.value
+                for given in node.keywords
+                if given.arg in {"base_url", "uri", "url"}
+            ]
+            places = 2 if opens in _TAKE_METHOD else 1
+            for address in [*node.args[:places], *named]:
+                found = _PLAIN.match(_text(address, values))
+                if found and not _is_inside(found[2]):
+                    yield source.at(
+                        address,
+                        f"everyone between here and {found[2].replace(_HOLE, '*')} can read and change this, "
+                        f"tokens and card numbers included: use {found[1].lower()}s://",
+                    )
 
 
 # ---- stop-signal
-
-# They send a signal, and handle none.
-_SENDS = frozenset({"kill", "killpg", "pthread_kill", "raise_signal", "send_signal"})
 
 
 def _is_signal(node: ast.AST, name: str, imported: dict[str, str]) -> bool:
@@ -394,50 +462,113 @@ def _is_signal(node: ast.AST, name: str, imported: dict[str, str]) -> bool:
     return full_name(node, imported) in {f"signal.{name}", f"signal.Signals.{name}"}
 
 
-def _handles_term(source: Source) -> bool:
-    sent = {
-        part
-        for node in ast.walk(source.tree)
-        if isinstance(node, ast.Call) and last_name(node.func) in _SENDS
-        for part in ast.walk(node)
-    }
-    return any(
-        _is_signal(node, "SIGTERM", source.imports) and node not in sent
-        for node in ast.walk(source.tree)
-    )
+# First words of a function that writes a signal down, or sends it to a process.
+_TELLS = frozenset({
+    "critical", "debug", "error", "exception", "info", "kill", "killpg", "log", "print", "raise", "send", "terminate",
+    "trace", "warn", "warning",
+})  # fmt: skip
+
+
+def _tells(call: ast.Call) -> bool:
+    """Says whether a call logs or sends a signal: `log.info(signal.SIGTERM, name)`, `send(signal.SIGTERM, pid)`."""
+    return words(last_name(call.func) or "")[0] in _TELLS
+
+
+# They put a signal into a list or a set of the ones that a loop handles.
+_COLLECTS = frozenset({"add", "append", "extend", "insert", "update"})
+
+
+def _registers_term(source: Source) -> bool:
+    """Says whether the file hands SIGTERM to something that can handle it: a list, a dict of handlers, or a helper.
+
+    A `SIGTERM` that the file only sends, logs or compares handles nothing.
+    """
+
+    def is_term(node: ast.AST | None) -> bool:
+        return node is not None and _is_signal(node, "SIGTERM", source.imports)
+
+    def holds_term(node: ast.AST) -> bool:
+        return any(map(is_term, ast.walk(node)))
+
+    for node in every_node(source.tree):
+        match node:
+            case ast.Call(func=ast.Attribute(attr=method), args=args) if (
+                method in _COLLECTS and any(map(holds_term, args))
+            ):
+                return True
+            # `on(signal.SIGTERM, stop)`: the handler comes after it, and `os.kill(child, signal.SIGTERM)` has none.
+            case ast.Call(args=[*_, _] as args, keywords=keywords) if not _tells(node):
+                after = [
+                    *zip(args, args[1:], strict=False),
+                    *(
+                        (args[-1], one.value)
+                        for one in keywords
+                        if one.arg in {"callback", "handler"}
+                    ),
+                ]
+                if any(
+                    is_term(caught) and not isinstance(handler, ast.Constant)
+                    for caught, handler in after
+                ):
+                    return True
+            case ast.Dict(keys=keys) if any(map(is_term, keys)):
+                return True
+            case ast.Subscript(slice=key, ctx=ast.Store()) if is_term(key):
+                return True
+            case ast.List(elts=items) | ast.Tuple(elts=items) | ast.Set(elts=items) if (
+                any(map(is_term, items))
+                and any(_is_signal(one, "SIGINT", source.imports) for one in items)
+            ):
+                return True
+            # `@on(signal.SIGTERM)`
+            case (
+                ast.FunctionDef(decorator_list=decorators)
+                | ast.AsyncFunctionDef(decorator_list=decorators)
+            ) if any(map(holds_term, decorators)):
+                return True
+    return False
 
 
 def _stop_signal(source: Source) -> Iterator[Report]:
-    if source.is_test or "SIGINT" not in source.text or _handles_term(source):
+    if source.is_test or "SIGINT" not in source.text:
         return
     # `for one in (signal.SIGINT, signal.SIGHUP): signal.signal(one, stop)`
     loops = {
         node.target.id: node.iter
-        for node in ast.walk(source.tree)
+        for node in every_node(source.tree)
         if isinstance(node, ast.For) and isinstance(node.target, ast.Name)
     }
+    default = ("signal.SIG_", "signal.default_int_handler")
+    first_sigint: ast.Call | None = None
+    handles_term = False
     for call, values in _calls(source):
         is_handler = (
             full_name(call.func, source.imports) == "signal.signal"
             or last_name(call.func) == "add_signal_handler"
         )
-        if not is_handler or len(call.args) < 2:
+        if not is_handler:
             continue
-        caught, handler = call.args[:2]
-        # The default stops the program, and a worker leaves Ctrl+C to its parent.
-        default = ("signal.SIG_", "signal.default_int_handler")
-        if (full_name(handler, source.imports) or "").startswith(default):
+        caught = _argument(call, 0, "signalnum", "sig")
+        handler = _argument(call, 1, "handler", "callback")
+        if caught is None or handler is None:
             continue
         if isinstance(caught, ast.Name):
             caught = _held(loops.get(caught.id, caught), values) or caught
-        if any(_is_signal(one, "SIGINT", source.imports) for one in ast.walk(caught)):
-            yield source.at(
-                call,
-                "Kubernetes, Docker and systemd stop a service with SIGTERM, and this file handles only SIGINT: "
-                "give both the same handler",
-            )
-            # One handler for SIGTERM mends the file, and a second call often puts the old one back.
-            return
+        if any(_is_signal(one, "SIGTERM", source.imports) for one in ast.walk(caught)):
+            handles_term = True
+        # The default stops the program, and a worker leaves Ctrl+C to its parent.
+        if (full_name(handler, source.imports) or "").startswith(default):
+            continue
+        if first_sigint is None and any(
+            _is_signal(one, "SIGINT", source.imports) for one in ast.walk(caught)
+        ):
+            first_sigint = call
+    if first_sigint is not None and not handles_term and not _registers_term(source):
+        yield source.at(
+            first_sigint,
+            "Kubernetes, Docker and systemd stop a service with SIGTERM, and this file handles only SIGINT: "
+            "give both the same handler",
+        )
 
 
 # ---- telemetry-keys
@@ -473,11 +604,12 @@ def _pieces(node: ast.expr) -> Iterator[ast.expr]:
     match node:
         case ast.Name() | ast.Attribute():
             yield node
-        case ast.JoinedStr(values=parts):
+        case ast.JoinedStr(values=parts) | ast.TemplateStr(values=parts):
             for part in parts:
                 yield from _pieces(part)
         case (
             ast.FormattedValue(value=value)
+            | ast.Interpolation(value=value)
             | ast.Call(func=ast.Name(id="str"), args=[value])
         ):
             yield from _pieces(value)
@@ -637,6 +769,8 @@ _SLEEPS = frozenset({"anyio.sleep", "asyncio.sleep", "time.sleep", "trio.sleep"}
 _FAKE_CLOCKS = ("MockClock", "VirtualClock", "autojump_clock", "looptime")
 # These tests drive a real browser or a real service, whose clock nobody can fake.
 _REAL = frozenset({"e2e", "integration"})
+_SKIP_MARKS = frozenset({"integration", "e2e", "redis"})
+_ASYNC_TICK = 0.001
 _CLOCKS = frozenset({
     "datetime.datetime.now", "time.monotonic", "time.monotonic_ns", "time.perf_counter",
     "time.perf_counter_ns", "time.time", "time.time_ns",
@@ -873,6 +1007,14 @@ def _waits(source: Source, function: Function) -> Iterator[tuple[ast.Call, str]]
         given = _argument(call, 0, "secs", "delay", "seconds")
         if name not in _SLEEPS or given is None or _is_nothing(given):
             continue
+        if (
+            name == "asyncio.sleep"
+            and isinstance(given, ast.Constant)
+            and isinstance(given.value, int | float)
+            and not isinstance(given.value, bool)
+            and given.value <= _ASYNC_TICK
+        ):
+            continue
         around: list[ast.AST] = [call]
         while around[-1] is not function:
             around.append(parents[around[-1]])
@@ -902,6 +1044,43 @@ def _has_limit(node: ast.AST) -> bool:
     )
 
 
+def _is_skip_mark(node: ast.AST) -> bool:
+    """Says whether an expression names `@pytest.mark.{integration,e2e,redis}`."""
+    if isinstance(node, ast.Call):
+        node = node.func
+    return (
+        isinstance(node, ast.Attribute)
+        and node.attr in _SKIP_MARKS
+        and last_name(node.value) == "mark"
+    )
+
+
+def _has_skip_mark(decorators: list[ast.expr]) -> bool:
+    return any(_is_skip_mark(dec) for dec in decorators)
+
+
+def _has_module_skip_mark(tree: ast.Module) -> bool:
+    for node in tree.body:
+        match node:
+            case (
+                ast.Assign(targets=[ast.Name(id="pytestmark")], value=value)
+                | ast.AnnAssign(
+                    target=ast.Name(id="pytestmark"), value=ast.expr() as value
+                )
+            ):
+                if any(_is_skip_mark(part) for part in ast.walk(value)):
+                    return True
+    return False
+
+
+def _skipped_by_class_mark(tree: ast.Module) -> set[int]:
+    skipped: set[int] = set()
+    for node in every_node(tree):
+        if isinstance(node, ast.ClassDef) and _has_skip_mark(node.decorator_list):
+            skipped.update(id(child) for child in ast.walk(node))
+    return skipped
+
+
 def _test_clock(source: Source) -> Iterator[Report]:
     path = PurePath(source.path)
     if (
@@ -909,12 +1088,18 @@ def _test_clock(source: Source) -> Iterator[Report]:
         or "sleep" not in source.text
         or any(clock in source.text for clock in _FAKE_CLOCKS)
         or not _REAL.isdisjoint(re.split(r"[/_-]", path.with_suffix("").as_posix()))
+        or _has_module_skip_mark(source.tree)
     ):
         return
     checks = _checks(source)
     tests = set(_tests(source))
+    skipped = _skipped_by_class_mark(source.tree)
     for scope in scopes(source.tree):
-        if isinstance(scope, ast.Module):
+        if (
+            isinstance(scope, ast.Module)
+            or id(scope) in skipped
+            or _has_skip_mark(scope.decorator_list)
+        ):
             continue
         is_run = scope in tests or _is_fixture(scope)
         # A function that sleeps and then checks nothing stands in for slow code.

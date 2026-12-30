@@ -223,6 +223,70 @@ An MCP server runs on your computer with your rights. Without an exact version, 
 }
 ```
 
+## copied-file
+
+**Severity:** 🟡 Medium
+
+A copied config drifts. Somebody turns a check off in the copy, and at the next upgrade nobody knows which lines are your own. [`check-drift.ts`](verify/check-drift.ts) takes each override in `.coding-kit.json` back and hashes the rest, which has to be the file that you copied. In these examples the copy of `.hadolint.yaml` says `failure-threshold: error`.
+
+❌ The kit has `style` there, and nobody wrote the change down:
+
+```json
+{
+  "commit": "4f1c0d2e9b7a6853c1d0e2f3a4b5c6d7e8f90123",
+  "files": {
+    ".hadolint.yaml": {
+      "from": "kits/docker/.hadolint.yaml",
+      "sha256": "78c6ebbb0636748ee8f980e39d8305e9b206cd7f69eee64a43446cd3f761dad0"
+    }
+  }
+}
+```
+
+❌ The override is stale. The copy no longer says `warning`:
+
+```json
+{
+  "commit": "4f1c0d2e9b7a6853c1d0e2f3a4b5c6d7e8f90123",
+  "files": {
+    ".hadolint.yaml": {
+      "from": "kits/docker/.hadolint.yaml",
+      "sha256": "78c6ebbb0636748ee8f980e39d8305e9b206cd7f69eee64a43446cd3f761dad0",
+      "overrides": [
+        {
+          "name": "threshold",
+          "reason": "The old images have warnings until they are rebuilt",
+          "kit": "failure-threshold: style",
+          "here": "failure-threshold: warning"
+        }
+      ]
+    }
+  }
+}
+```
+
+✅ What the kit has, what you have, and why:
+
+```json
+{
+  "commit": "4f1c0d2e9b7a6853c1d0e2f3a4b5c6d7e8f90123",
+  "files": {
+    ".hadolint.yaml": {
+      "from": "kits/docker/.hadolint.yaml",
+      "sha256": "78c6ebbb0636748ee8f980e39d8305e9b206cd7f69eee64a43446cd3f761dad0",
+      "overrides": [
+        {
+          "name": "threshold",
+          "reason": "The old images have warnings until they are rebuilt",
+          "kit": "failure-threshold: style",
+          "here": "failure-threshold: error"
+        }
+      ]
+    }
+  }
+}
+```
+
 ## Other checks
 
 - [`code-shape.ts`](verify/code-shape.ts) warns about a file of more than 800 lines, and fails above 1,500. A repository that has longer ones writes them down once with `node scripts/code-shape.ts --update-exceptions`, and their limits only go down.

@@ -1,0 +1,27 @@
+# lift: dangerous-triggers
+# want: pull-requests: write
+name: Check
+
+on:
+  pull_request_target:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    environment: triage
+    steps:
+      - run: codex exec --sandbox read-only "Label this issue. $BODY" > label.txt
+        env:
+          BODY: ${{ github.event.pull_request.title }}
+          CODEX_API_KEY: ${{ secrets.CODEX_API_KEY }}

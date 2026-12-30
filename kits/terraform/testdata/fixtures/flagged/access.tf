@@ -49,3 +49,10 @@ resource "aws_iam_role" "release" {
   name               = "release"
   assume_role_policy = data.aws_iam_policy_document.release.json
 }
+
+resource "aws_s3_bucket_public_access_block" "invoices" {
+  bucket              = "invoices"
+  block_public_acls   = true
+  block_public_policy = true
+  ignore_public_acls  = true
+}

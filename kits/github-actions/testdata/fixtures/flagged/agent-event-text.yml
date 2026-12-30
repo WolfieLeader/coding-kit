@@ -1,0 +1,26 @@
+# want: issues: write
+name: Check
+
+on:
+  issues:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    environment: triage
+    steps:
+      - run: codex exec --sandbox read-only "Label this issue. $BODY" > label.txt
+        env:
+          BODY: ${{ github.event.issue.body }}
+          CODEX_API_KEY: ${{ secrets.CODEX_API_KEY }}

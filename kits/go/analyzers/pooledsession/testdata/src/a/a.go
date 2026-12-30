@@ -79,3 +79,49 @@ type settings struct{}
 func (settings) Exec(text string) {}
 
 func other(s settings) { s.Exec("SET app.tenant = 'a'") }
+
+// A $$ in a comment or a text opens nothing, and one that never ends hides nothing.
+func dollars(db *sql.DB) {
+	_, _ = db.Exec("-- cost in $$\nSET app.tenant = 'a'")                       // want `this SET stays`
+	_, _ = db.Exec("SELECT '$$'; SET app.tenant = 'a'")                         // want `this SET stays`
+	_, _ = db.Exec("SELECT 'a--b'; SET app.tenant = 'a'")                       // want `this SET stays`
+	_, _ = db.Exec("SELECT a$b$ FROM c; SET app.tenant = 'a'")                  // want `this SET stays`
+	_, _ = db.Exec("/* it's */ SET app.tenant = 'a'")                           // want `this SET stays`
+	_, _ = db.Exec("SELECT E'it\\'s'; SET app.tenant = 'a'")                    // want `this SET stays`
+	_, _ = db.Exec("DO $$ -- it's\nBEGIN; SET app.tenant = 'a'; END $$")        // the function's own
+	_, _ = db.Exec("DO $body$ BEGIN; SET a.b = '$$'; END $body$; SELECT 1")     // the same
+	_, _ = db.Exec("SELECT '-- '; SELECT 'x; SET a.b = 1'")                     // a text
+	_, _ = db.Exec(`SELECT "a'b"; SELECT 'SET'; SELECT "; SET a.b = 1" FROM c`) // a name
+}
+
+func casts(ctx context.Context, tx pgx.Tx, id string) {
+	_, _ = tx.Exec(ctx, "SELECT set_config('app.tenant', $1, false::bool)", id)        // want `this set_config`
+	_, _ = tx.Exec(ctx, "SELECT set_config('app.tenant', $1, 'false' :: boolean)", id) // want `this set_config`
+	_, _ = tx.Exec(ctx, "SELECT set_config('app.tenant', $1, true::bool)", id)
+}
+
+func prepares(ctx context.Context, tx pgx.Tx) {
+	_, _ = tx.Prepare(ctx, "tenant", "SET app.tenant = 'a'") // want `this SET stays`
+	_, _ = tx.Prepare(ctx, "SET app.tenant = 'a'", "SELECT 1")
+}
+
+// A batch runs where it is sent.
+func batches(ctx context.Context, pool *pgxpool.Pool, conn *pgx.Conn, tx pgx.Tx) *pgx.Batch {
+	batch := &pgx.Batch{}
+	batch.Queue("SET app.tenant = 'a'") // want `this SET stays`
+	batch.Queue("SELECT 1")
+	_ = pool.SendBatch(ctx, batch)
+
+	var inTx pgx.Batch
+	inTx.Queue("SELECT pg_advisory_lock(1)") // want `this lock stays`
+	_ = tx.SendBatch(ctx, &inTx)
+
+	held := &pgx.Batch{}
+	held.Queue("SET app.tenant = 'a'")
+	_ = conn.SendBatch(ctx, held)
+
+	elsewhere := &pgx.Batch{}
+	elsewhere.Queue("SET app.tenant = 'a'") // another function sends it
+
+	return elsewhere
+}

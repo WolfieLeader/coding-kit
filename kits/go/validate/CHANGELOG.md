@@ -2,6 +2,19 @@
 
 All notable changes to the `validate` Go module (`github.com/WolfieLeader/coding-kit/kits/go/validate`) are documented in this file. A tag `kits/go/validate/vX.Y.Z` releases the `## X.Y.Z` section.
 
+## Unreleased
+
+### Security
+- **TOON pre-check limits:** `toon.Parse` now pre-scans input before calling `toon-go`, rejecting indentation or header brace nesting past 64 levels and tabular/keyed headers whose row expansion exceeds the map or output budget as `malformed`. It tells a list item from a key that starts with `- `, so a header after an empty table isn't taken for one of its rows.
+- **Bounded chunk failure checks:** `tooMany` now has `validator` check a large document piece by piece, each in a copy of the root. That closes OOM bypasses from panicking or comma-ok `sl.Top()`/`fl.Top()` rules, `dive,required`, `dive` on scalars, custom `SetTagName` tags, `RegisterStructValidationMapRules`, nested unexported embedded structs, and many failing fields that hold a value. A rule that a piece fails (`min`, `len` or `eq`, also in an alias or an OR, or a custom one, on a list, a list above it or a struct above it) hides no items: they count unless the whole list fails that rule too, and it is a length rule or `unique` in the tag. A tag that `validator` never reads, because map rules replace it or it is for another validator, ends no count. Valid large lists stay accepted, also under those rules, a rule that reads a sibling field, or one that indexes a whole list. The README lists the rules that can still put the count off.
+- **YAML alias keys, `!!merge` duplicates and anchor preservation:** `yaml.Parse` now clones scalar and alias mapping keys as `!!str` without mutating anchored nodes in place, rejects non-scalar keys, and normalizes all `!!merge` keys in duplicate-key detection.
+- **`Issue.Param` and OR-tag `Issue.Code` sanitization:** `Issue.Param` is now restricted to numeric/length bounds (`min`, `max`, `len`, `gt`, `gte`, `lt`, `lte`) and JSON-mapped cross-field targets, omitting server literals (`eq`, `ne`, `oneof`, etc.) and hidden Go field names. OR-tag `Issue.Code` strips `=...` suffixes so tag literals and Go field names are not leaked, also when a literal has a `|` of its own (`0x7C`). Where no struct tag shows the rule, as with `RegisterStructValidationMapRules`, the code ends at the first rule that has a parameter.
+
+### Fixed
+- **`Decode` nil body:** `Decode` now returns 400 `(body) malformed` instead of panicking when `r.Body == nil`.
+- **Anonymous struct paths and dotted map keys:** `Parse` now preserves field paths on anonymous top-level structs and parses bracketed map keys containing `.` or `]` accurately so `covered()` deduplicates presence and rule errors cleanly.
+- **XML whitespace string lists and `json:",string"`:** `ParseXML` now preserves a lone whitespace-only element as a string item for string slices (while still treating pretty-printed whitespace-only elements as empty for non-string lists), and honors the `json:",string"` tag option.
+
 ## 0.5.0
 
 **No change to the code.** This is 0.4.1 under the version that all of `coding-kit` now has, so there is no need to hurry.

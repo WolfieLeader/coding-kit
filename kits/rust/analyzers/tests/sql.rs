@@ -511,6 +511,12 @@ fn passes_a_function_whose_name_says_every_row() {
         ("clear_expired_sessions", "conn: &mut PgConnection", &[2, 3]),
         ("clear", "conn: &mut PgConnection", &[2, 3]),
         ("remove", "conn: &mut PgConnection", &[2, 3]),
+        ("truncate_events", "conn: &mut PgConnection", &[]),
+        ("purge_cache", "tx: &mut Transaction<'_, Sqlite>", &[]),
+        ("wipe_index", "&self", &[]),
+        // "empty" can describe a field condition (e.g. handle_empty_name), not wiping the table.
+        ("handle_empty_name", "conn: &mut PgConnection", &[2, 3]),
+        ("empty_queue", "conn: &mut PgConnection", &[2, 3]),
     ] {
         let code = format!(
             "async fn {name}({parameters}) {{\nsqlx::query(\"DELETE FROM users\").execute(c);\n\
@@ -522,6 +528,80 @@ fn passes_a_function_whose_name_says_every_row() {
             "{name}({parameters})"
         );
     }
+}
+
+#[test]
+fn write_needs_where_precision_regressions() {
+    // Exact `schema_setup` directory is skipped like schema_setup.rs.
+    let setup =
+        "fn apply(conn: &mut PgConnection) { diesel::update(meta::table).set(x).execute(conn); }\n";
+    assert_eq!(
+        lines_of(
+            "crates/db/src/schema_setup/mod.rs",
+            "write-needs-where",
+            setup
+        ),
+        []
+    );
+    // Unrelated `*setup*` feature folders (e.g. account_setup) MUST NOT bypass SQL checks.
+    assert_eq!(
+        lines_of(
+            "src/account_setup/handler.rs",
+            "write-needs-where",
+            "fn apply(conn: &mut PgConnection) { sqlx::query(\"DELETE FROM users\").execute(conn); }\n"
+        ),
+        [1]
+    );
+    // Temporary-schema scratch table write.
+    assert_eq!(
+        lines(
+            "write-needs-where",
+            "async fn highlight(conn: &mut SqliteConn) {\n\
+             sqlx::query(\"DELETE FROM temp.highlights\").execute(&mut *conn).await;\n\
+             sqlx::query(\"DELETE FROM pg_temp.scratch\").execute(&mut *conn).await;\n}\n"
+        ),
+        []
+    );
+    // Forgotten WHERE before an INSERT (e.g. save_user) MUST still report.
+    assert_eq!(
+        lines(
+            "write-needs-where",
+            "async fn save_user(pool: &PgPool, user: &User) {\n\
+             sqlx::query(\"DELETE FROM users\").execute(pool).await;\n\
+             sqlx::query(\"INSERT INTO users (id) VALUES ($1)\").bind(user.id).execute(pool).await;\n}\n"
+        ),
+        [2]
+    );
+    // take_user selecting by id then unguarded DELETE MUST still report.
+    assert_eq!(
+        lines(
+            "write-needs-where",
+            "async fn take_user(pool: &PgPool, id: i64) {\n\
+             sqlx::query(\"SELECT id FROM users WHERE id = $1\").bind(id).fetch_one(pool).await;\n\
+             sqlx::query(\"DELETE FROM users\").execute(pool).await;\n}\n"
+        ),
+        [3]
+    );
+    // debug_assert_eq!(updated, 1) (compiled out in release) MUST NOT silence an unfiltered UPDATE.
+    assert_eq!(
+        lines(
+            "write-needs-where",
+            "fn update_singleton(conn: &mut PgConnection, val: &str) {\n\
+             let updated = diesel::update(settings::table).set(settings::val.eq(val)).execute(conn);\n\
+             debug_assert_eq!(updated, 1);\n}\n"
+        ),
+        [2]
+    );
+    // Post-hoc assert_eq!(updated, 1) also runs after mutating every row and MUST still report.
+    assert_eq!(
+        lines(
+            "write-needs-where",
+            "fn update_singleton(conn: &mut PgConnection, val: &str) {\n\
+             let updated = diesel::update(settings::table).set(settings::val.eq(val)).execute(conn);\n\
+             assert_eq!(updated, 1);\n}\n"
+        ),
+        [2]
+    );
 }
 
 // transaction-handle
@@ -1033,4 +1113,340 @@ fn leaves_duckdb_alone() {
     let code =
         "use duckdb::Connection;\nfn f(db: &Pool) { db.execute(\"SET threads = 4\", []); }\n";
     assert_eq!(lines("pooled-session", code), [0; 0]);
+}
+
+// query-in-loop
+
+#[test]
+fn reports_query_in_loop() {
+    for (body, want) in [
+        (
+            "for id in ids {\n    sqlx::query(\"SELECT name FROM users WHERE id = $1\").bind(id).fetch_one(pool).await?;\n}",
+            vec![3],
+        ),
+        (
+            "for id in ids {\n    sqlx::query_as::<_, User>(\"SELECT id FROM users WHERE id = $1\").bind(id).fetch_optional(pool).await?;\n}",
+            vec![3],
+        ),
+        (
+            "for id in ids {\n    sqlx::query!(\"UPDATE users SET seen = true WHERE id = $1\", id).execute(pool).await?;\n}",
+            vec![3],
+        ),
+        (
+            "for page in pages {\n    sqlx::query(\"SELECT body FROM pages WHERE id = $1\").bind(page.id).fetch_one(pool).await?;\n}",
+            vec![3],
+        ),
+        (
+            "for user in users {\n    let uid = user.id;\n    sqlx::query(\"SELECT name FROM profiles WHERE user_id = $1\").bind(uid).fetch_one(pool).await?;\n}",
+            vec![4],
+        ),
+        (
+            "for id in ids {\n    conn.execute(\"DELETE FROM jobs WHERE id = ?1\", [id])?;\n}",
+            vec![3],
+        ),
+        // Nested inner loop inside a chunked or tiny outer loop MUST still report.
+        (
+            "for chunk in ids.chunks(100) {\n    for id in chunk {\n        sqlx::query(\"DELETE FROM jobs WHERE id = $1\").bind(id).execute(pool).await?;\n    }\n}",
+            vec![4],
+        ),
+        (
+            "for table in [\"a\", \"b\"] {\n    for id in ids {\n        sqlx::query(\"SELECT name FROM users WHERE id = $1\").bind(id).fetch_one(pool).await?;\n    }\n}",
+            vec![4],
+        ),
+    ] {
+        let code = in_function(
+            "pool: &PgPool, conn: &Connection, ids: &[i64], pages: &[Page], users: &[User]",
+            body,
+        );
+        assert_eq!(lines("query-in-loop", &code), want, "{body}");
+    }
+}
+
+#[test]
+fn passes_batched_fixed_and_retry_loops() {
+    for body in [
+        "sqlx::query(\"SELECT name FROM users WHERE id = ANY($1)\").bind(ids).fetch_all(pool).await?;",
+        "for chunk in ids.chunks(500) {\n    sqlx::query(\"SELECT name FROM users WHERE id = ANY($1)\").bind(chunk).fetch_all(pool).await?;\n}",
+        "for batch in batches {\n    sqlx::query(\"INSERT INTO events (id) SELECT * FROM UNNEST($1)\").bind(batch).execute(pool).await?;\n}",
+        "for status in [\"open\", \"pending\"] {\n    sqlx::query(\"UPDATE jobs SET seen = true WHERE status = $1\").bind(status).execute(pool).await?;\n}",
+        "for id in &[1, 2, 3] {\n    sqlx::query(\"DELETE FROM jobs WHERE id = $1\").bind(id).execute(pool).await?;\n}",
+        "for i in 0..3 {\n    sqlx::query(\"DELETE FROM jobs WHERE id = $1\").bind(i).execute(pool).await?;\n}",
+        "// batch inserts inside a single transaction\nfor item in items {\n    sqlx::query(\"INSERT INTO items (name) VALUES ($1)\").bind(item).execute(&mut *tx).await?;\n}",
+        "for _ in 0..3 {\n    match sqlx::query(\"SELECT name FROM users WHERE id = $1\").bind(id).fetch_one(pool).await {\n        Ok(row) => return Ok(()),\n        Err(_) => continue,\n    }\n}",
+        // Job poller, keyset pagination, batched DELETE ... LIMIT, channel worker, and loop-independent query.
+        "loop {\n    let job = sqlx::query(\"SELECT id FROM jobs ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED\").fetch_optional(pool).await?;\n    if job.is_none() { break; }\n}",
+        "while let Some(cursor) = next_cursor {\n    let rows = sqlx::query(\"SELECT id FROM events WHERE id > $1 ORDER BY id LIMIT 100\").bind(cursor).fetch_all(pool).await?;\n    next_cursor = rows.last().map(|r| r.id);\n}",
+        "loop {\n    let done = sqlx::query(\"DELETE FROM expired WHERE id IN (SELECT id FROM expired LIMIT 1000)\").execute(pool).await?;\n    if done.rows_affected() == 0 { break; }\n}",
+        "while let Some(job) = rx.recv().await {\n    sqlx::query(\"UPDATE jobs SET done = true WHERE id = $1\").bind(job.id).execute(pool).await?;\n}",
+        "for _ in 0..max_batches {\n    sqlx::query(\"DELETE FROM expired WHERE id IN (SELECT id FROM expired LIMIT 1000)\").execute(pool).await?;\n}",
+    ] {
+        let code = in_function(
+            "pool: &PgPool, tx: &mut Transaction<'_, Postgres>, ids: &[i64], items: &[&str], mut next_cursor: Option<i64>",
+            body,
+        );
+        assert_eq!(lines("query-in-loop", &code), [0; 0], "{body}");
+    }
+    let migration = "async fn run(pool: &PgPool, ids: &[i64]) {\n    for id in ids { sqlx::query(\"DELETE FROM jobs WHERE id = $1\").bind(id).execute(pool).await; }\n}\n";
+    assert_eq!(
+        lines_of("migrations/001.rs", "query-in-loop", migration),
+        [0; 0]
+    );
+}
+
+// Forms that got past a rule, and correct code that a rule refused.
+
+#[test]
+fn a_bound_value_is_no_condition() {
+    let queries = [
+        "UPDATE users SET tags = ARRAY[$1]",
+        "UPDATE users SET active = CASE WHEN $1 THEN 1 ELSE 0 END",
+        "UPDATE users SET active = NOT $1",
+        "UPDATE users SET name = coalesce($1, name), age = age % ?",
+    ];
+    check_queries("write-needs-where", &queries, &[2]);
+    check_queries(
+        "write-needs-where",
+        &["UPDATE users SET active = CASE WHEN $1 THEN 1 ELSE 0 END WHERE id = $2"],
+        &[],
+    );
+}
+
+#[test]
+fn a_type_with_arguments_hides_no_query() {
+    check(
+        "select-columns",
+        &[
+            (
+                "sqlx::query_as!(Row<i64>, \"SELECT * FROM users\").fetch_all(p);",
+                &[2],
+            ),
+            (
+                "sqlx::query_as_unchecked!(app::Row<'_, i64>, \"SELECT * FROM users WHERE id = $1\", a).fetch_one(p);",
+                &[2],
+            ),
+            (
+                "sqlx::query_as!(Row<i64>, \"SELECT id FROM users\").fetch_all(p);",
+                &[],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn reports_a_diesel_table_of_the_dsl() {
+    let glob = "use crate::schema::users::dsl::*;";
+    let named = "use crate::schema::users::dsl::users;";
+    for (uses, parameters, body, reported) in [
+        (glob, "c: C", "diesel::delete(users).execute(c)", &[3][..]),
+        (
+            named,
+            "c: C",
+            "diesel::update(users).set(active.eq(false)).execute(c)",
+            &[3],
+        ),
+        (
+            named,
+            "c: C",
+            "diesel::delete(users.filter(id.eq(a))).execute(c)",
+            &[],
+        ),
+        (
+            named,
+            "c: C",
+            "diesel::delete(users).filter(id.eq(a)).execute(c)",
+            &[],
+        ),
+        // One row that somebody has, and a query that has its filter.
+        (
+            glob,
+            "c: C, user: &User",
+            "diesel::delete(user).execute(c)",
+            &[],
+        ),
+        (
+            glob,
+            "c: C",
+            "for one in found { diesel::delete(one).execute(c); }",
+            &[],
+        ),
+        (
+            glob,
+            "c: C",
+            "let old = users.filter(a); diesel::delete(old).execute(c)",
+            &[],
+        ),
+        ("", "c: C", "diesel::delete(users).execute(c)", &[]),
+    ] {
+        let code = format!("{uses}\nfn f({parameters}) {{\n{body}\n}}\n");
+        assert_eq!(lines("write-needs-where", &code), reported, "{body}");
+    }
+}
+
+#[test]
+fn passes_a_table_that_is_filled_again() {
+    let clear = "sqlx::query(\"DELETE FROM tags\").execute(&mut *tx).await?;";
+    let add =
+        "sqlx::query(\"INSERT INTO tags (name) VALUES ($1)\").bind(tag).execute(&mut *tx).await?;";
+    let fill = format!("for tag in names {{\n{add}\n}}");
+    let owned = "for tag in names {\nsqlx::query(\"INSERT INTO tags (owner, name) VALUES ($1, $2)\").bind(user_id).bind(tag).execute(&mut *tx).await?;\n}";
+    let begin = "let mut tx = pool.begin().await?;";
+    for (parameters, body, reported) in [
+        (
+            "pool: &PgPool, names: Vec<String>",
+            format!("{begin}\n{clear}\n{fill}"),
+            &[][..],
+        ),
+        (
+            "tx: &mut Transaction<'_, Postgres>, names: &[String], seen: &Progress",
+            format!("{clear}\n{fill}"),
+            &[],
+        ),
+        (
+            "pool: &PgPool, names: Vec<String>",
+            format!(
+                "{begin}\n{clear}\nlet mut q = QueryBuilder::new(\"INSERT INTO tags (name) \");\nq.push_values(names, bind);\nq.build().execute(&mut *tx).await?;"
+            ),
+            &[],
+        ),
+        // The rows belong to one user, whose name is what the DELETE forgot.
+        (
+            "tx: &mut Transaction<'_, Postgres>, user: i64, names: &[String]",
+            format!(
+                "{clear}\nfor tag in names {{\nsqlx::query(\"INSERT INTO tags (owner, name) VALUES ($1, $2)\").bind(user).bind(tag).execute(&mut *tx).await?;\n}}"
+            ),
+            &[2],
+        ),
+        // So they do when the name goes through a variable, or a pattern takes it out of a parameter.
+        (
+            "tx: &mut Transaction<'_, Postgres>, user: &User, names: &[String]",
+            format!("{clear}\nlet user_id = user.id;\n{owned}"),
+            &[2],
+        ),
+        (
+            "tx: &mut Transaction<'_, Postgres>, user: &User, names: &[String]",
+            format!("{clear}\nlet User {{ id, .. }} = user;\nlet user_id = *id;\n{owned}"),
+            &[2],
+        ),
+        (
+            "tx: &mut Transaction<'_, Postgres>, (user_id, names): (i64, Vec<String>)",
+            format!("{clear}\n{owned}"),
+            &[2],
+        ),
+        (
+            "State(pool): State<PgPool>, Path((team, user_id)): Path<(i64, i64)>, Json(names): Json<Vec<String>>",
+            format!("{begin}\n{clear}\n{owned}"),
+            &[3],
+        ),
+        (
+            "(pool, user_id): (&PgPool, i64), names: Vec<String>",
+            format!("{begin}\n{clear}\n{owned}"),
+            &[3],
+        ),
+        (
+            "tx: &mut Transaction<'_, Postgres>, user_id: i64, names: Vec<String>",
+            format!(
+                "{clear}\nlet rows = names.iter().map(|name| (user_id, name));\nlet mut q = QueryBuilder::new(\"INSERT INTO tags (owner, name) \");\nq.push_values(rows, bind);\nq.build().execute(&mut *tx).await?;"
+            ),
+            &[2],
+        ),
+        // These rows say nothing of one user.
+        (
+            "tx: &mut Transaction<'_, Postgres>, names: &[String]",
+            format!(
+                "{clear}\nlet user_id = names.len();\nlet all = names.iter();\n{}",
+                owned.replace("in names", "in all")
+            ),
+            &[],
+        ),
+        (
+            "tx: &mut Transaction<'_, Postgres>, update: Update",
+            format!(
+                "{clear}\n{}",
+                fill.replace("in names", "in update.names")
+                    .replace("bind(tag)", "bind(tag.name)")
+            ),
+            &[],
+        ),
+        (
+            "(tx, names): (&mut Transaction<'_, Postgres>, Vec<String>)",
+            format!("{clear}\n{fill}"),
+            &[],
+        ),
+        // The DELETE takes away what the loop has just put in, or what the last turn did.
+        (
+            "tx: &mut Transaction<'_, Postgres>, names: &[String]",
+            format!("{fill}\n{clear}"),
+            &[5],
+        ),
+        (
+            "tx: &mut Transaction<'_, Postgres>, names: &[String]",
+            format!("for tag in names {{\n{clear}\n{add}\n}}"),
+            &[3],
+        ),
+        (
+            "tx: &mut Transaction<'_, Postgres>, names: Vec<String>",
+            format!(
+                "let mut q = QueryBuilder::new(\"INSERT INTO tags (name) \");\nq.push_values(names, bind);\nq.build().execute(&mut *tx).await?;\n{clear}"
+            ),
+            &[5],
+        ),
+        (
+            "pool: &PgPool, names: Vec<String>",
+            format!(
+                "loop {{\n{begin}\n{clear}\n{fill}\nif tx.commit().await.is_ok() {{ break; }}\n}}"
+            ),
+            &[],
+        ),
+        // Another request can see the empty table, and one row fills no table.
+        (
+            "pool: &PgPool, names: Vec<String>",
+            fill.replace("&mut *tx", "pool") + "\n" + &clear.replace("&mut *tx", "pool"),
+            &[5],
+        ),
+        (
+            "tx: &mut Transaction<'_, Postgres>, tag: String",
+            format!("{clear}\n{add}"),
+            &[2],
+        ),
+        (
+            "tx: &mut Transaction<'_, Postgres>, names: &[String]",
+            format!("sqlx::query(\"DELETE FROM users\").execute(&mut *tx).await?;\n{fill}"),
+            &[2],
+        ),
+        (
+            "tx: &mut Transaction<'_, Postgres>, names: &[String]",
+            format!("sqlx::query(\"UPDATE tags SET a = 1\").execute(&mut *tx).await?;\n{fill}"),
+            &[2],
+        ),
+    ] {
+        let code = in_function(parameters, &body);
+        assert_eq!(lines("write-needs-where", &code), reported, "{code}");
+    }
+}
+
+#[test]
+fn knows_a_folder_of_migrations_by_its_words() {
+    let code = "async fn f(c: C) { sqlx::query(\"DELETE FROM users\").execute(c).await; }\n";
+    for (path, reported) in [
+        ("src/db_migrations/v2.rs", &[][..]),
+        ("src/seed_data/users.rs", &[]),
+        ("src/account_setup/users.rs", &[1]),
+        ("src/immigration/users.rs", &[1]),
+    ] {
+        assert_eq!(
+            lines_of(path, "write-needs-where", code),
+            reported,
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn a_rebuild_means_every_row() {
+    for (name, reported) in [("rebuild_index", &[][..]), ("build_index", &[1])] {
+        let code = format!(
+            "async fn {name}(conn: &mut PgConnection) {{ sqlx::query(\"DELETE FROM words\").execute(conn).await; }}"
+        );
+        assert_eq!(lines("write-needs-where", &code), reported, "{name}");
+    }
 }

@@ -69,7 +69,9 @@ type session struct {
 	Role string
 }
 
-func setEnd(*jwt.Token) {}
+func setEnd(token *jwt.Token) { token.Claims = later }
+
+var later jwt.Claims
 
 func endsLater(id string, key []byte, all jwt.Claims) (string, error) {
 	_ = jwt.NewWithClaims(jwt.SigningMethodHS256, session{Role: id})
@@ -89,7 +91,7 @@ func endsLater(id string, key []byte, all jwt.Claims) (string, error) {
 	return "", nil
 }
 
-func fill(any) {}
+func fill(claims any) { _ = json.Unmarshal(nil, claims) }
 
 func claimsSetLater(key []byte, all jwt.Claims) (string, error) {
 	token := jwt.New(jwt.SigningMethodHS256)

@@ -298,6 +298,7 @@ describe("auditDiff", () => {
     "kube-linter.yaml",
     "sqlc.yaml",
     ".mcp.json",
+    ".coding-kit.json",
     ".claude/hooks/guard.sh",
     "AGENTS.md",
     "apps/web/CLAUDE.md",

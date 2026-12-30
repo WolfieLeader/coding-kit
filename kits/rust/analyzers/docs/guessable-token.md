@@ -45,7 +45,7 @@ fn wait(milliseconds: u64) -> u64 {
 
 ## Details
 
-Reports a number of `fastrand`, of a generator that isn't secure (`SmallRng`, `Pcg64`, `Xoshiro256PlusPlus` and the like) or of one that is made with `seed_from_u64`, when it ends up under a name nobody may guess: a token, a password, a secret, a key such as `api_key` or `signing_key`, a one-time code, a nonce or a session ID. The name can be a variable, a field, a key of a `json!`, or the function that returns it. The rule follows the number through the variables of a function, through `format!`, and through a function of the same file that returns it, such as `random_text()`.
+Reports a number of `fastrand`, of a generator that isn't secure (`SmallRng`, `Pcg64`, `Xoshiro256PlusPlus` and the like) of one that is made with `seed_from_u64`, or of one that is made with `from_seed` from a seed that is written in the code, when it ends up under a name nobody may guess: a token, a password, a secret, a key such as `api_key` or `signing_key`, a one-time code, a nonce or a session ID. The name can be a variable, a field, a key of a `json!`, or the function that returns it. The rule follows the number through the variables of a function, through `format!`, and through a function of the same file that returns it, such as `random_text()`.
 
 It leaves out `rand::rng()` and `rand::random()`, which are secure, and one item that is picked from a list: `let token = fastrand::choice(&tokens)` makes no new secret. It doesn't follow a value into another file, and doesn't know which generator an `impl Rng` is.
 

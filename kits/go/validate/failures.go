@@ -2,9 +2,7 @@ package validate
 
 import (
 	"reflect"
-	"slices"
-	"strconv"
-	"strings"
+	"time"
 
 	"github.com/go-playground/validator/v10"
 )
@@ -22,151 +20,152 @@ const (
 // failureSize is about what validator keeps for one failure beside its path.
 const failureSize = 300
 
-// freePath is how much of a path is not counted for the items of a field whose
-// tag has no dive: v leaves them alone, so 500,000 numbers under a long name
-// cost nothing. What is past it counts, since a rule can also dive through an
-// alias or RegisterStructValidationMapRules, which no tag shows.
+// freePath is how much of a path is not charged on deep nesting before
+// quadratic path growth counts against the failure budget.
 const freePath = 256
 
-// failures adds up the most that v could write about a value.
-type failures struct {
-	v     *validator.Validate
-	limit int
-	size  int
-	// ask makes v say which empty fields it refuses. Without it, every empty field and every item counts.
-	ask bool
-}
+// maxDigits is the most digits a number has as a map key.
+const maxDigits = 20
+
+var timeType = reflect.TypeFor[time.Time]()
 
 // tooMany reports whether v could write more than the limit about value.
+// Pass 1 adds up an upper bound without calling v. Only a large document gets
+// past it, and pass 2 has v itself check that one piece by piece (chunks.go).
 func tooMany(v *validator.Validate, value reflect.Value, documentSize int) bool {
-	f := failures{v: v, limit: max(maxFailures, failuresRatio*documentSize)}
-	f.walk(value, 0, 0)
-	if f.size <= f.limit {
+	for value.Kind() == reflect.Pointer {
+		if value.IsNil() {
+			return false
+		}
+		value = value.Elem()
+	}
+	limit := max(maxFailures, failuresRatio*documentSize)
+	if quickCost(value, 0, limit) <= limit {
 		return false
 	}
-	// Rare: a value this large is walked again, and v looks at each of its objects.
-	f.size, f.ask = 0, true
-	f.walk(value, 0, 0)
 
-	return f.size > f.limit
+	return measure(v, value, limit) > limit
 }
 
-// walk adds what v could write below value, whose own path is length long. It
-// follows the Go value and not the JSON, because v does: a type that decodes
-// itself can hold fields that have rules. An item's path counts past its first
-// free bytes.
-func (f *failures) walk(value reflect.Value, length, free int) {
-	if f.size > f.limit {
+// estimator computes a fast upper bound on the bytes validator could write for
+// a value, stopping as soon as limit is exceeded.
+type estimator struct {
+	limit int
+	size  int
+}
+
+func quickCost(value reflect.Value, length, limit int) int {
+	e := estimator{limit: limit}
+	e.walk(value, length)
+
+	return e.size
+}
+
+func (e *estimator) walk(value reflect.Value, length int) {
+	if e.size > e.limit {
 		return
 	}
 	switch value.Kind() {
 	case reflect.Pointer, reflect.Interface:
 		if !value.IsNil() {
-			f.walk(value.Elem(), length, free)
+			e.walk(value.Elem(), length)
 		}
 	case reflect.Struct:
-		f.object(value, length)
+		e.object(value, length)
 	case reflect.Slice, reflect.Array:
 		if value.Type().Elem().Kind() == reflect.Uint8 {
-			return // bytes, and not a list
+			return
 		}
 		for i := range value.Len() {
-			f.item(value.Index(i), length+len("[]")+len(strconv.Itoa(i)), free)
+			if e.size > e.limit {
+				return
+			}
+			e.item(value.Index(i), length+len("[]")+digitLen(i))
 		}
 	case reflect.Map:
-		for item := value.MapRange(); item.Next(); {
-			key := 20 // the most digits a number has
-			if item.Key().Kind() == reflect.String {
-				key = item.Key().Len()
+		for iter := value.MapRange(); iter.Next(); {
+			if e.size > e.limit {
+				return
 			}
-			f.item(item.Value(), length+len("[]")+key, free)
+			key := maxDigits
+			if iter.Key().Kind() == reflect.String {
+				key = iter.Key().Len()
+			}
+			e.size += failureSize + length + key // what a rule between keys and endkeys refuses
+			e.item(iter.Value(), length+len("[]")+key)
 		}
 	default:
 	}
 }
 
-func (f *failures) item(value reflect.Value, length, free int) {
-	f.size += max(length-free, 0)
-	f.walk(value, length, free)
+func (e *estimator) item(value reflect.Value, length int) {
+	if !isValidatedStruct(value) {
+		e.size += failureSize
+	}
+	e.size += length
+	e.walk(value, length)
 }
 
-// object adds what v could write about the fields of one object. An empty one costs a document
-// nothing to leave out, and each object without it can be a failure.
-func (f *failures) object(object reflect.Value, length int) {
-	empty := f.fields(object, "", length, nil)
-	if !f.ask {
-		for _, name := range empty {
-			f.size += failureSize + length + 1 + len(name)
-		}
-
+// object counts a failure for each field, since a filled one can fail its rule too, and one for a
+// rule of the struct itself.
+func (e *estimator) object(object reflect.Value, length int) {
+	if object.Type().ConvertibleTo(timeType) {
 		return
 	}
-	for _, name := range f.refused(object, empty) {
-		f.size += failureSize + length + len(name)
-	}
-}
-
-// refused returns the names of what v refuses about the empty fields of one object. A rule of the
-// application that reads the whole document can panic on a part of it. Then each field is asked about alone.
-func (f *failures) refused(object reflect.Value, empty []string) (names []string) {
-	defer func() {
-		if recover() != nil {
-			names = slices.DeleteFunc(empty, func(name string) bool { return !f.refusedAlone(object, name) })
-		}
-	}()
-	if object.CanAddr() {
-		object = object.Addr() // no copy
-	}
-	for _, one := range fieldErrors(f.v.StructPartial(object.Interface(), empty...)) {
-		names = append(names, one.StructNamespace())
-	}
-
-	return names
-}
-
-// refusedAlone reports whether v refuses an empty field by its tag. A rule that needs more than the field
-// panics, and may refuse it.
-func (f *failures) refusedAlone(object reflect.Value, name string) (refused bool) {
-	defer func() { refused = recover() != nil || refused }()
-	var field reflect.StructField
-	for part := range strings.SplitSeq(name, ".") {
-		object = reflect.Indirect(object)
-		field, _ = object.Type().FieldByName(part)
-		object = object.FieldByIndex(field.Index)
-	}
-
-	return f.v.Var(object.Interface(), field.Tag.Get("validate")) != nil
-}
-
-// fields walks the fields of an object and returns empty with the names of those that hold nothing.
-// The fields of a struct inside it belong to the object, as Ship.Street or, when it is embedded,
-// base.Number: v knows them by these names, and the tag of the struct says whether v looks at them.
-func (f *failures) fields(object reflect.Value, prefix string, length int, empty []string) []string {
+	e.size += failureSize + length
 	for i := range object.NumField() {
+		if e.size > e.limit {
+			return
+		}
 		field, value := object.Type().Field(i), object.Field(i)
 		if field.Anonymous && reflect.Indirect(value).Kind() == reflect.Struct {
 			value = reflect.Indirect(value)
 		} else if !field.IsExported() {
 			continue
 		}
-		name := prefix + field.Name
-		if value.IsZero() {
-			empty = append(empty, name)
-		} else {
-			f.size += length + 1 + len(name)
+		fieldLen := length + 1 + len(field.Name)
+		e.size += failureSize + fieldLen
+		if value.Kind() == reflect.Struct || !value.IsZero() || value.Kind() == reflect.Array {
+			e.walk(value, fieldLen)
 		}
-		dives := strings.Contains(string(field.Tag), "dive")
-		switch {
-		case value.Kind() == reflect.Struct:
-			empty = f.fields(value, name+".", length, empty)
-		case !value.IsZero() || (value.Kind() == reflect.Array && dives):
-			free := 0
-			if f.ask && !dives {
-				free = freePath
-			}
-			f.walk(value, length+1+len(name), free)
+	}
+}
+
+func isValidatedStruct(value reflect.Value) bool {
+	for value.Kind() == reflect.Pointer || value.Kind() == reflect.Interface {
+		if value.IsNil() {
+			return false
+		}
+		value = value.Elem()
+	}
+
+	return value.Kind() == reflect.Struct && !value.Type().ConvertibleTo(timeType)
+}
+
+// hasValidatedStruct reports whether a top-level collection reaches a struct
+// element through diveTag.
+func hasValidatedStruct(t reflect.Type, seen map[reflect.Type]bool) bool {
+	for t = t.Elem(); !seen[t]; t = t.Elem() {
+		seen[t] = true
+		switch t.Kind() {
+		case reflect.Pointer:
+		case reflect.Slice, reflect.Array, reflect.Map:
+		case reflect.Struct:
+			return !t.ConvertibleTo(timeType)
+		default:
+			return false
 		}
 	}
 
-	return empty
+	return false
+}
+
+func digitLen(n int) int {
+	d := 1
+	for n >= 10 {
+		n /= 10
+		d++
+	}
+
+	return d
 }

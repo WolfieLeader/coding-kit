@@ -42,6 +42,10 @@
 //                       with one side of an || that names no repository or owner.
 //   public-database-port  No firewall rule of AWS, Google Cloud or Azure opens the port of a database
 //                       or a message broker to every address, by itself or in a range.
+//   public-bucket       No bucket is open to everyone: by a public ACL, by a public access block that
+//                       leaves one of its settings off, by allUsers on Google Cloud, or by a public
+//                       container on Azure. One passes when the same directory makes it
+//                       a website, or when its name says public.
 // To turn a check off, remove it from CHECKS in your copy and say why beside it.
 //
 // It reads HCL with its own small reader: comments, quoted strings with their escapes and ${...}
@@ -49,7 +53,7 @@
 // code, and a suppression in a string or a heredoc is not a comment. It does not check syntax:
 // fmt and validate report a file the engine cannot read. A value is a literal when it is a
 // string with no interpolation, a number, true, false, null, or a list or object of them; it
-// evaluates nothing, so the last two checks pass over what a variable or a local holds. Archive module sources (HTTP, S3, GCS) are not checked for pins, and the h1:
+// evaluates nothing, so the last three checks pass over what a variable or a local holds. Archive module sources (HTTP, S3, GCS) are not checked for pins, and the h1:
 // count shows how many platforms a lock file covers, not which. It reads only tracked files, so
 // git add a new one first. It does not run the engine's validate, which needs init's providers:
 // the kit's quick start runs it beside this script.
@@ -69,7 +73,8 @@ type Check =
   | "inline-suppression"
   | "tofu-files"
   | "oidc-wildcard-sub"
-  | "public-database-port";
+  | "public-database-port"
+  | "public-bucket";
 
 const CHECKS: readonly Check[] = [
   "lock-file",
@@ -82,6 +87,7 @@ const CHECKS: readonly Check[] = [
   "tofu-files",
   "oidc-wildcard-sub",
   "public-database-port",
+  "public-bucket",
 ];
 
 // The registry each engine installs providers from, by its binary.
@@ -143,6 +149,12 @@ const BLOCK_LABELS: Readonly<Record<string, number>> = {
   allow: 0,
   security_rule: 0,
   oidc: 0,
+  website: 0,
+  static_website: 0,
+  binding: 0,
+  access_control_policy: 0,
+  grant: 0,
+  grantee: 0,
 };
 // What stands for a value the script cannot know: an interpolation, a reference or a function call.
 const UNKNOWN = "$";
@@ -207,6 +219,18 @@ const DATABASE_PORTS: readonly (readonly [number, string])[] = [
 // Two /1 ranges are the whole internet, and one is half of it.
 const PUBLIC_SOURCE_RE = /^(?:.*\/[01]|\*|any|internet)$/i;
 
+const BLOCK_SETTINGS = ["block_public_acls", "block_public_policy", "ignore_public_acls", "restrict_public_buckets"];
+// Anyone on the internet, and anyone with a Google account, also as READER:allUsers.
+const EVERYONE_RE = /(?:^|:)all(?:Authenticated)?Users$/;
+const OPEN_POLICY = "has a policy that lets in everyone: name who reads it, or sign a URL for each file";
+// A bucket called public_assets is public on purpose. A grant called that says nothing about its bucket.
+const PUBLIC_NAME_RE =
+  /^(?:aws_s3_bucket|google_storage_bucket|azurerm_storage_(?:account|container))\.(?!no[nt]?[_-]|.*[_-]no[nt]?[_-]public)(?:.*[_-])?public(?:[[_-]|$)/;
+// S3's own names for anyone on the internet, and anyone with an AWS account.
+const EVERYONE_URI_RE = /\/global\/(?:AllUsers|AuthenticatedUsers)$/;
+// Whoever asks decides these, so a policy with no other condition still lets in everyone.
+const LOOSE_KEYS = ["aws:securetransport", "aws:referer", "aws:useragent", "s3:tlsversion"];
+
 type Finding = {
   readonly file: string;
   readonly line: number;
@@ -222,6 +246,8 @@ type Token = {
   readonly text: string;
   // A string that interpolates: its value is not known.
   readonly template: boolean;
+  // Such a string as it is written: ${var.name}-files.
+  readonly source?: string;
 };
 
 // What a literal holds: a string, a bool, null, or a list's strings; undefined for anything else.
@@ -233,6 +259,8 @@ type Expr = {
   readonly value: Value;
   // Its tokens as written, less the blanks and the quotes: bool, or {}.
   readonly text: string;
+  // The same with its interpolations as written, so two that are alike are the same value.
+  readonly source: string;
   readonly node: JSONNode;
 };
 
@@ -258,6 +286,11 @@ type Dir = {
   provider: readonly [string, number] | undefined;
   // The local directories its module calls name.
   readonly calls: string[];
+  // The buckets that are public on purpose, and what opens a bucket.
+  readonly sites: Set<string>;
+  readonly opened: { readonly buckets: readonly string[]; readonly policy: string; readonly report: () => void }[];
+  // The policies written as data that let in everyone, by their address.
+  readonly publicPolicies: Set<string>;
 };
 
 // lex splits HCL's native syntax into tokens, counting lines from the one given.
@@ -265,8 +298,8 @@ function lex(src: string, firstLine = 1): Token[] {
   const tokens: Token[] = [];
   let i = 0;
   let line = firstLine;
-  const push = (kind: Token["kind"], text: string, at = line, template = false): void => {
-    tokens.push({ kind, line: at, text, template });
+  const push = (kind: Token["kind"], text: string, at = line, template = false, source = text): void => {
+    tokens.push({ kind, line: at, text, template, source });
   };
 
   // readText reads a quoted string from just past its opening quote to just past its closing one,
@@ -355,8 +388,9 @@ function lex(src: string, firstLine = 1): Token[] {
     if (c === '"') {
       const at = line;
       i += 1;
+      const start = i;
       const [value, template] = readText();
-      push("string", value, at, template);
+      push("string", value, at, template, template ? src.slice(start, i - 1) : value);
       continue;
     }
     HEREDOC_RE.lastIndex = i;
@@ -439,8 +473,12 @@ function readExpr(tokens: readonly Token[], start: number, line: number): [Expr,
         isPunct(range[k + 1], ":")),
   );
   const text = range.map((t) => t.text).join("");
+  const source = range
+    .map((t) => (t.kind === "string" && range.length > 1 ? `"${t.source ?? t.text}"` : (t.source ?? t.text)))
+    .join("");
+  const value = literal ? valueOf(range) : undefined;
   const [node] = parseJSON(tokens.slice(start, end), 0);
-  return [{ line: range[0]?.line ?? line, literal, value: literal ? valueOf(range) : undefined, text, node }, end];
+  return [{ line: range[0]?.line ?? line, literal, value, text, source, node }, end];
 }
 
 // valueOf reads a string, a bool, null, or a list of strings from a literal's tokens.
@@ -604,6 +642,7 @@ function jsonExpr(node: JSONNode): Expr {
         literal: !node.token.template,
         value: node.token.template ? undefined : valueOf([node.token]),
         text: node.token.text,
+        source: node.token.source ?? node.token.text,
         node,
       };
     case "array": {
@@ -614,12 +653,14 @@ function jsonExpr(node: JSONNode): Expr {
         literal: items.every((e) => e.literal),
         value: strings,
         text: items.length === 0 ? "[]" : "[...]",
+        source: "",
         node,
       };
     }
     case "object": {
       const literal = node.entries.every(([, n]) => jsonExpr(n).literal);
-      return { line: node.line, literal, value: undefined, text: node.entries.length === 0 ? "{}" : "{...}", node };
+      const text = node.entries.length === 0 ? "{}" : "{...}";
+      return { line: node.line, literal, value: undefined, text, source: "", node };
     }
   }
 }
@@ -913,6 +954,8 @@ type Statement = {
   // Everything written in it, which says whose tokens it is about.
   readonly texts: readonly string[];
   readonly claims: readonly Claim[];
+  // It allows something to everyone, whoever they are and wherever they ask from.
+  readonly isPublic: boolean;
 };
 
 // policyClaims reads the Condition of a policy's statement: an operator, then a key, then its values.
@@ -934,6 +977,21 @@ function policyClaims(condition: JSONNode | undefined): readonly Claim[] {
   });
 }
 
+// isLoose says whether the keys of a statement's conditions keep nobody out.
+function isLoose(keys: readonly string[]): boolean {
+  return keys.every((key) => LOOSE_KEYS.includes(key.toLowerCase()));
+}
+
+// conditionKeys lists the keys in the Condition of a policy's statement, and UNKNOWN for what can't be read.
+function conditionKeys(condition: JSONNode | undefined): readonly string[] {
+  if (condition === undefined) {
+    return [];
+  }
+  return condition.kind === "object"
+    ? condition.entries.flatMap(([, keys]) => (keys.kind === "object" ? keys.entries.map(([key]) => key) : [UNKNOWN]))
+    : [UNKNOWN];
+}
+
 function policyStatements(expr: Expr | undefined): readonly Statement[] {
   let policy = expr?.node;
   // A heredoc's text starts on the line after its marker.
@@ -943,13 +1001,22 @@ function policyStatements(expr: Expr | undefined): readonly Statement[] {
   }
   const statements = field(policy, "statement");
   return (statements?.kind === "array" ? statements.items : statements === undefined ? [] : [statements]).map(
-    (node) => ({
-      line: node.line,
-      effect: texts(field(node, "effect"))[0] ?? "",
-      actions: texts(field(node, "action")),
-      texts: everyText(node),
-      claims: policyClaims(field(node, "condition")),
-    }),
+    (node) => {
+      const effect = texts(field(node, "effect"))[0] ?? "";
+      const principal = field(node, "principal");
+      const condition = field(node, "condition");
+      return {
+        line: node.line,
+        effect,
+        actions: texts(field(node, "action")),
+        texts: everyText(node),
+        claims: policyClaims(condition),
+        isPublic:
+          effect === "Allow" &&
+          [...texts(principal), ...texts(field(principal, "aws"))].includes("*") &&
+          isLoose(conditionKeys(condition)),
+      };
+    },
   );
 }
 
@@ -972,6 +1039,14 @@ function documentStatements(document: Body): readonly Statement[] {
           ? [{ name: test === UNKNOWN ? UNKNOWN : name, values: texts(values?.node), line: values?.line ?? line }]
           : [];
       }),
+      isPublic:
+        ["", "Allow"].includes(setting(body, "effect")) &&
+        parts(body, "principals").some(
+          (principals) =>
+            ["*", "AWS"].includes(setting(principals.body, "type")) &&
+            settings(principals.body, "identifiers").includes("*"),
+        ) &&
+        isLoose(conditions.map((condition) => setting(condition.body, "variable"))),
     };
   });
 }
@@ -1240,6 +1315,122 @@ function exposure(add: Add, file: string, block: Block): void {
   }
 }
 
+// reference returns what an attribute takes, also of "${aws_s3_bucket.site.id}".
+function reference(body: Body, name: string): string {
+  const text = body.attrs.get(name)?.source ?? "";
+  return /^\$\{([^{}]*)\}$/.exec(text)?.[1]?.trim() ?? text;
+}
+
+// bucketRef returns the bucket that an attribute names: aws_s3_bucket.site for aws_s3_bucket.site.id, with the key of
+// this["site"], and what comes from elsewhere without its last word: module.s3.site_bucket for module.s3.site_bucket_id.
+// each.key is another name in each block, so it needs what the block goes through, and is "" without it.
+function bucketRef(body: Body, name: string): string {
+  const text = reference(body, name);
+  const resource = /^(?:data\.)?[a-z]+_\w+\.[\w-]+(?:\[(?:\d+|"[^"$%]*")\])?/.exec(text)?.[0];
+  if (resource !== undefined) {
+    return resource;
+  }
+  const bucket = text.replace(/[._](?:arn|id|name)$/, "");
+  const [, repeats] = /\b(each|count)\./.exec(text) ?? [];
+  if (repeats === undefined) {
+    return bucket;
+  }
+  const through = reference(body, repeats === "each" ? "for_each" : "count");
+  return through === "" ? "" : `${bucket} of ${through}`;
+}
+
+// isSameBucket compares two of these. this[each.key], which has lost its key, and this can be any of the set.
+function isSameBucket(one: string, other: string): boolean {
+  return one === other || one.startsWith(`${other}[`) || other.startsWith(`${one}[`);
+}
+
+// policyRef returns the policy written as data that an attribute takes, or "".
+function policyRef(body: Body): string {
+  const text = reference(body, "policy") || reference(body, "policy_data");
+  return /^data\.(?:aws_iam_policy_document|google_iam_policy)\.[\w-]+/.exec(text)?.[0] ?? "";
+}
+
+// openTo says how a resource opens a bucket to everyone, or "" when it doesn't.
+function openTo(type: string, body: Body): string {
+  if (/^aws_s3_(?:bucket|account)_public_access_block$/.test(type)) {
+    const off = BLOCK_SETTINGS.filter((name) => ["", "false"].includes(setting(body, name)));
+    return off.length > 0 ? `leaves ${off.join(", ")} off, which S3 has on by default: set all four to true` : "";
+  }
+  if (/^aws_s3_(?:bucket|bucket_acl|bucket_policy|object|bucket_object|object_copy)$/.test(type)) {
+    const acl = setting(body, "acl");
+    const grants = [body, ...parts(body, "access_control_policy").map((policy) => policy.body)].flatMap((owner) =>
+      parts(owner, "grant").flatMap((grant) => [grant, ...parts(grant.body, "grantee")]),
+    );
+    if (/^(?:public-|authenticated-read$)/.test(acl)) {
+      return `has the ACL ${acl}: remove it, and sign a URL for each file`;
+    }
+    if (grants.some((grant) => EVERYONE_URI_RE.test(setting(grant.body, "uri")))) {
+      return "grants everyone access: remove the grant, and sign a URL for each file";
+    }
+    return policyStatements(body.attrs.get("policy")).some((statement) => statement.isPublic) ? OPEN_POLICY : "";
+  }
+  if (type.startsWith("google_storage_")) {
+    const named = settings(body, "member", "members", "entity", "role_entity").find((text) => EVERYONE_RE.test(text));
+    const everyone =
+      named ?? settings(body, "predefined_acl").find((text) => /^(?:public|authenticatedRead$)/.test(text));
+    return everyone === undefined
+      ? ""
+      : `lets in ${everyone}: name the service account that reads it, or sign a URL for each file`;
+  }
+  if (type === "azurerm_storage_account" && setting(body, "allow_nested_items_to_be_public") === "true") {
+    return "lets a container be public: set allow_nested_items_to_be_public = false";
+  }
+  const access = type === "azurerm_storage_container" ? setting(body, "container_access_type") : "";
+  return /^(?:blob|container)$/.test(access)
+    ? `has ${access} access: make it private, and sign a URL for each file`
+    : "";
+}
+
+// publicBucket notes what opens a bucket, which bucket is a website, and which policy lets in everyone. All of them
+// can be in any file of the directory.
+function publicBucket(add: Add, file: string, { type: kind, labels, line, body }: Block, dir: Dir): void {
+  const [type = "", name = ""] = labels;
+  const own = `${type}.${name}`;
+  if (kind === "data") {
+    const members = parts(body, "binding").flatMap((binding) => settings(binding.body, "members"));
+    if (
+      type === "aws_iam_policy_document"
+        ? documentStatements(body).some((statement) => statement.isPublic)
+        : type === "google_iam_policy" && members.some((member) => EVERYONE_RE.test(member))
+    ) {
+      dir.publicPolicies.add(`data.${own}`);
+    }
+    return;
+  }
+  const isSite = parts(body, "website").length > 0;
+  // Others can ask for it by its name: local.site_name.
+  const sites = isSite ? [own, bucketRef(body, type === "aws_s3_bucket" ? "bucket" : "name")] : [];
+  if (type === "aws_s3_bucket_website_configuration") {
+    sites.push(bucketRef(body, "bucket"));
+  } else if (type === "google_compute_backend_bucket") {
+    sites.push(bucketRef(body, "bucket_name"));
+  }
+  for (const site of sites.filter((name) => name !== "")) {
+    dir.sites.add(site);
+  }
+  // A policy written as data can stand in a file that comes later.
+  const policy = /^(?:aws_s3_bucket|aws_s3_bucket_policy|google_storage_bucket_iam_policy)$/.test(type)
+    ? policyRef(body)
+    : "";
+  const how = openTo(type, body);
+  const buckets = [own, bucketRef(body, "bucket")];
+  // A container has the name of its account in front of its own. A website on Azure opens neither: its own container
+  // $web is public with allow_nested_items_to_be_public = false too.
+  const names = [...buckets, bucketRef(body, "storage_account_id"), bucketRef(body, "storage_account_name")];
+  if ((how !== "" || policy !== "") && !names.some((bucket) => PUBLIC_NAME_RE.test(bucket))) {
+    dir.opened.push({
+      buckets,
+      policy: how === "" ? policy : "",
+      report: () => add("public-bucket", file, line, `${own} ${how || OPEN_POLICY}`),
+    });
+  }
+}
+
 // configuration runs the checks of one configuration file's blocks, and adds what it finds about
 // its directory to dir.
 function configuration(add: Add, file: string, body: Body, dir: Dir): void {
@@ -1264,6 +1455,7 @@ function configuration(add: Add, file: string, body: Body, dir: Dir): void {
       case "ephemeral":
         dir.needsProviders ||= !(block.labels[0] ?? "").startsWith("terraform_");
         exposure(add, file, block);
+        publicBucket(add, file, block, dir);
         break;
       default:
         break;
@@ -1445,6 +1637,9 @@ function main(): void {
         needsProviders: false,
         provider: undefined,
         calls: [],
+        sites: new Set<string>(),
+        opened: [],
+        publicPolicies: new Set<string>(),
       };
       dirs.set(dirname(file), dir);
       configuration(add, file, json ? parseJSONConfig(src) : parseHCL(tokens), dir);
@@ -1453,6 +1648,14 @@ function main(): void {
 
   const called = new Set([...dirs.values()].flatMap((dir) => dir.calls));
   for (const [name, dir] of dirs) {
+    for (const { buckets, policy, report } of dir.opened) {
+      if (
+        !buckets.some((bucket) => [...dir.sites].some((site) => bucket !== "" && isSameBucket(bucket, site))) &&
+        (policy === "" || dir.publicPolicies.has(policy))
+      ) {
+        report();
+      }
+    }
     if (dir.backend === "") {
       if (dir.provider !== undefined && !called.has(name) && !TRIAL_DIR_RE.test(name)) {
         add(

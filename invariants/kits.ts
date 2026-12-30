@@ -14,7 +14,7 @@ const TYPESCRIPT_CONFIG = {
   style: "plain",
   schema: "zod",
   server: "hono",
-  rules: { "coding-kit/no-pooled-session-state": "error" },
+  rules: { "coding-kit/no-pooled-session-state": "error", "coding-kit/no-query-in-loop": "error" },
 };
 
 type Output = { readonly stdout: string; readonly stderr: string; readonly code?: number | string };
@@ -187,11 +187,11 @@ export async function blood(dir: string): Promise<Found[]> {
   for (const part of ["package.blood", "package.lock"])
     cpSync(join(KITS, "blood/testdata/fixtures/flagged", part), join(dir, part));
   cpSync(join(KITS, "blood/blood-lint.json"), join(dir, "blood-lint.json"));
-  await Promise.all([
-    exec("blood", ["pkg", "fetch"], { cwd: kit }).then(
-      async () => await exec("blood", ["build", "coding_kit.main", "-o", "coding-kit"], { cwd: kit }),
+  const [, { stderr }] = await Promise.all([
+    exec("blood", ["pkg", "fetch"], { cwd: kit }).then(async () =>
+      exec("blood", ["build", "coding_kit.main", "-o", "coding-kit"], { cwd: kit }),
     ),
-    exec("blood", ["pkg", "fetch"], { cwd: dir }),
+    exec("blood", ["pkg", "fetch"], { cwd: dir }).then(async () => report("blood", ["check", "--all-errors"], dir)),
   ]);
   const found = (rule: string, file: string, line: string): Found => ({
     rule,
@@ -201,7 +201,6 @@ export async function blood(dir: string): Promise<Found[]> {
   });
 
   const refused: Found[] = [];
-  const { stderr } = await report("blood", ["check", "--all-errors"], dir);
   for (const [, file = "", line = ""] of stderr.matchAll(/^ --> (.+\.blood):(\d+):\d+$/gm))
     refused.push(found("blood check", file, line));
   for (const file of new Set(refused.map((one) => one.file))) rmSync(join(dir, file));
