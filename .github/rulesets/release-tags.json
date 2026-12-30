@@ -11,6 +11,9 @@
         "refs/tags/kits/blood/v*",
         "refs/tags/kits/python/analyzers/v*",
         "refs/tags/kits/rust/analyzers/v*",
+        "refs/tags/kits/swift/analyzers/v*",
+        "refs/tags/kits/kotlin/analyzers/v*",
+        "refs/tags/kits/csharp/analyzers/v*",
         "refs/tags/go/*/v*"
       ]
     }

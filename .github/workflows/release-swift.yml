@@ -1,0 +1,234 @@
+name: Release Swift analyzers
+
+# A maintainer runs it by hand on main, and it releases `coding-kit-swift`, the Swift analyzers in
+# `kits/swift/analyzers`, at the version in `Sources/CodingKitSwift/CLI.swift`, which `--version` prints.
+# Swift has no registry for programs, so the GitHub Release with the built files is the release.
+# - `verify` refuses a version whose tag exists or whose changelog has no `## X.Y.Z` notes, then runs the Swift
+#   analyzers' part of `pnpm verify --full`, with zero secrets and no cache.
+# - `build` builds the program for Linux on x86-64 and for macOS on Apple silicon, where it runs the tests too: a pull
+#   request runs them on Linux only. Then it runs what it packed.
+# - `release` writes the GitHub Release `coding-kit-swift@vX.Y.Z` from those notes, with both files and their
+#   `SHA256SUMS`, which creates the tag `kits/swift/analyzers/vX.Y.Z`. It is never marked Latest: the npm package keeps
+#   it.
+# GitHub lets no workflow token make a release whose commit has other workflow files than main has now. When `release`
+# fails for that, nothing is out yet: run the workflow again on main.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-swift-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    name: Verify the analyzers
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Refuse any ref but main
+        run: |
+          if [ "${GITHUB_REF:-}" != "refs/heads/main" ]; then
+            echo "::error::Refusing to release from ${GITHUB_REF:-an unknown ref}: run this workflow on main."
+            exit 1
+          fi
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install pinned tools (fresh checksum-verified download)
+        run: |
+          PREFIX="$RUNNER_TEMP/tools" sh kits/repo/tools/ubuntu.sh
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+      - name: Install the Swift release the Swift kit decides for
+        run: |
+          PREFIX="$RUNNER_TEMP/swift" sh kits/swift/scripts/install-swift.sh
+          echo "$RUNNER_TEMP/swift/bin" >> "$GITHUB_PATH"
+      - name: Read the version, and check that it has changelog notes
+        id: version
+        run: |
+          version=$(sed -n 's/^ *public static let version = "\(.*\)"$/\1/p' kits/swift/analyzers/Sources/CodingKitSwift/CLI.swift)
+          node .github/scripts/release-notes.ts "kits/swift/analyzers/v$version" > "$RUNNER_TEMP/notes.md"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Refuse a version that is already released
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # For a tag that exists GitHub ignores the release's target, so the release would name another commit.
+          existing=$(git ls-remote --tags origin "refs/tags/kits/swift/analyzers/v$VERSION")
+          if [ -n "$existing" ]; then
+            echo "::error::The tag kits/swift/analyzers/v$VERSION already exists."
+            exit 1
+          fi
+      - name: Run this part of the full offline verification
+        run: node --run verify:full -- --part=swift-analyzers
+      - name: Check for a clean worktree
+        if: always() && !cancelled()
+        run: test -z "$(git status --porcelain)" || { git status --porcelain; exit 1; }
+      - name: Upload release notes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coding-kit-swift-release-notes
+          path: ${{ runner.temp }}/notes.md
+          if-no-files-found: error
+          retention-days: 30 # As long as GitHub can run a failed job again.
+
+  build:
+    name: Build for ${{ matrix.platform }}
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        include:
+          - { platform: linux-x86_64, runner: ubuntu-24.04 }
+          - { platform: macos-arm64, runner: macos-26 }
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Swift release the Swift kit decides for
+        run: |
+          PREFIX="$RUNNER_TEMP/swift" sh kits/swift/scripts/install-swift.sh
+          bin="$RUNNER_TEMP/swift/bin"
+          if [ "$RUNNER_OS" = macOS ]; then
+            # The runner's Xcode has an older Swift. This is the toolchain of swift.org, which goes into the home folder.
+            bin=$(find "$HOME/Library/Developer/Toolchains" -name 'swift-*-RELEASE.xctoolchain' -print)/usr/bin
+          fi
+          "$bin/swift" --version
+          echo "$bin" >> "$GITHUB_PATH"
+      - name: Build the program
+        run: |
+          cd kits/swift/analyzers
+          build=(swift build -c release --product coding-kit-swift --force-resolved-versions)
+          if [ "$RUNNER_OS" = macOS ]; then
+            swift test --force-resolved-versions
+          else
+            # macOS has the libraries of Swift. A Linux without a toolchain doesn't, so they go into the program.
+            build+=(--static-swift-stdlib)
+          fi
+          "${build[@]}"
+          bin=$("${build[@]}" --show-bin-path)
+          mkdir "$RUNNER_TEMP/dist"
+          tar -czf "$RUNNER_TEMP/dist/coding-kit-swift-$VERSION-$PLATFORM.tar.gz" \
+            -C "$bin" coding-kit-swift -C "$GITHUB_WORKSPACE" LICENSE
+      - name: Smoke-test the exact release file
+        run: |
+          mkdir "$RUNNER_TEMP/smoke" "$RUNNER_TEMP/code"
+          tar -xzf "$RUNNER_TEMP/dist/coding-kit-swift-$VERSION-$PLATFORM.tar.gz" -C "$RUNNER_TEMP/smoke"
+          kit="$RUNNER_TEMP/smoke/coding-kit-swift"
+          cd "$RUNNER_TEMP/code"
+          "$kit" --help > /dev/null
+          said=$("$kit" --version)
+          if [ "$said" != "coding-kit-swift $VERSION" ]; then
+            echo "::error::The program of $VERSION says that it is $said."
+            exit 1
+          fi
+          printf 'let resetToken = SymmetricKey(size: .bits256)\n' > good.swift
+          "$kit" good.swift
+          printf 'let resetToken = String(drand48())\n' > bad.swift
+          status=0
+          found=$("$kit" bad.swift) || status=$?
+          if [ "$status" -ne 1 ] || [[ "$found" != *guessable-token* ]]; then
+            echo "::error::The program missed a guessable token (exit code $status): $found"
+            exit 1
+          fi
+      - name: Upload the program
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coding-kit-swift-${{ matrix.platform }}
+          path: ${{ runner.temp }}/dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 30 # As long as GitHub can run a failed job again.
+
+  release:
+    name: Write GitHub Release from changelog
+    needs: [verify, build]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # Required to create the tag, and to create or edit its GitHub Release.
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - name: Download release notes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coding-kit-swift-release-notes
+          path: ${{ runner.temp }}/notes
+      - name: Download the program for Linux
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coding-kit-swift-linux-x86_64
+          path: ${{ runner.temp }}/dist
+      - name: Download the program for macOS
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coding-kit-swift-macos-arm64
+          path: ${{ runner.temp }}/dist
+      - name: Check the files, and write their checksums
+        run: |
+          cd "$RUNNER_TEMP/dist"
+          built=("coding-kit-swift-$VERSION-linux-x86_64.tar.gz" "coding-kit-swift-$VERSION-macos-arm64.tar.gz")
+          # The next step attaches every file in this folder.
+          found=$(find . -mindepth 1 -print | LC_ALL=C sort)
+          if [ "$found" != "$(printf './%s\n' "${built[@]}")" ]; then
+            echo "::error::Expected exactly ${built[*]}, found: ${found//$'\n'/ }"
+            exit 1
+          fi
+          shasum -a 256 "${built[@]}" > SHA256SUMS
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="kits/swift/analyzers/v$VERSION"
+          files=("$RUNNER_TEMP"/dist/*)
+          args=(--target "$GITHUB_SHA" --latest=false --title "coding-kit-swift@v$VERSION" --notes-file "$RUNNER_TEMP/notes/notes.md")
+          if [[ "${VERSION%%+*}" == *-* ]]; then
+            args+=(--prerelease)
+          fi
+          tag_commit() { gh api "repos/$GH_REPO/commits/tags/$tag" --jq .sha; }
+          refuse_unless_tested() {
+            if [ "$1" != "$GITHUB_SHA" ]; then
+              echo "::error::The tag $tag is at $1, not at the tested commit $GITHUB_SHA."
+              exit 1
+            fi
+          }
+          # For a tag that exists GitHub ignores the target, and somebody may have pushed one since the first job.
+          if found=$(tag_commit 2> "$RUNNER_TEMP/tag.log"); then
+            refuse_unless_tested "$found"
+          elif ! grep -qE 'HTTP (404|422)' "$RUNNER_TEMP/tag.log"; then
+            cat "$RUNNER_TEMP/tag.log"
+            echo "::error::GitHub didn't say whether it has the tag $tag."
+            exit 1
+          fi
+          # A re-run edits the release it already made instead of failing. A new one is a draft until it has its files.
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release edit "$tag" "${args[@]}"
+            gh release upload "$tag" --clobber "${files[@]}"
+          else
+            gh release create "$tag" "${args[@]}" "${files[@]}"
+          fi
+          # Asked again, because a tag can also come between the first answer and the release.
+          found=$(tag_commit)
+          refuse_unless_tested "$found"

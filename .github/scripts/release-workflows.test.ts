@@ -24,7 +24,7 @@ import { selectSteps, VERIFY_PARTS } from "./verify.ts";
 // that.
 // The `--push` of a `docker build` can be on a later line of its step.
 const PUBLISH =
-  /\b(?:npm|pnpm|yarn) publish\b|\bcargo publish\b|\buv publish\b|\btwine upload\b|\bpypa\/gh-action-pypi-publish@|\brust-lang\/crates-io-auth-action@|\bdocker push\b|\bdocker\/build-push-action@|\bdocker (?:buildx )?build\b(?:(?!\n *- )[^])*? --push\b|\bgh release (?:create|edit)\b|proxy\.golang\.org/;
+  /\b(?:npm|pnpm|yarn) publish\b|\bcargo publish\b|\buv publish\b|\btwine upload\b|\bpypa\/gh-action-pypi-publish@|\brust-lang\/crates-io-auth-action@|\bdotnet nuget push\b|\bNuGet\/login@|\bdocker push\b|\bdocker\/build-push-action@|\bdocker (?:buildx )?build\b(?:(?!\n *- )[^])*? --push\b|\bgh release (?:create|edit)\b|proxy\.golang\.org/;
 
 /** What stands at the given indent of the `on:` block, in order: the name of an event, or a line that has no plain one. */
 function triggerKeys(lines: readonly string[], indent: number): string[] {
@@ -130,9 +130,12 @@ describe("release workflows", () => {
     expect(tags).toEqual([
       "v$VERSION",
       "kits/blood/v$VERSION",
+      "kits/csharp/analyzers/v$VERSION",
       "$MODULE/v$VERSION",
+      "kits/kotlin/analyzers/v$VERSION",
       "kits/python/analyzers/v$VERSION",
       "kits/rust/analyzers/v$VERSION",
+      "kits/swift/analyzers/v$VERSION",
     ]);
     const refs = tags.flatMap((tag) =>
       goModuleChoices().map((dir) => `refs/tags/${tag.replace("$MODULE", dir).replace("$VERSION", "1.1.1")}`),
@@ -175,6 +178,7 @@ describe("release workflows", () => {
 
   it.each([
     ["publish.yml", "verify # every part of it"],
+    ["release-csharp.yml", "verify"],
     ["release-python.yml", "verify"],
     ["release-rust.yml", "verify"],
   ])("%s publishes only after the verification passed, and writes the release only after that", (file, first) => {
@@ -189,17 +193,36 @@ describe("release workflows", () => {
     }
   });
 
-  // A check that is skipped, or may fail, leaves its job green. This holds the scan and the inspection too.
-  it.each(["release-python.yml", "release-rust.yml"])("%s skips no step, and lets none fail", (file) => {
-    const text = readFileSync(join(root, ".github/workflows", file), "utf8");
-    expect(text.match(/^ {6,}(?:- )?if:.*$/gm)).toEqual(["        if: always() && !cancelled()"]);
-    expect(text).not.toContain("continue-on-error");
+  // Neither has a registry, so the GitHub Release is what publishes them.
+  it.each([
+    ["release-swift.yml", { build: "verify", release: "[verify, build]" }],
+    ["release-kotlin.yml", { release: "verify" }],
+  ])("%s writes the release only after every other job passed", (file, needs) => {
+    expect(readJob(file, "verify").ids).toEqual(["verify", ...Object.keys(needs)]);
+    for (const [id, needed] of Object.entries(needs)) {
+      const { text } = readJob(file, id);
+      expect(text).toContain(`\n    needs: ${needed}\n`);
+      expect(text.match(/^ {4}if:.*$/gm)).toEqual([ON_MAIN]);
+    }
   });
 
-  // `publish.yml` runs every part, and these two only the one of their own package.
+  // A check that is skipped, or may fail, leaves its job green. This holds the scan and the inspection too.
+  it.each(["release-csharp.yml", "release-kotlin.yml", "release-python.yml", "release-rust.yml", "release-swift.yml"])(
+    "%s skips no step, and lets none fail",
+    (file) => {
+      const text = readFileSync(join(root, ".github/workflows", file), "utf8");
+      expect(text.match(/^ {6,}(?:- )?if:.*$/gm)).toEqual(["        if: always() && !cancelled()"]);
+      expect(text).not.toContain("continue-on-error");
+    },
+  );
+
+  // `publish.yml` runs every part, and these only the one of their own package.
   it.each([
+    ["release-csharp.yml", "csharp-analyzers"],
+    ["release-kotlin.yml", "kotlin-analyzers"],
     ["release-python.yml", "python-analyzers"],
     ["release-rust.yml", "rust-analyzers"],
+    ["release-swift.yml", "swift-analyzers"],
   ])("%s runs the part %s of the verification, and leaves no change behind", (file, part) => {
     expect(VERIFY_PARTS).toContain(part);
     const steps = readJob(file, "verify").text.split("\n      - ");
@@ -213,6 +236,47 @@ describe("release workflows", () => {
     expect(steps[run + 1]).toBe(clean);
   });
 
+  // The release has to be built with what a pull request was tested with.
+  it.each([
+    ["release-csharp.yml", "verify", "Install the .NET SDK the C# kit decides for"],
+    ["release-csharp.yml", "publish", "Install the .NET SDK the C# kit decides for"],
+    ["release-kotlin.yml", "verify", "Install the JDK and the Gradle release the Kotlin kit decides for"],
+    ["release-swift.yml", "verify", "Install the Swift release the Swift kit decides for"],
+  ])("%s installs in %s the toolchain that kit.yml tests with", (file, job, name) => {
+    const install = (workflow: string, id: string) =>
+      readJob(workflow, id)
+        .text.split("\n      - ")
+        .find((step) => step.startsWith(`name: ${name}\n`))
+        ?.trimEnd()
+        // Each part has a folder of its own in kit.yml, and an `if:`.
+        .replaceAll(/^ {8}if: .+\n/gm, "")
+        .replaceAll("-analyzers", "");
+    expect(install("kit.yml", "verify")).toContain("/scripts/install-");
+    expect(install(file, job)).toBe(install("kit.yml", "verify"));
+  });
+
+  // GitHub can run a failed job again for 30 days, and the last one needs these files then.
+  it.each([
+    ["release-csharp.yml", ["coding-kit-csharp-release-notes", "coding-kit-csharp-package"]],
+    ["release-kotlin.yml", ["coding-kit-kotlin-release-notes", "coding-kit-kotlin-jar"]],
+    [
+      "release-swift.yml",
+      ["coding-kit-swift-release-notes", "coding-kit-swift-linux-x86_64", "coding-kit-swift-macos-arm64"],
+    ],
+  ])("%s keeps each file that its release needs", (file, names) => {
+    const text = readFileSync(join(root, ".github/workflows", file), "utf8");
+    const release = readJob(file, "release").text;
+    expect([...release.matchAll(/^ {10}name: (.+)$/gm)].map((match) => match[1])).toEqual(names);
+    const uploads = text.split(/^ {6}- /m).filter((step) => step.includes("actions/upload-artifact@"));
+    for (const step of uploads) expect(step).toMatch(/^ {10}retention-days: 30\b/m);
+    const platforms = [...text.matchAll(/^ {10}- \{ platform: ([\w-]+),/gm)].map((match) => match[1] ?? "");
+    const uploaded = uploads.flatMap((step) => {
+      const name = /^ {10}name: (.+)$/m.exec(step)?.[1] ?? "";
+      return name.includes("matrix.") ? platforms.map((one) => name.replace("${{ matrix.platform }}", one)) : [name];
+    });
+    expect(uploaded.toSorted()).toEqual(names.toSorted());
+  });
+
   // An earlier, less trusted run may have written what a cache holds. zizmor doesn't report actions/cache/restore here.
   it("restores no cache in a workflow that publishes", () => {
     const publishing = readdirSync(join(root, ".github/workflows"))
@@ -221,9 +285,12 @@ describe("release workflows", () => {
     expect(publishing.map(([file]) => file)).toEqual([
       "publish.yml",
       "release-blood.yml",
+      "release-csharp.yml",
       "release-go.yml",
+      "release-kotlin.yml",
       "release-python.yml",
       "release-rust.yml",
+      "release-swift.yml",
     ]);
     expect(publishing.filter(([, text]) => /actions\/cache|^ *cache:/m.test(text)).map(([file]) => file)).toEqual([]);
   });
@@ -244,6 +311,8 @@ describe("release workflows", () => {
   it.each([
     "uses: pypa/gh-action-pypi-publish@release/v1",
     "uses: rust-lang/crates-io-auth-action@v1",
+    "uses: NuGet/login@v1",
+    "run: dotnet nuget push dist/kit.1.2.3.nupkg --source https://api.nuget.org/v3/index.json",
     "uses: docker/build-push-action@v6",
     "run: docker push example/app",
     "run: docker build --push --tag example/app .",
@@ -645,12 +714,18 @@ const TEMPLATE = "kits/github-actions/templates/publish-npm.yml";
 const NPM = ".github/workflows/publish.yml";
 const PYTHON = ".github/workflows/release-python.yml";
 const RUST = ".github/workflows/release-rust.yml";
+const CSHARP = ".github/workflows/release-csharp.yml";
+const KOTLIN = ".github/workflows/release-kotlin.yml";
+const SWIFT = ".github/workflows/release-swift.yml";
 const RELEASES = [
   NPM,
   ".github/workflows/release-blood.yml",
+  CSHARP,
   ".github/workflows/release-go.yml",
+  KOTLIN,
   PYTHON,
   RUST,
+  SWIFT,
   TEMPLATE,
 ];
 
@@ -704,6 +779,7 @@ case "$1 $2" in
     touch "$RUNNER_TEMP/written"
     printf '%s\n' "$@"
     exit ;;
+  "release upload") printf '%s\n' "$@"; exit ;;
 esac
 [ "$*" = "api repos/example/app/commits/tags/$TAG --jq .sha" ] || exit 9
 [ -e "$RUNNER_TEMP/written" ] && BEFORE=$AFTER
@@ -777,9 +853,8 @@ describe.each(RELEASES)("%s", (workflow) => {
       const free = runStep(workflow, RELEASED, temp, env);
       expect(free.status, free.stdout + free.stderr).toBe(0);
 
-      for (const dir of ["", "kits/blood/", "kits/go/validate/", "kits/python/analyzers/", "kits/rust/analyzers/"]) {
-        git("tag", `${dir}v1.2.3`);
-      }
+      for (const dir of ["", "kits/blood/", "kits/go/validate/"]) git("tag", `${dir}v1.2.3`);
+      for (const kit of ["csharp", "kotlin", "python", "rust", "swift"]) git("tag", `kits/${kit}/analyzers/v1.2.3`);
       const taken = runStep(workflow, RELEASED, temp, env);
       expect(taken.status).toBe(1);
       expect(taken.stdout).toContain("v1.2.3 already exists");
@@ -859,6 +934,9 @@ describe.each(RELEASES)("%s", (workflow) => {
   });
 });
 
+const CSPROJ = "src/CodingKit.Analyzers/CodingKit.Analyzers.csproj";
+const CLI_SWIFT = "Sources/CodingKitSwift/CLI.swift";
+
 describe("the version of a release", () => {
   const read = "Read the version, and check that it has changelog notes";
   const newest = (dir: string) =>
@@ -867,6 +945,9 @@ describe("the version of a release", () => {
 
   it.each([
     ["publish.yml", {}, `version=${newest("kits/typescript/coding-kit")}\n`],
+    ["release-csharp.yml", {}, `version=${newest("kits/csharp/analyzers")}\n`],
+    ["release-kotlin.yml", {}, `version=${newest("kits/kotlin/analyzers")}\n`],
+    ["release-swift.yml", {}, `version=${newest("kits/swift/analyzers")}\n`],
     ["release-blood.yml", {}, `version=${newest("kits/blood")}\n`],
     [
       "release-go.yml",
@@ -956,9 +1037,12 @@ describe("the version of a release", () => {
     ["release-blood.yml", "kits/blood", "package.blood", 'Package {\n    version: "1.2.3"\n}\n'],
     ["release-python.yml", "kits/python/analyzers", "pyproject.toml", '[project]\nversion = "1.2.3"\n'],
     ["release-rust.yml", "kits/rust/analyzers", "Cargo.toml", '[package]\nversion = "1.2.3"\n'],
+    ["release-csharp.yml", "kits/csharp/analyzers", CSPROJ, "    <Version>1.2.3</Version>\n"],
+    ["release-kotlin.yml", "kits/kotlin/analyzers", "build.gradle.kts", 'version = "1.2.3"\n'],
+    ["release-swift.yml", "kits/swift/analyzers", CLI_SWIFT, '  public static let version = "1.2.3"\n'],
   ])("%s refuses a version without notes", (file, dir, manifest, content) => {
     withTemp((temp) => {
-      mkdirSync(join(temp, dir), { recursive: true });
+      mkdirSync(dirname(join(temp, dir, manifest)), { recursive: true });
       mkdirSync(join(temp, ".github/scripts"), { recursive: true });
       copyFileSync(join(root, ".github/scripts/release-notes.ts"), join(temp, ".github/scripts/release-notes.ts"));
       writeFileSync(join(temp, dir, manifest), content);
@@ -973,23 +1057,40 @@ describe("the version of a release", () => {
     });
   });
 
-  // PyPI would write the first as 1.2.3rc1, and the tag and the release would name another version.
+  // PyPI would write the first as 1.2.3rc1, and the tag and the release would name another version. NuGet drops `+build`.
   it.each([
-    ["release-python.yml", "kits/python/analyzers", "pyproject.toml", "project", "1.2.3-rc.1", 1],
-    ["release-python.yml", "kits/python/analyzers", "pyproject.toml", "project", "1.2.3+build", 1],
-    ["release-rust.yml", "kits/rust/analyzers", "Cargo.toml", "package", "1.2.3-rc.1", 0],
+    [
+      "release-python.yml",
+      "kits/python/analyzers",
+      "pyproject.toml",
+      '[project]\nversion = "@"\n',
+      "1.2.3-rc.1",
+      "PyPI",
+    ],
+    [
+      "release-python.yml",
+      "kits/python/analyzers",
+      "pyproject.toml",
+      '[project]\nversion = "@"\n',
+      "1.2.3+build",
+      "PyPI",
+    ],
+    ["release-rust.yml", "kits/rust/analyzers", "Cargo.toml", '[package]\nversion = "@"\n', "1.2.3-rc.1", undefined],
+    ["release-csharp.yml", "kits/csharp/analyzers", CSPROJ, "<Version>@</Version>\n", "1.2.3+build", "NuGet"],
+    ["release-csharp.yml", "kits/csharp/analyzers", CSPROJ, "<Version>@</Version>\n", "1.2.3-rc.1", undefined],
   ])(
-    "%s takes only a version that its registry keeps as it is: %s/%s [%s] %s",
-    (file, dir, manifest, table, version, status) => {
+    "%s takes only a version that its registry keeps as it is: %s/%s %j %s",
+    (file, dir, manifest, content, version, refusing) => {
       withTemp((temp) => {
-        mkdirSync(join(temp, dir), { recursive: true });
+        const status = refusing === undefined ? 0 : 1;
+        mkdirSync(dirname(join(temp, dir, manifest)), { recursive: true });
         mkdirSync(join(temp, ".github/scripts"), { recursive: true });
         copyFileSync(join(root, ".github/scripts/release-notes.ts"), join(temp, ".github/scripts/release-notes.ts"));
-        writeFileSync(join(temp, dir, manifest), `[${table}]\nversion = "${version}"\n`);
+        writeFileSync(join(temp, dir, manifest), content.replace("@", version));
         writeFileSync(join(temp, dir, "CHANGELOG.md"), `## ${version}\n\n- New.\n`);
         const run = runStep(`.github/workflows/${file}`, read, temp, {});
         expect(run.status, run.stdout + run.stderr).toBe(status);
-        expect(run.stdout).toContain(status === 0 ? "" : `PyPI can't serve ${version}`);
+        expect(run.stdout).toContain(refusing === undefined ? "" : `${refusing} can't serve ${version}`);
         expect(existsSync(join(temp, "output"))).toBe(status === 0);
       });
     },
@@ -1003,6 +1104,17 @@ describe("the version of a release", () => {
     const text = readFileSync(join(root, manifest), "utf8");
     expect(text).toContain(`\nname = "${name}"\n`);
     expect(text.match(/^version = "\d+\.\d+\.\d+.*"$/gm)).toHaveLength(1);
+  });
+
+  it.each([
+    [`kits/csharp/analyzers/${CSPROJ}`, "    <PackageId>coding-kit</PackageId>", /^ *<Version>.+<\/Version>$/gm],
+    ["kits/kotlin/analyzers/settings.gradle.kts", 'rootProject.name = "coding-kit-kotlin"', undefined],
+    ["kits/kotlin/analyzers/build.gradle.kts", 'group = "dev.codingkit"', /^version = ".+"$/gm],
+    [`kits/swift/analyzers/${CLI_SWIFT}`, "public enum CLI {", /^ *public static let version = ".+"$/gm],
+  ])("%s has the line %j, and one version", (manifest, line, version) => {
+    const text = readFileSync(join(root, manifest), "utf8");
+    expect(text.split("\n")).toContain(line);
+    if (version !== undefined) expect(text.match(version)).toHaveLength(1);
   });
 
   it("asks the Go proxy only after the release made the tag, with no rights", () => {
@@ -1034,6 +1146,50 @@ it("release-blood.yml runs the Blood kit's checks as a pull request does", () =>
   ).toEqual(["cd kits/blood", ...commands]);
 });
 
+/** The files of a GitHub Release, in the order of their names. */
+function releaseFiles(workflow: string, version: string): readonly string[] {
+  const built = {
+    [CSHARP]: [`coding-kit.${version}.nupkg`],
+    [KOTLIN]: [`coding-kit-kotlin-${version}.jar`],
+    [SWIFT]: [`coding-kit-swift-${version}-linux-x86_64.tar.gz`, `coding-kit-swift-${version}-macos-arm64.tar.gz`],
+  }[workflow];
+  return built === undefined ? [] : ["SHA256SUMS", ...built];
+}
+
+describe.each([CSHARP, KOTLIN, SWIFT])("%s", (workflow) => {
+  const CHECK = "Check the files, and write their checksums";
+  const built = releaseFiles(workflow, "1.2.3").slice(1);
+
+  it("checks the files right before it writes the release", () => {
+    const steps = [
+      ...(jobBlocks(readFileSync(join(root, workflow), "utf8")).get("release") ?? "").matchAll(/^ {6}- name: (.+)$/gm),
+    ].map((match) => match[1]);
+    expect(steps.slice(-2)).toEqual([CHECK, WRITE]);
+  });
+
+  it.each<[string, readonly string[], number]>([
+    ["takes the files that were built", built, 0],
+    ["refuses a missing file", built.slice(1), 1],
+    ["refuses a file beside them", [...built, "other.zip"], 1],
+    ["refuses the files of another version", releaseFiles(workflow, "1.2.4").slice(1), 1],
+  ])("%s", (_name, files, status) => {
+    withTemp((temp) => {
+      const dist = join(temp, "dist");
+      mkdirSync(dist);
+      for (const file of files) writeFileSync(join(dist, file), `${file}\n`);
+      const run = runStep(workflow, CHECK, temp, { VERSION: "1.2.3" });
+      expect(run.status, run.stdout + run.stderr).toBe(status);
+      if (status !== 0) {
+        expect(run.stdout).toContain("::error::Expected exactly ");
+        return;
+      }
+      const sums = readFileSync(join(dist, "SHA256SUMS"), "utf8").trimEnd().split("\n");
+      expect(sums.map((line) => line.replace(/^[0-9a-f]{64} {2}/, ""))).toEqual(built);
+      expect(spawnSync("shasum", ["-a", "256", "--check", "SHA256SUMS"], { cwd: dist }).status).toBe(0);
+    });
+  });
+});
+
 // The README's badges find a release by its title, and only the npm package may be the Latest one.
 it.each([
   [".github/workflows/publish.yml", "", "v", "0.4.0", "coding-kit@0.4.0"],
@@ -1060,11 +1216,21 @@ it.each([
   [PYTHON, "", "kits/python/analyzers/v", "0.1.0", "coding-kit-python@v0.1.0"],
   [RUST, "", "kits/rust/analyzers/v", "0.1.0", "coding-kit-rust@v0.1.0"],
   [RUST, "", "kits/rust/analyzers/v", "0.2.0-rc.1", "coding-kit-rust@v0.2.0-rc.1"],
+  [CSHARP, "", "kits/csharp/analyzers/v", "0.6.0", "coding-kit-csharp@v0.6.0"],
+  [CSHARP, "", "kits/csharp/analyzers/v", "0.7.0-rc.1", "coding-kit-csharp@v0.7.0-rc.1"],
+  [KOTLIN, "", "kits/kotlin/analyzers/v", "0.6.0", "coding-kit-kotlin@v0.6.0"],
+  [KOTLIN, "", "kits/kotlin/analyzers/v", "0.7.0-rc.1", "coding-kit-kotlin@v0.7.0-rc.1"],
+  [SWIFT, "", "kits/swift/analyzers/v", "0.6.0", "coding-kit-swift@v0.6.0"],
+  [SWIFT, "", "kits/swift/analyzers/v", "0.7.0-rc.1", "coding-kit-swift@v0.7.0-rc.1"],
   [TEMPLATE, "", "v", "0.4.0", "v0.4.0"],
   [TEMPLATE, "", "v", "0.5.0-rc.1", "v0.5.0-rc.1"],
 ])("%s %s releases the tag %s%s as %s, on the commit that it checked", (workflow, module, prefix, version, title) => {
   withTemp((temp) => {
     writeFileSync(join(temp, "gh"), GH, { mode: 0o755 });
+    // What a release holds beside its notes. GitHub makes one with its files, so nobody finds it without them.
+    const files = releaseFiles(workflow, version).map((file) => join(temp, "dist", file));
+    mkdirSync(join(temp, "dist"));
+    for (const file of files) writeFileSync(file, "");
     const release = (state: Record<string, string>) => {
       rmSync(join(temp, "written"), { force: true });
       const github = { TAG: `${prefix}${version}`, AFTER: "abc123", ANSWER: NO_TAG, ...state };
@@ -1091,8 +1257,9 @@ it.each([
       join(temp, workflow === TEMPLATE ? "package" : "notes", "notes.md"),
       ...(version.includes("-rc") ? ["--prerelease"] : []),
     ];
-    expect(release({ EXISTS: "1", BEFORE: "" })).toEqual(["release", "create", ...want]);
-    expect(release({ EXISTS: "0", BEFORE: "abc123" })).toEqual(["release", "edit", ...want]);
+    expect(release({ EXISTS: "1", BEFORE: "" })).toEqual(["release", "create", ...want, ...files]);
+    const upload = files.length === 0 ? [] : ["release", "upload", `${prefix}${version}`, "--clobber", ...files];
+    expect(release({ EXISTS: "0", BEFORE: "abc123" })).toEqual(["release", "edit", ...want, ...upload]);
   });
 });
 
@@ -1315,6 +1482,7 @@ describe.each([
   [TEMPLATE, ["Publish with OIDC provenance"]],
   [PYTHON, ["Publish with OIDC attestations"]],
   [RUST, ["Get a crates.io token that lives as long as this job", "Publish the crate, and build nothing"]],
+  [CSHARP, ["Get a NuGet key that lives for an hour", "Publish the package"]],
 ])("%s", (workflow, last) => {
   // The `release` job can't make the tag of a commit whose workflows differ from main's, and the registry keeps the
   // version.
@@ -1349,14 +1517,16 @@ describe.each([
   it("publishes from its own environment, with no checkout and no right that it doesn't need", () => {
     const jobs = jobBlocks(readFileSync(join(root, workflow), "utf8"));
     const publish = jobs.get("publish") ?? "";
-    const environment = { [PYTHON]: "pypi", [RUST]: "crates-io" }[workflow] ?? "npm";
+    const environment = { [PYTHON]: "pypi", [RUST]: "crates-io", [CSHARP]: "nuget" }[workflow] ?? "npm";
     expect(publish).toContain(`\n    environment: ${environment}\n`);
     const rights = /^ {4}permissions:\n((?: {6}.+\n)+) {4}env:$/m.exec(publish)?.[1]?.match(/^ {6}\S.+?(?= #|$)/gm);
-    // The template may run in a private repository, and Cargo publishes from a checkout (which needs contents: read).
-    const wanted = ["id-token: write", ...(workflow === TEMPLATE || workflow === RUST ? ["contents: read"] : [])];
+    // Cargo publishes from a checkout, and NuGet's client comes from an installer in one.
+    const checksOut = workflow === RUST || workflow === CSHARP;
+    // The template may run in a private repository, and a checkout needs `contents: read` too.
+    const wanted = ["id-token: write", ...(workflow === TEMPLATE || checksOut ? ["contents: read"] : [])];
     expect(rights?.map((right) => right.trim())).toEqual(wanted);
-    // Cargo publishes from a checkout only. That job compiles nothing, which has a test of its own below.
-    expect(publish.includes("actions/checkout@")).toBe(workflow === RUST);
+    // Neither of these two jobs compiles anything, which has a test of its own below.
+    expect(publish.includes("actions/checkout@")).toBe(checksOut);
     expect([...jobs].filter(([, job]) => job.includes("id-token: write")).map(([id]) => id)).toEqual(["publish"]);
   });
 });
@@ -1371,7 +1541,7 @@ function packFiles(temp: string, archive: string, files: Readonly<Record<string,
     else writeFileSync(path, content);
   }
   mkdirSync(dirname(join(temp, archive)), { recursive: true });
-  const [tool, flags] = archive.endsWith(".whl") ? ["zip", "-qry"] : ["tar", "-czf"];
+  const [tool, flags] = /\.(?:whl|nupkg)$/.test(archive) ? ["zip", "-qryD"] : ["tar", "-czf"];
   // By name, as a build does it: in an archive of `.` GNU tar finds no `package/README.md`, only `./package/README.md`.
   const packed = spawnSync(tool, [flags, join(temp, archive), ...readdirSync(source)], {
     cwd: source,
@@ -1387,6 +1557,7 @@ describe.each([
   [PYTHON, "dist/orders-1.2.3.tar.gz", "dist/orders-1.2.3-py3-none-any.whl"],
   [PYTHON, "dist/orders-1.2.3-py3-none-any.whl", "dist/orders-1.2.3.tar.gz"],
   [RUST, "target/package/orders-1.2.3.crate", undefined],
+  [CSHARP, "dist/orders.1.2.3.nupkg", undefined],
 ])("%s scans %s", (workflow, archive, other) => {
   // Built at run time, so that this file holds no token of its own.
   const token = ["ghp", "k9Qz7Lm2Xw4RtB8vN3cY6hJ5dF1sG0pAeUiO"].join("_");
@@ -1451,6 +1622,7 @@ describe.each([
       ],
       [PYTHON]: ["Build and smoke-test the exact release files", "Upload the wheel and the sdist"],
       [RUST]: ["Package and smoke-test the exact release crate", "Upload the packaged crate"],
+      [CSHARP]: ["Pack and smoke-test the exact release package", "Upload the package"],
     }[workflow] ?? ["Pack and smoke-test exact release tarball", "Upload packed tarball"];
     expect(at(String(pack))).toBeGreaterThan(0);
     expect(scan).toBeGreaterThan(at(String(pack)));
@@ -1732,6 +1904,155 @@ describe("the workflow that publishes to crates.io", () => {
     expect(steps).toHaveLength(auth + 2);
     expect(readFileSync(join(root, RUST), "utf8")).not.toContain("${{ secrets.");
   });
+});
+
+describe("the workflow that publishes to NuGet", () => {
+  const PACKAGE = "dist/coding-kit.1.2.3.nupkg";
+  const nuspec = (id: string, version: string) =>
+    `<package>\n  <metadata>\n    <id>${id}</id>\n    <version>${version}</version>\n    <description><id>other</id></description>\n  </metadata>\n</package>\n`;
+  const right = {
+    "_rels/.rels": "",
+    "coding-kit.nuspec": nuspec("coding-kit", "1.2.3"),
+    "README.md": "# Kit\n",
+    "analyzers/dotnet/cs/CodingKit.Analyzers.dll": "",
+    "[Content_Types].xml": "",
+    "package/services/metadata/core-properties/nuget.psmdcp": "",
+  };
+  const main = { VERSION: "1.2.3", GITHUB_REF: "refs/heads/main" };
+  const inspect = (temp: string, env: Readonly<Record<string, string>>) =>
+    runStep(CSHARP, "Inspect the package as data", temp, { ...env, GITHUB_STEP_SUMMARY: join(temp, "summary.md") });
+
+  /** Stands in for `curl`: answers with STATUS, and writes BODY to the file that `--output` names. */
+  const INDEX = String.raw`#!/bin/sh
+printf '%s\n' "$@" > "$RUNNER_TEMP/asked"
+[ -n "$STATUS" ] || { printf 000; exit 6; }
+while [ $# -gt 0 ]; do
+  [ "$1" = --output ] && printf '%s' "$BODY" > "$2"
+  shift
+done
+printf '%s' "$STATUS"
+`;
+  const versions = (...all: readonly string[]) => JSON.stringify({ versions: all });
+
+  it.each<[string, string, string, string, number, string]>([
+    ["has the version", "1.2.3", "200", versions("1.2.2", "1.2.3"), 1, "NuGet already has coding-kit 1.2.3."],
+    [
+      "has it in lower case",
+      "1.2.3-RC.1",
+      "200",
+      versions("1.2.3-rc.1"),
+      1,
+      "NuGet already has coding-kit 1.2.3-RC.1.",
+    ],
+    ["has only others that look alike", "1.2.3", "200", versions("1.2.30", "11.2.3", "1.2.3-rc.1"), 0, ""],
+    ["has no such package yet", "1.2.3", "404", "", 0, ""],
+    ["answers with no list", "1.2.3", "200", "{}", 5, ""],
+    ["answers with no JSON", "1.2.3", "200", "<html>", 5, ""],
+    ["is down", "1.2.3", "503", "", 1, "NuGet didn't say which versions of coding-kit it has (HTTP 503)."],
+    ["sends it elsewhere", "1.2.3", "301", "", 1, "NuGet didn't say which versions of coding-kit it has (HTTP 301)."],
+    ["can't be reached", "1.2.3", "", "", 1, "NuGet didn't say which versions of coding-kit it has (HTTP 000)."],
+  ])("asks NuGet for the version before it builds: it %s", (_name, version, answer, body, status, refusal) => {
+    withTemp((temp) => {
+      writeFileSync(join(temp, "curl"), INDEX, { mode: 0o755 });
+      writeFileSync(join(temp, "git"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      const run = runStep(CSHARP, RELEASED, temp, { VERSION: version, STATUS: answer, BODY: body });
+      expect(run.status, run.stdout + run.stderr).toBe(status);
+      expect(run.stdout).toContain(refusal);
+      const asked = readFileSync(join(temp, "asked"), "utf8");
+      expect(asked).toContain("--proto\n=https\n");
+      expect(asked).toContain("--tlsv1.2\n");
+      expect(asked.trimEnd().split("\n").at(-1)).toBe("https://api.nuget.org/v3-flatcontainer/coding-kit/index.json");
+    });
+  });
+
+  // MSBuild runs a package's `build/*.props` and `.targets` in each project that installs it.
+  it.each<[string, Record<string, string>, Record<string, string>, string | undefined]>([
+    ["passes the package of the version", right, main, undefined],
+    ["refuses a build file", { ...right, "build/coding-kit.props": "<Project />" }, main, "build/coding-kit.props"],
+    ["refuses a build file for all projects", { ...right, "buildTransitive/coding-kit.targets": "" }, main, "buildTr"],
+    ["refuses a script", { ...right, "tools/install.ps1": "" }, main, "tools/install.ps1"],
+    ["refuses a second analyzer", { ...right, "analyzers/dotnet/cs/Other.dll": "" }, main, "Other.dll"],
+    ["refuses a library", { ...right, "lib/netstandard2.0/CodingKit.Analyzers.dll": "" }, main, "lib/netstandard2.0"],
+    [
+      "refuses a package without its analyzers",
+      Object.fromEntries(Object.entries(right).filter(([file]) => !file.endsWith(".dll"))),
+      main,
+      "CodingKit.Analyzers.dll",
+    ],
+    [
+      "refuses another package",
+      { ...right, "coding-kit.nuspec": nuspec("other", "1.2.3") },
+      main,
+      "Unexpected package metadata: other 1.2.3",
+    ],
+    [
+      "refuses another version in the package",
+      { ...right, "coding-kit.nuspec": nuspec("coding-kit", "1.2.4") },
+      main,
+      "Unexpected package metadata: coding-kit 1.2.4",
+    ],
+    ["refuses another version than the checked one", right, { ...main, VERSION: "1.2.4" }, "Expected exactly"],
+    ["refuses a package when no version was checked", right, { ...main, VERSION: "" }, "Expected exactly"],
+    ["refuses another ref than main", right, { ...main, GITHUB_REF: "refs/heads/side" }, "Refusing to publish from"],
+  ])("%s", (_name, files, env, refusal) => {
+    withTemp((temp) => {
+      packFiles(temp, PACKAGE, files);
+      const run = inspect(temp, env);
+      expect(run.status, run.stdout + run.stderr).toBe(refusal === undefined ? 0 : 1);
+      expect(run.stdout).toContain(refusal ?? "");
+      expect(existsSync(join(temp, "summary.md"))).toBe(refusal === undefined);
+    });
+  });
+
+  it("refuses a second package beside it", () => {
+    withTemp((temp) => {
+      packFiles(temp, PACKAGE, right);
+      copyFileSync(join(temp, PACKAGE), join(temp, "dist/other.1.2.3.nupkg"));
+      const run = inspect(temp, main);
+      expect(run.status).toBe(1);
+      expect(run.stdout).toContain("Expected exactly coding-kit.1.2.3.nupkg");
+    });
+  });
+
+  it("pushes the inspected file from an empty folder", () => {
+    withTemp((temp) => {
+      writeFileSync(join(temp, "dotnet"), '#!/bin/sh\npwd\nls -A\nprintf "%s\\n" "$@"\n', { mode: 0o755 });
+      const run = runStep(CSHARP, "Publish the package", temp, { VERSION: "1.2.3", NUGET_API_KEY: "key" });
+      expect(run.status, run.stderr).toBe(0);
+      const [folder, ...said] = run.stdout.trimEnd().split("\n");
+      expect(folder).toMatch(/\/push$/);
+      expect(said).toEqual([
+        "nuget",
+        "push",
+        join(temp, "dist", "coding-kit.1.2.3.nupkg"),
+        "--api-key",
+        "key",
+        "--source",
+        "https://api.nuget.org/v3/index.json",
+      ]);
+    });
+  });
+
+  it("compiles nothing beside the key, gives it only to the last step, and stores no secret", () => {
+    const { text } = readJob("release-csharp.yml", "publish");
+    expect(text).not.toMatch(/\bdotnet (?:build|format|msbuild|pack|restore|run|test|tool)\b/);
+    const steps = text.split("\n      - ");
+    const login = steps.findIndex((step) => step.includes("\n        id: login\n"));
+    expect(steps[login]).toContain("uses: NuGet/login@");
+    expect(steps[login]).toContain("          user: ${{ vars.NUGET_USER }}");
+    expect(steps.flatMap((step, i) => (step.includes("steps.login.outputs.NUGET_API_KEY") ? [i] : []))).toEqual([
+      login + 1,
+    ]);
+    expect(steps).toHaveLength(login + 2);
+    // In the script itself it would be a part of the code that bash reads.
+    expect(steps[login + 1]).toMatch(/^ {10}NUGET_API_KEY: \$\{\{ steps\.login\.outputs\.NUGET_API_KEY \}\}$/m);
+    expect(stepScript(CSHARP, "Publish the package")).not.toContain("${{");
+    expect(readFileSync(join(root, CSHARP), "utf8")).not.toContain("secrets.");
+  });
+});
+
+it.each([KOTLIN, SWIFT])("%s has no registry, so it asks for no token and no environment", (workflow) => {
+  expect(readFileSync(join(root, workflow), "utf8")).not.toMatch(/id-token|^ {4}environment:|secrets\./m);
 });
 
 describe("the template that publishes to npm", () => {
