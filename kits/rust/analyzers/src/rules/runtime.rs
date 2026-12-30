@@ -2036,8 +2036,9 @@ impl BlockingInAsync<'_> {
         if method == "spawn" && self.is_thread_builder_chain(&call.receiver) {
             return true;
         }
-        // Rayon thread-pool offloading (`pool.spawn(|| ...)`, `pool.spawn_fifo(|| ...)`, `pool.install(|| ...)`).
-        if matches!(method.as_str(), "spawn" | "spawn_fifo" | "install")
+        // A thread pool: `pool.spawn(|| ...)`, `pool.spawn_fifo(|| ...)` and `pool.install(|| ...)` of Rayon, and
+        // `pool.run(|| ...)` of the program's own.
+        if matches!(method.as_str(), "spawn" | "spawn_fifo" | "install" | "run")
             && call
                 .args
                 .first()

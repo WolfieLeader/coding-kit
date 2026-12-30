@@ -3015,8 +3015,18 @@ fn query_uses_loop_var(expr: &Expr, loop_vars: &HashSet<String>) -> bool {
     })
 }
 
+/// Whether the file works on SQLite alone. It runs in the program itself, so a query makes no round trip.
+fn is_only_sqlite(text: &str) -> bool {
+    let text = text.to_lowercase();
+    text.contains("sqlite") && !text.contains("postgres") && !text.contains("mysql")
+}
+
 fn query_in_loop(source: &Source) -> Vec<Report> {
-    if source.is_test || is_setup(&source.path) || !source.text.contains("for ") {
+    if source.is_test
+        || is_setup(&source.path)
+        || !source.text.contains("for ")
+        || is_only_sqlite(&source.text)
+    {
         return Vec::new();
     }
     let lines: Vec<&str> = source.text.lines().collect();

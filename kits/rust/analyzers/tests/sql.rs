@@ -1186,6 +1186,14 @@ fn passes_batched_fixed_and_retry_loops() {
         );
         assert_eq!(lines("query-in-loop", &code), [0; 0], "{body}");
     }
+    // SQLite runs in the program itself, so a query in a loop makes no round trip. A file that knows another database
+    // too may send it there.
+    let local = "use sqlx::{Row, SqlitePool};\nasync fn run(pool: &SqlitePool, ids: &[i64]) {\n    for id in ids { sqlx::query(\"DELETE FROM jobs WHERE id = ?\").bind(id).execute(pool).await; }\n}\n";
+    assert_eq!(lines("query-in-loop", local), [0; 0]);
+    assert_eq!(
+        lines("query-in-loop", &format!("use sqlx::Postgres;\n{local}")),
+        [4]
+    );
     let migration = "async fn run(pool: &PgPool, ids: &[i64]) {\n    for id in ids { sqlx::query(\"DELETE FROM jobs WHERE id = $1\").bind(id).execute(pool).await; }\n}\n";
     assert_eq!(
         lines_of("migrations/001.rs", "query-in-loop", migration),

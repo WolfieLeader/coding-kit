@@ -80,4 +80,4 @@ Reports direct calls inside `async fn` bodies and `async` blocks to:
 - `reqwest::blocking::*`
 - `std::process::Command::new(...).output()` and `.status()` (chained or on a local `Command` variable)
 
-Calls inside `spawn_blocking` (free function or method on `Handle`, `JoinSet`, or `TaskTracker`), `block_in_place`, `actix_web::web::block`, `blocking::unblock`, `std::thread::spawn`, `std::thread::Builder::new().spawn`, `rayon::spawn` / rayon `pool.spawn`, top-of-`#[tokio::main]` startup statements before the first `.await` or spawn, synchronous functions, and tests are allowed.
+Calls inside `spawn_blocking` (free function or method on `Handle`, `JoinSet`, or `TaskTracker`), `block_in_place`, `actix_web::web::block`, `blocking::unblock`, `std::thread::spawn`, `std::thread::Builder::new().spawn`, `rayon::spawn` / rayon `pool.spawn`, `pool.run(...)` with a closure, top-of-`#[tokio::main]` startup statements before the first `.await` or spawn, synchronous functions, and tests are allowed.

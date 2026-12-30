@@ -21,7 +21,7 @@ All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-
 - **`boundedio`** counts a limit only where every way to the read has gone through it, and a middleware only for the handlers it gets, when the package shows them.
 - **`stalewrite`** takes `FOR UPDATE` for a lock only in a query that runs before the write: not in a log line, nor in a comment in the SQL.
 - **`failopen`** reads `nil != err`, and a named result that is set to `true` before a bare `return`.
-- **`pooledsession`** reads the statements of a `pgx.Batch` and of `Prepare`, and reports a temporary table without `ON COMMIT DROP`, `PREPARE` and `DEALLOCATE`.
+- **`pooledsession`** reads the statements of a `pgx.Batch` and of `Prepare`, and reports a temporary table without `ON COMMIT DROP`, `PREPARE` and `DEALLOCATE`. A temporary table passes in a package that opens SQLite, which has no `ON COMMIT DROP`.
 - **`txscope`** reads generic helpers whose callback gets the transaction.
 - **`slogsafe`** knows bodies that `encoding/json/v2` and the kit's `validate` decoded.
 - **`secretequal`** passes the same field of two values of one type, which asks whether it changed: `cluster.Token != updated.Token`. A password, a name such as `req` or `given`, and a value that was decoded or built from a request are still reported.

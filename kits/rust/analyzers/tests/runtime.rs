@@ -672,6 +672,7 @@ fn passes_non_blocking_and_offloaded_calls() {
         "async fn unblock_io(p: String) {\n    let _ = blocking::unblock(move || std::fs::read_to_string(p)).await;\n}\n",
         "async fn rayon_offload(p: String) {\n    rayon::spawn(move || { let _ = std::fs::read_to_string(p); });\n}\n",
         "async fn rayon_pool(pool: &rayon::ThreadPool, p: String) {\n    pool.spawn(move || { let _ = std::fs::read_to_string(p); });\n}\n",
+        "async fn own_pool(pool: &BlockingPool, p: String) {\n    let _ = pool.run(move || std::fs::read_to_string(p)).await;\n}\n",
         "async fn perms() {\n    let _ = std::fs::Permissions::from_mode(0o644);\n    let _ = std::fs::OpenOptions::new();\n}\n",
         "#[tokio::main]\nasync fn main() {\n    let _cfg = std::fs::read_to_string(\"config.toml\");\n    serve().await;\n}\n",
         "async fn in_place(p: &str) {\n    let _ = tokio::task::block_in_place(|| std::fs::read_to_string(p));\n}\n",

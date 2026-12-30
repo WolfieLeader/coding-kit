@@ -76,6 +76,8 @@ var (
 const (
 	goesBack = "stays on the connection when it goes back to the pool, and the next one to use it gets it"
 	isShared = "stays on a connection that others get next"
+
+	tempTableName = "temporary table"
 )
 
 // states are what belongs to a connection: how to find it in a query, what to call it, and what to write instead.
@@ -94,7 +96,7 @@ var states = []struct {
 		is:   regexp.MustCompile(`(?i)\bpg_(?:try_)?advisory_(?:un)?lock(?:_shared|_all)?\s*\(`).MatchString,
 		what: "lock", instead: "use pg_advisory_xact_lock, which ends with the transaction",
 	},
-	{is: makesTable, what: "temporary table", instead: "make it with ON COMMIT DROP, in a transaction"},
+	{is: makesTable, what: tempTableName, instead: "make it with ON COMMIT DROP, in a transaction"},
 	{
 		is:   regexp.MustCompile(`(?i)(?:^|;)\s*(?:PREPARE\s+["\w?]+\s*(?:\(|(?:AS|FROM)\b)|DEALLOCATE\s+["\w?])`).MatchString,
 		what: "prepared statement", instead: "let the driver prepare it",
@@ -138,7 +140,7 @@ func check(pass *analysis.Pass, s *httpreq.Scope, isStrict bool) {
 		}
 
 		for _, state := range states {
-			if !slices.ContainsFunc(queries, state.is) {
+			if !slices.ContainsFunc(queries, state.is) || state.what == tempTableName && namesSqlite(pass) {
 				continue
 			}
 
@@ -157,6 +159,26 @@ func check(pass *analysis.Pass, s *httpreq.Scope, isStrict bool) {
 			break
 		}
 	}
+}
+
+// sqlite is the import path of a driver of SQLite, or the name that sql.Open gets for one.
+var sqlite = regexp.MustCompile(`^"(?:[^" ]*[/-])?sqlite3?"$`)
+
+// namesSqlite reports a package that opens SQLite, which has no ON COMMIT DROP: the code there drops its temporary
+// tables by hand.
+func namesSqlite(pass *analysis.Pass) bool {
+	return slices.ContainsFunc(pass.Files, func(f *ast.File) bool {
+		isFound := false
+
+		ast.Inspect(f, func(n ast.Node) bool {
+			lit, ok := n.(*ast.BasicLit)
+			isFound = isFound || ok && sqlite.MatchString(lit.Value)
+
+			return !isFound
+		})
+
+		return isFound
+	})
 }
 
 // sentOn says where the declaration sends the batch that queue adds to: on a pool or in a transaction, or on a

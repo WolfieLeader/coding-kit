@@ -93,4 +93,5 @@ Allowed patterns that are not unbounded N+1 queries:
 - **Loop-independent and event/pagination loops:** `while` and `loop` constructs (such as job pollers, channel workers, keyset pagination, and batched `DELETE ... LIMIT N` drains) and `for _ in ...` loops whose query does not depend on the loop variable.
 - **Transactions with a batching comment:** loops writing through a transaction (`tx`) with a nearby comment explaining batching or bulk writes.
 - **Retry loops:** loops whose `Ok(...)` branch returns or breaks out of the loop.
+- **SQLite:** a file that names SQLite, and neither Postgres nor MySQL. SQLite runs in the program itself, so a query makes no round trip.
 - **Tests and migrations:** test functions and migration/seed files are skipped.
