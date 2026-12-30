@@ -2,7 +2,7 @@
 
 Track spawned Tokio tasks in a JoinSet or TaskTracker instead of dropping the JoinHandle.
 
-**Severity:** 🟡 Medium · **Stack:** Services · **Runs:** Outside tests
+**Severity:** 🟡 Medium · **Stack:** Services · **Runs:** Outside tests, when you turn it on
 
 ## Why
 
@@ -52,6 +52,12 @@ async fn start_supervisor(token: CancellationToken) {
 ```
 
 ## Details
+
+**Off by default:** on public code, 2 of 19 labeled reports were right. The other tasks log their own errors, answer through a channel, or say in a comment why they run on. Turn it on where every task has to end before the program does.
+
+```sh
+cargo coding-kit --enable detached-spawn .
+```
 
 Reports bare `tokio::spawn(...);` and `tokio::task::spawn(...);` statements whose `JoinHandle` is dropped immediately. (`let _ = tokio::spawn(...);` is already caught by Clippy's `clippy::let_underscore_future`, because `JoinHandle` implements `Future`.)
 

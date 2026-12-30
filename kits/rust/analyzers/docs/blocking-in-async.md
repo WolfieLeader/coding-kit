@@ -2,7 +2,7 @@
 
 Don't call blocking I/O, sleep, or sync subprocesses directly inside async code.
 
-**Severity:** 🟠 High · **Stack:** Services · **Runs:** Outside tests
+**Severity:** 🟠 High · **Stack:** Services · **Runs:** Outside tests, when you turn it on
 
 ## Why
 
@@ -72,6 +72,12 @@ async fn git_head() -> std::io::Result<std::process::Output> {
 ```
 
 ## Details
+
+**Off by default:** on public code, 1 of 19 labeled reports was right. The others make one small file call in a command or while a program starts, where nothing else waits. The same call in a request holds up everyone on that thread, and the file doesn't show which of the two it is. Turn it on for a server.
+
+```sh
+cargo coding-kit --enable blocking-in-async .
+```
 
 Reports direct calls inside `async fn` bodies and `async` blocks to:
 

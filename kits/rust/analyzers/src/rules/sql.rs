@@ -7,18 +7,19 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::Path;
 
-use proc_macro2::Span;
+use proc_macro2::{Span, TokenStream, TokenTree};
 use syn::spanned::Spanned as _;
 use syn::visit::{self, Visit};
 use syn::{
-    BinOp, Block, Expr, ExprBinary, FnArg, ImplItemConst, ItemConst, ItemFn, ItemImpl, ItemMod,
-    ItemStatic, Lit, Local, Macro, Member, Pat, PatIdent, Stmt, Type, UnOp,
+    Attribute, BinOp, Block, Expr, ExprBinary, FnArg, ImplItemConst, ItemConst, ItemFn, ItemImpl,
+    ItemMod, ItemStatic, Lit, Local, Macro, Member, Pat, PatIdent, Stmt, Type, TypePath, UnOp,
 };
 
 use crate::macros;
 use crate::names::words;
 use crate::scope::{
-    Function, branches, functions, is_for_tests, literal_text, name_of, pattern_name, results,
+    Function, branches, full_path, functions, is_for_tests, literal_text, name_of, pattern_name,
+    results,
 };
 use crate::source::{Report, Rule, Source};
 
@@ -3015,17 +3016,124 @@ fn query_uses_loop_var(expr: &Expr, loop_vars: &HashSet<String>) -> bool {
     })
 }
 
-/// Whether the file works on SQLite alone. It runs in the program itself, so a query makes no round trip.
-fn is_only_sqlite(text: &str) -> bool {
-    let text = text.to_lowercase();
-    text.contains("sqlite") && !text.contains("postgres") && !text.contains("mysql")
+/// The databases that the code of a file names: in a type or a path, and never in a comment or a text.
+struct Databases<'a> {
+    imports: &'a HashMap<String, String>,
+    has_sqlite: bool,
+    has_server: bool,
+}
+
+impl Databases<'_> {
+    /// Leaves out the SQLite of a test, which says nothing of what the program runs on.
+    fn unless_test(&mut self, attrs: &[Attribute], visit: impl FnOnce(&mut Self)) {
+        let had_sqlite = self.has_sqlite;
+        visit(self);
+        if is_for_tests(attrs) {
+            self.has_sqlite = had_sqlite;
+        }
+    }
+}
+
+impl Visit<'_> for Databases<'_> {
+    fn visit_item_mod(&mut self, node: &ItemMod) {
+        self.unless_test(&node.attrs, |all| visit::visit_item_mod(all, node));
+    }
+
+    fn visit_item_fn(&mut self, node: &ItemFn) {
+        self.unless_test(&node.attrs, |all| visit::visit_item_fn(all, node));
+    }
+
+    fn visit_item_impl(&mut self, node: &ItemImpl) {
+        self.unless_test(&node.attrs, |all| visit::visit_item_impl(all, node));
+    }
+
+    fn visit_item_struct(&mut self, node: &syn::ItemStruct) {
+        self.unless_test(&node.attrs, |all| visit::visit_item_struct(all, node));
+    }
+
+    fn visit_item_type(&mut self, node: &syn::ItemType) {
+        self.unless_test(&node.attrs, |all| visit::visit_item_type(all, node));
+    }
+
+    fn visit_impl_item_fn(&mut self, node: &syn::ImplItemFn) {
+        self.unless_test(&node.attrs, |all| visit::visit_impl_item_fn(all, node));
+    }
+
+    fn visit_type_path(&mut self, node: &TypePath) {
+        // As a value, `Sqlite` is as often one of the kinds that an enum lists.
+        self.has_sqlite |= node
+            .path
+            .segments
+            .last()
+            .is_some_and(|last| last.ident == "Sqlite");
+        visit::visit_type_path(self, node);
+    }
+
+    fn visit_path(&mut self, node: &syn::Path) {
+        let path = full_path(node, self.imports);
+        self.has_sqlite |= path.split("::").any(|name| {
+            matches!(
+                name,
+                "SqlitePool" | "SqliteConnection" | "SqliteTransaction" | "SqliteExecutor"
+            )
+        }) || path.starts_with("rusqlite::Connection")
+            || path.starts_with("rusqlite::Transaction");
+        self.has_server |= is_any_of_sqlx(&path);
+        visit::visit_path(self, node);
+    }
+
+    fn visit_ident(&mut self, node: &syn::Ident) {
+        self.has_server |= is_of_server(&name_of(node));
+    }
+
+    fn visit_token_stream(&mut self, node: &TokenStream) {
+        for token in node.clone() {
+            match token {
+                TokenTree::Ident(name) => self.visit_ident(&name),
+                TokenTree::Group(group) => self.visit_token_stream(&group.stream()),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Whether a name is that of a database on a server, or one that can be: `PgPool`, `MySql`, `tokio_postgres`, `AnyPool`.
+fn is_of_server(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    ["postgres", "mysql", "mssql"]
+        .iter()
+        .any(|one| lower.contains(one))
+        || ["Pg", "Any"].iter().any(|start| {
+            name.strip_prefix(start)
+                .is_some_and(|rest| rest.starts_with(char::is_uppercase))
+        })
+}
+
+/// `sqlx::Any` stands for every database, and `std::any::Any` for none.
+fn is_any_of_sqlx(path: &str) -> bool {
+    path.starts_with("sqlx::") && path.ends_with("::Any")
+}
+
+/// Whether the code runs on a pool or a connection of SQLite, and names no other database. SQLite runs in the program
+/// itself, so a query makes no round trip.
+fn is_only_sqlite(source: &Source) -> bool {
+    if !source.text.contains("qlite") {
+        return false;
+    }
+    let mut all = Databases {
+        imports: &source.imports,
+        has_sqlite: false,
+        has_server: source.imports.values().any(|path| is_any_of_sqlx(path)),
+    };
+    all.visit_file(&source.file);
+    all.has_sqlite && !all.has_server
 }
 
 fn query_in_loop(source: &Source) -> Vec<Report> {
     if source.is_test
         || is_setup(&source.path)
         || !source.text.contains("for ")
-        || is_only_sqlite(&source.text)
+        || is_only_sqlite(source)
     {
         return Vec::new();
     }

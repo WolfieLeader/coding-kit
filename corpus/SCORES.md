@@ -132,6 +132,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | --- | --- | --- | --- | --- | --- | --- |
 | `httperrortext` | 🔧 noisy | 20.7 | 296 | 32 | 71% |  |
 | `jsonv2omitempty` | 🔧 noisy | 3.3 | 422 | 36 | 88% |  |
+| `pooledsession` | ⚠️ quiet (0 real) | 0.9 | 13 | 13 | 0% |  |
 | `httpclienttimeout` | ✅ quiet | 0.8 | 13 | 12 | 16% | 2 |
 | `secretequal` | ✅ quiet | 0.6 | 12 | 12 | 33% |  |
 | `pgxrowsaffected` | ✅ quiet | 0.4 | 10 | 10 | 40% | 1 |
@@ -159,7 +160,6 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `osroot` | ➖ no report |  | 0 | 0 |  |  |
 | `passwordhash` | ➖ no report |  | 0 | 0 |  |  |
 | `plainhttp` | ➖ no report |  | 0 | 0 |  |  |
-| `pooledsession` | ➖ no report |  | 0 | 0 |  |  |
 | `protojson` | ➖ no report |  | 0 | 0 |  |  |
 | `regexloop` | ➖ no report |  | 0 | 0 |  |  |
 | `requestcode` | ➖ no report |  | 0 | 0 |  |  |
@@ -223,9 +223,6 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 
 | Rule | Verdict | False per 1,000 files | Reports | Labeled | Real | Dropped |
 | --- | --- | --- | --- | --- | --- | --- |
-| `detached-spawn` | 🔧 noisy | 19.6 | 68 | 19 | 10% |  |
-| `unbounded-channel` | ⚠️ noisy (0 real) | 7.4 | 23 | 12 | 0% |  |
-| `blocking-in-async` | 🔧 noisy | 5.8 | 19 | 19 | 5% |  |
 | `write-needs-where` | ⚠️ noisy (0 real) | 5.5 | 17 | 17 | 0% |  |
 | `test-clock` | 🔧 noisy | 1.9 | 23 | 23 | 73% |  |
 | `safe-logs` | 🔧 noisy | 1.4 | 7 | 5 | 40% |  |
@@ -236,11 +233,13 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `token-check` | ✅ quiet | 0.6 | 2 | 2 | 0% |  |
 | `select-columns` | ✅ quiet | 0.3 | 6 | 6 | 83% |  |
 | `server-html` | ✅ quiet | 0.0 | 2 | 2 | 100% |  |
+| `telemetry-keys` | ✅ quiet | 0.0 | 2 | 2 | 100% |  |
 | `plain-http` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
-| `telemetry-keys` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
+| `blocking-in-async` | ⏸ not run |  | 0 | 0 |  |  |
 | `check-answer` | ➖ no report |  | 0 | 0 |  |  |
 | `cipher-nonce` | ➖ no report |  | 0 | 0 |  |  |
 | `code-from-input` | ➖ no report |  | 0 | 0 |  |  |
+| `detached-spawn` | ⏸ not run |  | 0 | 0 |  |  |
 | `fail-open` | ➖ no report |  | 0 | 0 |  |  |
 | `failable-tests` | ➖ no report |  | 0 | 0 |  |  |
 | `guessable-token` | ➖ no report |  | 0 | 0 |  |  |
@@ -256,13 +255,11 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `stale-write` | ➖ no report |  | 0 | 0 |  |  |
 | `stop-signal` | ➖ no report |  | 0 | 0 |  |  |
 | `transaction-handle` | ➖ no report |  | 0 | 0 |  |  |
+| `unbounded-channel` | ⏸ not run |  | 0 | 0 |  |  |
 | `websocket-origin` | ➖ no report |  | 0 | 0 |  |  |
 
 | Noisy rule | Why it stays on |
 | --- | --- |
-| `detached-spawn` | 2 of 19 labeled reports are right: a listener or a whole server ends without a word. The others log their own errors, answer through a channel, or say in a comment why they run on. The rule asks for one `drop(…)` and a comment there, because a task that dies in silence looks just the same. |
-| `unbounded-channel` | All 12 labeled reports are false: the channels carry what one person types, a few commands, or one small message from each worker, so they never fill up. What fills a channel is in another file. Requests that come in faster than the reader works would take all the memory, so the rule asks for a limit or a reason. |
-| `blocking-in-async` | 1 in 19 is right: it reads a whole transcript, however large, on a thread that other work shares. The others make one small file call in a command or while a program starts, where nothing else waits. The same call in a server's request holds up everyone on that thread, and the file doesn't show which of the two it is. |
 | `write-needs-where` | All 17 reports are false: 8 write to a table that holds one row, such as the settings of a server, and 9 empty or rewrite a whole table on purpose, to rebuild or reset it. None of them says so with `WHERE true` or an allow comment, and the file cannot show it. A forgotten `WHERE` looks exactly the same and costs every row of the table, so the rule asks for a word instead of staying silent. |
 | `test-clock` | 3 in 4 make a test slow or flaky, and could poll, wait for a signal or move a clock. The others have nothing to wait for: they let a task queue behind a lock or block on a full pipe, pace a workload, or show that nothing more comes. |
 | `safe-logs` | 2 of 5 labeled reports are right: they write the whole URL of every request to a log, with any key in its query. The false ones run only in development, or behind a setting whose whole point is to log tokens, and the file with the log line rarely shows that. |

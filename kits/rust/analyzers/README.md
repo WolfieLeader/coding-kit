@@ -48,6 +48,14 @@ cargo coding-kit --allow invisible-characters:src/generated.rs .
 cargo coding-kit --allow guessable-token .
 ```
 
+## Optional rules
+
+Three of the 34 rules are off by default, because one file rarely shows whether their reports are right: [`blocking-in-async`](docs/blocking-in-async.md), [`detached-spawn`](docs/detached-spawn.md) and [`unbounded-channel`](docs/unbounded-channel.md). Turn each one on by name:
+
+```sh
+cargo coding-kit --enable blocking-in-async --enable detached-spawn .
+```
+
 ## Comparing a rewrite (`compare`)
 
 `cargo coding-kit compare` holds a Rust rewrite to the program it replaces (compatible with `kits/blood`'s `port.json` format), running both across CLI cases and comparing exit codes, stdout, stderr, and filesystem changes:

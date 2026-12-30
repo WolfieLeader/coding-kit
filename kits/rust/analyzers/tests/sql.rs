@@ -1186,19 +1186,98 @@ fn passes_batched_fixed_and_retry_loops() {
         );
         assert_eq!(lines("query-in-loop", &code), [0; 0], "{body}");
     }
-    // SQLite runs in the program itself, so a query in a loop makes no round trip. A file that knows another database
-    // too may send it there.
-    let local = "use sqlx::{Row, SqlitePool};\nasync fn run(pool: &SqlitePool, ids: &[i64]) {\n    for id in ids { sqlx::query(\"DELETE FROM jobs WHERE id = ?\").bind(id).execute(pool).await; }\n}\n";
-    assert_eq!(lines("query-in-loop", local), [0; 0]);
-    assert_eq!(
-        lines("query-in-loop", &format!("use sqlx::Postgres;\n{local}")),
-        [4]
-    );
     let migration = "async fn run(pool: &PgPool, ids: &[i64]) {\n    for id in ids { sqlx::query(\"DELETE FROM jobs WHERE id = $1\").bind(id).execute(pool).await; }\n}\n";
     assert_eq!(
         lines_of("migrations/001.rs", "query-in-loop", migration),
         [0; 0]
     );
+}
+
+/// A function that sends a query on `pool` for each ID, with the code before it. It reports the line of the query.
+fn loop_on(before: &str, pool: &str) -> (String, usize) {
+    let code = format!(
+        "{before}\nasync fn run(pool: {pool}, ids: &[i64]) {{\n    for id in ids {{ sqlx::query(\"DELETE FROM jobs WHERE id = ?\").bind(id).execute(pool).await; }}\n}}\n"
+    );
+    (code, before.lines().count().max(1) + 2)
+}
+
+#[test]
+fn a_query_in_a_loop_makes_no_round_trip_to_sqlite() {
+    for (before, pool) in [
+        ("use sqlx::{Row, SqlitePool};", "&SqlitePool"),
+        ("use sqlx::SqliteConnection;", "&mut SqliteConnection"),
+        ("use sqlx::{Pool, Sqlite};", "&Pool<Sqlite>"),
+        (
+            "use sqlx::{Sqlite, Transaction};",
+            "&mut Transaction<'_, Sqlite>",
+        ),
+        ("", "&sqlx::sqlite::SqlitePool"),
+        ("use rusqlite::Connection;", "&Connection"),
+        ("use rusqlite as db;", "&db::Connection"),
+        ("struct Store { pool: SqlitePool }", "&Db"),
+        ("type Db = SqlitePool;", "&Db"),
+        (
+            "impl Db { fn new(pool: SqlitePool) -> Self { todo!() } }",
+            "&Db",
+        ),
+        ("use std::any::Any;\nuse sqlx::SqlitePool;", "&SqlitePool"),
+        // What the text says of another database is no use of one.
+        (
+            "// Unlike Postgres and MySQL, this is a file.",
+            "&SqlitePool",
+        ),
+    ] {
+        let (code, _) = loop_on(before, pool);
+        assert_eq!(lines("query-in-loop", &code), [0; 0], "{code}");
+    }
+}
+
+#[test]
+fn a_file_that_only_mentions_sqlite_sends_its_queries_to_a_server() {
+    for (before, pool) in [
+        ("// Unlike SQLite, this is a server.", "&PgPool"),
+        ("use sqlx::{PgPool, SqlitePool};", "&PgPool"),
+        (
+            "#[cfg(feature = \"sqlite\")]\nmod local;",
+            "&mut PgConnection",
+        ),
+        ("const LOCAL: &str = \"sqlite://dev.db\";", "&AnyPool"),
+        // Without a name of the server, SQLite still has to be what the code runs on.
+        ("/// Unlike SQLite, this is a server.", "&Db"),
+        ("const LOCAL: &str = \"sqlite://dev.db\";", "&Db"),
+        ("#[cfg(feature = \"sqlite\")]\nmod local;", "&Db"),
+        (
+            "fn is_file(kind: Kind) -> bool { kind == Kind::Sqlite }",
+            "&Db",
+        ),
+        ("use crate::sqlite::Row;", "&Db"),
+        (
+            "#[cfg(test)]\nmod tests { fn open() -> SqlitePool { todo!() } }",
+            "&Db",
+        ),
+        (
+            "#[cfg(test)]\nimpl Db { fn new(pool: SqlitePool) -> Self { todo!() } }",
+            "&Db",
+        ),
+        ("#[cfg(test)]\nstruct Local { pool: SqlitePool }", "&Db"),
+        ("#[cfg(test)]\ntype Local = SqlitePool;", "&Db"),
+        (
+            "impl Db { #[cfg(test)] fn new(pool: SqlitePool) -> Self { todo!() } }",
+            "&Db",
+        ),
+        // A file that knows a server too may send the query there.
+        ("use sqlx::Postgres;", "&SqlitePool"),
+        ("use sqlx::MySqlPool;", "&SqlitePool"),
+        ("use sqlx::{Any, Pool};", "&SqlitePool"),
+        ("use sqlx::any::AnyConnection;", "&SqlitePool"),
+        (
+            "cfg_if! { if #[cfg(a)] { type Db = PgPool; } }",
+            "&SqlitePool",
+        ),
+    ] {
+        let (code, line) = loop_on(before, pool);
+        assert_eq!(lines("query-in-loop", &code), [line], "{code}");
+    }
 }
 
 // Forms that got past a rule, and correct code that a rule refused.

@@ -937,10 +937,6 @@ fn is_fact(value: &Expr) -> bool {
     }
 }
 
-/// OpenTelemetry's attribute for the query of a request, which the HTTP instrumentation writes too:
-/// <https://opentelemetry.io/docs/specs/semconv/registry/attributes/url/>
-const QUERY: &str = "url.query";
-
 /// What the names of one call or macro are for.
 #[derive(Clone, Copy, PartialEq)]
 enum On {
@@ -1093,7 +1089,7 @@ impl Telemetry<'_> {
                 "the label {key} takes a new value for each user or request, and every value is a new time series: \
                  drop it, and put the ID on the span or in the log"
             )
-        } else if is_personal(key) && (on == On::Metric || key != QUERY) {
+        } else if is_personal(key) {
             let place = if on == On::Metric {
                 "a metric"
             } else {

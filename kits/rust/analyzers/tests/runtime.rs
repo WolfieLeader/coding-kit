@@ -4,7 +4,7 @@ use common::Folder;
 
 /// The lines that a rule reports in a file.
 fn found(rule: &str, path: &str, code: &str) -> Vec<usize> {
-    let (_, out, err) = Folder::new(&[(path, code)]).run(&[]);
+    let (_, out, err) = Folder::new(&[(path, code)]).run(&["--enable", rule]);
     assert!(err.is_empty(), "{err:?}: {code}");
     let rule = format!(": {rule}: ");
     out.iter()
@@ -312,6 +312,10 @@ fn reports_what_telemetry_must_not_hold() {
         "orders.add(1, &[KeyValue::new(\"requestId\", id)]);",
         "orders.add(1, &[KeyValue::new(\"email\", email)]);",
         "orders.add(1, &[KeyValue::new(\"url.query\", query)]);",
+        // A query can hold a token, and a span keeps it, whoever named the key.
+        "span.set_attribute(KeyValue::new(\"url.query\", uri.query().unwrap_or_default()));",
+        "info_span!(\"http.request\", \"url.query\" = uri.query());",
+        "info_span!(\"http.request\", url.query = uri.query());",
         "IntCounterVec::new(opts, &[\"user_id\"]);",
         "Opts::new(format!(\"orders_{user_id}\"), \"Orders\");",
         "register_int_counter_vec!(\"orders\", \"Orders\", &[\"route\", \"client_ip\"]);",
@@ -336,9 +340,6 @@ fn passes_a_key_with_few_values() {
         "span.set_attribute(KeyValue::new(\"email\", true));",
         "span.set_attribute(KeyValue::new(\"email\", a == b));",
         "span.set_attribute(KeyValue::new(\"email\", !a));",
-        // OpenTelemetry's own name for the query of a request, on a span only.
-        "span.set_attribute(KeyValue::new(\"url.query\", query));",
-        "info_span!(\"http.request\", url.query = uri.query());",
         // A text that the code holds is nobody's, and an empty field is filled later.
         "span.set_attribute(KeyValue::new(\"url.query\", \"\"));",
         "span.set_attribute(KeyValue::new(\"user.email\", \"[redacted]\"));",

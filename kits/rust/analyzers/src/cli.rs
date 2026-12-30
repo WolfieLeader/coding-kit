@@ -11,12 +11,13 @@ use crate::compare;
 use crate::rules;
 use crate::source::{Report, Source, files, shown};
 
-const USAGE: &str = "usage: cargo coding-kit [--allow RULE[:PATH]]... [PATH]...\n       cargo coding-kit compare [--passing FILE] [--update-passing] [--cheat WORD]... <PORT.JSON>";
+const USAGE: &str = "usage: cargo coding-kit [--allow RULE[:PATH]]... [--enable RULE]... [PATH]...\n       cargo coding-kit compare [--passing FILE] [--update-passing] [--cheat WORD]... <PORT.JSON>";
 const ABOUT: &str = "
 Finds mistakes in Rust that rustc and Clippy accept.
 
   PATH                 a file or a folder (default: .)
   --allow RULE[:PATH]  turn a rule off, or only in one file
+  --enable RULE        turn on a rule that is off by default
   --help               show this text
   --version            show the version
 
@@ -29,7 +30,7 @@ The exit code is 0 for no finding, 1 for any, and 2 when a file or the command c
 
 struct Options {
     targets: Vec<String>,
-    /// `rule`, or `rule:path`.
+    /// The rules that are off: `rule`, or `rule:path`.
     allowed: BTreeSet<String>,
 }
 
@@ -152,14 +153,24 @@ fn answers(paths: &[String], allowed: &BTreeSet<String>) -> io::Result<Vec<Answe
 
 fn rule_list() -> String {
     rules::all()
-        .map(|rule| format!("  {}: {}\n", rule.name, rule.says))
+        .map(|rule| {
+            let off = if rules::OPTIONAL.contains(&rule.name) {
+                " (off by default)"
+            } else {
+                ""
+            };
+            format!("  {}: {}{off}\n", rule.name, rule.says)
+        })
         .collect()
 }
 
 fn read_arguments(arguments: impl IntoIterator<Item = OsString>) -> Result<Request, String> {
     let mut options = Options {
         targets: Vec::new(),
-        allowed: BTreeSet::new(),
+        allowed: rules::OPTIONAL
+            .iter()
+            .map(|&rule| rule.to_owned())
+            .collect(),
     };
     let mut arguments = arguments.into_iter().peekable();
     // `cargo coding-kit .` runs `cargo-coding-kit coding-kit .`
@@ -179,11 +190,18 @@ fn read_arguments(arguments: impl IntoIterator<Item = OsString>) -> Result<Reque
                 let rule = arguments.next().ok_or("--allow needs a rule")?;
                 options.allowed.insert(allowed(&text(rule)?)?);
             }
+            "--enable" => {
+                let rule = arguments.next().ok_or("--enable needs a rule")?;
+                options.allowed.remove(known(&text(rule)?)?);
+            }
             _ => {
-                let rule = argument
-                    .strip_prefix("--allow=")
-                    .ok_or(format!("no option {argument}"))?;
-                options.allowed.insert(allowed(rule)?);
+                if let Some(rule) = argument.strip_prefix("--allow=") {
+                    options.allowed.insert(allowed(rule)?);
+                } else if let Some(rule) = argument.strip_prefix("--enable=") {
+                    options.allowed.remove(known(rule)?);
+                } else {
+                    return Err(format!("no option {argument}"));
+                }
             }
         }
     }
@@ -199,18 +217,24 @@ fn text(argument: OsString) -> Result<String, String> {
         .map_err(|argument| format!("{}: not UTF-8 text", argument.display()))
 }
 
-/// Checks the name of the rule, because a mistyped one would allow nothing.
 fn allowed(argument: &str) -> Result<String, String> {
     let (rule, path) = argument
         .split_once(':')
         .map_or((argument, None), |(rule, path)| (rule, Some(path)));
-    if !is_rule(rule) {
-        return Err(format!("no rule is named {rule}"));
-    }
+    known(rule)?;
     Ok(path.map_or_else(
         || rule.to_owned(),
         |path| format!("{rule}:{}", shown(Path::new(path))),
     ))
+}
+
+/// Checks the name of a rule, because a mistyped one would change nothing.
+fn known(name: &str) -> Result<&str, String> {
+    if is_rule(name) {
+        Ok(name)
+    } else {
+        Err(format!("no rule is named {name}"))
+    }
 }
 
 fn is_rule(name: &str) -> bool {
@@ -227,7 +251,7 @@ fn findings(source: &Source, allowed: &BTreeSet<String>) -> BTreeSet<(Report, St
         })
         .collect();
     let wrong = exceptions(source, &mut found);
-    // The exceptions are read before `--allow`, or a rule that is off would make each of them an unused one.
+    // The exceptions are read before a rule is left out, or a rule that is off would make each of them an unused one.
     found.retain(|(_, rule)| {
         !allowed.contains(rule) && !allowed.contains(&format!("{rule}:{}", source.path))
     });

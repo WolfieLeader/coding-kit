@@ -51,6 +51,9 @@ for (const { config, files } of REPOS.typescript) {
   for (const rule of enabled) enabledFiles.set(rule, (enabledFiles.get(rule) ?? 0) + files);
 }
 
+/** The rules that `cargo coding-kit` leaves off: `OPTIONAL` in kits/rust/analyzers/src/rules/mod.rs. */
+const RUST_OPTIONAL: readonly string[] = ["blocking-in-async", "detached-spawn", "unbounded-channel"];
+
 const pythonTotal = REPOS.python.reduce((sum, repo) => sum + repo.files, 0);
 const rustTotal = REPOS.rust.reduce((sum, repo) => sum + repo.files, 0);
 
@@ -71,7 +74,7 @@ export const FILES = {
   },
   rust: {
     total: rustTotal,
-    enabled: (_rule: string) => rustTotal,
+    enabled: (rule: string) => (RUST_OPTIONAL.includes(rule) ? 0 : rustTotal),
   },
 };
 

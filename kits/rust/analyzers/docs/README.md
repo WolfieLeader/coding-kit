@@ -39,6 +39,8 @@ Each name opens its page: why the rule is there, a bad example, a good one, and 
 
 ## Services
 
+Three of them are off until you name them, as in `cargo coding-kit --enable detached-spawn .`: `blocking-in-async`, `detached-spawn` and `unbounded-channel`. The page of each says why.
+
 | Rule | Severity | In one line |
 | --- | --- | --- |
 | [`blocking-in-async`](blocking-in-async.md) | 🟠 High | Don't call blocking I/O, sleep, or sync subprocesses directly inside async code. |

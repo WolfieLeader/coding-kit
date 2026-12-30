@@ -60,7 +60,7 @@ A second labeler who saw none of the labels judged 143 of them, 1 or 2 for each 
 | ⚠️ quiet or noisy (0 real) | The same, and none of 3 or more labeled reports is real: nothing here shows that the rule finds anything |
 | ❔ label it | It reports, and nobody has labeled one |
 | ➖ no report | The rule ran and found nothing |
-| ⏸ not run | No repository enabled the rule |
+| ⏸ not run | No repository enabled the rule, or it is off by default |
 
 The noise rate counts files only in repositories that enable the rule. A rule enabled in one package counts the whole repository once. The total above each table includes every repository.
 

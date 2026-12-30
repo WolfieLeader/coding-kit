@@ -134,6 +134,9 @@ fn refuses_a_wrong_argument() {
         (&["--allow", "nonsense"][..], "no rule is named nonsense"),
         (&["--allow=allow"], "no rule is named allow"),
         (&["--allow"], "--allow needs a rule"),
+        (&["--enable", "nonsense"], "no rule is named nonsense"),
+        (&["--enable=allow"], "no rule is named allow"),
+        (&["--enable"], "--enable needs a rule"),
         (&["--nonsense"], "no option --nonsense"),
         (&["gone"], "gone: no such file or folder"),
         (&["--", "--help"], "--help: no such file or folder"),
@@ -154,6 +157,10 @@ fn says_what_it_does() {
             out.iter()
                 .any(|line| line.starts_with("  guessable-token: "))
         );
+        let off = out
+            .iter()
+            .filter(|line| line.ends_with(" (off by default)"));
+        assert_eq!(off.count(), 3);
     }
     let version = format!("cargo-coding-kit {}", env!("CARGO_PKG_VERSION"));
     assert_eq!(folder.run(&["--version"]), (0, vec![version], vec![]));
@@ -380,6 +387,37 @@ fn turns_a_rule_off() {
         "--allow=guessable-token:other.rs",
     ];
     assert_eq!(folder.run(&both), clean);
+}
+
+#[test]
+fn an_optional_rule_runs_only_when_it_is_enabled() {
+    for (rule, line) in [
+        ("blocking-in-async", "std::thread::sleep(WAIT);"),
+        ("detached-spawn", "tokio::spawn(work());"),
+        ("unbounded-channel", "let (tx, rx) = flume::unbounded();"),
+    ] {
+        let code = format!("async fn a() {{\n    {line}\n}}\n");
+        let folder = Folder::new(&[("main.rs", &code)]);
+        let clean = (0, vec![], vec![]);
+        assert_eq!(folder.run(&[]), clean);
+        let enable = format!("--enable={rule}");
+        for arguments in [&["--enable", rule][..], &[&enable]] {
+            let (code, out, _) = folder.run(arguments);
+            assert_eq!((code, out.len()), (1, 1));
+            assert!(out[0].starts_with("main.rs:2:"), "{out:?}");
+            assert!(out[0].contains(&format!(": {rule}: ")), "{out:?}");
+        }
+        let except = format!("--allow={rule}:main.rs");
+        assert_eq!(folder.run(&[&enable, &except]), clean);
+        // An exception in the code is right in both runs.
+        let excused = code.replace(
+            "    ",
+            &format!("    // coding-kit: allow[{rule}] -- why\n    "),
+        );
+        let folder = Folder::new(&[("main.rs", &excused)]);
+        assert_eq!(folder.run(&[]), clean);
+        assert_eq!(folder.run(&[&enable]), clean);
+    }
 }
 
 #[test]

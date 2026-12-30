@@ -2,7 +2,7 @@
 
 Use a bounded channel with an explicit capacity instead of an unbounded queue.
 
-**Severity:** 🟡 Medium · **Stack:** Services · **Runs:** Outside tests
+**Severity:** 🟡 Medium · **Stack:** Services · **Runs:** Outside tests, when you turn it on
 
 ## Why
 
@@ -53,6 +53,12 @@ fn start_crossbeam() -> (crossbeam_channel::Sender<String>, crossbeam_channel::R
 ```
 
 ## Details
+
+**Off by default:** on public code, none of 12 labeled reports was right. Those channels carry what one person types, a few commands, or one small message from each worker, and what fills a channel is in another file. Turn it on where requests go into a channel.
+
+```sh
+cargo coding-kit --enable unbounded-channel .
+```
 
 Reports calls to `tokio::sync::mpsc::unbounded_channel`, `futures::channel::mpsc::unbounded`, `flume::unbounded`, `crossbeam_channel::unbounded` (and `crossbeam::channel::unbounded`), and `async_channel::unbounded` in service and library code.
 

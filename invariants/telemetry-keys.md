@@ -164,8 +164,6 @@ pub fn tag(span: &mut impl Span, url: String) {
 
 ## Bad: the query of a request on a span
 
-> **Rust differs:** it passes OpenTelemetry's own name for it, `url.query`, on a span. The value can still hold a token, so take `token=` out of it first.
-
 ```ts
 import type { Span } from "@opentelemetry/api";
 

@@ -1,1 +1,2 @@
 real	atuinsh/atuin/crates/atuin-server/src/trace.rs:36:21	keeps the caller's IP address, which is personal data, on the span of every request
+real	rust-lang/crates.io/src/middleware/trace_request.rs:39:9	keeps the whole query of every request on its span
