@@ -153,13 +153,13 @@ One test then runs the checks in `blood test`. [Quick start](./kits/blood/README
 <details>
 <summary><b>By hand: Swift, Kotlin & C#</b></summary>
 
-These three are new, and their analyzers aren't in a registry yet: copy the kit from a commit, and build them once.
+Copy the kit's files from a tagged commit, and get its analyzers once. Those for Swift and Kotlin are files of a [GitHub Release](https://github.com/WolfieLeader/coding-kit/releases).
 
-| Kit | Build the analyzers | All steps |
+| Kit | Get the analyzers | All steps |
 | --- | --- | --- |
-| Swift | `swift build -c release --package-path kits/swift/analyzers` | [Quick start](./kits/swift/README.md#quick-start) |
-| Kotlin | `(cd kits/kotlin/analyzers && gradle shadowJar)` | [Quick start](./kits/kotlin/README.md#quick-start) |
-| C# | `dotnet pack kits/csharp/analyzers/src/CodingKit.Analyzers -c Release` | [Quick start](./kits/csharp/README.md#quick-start) |
+| Swift | `gh release download kits/swift/analyzers/v0.6.0 --repo WolfieLeader/coding-kit` | [Quick start](./kits/swift/README.md#quick-start) |
+| Kotlin | `gh release download kits/kotlin/analyzers/v0.6.0 --repo WolfieLeader/coding-kit` | [Quick start](./kits/kotlin/README.md#quick-start) |
+| C# | `dotnet add package coding-kit` | [Quick start](./kits/csharp/README.md#quick-start) |
 
 </details>
 
@@ -265,9 +265,9 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 | [**Terraform**](./kits/terraform/README.md) *(experimental)* | OpenTofu 1.13 / Terraform 1.17, TFLint 0.66 (`aws`, `google`, `azurerm`) | Decided rules, copyable `tflint/*.hcl`, `check-terraform.ts` for lock files, pins, state locking and secrets | Copy |
 | [**Blood**](./kits/blood/README.md) *(experimental)* | Blood 0.0.28 | A Blood package with 36 checks for what the compiler and linter accept: SQL (a `DELETE` with no `WHERE`, `SELECT *`, a misspelled column), attacks (a redirect to any site, a reset link from the `Host` header, a WebSocket upgrade with no `Origin` check), silent `{ CONST }` pattern bindings and secrets, a comparison for rewrites, every `blood lint` rule decided, pinned installer | `blood pkg add` |
 | [**Rust**](./kits/rust/README.md) | Rust 1.101.0 (Edition 2024), Clippy 0.1.101, `cargo-deny`, `cargo-nextest`, `cargo-llvm-cov`, `cargo-machete`, Opengrep | 258 `rustc` and 841 Clippy lints decided, `service`/`library`/`cli` profiles (`Cargo.lints.toml`, `clippy.toml`, `deny.toml`, `rustfmt.toml`, `rust-toolchain.toml`, `.cargo/config.toml`), 6 Opengrep security/reliability checks, [Rust analyzers](./kits/rust/analyzers/README.md) (`cargo coding-kit`) with 34 rules, Axum starter, pinned installer | crate `coding-kit`, plus a copied profile |
-| [**Swift**](./kits/swift/README.md) *(experimental)* | Swift 6.4 (`swift-syntax` 604), `swift format`, SwiftLint 0.65, Opengrep | All 256 SwiftLint rules decided, `service`, `mobile`, `native-module`, `library` and `cli` profiles, 6 Opengrep checks, [Swift analyzers](./kits/swift/analyzers/README.md) (`coding-kit-swift`) with 35 rules, a check for `Info.plist` and privacy manifests, pinned installer | Copy, and build the analyzers |
-| [**Kotlin**](./kits/kotlin/README.md) *(experimental)* | Kotlin 2.5, JDK 25, Gradle 9.9, detekt 2, ktlint 2, Android Lint, Opengrep | All 238 detekt rules decided, `service`, `mobile`, `native-module`, `library` and `cli` profiles, 6 Opengrep checks, [Kotlin analyzers](./kits/kotlin/analyzers/README.md) (`coding-kit-kotlin`) with 34 rules, pinned installer | Copy, and build the analyzers |
-| [**C# and .NET**](./kits/csharp/README.md) *(experimental)* | .NET 11 and C# 15, NetAnalyzers, Meziantou, BannedApiAnalyzers | All 324 `CA*` and 245 `MA*` rules decided, `service`, `library` and `cli` profiles, [Roslyn analyzers](./kits/csharp/analyzers/README.md) (`CodingKit.Analyzers`) with 35 rules that run in `dotnet build`, a service starter, pinned installer | Copy, and pack the analyzers |
+| [**Swift**](./kits/swift/README.md) *(experimental)* | Swift 6.4 (`swift-syntax` 604), `swift format`, SwiftLint 0.65, Opengrep | All 256 SwiftLint rules decided, `service`, `mobile`, `native-module`, `library` and `cli` profiles, 6 Opengrep checks, [Swift analyzers](./kits/swift/analyzers/README.md) (`coding-kit-swift`) with 35 rules, a check for `Info.plist` and privacy manifests, pinned installer | Programs in a GitHub Release, plus a copied profile |
+| [**Kotlin**](./kits/kotlin/README.md) *(experimental)* | Kotlin 2.5, JDK 25, Gradle 9.9, detekt 2, ktlint 2, Android Lint, Opengrep | All 238 detekt rules decided, `service`, `mobile`, `native-module`, `library` and `cli` profiles, 6 Opengrep checks, [Kotlin analyzers](./kits/kotlin/analyzers/README.md) (`coding-kit-kotlin`) with 34 rules, pinned installer | JAR in a GitHub Release, plus a copied profile |
+| [**C# and .NET**](./kits/csharp/README.md) *(experimental)* | .NET 11 and C# 15, NetAnalyzers, Meziantou, BannedApiAnalyzers | All 324 `CA*` and 245 `MA*` rules decided, `service`, `library` and `cli` profiles, [Roslyn analyzers](./kits/csharp/analyzers/README.md) (`coding-kit`) with 35 rules that run in `dotnet build`, a service starter, pinned installer | NuGet package `coding-kit`, plus a copied profile |
 
 ## What It Is, and What It Isn't 🧭
 
@@ -309,7 +309,7 @@ To make this a standing rule, add this line to your repository's `AGENTS.md` (op
 
 ## Releases 🏷️
 
-A merge to `main` releases nothing. Each artifact releases only when a maintainer runs its workflow by hand on `main`. The workflow refuses a version that is already released or whose changelog has no `## X.Y.Z` section, and tests the commit. Then it creates the tag with a GitHub Release: `coding-kit@X.Y.Z`, `coding-kit-go@vX.Y.Z`, `coding-kit-validate-go@vX.Y.Z`, `coding-kit-blood@vX.Y.Z`, `coding-kit-python@vX.Y.Z` or `coding-kit-rust@vX.Y.Z`.
+A merge to `main` releases nothing. Each artifact releases only when a maintainer runs its workflow by hand on `main`. The workflow refuses a version that is already released or whose changelog has no `## X.Y.Z` section, and tests the commit. Then it creates the tag with a GitHub Release: `coding-kit@X.Y.Z`, `coding-kit-go@vX.Y.Z`, `coding-kit-validate-go@vX.Y.Z`, `coding-kit-blood@vX.Y.Z`, `coding-kit-python@vX.Y.Z`, `coding-kit-rust@vX.Y.Z`, `coding-kit-swift@vX.Y.Z`, `coding-kit-kotlin@vX.Y.Z` or `coding-kit-csharp@vX.Y.Z`.
 
 | Artifact | Tag | Published to | Changelog |
 | --- | --- | --- | --- |
@@ -319,10 +319,13 @@ A merge to `main` releases nothing. Each artifact releases only when a maintaine
 | Blood kit (`coding_kit` package) | `kits/blood/vX.Y.Z` | the tag itself, which `blood pkg add` reads ([`release-blood.yml`](./.github/workflows/release-blood.yml)) | [CHANGELOG.md](./kits/blood/CHANGELOG.md) |
 | Python analyzers (`coding-kit`) | `kits/python/analyzers/vX.Y.Z` | PyPI, with attestations ([`release-python.yml`](./.github/workflows/release-python.yml)) | [CHANGELOG.md](./kits/python/analyzers/CHANGELOG.md) |
 | Rust analyzers (`coding-kit`) | `kits/rust/analyzers/vX.Y.Z` | crates.io ([`release-rust.yml`](./.github/workflows/release-rust.yml)) | [CHANGELOG.md](./kits/rust/analyzers/CHANGELOG.md) |
+| Swift analyzers (`coding-kit-swift`) | `kits/swift/analyzers/vX.Y.Z` | the GitHub Release: programs for macOS and Linux, with checksums ([`release-swift.yml`](./.github/workflows/release-swift.yml)) | [CHANGELOG.md](./kits/swift/analyzers/CHANGELOG.md) |
+| Kotlin analyzers (`coding-kit-kotlin`) | `kits/kotlin/analyzers/vX.Y.Z` | the GitHub Release: one JAR, with its checksum ([`release-kotlin.yml`](./.github/workflows/release-kotlin.yml)) | [CHANGELOG.md](./kits/kotlin/analyzers/CHANGELOG.md) |
+| C# analyzers (`coding-kit`) | `kits/csharp/analyzers/vX.Y.Z` | NuGet ([`release-csharp.yml`](./.github/workflows/release-csharp.yml)) | [CHANGELOG.md](./kits/csharp/analyzers/CHANGELOG.md) |
 
-The npm, PyPI and crates.io workflows publish with OIDC Trusted Publishing, so no registry token is stored.
+The npm, PyPI, crates.io and NuGet workflows publish with OIDC Trusted Publishing, so no registry token is stored.
 
-The Swift, Kotlin and C# analyzers are at `0.1.0` and have no release yet: none of the three has a registry set up. Until then, build them from a commit.
+The Swift, Kotlin and C# analyzers have their first release with `0.6.0`.
 
 The copy-and-adapt kits, templates and skills ship no package: copy them from a commit or release tag.
 

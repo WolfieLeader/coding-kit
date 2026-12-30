@@ -19,7 +19,7 @@ Every kit lives here, one folder per stack, with its decisions, its configs and 
 | [Rust](rust/README.md) | Rust 1.101.0 (Edition 2024) profiles (`service`, `library`, `cli`) with all 258 `rustc` and 841 Clippy lints decided, `cargo-deny` and `clippy.toml` picks, 6 Opengrep security/reliability checks, [Rust analyzers](rust/analyzers/README.md) (34 rules, on crates.io as `coding-kit`), Axum starter, pinned installer, and fixtures |
 | [Swift](swift/README.md) | Swift 6.4 profiles (`service`, `mobile`, `native-module`, `library`, `cli`) with all 256 SwiftLint rules decided, 6 Opengrep security/reliability checks, [Swift analyzers](swift/analyzers/README.md) (35 rules, `coding-kit-swift`), `check-apple-config.ts`, pinned installer, and fixtures |
 | [Kotlin](kotlin/README.md) | Kotlin 2.5 profiles (`service`, `mobile`, `native-module`, `library`, `cli`) with all 238 detekt rules and 31 Android Lint issues decided, 6 Opengrep security/reliability checks, [Kotlin analyzers](kotlin/analyzers/README.md) (34 rules, `coding-kit-kotlin`), pinned installer, and fixtures |
-| [C# and .NET](csharp/README.md) | .NET 11 profiles (`service`, `library`, `cli`) with all 324 `CA*` and 245 `MA*` rules decided, [Roslyn analyzers](csharp/analyzers/README.md) (35 rules, `CodingKit.Analyzers`), a service starter, pinned installer, and fixtures |
+| [C# and .NET](csharp/README.md) | .NET 11 profiles (`service`, `library`, `cli`) with all 324 `CA*` and 245 `MA*` rules decided, [Roslyn analyzers](csharp/analyzers/README.md) (35 rules, on NuGet as `coding-kit`), a service starter, pinned installer, and fixtures |
 
 ## What every kit ships
 
@@ -34,7 +34,7 @@ A new kit is done when it has each of these. The root README's Kits table and th
 | Rule pages | For each check of the kit's own: its [severity](#severity), why it is there, bad code and good code, in `RULES.md` or a page each. A test runs every example, and fails when a check has none. Rules of other tools link to those tools' docs |
 | Pins | Each tool's version in [`kits/repo/tools/tools.tsv`](repo/tools/tools.tsv) (checksum-verified), and the kit names the same version. A language's own toolchain is the exception. Blood's release is a 125 MB folder with no Intel Mac build, so [its kit](blood/scripts/install-blood.sh) installs it. Rust, Swift, the JDK with Kotlin and Gradle, and .NET come from an installer in their kit's `scripts/` too |
 | Atlas | The dated facts its decisions cite, in [`atlases/`](../atlases/README.md) |
-| Release, if it ships a package | Its own `CHANGELOG.md`, a `<dir>/vX.Y.Z` tag, a `workflow_dispatch`-on-`main` workflow (using OIDC Trusted Publishing for registries such as npm, PyPI or crates.io) that refuses a version already released or without notes, and a row in the root README's Releases table |
+| Release, if it ships a package | Its own `CHANGELOG.md`, a `<dir>/vX.Y.Z` tag, a `workflow_dispatch`-on-`main` workflow (using OIDC Trusted Publishing for registries such as npm, PyPI, crates.io or NuGet) that refuses a version already released or without notes, and a row in the root README's Releases table |
 
 ## Severity
 
@@ -54,4 +54,4 @@ How bad one real mistake is. Each page of a kit's own check says it. [Scores](..
 - **High signal, actionable fixes.** A rule stays on only when its finding is nearly always right and its remediation message produces correct code when applied literally.
 - **One owner per finding.** When two checks overlap completely, one stays on.
 - **One pick per job.** Alternatives are banned with messages naming the pick; projects record narrow exceptions with written reasons.
-- **Native tooling.** Every kit exports standard configs, scripts, or standalone analyzers (`coding-kit` for TypeScript, Go and Python, `cargo coding-kit` for Rust, `coding-kit-swift`, `coding-kit-kotlin`, and `CodingKit.Analyzers` in `dotnet build`) that plug into a repository's own fast verification loop rather than locking projects into a monolithic wrapper CLI.
+- **Native tooling.** Every kit exports standard configs, scripts, or standalone analyzers (`coding-kit` for TypeScript, Go and Python, `cargo coding-kit` for Rust, `coding-kit-swift`, `coding-kit-kotlin`, and the NuGet package `coding-kit` in `dotnet build`) that plug into a repository's own fast verification loop rather than locking projects into a monolithic wrapper CLI.
