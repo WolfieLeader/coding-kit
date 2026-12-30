@@ -84,6 +84,9 @@ def answer_orders(app: FastAPI, answer: httpx.Response) -> None:
 def test_health(client: TestClient) -> None:
     answer = client.get("/healthz")
     assert (answer.status_code, answer.json()) == (200, {"status": "ok"})
+    # A load balancer often asks with HEAD, which FastAPI answers for each GET route since 0.170.
+    answer = client.head("/healthz")
+    assert (answer.status_code, answer.content) == (200, b"")
 
 
 def test_an_error_tells_the_caller_only_its_id(

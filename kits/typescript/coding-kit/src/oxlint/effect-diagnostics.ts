@@ -450,6 +450,12 @@ export const effectDiagnostics: Readonly<Record<string, EffectDiagnosticDecision
   redundantSchemaTagIdentifier: {
     off: "Taste: another spelling of the same program, with no bug behind it.",
   },
+  reexportBarrelImport: {
+    off: "It needs a list of packages the kit does not set.",
+  },
+  reexportNamespaceImport: {
+    off: "It needs a list of packages the kit does not set.",
+  },
   resultMatchToFromResult: {
     off: "Taste: another spelling of the same program, with no bug behind it.",
   },

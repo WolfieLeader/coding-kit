@@ -261,7 +261,7 @@ The kit decides every rule of these tools, and each list says why. The one excep
 | [Oxlint: JSDoc](../tools/jsdoc.md) | 0 | 27 |
 | [eslint-plugin-regexp](../tools/regexp.md) | 13 | 0 |
 | [Oxlint: Node.js](../tools/node.md) | 1 | 10 |
-| [Effect (@effect/tsgo)](../tools/effect.md) | 48 | 112 |
+| [Effect (@effect/tsgo)](../tools/effect.md) | 48 | 114 |
 | [Oxlint: React](../tools/react.md) | 33 | 52 |
 | [Oxlint: React performance](../tools/react-perf.md) | 0 | 4 |
 | [Oxlint: accessibility](../tools/jsx-a11y.md) | 30 | 6 |

@@ -1,6 +1,6 @@
 # Rust kit
 
-Targets Rust `1.101.0`, Edition `2024`, Clippy `0.1.101`, `rustfmt`, `cargo-deny 0.22.3`, `cargo-nextest 0.9.154`, `cargo-llvm-cov 0.9.4`, `cargo-machete 0.10.1`, `opengrep v2.2.0`, and `osv-scanner v2.8.1`.
+Targets Rust `1.101.0`, Edition `2024`, Clippy `0.1.101`, `rustfmt`, `cargo-deny 0.22.3`, `cargo-nextest 0.9.155`, `cargo-llvm-cov 0.9.4`, `cargo-machete 0.10.1`, `opengrep v2.2.0`, and `osv-scanner v2.8.1`.
 
 | Path | What it is |
 | --- | --- |

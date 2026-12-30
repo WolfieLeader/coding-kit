@@ -12,8 +12,8 @@ import (
 // postgresImages are the PostgreSQL releases the templates run on, pinned by
 // the digest of the image index (docker buildx imagetools inspect, 2026-12-15).
 var postgresImages = map[string]string{
-	"18": "postgres:18.7-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58",
-	"19": "postgres:19.0-alpine@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89",
+	"18": "postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5",
+	"19": "postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8",
 }
 
 // templateSchema is a project the templates pass on: a runtime role that

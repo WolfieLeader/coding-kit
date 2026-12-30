@@ -19,7 +19,7 @@
 
 - **Zero runtime dependencies** — pure ESM presets and dependency-free AST rules
 - **One root import** — import every config helper directly from `"coding-kit"`; `"coding-kit/plugin"` and `"coding-kit/tsconfig/*"` exist for the tools that load them, `"coding-kit/architecture"` for a boundary test, and `"coding-kit/vite-plus"` for Vite+ repos
-- **100% explicit rule coverage** — completeness-tested against 889 decided Oxlint rules, 160 `@effect/tsgo` diagnostics, 154 Stylelint rules, 101 `html-validate` rules, and 13 `eslint-plugin-regexp` rules
+- **100% explicit rule coverage** — completeness-tested against 889 decided Oxlint rules, 162 `@effect/tsgo` diagnostics, 154 Stylelint rules, 101 `html-validate` rules, and 13 `eslint-plugin-regexp` rules
 - **103 custom Oxlint AST rules** — each stops a bug, a leak or a security hole that upstream rules miss, and [has a page](docs/rules/README.md) with a bad and a good example: security, Hono, Effect, React, TanStack, Next.js, Astro, Vue, Nuxt, Svelte, SvelteKit, React Native, Drizzle, Zod, tests and core TypeScript
 - **3 Opengrep taint rules** — follow request input across functions and files to an outbound request's host (SSRF), a `node:fs` path (path traversal) or the text of a query (SQL injection), which a rule that reads one file cannot see
 - **Reason-enforced exceptions** — `defineCodingKitConfig()` enforces `override({ files, rules, reason })` and `ignorePatterns: [{ files, reason }]`, records exceptions in `settings["coding-kit"].exceptions`, and ships `checkEffectiveConfig()` to verify `oxlint --print-config`

@@ -21,7 +21,7 @@ All notable changes to `coding-kit` are documented in this file.
 - **`stylelintConfig()` `baselineIgnore` option** (exported type `StylelintBaselineIgnore`) forwarding `ignoreAtRules`, `ignoreProperties`, `ignoreFunctions`, `ignoreSelectors`, and `ignoreUnits` to `plugin/use-baseline`, plus exported `HtmlValidateMode` type from the package root.
 
 ### Changed
-- **Built and tested on Oxlint 1.100.0,** Oxfmt 0.85.0, Knip 6.59.0, `@effect/tsgo` 0.80.0, `oxc-parser` 0.165.1, `oxc-resolver` 11.25.1 and `stylelint-plugin-use-baseline` 1.6.0. None of them adds or removes a rule, and the peer ranges stay as they are.
+- **Built and tested on Oxlint 1.100.0,** Oxfmt 0.85.0, Knip 6.59.0, `@effect/tsgo` 0.81.1, `oxc-parser` 0.165.1, `oxc-resolver` 11.25.1 and `stylelint-plugin-use-baseline` 1.6.0. The peer ranges stay as they are. Only `@effect/tsgo` adds rules, `reexportBarrelImport` and `reexportNamespaceImport`. Both are off, because they need a list of packages.
 - **The GitHub Actions kit pins zizmor 1.34.0.** Its new `weak-keygen` is off, because it reports `ssh-keygen -t ed25519`. `unsafe-checkout` is now called `dangerous-checkout`. Copy `zizmor.yml` again.
 - **The Docker kit pins hadolint 2.19.0,** which reports every ShellCheck finding of a `RUN` and not only one, so a Dockerfile that passed can fail.
 - **`repo/tools` pins lychee 0.25.0 and rumdl 0.4.5.** lychee's Linux builds now need glibc 2.39, which Ubuntu 24.04 has and 22.04 doesn't.
