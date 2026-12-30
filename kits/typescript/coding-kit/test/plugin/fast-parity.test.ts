@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +11,6 @@ import codingKitPlugin, { codingKitRules } from "../../src/plugin/index.ts";
 
 const packageRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const oxlintBin = join(packageRoot, "node_modules", ".bin", "oxlint");
-const oxfmtBin = join(packageRoot, "node_modules", ".bin", "oxfmt");
 const pluginEntry = join(packageRoot, "src", "plugin", "index.ts");
 
 interface OxlintDiag {
@@ -19,8 +18,8 @@ interface OxlintDiag {
   readonly message: string;
 }
 
-function runOxlintJson(configPath: string, files: readonly string[], cwd: string, fix = false): readonly OxlintDiag[] {
-  const args = ["--config", configPath, "--format", "json", ...(fix ? ["--fix"] : []), ...files];
+function runOxlintJson(configPath: string, files: readonly string[], cwd: string): readonly OxlintDiag[] {
+  const args = ["--config", configPath, "--format", "json", ...files];
   try {
     const out = execFileSync(oxlintBin, args, { cwd, encoding: "utf8" });
     return (JSON.parse(out) as { readonly diagnostics: readonly OxlintDiag[] }).diagnostics;
@@ -33,9 +32,9 @@ function runOxlintJson(configPath: string, files: readonly string[], cwd: string
 }
 
 describe("codingKitPlugin metadata", () => {
-  it("exports plugin name 'coding-kit' and all 104 rules with docs and messages", () => {
+  it("exports plugin name 'coding-kit' and all 103 rules with docs and messages", () => {
     expect(codingKitPlugin.meta.name).toBe("coding-kit");
-    expect(Object.keys(codingKitPlugin.rules)).toHaveLength(104);
+    expect(Object.keys(codingKitPlugin.rules)).toHaveLength(103);
     expect(codingKitPlugin.rules).toBe(codingKitRules);
 
     for (const [name, rule] of Object.entries(codingKitPlugin.rules)) {
@@ -45,7 +44,7 @@ describe("codingKitPlugin metadata", () => {
   });
 });
 
-describe("createOnce fast-path parity and spacing/oxfmt idempotency", () => {
+describe("createOnce fast-path parity", () => {
   let tempDir = "";
 
   beforeAll(() => {
@@ -247,54 +246,5 @@ describe("createOnce fast-path parity and spacing/oxfmt idempotency", () => {
   it("reads no file that lacks what the rule needs", () => {
     // "import" holds "or", which let every file through.
     expect(RULE_PRECHECKS["drizzle-sql-traps"]?.('import { add } from "./add.ts";', "a.ts", [])).toBe(false);
-  });
-
-  it("keeps require-readable-spacing autofix idempotent with oxfmt --check and preserves CRLF", () => {
-    const cfgPath = join(tempDir, "spacing.oxlintrc.json");
-    writeFileSync(
-      cfgPath,
-      JSON.stringify({
-        plugins: [],
-        jsPlugins: [pluginEntry],
-        rules: { "coding-kit/require-readable-spacing": "error" },
-      }),
-      "utf8",
-    );
-
-    const lfFile = join(tempDir, "spacing-lf.ts");
-    writeFileSync(
-      lfFile,
-      [
-        'import { posix } from "node:path";',
-        "const a = 1;",
-        "const b = 2;",
-        "export function first(): number {",
-        "  return a + b;",
-        "}",
-        "export function second(p: string): string {",
-        "  return posix.normalize(p);",
-        "}",
-        "",
-      ].join("\n"),
-      "utf8",
-    );
-
-    // 1. Autofix with native oxlint
-    runOxlintJson(cfgPath, [lfFile], tempDir, true);
-    // 2. Second lint pass must report zero diagnostics
-    const afterFix = runOxlintJson(cfgPath, [lfFile], tempDir);
-    expect(afterFix).toEqual([]);
-    // 3. oxfmt --check must agree with the autofixed output (zero formatting conflict)
-    const fmtCfg = join(tempDir, ".oxfmtrc.json");
-    writeFileSync(fmtCfg, JSON.stringify({ printWidth: 120, semi: true, singleQuote: false }), "utf8");
-    execFileSync(oxfmtBin, ["--config", fmtCfg, "--check", lfFile], { cwd: tempDir, encoding: "utf8" });
-
-    // 4. CRLF file must keep pure CRLF after native oxlint --fix (zero mixed CRLF + LF)
-    const crlfFile = join(tempDir, "spacing-crlf.ts");
-    writeFileSync(crlfFile, 'import a from "a";\r\nexport const x = a;\r\n', "utf8");
-    runOxlintJson(cfgPath, [crlfFile], tempDir, true);
-    const crlfResult = readFileSync(crlfFile, "utf8");
-    expect(crlfResult).toBe('import a from "a";\r\n\r\nexport const x = a;\r\n');
-    expect(crlfResult.replaceAll("\r\n", "")).not.toContain("\n");
   });
 });

@@ -21,8 +21,15 @@
 //   caller-permissions A local reusable workflow stays within the caller's grants. A caller
 //                    that sets none gets the repository's default, which no file says.
 //   secret-variable  No workflow reads a name as both a secret and a variable.
+//   job-secret       No secret in the `env` of a job or a workflow, where every step gets it.
+//   agent-event-text No job on an event that anyone can start gives the text of an issue, a
+//                    comment or a pull request to an agent while it may write or holds a secret
+//                    other than the key of the model.
+//   unchecked-download No `run:` pipes curl or wget into an interpreter, or turns their
+//                    certificate check off.
 //   update-bot       No .github/dependabot.y*ml: the kit's pick for update pull requests
-//                    is Renovate.
+//                    is Renovate. One with open-pull-requests-limit: 0 in each entry passes,
+//                    since it only says how security updates look.
 //
 // It reads YAML line by line, so it reads what a workflow writes in block style. The text of
 // a block scalar (`run: |`) is skipped: a file that a step writes isn't this workflow. A job
@@ -38,7 +45,8 @@
 //     --no-exit-codes --format=json .github | node scripts/check-workflows.ts --zizmor
 // --no-exit-codes leaves the verdict to this script, also in a shell with pipefail set.
 // It prints each kept finding as `file:line: audit: message` and exits 1 when it keeps any,
-// or 2 when stdin is not zizmor's JSON (as when zizmor fails and prints nothing).
+// or 2 when stdin is not zizmor's JSON (as when zizmor fails and prints nothing) or holds a persona
+// it doesn't know.
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
@@ -222,6 +230,29 @@ function recordImage(
   }
 }
 
+/** The remote action that a `uses:` names, or "" for a local one and an image. */
+function actionOf(ref: string): string {
+  return /^(?:[.$]\/|docker:\/\/)/.test(ref) ? "" : ref.replace(/@[^@]*$/, "");
+}
+
+/** The indent of the keys of a step, which an item's first key has only without its dash. */
+function keyIndentOf(raw: string, entry: Entry): number {
+  return indentOf(raw) + (entry.isItem ? 2 : 0);
+}
+
+/** The keys of the step that line `at` is in, whatever their order. The step's keys are at `indent`. */
+function stepKeys(lines: readonly string[], at: number, indent: number): readonly Block[] {
+  const isInStep = (raw: string): boolean => isBlankOrComment(raw) || indentOf(raw) >= indent;
+  let from = at;
+  while (from > 0 && isInStep(lines[from]!)) from -= 1;
+  let to = at + 1;
+  while (to < lines.length && isInStep(lines[to]!)) to += 1;
+  // It went up to the step's dash, or past the start of a step whose dash is on a line of its own.
+  if (!/^\s*- /.test(lines[from]!)) from += 1;
+  while (isBlankOrComment(lines[from]!)) from += 1;
+  return keysBelow(lines, from, to);
+}
+
 // parsePins records each pin of a file under what it pins, such as "the commit of
 // actions/checkout", and reports each remote action that is not pinned to a commit.
 function parsePins(lines: readonly string[], file: string, pins: Map<string, Occurrence[]>, findings: Finding[]): void {
@@ -258,8 +289,12 @@ function parsePins(lines: readonly string[], file: string, pins: Map<string, Occ
       scalarIndent = /^\s*(?:-\s+)?/.exec(raw)?.[0].length ?? indent;
     }
     const place = { file, line: i + 1 };
-    if (key === "with" && value === "" && action !== "") {
-      withIndent = indent;
+    if (key === "with" && value === "") {
+      const at = keyIndentOf(raw, entry);
+      // `with:` can come before `uses:`, which records the pin when its own line comes.
+      const uses = stepKeys(lines, i, at).find((other) => other.key === "uses");
+      if (uses) action = actionOf(uses.value);
+      if (action !== "") withIndent = at;
     } else if (value === "") {
       continue;
     } else if (key === "uses") {
@@ -368,16 +403,16 @@ function checkNames(lines: readonly string[], file: string, findings: Finding[])
 
 type StepInput = { readonly name: string; value: string; line: number };
 
-/** What the `with:` of a step passes. The step's keys are at `indent`, and `start` is the line below its `uses:`. */
-function stepInputs(lines: readonly string[], start: number, indent: number): readonly StepInput[] {
+/** What the `with:` of a step passes. The step's keys are at `indent`. */
+function stepInputs(lines: readonly string[], block: Block | undefined, indent: number): readonly StepInput[] {
   const inputs: StepInput[] = [];
+  if (block === undefined) return inputs;
   let inputIndent = Number.POSITIVE_INFINITY;
   let eachLine = false;
-  for (let j = start; j < lines.length; j++) {
+  for (let j = block.from + 1; j < block.to; j++) {
     const raw = lines[j]!;
     if (isBlankOrComment(raw)) continue;
     const depth = indentOf(raw);
-    if (depth < indent || (depth === indent && raw.trimStart().startsWith("- "))) break;
     const last = inputs.at(-1);
     if (depth > inputIndent && last) {
       // Below `|`, each line is a path or a prefix of its own. A key is one value, however many lines it takes.
@@ -405,8 +440,9 @@ function checkCache(lines: readonly string[], file: string, findings: Finding[],
     const entry = readEntry(line);
     scalarIndent = entry && /^[|>][-+\d]*$/.test(entry.value) ? indentOf(line) + (entry.isItem ? 2 : 0) : -1;
     if (entry?.key !== "uses" || !/^actions\/cache(?:\/(?:restore|save))?@/i.test(entry.value)) continue;
-    const indent = indentOf(line) + (entry.isItem ? 2 : 0);
-    const inputs = stepInputs(lines, i + 1, indent);
+    const indent = keyIndentOf(line, entry);
+    const passed = stepKeys(lines, i, indent).find(({ key }) => key === "with");
+    const inputs = stepInputs(lines, passed, indent);
     const paths = inputs.filter(({ name }) => name === "path");
     if (sourceCache && paths.length === 1 && paths[0]?.value === sourceCache) continue;
     for (const input of inputs) {
@@ -423,6 +459,319 @@ function checkCache(lines: readonly string[], file: string, findings: Finding[],
   }
 }
 
+/** One key of a YAML mapping with all that is below it, written in `from` up to `to`. */
+type Block = { readonly key: string; readonly value: string; readonly from: number; to: number };
+
+/** The keys right below the line `from`, up to `to`. An item's first key counts like its others. */
+function keysBelow(lines: readonly string[], from: number, to: number): readonly Block[] {
+  const blocks: Block[] = [];
+  let indent = -1;
+  for (let i = from; i < to; i += 1) {
+    const raw = i === from ? lines[i]!.replace(/^(\s*)- /, "$1  ") : lines[i]!;
+    const entry = isBlankOrComment(raw) ? undefined : readEntry(raw);
+    if (indent < 0 && entry) indent = indentOf(raw);
+    if (entry && indentOf(raw) === indent) blocks.push({ key: entry.key, value: entry.value, from: i, to: i + 1 });
+    else if (blocks.length > 0) blocks.at(-1)!.to = i + 1;
+  }
+  return blocks;
+}
+
+function below(lines: readonly string[], block: Block | undefined): readonly Block[] {
+  return block === undefined ? [] : keysBelow(lines, block.from + 1, block.to);
+}
+
+/** The items of a list such as `steps:`, each as its keys. */
+function itemsOf(lines: readonly string[], list: Block | undefined): readonly (readonly Block[])[] {
+  if (list === undefined) return [];
+  const starts: number[] = [];
+  let indent = -1;
+  for (let i = list.from + 1; i < list.to; i += 1) {
+    const raw = lines[i]!;
+    if (!/^\s*-(?:\s|$)/.test(raw)) continue;
+    if (indent < 0) indent = indentOf(raw);
+    if (indentOf(raw) === indent) starts.push(i);
+  }
+  return starts.map((start, n) => keysBelow(lines, start, starts[n + 1] ?? list.to));
+}
+
+function textOf(lines: readonly string[], block: Block | undefined): string {
+  return block === undefined ? "" : lines.slice(block.from, block.to).join("\n");
+}
+
+/** Not for a script: the `#` of `"Label issue #$N"` starts none there. */
+const withoutComments = (text: string): string => text.replace(/(?:^|\s)#.*$/gm, "");
+
+const byKey = (blocks: readonly Block[], key: string): Block | undefined => blocks.find((block) => block.key === key);
+
+type ReadJob = {
+  readonly name: string;
+  readonly keys: readonly Block[];
+  readonly steps: readonly (readonly Block[])[];
+};
+
+function readJobs(lines: readonly string[], top: readonly Block[]): readonly ReadJob[] {
+  return below(lines, byKey(top, "jobs")).map((job) => {
+    const keys = below(lines, job);
+    return { name: job.key, keys, steps: itemsOf(lines, byKey(keys, "steps")) };
+  });
+}
+
+/** The secrets whose value a text takes. `secrets.KEY != ''` and `'' != secrets.KEY` only ask whether there is one. */
+function secretsIn(text: string): readonly string[] {
+  const values = withoutComments(text).replace(
+    /\bsecrets(?:\.\w+|\['\w+'\])\s*[!=]=|'[^'\n]*'\s*[!=]=\s*secrets(?:\.\w+|\['\w+'\])/gi,
+    "",
+  );
+  return [...values.matchAll(/\bsecrets(?:\.(\w+)|\[['"](\w+)['"]\])/gi)]
+    .map((match) => (match[1] ?? match[2])!)
+    .filter((name) => name.toUpperCase() !== "GITHUB_TOKEN");
+}
+
+function checkJobSecrets(lines: readonly string[], file: string, findings: Finding[]): void {
+  const top = keysBelow(lines, 0, lines.length);
+  const jobs = readJobs(lines, top);
+  const scopes = [
+    { env: byKey(top, "env"), steps: jobs.flatMap(({ steps }) => steps), owner: "the workflow" },
+    ...jobs.map(({ name, keys, steps }) => ({ env: byKey(keys, "env"), steps, owner: `job "${name}"` })),
+  ];
+  for (const { env, steps, owner } of scopes) {
+    if (env === undefined || steps.length < 2) continue;
+    for (let i = env.from; i < env.to; i += 1) {
+      for (const secret of secretsIn(lines[i]!)) {
+        findings.push({
+          file,
+          line: i + 1,
+          rule: "job-secret",
+          message: `every step of ${owner} gets the secret ${secret}: set it in the env of the step that needs it`,
+        });
+      }
+    }
+  }
+}
+
+// Anyone can start these, and the run has the repository's own token and secrets.
+const PUBLIC_EVENT_RE = /\b(?:issues|issue_comment|discussion|discussion_comment|pull_request_target)\b/;
+const EVENT_TEXT_RE =
+  /\bgithub\.(?:event\.(?:(?:issue|comment|discussion|pull_request|review)\.(?:title|body)|pull_request\.head\.(?:ref|label))|head_ref)\b/i;
+const FOLDER = String.raw`(?:[^\s"'|;&]*/)?`;
+const AGENT_CLI = String.raw`["']?${FOLDER}(?:aider|claude(?:-code)?|codex(?:@\S+)?\s+(?:-\S+\s+(?:[^-\s]\S*\s+)?)*?exec|copilot\s+(?:\S+\s+)*(?:-p|--prompt)|cursor-agent|gemini(?:-cli)?|goose\s+run|llm|opencode\s+run)(?:@\S+)?["']?`;
+/** Where a command starts, also behind `sudo` or `KEY=value`. */
+const COMMAND = String.raw`(?:^|[;&|(!]|\b(?:then|do|else|if|while)\s)\s*(?:(?:sudo|env|exec|time)\s+(?:-\S+\s+)*|\w+=\S*\s+)*`;
+const AGENT_RUN_RE = new RegExp(
+  `${COMMAND}(?:(?:bunx|npx|pnpm\\s+dlx|pnpx)\\s+(?:-\\S+\\s+)*)?${AGENT_CLI}(?:\\s|$)`,
+  "m",
+);
+const READS_ISSUE_RE = /\bgh\s+(?:issue|pr)\s+view\b/;
+const MODEL_KEY_RE =
+  /ANTHROPIC|AZURE_AI|CLAUDE|CODEX|COPILOT|CURSOR|GEMINI|GOOGLE_API|LLM|MISTRAL|MODEL|OPENAI|OPENROUTER/i;
+/** These ask GitHub whether whoever started the run may write, unless one of the inputs lets everybody in. */
+const ASKING_ACTION_RE = /^(?:anthropics\/claude-code-action|openai\/codex-action)@/i;
+const LETS_ALL_IN_RE = /^(?:allow-users|allowed_bots|allowed_non_write_users)$/;
+
+/** What stands between `mark`s outside of quotes and parentheses: a and b of `a || b`. */
+function splitAt(condition: string, mark: "||" | "&&"): readonly string[] {
+  const parts = [""];
+  let depth = 0;
+  for (const [token] of condition.matchAll(/'[^']*'|\|\||&&|[^'|&]|[|&]/g)) {
+    if (token === "(") depth += 1;
+    if (token === ")") depth -= 1;
+    if (token === mark && depth === 0) parts.push("");
+    else parts[parts.length - 1] += token;
+  }
+  return parts.map((part) => part.trim());
+}
+
+const WHO = String.raw`[\w.]*(?:author_association|\.login|github\.(?:triggering_)?actor|event\.label\.name)`;
+const OURS = String.raw`(?:'[^']*'|(?:vars|secrets)\.\w+|github\.repository_owner)`;
+const ASKS_WHO_RE = new RegExp(
+  `^(?:${WHO}\\s*==\\s*${OURS}|${OURS}\\s*==\\s*${WHO}|contains\\(\\s*(?:'[^']*'|vars\\.\\w+|fromJSON\\([^)]*\\))\\s*,(?=.*(?:author_association|\\.login|github\\.(?:triggering_)?actor)).*\\))$`,
+  "i",
+);
+
+// GitHub calls anyone one of these, or a CONTRIBUTOR after one merged typo.
+const ASSOCIATION_RE = /\bauthor_association\b/i;
+const STRANGERS_RE = /'[^']*\b(?:CONTRIBUTOR|FIRST_TIMER|FIRST_TIME_CONTRIBUTOR|MANNEQUIN|NONE)\b[^']*'/i;
+
+/** Whether a condition lets in only people it knows: by who wrote the text, or by a label that a person sets. */
+function asksWho(condition: string): boolean {
+  const ways = splitAt(condition, "||");
+  if (ways.length > 1) return ways.every(asksWho);
+  const parts = splitAt(condition, "&&");
+  if (parts.length > 1) return parts.some(asksWho);
+  // One pair around it all: `(a) == (b)` would have come apart above, or is no question of ours.
+  return condition.startsWith("(") && condition.endsWith(")")
+    ? asksWho(condition.slice(1, -1).trim())
+    : ASKS_WHO_RE.test(condition) && !(ASSOCIATION_RE.test(condition) && STRANGERS_RE.test(condition));
+}
+
+/** The condition of an `if:`, on one line and without its quotes, its comments and `${{ }}`. */
+function conditionOf(lines: readonly string[], block: Block | undefined): string {
+  const text = withoutComments(textOf(lines, block))
+    .replace(/^\s*(?:-\s+)?["']?if["']?:\s*(?:[|>][-+\d]*\s)?/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const plain = /^".*"$/.test(text) ? text.slice(1, -1).replaceAll('\\"', '"') : text;
+  return (/^'.*'$/.test(plain) ? plain.slice(1, -1).replaceAll("''", "'") : plain).replace(/\$\{\{|\}\}/g, "").trim();
+}
+
+/** Whether a step hands a text that anyone can write to a model: through an action with a prompt, or a CLI. */
+function givesText(
+  lines: readonly string[],
+  step: readonly Block[],
+  before: readonly (readonly Block[])[],
+  env: string,
+): boolean {
+  const textIn = (blocks: readonly Block[]): string =>
+    blocks.map((block) => (block.key === "if" ? "" : textOf(lines, block))).join("\n");
+  const isEventText = (text: string): boolean => EVENT_TEXT_RE.test(text) || READS_ISSUE_RE.test(text);
+
+  const action = byKey(step, "uses")?.value;
+  if (action === undefined)
+    return AGENT_RUN_RE.test(scriptOf(lines, byKey(step, "run")).text) && isEventText(env + textIn(step));
+
+  const inputs = below(lines, byKey(step, "with"));
+  if (ASKING_ACTION_RE.test(action) && !inputs.some(({ key, value }) => LETS_ALL_IN_RE.test(key) && value === "*"))
+    return false;
+  const prompts = inputs.filter(({ key }) => /^(?:[\w-]+[-_])?prompt(?:[-_]file)?$/.test(key));
+  // Without a prompt it reads the issue or the comment that started the run.
+  if (prompts.length === 0) return /^anthropics\/claude-code-action@/i.test(action);
+  if (isEventText(env + textIn(step))) return true;
+  // The step that wrote the prompt's file names it.
+  const files = prompts.filter(({ key, value }) => key.endsWith("file") && value !== "").map(({ value }) => value);
+  return before.some((other) => {
+    const text = textIn(other);
+    return isEventText(env + text) && files.some((file) => text.includes(file));
+  });
+}
+
+function checkAgents(lines: readonly string[], file: string, jobs: readonly Job[], findings: Finding[]): void {
+  const top = keysBelow(lines, 0, lines.length);
+  if (!PUBLIC_EVENT_RE.test(withoutComments(textOf(lines, byKey(top, "on"))))) return;
+  const shared = textOf(lines, byKey(top, "env"));
+  for (const { name, keys, steps } of readJobs(lines, top)) {
+    const env = shared + textOf(lines, byKey(keys, "env"));
+    const agent = steps.find(
+      (step, n) =>
+        ![keys, step].some((blocks) => asksWho(conditionOf(lines, byKey(blocks, "if")))) &&
+        givesText(lines, step, steps.slice(0, n), env),
+    );
+    if (agent === undefined) continue;
+    const granted = [...(jobs.find((job) => job.name === name)?.permissions ?? [])]
+      .filter(([, level]) => level === "write")
+      .map(([scope]) => (scope === "*" ? "write-all" : `${scope}: write`));
+    const secrets = secretsIn(
+      env +
+        steps
+          .flat()
+          .map((block) => textOf(lines, block))
+          .join("\n"),
+    );
+    const holds = [...new Set([...granted, ...secrets.filter((secret) => !MODEL_KEY_RE.test(secret))])];
+    if (holds.length === 0) continue;
+    findings.push({
+      file,
+      line: agent[0]!.from + 1,
+      rule: "agent-event-text",
+      message:
+        `an agent reads text that anyone can write, in a job with ${holds.join(", ")}: ` +
+        "let it answer in a job that only reads, and act on the checked answer in another",
+    });
+  }
+}
+
+/** The text of a value that is written behind its key, without the quotes. */
+function valueOf(lines: readonly string[], block: Block): string {
+  const text = textOf(lines, block)
+    .replace(/^\s*(?:-\s+)?["']?[\w-]+["']?:\s*/, "")
+    .replace(/\s*\n\s*/g, " ");
+  const quoted = /^"((?:[^"\\]|\\.)*)"/.exec(text);
+  if (quoted) return quoted[1]!.replace(/\\(.)/g, (_, char: string) => (char === "n" ? "\n" : char));
+  return /^'((?:[^']|'')*)'/.exec(text)?.[1]?.replaceAll("''", "'") ?? text;
+}
+
+/** A script with its comments left out and its continued lines joined, and the line that each line of it starts on. */
+function scriptOf(
+  lines: readonly string[],
+  run: Block | undefined,
+): { readonly text: string; readonly at: readonly number[] } {
+  if (run === undefined) return { text: "", at: [] };
+  const isBlock = /^[|>][-+\d]*$/.test(run.value);
+  const script = isBlock ? lines.slice(run.from + 1, run.to) : valueOf(lines, run).split("\n");
+  const at: number[] = [];
+  const joined: string[] = [];
+  let goesOn = false;
+  for (const [i, raw] of script.entries()) {
+    const line = raw.replace(/(?:^|\s)#.*$/, "").trim();
+    // A pipe goes on behind a comment or an empty line.
+    if (goesOn && line === "") continue;
+    if (goesOn) joined[joined.length - 1] += ` ${line.replace(/\\$/, "")}`;
+    else {
+      joined.push(line.replace(/\\$/, ""));
+      at.push(run.from + 1 + (isBlock ? i + 1 : 0));
+    }
+    goesOn = /(?:\\|\||\|&)$/.test(line) || run.value.startsWith(">");
+  }
+  return { text: joined.join("\n"), at };
+}
+
+const FETCH = String.raw`(?:[\w.~/-]*/)?(?:curl|wget)\s`;
+const SHELL = String.raw`(?:(?:sudo|env)\s+(?:-\S+\s+)*|\w+=\S*\s+)*(?:/\S*/)?`;
+/** Not the end of `count.sh`. */
+const SH = String.raw`(?<![\w.-])(?:ba|da|k|z)?sh`;
+const OTHERS = String.raw`(?:node|perl|python[\d.]*|ruby)`;
+/** Flags before `-`. Behind -c, -e and -m stands what an interpreter runs instead of its input. */
+const FLAGS = String.raw`(?:\s+-(?!\w*[cemnpr]\b|-(?:eval|print)\b)[\w-][\w=-]*)*`;
+/** A shell runs its input, unless `-c` says what to run. Other interpreters are named with nothing, or with `-`. */
+const INTO_SHELL = String.raw`\|&?\s*${SHELL}(?:${SH}(?=\s|$|[;&|)])(?!\s+-\w*c\b)|${OTHERS}${FLAGS}\s*(?:\s-(?=\s|$)|$|[;&|)]))`;
+const RUNS_DOWNLOAD_RE = new RegExp(
+  [
+    `${COMMAND}${FETCH}(?:[^;&|\\n]|&(?!&)|\\|(?!\\|))*${INTO_SHELL}`,
+    String.raw`(?:${SH}|\b${OTHERS})\s+(?:-\S+\s+)*(?:<\(\s*|-\w*[ce]\s+["']?(?:\$\(|${"`"})\s*)${FETCH}`,
+    // What `bash` alone and `bash -s stable` read. The input of `bash count.sh` is data.
+    String.raw`${SH}\s+(?:-\S+\s+)*(?:-s\s[^;&|<\n]*)?(?:<\s*<\(|<<<\s*["']?\$\()\s*${FETCH}`,
+    String.raw`(?:\beval\s+["']?\$\(|(?:\bsource|^\.)\s+<\()\s*${FETCH}`,
+  ].join("|"),
+);
+const DOWNLOAD_RE = new RegExp(String.raw`${COMMAND}${FETCH}(?:[^;&|\n]|&(?!&))*`, "g");
+// The letters before `k` take no value: `-ok` writes to a file called k.
+const NO_CERTIFICATE_RE =
+  /curl\s(?:.*\s)?(?:-[aBfgGiIjJlLMnNOpqRsSvVZ0-9#]*k\S*|--insecure)(?=\s|$)|wget\s(?:.*\s)?--no-check-certificate(?=\s|$)/;
+const OWN_MACHINE_RE =
+  /^["']?(?:https?:\/\/)?(?:localhost|127\.0\.0\.1|\[::1\]|kubernetes\.default(?:\.svc(?:\.cluster\.local)?)?)(?::[\w${}]+)?(?:[/"'?#]|$)/i;
+
+/** Whether all that a command asks is this machine, or the cluster that it runs in. */
+function asksOwnMachine(command: string): boolean {
+  const words = command.split(/\s+/);
+  const asked = words.filter(
+    (word, i) => (/^["']?https?:\/\//i.test(word) || OWN_MACHINE_RE.test(word)) && !words[i - 1]?.endsWith(":"),
+  );
+  return asked.length > 0 && asked.every((word) => OWN_MACHINE_RE.test(word));
+}
+
+function checkScripts(lines: readonly string[], file: string, findings: Finding[]): void {
+  const top = keysBelow(lines, 0, lines.length);
+  const composite = itemsOf(lines, byKey(below(lines, byKey(top, "runs")), "steps"));
+  for (const step of [...readJobs(lines, top).flatMap(({ steps }) => steps), ...composite]) {
+    const script = scriptOf(lines, byKey(step, "run"));
+    for (const [i, line] of script.text.split("\n").entries()) {
+      const place = { file, line: script.at[i] ?? 0, rule: "unchecked-download" };
+      if (RUNS_DOWNLOAD_RE.test(line))
+        findings.push({
+          ...place,
+          message:
+            "runs what it downloads, and nothing says what that was: save one release, compare its checksum, then run it",
+        });
+      if (
+        [...line.matchAll(DOWNLOAD_RE)].some(([command]) => NO_CERTIFICATE_RE.test(command) && !asksOwnMachine(command))
+      )
+        findings.push({
+          ...place,
+          message: "downloads without checking the certificate, so anyone on the way can answer",
+        });
+    }
+  }
+}
+
 /** Local calls are resolved only against files already collected, never paths read from YAML. */
 export function workflowContracts(
   sources: ReadonlyMap<string, string>,
@@ -435,7 +784,11 @@ export function workflowContracts(
     const lines = text.split(/\r?\n/);
     checkNames(lines, file, findings);
     checkCache(lines, file, findings, sourceCache);
-    workflows.set(file, workflowJobs(lines));
+    checkScripts(lines, file, findings);
+    checkJobSecrets(lines, file, findings);
+    const jobs = workflowJobs(lines);
+    checkAgents(lines, file, jobs, findings);
+    workflows.set(file, jobs);
   }
   const byName = new Map([...workflows].map(([file, jobs]) => [basename(file), jobs]));
   const levels = ["none", "read", "write"];
@@ -509,6 +862,18 @@ function personaRank(persona: unknown): number {
   return PERSONAS.indexOf(typeof persona === "string" ? persona.toLowerCase() : "");
 }
 
+/** Whether a Dependabot file opens no version update: each entry only says how the security updates look. */
+function isSecurityOnly(lines: readonly string[]): boolean {
+  const updates = itemsOf(
+    lines,
+    keysBelow(lines, 0, lines.length).find(({ key }) => key === "updates"),
+  );
+  return (
+    updates.length > 0 &&
+    updates.every((keys) => keys.some(({ key, value }) => key === "open-pull-requests-limit" && value === "0"))
+  );
+}
+
 async function filterZizmor(): Promise<void> {
   let parsed: unknown;
   try {
@@ -526,8 +891,15 @@ async function filterZizmor(): Promise<void> {
   for (const item of items) {
     const ident = at(item, "ident");
     const audit = typeof ident === "string" ? ident : "?";
-    const rank = personaRank(at(item, "determinations", "persona"));
-    if (rank < 0 || rank > personaRank(AUDIT_PERSONAS[audit] ?? "regular")) {
+    const persona = at(item, "determinations", "persona");
+    const rank = personaRank(persona);
+    if (rank < 0) {
+      console.error(
+        `error: zizmor gives ${audit} the persona ${JSON.stringify(persona)}, which this script doesn't know`,
+      );
+      process.exit(2);
+    }
+    if (rank > personaRank(AUDIT_PERSONAS[audit] ?? "regular")) {
       continue;
     }
     const locations = at(item, "locations");
@@ -581,7 +953,7 @@ async function main(): Promise<void> {
 
   for (const name of ["dependabot.yml", "dependabot.yaml"]) {
     const file = join(targetDir, name);
-    if (existsSync(file)) {
+    if (existsSync(file) && !isSecurityOnly(readFileSync(file, "utf8").split(/\r?\n/))) {
       findings.push({ file: display(file), line: 1, rule: "update-bot", message: UPDATE_BOT_MESSAGE });
     }
   }
@@ -595,6 +967,7 @@ async function main(): Promise<void> {
       workflows.set(display(file), text);
     } else {
       checkCache(lines, display(file), findings, sourceCache);
+      checkScripts(lines, display(file), findings);
     }
   }
 

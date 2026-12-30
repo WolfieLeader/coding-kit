@@ -1,9 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { type Case, gapProblem, parseInvariant, problem } from "./cases.ts";
+import { blood } from "./kits.ts";
 
 const HEAD =
   "# A rule\n\nChecked by `one` (TypeScript) and `two` or `three` (Go).\n\n> **No Python case:** why.\n\n> **No Blood case:** why.\n\n> **No Rust case:** why.\n\n";
+const leftOut = (languages: readonly string[]): string =>
+  languages.map((language) => `> **No ${language} case:** why.\n\n`).join("");
 const block = (fence: string, code: string): string => `\`\`\`${fence}\n${code}\n\`\`\`\n`;
 const both = (title: string, code: string): string => `## ${title}\n\n${block("ts", code)}\n${block("go", code)}\n`;
 const REST = both("Good: right", "ok()") + both("Look-alike: near", "near()");
@@ -140,5 +147,39 @@ describe("a kit's answer", () => {
   it("asks to drop a known difference that is gone", () => {
     expect(answer(silent, "main.ts:1")).toBe("agrees now, so drop its known difference");
     expect(answer(reported)).toBe("agrees now, so drop its known difference");
+  });
+});
+
+describe("a Blood test file", () => {
+  // `sleep_in_test` reads tests alone, so on `main.blood` its silence says nothing.
+  const head = "# A rule\n\nChecked by `one` (Blood).\n\n" + leftOut(["TypeScript", "Go", "Python", "Rust"]);
+  const cases = (good: string): string =>
+    `${head}## Bad: wrong\n\n${block("blood main_tests.blood", "x() // bad")}\n` +
+    `## Good: right\n\n${block(good, "ok()")}\n## Look-alike: near\n\n${block("blood main_tests.blood", "near()")}\n`;
+
+  it("is another kind of file than the source beside it", () => {
+    expect(() => parseInvariant(cases("blood"))).toThrow("name a Blood file like one in a Bad case: _tests.blood");
+    expect(parseInvariant(cases("blood other_tests.blood")).cases.get("Blood")).toHaveLength(3);
+  });
+});
+
+describe("the Blood kit", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("says which Blood it needs, before an older one fails on a package it can't read", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "blood-version-"));
+    try {
+      const program = join(dir, "blood");
+      writeFileSync(program, '#!/bin/sh\necho "blood 0.0.1 (#0a1b2c3d)"\n');
+      chmodSync(program, 0o755);
+      vi.stubEnv("PATH", dir);
+      const installer = readFileSync(join(import.meta.dirname, "../kits/blood/scripts/install-blood.sh"), "utf8");
+      const [, wanted = ""] = /^version=(.+)$/m.exec(installer) ?? [];
+      await expect(blood(join(dir, "cases"))).rejects.toThrow(
+        `This is Blood 0.0.1, and the kit needs ${wanted}: run sh kits/blood/scripts/install-blood.sh`,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

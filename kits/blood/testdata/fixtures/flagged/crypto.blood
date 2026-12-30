@@ -34,19 +34,19 @@ pub fn stripe_key() -> std.Redacted<str> { std.Redacted.new("8f3kQz71LmXw0RtY5vN
 
 pub fn session_secret() -> str needs { std.sys.Env } { std.sys.Env.var("SESSION_SECRET") ?? "dev-secret" }
 
-pub fn read_token(token: str, key: jwt.VerifyingKey, now: i64) -> jwt.Token fails { jwt.Error } {
+pub fn read_token(token: str, key: jwt.VerifyingKey, now: i64) -> jwt.Token needs { crypto.Crypto } fails { jwt.Error } {
     let checks = jwt.Validation.new(.HS256, now)
     checks.require_exp = false
     jwt.verify(token, key, checks)?
 }
 
 /// The claims say who, and not until when.
-pub fn issue_token(user: str, key: jwt.SigningKey) -> str fails { jwt.Error } {
+pub fn issue_token(user: str, key: jwt.SigningKey) -> str needs { crypto.Crypto } fails { jwt.Error } {
     let header = jwt.Header { alg: .HS256 }
     jwt.sign(header, jwt.Claims { sub: .Some(user.clone()) }, key)?
 }
 
-pub fn issue_later(user: str, key: jwt.SigningKey) -> str fails { jwt.Error } {
+pub fn issue_later(user: str, key: jwt.SigningKey) -> str needs { crypto.Crypto } fails { jwt.Error } {
     let claims = jwt.Claims.empty()
     claims.sub = .Some(user.clone())
     jwt.sign(jwt.Header { alg: .HS256 }, claims, key)?

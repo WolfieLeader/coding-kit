@@ -138,8 +138,9 @@ def context() -> ssl.SSLContext:
 ```rs
 use std::time::Duration;
 
+// The profile bans `danger_accept_invalid_certs(false)` too: a variable there turns the check off.
 pub fn new_client() -> Result<reqwest::Client, String> {
     let builder = reqwest::Client::builder().timeout(Duration::from_secs(5));
-    builder.danger_accept_invalid_certs(false).build()
+    builder.https_only(true).build()
 }
 ```

@@ -1,4 +1,4 @@
-/// The Blood kit. It finds mistakes that `blood check` and `blood lint` accept in Blood 0.0.23, and it
+/// The Blood kit. It finds mistakes that `blood check` and `blood lint` accept in Blood 0.0.28, and it
 /// holds a rewrite to the program it replaces (compare.blood). A project calls it from one test, because
 /// `blood run` refuses the `main` of a dependency, and a build of this package is the same as a command:
 ///
@@ -14,10 +14,11 @@
 namespace coding_kit
 
 /// Every check, and what it fails on. decisions.yaml has the reason for each.
-pub const CHECKS: [(str, str); 33] = [
+pub const CHECKS: [(str, str); 36] = [
     ("sql-text", "a value inside the text of a query"),
     ("sql-invalid", "a query that Blood's SQLite can't run"),
     ("sql-all-rows", "a DELETE or an UPDATE with no WHERE"),
+    ("sql-select-star", "a SELECT * or RETURNING * that reads every column"),
     ("sql-null", "a comparison with NULL, or with an Option that can be"),
     ("sql-not-in", "a NOT IN over a query that can hold a NULL"),
     ("sql-and-or", "AND and OR side by side with no brackets"),
@@ -30,6 +31,7 @@ pub const CHECKS: [(str, str); 33] = [
     ("request-url", "an address whose site the caller picks"),
     ("host-link", "a link to the site that the Host header names"),
     ("origin-check", "an answer or a check that lets other sites in"),
+    ("websocket-origin", "a WebSocket upgrade that accepts any Origin"),
     ("shared-cache", "an answer for one visitor that a shared cache may keep"),
     ("raw-html", "a value in HTML that nothing escapes"),
     ("cookie-flags", "a cookie that scripts or http:// can read"),
@@ -42,6 +44,7 @@ pub const CHECKS: [(str, str); 33] = [
     ("token-expiry", "a token with no end"),
     ("fail-open", "a question of who may do what, answered yes when it fails"),
     ("dropped-check", "a check or an answer that nobody reads"),
+    ("pattern-binding", "an uppercase shorthand { CONST } in a pattern, which binds a new local instead of matching the constant"),
     ("secret-type", "a password, a key or a token that is a str, or exposed in a log, in an answer or beside == or !="),
     ("deadline-off", "an HTTP client with total_ms: 0"),
     ("stop-signal", "a program that waits for Int and not for Term"),
@@ -61,8 +64,16 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
 /// The program in a folder: `[]`, `["--allow", CHECK, "--allow", CHECK:FILE, ...]` or `["compare", "port.json"]`. Returns its
 /// exit code, which is 0 for no finding, 1 for any and 2 when it can't run.
 pub fn run(root: str, args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
-    if args.len() == 2 && args[0] == "compare" {
-        let (said, code) = compare_file(std.path.join(root, args[1]))
+    if args.len() >= 2 && args[0] == "compare" {
+        let options = CompareOptions {}
+        for k in 2..args.len() {
+            match args[k] {
+                "--self-check" => { options.self_check = true }
+                "--record-passing" => { options.record_passing = true }
+                _ => return usage()
+            }
+        }
+        let (said, code) = compare_file_with(std.path.join(root, args[1]), options)
         std.sys.Stdio.eprintln(said)
         return code
     }
@@ -89,7 +100,7 @@ pub fn run(root: str, args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sy
 
 priv fn usage() -> u8 needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("usage: coding-kit [--allow CHECK | --allow CHECK:FILE]...")
-    std.sys.Stdio.eprintln("       coding-kit compare port.json")
+    std.sys.Stdio.eprintln("       coding-kit compare port.json [--self-check] [--record-passing]")
     for check in CHECKS { std.sys.Stdio.eprintln("  ${check.0}: ${check.1}") }
     2
 }
@@ -186,8 +197,9 @@ pub fn check_files(files: Vec<File>) -> Vec<Finding> needs { std.sys.Fs } fails 
             let reports: Vec<Report> = []
             let place = Place { home: part.home.clone(), offset: (u << 32) + part.from }
             let all = attacked(program, definition, place).found
-            check_definition(definition, program, place, all, mut reports)
+            check_definition(definition, file.code, program, place, all, mut reports)
             if program.in_tx.contains(part.name) { reports.retain { r => r.check != "sql-tx" } }
+            if program.ws_priv_helpers.contains(part.name) { reports.retain { r => r.check != "websocket-origin" } }
             for r in reports { found.push(Finding { file: file.path.clone(), line: r.line, check: r.check.clone(), message: r.message.clone() }) }
             statements(definition, program, part.home, file.path, all, mut queries)
         }
@@ -232,7 +244,7 @@ priv fn constant_names(files: Vec<File>) -> Set<str> {
 }
 
 priv fn is_test_file(path: str) -> bool {
-    path.ends_with("_tests.blood") || path.ends_with("_spec.blood") || "/$path".ends_with("/tests.blood")
+    path.ends_with("_tests.blood") || path.ends_with("_spec.blood") || "/$path".ends_with("/tests.blood") || "/$path".contains("/tests/")
 }
 
 /// Whether a definition is a test, whose values are its own.

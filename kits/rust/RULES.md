@@ -10,12 +10,12 @@ Each check of [`opengrep/request-input.yaml`](opengrep/request-input.yaml): its 
 
 Interpolating or concatenating values into SQL text allows an attacker to change what the query does, read unrelated tables, or delete every row. Pass a static query literal and bind parameters instead.
 
-❌ Value interpolated into SQL text:
+❌ Value interpolated into SQL text via `AssertSqlSafe`:
 
 ```rust
 fn remove(name: &str) {
     let query = format!("DELETE FROM users WHERE name = '{name}'");
-    let _ = sqlx::query(&query);
+    let _ = sqlx::query(sqlx::AssertSqlSafe(query));
 }
 ```
 
@@ -25,7 +25,17 @@ fn remove(name: &str) {
 fn sorted(order: &str) {
     let mut query = String::from("SELECT id FROM users ORDER BY ");
     query.push_str(order);
-    let _ = sqlx::query_as::<_, User>(&query);
+    let _ = sqlx::query_as::<_, User>(sqlx::AssertSqlSafe(query));
+}
+```
+
+❌ Request input pushed directly into `QueryBuilder`:
+
+```rust
+async fn filtered(Query(filter): Query<String>) {
+    let mut query = sqlx::QueryBuilder::new("SELECT id FROM users WHERE ");
+    query.push(filter);
+    let _ = query.build_query_as::<User>();
 }
 ```
 
@@ -48,7 +58,38 @@ async fn search(pool: &PgPool, name: &str) {
 }
 ```
 
-A receiver's name tells a database (`pool`, `conn`, `tx`, `db`, `client`) from a cache or a search index, which have the same `query` and `execute` methods.
+✅ Names from a constant list, beside a number:
+
+```rust
+fn page(column: &str, direction: &str, limit: usize) -> Result<(), &'static str> {
+    const COLUMNS: &[&str] = &["id", "name"];
+    const DIRECTIONS: &[&str] = &["ASC", "DESC"];
+    if !COLUMNS.contains(&column) || !DIRECTIONS.contains(&direction) {
+        return Err("no such order");
+    }
+    let _ = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT id FROM users ORDER BY {column} {direction} LIMIT {limit}"
+    )));
+    Ok(())
+}
+```
+
+✅ An enum's own SQL, pushed on its own:
+
+```rust
+async fn sorted(Query(params): Query<Params>) {
+    let mut query = sqlx::QueryBuilder::new("SELECT id FROM users ORDER BY ");
+    query.push(params.column.as_sql());
+    query.push(" ").push(params.direction.as_sql());
+    let _ = query.build_query_as::<User>();
+}
+```
+
+- **A list counts** when it is a `const`, the check is `!LIST.contains(&name)` or `!LIST.contains(&name.as_str())`, and the block of the check itself returns, breaks, continues, bails, panics or exits. It ends when the name gets another value: `name = other`, `+=`, `push_str` or `insert_str` at any depth after the check, or a new `name` from `let`, `if let`, `while let`, `match`, `for` or a closure. A new `name` inside a larger pattern, such as a struct, isn't followed, and neither is a change through `&mut name`.
+- **A `format!` passes** when each value in it is a name from a list, a constant, a literal, or a parameter that is a number or a UUID. Opengrep doesn't read the arguments of a `format!` when one has a name or calls something, such as `{c}", c = column` or `{}", sort.as_sql()`. Put the plain name in the braces, or use one `push_str` or `QueryBuilder::push` for each part.
+- **Clippy refuses each `AssertSqlSafe`**, also one that this rule passes. Where the names come from a list, say so: `#[expect(clippy::disallowed_methods, reason = "the names come from COLUMNS")]`.
+- **A receiver's name** tells a database (`pool`, `conn`, `tx`, `db`, `client`) from a cache or a search index, which have the same `query` and `execute` methods. A worker pool has `execute` too, so there the rule reports only text that the code put together, and not a request's own value.
+- **Opengrep skips** the arms of a `match` that come after `None =>`, in this rule and in the others that follow a value. Write the `Some(...)` arm first.
 
 ## rust-command-injection
 
@@ -161,7 +202,7 @@ async fn read_report(Path(name): Path<String>) {
 
 **Severity:** 🔴 Critical
 
-Disabling TLS certificate or hostname verification lets any network attacker intercept or tamper with requests. Trust private certificate authorities with `add_root_certificate` instead.
+Disabling TLS certificate or hostname verification lets any network attacker intercept or tamper with requests. Trust private certificate authorities with `tls_certs_merge` instead.
 
 ❌ Certificate verification switched off:
 
@@ -185,13 +226,23 @@ fn insecure_client() {
 }
 ```
 
+❌ Custom `rustls` certificate verifier bypassing validation:
+
+```rust
+fn insecure_rustls(verifier: std::sync::Arc<NoVerify>) {
+    let _ = rustls::ClientConfig::builder()
+        .dangerous()
+        .with_custom_certificate_verifier(verifier);
+}
+```
+
 ✅ Private CA trusted explicitly with verification intact:
 
 ```rust
-fn private_ca_client(cert: reqwest::Certificate) {
+fn private_ca_client(certs: Vec<reqwest::Certificate>) {
     let _ = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(5))
-        .add_root_certificate(cert)
+        .tls_certs_merge(certs)
         .build();
 }
 ```

@@ -29,6 +29,9 @@
 # builds and match GitHub's asset digests and the downloaded tarballs.
 # The opentofu rows were moved to 1.13.14 on 2026-12-28 for GHSA-9jm2-7fph-28cr: each sha256 matches
 # tofu_1.13.14_SHA256SUMS and GitHub's digest for the asset.
+# The zizmor, hadolint, lychee and rumdl rows were moved to their newest releases on 2026-12-30: each sha256
+# matches GitHub's digest for the asset and the download, and the publisher's checksum file (zizmor publishes
+# none). lychee 0.25.0 has no musl builds; its glibc ones need glibc 2.39, which Ubuntu 24.04 has.
 go	go1.27.5	amd64	https://go.dev/dl/go1.27.5.linux-amd64.tar.gz	174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91	go
 go	go1.27.5	arm64	https://go.dev/dl/go1.27.5.linux-arm64.tar.gz	6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb	go
 ripgrep	16.0.0	amd64	https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz	54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0	ripgrep-16.0.0-x86_64-unknown-linux-musl/rg
@@ -49,24 +52,24 @@ delve	v1.28.0	amd64	https://github.com/go-delve/delve/releases/download/v1.28.0/
 delve	v1.28.0	arm64	https://github.com/go-delve/delve/releases/download/v1.28.0/dlv_1.28.0_linux_arm64.tar.gz	8d122bb7b517088bd8557b85effd92d54cb151cf42067fd5b6dcfa998470d18a	dlv
 actionlint	v1.7.12	amd64	https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz	8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8	actionlint
 actionlint	v1.7.12	arm64	https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_arm64.tar.gz	325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6	actionlint
-zizmor	v1.33.1	amd64	https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz	3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43	zizmor
-zizmor	v1.33.1	arm64	https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-aarch64-unknown-linux-gnu.tar.gz	aa487c792a7cbbe86e4f8dccd3b66de33b3b51813c090aaa0842d7ea08a3fc35	zizmor
+zizmor	v1.34.0	amd64	https://github.com/zizmorcore/zizmor/releases/download/v1.34.0/zizmor-x86_64-unknown-linux-gnu.tar.gz	00033f081cb32597a3b65c1eb127d463fa2ea3a568ff3f0c0a0b7eeb4c0fed50	zizmor
+zizmor	v1.34.0	arm64	https://github.com/zizmorcore/zizmor/releases/download/v1.34.0/zizmor-aarch64-unknown-linux-gnu.tar.gz	c150b694fae62a0e7f543dfac0ddb3d2662a2016d3948e5fb7c15ac28212f75f	zizmor
 shellcheck	v0.12.0	amd64	https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.gz	11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e	shellcheck-v0.12.0/shellcheck
 shellcheck	v0.12.0	arm64	https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.aarch64.tar.gz	67c620344c90f87fe229844d537bc45499c9e6bb93efeb136d0ccf05b6f51aed	shellcheck-v0.12.0/shellcheck
 shfmt	v3.15.0	amd64	https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_linux_amd64	f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41	
 shfmt	v3.15.0	arm64	https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_linux_arm64	80d76b688845a088c186a33842ab92678de473535e8c4a52a8777d0c69bd435a	
-hadolint	v2.17.0	amd64	https://github.com/hadolint/hadolint/releases/download/v2.17.0/hadolint-linux-x86_64	f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3	
-hadolint	v2.17.0	arm64	https://github.com/hadolint/hadolint/releases/download/v2.17.0/hadolint-linux-arm64	10253e832d05a2a0abeae267260d2b046517b7e6249340f55672b6eb300f6ecf	
+hadolint	v2.19.0	amd64	https://github.com/hadolint/hadolint/releases/download/v2.19.0/hadolint-linux-x86_64	be87c92c3ffa61ebaaa241784b133250fdc024f3c15c3b86a02137d967af599c	
+hadolint	v2.19.0	arm64	https://github.com/hadolint/hadolint/releases/download/v2.19.0/hadolint-linux-arm64	368ae353a7d9f473ec00c641b0d4940de3ee81f51396b8b6aec1e13201b7d89d	
 checkmake	v0.3.2	amd64	https://github.com/checkmake/checkmake/releases/download/v0.3.2/checkmake-v0.3.2.linux.amd64	e2effb876913f3ee2caef0ba35f6202c5e8a3cd55a077d8d2b9ce2034257b6af	
 checkmake	v0.3.2	arm64	https://github.com/checkmake/checkmake/releases/download/v0.3.2/checkmake-v0.3.2.linux.arm64	409167c4abb99407bd232c3bbd351b8a39df57997feafde5a08bddffb0f2dcb4	
 betterleaks	v2.0.3	amd64	https://github.com/betterleaks/betterleaks/releases/download/v2.0.3/betterleaks_2.0.3_linux_x64.tar.gz	08300905d9c526a19712779ba05084a734ed9fdcc633da72a8ec4a708a6ba2ac	betterleaks
 betterleaks	v2.0.3	arm64	https://github.com/betterleaks/betterleaks/releases/download/v2.0.3/betterleaks_2.0.3_linux_arm64.tar.gz	8790663ed57553f56aa8b750773c745fc900a5bf88055a224317fea37f096927	betterleaks
 typos-cli	v1.53.0	amd64	https://github.com/crate-ci/typos/releases/download/v1.53.0/typos-v1.53.0-x86_64-unknown-linux-musl.tar.gz	e9f7ad767336661a22b4977e929bdb8fef3d3d1ddb630e0cace651058e762681	./typos
 typos-cli	v1.53.0	arm64	https://github.com/crate-ci/typos/releases/download/v1.53.0/typos-v1.53.0-aarch64-unknown-linux-musl.tar.gz	836dc050ba38f728ec8ed35ecb6d47d2959a8a6a9f22003c2dac0e08e605f7e6	./typos
-lychee	lychee-v0.24.2	amd64	https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-unknown-linux-musl.tar.gz	73657a111819a30c47c08352896796f23d64e4eb2b3ed39b6d32149241566fc5	lychee-x86_64-unknown-linux-musl/lychee
-lychee	lychee-v0.24.2	arm64	https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-aarch64-unknown-linux-musl.tar.gz	5d0b0e3aeab240f41920c633a6eaf97599be6eedda034b36e858ede7dba5e535	lychee-aarch64-unknown-linux-musl/lychee
-rumdl	v0.4.4	amd64	https://github.com/rvben/rumdl/releases/download/v0.4.4/rumdl-v0.4.4-x86_64-unknown-linux-musl.tar.gz	790ee6380c6dc5488f66eb8bfdcf0148132641cd797db89f2b7ad75a950f88c0	rumdl
-rumdl	v0.4.4	arm64	https://github.com/rvben/rumdl/releases/download/v0.4.4/rumdl-v0.4.4-aarch64-unknown-linux-musl.tar.gz	d7ac186cd48b5f7740c985f1106a4f1be761e852d273aa1d1bd2d6b29547b45a	rumdl
+lychee	lychee-v0.25.0	amd64	https://github.com/lycheeverse/lychee/releases/download/lychee-v0.25.0/lychee-x86_64-unknown-linux-gnu.tar.gz	740b9737c542a8fb3f78e1c56542b72963b510c7183c2af15730d6f050d6481f	lychee-x86_64-unknown-linux-gnu/lychee
+lychee	lychee-v0.25.0	arm64	https://github.com/lycheeverse/lychee/releases/download/lychee-v0.25.0/lychee-aarch64-unknown-linux-gnu.tar.gz	1efac07014185d7e4b14e7f06348648694ecad6b52dcd0fe2478201773d70d8b	lychee-aarch64-unknown-linux-gnu/lychee
+rumdl	v0.4.5	amd64	https://github.com/rvben/rumdl/releases/download/v0.4.5/rumdl-v0.4.5-x86_64-unknown-linux-musl.tar.gz	cd9ed81739ea8d076383b9d70a3e13a760dd6ff26332e00a4298416cf19e31cf	rumdl
+rumdl	v0.4.5	arm64	https://github.com/rvben/rumdl/releases/download/v0.4.5/rumdl-v0.4.5-aarch64-unknown-linux-musl.tar.gz	c3343408caa76247b6d04e58e09456daa08d36d0dddfec4b871ee184b90bc60a	rumdl
 buf	v1.76.0	amd64	https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Linux-x86_64	a5207dc47826c273d84ce310b803e802c44d5de7d00e999ab3f240905696a0b8	
 buf	v1.76.0	arm64	https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Linux-aarch64	fdb1d5ab6aedbc5b87974e6266ac45c34335fc68675682809871185d0df8ed49	
 sqlc	v1.32.0	amd64	https://github.com/sqlc-dev/sqlc/releases/download/v1.32.0/sqlc_1.32.0_linux_amd64.tar.gz	5e7d5d0b13627b92b57f742a7ffeec3bcbf55ffbd99d7df3b70db4a38546fd91	sqlc
@@ -111,8 +114,8 @@ ty	1.5.0	amd64	https://github.com/astral-sh/ty/releases/download/1.5.0/ty-x86_64
 ty	1.5.0	arm64	https://github.com/astral-sh/ty/releases/download/1.5.0/ty-aarch64-unknown-linux-gnu.tar.gz	c36bc9968dcc9dd8788bd220eef0b3d988e9e160cb4326ef43fb2796466eddd2	ty-aarch64-unknown-linux-gnu/ty
 cargo-deny	0.22.3	amd64	https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz	f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c	cargo-deny-0.22.3-x86_64-unknown-linux-musl/cargo-deny
 cargo-deny	0.22.3	arm64	https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-aarch64-unknown-linux-musl.tar.gz	7058ed596d0c395c793f8b9da2a5f9c1701bcf80988bead0e3774b30fc15b68d	cargo-deny-0.22.3-aarch64-unknown-linux-musl/cargo-deny
-cargo-nextest	0.9.154	amd64	https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.154/cargo-nextest-0.9.154-x86_64-unknown-linux-musl.tar.gz	20e8811cceb5e48aadaec635b5f8429933d358ab701891f2eebb31a8e1c080a1	cargo-nextest
-cargo-nextest	0.9.154	arm64	https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.154/cargo-nextest-0.9.154-aarch64-unknown-linux-musl.tar.gz	175cfa276c1a5f13e26ea45ff75fed7e97e22b38d06bcd1dd0645d9c420c6358	cargo-nextest
+cargo-nextest	0.9.155	amd64	https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.155/cargo-nextest-0.9.155-x86_64-unknown-linux-musl.tar.gz	1fa5aff4abf87311a070010485aed1d71758181e6d520b9077558b0b2474ea64	cargo-nextest
+cargo-nextest	0.9.155	arm64	https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.155/cargo-nextest-0.9.155-aarch64-unknown-linux-musl.tar.gz	b85cfb34a2c4cd6abfff0fdc7d0fab7e27cbaeddf689e8271cf2578243c6d4a8	cargo-nextest
 cargo-llvm-cov	0.9.4	amd64	https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.4/cargo-llvm-cov-x86_64-unknown-linux-musl.tar.gz	bbb821cd0a04d712d80a667724b86139373fdf534e51cdbf158ece6d90613267	cargo-llvm-cov
 cargo-llvm-cov	0.9.4	arm64	https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.4/cargo-llvm-cov-aarch64-unknown-linux-musl.tar.gz	b167ba9b715c7d250583b39e7f5c69ede91e68eafe0d40d2b447b13bb4278505	cargo-llvm-cov
 cargo-machete	0.10.1	amd64	https://github.com/bnjbvr/cargo-machete/releases/download/v0.10.1/cargo-machete-v0.10.1-x86_64-unknown-linux-musl.tar.gz	785d381985140ffa172246d82089adeb7f2eb9c774d961c48f77a4494023afb5	cargo-machete-v0.10.1-x86_64-unknown-linux-musl/cargo-machete

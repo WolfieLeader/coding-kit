@@ -52,7 +52,8 @@ const NON_SECRET_TOKEN_QUALIFIERS = new Set([
 ]);
 
 /** What proves that someone is who they say, once: `otpCode`, `resetCode`. A `statusCode` and a `countryCode` prove nothing. */
-const LOGIN_CODE = /(?:^| )(?:[ht]?otp|passcode|(?:[ht]?otp|one time|recovery|reset|two factor|verification) code)$/;
+const LOGIN_CODE =
+  /(?:^| )(?:[ht]?otp|passcode|pin|(?:[ht]?otp|auth|backup|email|login|mfa|one time|pin|recovery|reset|security|sms|tfa|two factor|verification) code)$/;
 /** A password is guessed from its hash. A `tokenHash` is how a random token is looked up. */
 const PASSWORD_HASH =
   /(?:^| )(?:(?:otp|passphrase|passwd|password|pin) hash|hashed (?:passphrase|passwd|password|pin))$/;
@@ -60,9 +61,12 @@ const PASSWORD_HASH =
 /** `token` for `token2`: the second of two secrets is one too. */
 const withoutNumber = (name: string): string => name.replace(/(?<!\d)_?\d+$/, "");
 
-/** `Step.Otp` and `METHODS.OTP` are the names of a step and a method, and `hasOtp` says yes or no. */
+/** `Step.Otp` is the name of a step, and `hasOtp` says yes or no. `EXPECTED_OTP` holds a code. */
 export function namesLoginCode(name: string): boolean {
-  return !/^(?:[A-Z]|(?:has|is)(?![a-z]))/.test(name) && LOGIN_CODE.test(splitWords(withoutNumber(name)).join(" "));
+  return (
+    !/^(?:[A-Z][A-Z_\d]*[a-z]|(?:has|is)(?![a-z]))/.test(name) &&
+    LOGIN_CODE.test(splitWords(withoutNumber(name)).join(" "))
+  );
 }
 
 function isExplicitlyNonSecretToken(name: string): boolean {
@@ -184,6 +188,23 @@ function stringifiedBytesSource(call: AstNode, context: RuleContext): AstNode | 
     : undefined;
 }
 
+/** `apiKey` for `config.apiKey`, and nothing for a label. */
+function memberName(target: AstNode): string | undefined {
+  const prop = getMemberPropertyName(target);
+  // `METHODS.OTP` is the name of a method, and `env.OTP` holds a code.
+  const isConstant = /^[A-Z][A-Z_\d]*$/.test(prop ?? "") && nameOf(target.object) !== "env";
+  if (prop === undefined || (isConstant && namesLoginCode(prop))) return undefined;
+  // `resume.token` and `page.token` say with their owner what kind of token it is.
+  const owner = splitWords(nameOf(target.object) ?? "").at(-1) ?? "";
+  return prop === "token" && NON_SECRET_TOKEN_QUALIFIERS.has(owner) ? `${owner}Token` : prop;
+}
+
+/** What a variable was made from: `process.env.API_SECRET` for `want`, and itself for a parameter. */
+function madeFrom(name: AstNode, context: RuleContext, throughBytes: boolean): AstNode | undefined {
+  const init = resolveConstExpr(name, context);
+  return (throughBytes && init !== name ? bytesSource(init, context) : undefined) ?? init;
+}
+
 /**
  * Collect the names that say what an operand holds. With `throughBytes` (byte comparisons such as `.equals()`), look
  * through `Buffer.from(x)` and `encode(x)`, also when a const holds them: `const a = Buffer.from(token); a.equals(b)`.
@@ -202,11 +223,8 @@ function extractComparableNames(
   const ident = getIdentifierName(target);
   if (ident !== undefined) {
     out.push(ident);
-    if (throughBytes) {
-      const init = resolveConstExpr(target, context);
-      const source = init === target ? undefined : bytesSource(init, context);
-      if (source !== undefined) extractComparableNames(source, out, context, throughBytes, depth + 1);
-    }
+    const source = madeFrom(target, context, throughBytes);
+    if (source !== target) extractComparableNames(source, out, context, throughBytes, depth + 1);
     return;
   }
   const source = throughBytes ? bytesSource(target, context) : undefined;
@@ -215,7 +233,7 @@ function extractComparableNames(
     return;
   }
   if (target.type === "MemberExpression") {
-    const prop = getMemberPropertyName(target);
+    const prop = memberName(target);
     if (prop !== undefined) out.push(prop);
     return;
   }
@@ -426,13 +444,35 @@ function isSent(node: AstNode | undefined, context: RuleContext): boolean {
   return originOf(node, context) === "request" || hasWord(originWords(node, context), REQUEST_WORDS);
 }
 
+/** `readCscSessionFromRequest(request)`, a helper around the read of a cookie. `getUserFromRequest(req).token` is a user's. */
+const READ_FROM_REQUEST = /^(?:get|read)\w*FromRequest$/;
+
+function isReadFromRequest(value: AstNode | undefined, isWhole: boolean, context: RuleContext): boolean {
+  const awaited = value?.type === "AwaitExpression" ? unwrapExpression(value.argument) : value;
+  const name = awaited?.type === "CallExpression" ? (nameOf(awaited.callee) ?? "") : "";
+  if (!READ_FROM_REQUEST.test(name) || (!isWhole && !name.startsWith("read"))) return false;
+  return (awaited?.arguments ?? []).some((part) => REQUEST_WORDS.has(nameOf(resolveConstExpr(part, context)) ?? ""));
+}
+
 /** Whether the caller wrote this very value: read from the request, or by a schema, `c.req.valid("json").token`. */
 function isSentAsIs(node: AstNode | undefined, context: RuleContext): boolean {
   if (originOf(node, context) === "request") return true;
   let root = node;
   while (root?.type === "MemberExpression") root = unwrapExpression(root.object);
   const init = root === undefined ? undefined : findVariable(root, context)?.defs?.[0]?.node?.init;
+  if (isReadFromRequest(unwrapExpression(isAstNode(init) ? init : root), root === node, context)) return true;
   return /^\w+\.req\.valid\([^()]*\)$/.test(context.sourceCode.getText(isAstNode(init) ? init : root));
+}
+
+/** `next[address]` for `tokens[address]`: the entry of a copy. */
+function hasSameKey(one: AstNode | null | undefined, other: AstNode | undefined, context: RuleContext): boolean {
+  const [first, second] = [unwrapExpression(one), unwrapExpression(other)];
+  if (first?.type !== "MemberExpression" || second?.type !== "MemberExpression") return false;
+  if (first.computed !== true || second.computed !== true || first.property == null || second.property == null) {
+    return false;
+  }
+  const { getText } = context.sourceCode;
+  return getStringValue(first.property) === undefined && getText(first.property) === getText(second.property);
 }
 
 /**
@@ -456,9 +496,88 @@ function isReplaced(comparison: AstNode, sides: readonly (AstNode | undefined)[]
       if (type !== "ExpressionStatement" || expression?.type !== "AssignmentExpression") return false;
       if (expression.operator !== "=" || expression.left == null || expression.right == null) return false;
       const pair = [getText(expression.left), getText(expression.right)];
-      return (pair[0] === left && pair[1] === right) || (pair[0] === right && pair[1] === left);
+      const isKept = (kept: AstNode | undefined, given = ""): boolean =>
+        pair[1] === given && (pair[0] === (kept && getText(kept)) || hasSameKey(expression.left, kept, context));
+      return isKept(sides[0], right) || isKept(sides[1], left);
     })
   );
+}
+
+/** Whether a value was read out of a file on this machine: `JSON.parse(await readFile(path, "utf8")).token`. */
+function isFromFile(node: AstNode | undefined, context: RuleContext): boolean {
+  let isRead = false;
+  const seen = new Set<AstNode>();
+  const look = (part: AstNode | null | undefined): void => {
+    walkAst(part, (inner) => {
+      isRead ||= inner.type === "CallExpression" && /^readFile/.test(nameOf(inner.callee) ?? "");
+      const init = inner.type === "Identifier" ? findVariable(inner, context)?.defs?.[0]?.node?.init : undefined;
+      if (!isRead && isAstNode(init) && !seen.has(init)) {
+        seen.add(init);
+        look(init);
+      }
+      return !isRead;
+    });
+  };
+  let root = unwrapExpression(node);
+  while (root?.type === "MemberExpression") root = unwrapExpression(root.object);
+  look(root);
+  return isRead;
+}
+
+/** `found.id === info.id && found.pid === info.pid && …`: whether two records are the same one, field by field. */
+const SAME_RECORD_FIELDS = 4;
+
+function comparesRecords(left: AstNode, right: AstNode, context: RuleContext): boolean {
+  let whole = left.parent;
+  while (whole?.parent?.type === "LogicalExpression" && whole.parent.operator === "&&") whole = whole.parent;
+  const { getText } = context.sourceCode;
+  const owners = new Set([left, right].map(({ object }) => (object == null ? "" : getText(object))));
+  let fields = 0;
+  walkAst(whole, (part) => {
+    if (part.type === "LogicalExpression") return true;
+    const sides = [unwrapExpression(part.left), unwrapExpression(part.right)];
+    const isField =
+      part.type === "BinaryExpression" && part.operator === "===" && nameOf(sides[0]) === nameOf(sides[1]);
+    if (isField && sides.every((side) => side?.object != null && owners.has(getText(side.object)))) fields += 1;
+    return false;
+  });
+  return fields >= SAME_RECORD_FIELDS;
+}
+
+/**
+ * ``saved.find((key) => authorization === `Bearer ${key}`)`` and `event.request.headers.delete("authorization")`: the
+ * program looks up which of its own keys a request that it sends has, and takes it out there.
+ */
+function isOwnRequest(left: AstNode | undefined, right: AstNode | undefined, context: RuleContext): boolean {
+  const { getText } = context.sourceCode;
+  return [left, right].some((side) => {
+    const read = resolveConstExpr(side, context);
+    const callee = read?.type === "CallExpression" ? unwrapExpression(read.callee) : undefined;
+    const header = getStringValue(read?.arguments?.[0]);
+    if (getMemberPropertyName(callee) !== "get" || header === undefined || callee?.object == null) return false;
+    const picker = enclosingFunction(side);
+    const isPicker =
+      picker?.parent?.type === "CallExpression" && /^find(?:Last)?$/.test(nameOf(picker.parent.callee) ?? "");
+    const around = isPicker ? enclosingFunction(picker) : undefined;
+    const headers = getText(callee.object);
+    let isTaken = false;
+    walkAst(around, (part) => {
+      const method = part.type === "CallExpression" ? unwrapExpression(part.callee) : undefined;
+      isTaken ||=
+        getMemberPropertyName(method) === "delete" &&
+        method?.object != null &&
+        getText(method.object) === headers &&
+        getStringValue(part.arguments?.[0]) === header;
+      return !isTaken;
+    });
+    return isTaken;
+  });
+}
+
+/** ``name === `${token}._domainkey.${domain}` ``: everyone can read this token in DNS. */
+function isDnsName(node: AstNode | undefined, context: RuleContext): boolean {
+  const target = resolveConstExpr(node, context);
+  return target?.quasis?.some(({ value }) => value.raw.includes("._domainkey.")) === true;
 }
 
 /** `password1 === password2`: a form asks for it twice. */
@@ -469,23 +588,33 @@ function isTypedTwice(left: AstNode | undefined, right: AstNode | undefined): bo
   );
 }
 
+/** Two values of this machine: the token in a lock file and the one of its owner, or two records field by field. */
+function comparesOwnState(left: AstNode, right: AstNode, isSecretItself: boolean, context: RuleContext): boolean {
+  if (isSent(left, context) || isSent(right, context)) return false;
+  const isSameField = getMemberPropertyName(left) === getMemberPropertyName(right);
+  const isKept = isSameField && !isSecretItself && [left, right].some((side) => isFromFile(side, context));
+  return isKept || comparesRecords(left, right, context);
+}
+
 /** True when nobody guesses: one caller sent both operands, or both are stored. */
 function isNoGuess(leftNode: AstNode | undefined, rightNode: AstNode | undefined, context: RuleContext): boolean {
   const left = unwrapExpression(leftNode);
   const right = unwrapExpression(rightNode);
   const names = [...wordsOf(left), ...wordsOf(right)];
-  const owners = [left, right].flatMap((side) => (side?.type === "MemberExpression" ? wordsOf(side.object) : []));
   const isSecretItself = hasWord(names, REQUEST_WORDS) || hasWord(names, PASSWORD_WORDS);
-  if (isSentAsIs(left, context) && isSentAsIs(right, context)) return true;
+  const sides = [left, right];
+  if (sides.every((side) => isSentAsIs(side, context)) || sides.some((side) => isDnsName(side, context))) return true;
+  if (isOwnRequest(left, right, context)) return true;
   if (!isSent(left, context) && !isSent(right, context)) {
-    if (hasWord(owners, KEPT_WORDS) && !isSecretItself) return true;
-    if (picksItem(left) || picksItem(right)) return true;
+    const isKept = sides.some((side) => side?.type === "MemberExpression" && hasWord(wordsOf(side.object), KEPT_WORDS));
+    if ((isKept && !isSecretItself) || sides.some(picksItem)) return true;
   }
   const confirms = (hasWord(names, PASSWORD_WORDS) && hasWord(names, CONFIRMING_WORDS)) || isTypedTwice(left, right);
   if (left?.type !== "MemberExpression" || right?.type !== "MemberExpression") {
     return confirms && left?.type === "Identifier" && right?.type === "Identifier";
   }
   if (!isAstNode(left.object) || !isAstNode(right.object)) return false;
+  if (comparesOwnState(left, right, isSecretItself, context)) return true;
   const { getText } = context.sourceCode;
   if (getText(left.object) === getText(right.object)) {
     return confirms || (left.object.type !== "ThisExpression" && !hasWord(names, EXPECTING_WORDS));
@@ -629,7 +758,7 @@ function comparedSecret(
   return operands.some((node) => letsAnyTextIn(node, context) || isSent(node, context)) ? secret : undefined;
 }
 
-const SEARCHES = new Set(["includes", "indexOf"]);
+const SEARCHES = new Set(["includes", "indexOf", "startsWith"]);
 
 /**
  * `signatures.includes(expected)` and `authHeader.includes(apiKey)`: each comes down to `===`. `token.includes(".")` asks

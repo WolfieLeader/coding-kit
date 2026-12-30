@@ -91,7 +91,7 @@ truncate_message="TRUNCATE empties the table past row-level security and its DEL
 role_bypasses_rls="a role with SUPERUSER or BYPASSRLS reads and writes every row whatever the policies say: write a policy for the role instead"
 open_rls_policy="this policy opens every row to every role, for more than reading: write the condition a row must meet, or name the one role that needs every row in TO, and write FOR SELECT when anyone may read the table"
 locks_whole_table="every write to the table waits until the migration commits, and in ACCESS EXCLUSIVE mode, the default, every read too: let each statement take the lock it needs, and make an UNLOGGED table as a new one"
-unread_sql="these checks cannot see what this runs or shows: write a DO block's statements out in PL/pgSQL, with no EXECUTE and no U&'' string, a trigger instead of a rule, and a view with security_invoker = true or a table instead of a materialized view"
+unread_sql="these checks cannot see what this runs or shows: write a DO block's statements out in PL/pgSQL, with no EXECUTE and no E'' or U&'' string, a trigger instead of a rule, and a view with security_invoker = true or a table instead of a materialized view"
 sqlite_drop_table="DROP TABLE deletes the table's rows for good: take it out, or list it as a reviewed exception once nothing reads the table. A rebuild passes, in one migration and this order: CREATE TABLE new, INSERT INTO new SELECT from old, DROP TABLE old, ALTER TABLE new RENAME TO old"
 sqlite_drop_column="DROP COLUMN deletes the column's values for good, and fails the code that still reads it: take it out, or list it as a reviewed exception once nothing does"
 
@@ -108,6 +108,10 @@ while [ "$#" -gt 0 ]; do
 	--baseline-fold) ALLOW_BASELINE_FOLD=1 ;;
 	--history-only) HISTORY_ONLY=1 ;;
 	--sqlite) SQLITE_MIGRATIONS=1 ;;
+	--)
+		shift
+		break
+		;;
 	-*)
 		echo "error: unknown option: $1" >&2
 		exit 1
@@ -148,13 +152,33 @@ all_files="$work/all_files.txt"
 : >"$work/known"
 
 for dir in "$@"; do
-	clean_dir=$(printf '%s\n' "$dir" | sed 's|^\./||; s|/*$||')
+	clean_dir=$dir
+	while :; do
+		case $clean_dir in
+		/) break ;;
+		*/) clean_dir=${clean_dir%/} ;;
+		*) break ;;
+		esac
+	done
+	while :; do
+		case $clean_dir in
+		./*) clean_dir=${clean_dir#./} ;;
+		*) break ;;
+		esac
+	done
+	if [ -z "$clean_dir" ]; then
+		clean_dir=.
+	fi
 	if [ ! -d "$clean_dir" ]; then
 		echo "error: migration directory not found: $clean_dir" >&2
 		exit 1
 	fi
+	case $clean_dir in
+	/* | .) find_dir=$clean_dir ;;
+	*) find_dir=./$clean_dir ;;
+	esac
 	# -H follows a folder that is a symbolic link.
-	found=$(find -H "$clean_dir" -type f -name '*.sql' | sed 's|^\./||')
+	found=$(find -H "$find_dir" -type f -name '*.sql' | sed 's|^\./||')
 	if [ -z "$found" ]; then
 		echo "error: no .sql files under $clean_dir" >&2
 		exit 1
@@ -193,7 +217,7 @@ if [ -n "$exceptions" ] && { [ "$postgres" = 1 ] || [ "$sqlite" = 1 ]; }; then
 				bad = 1
 			} else print NR "\t" part[1] "\t" part[2] "\t" part[3] >entries
 		}
-		END { exit bad }' "$exceptions" || failed=1
+		END { exit bad }' <"$exceptions" || failed=1
 fi
 
 # annotations prints the lines of a file's NO TRANSACTION and Down
@@ -240,25 +264,60 @@ text='
 # unwrap prints a file with each DO block replaced by the statements in it
 # that change the schema or its rows, each at its own place:
 #   DO $$ BEGIN DROP TABLE a; END $$;   ->   DO'';       DROP TABLE a;
-# It writes where each DO block it cannot read, one in another language or in
-# Unicode escapes, and each EXECUTE of a string starts and ends to dynamics.
+# It writes where each DO block it cannot read (another language, a body in E''
+# or U&'' escapes, an E'' string in a quoted body, or adjacent string literals),
+# each nested DO, and each EXECUTE of a string starts and ends to dynamics, and
+# each DO block's span to do_spans.
 unwrap() {
-	LC_ALL=C awk -v file="$1" "$text"'
+	LC_ALL=C awk -v file="$1" -v do_spans="$work/do_spans" "$text"'
 		function flush() {
-			if (unread) print began "\t" ended
-			unread = 0
+			if (block) print began "\t" do_end >do_spans
+			if (unread) print began "\t" ended "\traw"
+			block = unread = parts = 0
+		}
+		# escapes tells whether a quoted body holds an E string. It steps over the
+		# comments, names and other strings, where an e can come before a quote.
+		function escapes(body, tok, before, end, deep) {
+			body = substr(body, 2, length(body) - 2)
+			gsub(/\047\047/, "\047", body)
+			while (match(body, /--|\/\*|["\047]|\$([A-Za-z_\200-\377][A-Za-z0-9_\200-\377]*)?\$/)) {
+				tok = substr(body, RSTART, RLENGTH)
+				before = substr(body, RSTART > 2 ? RSTART - 2 : 1, RSTART > 2 ? 2 : RSTART - 1)
+				body = substr(body, RSTART + RLENGTH)
+				if (tok == "/*") {
+					for (deep = 1; deep && match(body, /\/\*|\*\//); body = substr(body, RSTART + 2))
+						deep += substr(body, RSTART, 1) == "/" ? 1 : -1
+					continue
+				}
+				if (tok == "\047" && before ~ /^[^A-Za-z0-9_$\200-\377]?[Ee]$/) return 1
+				if (tok ~ /^\$/ && before ~ /[A-Za-z0-9_$\200-\377]$/) {
+					# A $ goes on with a name.
+					body = "a" body
+					continue
+				}
+				if (tok == "--") tok = "\n"
+				while ((end = index(body, tok)) && tok ~ /["\047]/ && substr(body, end + 1, 1) == tok) body = substr(body, end + 2)
+				body = end ? substr(body, end + length(tok)) : ""
+			}
+			return 0
 		}
 		BEGIN { src = slurp(file) }
 		/^  [A-Z_]+@/ {
 			flush()
 			block = $1 ~ /^DO@/
 			began = span($1)
-			ended = at[2]
+			ended = do_end = at[2]
 		}
 		!block { next }
 		/^    [A-Z_]+@/ { language = $1 ~ /^DO_LANGUAGE@/ }
 		/^    SEMICOLON@/ { ended = span($1) }
-		/^      UNICODE_ESC_STRING@/ { unread = 1 }
+		/^      (UNICODE_)?ESC_STRING@/ { unread = 1 }
+		/^      (DOLLAR_QUOTED_|UNICODE_ESC_|ESC_)?STRING@/ { if (++parts > 1) unread = 1 }
+		# An E string in a quoted body, where a backslash can escape half of a doubled quote.
+		block && /^      STRING@/ {
+			from = span($1)
+			if (escapes(substr(src, from + 1, at[2] - from))) unread = 1
+		}
 		language && /^      (LANGUAGE_REF|LITERAL)@/ {
 			from = span($1)
 			if (tolower(substr(src, from + 1, at[2] - from)) !~ /^["\047]?(plpgsql|sql)["\047]?$/) unread = 1
@@ -274,7 +333,7 @@ unwrap() {
 			}
 		}
 		/^  [A-Z_]+@/ { block = $1 ~ /^DO@/ && !(span($1) in unread) }
-		block && $1 ~ /^(DOLLAR_QUOTED_|ESC_)?STRING@/ {
+		block && /^      (DOLLAR_QUOTED_)?STRING@/ {
 			from = span($1)
 			body = substr(src, from + 1, at[2] - from)
 			erase(end, from)
@@ -283,17 +342,44 @@ unwrap() {
 				erase(from, from + RLENGTH)
 				erase(end - RLENGTH, end)
 			} else {
-				# Two quotes are one inside a quoted body, and after an E so is a backslash and a quote.
-				lead = body ~ /^[Ee]/ ? "  " : " "
-				body = substr(body, length(lead) + 1, length(body) - length(lead) - 1)
-				if (lead == "  ") gsub(/\\\\/, "  ", body)
-				if (lead == "  ") gsub(/\\\047/, " \001", body)
-				if (lead == "  ") gsub(/\\./, "  ", body)
-				gsub(/\047\047/, " \001", body)
-				# Two of these side by side stay so: a quote in a text of the block.
-				while (gsub(/\001 \001/, " \001\001", body)) continue
-				gsub(/\001/, "\047", body)
-				put(from, lead body " ")
+				# Two quotes are one inside a quoted body; keep spaces outside inner strings.
+				body = substr(body, 2, length(body) - 2)
+				out = ""
+				ins = pad = cmt = blk = 0
+				n = length(body)
+				for (i = 1; i <= n; i++) {
+					ch = substr(body, i, 1)
+					nxt = substr(body, i + 1, 1)
+					if (cmt) {
+						if (ch == "\n") cmt = 0
+						if (ch == "\047" && nxt == "\047") { out = out " \047"; i++ }
+						else out = out ch
+					} else if (blk) {
+						if (ch == "/" && nxt == "*") { blk++; out = out "/*"; i++ }
+						else if (ch == "*" && nxt == "/") { blk--; out = out "*/"; i++ }
+						else if (ch == "\047" && nxt == "\047") { out = out " \047"; i++ }
+						else out = out ch
+					} else if (ins) {
+						if (substr(body, i, 4) == "\047\047\047\047") {
+							out = out "\047\047"
+							pad += 2
+							i += 3
+						} else if (ch == "\047" && nxt == "\047") {
+							out = out "\047" sprintf("%" (pad + 1) "s", "")
+							ins = pad = 0
+							i++
+						} else {
+							out = out ch
+						}
+					} else {
+						if (ch == "-" && nxt == "-") { cmt = 1; out = out "--"; i++ }
+						else if (ch == "/" && nxt == "*") { blk = 1; out = out "/*"; i++ }
+						else if (ch == "\047" && nxt == "\047") { ins = 1; pad = 0; out = out " \047"; i++ }
+						else out = out ch
+					}
+				}
+				if (pad) out = out sprintf("%" pad "s", "")
+				put(from, " " out " ")
 			}
 		}
 		END {
@@ -321,7 +407,7 @@ unwrap() {
 		}
 		dynamic {
 			if (word != ";" && word != "LOOP") next
-			print executed "\t" from >>dynamics
+			print executed "\t" from "\tbody" >>dynamics
 			dynamic = 0
 		}
 		inside {
@@ -330,25 +416,36 @@ unwrap() {
 			if (word == ")") deep--
 			if (word == "SELECT" && !deep) selects = 1
 			kept = word == "RETURNING" || (selects && word == "INTO") || (loops && word == "LOOP")
-			if (word != ";" && (deep || !kept)) next
+			if (word != ";" && deep >= 0 && (deep || !kept)) next
 			put(start, substr(body, start + 1, from - start) ";")
 			inside = 0
 			first = 1
 			next
 		}
-		$1 ~ /^EXECUTE_KW@/ && (first || last ~ /^(FOR|QUERY)$/) {
+		($1 ~ /^EXECUTE_KW@/ && (first || last ~ /^(FOR|QUERY)$/)) || (first && $1 ~ /^DO_KW@/) {
 			executed = from
 			dynamic = 1
 			next
 		}
-		first && $1 ~ /^(ALTER|CLUSTER|CREATE|DELETE|DROP|GRANT|LOCK|MERGE|REINDEX|REVOKE|TRUNCATE|UPDATE|WITH)_KW@/ {
+		(first && !bracket && $1 ~ /^(ALTER|CLUSTER|COPY|CREATE|DELETE|DROP|EXPLAIN|GRANT|LOCK|MERGE|PREPARE|REINDEX|REPACK|REVOKE|TRUNCATE|UPDATE|WITH)_KW@/) || (cursor && !bracket && last ~ /^(FOR|IS)$/ && $1 ~ /^(DELETE|EXPLAIN|MERGE|UPDATE|WITH)_KW@/) || (bracket && $1 ~ /^WITH_KW@/) {
 			start = from
 			inside = 1
-			deep = selects = 0
+			deep = selects = bracket = cursor = 0
 			loops = last == "IN"
 			next
 		}
+		# A query may be in brackets: FOR r IN (WITH ...), OPEN c FOR (WITH ...).
+		word == "(" && (last == "IN" || (cursor && last ~ /^(FOR|IS)$/)) {
+			bracket = 1
+			next
+		}
 		{
+			# What a cursor runs comes after its first FOR or IS: OPEN c FOR, or c CURSOR IS in a DECLARE.
+			if (word == "DECLARE") declaring = 1
+			if (word == "BEGIN") declaring = 0
+			if (last ~ /^(FOR|IS)$/ || word == ";") cursor = 0
+			if ((word == "OPEN" && first) || (word == "CURSOR" && declaring)) cursor = 1
+			bracket = 0
 			first = word ~ /^(;|BEGIN|THEN|ELSE|LOOP|IN|>)$/
 			last = word
 		}
@@ -360,18 +457,124 @@ unwrap() {
 # squawk, which reports them as a change for clients that object does not have
 # yet.
 settled() {
-	LC_ALL=C awk -v file="$1" "$text"'
-		BEGIN { src = slurp(file) }
-		# key names an object by its kind and its name, where a view or a
-		# sequence is a kind of table, as in GRANT.
-		function key(node, name) {
-			name = substr(src, span(node) + 1, at[2] - at[1])
-			if (name !~ /"/) name = tolower(name)
-			gsub(/"/, "", name)
-			kind = node ~ /FUNCTION|PROCEDURE|ROUTINE/ ? "f" : node ~ /SCHEMA/ ? "s" : node ~ /TYPE/ ? "t" : "r"
+	LC_ALL=C awk -v file="$1" -v do_spans="$work/do_spans" "$text"'
+		BEGIN {
+			src = slurp(file)
+			while ((getline line <do_spans) > 0) {
+				split(line, s, "\t")
+				do_from[++do_count] = s[1] + 0
+				do_to[do_count] = s[2] + 0
+			}
+		}
+		function in_do(pos, k) {
+			for (k = 1; k <= do_count; k++)
+				if (pos >= do_from[k] && pos < do_to[k]) return 1
+			return 0
+		}
+		# fold_ident folds unquoted segments to lower case and keeps quoted
+		# segments exact, matching PostgreSQL identifier resolution.
+		function fold_ident(raw, out, i, n, ch, inq) {
+			n = length(raw)
+			out = ""
+			inq = 0
+			for (i = 1; i <= n; i++) {
+				ch = substr(raw, i, 1)
+				if (ch == "\"") {
+					if (inq && substr(raw, i + 1, 1) == "\"") {
+						out = out "\""
+						i++
+					} else {
+						inq = !inq
+					}
+				} else if (inq) {
+					out = out ch
+				} else if (ch == ".") {
+					out = out "\037"
+				} else if (ch !~ /[ \t\r\n]/) {
+					out = out tolower(ch)
+				}
+			}
+			return out
+		}
+		# norm_type names an argument type as PostgreSQL resolves it: a function
+		# keeps no modifier, varchar(10), and no number of dimensions, int[3][3].
+		# Only a bare name has aliases: "char" is another type than char.
+		function norm_type(raw, t, suffix, quoted) {
+			t = raw
+			gsub(/[ \t\r\n]+/, " ", t)
+			gsub(/^ | $/, "", t)
+			suffix = ""
+			while (match(t, /\[[0-9 ]*\]$/)) {
+				suffix = "[]"
+				t = substr(t, 1, RSTART - 1)
+				sub(/ +$/, "", t)
+			}
+			if (sub(/ [Aa][Rr][Rr][Aa][Yy]$/, "", t)) suffix = "[]"
+			if (tolower(t) ~ /^float ?\( ?0*([1-9]|1[0-9]|2[0-4]) ?\)$/) t = "real"
+			# A parenthesis in a quoted name is no modifier.
+			quoted = ""
+			if (match(t, /^.*"/)) {
+				quoted = substr(t, 1, RLENGTH)
+				t = substr(t, RLENGTH + 1)
+			}
+			gsub(/ ?\([^()]*\)/, "", t)
+			t = fold_ident(quoted t)
+			if (quoted != "" || sub(/^pg_catalog\037/, "", t)) {
+				sub(/^pg_catalog\037/, "", t)
+				return t suffix
+			}
+			if (t == "int" || t == "integer") t = "int4"
+			else if (t == "bigint") t = "int8"
+			else if (t == "smallint") t = "int2"
+			else if (t == "boolean") t = "bool"
+			else if (t == "real") t = "float4"
+			else if (t == "float" || t == "doubleprecision") t = "float8"
+			else if (t ~ /^(national)?char(acter)?varying$|^ncharvarying$/) t = "varchar"
+			else if (t ~ /^(national)?char(acter)?$|^nchar$/) t = "bpchar"
+			else if (t == "bitvarying") t = "varbit"
+			else if (t == "decimal" || t == "dec") t = "numeric"
+			else if (raw ~ /^[Ii][Nn][Tt][Ee][Rr][Vv][Aa][Ll][ \t\r\n]/) t = "interval"
+			else if (t == "timestampwithtimezone") t = "timestamptz"
+			else if (t == "timestampwithouttimezone") t = "timestamp"
+			else if (t == "timewithtimezone") t = "timetz"
+			else if (t == "timewithouttimezone") t = "time"
+			return t suffix
+		}
+		# key names an object by its kind and its folded name, where a view or
+		# a sequence is a kind of table, as in GRANT.
+		function key(node, name, kind) {
+			name = fold_ident(substr(src, span(node) + 1, at[2] - at[1]))
+			kind = node ~ /SCHEMA/ ? "s" : node ~ /TYPE/ ? "t" : "r"
 			return kind " " name
 		}
+		function finish_param() {
+			if (!in_param) return
+			if (!param_out && param_type != "") {
+				sig_params = (sig_params == "" ? "" : sig_params ",") param_type
+			}
+			in_param = param_out = 0
+			param_type = ""
+		}
+		function finish_sig() {
+			finish_param()
+			if (!in_sig) return
+			if (statement ~ /^CREATE_(FUNCTION|PROCEDURE)@/) {
+				if (!named && !in_do(begin) && sig_name != "") {
+					sig_kind = statement ~ /^CREATE_FUNCTION@/ ? "fn" : "pr"
+					# PostgreSQL takes the bare name too, where no other function has it.
+					created[sig_kind " " sig_name] = created[sig_kind " " sig_name "(" sig_params ")"] = 1
+				}
+				named = 1
+			} else if (statement ~ /^REVOKE@/) {
+				if (sig_has_params) sig_name = sig_name "(" sig_params ")"
+				if (sig_kind == "rt") sig_kind = ("pr " sig_name) in created ? "pr" : "fn"
+				refer(sig_kind " " sig_name)
+			}
+			in_sig = sig_has_params = param_depth = 0
+			sig_kind = sig_name = sig_params = ""
+		}
 		function flush() {
+			finish_sig()
 			if (names && !other) erase(begin, end)
 			names = other = 0
 		}
@@ -384,11 +587,34 @@ settled() {
 			trigger = ""
 			next
 		}
-		statement ~ /^CREATE_(TABLE|TABLE_AS|VIEW|MATERIALIZED_VIEW|SEQUENCE|FUNCTION|PROCEDURE|SCHEMA|TYPE)@/ && !named {
+		NF == 1 {
+			match($0, /^ */)
+			if (in_param && RLENGTH <= param_depth) finish_param()
+			if (param_list_depth && RLENGTH <= param_list_depth) {
+				finish_param()
+				param_list_depth = 0
+				if (statement ~ /^CREATE_(FUNCTION|PROCEDURE)@/) finish_sig()
+			}
+			if (in_sig && sig_depth && RLENGTH <= sig_depth) finish_sig()
+		}
+		statement ~ /^CREATE_(TABLE|TABLE_AS|VIEW|MATERIALIZED_VIEW|SEQUENCE|SCHEMA|TYPE)@/ && !named {
 			if ($1 ~ /^(OR_REPLACE|IF_NOT_EXISTS)@/) named = 1
 			if ($1 ~ /^([A-Z]+_NAME|NAMED_SCHEMA|VIEW|SEQUENCE)@/) {
 				named = 1
-				created[key($1)] = 1
+				if (!in_do(begin)) created[key($1)] = 1
+			}
+		}
+		statement ~ /^CREATE_(FUNCTION|PROCEDURE)@/ && !named {
+			if ($1 ~ /^OR_REPLACE@/) named = 1
+			if ($1 ~ /^(FUNCTION|PROCEDURE)_NAME@/) {
+				in_sig = 1
+				sig_depth = 0
+				sig_name = fold_ident(substr(src, span($1) + 1, at[2] - at[1]))
+				sig_params = ""
+			}
+			if (/^    PARAM_LIST@/) {
+				param_list_depth = 4
+				sig_has_params = 1
 			}
 		}
 		statement ~ /^CREATE_TRIGGER@/ {
@@ -396,7 +622,7 @@ settled() {
 			if ($1 ~ /^TRIGGER@/) trigger = key($1)
 			if ($1 ~ /^RELATION_NAME_REF@/ && !named) {
 				named = 1
-				created[trigger " on " key($1)] = 1
+				if (!in_do(begin)) created[trigger " on " key($1)] = 1
 			}
 		}
 		statement ~ /^ALTER_TABLE@/ {
@@ -407,7 +633,38 @@ settled() {
 		}
 		statement ~ /^REVOKE@/ {
 			if (/^    [A-Z_]+@/) objects = $1 ~ /^ON_PRIVILEGE_OBJECTS_CLAUSE@/
-			if (objects && $1 ~ /^([A-Z]+_NAME|SCHEMA|SEQUENCE)_REF@/) refer(key($1))
+			if (objects && $1 ~ /^(FUNCTION|PROCEDURE|ROUTINE)_SIG@/) {
+				finish_sig()
+				match($0, /^ */)
+				in_sig = 1
+				sig_depth = RLENGTH
+				sig_kind = $1 ~ /^FUNCTION_SIG@/ ? "fn" : $1 ~ /^PROCEDURE_SIG@/ ? "pr" : "rt"
+				sig_name = sig_params = ""
+				sig_has_params = 0
+			} else if (objects && in_sig && $1 ~ /^(FUNCTION|PROCEDURE|ROUTINE)_NAME_REF@/) {
+				sig_name = fold_ident(substr(src, span($1) + 1, at[2] - at[1]))
+			} else if (objects && in_sig && $1 ~ /^PARAM_LIST@/) {
+				match($0, /^ */)
+				param_list_depth = RLENGTH
+				sig_has_params = 1
+			} else if (objects && !in_sig && $1 ~ /^([A-Z]+_NAME|SCHEMA|SEQUENCE)_REF@/) {
+				refer(key($1))
+			}
+		}
+		param_list_depth && NF == 1 {
+			match($0, /^ */)
+			if ($1 ~ /^PARAM@/ && RLENGTH == param_list_depth + 2) {
+				finish_param()
+				in_param = 1
+				param_depth = RLENGTH
+				param_out = 0
+				param_type = ""
+			} else if (in_param && RLENGTH == param_depth + 2) {
+				if ($1 ~ /^PARAM_OUT@/) param_out = 1
+				else if ($1 !~ /^PARAM_(IN|IN_OUT|VARIADIC|NAME|DEFAULT)@/) {
+					param_type = norm_type(substr(src, span($1) + 1, at[2] - at[1]))
+				}
+			}
 		}
 		function refer(object) {
 			names = 1
@@ -423,16 +680,17 @@ settled() {
 # node or token a line, where a statement is a node of the first depth. It
 # prints each finding for excuse.
 statements() {
-	LC_ALL=C awk -v file="$1" -v notx="$2" -v down="$3" -v major="$major" \
+	LC_ALL=C awk -v file="$1" -v srcpath="$5" -v notx="$2" -v down="$3" -v major="$major" \
 		-v m_transaction="$transaction" -v m_no_transaction="$no_transaction" \
 		-v drizzle="$4" -v m_drizzle_transaction="$drizzle_transaction" \
 		-v m_table_rewrite="$table_rewrite" -v m_postgres_19="$postgres_19" \
 		-v m_set_expression="$set_expression" -v m_view="$view_security_invoker" -v m_all_rows="$all_rows" \
 		-v m_definer="$definer_search_path" -v m_public="$grant_to_public" \
 		-v m_truncate="$truncate_message" -v m_bypass="$role_bypasses_rls" -v m_open="$open_rls_policy" \
-		-v m_locks="$locks_whole_table" -v m_unread="$unread_sql" -v dynamics="$work/dynamics" '
+		-v m_locks="$locks_whole_table" -v m_unread="$unread_sql" \
+		-v dynamics="$work/dynamics" -v concurrent_file="$work/concurrent" '
 		BEGIN {
-			while ((getline text <file) > 0) {
+			while ((getline text <srcpath) > 0) {
 				lines++
 				start[lines] = offset
 				offset += length(text) + 1
@@ -451,13 +709,90 @@ statements() {
 			sub(/\\"$/, "", name)
 			return name
 		}
+		# raw_token extracts the literal string inside squawk debug output quotes.
+		function raw_token(v) {
+			v = $0
+			sub(/^[^"]*"/, "", v)
+			sub(/"$/, "", v)
+			return v
+		}
+		function unquote_bool(tok, v) {
+			v = raw_token()
+			if (tok ~ /STRING$/) {
+				if (tok == "DOLLAR_QUOTED_STRING") gsub(/^\$[^$]*\$|\$[^$]*\$$/, "", v)
+				else {
+					sub(/^([Ee]|[Uu]&)/, "", v)
+					if (substr(v, 1, 1) != "\047" || substr(v, length(v), 1) != "\047") return ""
+					v = substr(v, 2, length(v) - 2)
+				}
+				gsub(/^[ \t\r\n\f\v]+|[ \t\r\n\f\v]+$/, "", v)
+				return tolower(v)
+			}
+			if (tok == "IDENT") return tolower(ident())
+			return tolower(v)
+		}
+		function is_true_bool(tok, v) {
+			if (tok !~ /^(TRUE_KW|ON_KW|YES_KW|INT_NUMBER|IDENT|((DOLLAR_QUOTED|UNICODE_ESC|ESC)_)?STRING)$/) return 0
+			v = unquote_bool(tok)
+			return v ~ /^(t(r(ue?)?)?|y(es?)?|on|1)$/
+		}
+		function is_false_bool(tok, v) {
+			if (tok !~ /^(FALSE_KW|OFF_KW|NO_KW|INT_NUMBER|IDENT|((DOLLAR_QUOTED|UNICODE_ESC|ESC)_)?STRING)$/) return 0
+			v = unquote_bool(tok)
+			return v ~ /^(f(a(l(se?)?)?)?|no?|off?|0)$/
+		}
+		function node_offset(node, parts) {
+			sub(/.*@/, "", node)
+			split(node, parts, /\.\./)
+			return parts[1] + 0
+		}
 		function line_at(from, at) {
 			for (at = lines; at > 1 && start[at] > from; at--)
 				continue
 			return at
 		}
-		# leave ends each DELETE and UPDATE that a node this deep is not in.
-		function leave(deep) {
+		# leave ends each nested construct that a node this deep is not in.
+		function leave(deep, k, safe) {
+			if (opt_depth && deep <= opt_depth) {
+				if (opt_is_invoker) {
+					if (opt_mode == "view") view_invoker = opt_val
+					else if (opt_val != "on") alter_invoker = "off"
+				}
+				opt_depth = opt_is_invoker = opt_in_val = opt_val_tokens = 0
+				opt_mode = opt_val = ""
+			}
+			if (sp_depth && deep <= sp_depth) {
+				safe = 0
+				if (!sp_bad) {
+					if (sp_n == 1 && sp_items[1] == "") safe = 1
+					else if (sp_n >= 2 && sp_items[sp_n] == "pg_temp") {
+						safe = 1
+						for (k = 1; k < sp_n; k++)
+							if (sp_items[k] == "pg_temp") safe = 0
+					}
+				}
+				pinned = safe
+				sp_depth = sp_n = sp_bad = 0
+				parameter = ""
+			}
+			if (vac_depth && deep <= vac_depth) {
+				if (vac_is_full && vac_val) full = 1
+				vac_depth = vac_is_full = vac_in_val = vac_val_tokens = 0
+			}
+			if (repack_opt_depth && deep <= repack_opt_depth) {
+				if (repack_is_conc && repack_val) concurrent = 1
+				repack_opt_depth = repack_is_conc = repack_in_val = repack_val_tokens = 0
+			}
+			if (reidx_opt_depth && deep <= reidx_opt_depth) {
+				if (reidx_val) concurrent = 1
+				reidx_opt_depth = reidx_val = reidx_val_tokens = 0
+			}
+			for (k in prefix_not) if (k + 0 >= deep) delete prefix_not[k]
+			if (view_depth && deep <= view_depth) {
+				if (view_invoker != "on" && !(down && view_line > down)) report(view_line, "view-security-invoker", m_view)
+				view_depth = 0
+				view_invoker = ""
+			}
 			for (; writes && deep <= depth[writes]; writes--)
 				if (!some[writes] && !(down && place[writes] > down)) report(place[writes], "all-rows", m_all_rows)
 		}
@@ -466,8 +801,12 @@ statements() {
 				kind = ""
 				return
 			}
+			if (concurrent && kind != "REFRESH") print "1" >concurrent_file
 			outside = (concurrent && kind != "REFRESH") || (kind == "REINDEX" && whole) ||
-				kind ~ /^(VACUUM|CREATE_DATABASE|DROP_DATABASE|CREATE_TABLESPACE|DROP_TABLESPACE|ALTER_SYSTEM)$/
+				(kind ~ /^(REPACK|CLUSTER)$/ && !has_target) ||
+				(kind == "DISCARD" && discard_all) ||
+				(kind == "ALTER_DATABASE" && tablespace) ||
+				kind ~ /^(VACUUM|CREATE_DATABASE|DROP_DATABASE|CREATE_TABLESPACE|DROP_TABLESPACE|CREATE_SUBSCRIPTION|DROP_SUBSCRIPTION|ALTER_SYSTEM)$/
 			if (!notx && outside && drizzle) report(line, "drizzle-transaction", m_drizzle_transaction)
 			if (!notx && outside && !drizzle) report(line, "transaction", m_transaction)
 			if (notx && kind !~ /^(SET|RESET)(_|$)/) {
@@ -478,15 +817,15 @@ statements() {
 				workoutside = outside
 			}
 			if (setexpression) report(line, "set-expression", m_set_expression)
-			if ((kind == "CREATE_VIEW" && invoker != "on") || (kind == "ALTER_TABLE" && invoker == "off")) report(line, "view-security-invoker", m_view)
+			if (kind == "ALTER_TABLE" && alter_invoker == "off") report(line, "view-security-invoker", m_view)
 			if (major < 19 && kind == "REPACK") report(line, "postgres-19", m_postgres_19)
-			if (major < 19 && (kind == "CLUSTER" || (kind == "VACUUM" && full))) report(line, "table-rewrite", m_table_rewrite)
+			if ((major < 19 && (kind == "CLUSTER" || (kind == "VACUUM" && full))) || (major >= 19 && kind == "REPACK" && !concurrent)) report(line, "table-rewrite", m_table_rewrite)
 			if (kind ~ /^CREATE_(FUNCTION|PROCEDURE)$/ && definer && !pinned) report(line, "definer-search-path", m_definer)
 			if (public) report(line, "grant-to-public", m_public)
 			if (kind == "TRUNCATE" && !cascade) report(line, "truncate", m_truncate)
 			if (bypass && kind ~ /^CREATE_/) report(line, "role-bypasses-rls", m_bypass)
 			if (kind == "CREATE_POLICY" && always && everyone && !reads && !restrictive) report(line, "open-rls-policy", m_open)
-			if ((kind == "LOCK" && !shares) || (kind == "ALTER_TABLE" && logged)) report(line, "locks-whole-table", m_locks)
+			if ((kind == "LOCK" && !shares) || (kind == "ALTER_TABLE" && (logged || enforced)) || (kind ~ /^ALTER_(TABLE|INDEX)$/ && tablespace)) report(line, "locks-whole-table", m_locks)
 			if (kind ~ /^CREATE_(RULE|MATERIALIZED_VIEW)$/) report(line, "unread-sql", m_unread)
 			kind = ""
 		}
@@ -499,9 +838,7 @@ statements() {
 			if ($1 ~ /^(DELETE|UPDATE)@/) {
 				depth[++writes] = RLENGTH
 				some[writes] = 0
-				place[writes] = $1
-				sub(/.*@/, "", place[writes])
-				place[writes] = line_at(place[writes] + 0)
+				place[writes] = line_at(node_offset($1))
 			}
 		}
 		/^  [A-Z_]+@/ {
@@ -513,17 +850,89 @@ statements() {
 			began = span[1]
 			ended = span[2]
 			line = line_at(began + 0)
-			definer = pinned = public = bypass = logged = shares = cascade = 0
+			definer = pinned = public = bypass = logged = tablespace = enforced = shares = cascade = 0
 			always = reads = restrictive = 0
 			everyone = 1 # A policy with no TO is for PUBLIC.
-			concurrent = whole = full = setexpression = watch = 0
-			invoker = previous = options = ""
+			concurrent = whole = full = setexpression = has_target = discard_all = 0
+			alter_invoker = previous = parameter = ""
+			if (kind == "CREATE_VIEW") {
+				view_depth = 2
+				view_line = line
+				view_invoker = ""
+			}
 			next
 		}
 		kind == "" { next }
+		NF == 1 {
+			match($0, /^ */)
+			if ($1 ~ /^CREATE_VIEW@/) {
+				view_depth = RLENGTH
+				view_line = line_at(node_offset($1))
+				view_invoker = ""
+			}
+			if ($1 ~ /^ATTRIBUTE_OPTION@/) {
+				if (view_depth && RLENGTH == view_depth + 6 && up[view_depth + 2] == "WITH_PARAMS" && up[view_depth + 4] == "ATTRIBUTE_LIST") {
+					opt_depth = RLENGTH
+					opt_mode = "view"
+					opt_is_invoker = opt_in_val = opt_val_tokens = 0
+				} else if (kind == "ALTER_TABLE" && RLENGTH == 8 && (up[4] == "SET_OPTIONS" || up[4] == "RESET_OPTIONS") && up[6] == "ATTRIBUTE_LIST") {
+					opt_depth = RLENGTH
+					opt_mode = up[4] == "RESET_OPTIONS" ? "alter_reset" : "alter_set"
+					opt_is_invoker = opt_in_val = opt_val_tokens = 0
+				}
+			}
+			if (opt_depth && opt_is_invoker && $1 ~ /^ATTRIBUTE_VALUE@/) {
+				opt_in_val = 1
+				opt_val = "off"
+				opt_val_tokens = 0
+			}
+			if (kind ~ /^CREATE_(FUNCTION|PROCEDURE)$/ && parameter == "search_path") {
+				if ($1 ~ /^FROM_CURRENT@/) {
+					pinned = 1
+					parameter = ""
+				} else if ($1 ~ /^TO_CONFIG_VALUE@/) {
+					sp_depth = RLENGTH
+					sp_n = sp_bad = 0
+				}
+			}
+			if (kind == "VACUUM" && $1 ~ /^VACUUM_OPTION@/) {
+				vac_depth = RLENGTH
+				vac_is_full = vac_in_val = vac_val_tokens = 0
+				vac_val = 1
+			}
+			if (vac_depth && vac_is_full && $1 ~ /^VACUUM_OPTION_VALUE@/) {
+				vac_in_val = 1
+				vac_val = 1
+				vac_val_tokens = 0
+			}
+			if (kind == "REPACK" && $1 ~ /^OPTION_ITEM@/) {
+				repack_opt_depth = RLENGTH
+				repack_is_conc = repack_in_val = repack_val_tokens = 0
+				repack_val = 1
+			}
+			if (repack_opt_depth && repack_is_conc && $1 ~ /^OPTION_ITEM_VALUE@/) {
+				repack_in_val = 1
+				repack_val = 0
+				repack_val_tokens = 0
+			}
+			if (kind == "REINDEX" && $1 ~ /^REINDEX_OPTION_CONCURRENTLY@/) {
+				reidx_opt_depth = RLENGTH
+				reidx_val = 1
+				reidx_val_tokens = 0
+			}
+			if (kind == "ALTER_TABLE" && $1 ~ /^ENFORCED@/ && up[RLENGTH - 2] == "ALTER_CONSTRAINT") enforced = 1
+		}
 		$1 ~ /^SECURITY_DEFINER_FUNC_OPTION@/ { definer = 1 }
-		$1 ~ /^SET_SCHEMA_VALUE@/ { pinned = 1 }
-		$1 ~ /^SET_(UN)?LOGGED@/ { logged = 1 }
+		kind ~ /^CREATE_(FUNCTION|PROCEDURE)$/ && $1 ~ /^SET_SCHEMA_VALUE@/ { pinned = 0 }
+		kind == "ALTER_TABLE" && $1 ~ /^SET_(UN)?LOGGED@/ { logged = 1 }
+		kind ~ /^ALTER_(TABLE|INDEX)$/ && $1 ~ /^SET_TABLESPACE@/ { tablespace = 1 }
+		kind == "ALTER_TABLE" && $1 ~ /^SET_EXPRESSION@/ { setexpression = 1 }
+		kind == "ALTER_TABLE" && $1 ~ /^DETACH_CONCURRENTLY@/ { concurrent = 1 }
+		kind == "ALTER_DATABASE" && /^    SET_TABLESPACE@/ { tablespace = 1 }
+		kind == "DISCARD" && /^    DISCARD_ALL@/ { discard_all = 1 }
+		kind == "REPACK" && $1 ~ /^TABLE_AND_COLUMNS_LIST@/ { has_target = 1 }
+		kind == "CLUSTER" && $1 ~ /^TABLE_NAME_REF@/ { has_target = 1 }
+		kind == "REINDEX" && $1 ~ /^REINDEX_TARGET_(SYSTEM|DATABASE|SCHEMA)@/ { whole = 1 }
 		# The modes that let others write: the rest conflict with the ROW EXCLUSIVE lock of every write.
 		$1 ~ /^(ACCESS_SHARE|ROW_SHARE|ROW_EXCLUSIVE|SHARE_UPDATE_EXCLUSIVE)@/ { shares = 1 }
 		$1 ~ /^CASCADE@/ { cascade = 1 }
@@ -534,47 +943,80 @@ statements() {
 		token[1] == "WHITESPACE" || token[1] == "COMMENT" { next }
 		# The ; is no part of the statement an exception names.
 		/^    SEMICOLON@/ { ended = token[2] + 0 }
-		token[1] == "IDENT" {
+		{
 			match($0, /^ */)
+			leave(RLENGTH)
+		}
+		token[1] == "IDENT" {
 			if (up[RLENGTH - 6] == "CONFIG_PARAMETER_REF") {
 				# The end of a dotted name, app.search_path, is a setting of an application.
 				parameter = previous == "DOT" ? "" : tolower(ident())
-				if (parameter == "search_path") pinned = 1
 			}
 			if (up[RLENGTH - 2] == "ROLE_OPTION_GENERIC" && ident() ~ /^(superuser|bypassrls)$/) bypass = 1
 			if (up[RLENGTH - 2] == "AS_POLICY_TYPE" && ident() == "restrictive") restrictive = 1
 			if (up[RLENGTH - 6] == "ROLE_REF_LIST" && up[RLENGTH - 8] ~ /^GRANT/ && ident() == "public") public = 1
 			if (up[RLENGTH - 8] == "POLICY_ROLES" && ident() == "public") everyone = 1
 		}
-		token[1] == "TRUE_KW" {
-			# USING (true) or WITH CHECK (true), in any number of brackets.
-			match($0, /^ */)
-			for (deep = RLENGTH - 4; up[deep] == "PAREN_EXPR"; deep -= 2) continue
-			if (up[deep] ~ /^(USING|WITH_CHECK)_EXPR_CLAUSE$/) always = 1
+		sp_depth {
+			if (token[1] == "DEFAULT_KW") {
+				sp_bad = 1
+			} else if (up[RLENGTH - 2] == "CONFIG_VALUE_NAME") {
+				sp_items[++sp_n] = tolower(ident())
+			} else if (up[RLENGTH - 2] == "LITERAL") {
+				if (token[1] == "STRING") {
+					sp_raw = raw_token()
+					sp_raw = substr(sp_raw, 2, length(sp_raw) - 2)
+					sp_items[++sp_n] = sp_raw == "" ? "" : tolower(sp_raw)
+				} else {
+					sp_bad = 1
+				}
+			}
 		}
-		token[1] == "DEFAULT_KW" && parameter == "search_path" {
-			# SET search_path TO DEFAULT takes the setting off the function.
-			match($0, /^ */)
-			if (up[RLENGTH - 2] == "TO_CONFIG_VALUE") pinned = 0
+		token[1] == "NOT_KW" && up[RLENGTH - 2] == "PREFIX_EXPR" { prefix_not[RLENGTH - 2] = 1 }
+		kind == "CREATE_POLICY" && up[RLENGTH - 2] == "LITERAL" && token[1] ~ /^(TRUE_KW|FALSE_KW|((DOLLAR_QUOTED|UNICODE_ESC|ESC)_)?STRING|INT_NUMBER)$/ {
+			# USING (true), USING (t::boolean), USING (NOT false), in any brackets or casts.
+			nots = 0
+			for (deep = RLENGTH - 4; up[deep] ~ /^(PAREN_EXPR|CAST_EXPR|PREFIX_EXPR)$/; deep -= 2) {
+				if (up[deep] == "PREFIX_EXPR") {
+					if (!prefix_not[deep]) break
+					nots++
+				}
+			}
+			if (up[deep] ~ /^(USING|WITH_CHECK)_EXPR_CLAUSE$/) {
+				# A constant in escapes, E\047\\x74rue\047, hides what it is.
+				if (token[1] ~ /ESC_STRING$/ && index($0, "\\")) always = 1
+				if (is_true_bool(token[1])) {
+					if ((1 + nots) % 2 == 1) always = 1
+				} else if (is_false_bool(token[1])) {
+					if (nots % 2 == 1) always = 1
+				}
+			}
 		}
-		token[1] == "CONCURRENTLY_KW" { concurrent = 1 }
-		token[1] ~ /^(SYSTEM|DATABASE|SCHEMA)_KW$/ { whole = 1 }
-		token[1] == "FULL_KW" { full = 1 }
-		token[1] == "EXPRESSION_KW" && previous == "SET_KW" { setexpression = 1 }
-		token[1] == "L_PAREN" && previous ~ /^(WITH|SET|RESET)_KW$/ { options = previous }
-		token[1] == "R_PAREN" { options = "" }
-		options != "" {
-			# The options of a view, which ALTER TABLE sets too, decide:
-			# security_invoker alone, or with any value PostgreSQL does not
-			# read as false: a prefix of false or no, of or off, or 0 (bool.c).
-			value = tolower($2)
-			gsub(/[^a-z0-9_]/, "", value)
-			if (token[1] == "IDENT" && value == "security_invoker") {
-				invoker = options == "RESET_KW" ? "off" : "on"
-				watch = 1
-			} else if (watch && token[1] != "EQ") {
-				watch = 0
-				if (value ~ /^(f(a(l(se?)?)?)?|no?|off?|0)$/) invoker = "off"
+		kind ~ /^(CREATE_INDEX|DROP_INDEX)$/ && /^    CONCURRENTLY_KW@/ { concurrent = 1 }
+		kind == "REINDEX" && up[RLENGTH - 2] ~ /^REINDEX_TARGET_/ && token[1] == "CONCURRENTLY_KW" { concurrent = 1 }
+		reidx_opt_depth && token[1] != "CONCURRENTLY_KW" {
+			reidx_val_tokens++
+			reidx_val = (reidx_val_tokens == 1 && is_true_bool(token[1])) ? 1 : 0
+		}
+		kind == "VACUUM" && /^    FULL_KW@/ { full = 1 }
+		vac_depth && up[RLENGTH - 2] == "VACUUM_OPTION_NAME" && token[1] == "FULL_KW" { vac_is_full = 1 }
+		vac_in_val {
+			vac_val_tokens++
+			vac_val = (vac_val_tokens == 1 && is_false_bool(token[1])) ? 0 : 1
+		}
+		repack_opt_depth && up[RLENGTH - 2] == "OPTION_ITEM_KEY" && token[1] == "CONCURRENTLY_KW" { repack_is_conc = 1 }
+		repack_in_val {
+			repack_val_tokens++
+			repack_val = (repack_val_tokens == 1 && is_true_bool(token[1])) ? 1 : 0
+		}
+		opt_depth {
+			if (up[RLENGTH - 2] == "ATTRIBUTE_NAME" && ident() == "security_invoker") {
+				opt_is_invoker = 1
+				opt_val = opt_mode == "alter_reset" ? "off" : "on"
+				opt_val_tokens = 0
+			} else if (opt_in_val) {
+				opt_val_tokens++
+				opt_val = (opt_val_tokens == 1 && is_true_bool(token[1])) ? "on" : "off"
 			}
 		}
 		{ previous = token[1] }
@@ -583,9 +1025,10 @@ statements() {
 			flush()
 			while ((getline text <dynamics) > 0) {
 				split(text, span, "\t")
-				began = span[1]
+				tag = span[3] == "raw" ? "r" : span[3] == "body" ? "b" : ""
+				began = tag span[1]
 				ended = span[2]
-				line = line_at(began + 0)
+				line = line_at(span[1] + 0)
 				if (!(down && line > down)) report(line, "unread-sql", m_unread)
 			}
 			began = workbegan
@@ -611,6 +1054,7 @@ located() {
 					if (text ~ /^    SEMICOLON@/) to[count] = span(text)
 					continue
 				}
+				if (text ~ /^  (WHITESPACE|COMMENT)@/) continue
 				from[++count] = span(text)
 				to[count] = at[2]
 			}
@@ -625,6 +1069,10 @@ located() {
 			said = substr($0, RSTART + RLENGTH)
 			$0 = substr($0, 1, RSTART) (place[1] + 1) ":" (place[2] + 1) ": " said
 			split(said, word, " ")
+			if (word[1] != "warning:" || !count) {
+				print "\t\t\t" $0
+				next
+			}
 			offset = start[place[1] + 1] + place[2]
 			for (i = count; i > 1 && from[i] > offset; i--) continue
 			print from[i] "\t" to[i] "\t" word[2] "\t" $0
@@ -636,18 +1084,27 @@ located() {
 # excuse prints the text of each finding that no reviewed exception names, and
 # notes the lines of the exceptions that name one.
 excuse() {
-	LC_ALL=C awk -F '\t' -v file="$1" -v allowed="$work/allowed" -v used="$work/used" "$text"'
+	LC_ALL=C awk -F '\t' -v file="$1" -v body_file="${2:-}" -v raw_file="${3:-}" -v allowed="$work/allowed" -v used="$work/used" "$text"'
 		BEGIN {
 			src = slurp(file)
+			if (body_file != "") body_src = slurp(body_file)
+			if (raw_file != "") raw_src = slurp(raw_file)
 			while ((getline text <allowed) > 0) {
 				split(text, entry, "\t")
 				if (!((entry[3], entry[4]) in at_line)) at_line[entry[3], entry[4]] = entry[1]
 			}
 		}
 		{
-			statement = substr(src, $1 + 1, $2 - $1)
+			if ($1 ~ /^r/) {
+				statement = substr(raw_src, substr($1, 2) + 1, $2 - substr($1, 2))
+			} else if ($1 ~ /^b/) {
+				statement = substr(body_src, substr($1, 2) + 1, $2 - substr($1, 2))
+			} else {
+				statement = substr(src, $1 + 1, $2 - $1)
+			}
 			gsub(/[ \t\r\n]+/, " ", statement)
 			gsub(/^ | $/, "", statement)
+			sub(/ ?;$/, "", statement)
 			if ($2 != "" && ($3, statement) in at_line) print at_line[$3, statement] >>used
 			else print substr($0, length($1 $2 $3) + 4)
 		}'
@@ -658,8 +1115,9 @@ excuse() {
 # into SQLite's tokens (sqlite.org/lang_keywords.html, lang_comment.html): what a
 # string, a comment or a quoted name holds never reads as a keyword.
 sqlite_statements() {
-	LC_ALL=C awk -v file="$1" -v down="$2" -v m_table="$sqlite_drop_table" \
+	LC_ALL=C awk -v file="$1" -v m_table="$sqlite_drop_table" \
 		-v m_column="$sqlite_drop_column" -v m_all_rows="$all_rows" '
+		BEGIN { deep = 0 }
 		function report(rule, message) {
 			found[++findings] = began "\t" ended "\t" rule "\t" file ":" line ": " rule ": " message
 		}
@@ -678,13 +1136,28 @@ sqlite_statements() {
 		}
 		# table reads the name of a table from the word at i on, and sets i to the
 		# word after it. SQLite tells no names apart by case, quoted or not.
-		function table(name) {
+		function table(is_temp, resolve_temp, name) {
+			explicit_schema = 0
 			name = tolower(value[i++])
 			if (value[i] == "." && !word[i]) {
+				explicit_schema = 1
 				name = (name == "main" ? "" : name ".") tolower(value[i + 1])
 				i += 2
+			} else if (is_temp) {
+				name = "temp." name
+			} else if (resolve_temp && (("temp." name) in made)) {
+				name = "temp." name
 			}
 			return name
+		}
+		function flush_pending(d, tbl) {
+			if (pending_tbl[d] == "") return
+			tbl = pending_tbl[d]
+			if (!pending_explicit[d] && (("temp." tbl) in made)) tbl = "temp." tbl
+			reads[tbl] = 1
+			pending_tbl[d] = ""
+			pending_explicit[d] = 0
+			saw_dot[d] = 0
 		}
 		# token adds one to the statement: word is its keyword, "" for a quoted name
 		# or a sign. Only those outside brackets count, but what a SELECT reads
@@ -695,15 +1168,52 @@ sqlite_statements() {
 				line = NR
 			}
 			ended = at
-			if (text == "(" && !keyword && !quoted) deep++
-			if (text == ")" && !keyword && !quoted) deep--
-			if (last ~ /^(FROM|JOIN)$/) reading = 1
-			else if (text != "." && before != ".") reading = 0
-			if (reading && text != ".") reads[tolower(text)] = 1
-			if (!deep && text !~ /^[(),]$/) {
-				value[++count] = text
-				word[count] = keyword
-				if (keyword == "TRIGGER" && word[1] == "CREATE" && (count == 2 || word[2] ~ /^TEMP(ORARY)?$/ && count == 3)) trigger = 1
+			if (text == "(" && !keyword && !quoted) {
+				# A function call or subquery ends any pending table name.
+				pending_tbl[deep] = ""
+				pending_explicit[deep] = 0
+				saw_dot[deep] = 0
+				expect_tbl[deep] = 0
+				deep++
+				in_from[deep] = expect_tbl[deep] = saw_dot[deep] = pending_explicit[deep] = 0
+				pending_tbl[deep] = ""
+			} else if (text == ")" && !keyword && !quoted) {
+				flush_pending(deep)
+				in_from[deep] = expect_tbl[deep] = saw_dot[deep] = pending_explicit[deep] = 0
+				pending_tbl[deep] = ""
+				if (deep > 0) deep--
+			} else {
+				if (word[1] == "PRAGMA" && deep == 1 && text !~ /^[(),]$/) pragma_arg = tolower(text)
+				if (saw_dot[deep]) {
+					pending_tbl[deep] = (pending_tbl[deep] == "main" ? "" : pending_tbl[deep] ".") tolower(text)
+					pending_explicit[deep] = 1
+					saw_dot[deep] = 0
+					flush_pending(deep)
+				} else if (pending_tbl[deep] != "" && text == "." && !keyword && !quoted) {
+					saw_dot[deep] = 1
+				} else {
+					flush_pending(deep)
+					if (keyword ~ /^(FROM|JOIN)$/) {
+						in_from[deep] = 1
+						expect_tbl[deep] = 1
+					} else if (in_from[deep] && text == "," && !keyword && !quoted) {
+						expect_tbl[deep] = 1
+					} else if (in_from[deep] && keyword ~ /^(WHERE|GROUP|HAVING|WINDOW|ORDER|LIMIT|UNION|INTERSECT|EXCEPT|VALUES|SET|RETURNING|INTO|SELECT)$/) {
+						in_from[deep] = 0
+						expect_tbl[deep] = 0
+					} else if (in_from[deep] && keyword ~ /^(ON|USING)$/) {
+						expect_tbl[deep] = 0
+					} else if (expect_tbl[deep] && (quoted || keyword != "")) {
+						pending_tbl[deep] = tolower(text)
+						pending_explicit[deep] = 0
+						expect_tbl[deep] = 0
+					}
+				}
+				if (!deep && text !~ /^[(),]$/) {
+					value[++count] = text
+					word[count] = keyword
+					if (keyword == "TRIGGER" && word[1] == "CREATE" && (count == 2 || word[2] ~ /^TEMP(ORARY)?$/ && count == 3)) trigger = 1
+				}
 			}
 			ends = closed && keyword == "END"
 			closed = 0
@@ -715,43 +1225,77 @@ sqlite_statements() {
 			if (trigger && !ends) closed = 1
 			else statement()
 		}
-		function statement(verb, name, to, source, some, k) {
+		function statement(verb, name, to, source, some, k, is_temp, schema_prefix, pval) {
+			flush_pending(0)
 			verb = 1
-			if (word[1] == "WITH") while (verb < count && word[verb] !~ /^(DELETE|UPDATE|INSERT|REPLACE|SELECT|VALUES)$/) verb++
+			if (word[1] == "WITH") while (verb < count && (word[verb] !~ /^(DELETE|UPDATE|INSERT|REPLACE|SELECT|VALUES)$/ || word[verb + 1] == "AS")) verb++
 			i = 2
 			if (trigger) {
 				# It runs later, on the rows of a write.
+			} else if (word[1] == "BEGIN") {
+				in_tx = 1
+			} else if (word[1] == "SAVEPOINT") {
+				# Outside a transaction it begins one, which the RELEASE of the first savepoint commits.
+				if (!in_tx) savepoint_tx = in_tx = 1
+				savepoint[++savepoints] = tolower(value[2])
+			} else if (word[1] == "RELEASE") {
+				name = tolower(value[word[2] == "SAVEPOINT" && count > 2 ? 3 : 2])
+				for (k = savepoints; k > 0 && savepoint[k] != name; k--) continue
+				if (k) savepoints = k - 1
+				if (!savepoints && savepoint_tx) in_tx = fk_off_in_tx = savepoint_tx = 0
+			} else if (word[1] ~ /^(COMMIT|END)$/ || (word[1] == "ROLLBACK" && word[2] != "TO" && word[3] != "TO")) {
+				in_tx = fk_off_in_tx = savepoint_tx = savepoints = 0
+			} else if (word[1] == "PRAGMA") {
+				if (tolower(value[2]) == "foreign_keys") {
+					pval = value[3] == "=" ? tolower(value[4]) : pragma_arg
+				} else if (value[3] == "." && tolower(value[4]) == "foreign_keys") {
+					pval = value[5] == "=" ? tolower(value[6]) : pragma_arg
+				} else {
+					pval = ""
+				}
+				if (in_tx && pval ~ /^(off|0|false|no)$/) fk_off_in_tx = 1
 			} else if (word[1] == "CREATE") {
-				while (word[i] ~ /^(TEMP|TEMPORARY|VIRTUAL)$/) i++
+				is_temp = 0
+				while (word[i] ~ /^(TEMP|TEMPORARY|VIRTUAL)$/) {
+					if (word[i] ~ /^TEMP(ORARY)?$/) is_temp = 1
+					i++
+				}
 				if (word[i++] == "TABLE") {
 					some = word[i] == "IF"
 					if (some) i += 3
-					name = table()
+					name = table(is_temp, 0)
 					made[name] = ++tables
 					fresh[tables] = !some
+					for (source in reads) copied[made[name], source] = 1
 				}
 			} else if (word[verb] ~ /^(INSERT|REPLACE)$/) {
 				for (i = verb; i < count && word[i] != "INTO"; i++) continue
 				i++
-				name = table()
+				name = table(0, 1)
 				if (name in made) for (source in reads) copied[made[name], source] = 1
 			} else if (word[1] == "DROP" && word[2] == "TABLE") {
 				i = word[3] == "IF" ? 5 : 3
-				name = table()
+				name = table(0, 1)
 				# One that this migration made held nothing before it.
 				if (!(name in made) || !fresh[made[name]]) {
 					report("sqlite-drop-table", m_table)
 					dropped[findings] = name
-					for (k = 1; k <= tables; k++) if ((k, name) in copied) copy[findings, k] = 1
+					if (!fk_off_in_tx) {
+						for (k = 1; k <= tables; k++) if ((k, name) in copied) copy[findings, k] = 1
+					}
 				}
 				delete made[name]
 			} else if (word[1] == "ALTER" && word[2] == "TABLE") {
 				i = 3
-				name = table()
+				name = table(0, 1)
 				if (word[i] == "DROP" && word[i + 1] != "CONSTRAINT") report("sqlite-drop-column", m_column)
 				if (word[i] == "RENAME" && word[i + 1] == "TO") {
 					i += 2
-					to = table()
+					to = table(0, 0)
+					if (index(name, ".") && !index(to, ".")) {
+						schema_prefix = substr(name, 1, index(name, "."))
+						to = schema_prefix to
+					}
 					# The last step of a rebuild: the copy takes the name of the table it was made from.
 					if (name in made) for (k in dropped) if (dropped[k] == to && ((k, made[name]) in copy)) delete found[k]
 					delete made[name]
@@ -763,10 +1307,26 @@ sqlite_statements() {
 			split("", value)
 			split("", word)
 			split("", reads)
-			tokens = count = deep = reading = trigger = closed = ends = 0
-			before = last = ""
+			split("", in_from)
+			split("", expect_tbl)
+			split("", pending_tbl)
+			split("", pending_explicit)
+			split("", saw_dot)
+			tokens = count = deep = trigger = closed = ends = 0
+			before = last = pragma_arg = ""
 		}
-		down && NR >= down { exit }
+		!closing {
+			line_text = $0
+			if (NR == 1) sub(/^\357\273\277/, "", line_text)
+			sub(/^[ \t\r]+/, "", line_text)
+			if (line_text ~ /^--/ && index(line_text, "+goose")) {
+				ann = line_text
+				gsub(/--/, "", ann)
+				sub(/\+goose/, "", ann)
+				gsub(/^[ \t\r]+|[ \t\r]+$/, "", ann)
+				if (toupper(ann) == "DOWN") exit
+			}
+		}
 		{
 			rest = ""
 			taken = 0
@@ -827,7 +1387,7 @@ sqlite_statements() {
 		END {
 			statement()
 			for (k = 1; k <= findings; k++) if (k in found) print found[k]
-		}' "$3"
+		}' "$2"
 }
 
 finding() {
@@ -841,39 +1401,43 @@ if [ "$postgres" != 1 ]; then
 fi
 
 while IFS= read -r file; do
-	ignore=$(awk '/squawk-ignore/ { print NR; exit }' "$file")
+	# ./ keeps a name that starts with - from reading as an option, and one
+	# with = from reading as an awk variable assignment.
+	case $file in
+	/*) path=$file ;;
+	*) path=./$file ;;
+	esac
+	ignore=$(awk '/squawk-ignore/ { print NR; exit }' "$path")
 	if [ -n "$ignore" ]; then
 		finding "$file" "$ignore" squawk-ignore "$squawk_ignore"
 	fi
-	marks=$(annotations "$file")
+	marks=$(annotations "$path")
 	notx=${marks% *}
 	down=${marks#* }
 	drizzle=0
 	case $file in */migration.sql)
 		# Drizzle's migrator reads no goose annotation, and this mark is the kit's.
 		drizzle=1
-		notx=$(awk 'NR == 1 { sub(/[ \t\r]+$/, ""); marked = /^-- (coding-kit|squawk): no-transaction$/ } END { print marked + 0 }' "$file")
+		notx=$(awk 'NR == 1 { sub(/[ \t\r]+$/, ""); marked = /^-- (coding-kit|squawk): no-transaction$/ } END { print marked + 0 }' "$path")
 		;;
 	esac
 	if [ "$down" -gt 0 ]; then
 		finding "$file" "$down" no-down "$no_down"
 	fi
 
-	# ./ keeps a name that starts with - from reading as an option.
-	case $file in
-	/*) path=$file ;;
-	*) path=./$file ;;
-	esac
 	squawk --pg-version "$PG_VERSION" --debug parse "$path" >"$work/parse"
 	cat "$path" >"$work/file.sql"
+	: >"$work/bodies.sql"
 	: >"$work/dynamics"
+	: >"$work/do_spans"
+	: >"$work/concurrent"
 	awk -F '\t' -v file="$file" '$2 == file' "$work/entries" >"$work/allowed"
 	if grep '^  DO@' "$work/parse" >/dev/null; then
 		unwrap "$path" >"$work/file.sql"
 		squawk --pg-version "$PG_VERSION" --debug parse "$work/file.sql" >"$work/parse"
 	fi
-	statements "$file" "$notx" "$down" "$drizzle" >"$work/findings"
-	own=$(excuse "$path" <"$work/findings")
+	statements "$file" "$notx" "$down" "$drizzle" "$path" >"$work/findings"
+	own=$(excuse "$work/file.sql" "$work/bodies.sql" "$path" <"$work/findings")
 	if [ -n "$own" ]; then
 		printf '%s\n' "$own"
 		failed=1
@@ -888,7 +1452,7 @@ while IFS= read -r file; do
 		tx=--no-assume-in-transaction
 		# A concurrent build runs with no timeout, which the file sets to 0:
 		# one that stops it part way leaves an INVALID index behind.
-		if grep '^ *CONCURRENTLY_KW@' "$work/parse" >/dev/null; then
+		if [ -s "$work/concurrent" ]; then
 			exclude="$exclude,require-lock-timeout,require-statement-timeout"
 		fi
 	fi
@@ -909,7 +1473,7 @@ while IFS= read -r file; do
 	if [ "$reporter" = gcc ] && [ -n "$report" ]; then
 		printf '%s\n' "$report" >"$work/report"
 		located "$work/file.sql" <"$work/report" >"$work/findings"
-		report=$(excuse "$path" <"$work/findings")
+		report=$(excuse "$work/file.sql" <"$work/findings")
 		if [ -z "$report" ]; then
 			status=0
 		fi
@@ -945,7 +1509,7 @@ done <"$work/versions"
 # repo_path prints a file's path from the repository root, whatever path
 # names it: relative, absolute or through a linked folder.
 repo_path() {
-	(cd "$(dirname "$1")" && printf '%s%s\n' "$(git rev-parse --show-prefix)" "$(basename "$1")")
+	(cd -- "$(dirname -- "$1")" && printf '%s%s\n' "$(git rev-parse --show-prefix)" "$(basename -- "$1")")
 }
 
 # order prints a migration's folder and its version, the number before the
@@ -1036,7 +1600,7 @@ check_history() {
 	: >"$work/merged"
 	: >"$work/latest"
 	for dir in "$@"; do
-		if ! prefix=$(cd "$dir" && git rev-parse --show-prefix 2>/dev/null); then
+		if ! prefix=$(cd -- "$dir" && git rev-parse --show-prefix 2>/dev/null); then
 			echo "error: $dir is outside the repository" >&2
 			return 1
 		fi
@@ -1044,6 +1608,8 @@ check_history() {
 		sql_blobs "$BASE_REF" "$prefix" >>"$work/latest" || return 1
 	done
 	sort -u "$work/merged" -o "$work/merged"
+	sort -u "$work/latest" -o "$work/latest"
+	cut -f1 "$work/merged" | sort -u >"$work/merged_paths"
 
 	cut -f1 "$work/merged" "$work/latest" | sort -u >"$work/known"
 	order <"$work/known" >"$work/merged_order"
@@ -1058,11 +1624,20 @@ check_history() {
 		elif [ ! -f "$top/$merged" ]; then
 			echo "$merged: removed, but $BASE_REF already has it; add a new forward migration instead" >&2
 			failed=1
-		elif [ "$(git hash-object "$top/$merged")" != "$hash" ]; then
+		elif [ "$(git hash-object -- "$top/$merged")" != "$hash" ]; then
 			echo "$merged: modified, but $BASE_REF already has it; put the change in a new migration" >&2
 			failed=1
 		fi
 	done <"$work/merged"
+
+	while IFS='	' read -r latest hash; do
+		if grep -Fxe "$latest" "$work/merged_paths" >/dev/null; then
+			continue
+		elif grep -Fxe "$latest" "$work/current" >/dev/null && [ "$(git hash-object -- "$top/$latest")" != "$hash" ]; then
+			echo "$latest: modified, but $BASE_REF already has it; put the change in a new migration" >&2
+			failed=1
+		fi
+	done <"$work/latest"
 
 	# A new migration must come after every merged one in its folder, on
 	# BASE_REF too: goose refuses one older than the database's newest
@@ -1093,8 +1668,7 @@ if [ "$sqlite" = 1 ]; then
 		/*) path=$file ;;
 		*) path=./$file ;;
 		esac
-		marks=$(annotations "$path")
-		sqlite_statements "$file" "${marks#* }" "$path" >"$work/findings"
+		sqlite_statements "$file" "$path" >"$work/findings"
 		own=$(excuse "$path" <"$work/findings")
 		if [ -n "$own" ]; then
 			printf '%s\n' "$own"

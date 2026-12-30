@@ -1,6 +1,7 @@
 import {
+  bindingOf,
   closest,
-  enclosingFunction,
+  FUNCTION_TYPES,
   getIdentifierName,
   getMemberPropertyName,
   isAstNode,
@@ -31,11 +32,36 @@ function domTag(element: AstNode | null | undefined): string | undefined {
     : undefined;
 }
 
-/** True in `rows.map((row) => <li id="row" />)`, which writes the same ID once per row. */
+const LOOPS = new Set(["DoWhileStatement", "ForInStatement", "ForOfStatement", "ForStatement", "WhileStatement"]);
+
+/** `rows.map((row) => …)` and `Array.from(rows, (row) => …)`. */
+function isItemCallback(fn: AstNode): boolean {
+  const callee = fn.parent?.type === "CallExpression" ? unwrapExpression(fn.parent.callee) : undefined;
+  const method = getMemberPropertyName(callee) ?? "";
+  return ["flatMap", "map"].includes(method) || (method === "from" && getIdentifierName(callee?.object) === "Array");
+}
+
+/** What ends a walk out of an element: a component is drawn on its own, and an event draws one at a time. */
+function drawsAlone(node: AstNode): boolean {
+  if (node.type === "JSXAttribute") return isAstNode(node.name) && /^on[A-Z]/.test(String(node.name.name));
+  return FUNCTION_TYPES.has(node.type) && /^[A-Z]/.test(getIdentifierName(node.id ?? bindingOf(node)) ?? "");
+}
+
+/** What a loop makes once at most: it ends at a `return`, and `last = <li />` keeps one of them. */
+const isKeptOnce = ({ type, left }: AstNode): boolean =>
+  type === "ReturnStatement" || (type === "AssignmentExpression" && isAstNode(left) && left.type === "Identifier");
+
+/** True in `rows.map((row) => <li id="row" />)` and in a loop, which write the same ID once per row. */
 function isPerItem(node: AstNode): boolean {
-  const fn = enclosingFunction(node);
-  const callee = fn?.parent?.type === "CallExpression" ? unwrapExpression(fn.parent.callee) : undefined;
-  return ["flatMap", "map"].includes(getMemberPropertyName(callee) ?? "");
+  let isOnce = false;
+  for (let cur = node.parent; isAstNode(cur) && !drawsAlone(cur); cur = cur.parent) {
+    if (isKeptOnce(cur)) isOnce = true;
+    if (LOOPS.has(cur.type) && !isOnce) return true;
+    if (!FUNCTION_TYPES.has(cur.type)) continue;
+    if (isItemCallback(cur)) return true;
+    isOnce = false;
+  }
+  return false;
 }
 
 /** `GoogleIcon`, `icons.tsx`: an app draws an icon in many places at once, and most charts in one. */
@@ -52,7 +78,7 @@ export const noStaticElementId: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Disallow a fixed `id` where the page is sure to hold it twice: on an SVG definition (`clipPath`, `mask`, a gradient) in an icon or a logo, which every copy repeats, and on an element made in `.map()`.",
+        "Disallow a fixed `id` where the page is sure to hold it twice: on an SVG definition (`clipPath`, `mask`, a gradient) in an icon or a logo, which every copy repeats, and on an element made in `.map()` or in a loop.",
     },
     messages: {
       staticId:

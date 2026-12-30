@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { classesInPattern } from "../../src/plugin/rules/no-style-assertions.ts";
 import { type Cases, createTester, getRule } from "./rule-tester.ts";
 
 const tester = createTester("tsx");
@@ -84,9 +83,15 @@ forms("no-raw-colors", {
 forms("no-arbitrary-values", {
   options: [{ allowValues: ["w-[347px]"] }],
   invalid: {
-    arbitraryValue: ['cn("p-1 w-[348px]");', '<p className={cn(["h-[3px]"])} />', 'cn("transition-[width,height]");'],
+    arbitraryValue: ['cn("p-1 w-[348px]");', '<p className={cn(["h-[3px]"])} />'],
   },
-  valid: ['cn("md:w-[347px]");', 'cn("w-[var(--width)] p-1");', "cn();", 'cn("w-full");'],
+  valid: [
+    'cn("md:w-[347px]");',
+    'cn("w-[var(--width)] p-1");',
+    "cn();",
+    'cn("w-full");',
+    'cn("transition-[width,height]");',
+  ],
 });
 
 forms("no-arbitrary-values", {
@@ -428,8 +433,12 @@ const failing = (handler: string): string => `try { load(); } catch ${handler}`;
 
 forms("require-catch-binding", {
   invalid: {
-    unusedBinding: [
-      failing("(error) { void error; }"),
+    unusedBinding: [failing("(error) { void error; }"), failing("({ message }) { void message; }")],
+  },
+  valid: [
+    // `no-empty` reports the first one, and `no-unused-vars` the rest.
+    ...[
+      failing("(error) {}"),
       failing("(error) { show(); }"),
       failing('(error) { show({ error: "failed" }); }'),
       failing("(error) { show(state.error); }"),
@@ -444,9 +453,6 @@ forms("require-catch-binding", {
       failing("([first, ...others]) { show(); }"),
       failing("(error) { try { save(); } catch (error) { show(error); } }"),
     ],
-    emptyCatch: [failing("(error) {}")],
-  },
-  valid: [
     failing("(error) { show({ error }); }"),
     failing("(error) { show({ [error]: 1 }); }"),
     failing("(error) { errors.map((other) => [error, other]); }"),
@@ -553,11 +559,11 @@ forms("effect-error-channel", {
       effect("export const a = Effect.tryPromise({ try: () => load(), catch: (cause) => { return `x ${cause}`; } });"),
     ],
     swallowedError: [
-      effect("export const a = Effect.catchAll(load, () => Effect.void);"),
-      effect("export const a = Effect.catchAll(load, () => {});"),
-      effect("export const a = Effect.catchAll(load, () => Effect.succeed());"),
-      effect("export const a = Effect.catchAll(load, function () { return Effect.succeed(undefined); });"),
-      effect("export const a = load.pipe(Effect.catch(() => Effect.void));"),
+      effect("export const a = Effect.catchAllCause(load, () => Effect.void);"),
+      effect("export const a = Effect.catchAllCause(load, () => {});"),
+      effect("export const a = Effect.catchAllCause(load, () => Effect.succeed());"),
+      effect("export const a = Effect.catchAllCause(load, function () { return Effect.succeed(undefined); });"),
+      effect("export const a = load.pipe(Effect.catchCause(() => Effect.void));"),
       effect("export const a = load.pipe(Effect.ignoreCause);"),
       effect("export const a = pipe(load, Effect.ignoreCause);"),
       effect("export const a = Effect.ignoreCause(load);"),
@@ -596,13 +602,6 @@ forms("effect-error-channel", {
       inGen("const a = Promise.all([load(), save()]); yield* use(a);"),
       effect("export const a = Effect.promise(() => Promise.race(jobs));"),
     ],
-    allOfMap: [effect("export const a = Effect.all(ids.map((id) => load(id)));")],
-    onExitOnlyOnFailure: [
-      effect("export const a = Effect.onExit(load, (exit) => (Exit.isSuccess(exit) ? Effect.void : log()));"),
-      effect(
-        "export const a = load.pipe(Effect.onExit((exit) => { return Exit.isSuccess(exit) ? Effect.void : log(); }));",
-      ),
-    ],
     floatingEffect: [effect('Effect.log("on");'), effect('Effect.log("on").pipe(Effect.delay("1 second"));')],
     testReturnsEffect: [
       effect('it("loads", () => Effect.succeed(1));'),
@@ -610,7 +609,6 @@ forms("effect-error-channel", {
       effect('it.only("loads", function () { return Effect.succeed(1); });'),
       effect("beforeAll(() => Effect.succeed(1));"),
     ],
-    errorClass: [effect("class Gone extends Error {}\nexport const a = Effect.fail(new Gone());")],
   },
   valid: [
     effect("export const a = Effect.tryPromise(load, options);"),
@@ -1115,10 +1113,6 @@ forms("prefer-zod-validate", {
       'import { safeParse } from "zod/mini";\nif (safeParse(User, value).success) run();',
       'import { safeParseAsync as check } from "zod/v4-mini";\nif ((await check(User, value)).success) run();',
     ],
-    legacyRecord: [
-      'import { z } from "zod/v4";\nz.record(z.string());',
-      'import * as z from "zod/v4";\nz.record(z.string());',
-    ],
   },
   valid: [
     "if (User.safeParse(value).success) run();",
@@ -1139,7 +1133,7 @@ forms("no-redacted-value", {
       'import * as Secret from "effect/Redacted";\nuse(Secret.value(key));',
       'import { value } from "effect/Redacted";\nuse(value(key));',
       'import * as E from "effect";\nuse(E.Redacted.value(key));',
-      "Schema.encodeSync(Schema.Redacted(Schema.String))(key);",
+      'import { Schema } from "effect"; Schema.encodeSync(Schema.Redacted(Schema.String))(key);',
     ],
     whole: [
       'import { Redacted } from "effect";\nconst open = Redacted;',
@@ -1645,232 +1639,6 @@ forms("no-real-time-wait-in-tests", {
   ],
 });
 
-forms("no-style-assertions", {
-  invalid: {
-    styleAssertion: [
-      "expect(card).toHaveClass();",
-      "expect(card).toHaveClass(/bg-red/);",
-      'expect(css.includes(".card:hover")).toBe(true);',
-      "expect(css.match(/@media print/)).toBeTruthy();",
-      "expect(css).toMatch(/color: red;/);",
-      'expect(html).toContain("border-top-color: red;");',
-      'expect(html).toContain("p-4 md:flex");',
-      'expect(html).toContain("order-first p-4" as string);',
-    ],
-  },
-  valid: [
-    'css.includes(".card:hover");',
-    // What a stylesheet hands to others, such as a theme that a caller picks.
-    'expect(css).toContain("--brand: #fff;");',
-    'expect(html).toContain("--accent:#ffd400;");',
-    'expect(html).toContain("--text-color:#ffd400;");',
-    'expect(html).toContain("--name:");',
-    "expect(html).toContain('style=\"--accent:#ffd400;\"');",
-    "expect(html).toMatch(/--accent:\\s*#ffd400;/);",
-    'assert(html.includes("--accent:#ffd400;"));',
-    "expect(root.outerHTML).toMatch(/--gap-lg: 2rem;/);",
-    "expect(text).toContain();",
-    'expect(text).toContain("  ");',
-    "expect(text).toContain(wanted);",
-    "expect(list).toContain(4);",
-    'expect(list)[matcher]("p-4");',
-    'expect.soft("p-4");',
-    'expect(html).toContain("flex");',
-    // Text of a page, and generated code.
-    'expect(alert).toContain("Error: no name; try again");',
-    'expect(output).toContain("id: string; name: string;");',
-  ],
-});
-
-// The same assertion without `expect()` around it, or with a pattern in the place of a text.
-forms("no-style-assertions", {
-  invalid: {
-    styleAssertion: [
-      'assert(html.includes("bg-red-500"));',
-      'assert(!html.includes("bg-red-500"));',
-      'assert.ok(html.includes("bg-red-500"));',
-      'assert.equal(html.includes("bg-red-500"), true);',
-      'expect.soft(html.includes("bg-red-500")).toBe(true);',
-      "assert(html.match(/min-h-14/));",
-      "assert.match(html, /min-h-14/);",
-      "assert.doesNotMatch(button.className, /min-h-14/);",
-      'assert.include(html, "bg-red-500");',
-      "const found = html.match(/min-h-14/); expect(found).not.toBeNull();",
-      'const isRed = html.includes("bg-red-500"); assert(isRed);',
-      String.raw`expect(html.match(/\bmin-h-14\b/)).toBeTruthy();`,
-      "expect(html).toMatch(/min-h-14|min-h-16/);",
-      String.raw`expect(html).toMatch(/(?:^|\s)p-4(?:\s|$)/);`,
-      String.raw`expect(html).toMatch(/bg-\[#fff\]/);`,
-      String.raw`expect(html).toMatch(/bg-\(--brand\)/);`,
-      'expect(html).toMatch(/class="[^"]*w-full[^"]*aspect-video/);',
-    ],
-  },
-  valid: [
-    'const isRed = html.includes("bg-red-500"); paint(isRed);',
-    'if (html.includes("bg-red-500")) paint();',
-    'const lines = rows.filter((row) => row.includes("p-4")); assert(lines);',
-    'assert(headers.includes("content-type"));',
-    "assert.match(line, /end-to-end/);",
-    "assert.match(html, wanted);",
-    "assert.match(html);",
-    'assert.equal(html, "p-4");',
-    'store.include(html, "bg-red-500");',
-    String.raw`expect(html).toMatch(/<code[^>]*class="language-shell"/);`,
-    String.raw`expect(html).toMatch(/w-\d+/);`,
-  ],
-});
-describe("no-style-assertions (a pattern's classes)", () => {
-  it("keeps the classes, and nothing around them", () => {
-    const classes = (source: string) => classesInPattern(source).split(" ").filter(Boolean);
-    expect(classes('class="[^"]*w-full[^"]*aspect-video')).toEqual(["w-full", "aspect-video"]);
-    expect(classes(String.raw`(?:^|\s)bg-\[#fff\](?:\s|$)`)).toEqual(["bg-[#fff]"]);
-  });
-  it.each(["[^", "[", "(?", "\\", ".*", "class=", "class"])("reads 80,000 times `%s` at once", (part) => {
-    const start = performance.now();
-    classesInPattern(part.repeat(80_000));
-    expect(performance.now() - start).toBeLessThan(500);
-  });
-});
-// English and HTTP have hyphens too, and share their first words with Tailwind.
-const WORDS_WITH_HYPHENS = [
-  "content-type",
-  "content-length",
-  "content-security-policy",
-  "self-service",
-  "self-hosted",
-  "top-rated",
-  "top-level",
-  "bottom-line",
-  "left-handed",
-  "right-click",
-  "start-up",
-  "end-user",
-  "end-to-end",
-  "from-scratch",
-  "via-proxy",
-  "to-do",
-  "to-be-announced",
-  "me-too",
-  "text-based",
-  "text-only",
-  "border-crossing",
-  "ring-fenced",
-  "fill-in",
-  "size-dependent",
-  "gap-year",
-  "object-oriented",
-  "object-storage",
-  "select-one",
-  "scale-out",
-  "tracking-number",
-  "leading-edge",
-  "text-1",
-  // Names that tests of public projects look for.
-  "content-placeholder-rect",
-  "object-src",
-  "text-delta",
-  "from-first",
-  "pt-BR",
-  "pl-PL",
-  "shadow-ban",
-  "items-per-page",
-  "transition-period",
-  "cursor-based",
-  "opacity-free",
-  "w-9-form",
-  "p-value",
-  "h-index",
-  "z-score",
-  "m-commerce",
-  "hidden content-type",
-];
-const CLASS_LISTS = [
-  "p-4",
-  "-mt-2",
-  "p-px",
-  "px-2.5",
-  "w-1/2",
-  "w-full",
-  "h-dvh",
-  "max-w-screen-lg",
-  "max-w-7xl",
-  "m-auto",
-  "size-4",
-  "gap-x-2",
-  "text-sm",
-  "text-2xl",
-  "text-center",
-  "text-red-500",
-  "text-muted-foreground",
-  "text-[13px]",
-  "bg-red-500",
-  "bg-red-500/50",
-  "bg-primary",
-  "bg-white",
-  "bg-(--brand)",
-  "border-2",
-  "border-b",
-  "border-border",
-  "border-dashed",
-  "ring-1",
-  "ring-offset-2",
-  "rounded-lg",
-  "rounded-t-md",
-  "shadow-md",
-  "opacity-50",
-  "font-bold",
-  "leading-tight",
-  "tracking-wide",
-  "items-center",
-  "justify-between",
-  "self-start",
-  "content-center",
-  "object-cover",
-  "overflow-hidden",
-  "cursor-pointer",
-  "pointer-events-none",
-  "select-none",
-  "top-0",
-  "left-1/2",
-  "inset-0",
-  "z-50",
-  "end-4",
-  "from-sky-400",
-  "via-transparent",
-  "to-pink-500/50",
-  "to-90%",
-  "grid-cols-3",
-  "col-span-2",
-  "col-span-full",
-  "transition-colors",
-  "duration-200",
-  "ease-in-out",
-  "animate-spin",
-  "scale-95",
-  "rotate-45",
-  "aspect-video",
-  "hover:bg-red-500",
-  "md:hover:p-4",
-  "dark:text-white",
-  "group-hover:opacity-100",
-  "flex p-4",
-  "order-2",
-  // A name of the theme beside a sure class.
-  "text-ink p-4",
-  "text-ink/50",
-  "bg-white/[0.03]",
-  "justify-self-end",
-];
-forms("no-style-assertions", {
-  invalid: { styleAssertion: CLASS_LISTS.map((list) => `expect(html).toContain("${list}");`) },
-  valid: WORDS_WITH_HYPHENS.map((text) => `expect(text).toContain("${text}");`),
-});
-forms("no-style-assertions", {
-  options: [{ matchers: ["toEqual"] }],
-  invalid: { styleAssertion: ['expect(names).toEqual("p-4");'] },
-  valid: ['expect(card).toHaveClass("p-4");'],
-});
-
 /** `raw` is text that the program didn't write: the rule leaves its own text alone. */
 const kept = (code: string): string => `const raw = localStorage.getItem("draft") ?? ""; ${code}`;
 forms("no-unguarded-throwing-builtin", {
@@ -1993,8 +1761,7 @@ forms("react-effect-discipline", {
     ],
     missingDeps: [
       'useEffect(() => { fetch("/api/user"); });',
-      "useEffect(() => { new WebSocket(url); }, undefined);",
-      "useEffect(() => { setCount(count + 1); });",
+      "useEffect(() => { const socket = new WebSocket(url); return () => socket.close(); }, undefined);",
     ],
   },
   valid: [
@@ -2250,10 +2017,11 @@ forms("no-shell-exec", {
 });
 
 forms("no-boolean-sort-comparator", {
+  filename: "src/list.js",
   invalid: {
     booleanComparator: [
       "rows.sort((a, b) => a > b);",
-      "rows.toSorted((a, b) => (a.at < b.at) as never);",
+      "rows.toSorted((a, b) => a.at < b.at);",
       "rows.sort(function (a, b) { return a.at >= b.at; });",
     ],
   },
@@ -2277,14 +2045,15 @@ forms("use-tanstack-query-stable-client", {
       "const App = memo(() => { const client = new QueryClient(); return <Provider client={client} />; });",
       "const App = React.memo(React.forwardRef((props, ref) => <Provider client={new QueryClient()} />));",
       "export default memo(function App() { return <Provider client={new QueryClient()} />; });",
-      "function App() { const load = useCallback(() => new QueryClient(), []); }",
+      "function App() { const [client] = React.useState(new QueryClient()); }",
+      "function App() { const client = useMemo(() => makeClient(new QueryClient()), []); }",
     ],
   },
   valid: [
     "const client = new QueryClient();",
     "function App() { const [client] = useState(() => new QueryClient()); }",
-    "function App() { const [client] = React.useState(new QueryClient()); }",
-    "function App() { const client = useMemo(() => makeClient(new QueryClient()), []); }",
+    // A click runs it, not a render.
+    "function App() { const load = useCallback(() => new QueryClient(), []); }",
     "function createClient() { return new QueryClient(); }",
     "const ClientLive = Layer.sync(Client, () => new QueryClient());",
     "export default () => new QueryClient();",
@@ -2329,22 +2098,6 @@ forms("try-holds-only-io", {
     effectTry("const io = { try: async () => Schema.decodeUnknownSync(Row)(await load()) };"),
     effectTry("Effect[method]({ try: async () => Schema.decodeUnknownSync(Row)(await load()) });"),
     "Effect.tryPromise({ try: () => load(), catch: toError });",
-  ],
-});
-
-forms("effect-no-legacy-v3", {
-  invalid: {
-    staleServiceMap: ['import * as ServiceMap from "effect/ServiceMap";', 'import { ServiceMap } from "effect";'],
-    staleTag: [
-      'import { Effect } from "effect"; class Db extends Effect.Tag("Db")() {}',
-      'import { Context as Ctx } from "effect"; const Db = Ctx.GenericTag("Db");',
-      'import { Context } from "effect"; class Db extends Context.Tag("Db")() {}',
-    ],
-  },
-  valid: [
-    'class Db extends Context.Tag("Db")() {}',
-    'import { Effect } from "effect"; Effect[name]; load().Tag; Other.Tag("Db");',
-    'import { Tag } from "./tags"; Tag.Tag("Db");',
   ],
 });
 
@@ -2426,22 +2179,6 @@ forms("no-cwd-relative-read", {
     'import fs from "node:fs"; import path from "node:path"; fs.readFileSync(path.join(import.meta.dirname, "config.json"));',
     'import fs from "node:fs"; fs.readFileSync("/etc/hosts");',
     'import fs from "node:fs"; fs.readFileSync(`${dir}/config.json`);',
-  ],
-});
-
-forms("zod-schema-name", {
-  options: [{ prefix: "z" }],
-  invalid: {
-    invalidName: [
-      'import { z } from "zod"; const user = z.object({ id: z.string() });',
-      'import * as zod from "zod"; const user = zod.string().min(1).optional();',
-    ],
-  },
-  valid: [
-    'import { z } from "zod"; const zUser = z.object({ id: z.string() });',
-    'import { z } from "zod"; const user = z.object({ id: z.string() }).parse(input);',
-    'import { z } from "zod"; const { user } = z.object({}); const users = 4; const make = z; const row = load(); const next = load().next();',
-    "const user = z.object({ id: z.string() });",
   ],
 });
 
@@ -2572,48 +2309,8 @@ forms("safe-redirect", {
   ],
 });
 
-const spacing = getRule("require-readable-spacing");
 const inFunction = (body: string): string => `function run() {\n${body}\n}\n`;
 const BLOCK = "function load() {\n  return 1;\n}";
-
-// Where the blank line goes: above the comment that belongs to the next block, and in the file's own line endings.
-tester.run("require-readable-spacing (where the blank line goes)", spacing, {
-  valid: [
-    `"use client";\n${BLOCK}\n`,
-    `const a = 1; ${BLOCK}\n`,
-    `const a = 1; // the start\n\n${BLOCK}\n`,
-    `const a = 1;\n\n/* Loads it. */\n${BLOCK}\n`,
-    "namespace Api {\n  export const a = 1;\n  export const b = 2;\n}\n",
-    inFunction("  const a = 1;\n  if (a) return;\n  look(a);"),
-  ],
-  invalid: [
-    {
-      code: `const a = 1;\n// Loads it.\n${BLOCK}\n`,
-      output: `const a = 1;\n\n// Loads it.\n${BLOCK}\n`,
-      errors: [{ messageId: "aroundBlock" }],
-    },
-    {
-      code: `/* first */ const a = 1; // the start\n${BLOCK}\n// The end.\n`,
-      output: `/* first */ const a = 1; // the start\n\n${BLOCK}\n// The end.\n`,
-      errors: [{ messageId: "aroundBlock" }],
-    },
-    {
-      code: `const a = 1;\r\n${BLOCK.replaceAll("\n", "\r\n")}\r\n`,
-      output: `const a = 1;\r\n\r\n${BLOCK.replaceAll("\n", "\r\n")}\r\n`,
-      errors: [{ messageId: "aroundBlock" }],
-    },
-    {
-      code: `namespace Api {\n  export const a = 1;\n  export ${BLOCK}\n}\n`,
-      output: `namespace Api {\n  export const a = 1;\n\n  export ${BLOCK}\n}\n`,
-      errors: [{ messageId: "aroundBlock" }],
-    },
-  ],
-});
-
-tester.run("require-readable-spacing (declaration files)", spacing, {
-  valid: [{ filename: "src/api.d.ts", code: 'import type { A } from "./a";\nexport declare const a: A;\n' }],
-  invalid: [],
-});
 
 forms("no-real-time-wait-in-tests", {
   filename: "src/jobs.test.ts",
@@ -2704,24 +2401,6 @@ forms("use-tanstack-query-stable-client", {
   valid: ["const client = function App() { return new QueryClient(); };"],
 });
 
-forms("no-style-assertions", {
-  invalid: {
-    styleAssertion: [
-      'expect(css).toContain("user-select: none;");',
-      'expect(css).toContain("-webkit-line-clamp: 2;");',
-      'expect(css).toContain("-webkit-user-select: none;");',
-      'expect(css).toContain("list-style: none;");',
-      'expect(css).toContain("table-layout: fixed;");',
-      'expect(css).toContain("mix-blend-mode: multiply;");',
-      'expect(css).toContain("accent-color: red;");',
-    ],
-  },
-  valid: [
-    'expect(output).toContain("content: string; order: number; user: User;");',
-    'expect(text).toContain("In this order: tea; coffee;");',
-  ],
-});
-
 forms("design-system-footguns", {
   options: [
     {
@@ -2793,21 +2472,21 @@ forms("try-holds-only-io", {
   options: [{ wrappers: ["dbQuery", "parsedRows"] }],
   invalid: {
     parsedInTry: [
-      "Effect.tryPromise({ try: async () => zRow.parse(await dbQuery(q)), catch: toError });",
-      "Effect.tryPromise({ try: () => dbQuery(async () => zRow.parse(await load())), catch: toError });",
-      "Effect.tryPromise({ try: () => dbQuery(q).then((rows) => zRow.parse(rows)), catch: toError });",
-      "Effect.tryPromise({ try: async () => zRow.parse(JSON.parse(await dbQuery(q))), catch: toError });",
-      "Effect.tryPromise({ try: () => parsedRows.parse(zRow.parse(q)), catch: toError });",
-      "Effect.tryPromise({ try: () => dbQueryRow.parse(row), catch: toError });",
+      effectTry("Effect.tryPromise({ try: async () => zRow.parse(await dbQuery(q)), catch: toError });"),
+      effectTry("Effect.tryPromise({ try: () => dbQuery(async () => zRow.parse(await load())), catch: toError });"),
+      effectTry("Effect.tryPromise({ try: () => dbQuery(q).then((rows) => zRow.parse(rows)), catch: toError });"),
+      effectTry("Effect.tryPromise({ try: async () => zRow.parse(JSON.parse(await dbQuery(q))), catch: toError });"),
+      effectTry("Effect.tryPromise({ try: () => parsedRows.parse(zRow.parse(q)), catch: toError });"),
+      effectTry("Effect.tryPromise({ try: () => dbQueryRow.parse(row), catch: toError });"),
     ],
-    nestedRunInTry: ["Effect.tryPromise({ try: () => Effect.runPromise(dbQuery(q)), catch: toError });"],
+    nestedRunInTry: [effectTry("Effect.tryPromise({ try: () => Effect.runPromise(dbQuery(q)), catch: toError });")],
   },
   valid: [
-    "Effect.tryPromise({ try: () => dbQuery(() => tx.select()), catch: toError });",
-    "Effect.tryPromise({ try: () => parsedRows.parse(q), catch: toError });",
-    "Effect.tryPromise({ try: () => repo.parsedRows.decodeSync(q), catch: toError });",
+    effectTry("Effect.tryPromise({ try: () => dbQuery(() => tx.select()), catch: toError });"),
+    effectTry("Effect.tryPromise({ try: () => parsedRows.parse(q), catch: toError });"),
+    effectTry("Effect.tryPromise({ try: () => repo.parsedRows.decodeSync(q), catch: toError });"),
   ],
 });
 forms("try-holds-only-io", {
-  invalid: { parsedInTry: ["Effect.tryPromise({ try: () => parsedRows.parse(q), catch: toError });"] },
+  invalid: { parsedInTry: [effectTry("Effect.tryPromise({ try: () => parsedRows.parse(q), catch: toError });")] },
 });

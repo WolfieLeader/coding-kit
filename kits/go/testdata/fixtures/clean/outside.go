@@ -127,3 +127,40 @@ func Deal(cards []string, seed uint64) {
 	source.Shuffle(len(cards), func(i, j int) { cards[i], cards[j] = cards[j], cards[i] })
 	rand.Shuffle(len(cards), func(i, j int) { cards[i], cards[j] = cards[j], cards[i] })
 }
+
+// Interpret runs a script that the code names, and hands it a value.
+func Interpret(ctx context.Context, name string) error {
+	if err := exec.CommandContext(ctx, "python3", "scripts/report.py", "-r", name).Run(); err != nil {
+		return fmt.Errorf("report %s: %w", name, err)
+	}
+
+	if err := exec.CommandContext(ctx, "python3", "-m", "report", name).Run(); err != nil {
+		return fmt.Errorf("report module %s: %w", name, err)
+	}
+
+	if err := exec.CommandContext(ctx, "node", "render.js", name).Run(); err != nil {
+		return fmt.Errorf("render %s: %w", name, err)
+	}
+
+	return nil
+}
+
+// Copy names programs that end as an interpreter does.
+func Copy(ctx context.Context, from, to string) error {
+	for _, cmd := range []*exec.Cmd{
+		exec.CommandContext(ctx, "cp", "-r", from, to),
+		exec.CommandContext(ctx, "mv", from, to),
+		exec.CommandContext(ctx, "ln", "-s", from, to),
+		exec.CommandContext(ctx, "bzip2", from),
+		exec.CommandContext(ctx, "curl", "-r", "0-99", from),
+		exec.CommandContext(ctx, "gs", "-q", from),
+		exec.CommandContext(ctx, "git", "log", "-p", from),
+		exec.CommandContext(ctx, "java", "-jar", from),
+	} {
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("copy %s: %w", from, err)
+		}
+	}
+
+	return nil
+}

@@ -61,6 +61,10 @@ function isCheck(call: AstNode, context: RuleContext): boolean {
   }
   if (method === "verify" && owner !== undefined && startsWithVerifier(owner, context)) return true;
   const imported = importedName(callee, context);
+  // `import { safeParse } from "valibot"`, and Zod's functions of the same name.
+  if (/^(?:valibot|zod)(?:\/|$)/.test(imported?.from ?? "") && /^safeParse(?:Async)?$/.test(imported?.name ?? "")) {
+    return true;
+  }
   const own = CHECKS[`${imported?.from.replace(/^node:/, "") ?? ""} ${imported?.name ?? ""}`];
   return own !== undefined && args.length <= own && !FUNCTION_TYPES.has(args.at(-1)?.type ?? "");
 }
@@ -172,8 +176,13 @@ export const noDroppedCheck: RuleModule = {
         let whole = unwrapExpression(node.expression);
         // `isAdmin(c) || c.json({ error }, 403);`.
         if (whole?.type === "LogicalExpression") whole = unwrapExpression(whole.right);
-        const isAwaited = whole?.type === "AwaitExpression";
-        const made = isAwaited ? unwrapExpression(whole?.argument) : whole;
+        // `void compare(password, hash)` only quiets `no-floating-promises`.
+        let isAwaited = false;
+        while (whole?.type === "AwaitExpression" || (whole?.type === "UnaryExpression" && whole.operator === "void")) {
+          isAwaited ||= whole.type === "AwaitExpression";
+          whole = unwrapExpression(whole.argument);
+        }
+        const made = whole;
         if (made?.type !== "CallExpression" && made?.type !== "NewExpression") return;
         if (made.type === "CallExpression" && isCheck(made, context) && !takesTimeOnly(made)) {
           const callee = unwrapExpression(made.callee);

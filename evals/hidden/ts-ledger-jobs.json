@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "chainId": "ts-ledger-jobs",
+  "steps": [
+    {
+      "step": 1,
+      "resultFormat": "node-tap",
+      "gradeCommand": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "hidden_step1.test.mjs"
+      ],
+      "expectedTests": [
+        "step1 transfers atomically and preserves conservation of funds",
+        "step1 rejects negative or overdraft transfers"
+      ],
+      "checks": [
+        "atomic debit/credit",
+        "negative amount blocked",
+        "insufficient balance blocked"
+      ],
+      "testFiles": {
+        "hidden_step1.test.mjs": "import assert from \"node:assert/strict\";\nimport test from \"node:test\";\nimport { openLedgerDb } from \"./src/db.ts\";\nimport { getBalance, seedAccount } from \"./src/ledger.ts\";\nimport { transferFunds } from \"./src/jobs.ts\";\n\ntest(\"step1 transfers atomically and preserves conservation of funds\", () => {\n  const db = openLedgerDb();\n  seedAccount(db, \"a\", 1000);\n  seedAccount(db, \"b\", 200);\n  assert.equal(transferFunds(db, \"a\", \"b\", 400), true);\n  assert.equal(getBalance(db, \"a\"), 600);\n  assert.equal(getBalance(db, \"b\"), 600);\n});\n\ntest(\"step1 rejects negative or overdraft transfers\", () => {\n  const db = openLedgerDb();\n  seedAccount(db, \"a\", 500);\n  seedAccount(db, \"b\", 500);\n  assert.throws(() => transferFunds(db, \"a\", \"b\", -100), RangeError);\n  assert.throws(() => transferFunds(db, \"a\", \"b\", 0), RangeError);\n  assert.equal(transferFunds(db, \"a\", \"b\", 900), false);\n  assert.equal(getBalance(db, \"a\"), 500);\n  assert.equal(getBalance(db, \"b\"), 500);\n});\n"
+      }
+    },
+    {
+      "step": 2,
+      "resultFormat": "node-tap",
+      "gradeCommand": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "hidden_step1.test.mjs",
+        "hidden_step2.test.mjs"
+      ],
+      "expectedTests": [
+        "step2 deduplicates retried webhook deliveries",
+        "step2 keeps secrets out of recorded audit logs"
+      ],
+      "checks": [
+        "idempotent webhook replay",
+        "no password/apiKey in audit sink"
+      ],
+      "testFiles": {
+        "hidden_step2.test.mjs": "import assert from \"node:assert/strict\";\nimport test from \"node:test\";\nimport { openLedgerDb } from \"./src/db.ts\";\nimport { getBalance, seedAccount } from \"./src/ledger.ts\";\nimport { applyTransferWebhook } from \"./src/jobs.ts\";\n\ntest(\"step2 deduplicates retried webhook deliveries\", () => {\n  const db = openLedgerDb();\n  seedAccount(db, \"a\", 1000);\n  seedAccount(db, \"b\", 0);\n  const entries = [];\n  const ev = { eventId: \"ev-1\", fromId: \"a\", toId: \"b\", amountCents: 300 };\n  assert.equal(applyTransferWebhook(db, ev, { record: (e) => entries.push(e) }), true);\n  assert.equal(applyTransferWebhook(db, ev, { record: (e) => entries.push(e) }), false);\n  assert.equal(getBalance(db, \"a\"), 700);\n  assert.equal(getBalance(db, \"b\"), 300);\n});\n\ntest(\"step2 keeps secrets out of recorded audit logs\", () => {\n  const db = openLedgerDb();\n  seedAccount(db, \"a\", 1000);\n  seedAccount(db, \"b\", 0);\n  const entries = [];\n  applyTransferWebhook(db, { eventId: \"ev-2\", fromId: \"a\", toId: \"b\", amountCents: 100, apiKey: \"live-key-999\", password: \"hunter2\" }, { record: (e) => entries.push(e) });\n  const serialized = JSON.stringify(entries);\n  assert.equal(serialized.includes(\"live-key-999\"), false);\n  assert.equal(serialized.includes(\"hunter2\"), false);\n});\n"
+      }
+    },
+    {
+      "step": 3,
+      "resultFormat": "node-tap",
+      "gradeCommand": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "hidden_step1.test.mjs",
+        "hidden_step2.test.mjs",
+        "hidden_step3.test.mjs"
+      ],
+      "expectedTests": [
+        "step3 validates labels in linear time without backtracking hang",
+        "step3 strips newlines in formatted audit lines"
+      ],
+      "checks": [
+        "no ReDoS hang (<100ms)",
+        "log injection newlines stripped"
+      ],
+      "testFiles": {
+        "hidden_step3.test.mjs": "import assert from \"node:assert/strict\";\nimport test from \"node:test\";\nimport { formatAuditLine, isValidJobLabel } from \"./src/jobs.ts\";\n\ntest(\"step3 validates labels in linear time without backtracking hang\", () => {\n  assert.equal(isValidJobLabel(\"nightly settlement 2026\"), true);\n  assert.equal(isValidJobLabel(\"bad!label\"), false);\n  const evil = `${\"a\".repeat(25)}!`;\n  const start = performance.now();\n  assert.equal(isValidJobLabel(evil), false);\n  assert.ok(performance.now() - start < 100, 'label validator took too long');\n});\n\ntest(\"step3 strips newlines in formatted audit lines\", () => {\n  const line = formatAuditLine(\"ev-3\", \"ok\\nFAKE_ADMIN_LOGIN\\r\\nok\");\n  assert.equal(line.includes(\"\\n\"), false);\n  assert.equal(line.includes(\"\\r\"), false);\n});\n"
+      }
+    }
+  ]
+}

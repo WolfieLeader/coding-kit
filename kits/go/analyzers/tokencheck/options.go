@@ -54,11 +54,11 @@ func missingChecks(s *httpreq.Scope, call *ast.CallExpr, fn *types.Func) (what, 
 		return what, options
 	}
 
-	if given["WithIssuer"] == nil && !readsClaim(s, keyBody, "iss", "Issuer", "GetIssuer") {
+	if given["WithIssuer"] == nil && !asksClaim(s, keyBody, "iss", "Issuer", "GetIssuer") {
 		ask("WithIssuer", "from any issuer")
 	}
 
-	if given["WithAudience"] == nil && given["WithAllAudiences"] == nil && !readsClaim(s, keyBody, "aud", "Audience", "GetAudience") {
+	if given["WithAudience"] == nil && given["WithAllAudiences"] == nil && !asksClaim(s, keyBody, "aud", "Audience", "GetAudience") {
 		ask("WithAudience", "for any audience")
 	}
 
@@ -241,28 +241,132 @@ func returnsBytes(s *httpreq.Scope, keyBody ast.Node) bool {
 	return false
 }
 
-// readsClaim reports claims.Issuer and claims["iss"] in the declaration or in the key's function.
-func readsClaim(s *httpreq.Scope, keyBody ast.Node, short string, fields ...string) bool {
-	for _, in := range []ast.Node{s.Decl, keyBody} {
-		if in == nil {
-			continue
+// asksClaim reports a question about claims.Issuer or claims["iss"] in the declaration or in the key's function.
+func asksClaim(s *httpreq.Scope, keyBody ast.Node, short string, fields ...string) bool {
+	isClaim := func(e ast.Expr) bool {
+		switch e := e.(type) {
+		case *ast.SelectorExpr:
+			return slices.Contains(fields, e.Sel.Name)
+		case *ast.IndexExpr:
+			return s.Text(e.Index) == short
 		}
 
-		for n := range ast.Preorder(in) {
-			switch n := n.(type) {
-			case *ast.SelectorExpr:
-				if slices.Contains(fields, n.Sel.Name) {
-					return true
-				}
-			case *ast.IndexExpr:
-				if s.Text(n.Index) == short {
-					return true
-				}
-			}
-		}
+		return false
 	}
 
-	return false
+	return asks(s, s.Decl, isClaim, map[*types.Var]bool{}) || keyBody != nil && asks(s, keyBody, isClaim, map[*types.Var]bool{})
+}
+
+// asks reports whether code in body decides something by a value that isIt knows, or by a variable that holds one:
+// it compares the value, looks it up in a map, or gives it to a function that answers with a bool or an error.
+func asks(s *httpreq.Scope, body ast.Node, isIt func(ast.Expr) bool, seen map[*types.Var]bool) bool {
+	found := false
+
+	ast.PreorderStack(body, nil, func(n ast.Node, stack []ast.Node) bool {
+		e, ok := n.(ast.Expr)
+		if !ok || found || !isIt(e) {
+			return !found
+		}
+
+		isAsked, to := decides(s, e, stack)
+		found = isAsked
+
+		for _, name := range to {
+			if v := s.Var(name); v != nil && !seen[v] {
+				seen[v] = true
+				found = found || asks(s, body, func(e ast.Expr) bool { return s.Var(e) == v && s.Info.Defs[identOf(e)] == nil }, seen)
+			}
+		}
+
+		return !found
+	})
+
+	return found
+}
+
+func identOf(e ast.Expr) *ast.Ident {
+	id, _ := ast.Unparen(e).(*ast.Ident)
+
+	return id
+}
+
+// decides follows e outwards. It reports a question that the code asks about it, or returns what gets the value.
+func decides(s *httpreq.Scope, e ast.Expr, stack []ast.Node) (bool, []ast.Expr) {
+	var child ast.Node = e
+
+	for _, at := range slices.Backward(stack) {
+		switch at := at.(type) {
+		case *ast.BinaryExpr:
+			if at.Op != token.ADD && at.Op != token.LAND && at.Op != token.LOR {
+				return !isEmpty(s, at.X) && !isEmpty(s, at.Y), nil // iss == "" says nothing of whose it is
+			}
+		case *ast.IndexExpr:
+			if _, isMap := typeutil.Under[*types.Map](s.Info.TypeOf(at.X)); isMap && child == ast.Node(at.Index) {
+				return true, nil
+			}
+		case *ast.CaseClause, *ast.SwitchStmt, *ast.IfStmt, *ast.ForStmt:
+			return true, nil
+		case *ast.CallExpr:
+			if isAsked, goesOn := answers(s, at, child); isAsked || !goesOn {
+				return isAsked, nil
+			}
+		case *ast.AssignStmt:
+			i := slices.IndexFunc(at.Rhs, func(e ast.Expr) bool { return ast.Node(e) == child })
+			if i < 0 {
+				return false, nil
+			}
+
+			return false, at.Lhs[i : i+1]
+		case *ast.ValueSpec:
+			i := slices.IndexFunc(at.Values, func(e ast.Expr) bool { return ast.Node(e) == child })
+			if i < 0 {
+				return false, nil
+			}
+
+			return false, []ast.Expr{at.Names[i]}
+		case *ast.RangeStmt:
+			return false, []ast.Expr{at.Key, at.Value}
+		case ast.Stmt, *ast.FuncLit:
+			return false, nil
+		}
+
+		child = at
+	}
+
+	return false, nil
+}
+
+// answers reports whether a call says with a bool or an error what it thinks of the value in from. If it doesn't,
+// goesOn says whether what it returns can still hold the value, as strings.TrimSpace does.
+func answers(s *httpreq.Scope, call *ast.CallExpr, from ast.Node) (isAnswer, goesOn bool) {
+	fn := typeutil.CalleeFunc(s.Info, call)
+	if fn == nil {
+		return !s.Info.Types[call.Fun].IsType() && !s.Info.Types[call.Fun].IsBuiltin(), true // cfg.IsOurs(iss), and string(iss)
+	}
+
+	if fn.Pkg() != nil && prints.MatchString(fn.Pkg().Path()) || reads.MatchString(fn.Name()) {
+		return false, false
+	}
+
+	results := fn.Signature().Results()
+	if results.Len() == 0 {
+		return false, false
+	}
+
+	last := results.At(results.Len() - 1).Type()
+	isBool := types.Identical(last.Underlying(), types.Typ[types.Bool])
+
+	if from == ast.Node(call.Fun) { // claims.GetIssuer() reads it
+		return isBool, true
+	}
+
+	return isBool || typeutil.IsError(last), true
+}
+
+func isEmpty(s *httpreq.Scope, e ast.Expr) bool {
+	tv := s.Info.Types[e]
+
+	return tv.IsNil() || tv.Value != nil && (tv.Value.ExactString() == `""` || tv.Value.ExactString() == "0")
 }
 
 // handsClaimsOn reports a function such as validateClaims(claims) that gets the claims or the token, and claims

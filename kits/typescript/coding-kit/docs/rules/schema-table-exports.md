@@ -40,3 +40,5 @@ Restrict DB schema files to exporting Drizzle table/enum/schema/view/relation de
 
 - `helperFiles: ["parts.ts"]` names the files in the schema folder that may hold functions. It replaces the default, `columns.ts`. No schema file may export them again.
 - `builders: ["pgTable", "pgEnum"]` replaces the list of Drizzle functions whose result may be exported.
+
+`export * from "./queries.ts"` and `export { getUser } from "./users.ts"` export code, so they are reported. A file says that it holds code by its name (`queries`, `user-service`, `helpers/`), and a function by a verb: `getUser`, `createTeam`.

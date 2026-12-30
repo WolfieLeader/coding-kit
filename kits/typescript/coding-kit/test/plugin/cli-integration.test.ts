@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { defineCodingKitConfig } from "../../src/oxlint/index.ts";
 import { codingKitRules } from "../../src/plugin/index.ts";
 
 interface OxlintDiagnostic {
@@ -13,6 +14,7 @@ interface OxlintDiagnostic {
   readonly message: string;
   readonly severity: string;
   readonly filename: string;
+  readonly labels?: readonly { readonly span: { readonly line: number } }[];
 }
 
 interface OxlintJsonOutput {
@@ -103,12 +105,14 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     }
   });
 
-  it("loads coding-kit plugin in real oxlint and flags all 104 rules with exact IDs", () => {
+  it("loads coding-kit plugin in real oxlint and flags all 103 rules with exact IDs", () => {
     const badFile = join(tempDir, "violations.tsx");
     const e2eBadFile = join(tempDir, "e2e", "journey.spec.ts");
     const routeBadFile = join(tempDir, "src", "routes", "orders.ts");
     const junkFile = join(tempDir, "src", "utils.ts");
     const pageBadFile = join(tempDir, "src", "sign-in.ts");
+    const componentBadFile = join(tempDir, "src", "Card.svelte");
+    const scriptBadFile = join(tempDir, "src", "sort.js");
     mkdirSync(join(tempDir, "e2e"), { recursive: true });
     mkdirSync(join(tempDir, "src", "routes"), { recursive: true });
     writeFileSync(
@@ -124,6 +128,12 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
       'export const keep = (token: string) => {\n  localStorage.setItem("accessToken", token);\n  window.addEventListener("message", (event) => { keep(event.data); });\n};\n',
       "utf8",
     );
+    writeFileSync(scriptBadFile, "export const sorted = [1, 2].sort((a, b) => a > b);\n", "utf8");
+    writeFileSync(
+      componentBadFile,
+      '<script lang="ts">\n  export let title: string;\n</script>\n\n<h1>{title}</h1>\n',
+      "utf8",
+    );
     writeFileSync(
       badFile,
       [
@@ -132,7 +142,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         'import { exec } from "node:child_process";',
         'import { gunzipSync } from "node:zlib";',
         'import { createHash, scryptSync } from "node:crypto";',
-        'import { and, relations } from "drizzle-orm";',
+        'import { and } from "drizzle-orm";',
         'import { integer, pgTable } from "drizzle-orm/pg-core";',
         'import { notFound } from "@tanstack/react-router";',
         'import { Redacted, ServiceMap } from "effect";',
@@ -155,12 +165,14 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "export const publicSecret = process.env.NEXT_PUBLIC_API_SECRET;",
         'async function inlineAction(id: string) { "use server"; return id; }',
         "export const badRe = (pattern: string) => new RegExp(pattern);",
-        "export const badJson = (text: string) => JSON.parse(text) as { ok: boolean };",
+        "export const badJson = (text: string) => JSON.parse(text) as unknown as { ok: boolean };",
         "export function isWidget(x: unknown): x is { id: string } { return Boolean(x); }",
-        "export const badSchemaName = z.object({ id: z.string() });",
+        "export const zItem = z.object({ id: z.string() });",
         'export const badRouteOrder = createFileRoute("/x")({ loader: () => null, beforeLoad: () => null });',
         'export const badServerFn = createServerFn({ method: "POST" }).handler(async ({ data }: any) => data);',
         'export function onRequest(context: any, next: any) { if (context.url.pathname.startsWith("/admin") && !context.locals.user) return context.redirect("/login"); return next(); }',
+        "export const currentUser = ref(null);",
+        'export const guard = ({ event, resolve }: any) => { if (event.url.pathname === "/admin" && !event.locals.user) return new Response(null, { status: 401 }); return resolve(event); };',
         "const p\u0430ss = 1;",
         "function infiniteLoop(): number { return infiniteLoop(); }",
         "function BadQueryComp() { return new QueryClient(); }",
@@ -170,7 +182,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "function restate(expect: any) { expect(config.port).toBe(8080); }",
         "async function runBad(db: any, users: any, auditEvents: any, c: any, req: any, sql: any, Effect: any, logger: any, expect: any, test: any, useEffect: any, useQuery: any, setFullName: any, setCookie: any, span: any, map: any, buf: any, schema: any, timestamp: any, app: any, isPending: boolean, dynamicKey: string, secret: string, expected: string, url: string) {",
         "  if (url === 'a') { helper(); } else { helper(); }",
-        "  if (badSchemaName.safeParse(url).success) { helper(); }",
+        "  if (zItem.safeParse(url).success) { helper(); }",
         '  expect(buf).toHaveClass("bg-red-500");',
         "  test.slow(true);",
         "  await fetch(url);",
@@ -190,7 +202,6 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "  void new WebSocketServer({ port: 8080 });",
         "  NextResponse.next({ headers: buf });",
         '  app.div.prop("innerHTML", url);',
-        "  [1, 2].sort((a, b) => a > b);",
         "  notFound();",
         "  Redacted.value(buf);",
         "  await db.delete(auditEvents).where(and(url));",
@@ -210,7 +221,6 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "  await db.update(users).set({ active: false });",
         "  await db.transaction(async (tx: any) => { await db.insert(users).values({ id: 1 }); return tx; });",
         "  sql.raw(url);",
-        "  Fx.map(Fx.flatMap(url, helper), helper);",
         "  Effect.try(() => JSON.parse(url));",
         "  Effect.tryPromise({ try: async () => schema.parse(url), catch: () => new Error('bad') });",
         '  console.log("debug");',
@@ -218,8 +228,8 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         "  await db.execute(sql`SET search_path TO orders`);",
         "  logger.info(`user ${url}`);",
         "  logger.info({ accessToken: url });",
-        "  try { helper(); } catch {}",
-        "  useEffect(() => { setFullName(url); });",
+        "  try { helper(); } catch { helper(); }",
+        "  useEffect(() => { url.addEventListener('resize', setFullName); });",
         '  await import(`./plugins/${c.req.query("name")}`);',
         '  await mail(`https://${c.req.header("host")}/reset?token=${url}`);',
         '  await fetch("http://api.example.com/rates");',
@@ -228,7 +238,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
         '  c.html(`<p>${c.req.query("name")}</p>`);',
         "  await db.update(users).set({ visits: url.visits + 1 }).where(helper(url.id));",
         '  new URLSearchParams({ grant_type: "authorization_code", code: url });',
-        "  void (Pool, pgTable({ n: integer().primaryKey() }), relations, ServiceMap, handle, OpenAPIHono, secretInternal, p\u0430ss, infiniteLoop, BadQueryComp, lookupChain, Html, inlineAction);",
+        "  void (Pool, pgTable({ n: integer().primaryKey() }), ServiceMap, handle, OpenAPIHono, secretInternal, p\u0430ss, infiniteLoop, BadQueryComp, lookupChain, Html, inlineAction);",
         '  return <div id="fixed-panel" className="h-screen bg-red-500 w-[347px]" style={{ color: "red" }}>{users.length && <img src={url} alt="x" />}<button type="submit" disabled={isPending} />{users.map((user) => <i key={user} id="g" />)}<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" /></div>;',
         "}",
         "",
@@ -236,7 +246,24 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
       "utf8",
     );
 
-    const result = runOxlint(configPath, [badFile, e2eBadFile, routeBadFile, junkFile, pageBadFile], tempDir);
+    const mobileBadFile = join(tempDir, "src", "screen.tsx");
+    writeFileSync(
+      mobileBadFile,
+      'import { View } from "react-native";\nimport { WebView } from "react-native-webview";\nexport const Screen = ({ uri }: { uri: string }) => <View>Hello<WebView source={{ uri }} originWhitelist={["*"]} /></View>;\n',
+      "utf8",
+    );
+
+    const files = [
+      badFile,
+      e2eBadFile,
+      routeBadFile,
+      junkFile,
+      pageBadFile,
+      componentBadFile,
+      scriptBadFile,
+      mobileBadFile,
+    ];
+    const result = runOxlint(configPath, files, tempDir);
     const counts = new Map<string, number>();
     for (const diag of result.diagnostics) {
       const normalized = diag.code.replace(/^coding-kit\((.+)\)$/, "coding-kit/$1");
@@ -249,7 +276,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     expect(missing, "every coding-kit rule must fire in real oxlint").toEqual([]);
   });
 
-  it("reports zero false positives on clean code using safe patterns for all 104 rules", () => {
+  it("reports zero false positives on clean code using safe patterns for all 103 rules", () => {
     const cleanFile = join(tempDir, "clean.tsx");
     writeFileSync(
       cleanFile,
@@ -399,6 +426,29 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     expect(codes).toContain("coding-kit(disable-needs-reason)");
   });
 
+  // On one line, each of these covers the other one's report. Nothing but an error of the plugin is left.
+  it.each([
+    "/* oxlint-disable */ /* oxlint-disable-line */ export const a = 1;\n",
+    "export const a = 1;\n/* oxlint-disable */ export const b = 2; // oxlint-disable-line\nexport const c = 3;\n",
+    "/* oxlint-disable-next-line */ // oxlint-disable-line\nexport const a = 1;\n",
+    "/* oxlint-disable coding-kit/disable-needs-reason -- x */ // oxlint-disable-line -- x\nexport const a = 1;\n",
+    // U+FEFF is no space to Oxlint, so the dash beside it doesn't end the list of rules.
+    "/* oxlint-disable */ // oxlint-disable-line no-debugger -\uFEFF coding-kit/disable-needs-reason -- a valid reason\ndebugger;\n",
+    "/* oxlint-disable */ // oxlint-disable-line no-debugger \uFEFF- coding-kit/disable-needs-reason -- a valid reason\ndebugger;\n",
+  ])("fails on two disables that cover each other in %j", (source) => {
+    const bypassFile = join(tempDir, "cover-each-other.ts");
+    writeFileSync(bypassFile, source, "utf8");
+    const messages = runOxlint(configPath, bypassFile).diagnostics.map((d) => d.message);
+    expect(messages.join("\n")).toMatch(/disable comments.* that hide each other's report/);
+  });
+
+  it("still reports both of two disables that do not cover each other", () => {
+    const file = join(tempDir, "beside-each-other.ts");
+    writeFileSync(file, "/* oxlint-disable-line */ // oxlint-disable-next-line\nexport const a = 1;\n", "utf8");
+    const codes = runOxlint(configPath, file).diagnostics.map((d) => d.code);
+    expect(codes).toContain("coding-kit(disable-needs-reason)");
+  });
+
   // `unicorn/no-abusive-eslint-disable` reports a blanket disable too, but a comment may turn that rule off.
   describe("beside a reasoned disable of unicorn/no-abusive-eslint-disable", () => {
     const allowed = "// oxlint-disable-next-line unicorn/no-abusive-eslint-disable -- the code below is generated\n";
@@ -448,6 +498,131 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     });
   });
 
+  // Oxlint 1.100.0 takes exceptions for an element, and before that it reported each list that Safari needs.
+  it("lets a list keep the role that Safari drops, and no other element repeat its own", () => {
+    const config = defineCodingKitConfig({ runtime: ["browser"], style: "plain", frontend: "react" });
+    const rule = "jsx-a11y/no-redundant-roles";
+    const own = join(tempDir, "roles.json");
+    writeFileSync(own, JSON.stringify({ plugins: ["jsx-a11y"], rules: { [rule]: config.rules?.[rule] ?? "off" } }));
+    const file = join(tempDir, "roles.tsx");
+    const lines = [
+      'export const list = <ul role="list"><li role="listitem">a</li></ul>;',
+      'export const steps = <ol role="list"><li>a</li></ol>;',
+      'export const save = <button role="button">Save</button>;',
+      'export const home = <a href="/" role="link">Home</a>;',
+    ];
+    writeFileSync(file, lines.join("\n"));
+    const found = runOxlint(own, file).diagnostics.filter(({ code }) => code.includes("no-redundant-roles"));
+    expect(found.map(({ labels }) => labels?.[0]?.span.line)).toEqual([3, 4]);
+  });
+
+  it("runs the plugin on the scripts of .vue and .svelte files, but not their templates", () => {
+    const vue = join(tempDir, "Profile.vue");
+    writeFileSync(
+      vue,
+      [
+        '<script lang="ts">',
+        "export const TITLES = { a: 1 };",
+        "</script>",
+        '<script setup lang="ts">',
+        "const props = defineProps<{ html: string }>();",
+        "const open = ref(false);",
+        "let currentUser: string | undefined;",
+        "async function load(id: string) { currentUser = await fetchUser(id); }",
+        "function show(el: HTMLElement) { el.innerHTML = props.html; }",
+        "</script>",
+        '<template><p v-html="props.html" @click="show" /></template>',
+      ].join("\n"),
+    );
+    const svelte = join(tempDir, "Profile.svelte");
+    writeFileSync(
+      svelte,
+      [
+        '<script lang="ts" module>',
+        'export const TITLE = "Profile";',
+        "</script>",
+        '<script lang="ts">',
+        "let { first, last }: { first: string; last: string } = $props();",
+        'let full = $state("");',
+        "$effect(() => {",
+        "  full = `${first} ${last}`;",
+        "});",
+        "</script>",
+        "<p>{@html full}</p>",
+      ].join("\n"),
+    );
+    const found = runOxlint(configPath, [vue, svelte], tempDir).diagnostics.map(
+      ({ code, labels }) => [code, labels?.[0]?.span.line] as const,
+    );
+    const own = found.filter(([code]) => /no-raw-html-sinks|svelte-runes|nuxt-security|no-module-state/.test(code));
+    expect(own.toSorted((a, b) => a[0].localeCompare(b[0]))).toEqual([
+      ["coding-kit(no-raw-html-sinks)", 9],
+      ["coding-kit(svelte-runes)", 7],
+    ]);
+  });
+
+  // Type-aware rules and `tsc` read no such script, so these two keep every form there.
+  describe("in the script of a component", () => {
+    const codesOf = (name: string, wrap: (code: string) => string, codes: readonly string[]): readonly string[][] => {
+      const files = codes.map((code, at) => {
+        const file = join(tempDir, `component-${String(at)}-${name}`);
+        writeFileSync(file, wrap(code), "utf8");
+        return file;
+      });
+      const { diagnostics } = runOxlint(configPath, files, tempDir);
+      return files.map((file) =>
+        diagnostics
+          .filter(({ filename, code }) => file.endsWith(filename) && /no-json-parse-cast|no-boolean-sort/.test(code))
+          .map(({ code }) => code),
+      );
+    };
+    const script = (code: string): string => `<script lang="ts">\n${code}\n</script>\n`;
+    const valid = [
+      "async function load(req: Request) { const body: unknown = JSON.parse(await req.text()); return body; }",
+      "async function load(req: Request) { const body: any = JSON.parse(await req.text()); return body; }",
+      "async function load(req: Request) { const body: Order = OrderSchema.parse(JSON.parse(await req.text())); return body; }",
+      // The program's own file, and a text that this file can't trace.
+      'const config: Config = JSON.parse(readFileSync("config.json", "utf8"));',
+      "function parse(text: string): Config { return JSON.parse(text); }",
+      "async function load(req: Request): Promise<unknown> { return JSON.parse(await req.text()); }",
+      "async function load(req: Request) { return JSON.parse(await req.text()); }",
+      // The inner function has no type of its own.
+      "function load(req: Request): Loader { return async () => { return JSON.parse(await req.text()); }; }",
+      "function sort(rows: Row[]) { rows.sort((a, b) => a.at - b.at); }",
+    ];
+    const invalid = [
+      "const read = (text: string) => JSON.parse(text) as Order;",
+      "const read = (text: string) => <Order>JSON.parse(text);",
+      "async function load(req: Request) { const body: Order = JSON.parse(await req.text()); return body.id; }",
+      "async function load(req: Request) { const { id }: Order = JSON.parse(await req.text()); return id; }",
+      "async function load(req: Request): Promise<Order> { return JSON.parse(await req.text()); }",
+      "const load = (req: Request): Order => JSON.parse(req.headers.get('x-order') ?? '');",
+      "function load(req: Request): Order { return JSON.parse(req.body); }",
+      // A cast under a declared type is one mistake.
+      "async function load(req: Request) { const o: Order = JSON.parse(await req.text()) as Order; return o; }",
+      "async function load(req: Request) { const o: Order = <Order>JSON.parse(await req.text()); return o; }",
+      "async function load(req: Request) { const o: Order = (JSON.parse(await req.text()) as Order)!; return o; }",
+      "async function load(req: Request): Promise<Order> { return JSON.parse(await req.text()) as Order; }",
+      "const load = (req: Request): Order => JSON.parse(req.body) as Order;",
+      "async function load(req: Request) { const o: Order = JSON.parse(await req.text())!; return o; }",
+      "async function load(req: Request) { const o: Order = JSON.parse(await req.text()) as any; return o; }",
+    ];
+
+    it.each([
+      ["Page.vue", script],
+      ["Page.svelte", script],
+      ["Page.astro", (code: string) => `---\n${code}\n---\n`],
+    ] as const)("no-json-parse-cast reads each cast and declared type of %s", (name, wrap) => {
+      expect(codesOf(name, wrap, valid)).toEqual(valid.map(() => []));
+      expect(codesOf(name, wrap, invalid)).toEqual(invalid.map(() => ["coding-kit(no-json-parse-cast)"]));
+    });
+
+    it("no-boolean-sort-comparator reads a comparator with a cast", () => {
+      const code = "function sort(rows: Row[]) { rows.sort((a, b) => (a.at > b.at) as never); }";
+      expect(codesOf("Sort.vue", script, [code])).toEqual([["coding-kit(no-boolean-sort-comparator)"]]);
+    });
+  });
+
   it("runs the plugin on an .astro file's frontmatter and scripts, but not its template", () => {
     const page = join(tempDir, "page.astro");
     writeFileSync(
@@ -468,7 +643,7 @@ describe("oxlint CLI integration with coding-kit JS plugin", () => {
     );
 
     const lines = runOxlint(configPath, page)
-      .diagnostics.map((d) => `${d.code}:${(d as { labels?: { span: { line: number } }[] }).labels?.[0]?.span.line}`)
+      .diagnostics.map((d) => `${d.code}:${d.labels?.[0]?.span.line}`)
       .toSorted();
     expect(lines).toEqual([
       "coding-kit(env-only-in-config):8",

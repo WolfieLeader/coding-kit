@@ -53,7 +53,7 @@ const inPlace: Follow = (node) => {
 };
 
 /** The value of a const. `sizes.lg` is one value of the object that `sizes` holds, and `sizes[size]` is any of them. */
-function valuesOf(node: unknown, context: RuleContext, depth = 6): readonly AstNode[] {
+export function valuesOf(node: unknown, context: RuleContext, depth = 6): readonly AstNode[] {
   const value = isAstNode(node) ? resolveConstExpr(node, context) : undefined;
   if (value === undefined || depth === 0) return [];
   if (value.type !== "MemberExpression") return [value];
@@ -79,7 +79,11 @@ export function followConsts(context: RuleContext): Follow {
 }
 
 /** Stands for a `${…}` between square brackets, as in `w-[${width}px]`. */
-export const HOLE = "…";
+const HOLE = "…";
+/** Whether a part of the class is known only when the code runs. `content-['…']` has the character and no hole. */
+export const hasHole = ({ raw, node }: ClassToken): boolean =>
+  raw.includes(HOLE) && node.type === "TemplateLiteral" && (node.expressions ?? []).length > 0;
+
 /** Methods that give the classes of what they are called on. */
 const KEEPS_CLASSES = new Set(["concat", "filter", "join", "trim"]);
 
@@ -202,12 +206,18 @@ function extractCvaConfigTokens(configNode: AstNode | undefined, out: ClassToken
   }
 }
 
-export function getClassListFunctionName(node: AstNode, customFunctions?: readonly string[]): string | undefined {
-  const allowed =
-    customFunctions !== undefined && customFunctions.length > 0 ? new Set(customFunctions) : DEFAULT_CLASS_FUNCTIONS;
+/** The functions that take classes: those of the option `classFunctions`, or `cn`, `clsx` and the like. */
+export function classFunctionNames(custom: readonly string[] = []): ReadonlySet<string> {
+  return custom.length > 0 ? new Set(custom) : DEFAULT_CLASS_FUNCTIONS;
+}
+
+export function getClassListFunctionName(
+  node: AstNode,
+  names: ReadonlySet<string> = DEFAULT_CLASS_FUNCTIONS,
+): string | undefined {
   const callee = unwrapExpression(node.callee);
   const name = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : getIdentifierName(callee);
-  return name !== undefined && allowed.has(name) ? name : undefined;
+  return name !== undefined && names.has(name) ? name : undefined;
 }
 
 export function collectCallClassTokens(callNode: AstNode, fnName: string, follow?: Follow): ClassToken[] {

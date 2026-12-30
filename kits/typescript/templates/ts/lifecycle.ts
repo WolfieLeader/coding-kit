@@ -85,7 +85,6 @@ export function createLifecycle(options: LifecycleOptions): LifecycleCoordinator
 
       const timeoutPromise = new Promise<"timeout">((resolve) => {
         timer = setTimeout(() => resolve("timeout"), timeoutMs);
-        timer.unref();
       });
 
       const outcome = await Promise.race([runHooks(errors).then(() => "done" as const), timeoutPromise]);

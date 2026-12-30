@@ -1,6 +1,7 @@
 import {
   bindingOf,
   calledFunction,
+  definedHandler,
   enclosingFunction,
   findVariable,
   getBlockStatements,
@@ -10,6 +11,7 @@ import {
   getPropertyName,
   getStringValue,
   FUNCTION_TYPES,
+  hasSpreadElement,
   hasUseServerDirective,
   isAstNode,
   isDrizzleSource,
@@ -197,6 +199,8 @@ interface Reading {
   readonly context: RuleContext;
   /** The functions whose callers were looked at: two can call each other. */
   readonly seen: Set<AstNode>;
+  /** Asks only what becomes of the whole list: `rows[0]` goes out as one row. */
+  readonly isOfList?: boolean;
 }
 
 const NOTHING_READ: RowUse = new Set<string>();
@@ -256,9 +260,12 @@ const SENDS_RESULT = new Set(["handler", "mutation", "query"]);
 const ROUTE_DATA = new Set(["action", "loader"]);
 
 /** Whether the client gets what this function returns. */
-function answersClient(fn: AstNode): boolean {
+function answersClient(fn: AstNode, context: RuleContext): boolean {
   if (isAstNode(fn.body) && hasUseServerDirective(getBlockStatements(fn.body))) return true;
   const holder = fn.parent;
+  // With `response` in its options, Hono's `defineHandler` sends only the fields that the schema names.
+  const defined = definedHandler(fn, context);
+  if (defined !== undefined) return getObjectProperty(defined.options, "response") === undefined;
   if (holder?.type === "CallExpression" && holder.arguments?.[0] === fn) {
     return SENDS_RESULT.has(getMemberPropertyName(unwrapExpression(holder.callee)) ?? "");
   }
@@ -301,6 +308,11 @@ const RUNNERS = new Set([
   "withTimeout",
   "withTrace",
 ]);
+
+/** `withRetry`, and `withRetryOnPrimary` that says where. */
+const RETRIES = /^withRetry/;
+/** What puts something around the rows, and leaves them as they are: `c.json(paginate(rows, 20))`. */
+const WRAPS_ROWS = /^(?:envelope|ok|success|paginated?|to_?page|with_?(?:meta|pagination))$/i;
 
 /** `"users.list"`, `3` and `{ retries: 3 }`. Anything else that a helper gets may map the rows, such as `toView`. */
 function isPlainValue(node: AstNode, context: RuleContext, depth = 4): boolean {
@@ -353,15 +365,20 @@ function useOfCall(call: AstNode, callback: AstNode, many: boolean, reading: Rea
     return givesBack(helper, param, reading.context) ? useOf(call, many, reading) : undefined;
   }
   const isRunner =
-    RUNNERS.has(name) && call.arguments?.every((arg) => arg === callback || isPlainValue(arg, reading.context));
+    (RUNNERS.has(name) || RETRIES.test(name)) &&
+    call.arguments?.every((arg) => arg === callback || isPlainValue(arg, reading.context));
   const use = isRunner === true ? useOf(call, many, reading) : undefined;
   // It may put something around the rows, such as `{ data, error }`, so what is read here is no column.
   return typeof use === "object" ? undefined : use;
 }
 
+function answered(many: boolean, { isOfList = false }: Reading): RowUse {
+  return many || !isOfList ? "answered" : undefined;
+}
+
 /** What the callers of a function do with the rows that it returns. */
 function useOfResult(fn: AstNode, many: boolean, reading: Reading): RowUse {
-  if (answersClient(fn)) return "answered";
+  if (answersClient(fn, reading.context)) return answered(many, reading);
   if (leavesFile(fn)) return "returned";
   if (reading.seen.has(fn)) return NOTHING_READ;
   reading.seen.add(fn);
@@ -399,7 +416,11 @@ function useOfWhole(node: AstNode, many: boolean, reading: Reading): RowUse {
   }
   if (parent?.type !== "CallExpression" || parent.arguments?.[0] !== value) return undefined;
   const callee = unwrapExpression(parent.callee);
-  return callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "json" ? "answered" : undefined;
+  if (callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "json") return answered(many, reading);
+  if (!WRAPS_ROWS.test(nameOf(callee) ?? "")) return undefined;
+  const use = useOf(parent, many, reading);
+  // `paginate(rows, 20).total` reads no column.
+  return typeof use === "object" ? undefined : use;
 }
 
 /** What `row.name`, `rows[0]`, `rows.length`, `rows.map(…)` and `query.then(…)` do with the value before the dot. */
@@ -496,12 +517,55 @@ function unwrittenColumns(columns: AstNode, context: RuleContext): AstNode | und
   return undefined;
 }
 
+/** Steps that leave some rows out, or that another place can add to. */
+const NARROWS = new Set(["$dynamic", "fetch", "groupBy", "having", "limit", "where"]);
+/** They make one row of all of them: `count()`, and `count(*)` in SQL. */
+const AGGREGATES = /^(?:avg|count|max|min|sum)(?:Distinct)?$/;
+const AGGREGATES_IN_SQL = /\b(?:avg|bool_and|bool_or|count|exists|max|min|sum)\s*\(/i;
+
+function isAggregate(column: unknown, context: RuleContext): boolean {
+  const value = isAstNode(column) ? resolveConstExpr(column, context) : undefined;
+  let made = value;
+  // ``sql<number>`count(*)`.mapWith(Number)`` and `count().as("total")`.
+  while (made?.type === "CallExpression") {
+    const callee = unwrapExpression(made.callee);
+    if (AGGREGATES.test(nameOf(callee) ?? "")) return true;
+    made = unwrapExpression(callee?.object);
+  }
+  return (
+    made?.type === "TaggedTemplateExpression" &&
+    (made.quasi?.quasis ?? []).some(({ value: { raw } }) => AGGREGATES_IN_SQL.test(raw))
+  );
+}
+
+/** Whether `db.select({ id: users.id }).from(users)` gives every row that the table has, however many there are. */
+function readsWholeTable(select: AstNode, columns: AstNode | undefined, context: RuleContext): boolean {
+  const sources = selectSources(select) ?? [];
+  const steps: string[] = [];
+  wholeChain(select, (method) => steps.push(method ?? ""));
+  return (
+    sources.length > 0 &&
+    ctesOf(select).length === 0 &&
+    !steps.some((step) => NARROWS.has(step)) &&
+    !sources.some((source) => isSubquery(source, context)) &&
+    !(resolveConstExpr(columns, context)?.properties ?? []).some(({ value }) => isAggregate(value, context))
+  );
+}
+
+/** Whether nothing in the options of a `findMany` says which rows, or how many. */
+function findsWholeTable(opts: AstNode | undefined): boolean {
+  return (
+    opts === undefined ||
+    (!hasSpreadElement(opts) && ["limit", "where"].every((name) => getObjectProperty(opts, name) === undefined))
+  );
+}
+
 export const requireSelectColumns: RuleModule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        "Refuse a Drizzle query that loads whole rows when the code around it reads only a few columns, only checks that a row exists, returns the rows to other files as they are, or sends them to a client: in a response, or as the result of a server function, a tRPC procedure, a loader or an action.",
+        "Refuse a Drizzle query that loads whole rows when the code around it reads only a few columns, only checks that a row exists, returns the rows to other files as they are, or sends them to a client, and a list of every row of a table that goes to a client: in a response, or as the result of a server function, a tRPC procedure, a loader or an action.",
     },
     messages: {
       fewColumns:
@@ -512,6 +576,8 @@ export const requireSelectColumns: RuleModule = {
         "`.{{name}}()` sends every column of the row to the client, and each column added later too. Name the columns that the client needs in the query.",
       returned:
         "`.{{name}}()` loads every column of the row, and this function returns them all, so each caller gets every column, and each column added later too. Name the columns that the callers need in the query.",
+      unbounded:
+        "`.{{name}}()` sends every row of the table to the client, and the table only grows. Add a `limit`, and a page or a cursor for the rest.",
       relation:
         "The relation `{{name}}` loads every column of its table, each column added later too, and this code hands them all on. Name the ones that are needed: `{{name}}: { columns: { id: true } }`.",
       literalColumns:
@@ -547,6 +613,12 @@ export const requireSelectColumns: RuleModule = {
       }
     };
 
+    /** A list of every row that goes to a client, when the columns themselves are fine. */
+    const checkBound = (node: AstNode, name: string): void => {
+      if (useOf(wholeChain(node), true, { context, seen: new Set(), isOfList: true }) !== "answered") return;
+      context.report({ node, messageId: "unbounded", data: { name } });
+    };
+
     /** `db.query.users.findMany({ columns, with })`. */
     const checkRelationalFind = (node: AstNode, name: string): void => {
       const tableMember = unwrapExpression(unwrapExpression(node.callee)?.object);
@@ -562,7 +634,10 @@ export const requireSelectColumns: RuleModule = {
         return;
       }
       const relation = wholeRelation(opts, context);
-      if (relation === undefined) return;
+      if (relation === undefined) {
+        if (name === "findMany" && findsWholeTable(opts)) checkBound(node, name);
+        return;
+      }
       const use = useOf(wholeChain(node), name === "findMany", { context, seen: new Set() });
       if (use === "answered" || use === "returned") {
         context.report({ node: relation, messageId: "relation", data: { name: getPropertyName(relation.key) ?? "" } });
@@ -583,6 +658,7 @@ export const requireSelectColumns: RuleModule = {
       for (const cte of ctesOf(node)) tables.delete(context.sourceCode.getText(unwrapExpression(cte)));
       const whole = columns === undefined && tables.size > 0 ? "flat" : wholeTableIn(columns, tables, context);
       if (whole !== undefined) check(node, name, true, whole === "nested" || sources.length > 1);
+      else if (readsWholeTable(node, columns, context)) checkBound(node, name);
     };
 
     return {

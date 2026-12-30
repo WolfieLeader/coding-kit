@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
+import * as zm from "zod/mini";
 
 import { preferZodValidate } from "../src/plugin/rules/prefer-zod-validate.ts";
 import { prebuildZodParsers } from "../src/zod/prebuild.ts";
@@ -173,6 +174,61 @@ describe("prebuildZodParsers", () => {
     }
     // Every schema's fast path accepts enough inputs for the comparison to mean something.
     for (const [name, count] of accepted) expect(count, name).toBeGreaterThan(20);
+  });
+
+  it("answers validate() as zod does on 2,000 seeded inputs, and runs no second parse for a certain no", () => {
+    const names = ["User", "Users", "Event", "Named", "Profile", "ProfilePatch", "Tagged", "Even"] as const;
+    for (let seed = 1; seed <= 2000; seed++) {
+      const input = candidate(mulberry32(seed));
+      for (const name of names) {
+        expect(prebuilt[name].validate(input), `${name}, seed ${String(seed)}`).toBe(schemas[name].validate(input));
+      }
+    }
+    const validatorOf = (schema: z.core.$ZodType): unknown => Reflect.get(schema._zod.bag, "validator");
+    expect(validatorOf(prebuilt.Event)).toHaveProperty("definite", true);
+    // `Even` calls a function of its own, which can throw where zod would.
+    expect(validatorOf(prebuilt.Even)).not.toHaveProperty("definite");
+  });
+
+  it("writes a validator of its own with assertOnly, which builds no output", async () => {
+    const Point = z.object({ x: z.number(), y: z.number() });
+    const { js } = prebuildZodParsers({ Point }, { schemasImport: "./schemas.ts", assertOnly: true });
+    const [, parser = "", validator = ""] =
+      /^const \$Point = ([^]*?);\n\$Point\._zod\.bag\.validator = ([^]*?);\n\n/mu.exec(js) ?? [];
+    expect(parser).toContain('{ "x": v0, "y": v1 }');
+    expect(validator).toContain("return true;");
+    expect(validator).toContain("{ definite: true }");
+    expect(validator).not.toContain('"x": v0');
+    const tmp = fs.mkdtempSync(path.join(import.meta.dirname, "fixtures/zod-assert-"));
+    try {
+      fs.writeFileSync(
+        path.join(tmp, "schemas.ts"),
+        'import * as z from "zod";\nexport const Point = z.object({ x: z.number(), y: z.number() });\n',
+      );
+      fs.writeFileSync(path.join(tmp, "schemas.zod.gen.js"), js);
+      const made: unknown = await import(pathToFileURL(path.join(tmp, "schemas.zod.gen.js")).href);
+      const Fast = (made as { readonly Point: typeof Point }).Point;
+      expect(Fast.validate({ x: 1, y: 2 })).toBe(true);
+      expect(Fast.validate({ x: 1, y: "2" })).toBe(false);
+      expect(Fast.parse({ x: 1, y: 2, z: 3 })).toEqual({ x: 1, y: 2 });
+    } finally {
+      fs.rmSync(tmp, { recursive: true });
+    }
+  });
+
+  it("imports zod/mini when each schema is a mini one, and what zodImport says otherwise", () => {
+    const from = (input: object, zodImport?: "zod" | "zod/mini"): string | undefined => {
+      const options = { schemasImport: "./schemas.ts", ...(zodImport === undefined ? {} : { zodImport }) };
+      return /^import \{ .+ \} from "(.+)";$/mu.exec(prebuildZodParsers(input, options).js)?.[1];
+    };
+    const mini = { Id: zm.object({ id: zm.string() }) };
+    expect(from(mini)).toBe("zod/mini");
+    expect(from({ Id: z.object({ id: z.string() }) })).toBe("zod");
+    expect(from({ ...mini, Name: z.string() })).toBe("zod");
+    expect(from(mini, "zod")).toBe("zod");
+    expect(from({ Name: z.string() }, "zod/mini")).toBe("zod/mini");
+    // The generated file takes the same names from either one.
+    for (const name of ["INVALID", "core", "regexes", "util", "withParser"] as const) expect(zm[name]).toBe(z[name]);
   });
 
   it("runs none of the schemas module's getters, so a throwing .default() or z.lazy() callback keeps one schema", () => {
@@ -417,6 +473,22 @@ describe("coding-kit zod-prebuild", () => {
       fs.rmSync(tmp, { recursive: true, force: true });
       fs.rmSync(out, { force: true });
       fs.rmSync(`${tmp}.zod.gen.d.ts`, { force: true });
+    }
+  });
+
+  it("writes a second function for validate() with --assert-only", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "coding-kit-zod-prebuild-"));
+    try {
+      const args = [path.join(fixtureDir, "schemas.ts"), "--out", path.join(tmp, "x.zod.gen.js"), "--assert-only"];
+      expect(run(["zod-prebuild", ...args]).code).toBe(0);
+      expect(fs.readFileSync(path.join(tmp, "x.zod.gen.js"), "utf8")).toContain("$User._zod.bag.validator = ");
+      const effect = [path.join(fixtureDir, "schemas.ts"), "--out", path.join(tmp, "x.effect.gen.js"), "--assert-only"];
+      expect(run(["effect-prebuild", ...effect])).toEqual({
+        code: 2,
+        output: expect.stringMatching(/^effect-prebuild has no --assert-only\./),
+      });
+    } finally {
+      fs.rmSync(tmp, { recursive: true });
     }
   });
 

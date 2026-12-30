@@ -1,0 +1,13 @@
+false	kenn-io/agentsview/internal/db/db.go:5244:15	SQLite, which has no ON COMMIT DROP; the code drops the table by hand. The package only writes texts for PostgreSQL
+false	kenn-io/agentsview/internal/db/orphaned.go:486:15	SQLite, which has no ON COMMIT DROP; the code drops the table by hand. The package only writes texts for PostgreSQL
+false	kenn-io/agentsview/internal/db/search_content_words.go:745:15	SQLite, which has no ON COMMIT DROP; made once for a connection, and emptied before each use. The package only writes texts for PostgreSQL
+false	kenn-io/agentsview/internal/db/session_export.go:1414:15	SQLite, which has no ON COMMIT DROP; the code drops the table by hand. The package only writes texts for PostgreSQL
+false	kenn-io/agentsview/internal/db/substring_index.go:855:15	SQLite, which has no ON COMMIT DROP; made once for a connection, and emptied before each use. The package only writes texts for PostgreSQL
+false	kenn-io/msgvault/internal/store/subset.go:1159:15	SQLite, which has no ON COMMIT DROP, in a database that this copy opens and closes; the package knows PostgreSQL too
+false	kenn-io/msgvault/internal/store/subset.go:2029:15	SQLite, which has no ON COMMIT DROP, in a database that this copy opens and closes; the package knows PostgreSQL too
+false	kenn-io/msgvault/internal/store/subset.go:2034:15	SQLite, which has no ON COMMIT DROP, in a database that this copy opens and closes; the package knows PostgreSQL too
+false	kenn-io/msgvault/internal/store/subset.go:3102:15	SQLite, which has no ON COMMIT DROP, in a database that this copy opens and closes; the package knows PostgreSQL too
+false	kenn-io/msgvault/internal/store/subset.go:3142:15	SQLite, which has no ON COMMIT DROP, in a database that this copy opens and closes; the package knows PostgreSQL too
+false	kenn-io/msgvault/internal/store/subset.go:431:15	SQLite, which has no ON COMMIT DROP, in a database that this copy opens and closes; the package knows PostgreSQL too
+false	kenn-io/msgvault/internal/store/subset.go:439:15	SQLite, which has no ON COMMIT DROP, in a database that this copy opens and closes; the package knows PostgreSQL too
+false	kenn-io/msgvault/internal/store/subset.go:706:16	SQLite, which has no ON COMMIT DROP, in a database that this copy opens and closes; the package knows PostgreSQL too

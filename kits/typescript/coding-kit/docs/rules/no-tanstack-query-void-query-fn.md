@@ -30,4 +30,4 @@ useQuery({
 
 ## Details
 
-Refuse TanStack Query `queryFn` callbacks returning `undefined`.
+Refuse a TanStack Query `queryFn` that gives `undefined` on some path: `if (!id) return;`, or an `if` that throws and then no `return` after it. It reads the function by its name too (`queryFn: loadUsers`), in every call that takes one: `useQueries`, `fetchQuery`, `prefetchQuery`, `ensureQueryData` and the others.

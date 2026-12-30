@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -84,10 +85,20 @@ describe("release workflows", () => {
         // The service template stages a commit image for promotion on main. No release or other push belongs there.
         if (dir === "kits/github-actions/templates" && file === "image.yml") {
           expect(text.split("\n").filter((line) => PUBLISH.test(line))).toEqual([
-            '          docker push "$image:$GITHUB_SHA"',
+            '          docker push "$image:$GITHUB_SHA" > "$RUNNER_TEMP/push.log"',
           ]);
           expect(text).toContain("  push:\n    branches: [main]\n");
-          expect(text).toMatch(/^  publish:\n    name: .+\n    needs: image\n    if: github\.event_name == 'push'\n/m);
+          expect(text).toMatch(
+            /^  publish:\n    name: .+\n    needs: image\n    if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'\n/m,
+          );
+          // Every push-only step in `image` also checks refs/heads/main.
+          const imageJob = jobBlocks(text).get("image") ?? "";
+          expect(imageJob.match(/^ {8}if: github\.event_name == 'push'.*$/gm)).toEqual([
+            "        if: github.event_name == 'push' && github.ref == 'refs/heads/main'",
+            "        if: github.event_name == 'push' && github.ref == 'refs/heads/main'",
+          ]);
+          // Digest must be captured from docker push output, never re-queried by mutable tag (TOCTOU).
+          expect(text).not.toContain("imagetools inspect");
         } else {
           const why = unguardedRelease(text);
           if (why !== undefined) found.push(`${dir}/${file}: ${why}`);
@@ -148,7 +159,7 @@ describe("release workflows", () => {
         .map((step) => step.trimEnd().replaceAll(/^(?:name:| *#).*\n/gm, ""));
     const kit = steps("kit.yml");
 
-    expect(kit).toHaveLength(7);
+    expect(kit).toHaveLength(11);
     expect(kit.filter((step) => !steps("publish.yml").includes(step))).toEqual([]);
   });
 
@@ -219,10 +230,12 @@ describe("release workflows", () => {
 
   // A cache that a pull request wrote would be code that nobody reviewed. actions/cache saves too, after the job.
   it("saves a cache only on a push to main", () => {
-    const saves = readdirSync(join(root, ".github/workflows"))
-      .flatMap((file) => readFileSync(join(root, ".github/workflows", file), "utf8").split("\n      - "))
+    const saves = [".github/workflows", "kits/github-actions/templates"]
+      .flatMap((dir) => readdirSync(join(root, dir)).map((file) => join(root, dir, file)))
+      .filter((file) => file.endsWith(".yml"))
+      .flatMap((file) => readFileSync(file, "utf8").split("\n      - "))
       .filter((step) => /uses: actions\/cache(?:\/save)?@/.test(step));
-    expect(saves).toHaveLength(3);
+    expect(saves).toHaveLength(12);
     for (const step of saves) {
       expect(step).toMatch(/^ {8}if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' && [^|]+$/m);
     }
@@ -346,8 +359,100 @@ function matchesPaths(file: string, globs: readonly string[]): boolean {
   });
 }
 
+describe("what the workflows keep between runs", () => {
+  const stepsOf = (file: string): readonly string[] =>
+    readFileSync(join(root, file), "utf8")
+      .split(/^ {6}- /m)
+      .slice(1);
+  const pathsOf = (step: string): string =>
+    /^ {10}path: (?:\|\n((?: {12}.+\n)+)|(.+)\n)/m.exec(step)?.slice(1).join("") ?? "";
+
+  it.each([".github/workflows/kit.yml", ".github/workflows/corpus.yml", "kits/github-actions/templates/verify.yml"])(
+    "saves in %s only folders that a later run restores",
+    (file) => {
+      const [restored = [], saved = []] = ["restore", "save"].map((action) =>
+        stepsOf(file)
+          .filter((step) => step.includes(`actions/cache/${action}@`))
+          .map(pathsOf),
+      );
+      expect(saved.length).toBeGreaterThan(0);
+      expect(saved.filter((path) => path === "" || !restored.includes(path))).toStrictEqual([]);
+    },
+  );
+
+  it("restores each toolchain and package folder that the parts of kit.yml download", () => {
+    const paths = stepsOf(".github/workflows/kit.yml")
+      .filter((step) => step.includes("actions/cache/restore@"))
+      .map(pathsOf)
+      .join("\n");
+    for (const path of [
+      "temp }}/tools",
+      "temp }}/blood",
+      "temp }}/rust",
+      "temp }}/${{ matrix.part }}",
+      "pnpm/store",
+      ".cache/uv",
+      ".cargo",
+      ".gradle/caches",
+      ".nuget/packages",
+      "kits/swift/analyzers/.build",
+      "go/pkg/mod",
+    ]) {
+      expect(paths).toContain(path);
+    }
+  });
+
+  it("lets a push to main finish, so that it saves", () => {
+    for (const file of [".github/workflows/kit.yml", ".github/workflows/corpus.yml"]) {
+      expect(readFileSync(join(root, file), "utf8")).toContain(
+        "  cancel-in-progress: ${{ github.event_name != 'push' }}\n",
+      );
+    }
+  });
+});
+
+describe("what the workflows compare with", () => {
+  // In an expression 0 is false, so `matrix.part == 'repo' && 0 || 1` is 1 for every part.
+  it("fetches the whole history for the part that reads it, and one commit for the others", () => {
+    const { text } = readJob("kit.yml", "verify");
+    expect(text).toContain("          fetch-depth: ${{ matrix.part != 'repo' && 1 || 0 }}\n");
+    // Each step is in one part alone.
+    const names = selectSteps(undefined, "repo").map(({ name }) => name);
+    expect(names).toEqual(expect.arrayContaining(["betterleaks", "diff integrity"]));
+  });
+
+  it.each([".github/workflows/kit.yml", "kits/github-actions/templates/verify.yml"])(
+    "compares a pull request in %s with its own base, and a push with what was there before it",
+    (file) => {
+      expect(readFileSync(join(root, file), "utf8")).toContain(
+        "VERIFY_BASE: ${{ github.event_name == 'push' && github.event.before || format('origin/{0}', github.base_ref || 'main') }}\n",
+      );
+    },
+  );
+});
+
 describe("the workflows that leave pull requests out", () => {
   const read = (file: string) => readFileSync(join(root, ".github/workflows", file), "utf8");
+
+  it("audits every lockfile when it changes", () => {
+    const text = read("audit.yml");
+    for (const [glob, command] of [
+      ["pnpm-lock.yaml", "--lockfile=pnpm-lock.yaml"],
+      ["**/uv.lock", "git ls-files '*uv.lock' '*Cargo.lock' '*Package.resolved'"],
+      ["**/Cargo.lock", "git ls-files '*uv.lock' '*Cargo.lock' '*Package.resolved'"],
+      ["**/Package.resolved", "git ls-files '*uv.lock' '*Cargo.lock' '*Package.resolved'"],
+    ] as const) {
+      expect(text).toContain(`      - "${glob}"\n`);
+      expect(text).toContain(command);
+    }
+  });
+
+  it("installs the npm packages only for the kit whose linter needs them", () => {
+    const step = readJob("corpus.yml", "check")
+      .text.split(/^ {6}- /m)
+      .find((one) => one.includes("pnpm install"));
+    expect(step).toContain("        if: matrix.kit == 'typescript'\n");
+  });
 
   // The online tests are the root module's, so a file that runs those offline runs these too.
   it("runs the online tests for each file that runs the root Go tests", () => {
@@ -471,6 +576,68 @@ describe("the workflows that leave pull requests out", () => {
     const { text } = readJob("corpus.yml", "check");
     expect(text).toMatch(/^ {4}needs: kits$/m);
     expect(text).toContain("        kit: ${{ fromJSON(needs.kits.outputs.kits) }}\n");
+  });
+  it("runs tools.yml whenever any file checked by kits/repo/tools/check.sh changes", () => {
+    const text = read("tools.yml");
+    const wantPaths = [
+      "kits/repo/tools/**",
+      "kits/go/decisions.yaml",
+      "kits/python/decisions.yaml",
+      "kits/rust/decisions.yaml",
+      "kits/sql/squawk.yaml",
+      ".node-version",
+      "package.json",
+      ".github/workflows/tools.yml",
+    ];
+    for (const trigger of ["pull_request", "push"]) {
+      const re =
+        trigger === "pull_request"
+          ? /^ {2}pull_request:\n {4}paths:\n((?: {6}- .+\n)+)/m
+          : /^ {2}push:\n {4}branches: \[main\]\n {4}paths:\n((?: {6}- .+\n)+)/m;
+      const block = re.exec(text)?.[1] ?? "";
+      const globs = [...block.matchAll(/- "?([^"\n]+)"?$/gm)].map((match) => match[1] ?? "");
+      expect(globs, `${trigger} paths`).toEqual(wantPaths);
+    }
+  });
+
+  it("captures the pushed digest directly from docker push output in image.yml", () => {
+    const digest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const runPush = (pushOutput: string) => {
+      let result: ReturnType<typeof runStep> | undefined;
+      let output = "";
+      withTemp((temp) => {
+        const docker = `#!/bin/sh
+case "$1" in
+  load|tag|login) exit 0 ;;
+  push)
+    cat <<'EOF'
+${pushOutput}
+EOF
+    exit 0 ;;
+  *) echo "unexpected docker subcommand: $*" >&2; exit 9 ;;
+esac
+`;
+        writeFileSync(join(temp, "docker"), docker, { mode: 0o755 });
+        result = runStep("kits/github-actions/templates/image.yml", "Push the image", temp, {
+          GH_TOKEN: "tok",
+          GITHUB_ACTOR: "bot",
+          GITHUB_REPOSITORY: "Org/App",
+          GITHUB_SHA: "abc123",
+        });
+        const outFile = join(temp, "output");
+        if (existsSync(outFile)) output = readFileSync(outFile, "utf8");
+      });
+      return { result: result!, output };
+    };
+
+    const ok = runPush(`The push refers to repository [ghcr.io/org/app]\nabc123: digest: ${digest} size: 1234`);
+    expect(ok.result.status, ok.result.stdout + ok.result.stderr).toBe(0);
+    expect(ok.output).toBe(`name=ghcr.io/org/app\ndigest=${digest}\n`);
+
+    const bad = runPush("The push refers to repository [ghcr.io/org/app]\nabc123: digest: not-a-digest size: 1234");
+    expect(bad.result.status).toBe(1);
+    expect(bad.result.stdout).toContain("digest");
+    expect(bad.output).toBe("");
   });
 });
 
@@ -672,12 +839,30 @@ describe.each(RELEASES)("%s", (workflow) => {
     // What a person typed reaches a script as data, never as a part of it.
     const inputs = text().match(/^.*\binputs\..*$/gm) ?? [];
     expect(inputs.filter((line) => !/^ +[A-Za-z_]+: [a-z-]*\$\{\{ inputs\.\w+ \}\}$/.test(line))).toEqual([]);
+    // Every pinned Node.js release matches .node-version (never a floating major like "26").
+    const wantNode = readFileSync(join(root, ".node-version"), "utf8").trim();
+    const nodeVersions = [...text().matchAll(/^ {10}node-version: "?([^"\n]+)"?$/gm)].map((m) => m[1]);
+    for (const ver of nodeVersions) {
+      expect(ver).toBe(wantNode);
+    }
+    // The `release` job holds `contents: write`, so it checks out and executes zero repo code.
+    const releaseJob = jobBlocks(text()).get("release") ?? "";
+    expect(releaseJob).not.toContain("actions/checkout@");
+    expect(releaseJob).not.toContain("actions/setup-node@");
+    expect(releaseJob).toContain("actions/download-artifact@");
+    // GitHub can run a failed job again for 30 days, and this one needs the notes then.
+    const notesUploads = text()
+      .split(/^ {6}- /m)
+      .filter((step) => step.includes("actions/upload-artifact@") && /release-notes|npm-tarball/.test(step));
+    expect(notesUploads).toHaveLength(1);
+    expect(notesUploads[0]).toMatch(/^ {10}retention-days: 30\b/m);
   });
 });
 
 describe("the version of a release", () => {
   const read = "Read the version, and check that it has changelog notes";
-  const newest = (dir: string) => /^## (\S+)$/m.exec(readFileSync(join(root, dir, "CHANGELOG.md"), "utf8"))?.[1] ?? "";
+  const newest = (dir: string) =>
+    /^## (\d\S*)$/m.exec(readFileSync(join(root, dir, "CHANGELOG.md"), "utf8"))?.[1] ?? "";
   const go = "github.com/WolfieLeader/coding-kit/kits/go";
 
   it.each([
@@ -685,7 +870,7 @@ describe("the version of a release", () => {
     ["release-blood.yml", {}, `version=${newest("kits/blood")}\n`],
     [
       "release-go.yml",
-      { MODULE: "kits/go/analyzers", INPUT_VERSION: "" },
+      { MODULE: "kits/go/analyzers", INPUT_VERSION: newest("kits/go/analyzers") },
       `module=kits/go/analyzers\nversion=${newest("kits/go/analyzers")}\ngo_module=${go}/analyzers\n`,
     ],
     [
@@ -715,6 +900,25 @@ describe("the version of a release", () => {
       expect(run.status).toBe(1);
       expect(run.stdout + run.stderr).toContain(refusal);
       expect(existsSync(join(temp, "output"))).toBe(false);
+    });
+  });
+
+  // Notes wait under "Unreleased" until a maintainer names the version.
+  it.each([
+    ["## 0.6.0", 0, "module=kits/go/kit\nversion=0.6.0\ngo_module=example.com/kit\n", ""],
+    ["## Unreleased", 1, "", '"Unreleased" is not a semantic version'],
+  ])("release-go.yml with no version takes the first section, %s", (section, status, output, refusal) => {
+    withTemp((temp) => {
+      const dir = "kits/go/kit";
+      mkdirSync(join(temp, dir), { recursive: true });
+      mkdirSync(join(temp, ".github/scripts"), { recursive: true });
+      copyFileSync(join(root, ".github/scripts/release-notes.ts"), join(temp, ".github/scripts/release-notes.ts"));
+      writeFileSync(join(temp, dir, "go.mod"), "module example.com/kit\n");
+      writeFileSync(join(temp, dir, "CHANGELOG.md"), `# Changelog\n\n${section}\n\n- New.\n\n## 0.5.0\n\n- Old.\n`);
+      const run = runStep(".github/workflows/release-go.yml", read, temp, { MODULE: dir, INPUT_VERSION: "" });
+      expect(run.status, run.stderr).toBe(status);
+      expect(run.stdout + run.stderr).toContain(refusal);
+      expect(existsSync(join(temp, "output")) ? readFileSync(join(temp, "output"), "utf8") : "").toBe(output);
     });
   });
 
@@ -884,7 +1088,7 @@ it.each([
       "--title",
       title,
       "--notes-file",
-      join(temp, ...(workflow === TEMPLATE ? ["package"] : []), "notes.md"),
+      join(temp, workflow === TEMPLATE ? "package" : "notes", "notes.md"),
       ...(version.includes("-rc") ? ["--prerelease"] : []),
     ];
     expect(release({ EXISTS: "1", BEFORE: "" })).toEqual(["release", "create", ...want]);
@@ -893,7 +1097,7 @@ it.each([
 });
 
 describe.each([NPM, TEMPLATE])("%s", (workflow) => {
-  const main = { VERSION: "1.2.3", GITHUB_REF: "refs/heads/main" };
+  const main = { NAME: "coding-kit", VERSION: "1.2.3", GITHUB_REF: "refs/heads/main" };
   it.each<[string, Record<string, unknown>, Record<string, string>, Record<string, string>, string | undefined]>([
     ["passes a package without install scripts", {}, { "docs/x.gyp": "" }, main, undefined],
     ["passes a prerelease", { version: "1.2.3-rc.1+b" }, {}, { ...main, VERSION: "1.2.3-rc.1+b" }, undefined],
@@ -901,9 +1105,17 @@ describe.each([NPM, TEMPLATE])("%s", (workflow) => {
     ["refuses a package when no version was checked", {}, {}, { ...main, VERSION: "" }, "does not match"],
     ["refuses no semantic version", { version: "1.2" }, {}, { ...main, VERSION: "1.2" }, "Unexpected package"],
     ["refuses a package without a name", { name: "" }, {}, main, "Unexpected package"],
+    [
+      "refuses another name than the built package",
+      { name: "other-pkg" },
+      {},
+      main,
+      workflow === NPM ? "Unexpected package" : "does not match",
+    ],
     ["refuses another ref than main", {}, {}, { ...main, GITHUB_REF: "refs/heads/side" }, "Refusing to publish from"],
     ["refuses an install script", { scripts: { postinstall: "x" } }, {}, main, "install scripts"],
     ["refuses a .gyp file, which npm builds on install", {}, { "binding.gyp": "{}" }, main, "install scripts"],
+    ["refuses a symlink inside the tarball", {}, { "dist/link": "->/etc/hosts" }, main, "Unexpected files in tarball"],
   ])("%s", (_name, fields, files, env, refusal) => {
     const temp = mkdtempSync(join(tmpdir(), "release-"));
     try {
@@ -912,7 +1124,8 @@ describe.each([NPM, TEMPLATE])("%s", (workflow) => {
       for (const [file, content] of Object.entries({ "package.json": manifest, ...files })) {
         const path = join(temp, "package", file);
         mkdirSync(dirname(path), { recursive: true });
-        writeFileSync(path, content);
+        if (content.startsWith("->")) symlinkSync(content.slice(2), path);
+        else writeFileSync(path, content);
       }
       // Outside the folder that it packs: GNU tar fails when a file there changes.
       const packed = spawnSync("tar", ["-czf", "a.tgz", "package"], { cwd: temp });
@@ -936,6 +1149,65 @@ describe.each([NPM, TEMPLATE])("%s", (workflow) => {
     } finally {
       rmSync(temp, { recursive: true, force: true });
     }
+  });
+
+  it("refuses extra tarballs, non-package/ entries, path traversal, and hardlinks", () => {
+    const runInspect = (temp: string) =>
+      runStep(workflow, "Inspect tarball manifest as data", temp, {
+        ...main,
+        GITHUB_STEP_SUMMARY: join(temp, "summary.md"),
+      });
+
+    // Two tarballs in artifact
+    withTemp((temp) => {
+      const manifest = JSON.stringify({ name: "coding-kit", version: "1.2.3" });
+      packFiles(temp, "package/a.tgz", { "package/package.json": manifest });
+      copyFileSync(join(temp, "package/a.tgz"), join(temp, "package/b.tgz"));
+      const run = runInspect(temp);
+      expect(run.status).toBe(1);
+      expect(run.stdout).toContain("Expected exactly 1 tarball");
+    });
+
+    // Entry outside package/
+    withTemp((temp) => {
+      const manifest = JSON.stringify({ name: "coding-kit", version: "1.2.3" });
+      packFiles(temp, "package/a.tgz", { "package/package.json": manifest, "other/evil.js": "" });
+      const run = runInspect(temp);
+      expect(run.status).toBe(1);
+      expect(run.stdout).toContain("Unexpected files in tarball");
+      expect(run.stdout).toContain("other/evil.js");
+    });
+
+    // Path traversal inside package/
+    withTemp((temp) => {
+      const src = join(temp, "src");
+      mkdirSync(join(src, "package"), { recursive: true });
+      mkdirSync(join(temp, "package"), { recursive: true });
+      writeFileSync(join(src, "package/package.json"), JSON.stringify({ name: "coding-kit", version: "1.2.3" }));
+      writeFileSync(join(src, "evil.js"), "");
+      expect(
+        spawnSync("tar", ["-czPf", join(temp, "package/a.tgz"), "package/package.json", "package/../evil.js"], {
+          cwd: src,
+        }).status,
+      ).toBe(0);
+      const run = runInspect(temp);
+      expect(run.status).toBe(1);
+      expect(run.stdout).toContain("Unexpected files in tarball");
+      expect(run.stdout).toContain("package/../evil.js");
+    });
+
+    // Hardlink inside package/
+    withTemp((temp) => {
+      const src = join(temp, "src");
+      mkdirSync(join(src, "package"), { recursive: true });
+      mkdirSync(join(temp, "package"), { recursive: true });
+      writeFileSync(join(src, "package/package.json"), JSON.stringify({ name: "coding-kit", version: "1.2.3" }));
+      linkSync(join(src, "package/package.json"), join(src, "package/dup.json"));
+      expect(spawnSync("tar", ["-czf", join(temp, "package/a.tgz"), "package"], { cwd: src }).status).toBe(0);
+      const run = runInspect(temp);
+      expect(run.status).toBe(1);
+      expect(run.stdout).toContain("Unexpected files in tarball");
+    });
   });
 });
 
@@ -1029,8 +1301,10 @@ describe.each([
       const run = runStep(workflow, RELEASED, temp, env);
       expect(run.status, run.stdout + run.stderr).toBe(status);
       expect(run.stdout).toContain(refusal);
-      // crates.io answers 403 to a request that doesn't say who asks.
+      // Both enforce HTTPS + TLS 1.2+; crates.io also requires a User-Agent.
       const asked = readFileSync(join(temp, "asked"), "utf8");
+      expect(asked).toContain("--proto\n=https\n");
+      expect(asked).toContain("--tlsv1.2\n");
       expect(asked.includes("--user-agent\nrelease-rust (https://github.com/example/app)\n")).toBe(workflow === RUST);
     });
   });
@@ -1078,8 +1352,8 @@ describe.each([
     const environment = { [PYTHON]: "pypi", [RUST]: "crates-io" }[workflow] ?? "npm";
     expect(publish).toContain(`\n    environment: ${environment}\n`);
     const rights = /^ {4}permissions:\n((?: {6}.+\n)+) {4}env:$/m.exec(publish)?.[1]?.match(/^ {6}\S.+?(?= #|$)/gm);
-    // A copy of the template may be in a private repository, where nobody reads main without a right.
-    const wanted = ["id-token: write", ...(workflow === TEMPLATE ? ["contents: read"] : [])];
+    // The template may run in a private repository, and Cargo publishes from a checkout (which needs contents: read).
+    const wanted = ["id-token: write", ...(workflow === TEMPLATE || workflow === RUST ? ["contents: read"] : [])];
     expect(rights?.map((right) => right.trim())).toEqual(wanted);
     // Cargo publishes from a checkout only. That job compiles nothing, which has a test of its own below.
     expect(publish.includes("actions/checkout@")).toBe(workflow === RUST);
@@ -1335,6 +1609,95 @@ describe("the workflow that publishes to crates.io", () => {
     });
   });
 
+  it("refuses symlinks, hardlinks, path traversal, stray entries, build.rs, and .cargo/config.toml in the crate", () => {
+    const inspect = (temp: string) =>
+      runStep(RUST, "Inspect the crate manifest as data", temp, {
+        ...main,
+        GITHUB_STEP_SUMMARY: join(temp, "summary.md"),
+      });
+
+    for (const [label, extra] of [
+      ["a symlink", { "coding-kit-1.2.3/src/link": "->/etc/hosts" }],
+      ["a stray file outside coding-kit-1.2.3/", { "other/Cargo.toml": right }],
+      ["build.rs", { "coding-kit-1.2.3/build.rs": "fn main() {}\n" }],
+      ["a .cargo/config.toml", { "coding-kit-1.2.3/.cargo/config.toml": "[build]\n" }],
+      ["a .cargo/config", { "coding-kit-1.2.3/.cargo/config": "[build]\n" }],
+    ] as const) {
+      withTemp((temp) => {
+        packFiles(temp, CRATE, { "coding-kit-1.2.3/Cargo.toml": right, ...extra });
+        const run = inspect(temp);
+        expect(run.status, `${label}: ${run.stdout}${run.stderr}`).toBe(1);
+        expect(run.stdout).toContain("Unexpected files in the crate");
+      });
+    }
+
+    // Path traversal inside coding-kit-1.2.3/
+    withTemp((temp) => {
+      const src = join(temp, "src");
+      mkdirSync(join(src, "coding-kit-1.2.3"), { recursive: true });
+      mkdirSync(join(temp, "crate"), { recursive: true });
+      writeFileSync(join(src, "coding-kit-1.2.3/Cargo.toml"), right);
+      writeFileSync(join(src, "evil.rs"), "");
+      expect(
+        spawnSync("tar", ["-czPf", join(temp, CRATE), "coding-kit-1.2.3/Cargo.toml", "coding-kit-1.2.3/../evil.rs"], {
+          cwd: src,
+        }).status,
+      ).toBe(0);
+      const run = inspect(temp);
+      expect(run.status).toBe(1);
+      expect(run.stdout).toContain("Unexpected files in the crate");
+      expect(run.stdout).toContain("coding-kit-1.2.3/../evil.rs");
+    });
+
+    // Hardlink inside coding-kit-1.2.3/
+    withTemp((temp) => {
+      const src = join(temp, "src");
+      mkdirSync(join(src, "coding-kit-1.2.3"), { recursive: true });
+      mkdirSync(join(temp, "crate"), { recursive: true });
+      writeFileSync(join(src, "coding-kit-1.2.3/Cargo.toml"), right);
+      linkSync(join(src, "coding-kit-1.2.3/Cargo.toml"), join(src, "coding-kit-1.2.3/dup.toml"));
+      expect(spawnSync("tar", ["-czf", join(temp, CRATE), "coding-kit-1.2.3"], { cwd: src }).status).toBe(0);
+      const run = inspect(temp);
+      expect(run.status).toBe(1);
+      expect(run.stdout).toContain("Unexpected files in the crate");
+    });
+
+    // Custom package.build script in Cargo.toml (bare, double-quoted, or single-quoted)
+    for (const line of ['build = "custom.rs"', '"build" = "custom.rs"', "'build' = 'custom.rs'"]) {
+      withTemp((temp) => {
+        const withBuild = right.replace('version = "1.2.3"\n', `version = "1.2.3"\n${line}\n`);
+        packFiles(temp, CRATE, { "coding-kit-1.2.3/Cargo.toml": withBuild });
+        const run = inspect(temp);
+        expect(run.status, line).toBe(1);
+        expect(run.stdout).toContain("build script");
+      });
+    }
+
+    // Semver +build metadata and regex metacharacters in VERSION must be matched literally
+    withTemp((temp) => {
+      const plusVer = "0.5.0+b";
+      const plusCrate = `crate/coding-kit-${plusVer}.crate`;
+      packFiles(temp, plusCrate, { [`coding-kit-${plusVer}/Cargo.toml`]: manifest("coding-kit", plusVer) });
+      const ok = runStep(RUST, "Inspect the crate manifest as data", temp, {
+        ...main,
+        VERSION: plusVer,
+        GITHUB_STEP_SUMMARY: join(temp, "summary.md"),
+      });
+      expect(ok.status, ok.stdout + ok.stderr).toBe(0);
+    });
+    withTemp((temp) => {
+      // '.' in VERSION must not match an arbitrary character in the archive prefix.
+      packFiles(temp, CRATE, {
+        "coding-kit-1.2.3/Cargo.toml": right,
+        "coding-kit-1x2x3/evil.rs": "",
+      });
+      const bad = inspect(temp);
+      expect(bad.status).toBe(1);
+      expect(bad.stdout).toContain("Unexpected files in the crate");
+      expect(bad.stdout).toContain("coding-kit-1x2x3/evil.rs");
+    });
+  });
+
   // Cargo packs the crate again when it publishes, so the bytes say that what goes out is what was tested.
   it.each([
     ["passes the crate that was tested", "tested", 0, ""],
@@ -1346,6 +1709,7 @@ describe("the workflow that publishes to crates.io", () => {
       const cargo = `#!/bin/sh\nmkdir -p "$RUNNER_TEMP/target/package"\nprintf ${packed} > "$RUNNER_TEMP/target/package/coding-kit-$VERSION.crate"\n`;
       writeFileSync(join(temp, "cargo"), cargo, { mode: 0o755 });
       const run = runStep(RUST, "Refuse a crate that differs from the tested one", temp, {
+        CARGO_HOME: join(temp, "cargo-home"),
         VERSION: "1.2.3",
       });
       expect(run.status, run.stdout + run.stderr).toBe(status);
@@ -1353,12 +1717,14 @@ describe("the workflow that publishes to crates.io", () => {
     });
   });
 
-  it("compiles nothing beside the token, and gives the token only to the last step", () => {
+  it("compiles nothing beside the token, isolates Cargo config, and gives the token only to the last step", () => {
     const { text } = readJob("release-rust.yml", "publish");
-    const commands = text.match(/^ {10}cargo .+$/gm)?.map((line) => line.trim()) ?? [];
+    expect(text.match(/^ {10}CARGO_HOME: \$\{\{ runner\.temp \}\}\/cargo-home$/gm)).toHaveLength(2);
     const flags =
-      '--locked --no-verify --manifest-path kits/rust/analyzers/Cargo.toml --target-dir "$RUNNER_TEMP/target"';
-    expect(commands).toEqual([`cargo package ${flags}`, `cargo publish ${flags}`]);
+      '--locked --no-verify --manifest-path "$manifest" --target-dir "$RUNNER_TEMP/target" --config \'registry.default="crates-io"\' --config \'registries.crates-io.protocol="sparse"\' --config \'http.proxy=""\'';
+    const commands = text.match(/^ {10}cargo .+$/gm)?.map((line) => line.trim()) ?? [];
+    expect(commands).toEqual([`cargo package ${flags}`, `cargo publish --registry crates-io ${flags}`]);
+    expect(text.match(/^ {10}cd "\$RUNNER_TEMP\/cargo-cwd"$/gm)).toHaveLength(2);
     const steps = text.split("\n      - ");
     const auth = steps.findIndex((step) => step.includes("\n        id: auth\n"));
     expect(steps[auth]).toContain("uses: rust-lang/crates-io-auth-action@");

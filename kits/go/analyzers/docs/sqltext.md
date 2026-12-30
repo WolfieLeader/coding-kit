@@ -90,10 +90,10 @@ A function that only runs or returns the text of its caller isn't reported. Its 
 
 - constants, numbers, times and IDs made of numbers (`uuid.UUID`), a list or a map of them that you wrote in the code, and a package's own error (`sql.ErrNoRows`);
 - a value that the function checked before, up to the next time it is set: `slices.Contains`, a lookup in your own map, a `switch` or an `if x != "a" && x != "b"` that leaves or picks a constant, or a function named `valid…`, `allowed…`, `known…`, `parse…` or `match…` whose answer is used. A check of `parts[0]` says nothing about `parts[1]`, and `url.Parse` and `json.Valid` take a text with a quote in it;
-- a name that a function called `quote…`, `escape…` or `…Sanitize` made safe, and `strings.ReplaceAll(x, "'", "''")`;
+- a value that its driver quoted, such as `pgx.Identifier{x}.Sanitize()` or `pq.QuoteLiteral(x)`, and one that a function of another package called `quote…` or `escape…` made safe. A function in sight is read instead of believed: `strings.ReplaceAll(x, "'", "''")` counts between single quotes and nowhere else, and `html.EscapeString` is no help in SQL. A driver's quoted text brings its own quotes, so it doesn't count inside another pair. Neither does an escaped text that is cut after it (`safe[:10]` can end in half of a `''`), nor a `strings.NewReplacer` with a pair that isn't constant or that puts a quote back;
 - settings: the arguments of `New…` and `Open…`, and the fields of a type named `…Config`, `…Options` or `…Settings`, unless you put the request in one.
 
-**It misses** a value behind an interface or a method in a variable (`run := db.Query`) that lands outside quotes, a whole struct printed with `%v`, a `quote…` or `valid…` function that is wrong itself, and a parameter whose name says that it holds SQL (`where`, `query`, `clause`), when no caller in sight fills it with something else.
+**It misses** a value behind an interface or a method in a variable (`run := db.Query`) that lands outside quotes, a whole struct printed with `%v`, a `quote…` function of another package or a `valid…` function that is wrong itself, and a parameter whose name says that it holds SQL (`where`, `query`, `clause`), when no caller in sight fills it with something else.
 
 ## Strict: nothing to guess
 

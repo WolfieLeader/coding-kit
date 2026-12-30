@@ -174,6 +174,28 @@ pub fn title(id: i64) -> Option<str> needs { sql.Db } fails { sql.Error } {
 }
 ```
 
+## sql-select-star
+
+**Severity:** 🟡 Medium
+
+`SELECT *` and `RETURNING *` read every column from disk and return it, including sensitive columns such as `password_hash` added in a later migration. `COUNT(*)` and `EXISTS (SELECT * ...)` read no columns and stay silent.
+
+❌ Reads every column:
+
+```blood
+pub fn list_tasks() -> sql.Query {
+    sql"SELECT * FROM tasks ORDER BY id LIMIT 50"
+}
+```
+
+✅ Name the columns you need:
+
+```blood
+pub fn list_tasks() -> sql.Query {
+    sql"SELECT id, title FROM tasks ORDER BY id LIMIT 50"
+}
+```
+
 ## sql-null
 
 **Severity:** 🟡 Medium
@@ -642,6 +664,42 @@ pub fn share(req: http.Request) -> http.Response {
 }
 ```
 
+## websocket-origin
+
+**Severity:** 🟠 High
+
+CORS doesn't cover WebSockets. A server that answers a WebSocket upgrade without checking `Origin` lets any web page open the socket with the visitor's cookies. Upgrades guarded by a `req.bearer()` token (which browser WebSockets never auto-attach, unlike cookies or cached Basic auth) stay silent.
+
+❌ Accepts every origin:
+
+```blood
+pub fn socket(req: http.Request) -> http.Outcome fails { http.InvalidHeader } {
+    let accept = http.websocket_accept_key(req.header("sec-websocket-key") ?? "")
+    let head = http.ResponseHead.new(101)
+        .with_header("Upgrade", "websocket")?
+        .with_header("Connection", "Upgrade")?
+        .with_header("Sec-WebSocket-Accept", accept)?
+    http.Outcome.Upgrade { head: move head }
+}
+```
+
+✅ Check `Origin` against your own list before upgrading:
+
+```blood
+priv const ORIGINS: [str; 1] = ["https://app.example.com"]
+
+pub fn socket(req: http.Request) -> http.Outcome fails { http.InvalidHeader } {
+    let origin = req.header("origin") ?? ""
+    if !ORIGINS.any({ one => one == origin }) { return http.Outcome.Reply(http.Response.status(403)) }
+    let accept = http.websocket_accept_key(req.header("sec-websocket-key") ?? "")
+    let head = http.ResponseHead.new(101)
+        .with_header("Upgrade", "websocket")?
+        .with_header("Connection", "Upgrade")?
+        .with_header("Sec-WebSocket-Accept", accept)?
+    http.Outcome.Upgrade { head: move head }
+}
+```
+
 ## shared-cache
 
 **Severity:** 🟠 High
@@ -943,7 +1001,7 @@ A token that was stolen once works for ever when it has no end, or when nobody a
 ❌ A token with no `exp` passes:
 
 ```blood
-pub fn read(token: str, key: jwt.VerifyingKey, now: i64) -> jwt.Token fails { jwt.Error } {
+pub fn read(token: str, key: jwt.VerifyingKey, now: i64) -> jwt.Token needs { crypto.Crypto } fails { jwt.Error } {
     let checks = jwt.Validation.new(.HS256, now)
     checks.require_exp = false
     jwt.verify(token, key, checks)?
@@ -953,7 +1011,7 @@ pub fn read(token: str, key: jwt.VerifyingKey, now: i64) -> jwt.Token fails { jw
 ❌ The token says who, and not until when. The JSON that `jwt.sign_raw_payload` gets needs an `exp` too:
 
 ```blood
-pub fn issue(user: str, key: jwt.SigningKey) -> str fails { jwt.Error } {
+pub fn issue(user: str, key: jwt.SigningKey) -> str needs { crypto.Crypto } fails { jwt.Error } {
     jwt.sign(jwt.Header { alg: .HS256 }, jwt.Claims { sub: .Some(user.clone()) }, key)?
 }
 ```
@@ -961,7 +1019,7 @@ pub fn issue(user: str, key: jwt.SigningKey) -> str fails { jwt.Error } {
 ✅ It ends in 15 minutes:
 
 ```blood
-pub fn issue(user: str, now: i64, key: jwt.SigningKey) -> str fails { jwt.Error } {
+pub fn issue(user: str, now: i64, key: jwt.SigningKey) -> str needs { crypto.Crypto } fails { jwt.Error } {
     let claims = jwt.Claims { sub: .Some(user.clone()), exp: .Some(now + 900) }
     jwt.sign(jwt.Header { alg: .HS256 }, claims, key)?
 }
@@ -1041,6 +1099,43 @@ pub fn remove(id: i64, caller: i64) -> http.Response needs { sql.Db } fails { sq
     if !is_admin(caller) { return http.Response.status(403) }
     let _ = sql"DELETE FROM users WHERE id = $id".exec()?
     http.Response.no_content()
+}
+```
+
+## pattern-binding
+
+**Severity:** 🟠 High
+
+Since Blood `0.0.26` (`#7118`), `{ CONST }` shorthand in struct and variant patterns (`match`, `is`, `catch`, `let ... else`, `let assert`) always binds a new local variable named `CONST` instead of matching an in-scope constant, so the arm silently matches every value. Uppercase struct fields with no matching `const` in scope (such as `Vec2 { X, Y }`) stay silent.
+
+❌ Binds a new local `CODE_OK` and matches every `Reply`:
+
+```blood
+pub const CODE_OK: u64 = 200
+
+@derive(Copy)
+pub struct Reply { pub CODE_OK: u64 }
+
+pub fn is_ok(r: Reply) -> u64 {
+    match r {
+        Reply { CODE_OK } => CODE_OK
+    }
+}
+```
+
+✅ Write `{ CONST: CONST }` to match the constant:
+
+```blood
+pub const CODE_OK: u64 = 200
+
+@derive(Copy)
+pub struct Reply { pub CODE_OK: u64 }
+
+pub fn is_ok(r: Reply) -> bool {
+    match r {
+        Reply { CODE_OK: CODE_OK } => true
+        _ => false
+    }
 }
 ```
 
@@ -1189,13 +1284,13 @@ Package {
 }
 ```
 
-✅ `blood toolchain use 0.0.23` writes the line:
+✅ `blood toolchain use 0.0.28` writes the line:
 
 ```blood
 Package {
     name: "shop"
     version: "0.1.0"
-    toolchain: "0.0.23"
+    toolchain: "0.0.28"
 }
 ```
 
@@ -1224,4 +1319,4 @@ shop.blood
 
 ## Rules of `blood lint`
 
-[decisions.yaml](decisions.yaml) has all 60, on or off, and why. Blood 0.0.23 has no page that explains them, only [their code](https://github.com/anomalyco/blood/tree/v0.0.23/compiler/lint).
+[decisions.yaml](decisions.yaml) has all 70, on or off, and why. Blood 0.0.28 has no page that explains them, only [their code](https://github.com/anomalyco/blood/tree/v0.0.28/compiler/lint).

@@ -110,10 +110,24 @@ describe("pre-push", () => {
     expect(res.stderr).toContain("refs/heads/beside is not in line with HEAD");
   });
 
-  it("pushes the branch above in a stack, and says that its own commits had no check here", () => {
+  const ALLOW = { ...process.env, ALLOW_PUSH_AHEAD: "1" };
+
+  it.each([undefined, "", "0"])("refuses the branch above in a stack when ALLOW_PUSH_AHEAD is %j", (value) => {
     const { dir, line } = stack();
     for (const refs of [[line("upper")], [line("feature"), line("upper")]]) {
-      const { status, stderr } = pushRefs(dir, refs);
+      const { status, stderr } = pushRefs(dir, refs, undefined, { ...process.env, ALLOW_PUSH_AHEAD: value });
+      expect(stderr).toBe(
+        "pre-push: refs/heads/upper is ahead of HEAD, so the checks here don't read its newest commits. Check it out to run them, or set ALLOW_PUSH_AHEAD=1 to push it unchecked.\n",
+      );
+      expect(status).toBe(1);
+      expect(checked(dir)).toBe(false);
+    }
+  });
+
+  it("pushes the branch above when it is allowed, and says that its own commits had no check here", () => {
+    const { dir, line } = stack();
+    for (const refs of [[line("upper")], [line("feature"), line("upper")]]) {
+      const { status, stderr } = pushRefs(dir, refs, undefined, ALLOW);
       expect(stderr).toBe(
         "pre-push: refs/heads/upper is ahead of HEAD, so the checks here don't read its newest commits. Check it out to run them.\n",
       );
@@ -126,11 +140,11 @@ describe("pre-push", () => {
   it("looks for changes to files only when the push has the branch they are on", () => {
     const { dir, line } = stack();
     writeFileSync(join(dir, "file"), "two");
-    const above = pushRefs(dir, [line("upper")]);
+    const above = pushRefs(dir, [line("upper")], undefined, ALLOW);
     expect(above.stderr).toContain("the checks didn't run");
     expect(above.status).toBe(0);
     for (const refs of [[line("feature")], [line("upper"), line("feature")]]) {
-      const res = pushRefs(dir, refs);
+      const res = pushRefs(dir, refs, undefined, ALLOW);
       expect(res.stderr).toContain("uncommitted changes");
       expect(res.status).toBe(1);
     }
@@ -142,7 +156,9 @@ describe("pre-push", () => {
     git(dir, "switch", "-q", "upper");
     git(dir, "commit", "-q", "-n", "--allow-empty", "-m", "wip");
     git(dir, "switch", "-q", "feature");
-    expect(pushRefs(dir, [line("upper")]).status).toBe(1);
+    const res = pushRefs(dir, [line("upper")], undefined, ALLOW);
+    expect(res.stderr).toContain("has a message commit-msg refuses");
+    expect(res.status).toBe(1);
   });
 
   describe("a tag", () => {
@@ -245,6 +261,33 @@ describe("pre-push", () => {
 
     const res = prePush(worktree, git(worktree, "rev-parse", "HEAD"), join(dir, ".githooks", "pre-push"));
     expect(res.stderr).toContain("matched a private term");
+  });
+
+  it("passes a commit that takes a private term away, and refuses one that adds it, by any way", () => {
+    const { dir } = repo("fix: a");
+    const commit = (message: string): string => {
+      git(dir, "add", "-A");
+      git(dir, "commit", "-q", "-n", "--allow-empty", "-m", message);
+      return prePush(dir, git(dir, "rev-parse", "HEAD")).stderr;
+    };
+    const pushed = (): string => git(dir, "update-ref", "refs/remotes/origin/feature", "HEAD");
+    writeFileSync(join(dir, ".git", "info", "private-terms"), "acme-internal\n");
+    writeFileSync(join(dir, "notes.txt"), "one\nacme-internal\ntwo\n   acme-internal\nthree\n");
+    writeFileSync(join(dir, "acme-internal.txt"), "");
+    expect(commit("docs: add notes")).toContain("matched a private term");
+    pushed();
+    // One term goes, and the other is beside it in the diff.
+    writeFileSync(join(dir, "notes.txt"), "one\ntwo\n   acme-internal\nthree\n");
+    rmSync(join(dir, "acme-internal.txt"));
+    expect(commit("docs: remove a name")).toContain(NO_VERIFY);
+    pushed();
+    writeFileSync(join(dir, "acme-internal.md"), "");
+    expect(commit("docs: add an empty file")).toContain("matched a private term");
+    pushed();
+    expect(commit("docs: name acme-internal")).toContain("matched a private term");
+    pushed();
+    git(dir, "config", "user.email", "me@acme-internal.example");
+    expect(commit("docs: say nothing")).toContain("matched a private term");
   });
 
   it("scans commits that another remote already has", () => {

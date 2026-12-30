@@ -85,6 +85,15 @@ A function with `all` in its name passes when it gets nothing but what runs the 
 
 In SQLAlchemy and SQLModel it reports `delete(User)` and `update(User)` that a query runs without `.where(...)`, `.filter(...)` or `.filter_by(...)`, and `session.query(User).delete()`. A filter that only one branch adds can be left out, and `.where(*filters)` has none when the list stays empty. It passes when every branch adds one, or when the function leaves first: `if not filters: return`.
 
-A part that this file doesn't show, `f"DELETE FROM users {where}"`, passes, because it may hold the `WHERE`. So do `session.execute(update(User), rows)`, which finds each row by its key, `LIMIT`, `ON CONFLICT DO UPDATE`, `MERGE` and the body of a trigger.
+A part that this file doesn't show, `f"DELETE FROM users {where}"`, passes, because it may hold the `WHERE`. So do `LIMIT`, `ON CONFLICT DO UPDATE`, `MERGE` and the body of a trigger.
+
+What a session of SQLAlchemy gets beside `update(User)` decides which rows it means:
+
+| The call | Verdict |
+| --- | --- |
+| `session.execute(update(User), [{"id": 1, "name": "a"}])` | ✅ passes: a list finds each row by its key |
+| `session.execute(update(User), rows)` | ✅ passes, unless this file shows that `rows` is one dict |
+| `session.execute(update(User), {"name": "a"})`, also as `params=` | 🛑 reported: one dict is written to every row |
+| `conn.execute(update(User), [{"name": "a"}])`, `update(User.__table__)` | 🛑 reported: a connection, also `session.connection()`, and a table know no key, so each dict is written to every row |
 
 Files of tests are left out, and so are migrations and scripts that set a database up: a folder or a file named `migrations`, `alembic`, `setup`, `bootstrap` or `seed`.

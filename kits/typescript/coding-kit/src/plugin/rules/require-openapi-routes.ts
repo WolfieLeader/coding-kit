@@ -1,11 +1,18 @@
 import {
+  functionOf,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
   getStringValue,
+  importedName,
   isAstNode,
+  nameOf,
+  resolveConstExpr,
+  resolveStaticBoolean,
+  resolveStaticString,
   unwrapExpression,
   type AstNode,
+  type RuleContext,
   type RuleModule,
 } from "../ast.ts";
 
@@ -40,25 +47,53 @@ function isRequestObject(node: AstNode | null | undefined): boolean {
   return name === "req" || (name === "raw" && isRequestObject(target?.object));
 }
 
-function isPathArgument(arg: AstNode | undefined): boolean {
-  const str = getStringValue(arg);
-  return str !== undefined && str.startsWith("/");
+/** `"/users"`, a const that holds it, and the list of `app.on(["PUT"], ["/a", "/b"], …)`. */
+function isPathArgument(arg: AstNode | null | undefined, context: RuleContext): boolean {
+  const value = resolveConstExpr(arg, context);
+  const paths = value?.type === "ArrayExpression" ? (value.elements ?? []) : [value];
+  return paths.some((path) => resolveStaticString(path, context)?.startsWith("/") === true);
 }
 
-function isMissingRequiredTrueOnBody(createRouteArg: AstNode | undefined): AstNode | undefined {
-  const obj = unwrapExpression(createRouteArg);
+/** `app`, `usersRouter`, `api.routes`, and what `new Hono()` made. */
+const ROUTER_NAME = /(?:^|[a-z_])(?:app|api|hono|router?|routes)$/i;
+
+function isRouter(node: AstNode | null | undefined, context: RuleContext): boolean {
+  const made = resolveConstExpr(node, context);
+  if (made?.type === "NewExpression") return /Hono$/.test(nameOf(made.callee) ?? "");
+  return ROUTER_NAME.test(nameOf(unwrapExpression(node)) ?? "");
+}
+
+/**
+ * Whether the last argument handles requests. An HTTP client has `get` and `post` too, and gives them a body or options.
+ */
+function takesHandler(call: AstNode, context: RuleContext): boolean {
+  const last = unwrapExpression(call.arguments?.at(-1));
+  if (functionOf(last, context) !== undefined) return true;
+  const isNamed = /^(?:CallExpression|Identifier|MemberExpression)$/.test(resolveConstExpr(last, context)?.type ?? "");
+  return isNamed && isRouter(unwrapExpression(call.callee)?.object, context);
+}
+
+/** `defineHandler({ json: zUser })(…)` of Hono 5 checks what a request sends, as a route of `createRoute` does. */
+function isDefinedHandler(node: AstNode, context: RuleContext): boolean {
+  const call = resolveConstExpr(node, context);
+  const callee = call?.type === "CallExpression" ? unwrapExpression(call.callee) : undefined;
+  const { from, name } = importedName(callee?.type === "CallExpression" ? callee.callee : callee, context) ?? {};
+  return from === "hono/handler" && name === "defineHandler";
+}
+
+function isMissingRequiredTrueOnBody(createRouteArg: AstNode | undefined, context: RuleContext): AstNode | undefined {
+  const obj = resolveConstExpr(createRouteArg, context);
   if (obj?.type !== "ObjectExpression") return undefined;
   const reqProp = getObjectProperty(obj, "request");
-  const reqObj = isAstNode(reqProp?.value) ? unwrapExpression(reqProp.value) : undefined;
+  const reqObj = isAstNode(reqProp?.value) ? resolveConstExpr(reqProp.value, context) : undefined;
   if (reqObj?.type !== "ObjectExpression") return undefined;
   const bodyProp = getObjectProperty(reqObj, "body");
-  const bodyObj = isAstNode(bodyProp?.value) ? unwrapExpression(bodyProp.value) : undefined;
+  const bodyObj = isAstNode(bodyProp?.value) ? resolveConstExpr(bodyProp.value, context) : undefined;
   if (bodyObj?.type !== "ObjectExpression") return undefined;
   if ((bodyObj.properties ?? []).some((p) => p.type === "SpreadElement")) return undefined;
 
   const requiredProp = getObjectProperty(bodyObj, "required");
-  const requiredVal = isAstNode(requiredProp?.value) ? unwrapExpression(requiredProp.value) : undefined;
-  if (requiredVal?.type === "Literal" && requiredVal.value === true) return undefined;
+  if (isAstNode(requiredProp?.value) && resolveStaticBoolean(requiredProp.value, context) === true) return undefined;
   return bodyObj;
 }
 
@@ -96,6 +131,8 @@ export const requireOpenapiRoutes: RuleModule = {
     const requireBodyFlag = options.requireBodyFlag !== false;
 
     let usesHono = false;
+    /** Two routes can share one `const body`. */
+    const reported = new Set<AstNode>();
     const createRouteNames = new Set<string>(["createRoute"]);
 
     return {
@@ -118,8 +155,9 @@ export const requireOpenapiRoutes: RuleModule = {
         if (requireBodyFlag) {
           const directName = getIdentifierName(callee);
           if (directName !== undefined && createRouteNames.has(directName)) {
-            const badBody = isMissingRequiredTrueOnBody(args[0]);
-            if (badBody !== undefined) {
+            const badBody = isMissingRequiredTrueOnBody(args[0], context);
+            if (badBody !== undefined && !reported.has(badBody)) {
+              reported.add(badBody);
               context.report({ node: badBody, messageId: "missingBodyRequired" });
             }
             return;
@@ -136,8 +174,9 @@ export const requireOpenapiRoutes: RuleModule = {
         }
 
         if (requireOpenapiVerbs && RAW_HONO_VERBS.has(method)) {
-          const hasRoutePath = method === "on" ? isPathArgument(args[1]) : isPathArgument(args[0]);
-          if (hasRoutePath && args.length >= 2) {
+          const hasRoutePath = method === "on" ? isPathArgument(args[1], context) : isPathArgument(args[0], context);
+          const isChecked = args.some((arg) => isDefinedHandler(arg, context));
+          if (hasRoutePath && args.length >= 2 && !isChecked && takesHandler(node, context)) {
             context.report({ node, messageId: "rawVerb", data: { method } });
           }
         }

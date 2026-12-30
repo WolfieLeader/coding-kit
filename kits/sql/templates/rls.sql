@@ -30,8 +30,11 @@
 -- kit_rls_reach runs a statement as a role and a tenant, rolls it back, and
 -- returns how many rows it reached. A refusal is 0. A constraint that failed
 -- is 1, because PostgreSQL checks one only on a row that the policies let by.
--- With no tenant (NULL) it leaves the setting as it is.
-CREATE FUNCTION pg_temp.kit_rls_reach(role name, setting text, tenant text, statement text) RETURNS bigint
+-- So is a row that no partition takes, or that may not leave the partition the
+-- statement names, unless the tenant gives its own rows away (gives): that row
+-- it may reach, and PostgreSQL checks the partition before the policy. With no tenant (NULL) it leaves the setting as
+-- it is.
+CREATE FUNCTION pg_temp.kit_rls_reach(role name, setting text, tenant text, statement text, gives boolean DEFAULT false) RETURNS bigint
 LANGUAGE plpgsql AS $$
 DECLARE
     reached bigint;
@@ -45,7 +48,11 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'KIT03', MESSAGE = 'roll the statement back';
 EXCEPTION
     WHEN SQLSTATE 'KIT03' THEN RETURN reached;
-    WHEN integrity_constraint_violation THEN RETURN 1;
+    WHEN integrity_constraint_violation THEN
+        IF gives AND SQLSTATE = '23514' AND (SQLERRM LIKE 'no partition of relation %' OR SQLERRM LIKE 'new row for relation % violates partition constraint') THEN
+            RETURN 0;
+        END IF;
+        RETURN 1;
     WHEN OTHERS THEN RETURN 0;
 END
 $$;
@@ -105,12 +112,24 @@ BEGIN
         FROM pg_class AS c
         JOIN pg_namespace AS n ON n.oid = c.relnamespace
         JOIN pg_attribute AS k ON k.attrelid = c.oid AND k.attname = col AND NOT k.attisdropped
-        WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition AND n.nspname = ANY (schemas)
-          AND has_any_column_privilege(role, c.oid, 'SELECT')
+        WHERE c.relkind IN ('r', 'p') AND n.nspname = ANY (schemas)
         ORDER BY 2
     LOOP
-        IF pg_temp.kit_rls_reach(role, setting, NULL, pg_temp.kit_rls_read(role, t.oid, col, a)) > 0 THEN
+        IF has_any_column_privilege(role, t.oid, 'SELECT')
+           AND pg_temp.kit_rls_reach(role, setting, NULL, pg_temp.kit_rls_read(role, t.oid, col, a)) > 0 THEN
             problems := array_append(problems, format('a session with no %s reads the rows of %s', setting, t.name));
+        END IF;
+        IF has_table_privilege(role, t.oid, 'DELETE')
+           AND pg_temp.kit_rls_reach(role, setting, NULL, format('DELETE FROM %s', t.name)) > 0 THEN
+            problems := array_append(problems, format('a session with no %s deletes the rows of %s', setting, t.name));
+        END IF;
+        SELECT attname INTO updated FROM pg_attribute
+        WHERE attrelid = t.oid AND attnum > 0 AND NOT attisdropped AND has_column_privilege(role, t.oid, attnum, 'UPDATE')
+        ORDER BY attname <> col, attnum LIMIT 1;
+        IF updated IS NOT NULL
+           AND pg_temp.kit_rls_reach(role, setting, NULL, format('UPDATE %s SET %I = %s', t.name, updated,
+                                                                 CASE WHEN updated = col THEN quote_literal(b) ELSE 'DEFAULT' END)) > 0 THEN
+            problems := array_append(problems, format('a session with no %s updates the rows of %s', setting, t.name));
         END IF;
     END LOOP;
 
@@ -128,8 +147,11 @@ BEGIN
         ELSIF NOT t.relforcerowsecurity THEN
             problems := array_append(problems, format('row-level security is not forced on %s, so its owner sees every row', t.name));
         END IF;
-        -- A query through the parent uses the parent's policies, which are tried there.
-        CONTINUE WHEN t.relispartition;
+        -- Probe a partition directly whenever the role has privileges on it;
+        -- otherwise queries go through the parent and use the parent's policies.
+        CONTINUE WHEN t.relispartition
+            AND NOT has_any_column_privilege(role, t.oid, 'SELECT, UPDATE')
+            AND NOT has_table_privilege(role, t.oid, 'DELETE');
 
         EXECUTE format('SELECT FROM %s WHERE %I = %L LIMIT 1', t.name, col, b);
         GET DIAGNOSTICS reached = ROW_COUNT;
@@ -140,14 +162,18 @@ BEGIN
         EXECUTE format('SELECT FROM %s WHERE %I = %L LIMIT 1', t.name, col, a);
         GET DIAGNOSTICS reached = ROW_COUNT;
         IF reached = 0 THEN
-            problems := array_append(problems, format('no row of tenant %s in %s to test with: add one first', a, t.name));
+            IF NOT t.relispartition THEN
+                problems := array_append(problems, format('no row of tenant %s in %s to test with: add one first', a, t.name));
+            END IF;
             CONTINUE;
         END IF;
 
         IF has_any_column_privilege(role, t.oid, 'SELECT') THEN
             read := pg_temp.kit_rls_read(role, t.oid, col, a);
             -- Without this, a policy that reads another setting would hide every row and pass.
-            IF pg_temp.kit_rls_reach(role, setting, a, read) = 0 THEN
+            -- A partition with no policies of its own is default-deny on direct access.
+            IF (NOT t.relispartition OR EXISTS (SELECT FROM pg_policy WHERE polrelid = t.oid))
+               AND pg_temp.kit_rls_reach(role, setting, a, read) = 0 THEN
                 problems := array_append(problems, format('tenant %s cannot read its own rows in %s: is %s the setting its policies read?', a, t.name, setting));
             END IF;
             IF pg_temp.kit_rls_reach(role, setting, b, read) > 0 THEN
@@ -160,8 +186,13 @@ BEGIN
 
         -- These two have no WHERE: with one, PostgreSQL adds the policies for SELECT, which hide a
         -- policy for UPDATE or DELETE that is open to everyone.
-        IF pg_temp.kit_rls_reach(role, setting, b, format('DELETE FROM %s', t.name)) > 0 THEN
-            problems := array_append(problems, format('tenant %s deletes rows that are not its own in %s', b, t.name));
+        IF has_table_privilege(role, t.oid, 'DELETE') THEN
+            IF pg_temp.kit_rls_reach(role, setting, b, format('DELETE FROM %s', t.name)) > 0 THEN
+                problems := array_append(problems, format('tenant %s deletes rows that are not its own in %s', b, t.name));
+            END IF;
+            IF pg_temp.kit_rls_reach(role, setting, '', format('DELETE FROM %s', t.name)) > 0 THEN
+                problems := array_append(problems, format('a session with an empty %s deletes the rows of %s', setting, t.name));
+            END IF;
         END IF;
         -- The tenant's column if the role may write it, or else any other one.
         SELECT attname INTO updated FROM pg_attribute
@@ -172,7 +203,11 @@ BEGIN
                                                           CASE WHEN updated = col THEN quote_literal(b) ELSE 'DEFAULT' END)) > 0 THEN
             problems := array_append(problems, format('tenant %s updates rows that are not its own in %s', b, t.name));
         END IF;
-        IF updated = col AND pg_temp.kit_rls_reach(role, setting, a, format('UPDATE %s SET %I = %L', t.name, col, b)) > 0 THEN
+        IF pg_temp.kit_rls_reach(role, setting, '', format('UPDATE %s SET %I = %s', t.name, updated,
+                                                           CASE WHEN updated = col THEN quote_literal(b) ELSE 'DEFAULT' END)) > 0 THEN
+            problems := array_append(problems, format('a session with an empty %s updates the rows of %s', setting, t.name));
+        END IF;
+        IF updated = col AND pg_temp.kit_rls_reach(role, setting, a, format('UPDATE %s SET %I = %L', t.name, col, b), gives => true) > 0 THEN
             problems := array_append(problems, format('tenant %s gives its rows in %s to another tenant: the policy needs a WITH CHECK', a, t.name));
         END IF;
     END LOOP;
@@ -213,6 +248,15 @@ BEGIN
         ALTER TABLE kit_planted.orders ENABLE ROW LEVEL SECURITY;
         ALTER TABLE kit_planted.orders FORCE ROW LEVEL SECURITY;
         CREATE POLICY own ON kit_planted.orders USING (tenant_id = current_setting('kit_planted.tenant')::bigint);
+        -- No partition takes a row of tenant 2, and the role may write the one of tenant 1 by name.
+        CREATE TABLE kit_planted.parted (id bigint, tenant_id bigint NOT NULL) PARTITION BY LIST (tenant_id);
+        CREATE TABLE kit_planted.parted_1 PARTITION OF kit_planted.parted FOR VALUES IN (1);
+        INSERT INTO kit_planted.parted VALUES (1, 1);
+        GRANT SELECT, INSERT, UPDATE, DELETE ON kit_planted.parted, kit_planted.parted_1 TO kit_planted;
+        ALTER TABLE kit_planted.parted ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+        ALTER TABLE kit_planted.parted_1 ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+        CREATE POLICY own ON kit_planted.parted USING (tenant_id = current_setting('kit_planted.tenant')::bigint);
+        CREATE POLICY own ON kit_planted.parted_1 USING (tenant_id = current_setting('kit_planted.tenant')::bigint);
         PERFORM pg_temp.kit_check_rls('kit_planted', '{kit_planted}', 'tenant_id', 'kit_planted.tenant', '1', '2');
 
         -- Each violation, and what the check has to say about it.
@@ -222,11 +266,17 @@ BEGIN
             ['CREATE TABLE kit_planted.users (tenant_id bigint)', 'not enabled on kit_planted.users'],
             ['CREATE POLICY wide ON kit_planted.orders FOR SELECT USING (true)', 'reads the rows of'],
             ['CREATE POLICY wide ON kit_planted.orders FOR UPDATE USING (true)', 'updates rows'],
+            ['CREATE POLICY wide ON kit_planted.parted FOR UPDATE USING (true) WITH CHECK (true)', 'tenant 2 updates rows that are not its own in kit_planted.parted'],
+            ['CREATE POLICY wide ON kit_planted.parted_1 FOR UPDATE USING (true) WITH CHECK (true)', 'tenant 2 updates rows that are not its own in kit_planted.parted_1'],
             ['CREATE POLICY wide ON kit_planted.orders FOR DELETE USING (true)', 'deletes rows'],
             ['ALTER POLICY own ON kit_planted.orders WITH CHECK (true)', 'gives its rows'],
             ['ALTER POLICY own ON kit_planted.orders USING (false)', 'cannot read its own rows'],
             ['ALTER ROLE kit_planted BYPASSRLS', 'reads the rows of'],
             ['ALTER POLICY own ON kit_planted.orders USING (current_setting(''kit_planted.tenant'') IN ('''', tenant_id::text))', 'with an empty kit_planted.tenant'],
+            ['DROP POLICY own ON kit_planted.orders; CREATE POLICY own_r ON kit_planted.orders FOR SELECT USING (tenant_id::text = current_setting(''kit_planted.tenant'')); '
+             'CREATE POLICY del_empty ON kit_planted.orders FOR DELETE USING (current_setting(''kit_planted.tenant'') IN ('''', tenant_id::text))', 'an empty kit_planted.tenant deletes'],
+            ['DROP POLICY own ON kit_planted.orders; CREATE POLICY own_r ON kit_planted.orders FOR SELECT USING (tenant_id::text = current_setting(''kit_planted.tenant'')); '
+             'CREATE POLICY upd_empty ON kit_planted.orders FOR UPDATE USING (current_setting(''kit_planted.tenant'') IN ('''', tenant_id::text))', 'an empty kit_planted.tenant updates'],
             ['REVOKE SELECT ON kit_planted.orders FROM kit_planted; GRANT SELECT (id) ON kit_planted.orders TO kit_planted;
               CREATE POLICY wide ON kit_planted.orders FOR SELECT USING (true)', 'tenant 2 reads the rows of'],
             ['CREATE VIEW kit_planted.v AS SELECT * FROM kit_planted.orders; GRANT SELECT (id) ON kit_planted.v TO kit_planted', 'view kit_planted.v reads as its owner'],
@@ -254,7 +304,7 @@ $$;
 
 SELECT pg_temp.kit_check_rls(
     current_setting('kit.runtime_role')::name,
-    string_to_array(current_setting('kit.tenant_schemas'), ','),
+    ARRAY(SELECT trim(s) FROM string_to_table(current_setting('kit.tenant_schemas'), ',') AS s WHERE trim(s) <> ''),
     coalesce(nullif(current_setting('kit.tenant_column', true), ''), 'tenant_id')::name,
     coalesce(nullif(current_setting('kit.tenant_setting', true), ''), 'app.tenant_id'),
     current_setting('kit.tenant_a'),

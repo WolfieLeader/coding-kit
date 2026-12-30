@@ -1,0 +1,31 @@
+# lift: dangerous-triggers
+name: Check
+
+on:
+  issue_comment:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    if: startsWith(github.event.comment.body, '/triage')
+    environment: triage
+    steps:
+      - run: codex exec --sandbox read-only "Summarize the changelog" > summary.txt
+        env:
+          CODEX_API_KEY: ${{ secrets.CODEX_API_KEY }}
+      - run: gh issue comment "$NUMBER" --body-file summary.txt
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}

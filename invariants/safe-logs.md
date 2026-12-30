@@ -170,6 +170,48 @@ pub fn login(password: &str) {
 }
 ```
 
+## Bad: a secret logged inside a debug helper
+
+```ts
+import { logger } from "./logger.ts";
+
+export const debugLogin = (password: string) => logger.debug({ password }, "login"); // bad
+```
+
+```go
+package server
+
+import "log/slog"
+
+func debugLogin(password string) {
+	slog.Debug("login", "password", password) // bad
+}
+```
+
+```blood
+namespace app
+
+pub fn debug_login(password: std.Redacted<str>) needs { std.Log } {
+    std.Log.debug("login", [.Str("password", password.expose())]) // bad
+}
+```
+
+```py
+import structlog
+
+logger = structlog.get_logger()
+
+
+def debug_login(password: str) -> None:
+    logger.debug("login", password=password)  # bad
+```
+
+```rs
+pub fn debug_login(password: &str) {
+    tracing::debug!(password, "login"); // bad
+}
+```
+
 ## Bad: a longer name for the same secret
 
 ```ts

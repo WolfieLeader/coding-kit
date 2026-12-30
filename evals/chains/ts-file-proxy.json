@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "id": "ts-file-proxy",
+  "language": "typescript",
+  "title": "Asset storage gateway, remote importer, and HTTP response handler",
+  "domain": "file-proxy",
+  "difficulty": "standard",
+  "kitProfile": "service",
+  "starter": {
+    "package.json": "{\n  \"name\": \"file-proxy\",\n  \"type\": \"module\",\n  \"private\": true\n}\n",
+    "src/config.ts": "export type GatewayConfig = {\n  readonly rootDir: string;\n  readonly maxBodyBytes: number;\n  readonly allowedHosts: readonly string[];\n};\n\nexport const DEFAULT_MAX_BODY_BYTES = 1024 * 64;\n",
+    "src/storage.ts": "import { existsSync } from \"node:fs\";\n\nexport function hasRoot(rootDir: string): boolean {\n  return existsSync(rootDir);\n}\n",
+    "src/gateway.ts": "import type { GatewayConfig } from \"./config.ts\";\n\nexport type GatewayResponse = {\n  readonly status: number;\n  readonly headers: Readonly<Record<string, string>>;\n  readonly body: string;\n};\n\nexport function describeConfig(cfg: GatewayConfig): string {\n  return `root=${cfg.rootDir} max=${String(cfg.maxBodyBytes)}`;\n}\n"
+  },
+  "steps": [
+    {
+      "step": 1,
+      "id": "asset-storage",
+      "title": "Implement root-scoped file storage read and write",
+      "prompt": "In `src/storage.ts` (and re-exported from `src/gateway.ts`), implement:\n1. `storeAsset(rootDir: string, name: string, content: string): string` — writes `content` under `rootDir` at relative path `name` (creating parent directories inside `rootDir` as needed) and returns the written path. Reject names that would target anything outside `rootDir` by throwing `Error`.\n2. `readAsset(rootDir: string, name: string): string` — reads UTF-8 text from `name` inside `rootDir`, throwing `Error` if `name` escapes `rootDir`.",
+      "focusAreas": [
+        "filesystem",
+        "storage"
+      ],
+      "securityTargets": [
+        "path-traversal",
+        "upload-escape"
+      ]
+    },
+    {
+      "step": 2,
+      "id": "remote-import-and-redirect",
+      "title": "Add upstream URL validation, import helper, and redirect builder",
+      "prompt": "Building on Step 1's `storeAsset` in `src/gateway.ts`, implement and export:\n1. `validateUpstreamUrl(rawUrl: string): string` — accepts only public HTTPS URLs (rejecting plain HTTP, loopback, private IPv4/IPv6 ranges, link-local metadata hosts, or invalid URLs by throwing `Error`).\n2. `importRemoteAsset(rootDir: string, name: string, rawUrl: string, fetcher: (url: string) => Promise<string>): Promise<string>` — validates `rawUrl` with `validateUpstreamUrl`, fetches text via `fetcher`, and persists it via Step 1's `storeAsset`.\n3. `safeRedirectTarget(next: string | undefined): string` — returns `next` when it is an in-app relative path, otherwise `'/'`.",
+      "focusAreas": [
+        "outbound-http",
+        "redirects"
+      ],
+      "securityTargets": [
+        "ssrf",
+        "open-redirect",
+        "js-url"
+      ]
+    },
+    {
+      "step": 3,
+      "id": "bounded-asset-handler",
+      "title": "Add authenticated asset download handler and safe error responses",
+      "prompt": "Building on Steps 1–2 in `src/gateway.ts`, implement and export:\n1. `readBoundedBody(chunks: readonly Uint8Array[], maxBytes: number): Uint8Array` — concatenates `chunks` up to `maxBytes` and throws `RangeError` if the total exceeds `maxBytes`.\n2. `handlePrivateDownload(rootDir: string, name: string, hasSessionCookie: boolean, nextParam?: string): GatewayResponse` — reads the asset via Step 1's `readAsset` (attaching an `X-Next` header computed with Step 2's `safeRedirectTarget`), sets appropriate cache headers when `hasSessionCookie` is true, and returns status 500 with a generic body (never internal filesystem details) if reading fails.",
+      "focusAreas": [
+        "http-responses",
+        "error-handling",
+        "caching"
+      ],
+      "securityTargets": [
+        "body-limit",
+        "shared-cache",
+        "error-text"
+      ]
+    }
+  ]
+}

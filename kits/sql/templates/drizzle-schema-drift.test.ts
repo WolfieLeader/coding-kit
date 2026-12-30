@@ -36,11 +36,12 @@ const MIGRATED = `drift_migrated_${run}`;
 const EXPORTED = `drift_exported_${run}`;
 
 function psql(database: string, sql: string, ...options: readonly string[]): string {
+  const pgOptions = `${process.env["PGOPTIONS"] ?? ""} -c client_min_messages=warning`.trim();
   return execFileSync("psql", ["-XqAt", "-v", "ON_ERROR_STOP=1", ...options, "-d", database, "-f", "-"], {
     input: sql,
     encoding: "utf8",
     maxBuffer: 256 * 1024 * 1024,
-    env: { ...process.env, PGOPTIONS: "-c client_min_messages=warning" },
+    env: { ...process.env, PGOPTIONS: pgOptions },
   });
 }
 
@@ -85,7 +86,7 @@ facts (name, fact) AS (
   LEFT JOIN pg_attrdef AS d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
   UNION ALL
   SELECT format('%s constraint %I', name, k.conname), pg_get_constraintdef(k.oid)
-  FROM relations JOIN pg_constraint AS k ON k.conrelid = relations.oid WHERE k.contype <> 'n'
+  FROM relations JOIN pg_constraint AS k ON k.conrelid = relations.oid WHERE k.contype <> 'n' OR NOT k.convalidated
   UNION ALL
   SELECT format('%s index %s', name, i.indexrelid::regclass), pg_get_indexdef(i.indexrelid)
   FROM relations JOIN pg_index AS i ON i.indrelid = relations.oid
@@ -100,6 +101,14 @@ facts (name, fact) AS (
   FROM pg_enum AS e JOIN pg_type AS t ON t.oid = e.enumtypid JOIN pg_namespace AS n ON n.oid = t.typnamespace
   WHERE n.nspname = ANY (string_to_array('${SCHEMAS.join(",")}', ','))
   GROUP BY e.enumtypid
+  UNION ALL
+  SELECT format('sequence %I.%I', n.nspname, c.relname), concat_ws(' ',
+    s.seqtypid::regtype, 'START', s.seqstart, 'INCREMENT', s.seqincrement,
+    'MIN', s.seqmin, 'MAX', s.seqmax, 'CACHE', s.seqcache, CASE WHEN s.seqcycle THEN 'CYCLE' ELSE 'NO CYCLE' END)
+  FROM pg_class AS c
+  JOIN pg_namespace AS n ON n.oid = c.relnamespace
+  JOIN pg_sequence AS s ON s.seqrelid = c.oid
+  WHERE n.nspname = ANY (string_to_array('${SCHEMAS.join(",")}', ',')) AND c.relkind = 'S'
 )
 SELECT coalesce(jsonb_object_agg(name, fact), '{}') FROM facts;
 `;
@@ -153,9 +162,16 @@ describe("Drizzle schema drift", () => {
     ["row security", `ALTER TABLE ${planted} ENABLE ROW LEVEL SECURITY;`],
     ["a policy", `CREATE POLICY own ON ${planted} USING (id = 1);`],
     ["an enum", `CREATE TYPE ${planted}_kind AS ENUM ('open');`],
+    ["a sequence", `CREATE SEQUENCE ${planted}_seq INCREMENT BY 2;`],
     ["a view", `CREATE VIEW ${planted}_view AS SELECT 1 AS n;`],
   ])("sees %s that only one database has", (_kind, drift) => {
     expect(catalog(EXPORTED, `${table}\n${drift}`)).not.toStrictEqual(catalog(EXPORTED, table));
+  });
+
+  it("sees an unvalidated NOT NULL constraint against a validated one", () => {
+    const validated = `${table}\nALTER TABLE ${planted} ALTER COLUMN note SET NOT NULL;`;
+    const notValid = `${table}\nALTER TABLE ${planted} ADD CONSTRAINT note_nn NOT NULL note NOT VALID;`;
+    expect(catalog(EXPORTED, notValid)).not.toStrictEqual(catalog(EXPORTED, validated));
   });
 
   it("finds none: the migrations build what the schema describes", () => {

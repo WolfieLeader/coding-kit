@@ -11,8 +11,8 @@ import {
   type RuleModule,
 } from "../ast.ts";
 
-const USER_SCALABLE_LOCK = /(?:^|[\s,;"'])(user-scalable\s*=\s*(?:no|0))(?=$|[\s,;"'])/i;
-const MAX_SCALE_LOCK = /(?:^|[\s,;"'])(maximum-scale\s*=\s*(?:1(?:\.0+)?|0(?:\.\d+)?))(?=$|[\s,;"'])/i;
+const USER_SCALABLE_LOCK = /(?:^|[\s,;"'])(user-scalable\s*=\s*(?:no|false|0))(?=$|[\s,;"'])/i;
+const MAX_SCALE_LOCK = /(?:^|[\s,;"'])(maximum-scale\s*=\s*(?:[01](?:\.\d*)?|\.\d+))(?=$|[\s,;"'])/i;
 const VIEWPORT_CONTEXT = /\b(?:width\s*=|initial-scale\s*=|viewport)\b/i;
 
 function findZoomLockDirective(text: string): string | undefined {
@@ -62,26 +62,35 @@ function isInsideMetaJsxAttribute(node: AstNode): boolean {
   return current?.type === "JSXOpeningElement" && isMetaElement(current);
 }
 
-/** Next.js reads an exported `viewport`, or what an exported `generateViewport` returns, also through `export { viewport }`. */
-function isNextViewport(object: AstNode | null | undefined, context: RuleContext): boolean {
-  const maker = closest(object, ({ type }) => type === "VariableDeclarator" || type === "FunctionDeclaration");
-  const statement = maker?.type === "VariableDeclarator" ? maker.parent : maker;
-  const uses = maker?.id == null ? [] : (findVariable(maker.id, context)?.references ?? []);
+/**
+ * Next.js reads an exported `viewport`, or what an exported `generateViewport` returns, also through
+ * `export { viewport }` and through a const that either of them uses.
+ */
+function isNextViewport(node: AstNode | null | undefined, context: RuleContext, seen = new Set<unknown>()): boolean {
+  const maker = closest(node, ({ type }) => type === "VariableDeclarator" || type === "FunctionDeclaration");
+  if (maker === undefined || seen.has(maker)) return false;
+  seen.add(maker);
+  const statement = maker.type === "VariableDeclarator" ? maker.parent : maker;
+  const uses = maker.id == null ? [] : (findVariable(maker.id, context)?.references ?? []);
   const exported = uses.map(({ identifier: { parent } }) =>
     parent?.type === "ExportSpecifier" ? parent.exported : null,
   );
-  if (statement?.parent?.type === "ExportNamedDeclaration") exported.push(maker?.id);
-  return exported.some((name) => /^(?:viewport|generateViewport)$/.test(getPropertyName(name) ?? ""));
+  if (statement?.parent?.type === "ExportNamedDeclaration") exported.push(maker.id);
+  if (exported.some((name) => /^(?:viewport|generateViewport)$/.test(getPropertyName(name) ?? ""))) return true;
+  if (isNextViewport(maker.parent, context, seen)) return true;
+  return maker.type === "VariableDeclarator" && uses.some((use) => isNextViewport(use.identifier, context, seen));
 }
+
+const LOCKED = new Set<unknown>(["no", "false", "0"]);
 
 /** `maximumScale: 1`, `userScalable: false` and `userScalable: "no"`. Next.js leaves the number 0 out of the tag. */
 function locksZoom(property: AstNode, context: RuleContext): boolean {
   const value = isAstNode(property.value) ? property.value : undefined;
   const key = getPropertyName(property.key, Boolean(property.computed));
   const given = resolveConstExpr(value, context)?.value;
-  if (key === "userScalable") return resolveStaticBoolean(value, context) === false || given === "no" || given === "0";
+  if (key === "userScalable") return resolveStaticBoolean(value, context) === false || LOCKED.has(given);
   const scale = key === "maximumScale" ? given : undefined;
-  return typeof scale === "number" && scale <= 1;
+  return typeof scale === "number" && scale < 2;
 }
 
 export const noZoomLock: RuleModule = {
@@ -89,11 +98,11 @@ export const noZoomLock: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Disallow viewport meta directives that lock pinch-to-zoom (user-scalable=no/0 or maximum-scale<=1).",
+        "Disallow viewport meta directives that lock pinch-to-zoom (`user-scalable=no`, or a `maximum-scale` below 2).",
     },
     messages: {
       zoomLock:
-        "Viewport directive '{{directive}}' disables pinch-to-zoom and violates WCAG 1.4.4 accessibility; remove user-scalable=no/0 and maximum-scale<=1.",
+        "Viewport directive '{{directive}}' keeps people from zooming to 200%, which WCAG 1.4.4 asks for; remove it, or set maximum-scale to 2 or more.",
     },
     schema: [],
   },

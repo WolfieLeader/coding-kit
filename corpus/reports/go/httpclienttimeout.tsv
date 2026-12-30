@@ -1,8 +1,8 @@
+-	binwiederhier/ntfy/s3/client.go:314:10
 dropped	kenn-io/agentsview/cmd/agentsview/activity.go:246:58	Fetches one plain JSON page yet waits forever on a stuck daemon; dropped: a written-out Timeout: 0 is most often a stream
 real	kenn-io/agentsview/cmd/agentsview/friction.go:261:55	Version, ping and settings calls to the daemon can hang forever
 false	kenn-io/agentsview/cmd/agentsview/friction.go:352:55	Waits for a review run that may take minutes
 real	kenn-io/agentsview/cmd/agentsview/friction_issue.go:182:55	Short daemon calls with no deadline anywhere, so a stuck daemon hangs them
-false	kenn-io/agentsview/cmd/agentsview/kata.go:22:29	Copied, then given its time budget at line 155
 false	kenn-io/agentsview/cmd/agentsview/query_keepwarm.go:284:25	The request runs under a 30 second context deadline
 false	kenn-io/agentsview/internal/apiclient/http.go:20:13	Nil fallback; every caller passes its own client
 false	kenn-io/agentsview/internal/insight/endpoint.go:72:13	Callers set a 10 minute context deadline

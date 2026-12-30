@@ -65,6 +65,39 @@ describe("client-ip", () => {
     expect(() => createTrustedProxyMatcher(["10.0.0.0/99"])).toThrow(RangeError);
   });
 
+  it.each([
+    ["2400:cb00::/32", "2400:cb00:ffff::1", "2400:cb01::1"],
+    ["2400:CB00:0:0::/33", "2400:cb00:7fff::1", "2400:cb00:8000::1"],
+    ["2001:db8::1/128", "2001:db8:0::1", "2001:db8::2"],
+    ["fe80::/10", "fe80::1%eth0", "fec0::1"],
+    ["::/0", "2001:db8::1", "10.0.0.1"],
+    ["0.0.0.0/0", "10.0.0.1", "2001:db8::1"],
+    ["10.0.0.5/31", "10.0.0.4", "10.0.0.6"],
+    ["::ffff:10.0.0.0/104", "10.255.0.1", "11.0.0.1"],
+    ["10.0.0.0/8", "::ffff:10.1.2.3", "::ffff:11.0.0.1"],
+    // The first bits are the same in both families.
+    ["::/8", "::1", "0.0.0.1"],
+  ])("trusts %s for %s, and not for %s", (range, inside, outside) => {
+    const isTrusted = createTrustedProxyMatcher([range]);
+    expect(isTrusted(inside)).toBe(true);
+    expect(isTrusted(outside)).toBe(false);
+  });
+
+  it("reads one trusted address however it is written", () => {
+    const isTrusted = createTrustedProxyMatcher(["2001:db8::1", "fe80::1%eth0"]);
+    for (const same of ["2001:0db8::0001", "2001:DB8:0:0:0:0:0:1", "2001:db8::0.0.0.1", "fe80:0::1%eth0"]) {
+      expect(isTrusted(same)).toBe(true);
+    }
+    for (const other of ["2001:db8::2", "fe80::1%eth1", "fe80::1"]) expect(isTrusted(other)).toBe(false);
+  });
+
+  it.each(["2400:cb00::/129", "::/-1", "::/", "::/1.5", "::ffff:10.0.0.0/8", "10.0.0.0/33", "example/8"])(
+    "refuses the range %s",
+    (range) => {
+      expect(() => createTrustedProxyMatcher([range])).toThrow(RangeError);
+    },
+  );
+
   it("counts every address of an IPv6 /64 under one key, and the next /64 under another", () => {
     const key = "2001:db8:0:1::/64";
     expect(rateLimitKey("2001:db8:0:1::1")).toBe(key);

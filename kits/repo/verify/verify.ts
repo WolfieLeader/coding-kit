@@ -21,8 +21,10 @@ export type Step = {
   readonly needs?: string;
   /** Without its program, or the tool that this needs, the step is skipped, and says so. Otherwise it fails. */
   readonly optional?: boolean;
-  /** The name of an earlier step that must end first. */
+  /** The name of an earlier step that this one needs: it waits for that one, and doesn't run when it failed. */
   readonly after?: string;
+  /** The name of an earlier step that must only end first, however it ends, since the two would write the same files. */
+  readonly waitsFor?: string;
 };
 
 type VerifyOptions = {
@@ -74,6 +76,11 @@ const MAX_FAILURE_LINES = 80;
 /** What is kept of each stream of a step, far more than the lines that a failure shows. */
 const MAX_OUTPUT_BYTES = 256 * 1024;
 
+/** How many suites run at once: a computer has other work, and a CI runner has none. */
+export function suiteStepLimit(env: NodeJS.ProcessEnv = process.env): number {
+  return env["CI"] === undefined ? 1 : 2;
+}
+
 /** One lock for every repository on this computer that runs this script: their heavy steps share its cores and memory. */
 export const SUITE_LOCK: SuiteLockOptions = { name: "verify-suite", timeoutMs: 10 * 60_000 };
 
@@ -109,6 +116,8 @@ export function buildStepEnv(
   }
   // Enable Node 26 bytecode compile cache across child invocations for faster repeated runs.
   env["NODE_COMPILE_CACHE"] ??= path.join(homedir(), ".cache/node-compile-cache");
+  // A module that sits below another repository's go.work, as a worktree can, isn't part of it.
+  if (!existsSync("go.work")) env["GOWORK"] ??= "off";
   // Cap local concurrency at half the machine so parallel agent worktrees never peg CPU or RAM.
   if (env["CI"] === undefined) {
     const workers = String(localWorkerLimit(cpus));
@@ -148,11 +157,14 @@ function gitLines(
   };
 }
 
-/** Every tracked file that matches. No answer is an error, since it would read as "nothing to check". */
-function trackedFiles(...globs: readonly string[]): readonly string[] {
-  const { ok, lines } = gitLines(["ls-files", ...globs]);
+/**
+ * The files that match and are there, also those not added to Git yet, and none that Git ignores. No answer is an error,
+ * since it would read as "nothing to check".
+ */
+export function repoFiles(...globs: readonly string[]): readonly string[] {
+  const { ok, lines } = gitLines(["ls-files", "--cached", "--others", "--exclude-standard", "--", ...globs]);
   if (!ok) throw new Error("verify: git ls-files failed. Is this a Git repository?");
-  return lines;
+  return [...new Set(lines)].filter((file) => existsSync(file));
 }
 
 function hasYaml(dir: string): boolean {
@@ -222,6 +234,10 @@ export function versionWarning(tool: string, installed: string, workflow: string
 
 /** Files whose comments can turn an Oxlint rule off. It reads those in an Astro file's scripts too. */
 const DISABLE_SCAN_RE = /\.(?:[cm]?[jt]sx?|astro)$/;
+/** Those of the files whose comments {@link findDisallowedDisables} reads. */
+export function disableScanFiles(files: readonly string[]): readonly string[] {
+  return files.filter((file) => DISABLE_SCAN_RE.test(file) && existsSync(file));
+}
 /** What can change the answer of a package's typecheck, lint and test scripts. */
 const SCRIPT_INPUT_RE = /\.(?:[cm]?[jt]sx?|json)$|^pnpm-lock\.yaml$/;
 
@@ -245,11 +261,26 @@ export const LOCKED_DISABLE_RULES: readonly string[] = [
   "coding-kit/no-redacted-value",
   "coding-kit/no-json-parse-cast",
   "coding-kit/no-dynamic-regexp",
+  "coding-kit/no-code-from-input",
+  "coding-kit/no-raw-html-answer",
+  "coding-kit/no-proto-merge",
+  "coding-kit/no-dropped-check",
+  "coding-kit/no-host-header-link",
+  "coding-kit/no-plain-http",
+  "coding-kit/no-public-cache-with-cookie",
+  "coding-kit/no-public-env-secret",
+  "coding-kit/no-token-in-web-storage",
+  "coding-kit/require-origin-check",
+  "coding-kit/require-token-checks",
 ];
 
-const DISABLE_DIRECTIVE_RE = /^(?:oxlint|eslint)-disable(?:-next-line|-line)?(?:\s([\s\S]*))?$/;
+// Oxlint reads a directive with Rust's `char::is_whitespace`, which is `\p{White_Space}` and not `\s`.
+const DISABLE_DIRECTIVE_RE =
+  /^\p{White_Space}*(?:oxlint|eslint)-disable(?:-next-line|-line)?(?:\p{White_Space}([\s\S]*))?$/u;
 // Oxlint ends the rule list at the first `--` (even glued to a rule name) or spaced single `-`.
-const REASON_SEPARATOR_RE = /--|(?:^|\s)-(?:\s|$)/;
+const REASON_SEPARATOR_RE = /--|(?<!\P{White_Space})-(?=\p{White_Space})/u;
+/** Oxlint reads the plugin of `eslint-plugin-unicorn/no-null` as `unicorn`. */
+const PLUGIN_PREFIX_RE = /^(?:eslint|oxlint)-plugin-/;
 
 type ExtractedComment = {
   readonly line: number;
@@ -272,14 +303,22 @@ const REGEX_PRECEDING_KEYWORDS = new Set([
   "else",
   "do",
 ]);
+/** What stands before a `{` that opens a block. After the other keywords above, and an operator, it opens an object. */
+const BLOCK_WORDS = new Set(["else", "do", "try", "finally"]);
+/** What stands before the `(` whose `)` a statement follows. */
+const HEAD_WORDS = new Set(["if", "while", "for", "with"]);
 
 const SPACE_RE = /\s+/y;
-const COMMENT_RE = /\/\/([^\n]*)|\/\*([\s\S]*?)(?:\*\/|$)/y;
+// JavaScript ends a line at each of the four.
+const COMMENT_RE = /\/\/([^\n\r\u2028\u2029]*)|\/\*([\s\S]*?)(?:\*\/|$)/y;
 // A string and a regex end at a line break, so an apostrophe in JSX text can't swallow the lines after it.
 const STRING_RE = /'(?:\\[\s\S]|[^\\\n'])*'?|"(?:\\[\s\S]|[^\\\n"])*"?/y;
 const REGEX_RE = /\/(?:\\[\s\S]|\[(?:\\[\s\S]|[^\\\n\]])*\]?|[^\\\n/[])*(?:\/[a-z]*)?/iy;
 const WORD_RE = /[a-z_$][\w$]*/iy;
 const NUMBER_RE = /\d[\w.]*/y;
+/** After a value these change nothing: `i++ / 2` and `a! / 2` divide. */
+const POSTFIX_RE = /\+\+|--|!(?!=)/y;
+const SPREAD_RE = /\{\s*\.\.\./y;
 /** The text of a template up to its end or to the next `${`. */
 const TEMPLATE_RE = /(?:\\[\s\S]|\$(?!\{)|[^\\$`])*(`|\$\{)?/y;
 
@@ -309,7 +348,7 @@ function endOfTag(content: string, at: number): number {
 /**
  * Where the code of an Astro file starts and ends: its frontmatter and its scripts, the parts that Oxlint lints. The
  * text around them is no code, and an `image/*` in it would open a comment that hides the scripts below:
- * https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/loader/partial_loader/astro.rs
+ * https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/loader/partial_loader/astro.rs
  */
 function astroCode(content: string): readonly (readonly [start: number, end: number])[] {
   const parts: [number, number][] = [];
@@ -340,18 +379,36 @@ function astroCode(content: string): readonly (readonly [start: number, end: num
   }
 }
 
+/** What opened a bracket. `unsure`: only a parser can tell whether a `{` opens a block or an object. */
+type Bracket = "head" | "group" | "template" | "block" | "object" | "unsure";
+
+type Reading = {
+  /** What a slash after the `}` of an unsure bracket starts. */
+  readonly unsureEnds: "a statement" | "a value";
+  /** Stop at the `</script>` that is code, and at none in a string or a comment. */
+  readonly inScript?: boolean;
+  readonly firstLine?: number;
+};
+
 /**
- * The comments of JS or TS code. Strings, regexes and templates are read as such, with the code inside a
- * template's `${...}`, so none of them can pass for a comment or hide one.
+ * The comments of JS or TS code. Strings, regexes and templates are read as such, with the code inside a template's
+ * `${...}`. This is no parser: a JSX text such as `it's` or `image/*` can still hide the comment after it. There,
+ * `coding-kit/disable-needs-reason` reports what this misses.
  */
-function extractComments(content: string, firstLine = 1): readonly ExtractedComment[] {
+function readComments(
+  content: string,
+  { unsureEnds, inScript = false, firstLine = 1 }: Reading,
+): readonly ExtractedComment[] {
   const comments: ExtractedComment[] = [];
-  /** The open braces inside each `${...}` that we are in. */
-  const depths: number[] = [];
+  const brackets: Bracket[] = [];
+  /** How many brackets are open around each function that is a value. A slash after its body divides. */
+  const values: number[] = [];
   let at = 0;
   let line = firstLine;
   let canStartRegex = true;
+  /** The last token: a word, `=>`, or its first character. */
   let previous = "";
+  let isHead = false;
 
   const take = (token: RegExp): RegExpExecArray | null => {
     token.lastIndex = at;
@@ -362,39 +419,119 @@ function extractComments(content: string, firstLine = 1): readonly ExtractedComm
     }
     return match;
   };
+  const opened = (): Bracket => {
+    SPREAD_RE.lastIndex = at - 1;
+    if (SPREAD_RE.test(content)) return "object";
+    if (previous === ")" && values.at(-1) === brackets.length) {
+      values.pop();
+      return "unsure";
+    }
+    if (["", ";", ")", "=>", "block"].includes(previous) || BLOCK_WORDS.has(previous)) return "block";
+    if (["{", ":", ">"].includes(previous)) return "unsure";
+    return canStartRegex ? "object" : "unsure";
+  };
+  /** Reads on from a backtick or from the `}` of a template. A backtick with no end is a character of a JSX text. */
+  const takeTemplate = (): void => {
+    const [start, startLine] = [at, line];
+    const end = take(TEMPLATE_RE)?.[1];
+    if (end === undefined) [at, line] = [start, startLine];
+    if (end === "${") brackets.push("template");
+    canStartRegex = end === "${";
+  };
+  const readWord = (word: string): string => {
+    const isName = previous === ".";
+    isHead = !isName && (HEAD_WORDS.has(word) || (isHead && word === "await"));
+    if (word === "function" && canStartRegex && !["", ";", "{", "}", ")", "block"].includes(previous)) {
+      values.push(brackets.length);
+    }
+    canStartRegex = !isName && REGEX_PRECEDING_KEYWORDS.has(word);
+    return isName ? "name" : word;
+  };
+  /** Returns `block` for the end of one, and the bracket otherwise. */
+  const takeBracket = (char: string): string => {
+    at += 1;
+    if (char === "{" || char === "(") {
+      const kind = isHead ? "head" : "group";
+      brackets.push(char === "{" ? opened() : kind);
+      canStartRegex = true;
+      return char;
+    }
+    const top = brackets.at(-1);
+    if (char === ")") {
+      if (top === "head" || top === "group") brackets.pop();
+      canStartRegex = top === "head";
+      return char;
+    }
+    // An apostrophe in a JSX text can take a `)` with it.
+    let bracket = brackets.pop();
+    while (bracket === "group" || bracket === "head") bracket = brackets.pop();
+    if (bracket === "template") {
+      takeTemplate();
+      return char;
+    }
+    const isBlock = bracket === "block" || (bracket !== "object" && unsureEnds === "a statement");
+    // `/>` ends a JSX tag.
+    canStartRegex = isBlock && !/^\s*\/>/.test(content.slice(at, at + 40));
+    return isBlock ? "block" : char;
+  };
 
   while (at < content.length) {
     if (take(SPACE_RE) !== null) continue;
     const startLine = line;
     const comment = take(COMMENT_RE);
     if (comment !== null) {
-      comments.push({ line: startLine, text: (comment[1] ?? comment[2] ?? "").trim() });
+      comments.push({ line: startLine, text: comment[1] ?? comment[2] ?? "" });
       continue;
     }
 
     const char = content[at] ?? "";
-    const depth = depths.at(-1);
+    let token = char;
     const word = take(WORD_RE)?.[0];
     if (word !== undefined) {
-      canStartRegex = REGEX_PRECEDING_KEYWORDS.has(word);
-    } else if (char === "`" || (char === "}" && depth === 0)) {
-      if (char === "}") depths.pop();
+      token = readWord(word);
+    } else if (char === "`") {
       at += 1;
-      canStartRegex = take(TEMPLATE_RE)?.[1] === "${";
-      if (canStartRegex) depths.push(0);
+      takeTemplate();
     } else if (take(STRING_RE) !== null || take(NUMBER_RE) !== null) {
       canStartRegex = false;
     } else if (canStartRegex && previous !== "<" && take(REGEX_RE) !== null) {
       canStartRegex = false;
+    } else if (inScript && content.startsWith("</script>", at)) {
+      break;
+    } else if (!canStartRegex && take(POSTFIX_RE) !== null) {
+      token = "postfix";
+    } else if ("{}()".includes(char)) {
+      token = takeBracket(char);
     } else {
-      if (depth !== undefined && char === "{") depths[depths.length - 1] = depth + 1;
-      if (depth !== undefined && char === "}") depths[depths.length - 1] = depth - 1;
-      canStartRegex = char === "}" ? depth !== undefined : char !== ")" && char !== "]";
+      if (char === ">" && previous === "=") token = "=>";
+      canStartRegex = char !== "]";
       at += 1;
     }
-    previous = char;
+    if (word === undefined) isHead = false;
+    previous = token;
   }
   return comments;
+}
+
+/** Reads each `}` that could end a block or an object as both, so that neither reading can hide a comment. */
+function extractComments(content: string, reading: Omit<Reading, "unsureEnds"> = {}): readonly ExtractedComment[] {
+  return [
+    ...readComments(content, { ...reading, unsureEnds: "a value" }),
+    ...readComments(content, { ...reading, unsureEnds: "a statement" }),
+  ];
+}
+
+/** Oxlint and a browser end a script at the first `</script>`, also one in a string. What follows is read as well. */
+function astroComments(content: string): readonly ExtractedComment[] {
+  return astroCode(content).flatMap(([start, end]) => {
+    const firstLine = content.slice(0, start).split("\n").length;
+    return [
+      ...extractComments(content.slice(start, end), { firstLine }),
+      ...(content.startsWith("</script>", end)
+        ? extractComments(content.slice(start), { firstLine, inScript: true })
+        : []),
+    ];
+  });
 }
 
 /**
@@ -402,39 +539,36 @@ function extractComments(content: string, firstLine = 1): readonly ExtractedComm
  * `coding-kit/disable-needs-reason`, and inline disables of locked security rules can never hide.
  */
 export function findDisallowedDisables(filePath: string, content: string): readonly string[] {
-  const findings: string[] = [];
-  const comments = filePath.endsWith(".astro")
-    ? astroCode(content).flatMap(([start, end]) =>
-        extractComments(content.slice(start, end), content.slice(0, start).split("\n").length),
-      )
-    : extractComments(content);
-  for (const comment of comments) {
-    // Oxlint uses Rust's `char::is_whitespace`, which includes U+0085 (NEL) unlike JS `\s`.
-    const text = comment.text.replaceAll("\u0085", " ").trim();
-    const match = DISABLE_DIRECTIVE_RE.exec(text);
+  const findings = new Map<string, number>();
+  for (const comment of filePath.endsWith(".astro") ? astroComments(content) : extractComments(content)) {
+    const match = DISABLE_DIRECTIVE_RE.exec(comment.text);
     if (match === null) continue;
-    const rest = (match[1] ?? "").trim();
-    const separator = REASON_SEPARATOR_RE.exec(rest);
-    const rulePart = (separator === null ? rest : rest.slice(0, separator.index)).trim();
-    const names = rulePart.split(/[\s,]+/).filter((part) => part.length > 0);
+    const [rulePart = ""] = (match[1] ?? "").split(REASON_SEPARATOR_RE, 1);
+    const names = rulePart
+      .split(/[\p{White_Space},]+/u)
+      .filter((part) => part.length > 0)
+      .map((name) => name.replace(PLUGIN_PREFIX_RE, ""));
     if (names.length === 0) {
-      findings.push(`${filePath}:${String(comment.line)}: blanket lint disable without explicit rule names`);
+      findings.set(
+        `${filePath}:${String(comment.line)}: blanket lint disable without explicit rule names`,
+        comment.line,
+      );
     } else {
       for (const locked of LOCKED_DISABLE_RULES) {
         if (names.includes(locked)) {
-          findings.push(`${filePath}:${String(comment.line)}: inline disable of locked rule ${locked}`);
+          findings.set(`${filePath}:${String(comment.line)}: inline disable of locked rule ${locked}`, comment.line);
         }
       }
     }
   }
-  return findings;
+  return [...findings].toSorted(([, a], [, b]) => a - b).map(([finding]) => finding);
 }
 
-function warnOnToolVersionDrift(quiet: boolean): void {
+export function warnOnToolVersionDrift(quiet: boolean, toolsFile = "tools/tools.tsv"): void {
   if (quiet) return;
   const sources: string[] = [];
-  if (existsSync("tools/tools.tsv")) {
-    sources.push(readFileSync("tools/tools.tsv", "utf8"));
+  if (existsSync(toolsFile)) {
+    sources.push(readFileSync(toolsFile, "utf8"));
   }
   const workflowFiles = gitLines(["ls-files", ".github/workflows/*.yml", ".github/workflows/*.yaml"]).lines;
   for (const wf of workflowFiles) {
@@ -627,13 +761,16 @@ async function runStep(step: Step, env: NodeJS.ProcessEnv, running: Set<ChildPro
 type RunOptions = {
   readonly quiet: boolean;
   readonly env: NodeJS.ProcessEnv;
+  /** How many steps run at once. */
   readonly limit?: number;
+  /** The steps that failed or were skipped for one that did. A step that needs one of them doesn't run, and joins them. */
+  readonly broken?: Map<string, "failed" | "didn't run">;
   readonly onFailure?: (name: string, code: number) => void;
 };
 
 /**
  * Runs the steps side by side, `limit` at a time, and prints each result in the order given. A step
- * with `after` waits for that step. Returns how many failed. A signal that ends this process first stops
+ * with `after` waits for that step, and is skipped when that one failed. Returns how many failed. A signal that ends this process first stops
  * every step that runs, with all that its tool started.
  */
 export async function runSteps(
@@ -642,6 +779,7 @@ export async function runSteps(
     quiet,
     env,
     onFailure,
+    broken = new Map(),
     limit = env["CI"] === undefined ? localGoPackages() : Math.max(2, Math.floor(availableParallelism() / 3)),
   }: RunOptions,
 ): Promise<number> {
@@ -658,10 +796,20 @@ export async function runSteps(
   const queue = steps.entries();
   const work = async (): Promise<void> => {
     for (const [index, step] of queue) {
-      await results[steps.findIndex(({ name }) => name === step.after)]?.promise;
+      for (const before of [step.after, step.waitsFor]) {
+        await results[steps.findIndex(({ name }) => name === before)]?.promise;
+      }
+      const why = step.after === undefined ? undefined : broken.get(step.after);
+      if (why !== undefined) {
+        broken.set(step.name, "didn't run");
+        const text = `skip  ${step.name}: nothing checked this, since ${step.after ?? ""} ${why}`;
+        results[index]?.resolve({ code: 0, show: true, text });
+        continue;
+      }
       const result = await runStep(step, env, running);
       // The signal ended this step, and the process is next: start no other, and call this one no failure.
       if (stopping) return;
+      if (result.code !== 0) broken.set(step.name, "failed");
       results[index]?.resolve(result);
     }
   };
@@ -705,10 +853,13 @@ export async function runSuiteSteps(
   }
 }
 
-/** Print one summary after both phases, in plan order even when steps finished out of order. */
+/**
+ * Runs the light steps, then the suites under the lock, and prints one summary after both, in plan order even when steps
+ * finished out of order. `suiteLimit` is for the suites alone, since each takes many cores and much memory.
+ */
 export async function runChecks(
   steps: readonly Step[],
-  options: RunOptions,
+  { suiteLimit, ...given }: RunOptions & { readonly suiteLimit?: number },
   disableViolations: readonly string[],
 ): Promise<number> {
   const failures: { name: string; code: number }[] = [];
@@ -722,11 +873,14 @@ export async function runChecks(
   }
   const locked = (step: Step): boolean => step.heavy === true || step.suite === true;
   const suite = steps.filter(locked);
+  const options: RunOptions = { ...given, onFailure, broken: new Map() };
   await runSteps(
     steps.filter((step) => !locked(step)),
-    { quiet: options.quiet, env: options.env, onFailure },
+    options,
   );
-  if (suite.length > 0) await runSuiteSteps(SUITE_LOCK, suite, { ...options, onFailure });
+  if (suite.length > 0) {
+    await runSuiteSteps(SUITE_LOCK, suite, suiteLimit === undefined ? options : { ...options, limit: suiteLimit });
+  }
   if (failures.length === 0) return 0;
   const total = steps.length + Number(disableViolations.length > 0);
   console.error(`\nverify: ${failures.length} of ${total} checks failed`);
@@ -740,40 +894,38 @@ export async function runChecks(
  * without `buf.yaml` has nothing to break (buf would read no `.proto` file there and fail). An unknown
  * base is passed on, so buf fails loudly on it.
  */
-export function bufSteps(baseRef: string, cwd: string = process.cwd()): Step[] {
+export function bufSteps(baseRef: string, cwd: string = process.cwd(), optional = false): Step[] {
+  const buf = { program: "buf", cwd, optional };
   const steps: Step[] = [
-    { name: "buf format", program: "buf", args: ["format", "--diff", "--exit-code"], cwd },
-    { name: "buf lint", program: "buf", args: ["lint"], cwd },
+    { ...buf, name: "buf format", args: ["format", "--diff", "--exit-code"] },
+    { ...buf, name: "buf lint", args: ["lint"] },
   ];
   const base = gitLines(["merge-base", baseRef, "HEAD"], cwd).lines[0];
   if (base !== undefined && !gitLines(["cat-file", "-e", `${base}:buf.yaml`], cwd).ok) {
     return steps;
   }
-  steps.push({
-    name: "buf breaking",
-    program: "buf",
-    args: ["breaking", "--against", `.git#ref=${base ?? baseRef}`],
-    cwd,
-  });
+  steps.push({ ...buf, name: "buf breaking", args: ["breaking", "--against", `.git#ref=${base ?? baseRef}`] });
   return steps;
 }
 
 /** Both tools fail when they find nothing to read. */
-function workflowSteps(matches: (re: RegExp) => boolean): readonly Step[] {
+function workflowSteps(matches: (re: RegExp) => boolean, optional: boolean): readonly Step[] {
   const steps: Step[] = [];
   if (hasYaml(".github/workflows") && matches(/^\.github\/workflows\//)) {
     steps.push({
       name: "actionlint",
       program: "actionlint",
+      optional,
       args: [],
     });
   }
   const hasDependabot = existsSync(".github/dependabot.yml") || existsSync(".github/dependabot.yaml");
   if ((hasYaml(".github/workflows") || hasYaml(".github/actions") || hasDependabot) && matches(/^\.github\//)) {
+    const zizmorConfig = [".github/zizmor.yml", "zizmor.yml"].find((file) => existsSync(file));
     const args = [
       "--offline",
       "--persona=auditor",
-      ...(existsSync("zizmor.yml") ? ["--config", "zizmor.yml"] : []),
+      ...(zizmorConfig !== undefined ? ["--config", zizmorConfig] : []),
       "--strict-collection",
       "--no-ignores",
     ];
@@ -783,11 +935,225 @@ function workflowSteps(matches: (re: RegExp) => boolean): readonly Step[] {
     const filtered = `zizmor "$@" --no-exit-codes --format=json .github | node ${filter} --zizmor`;
     steps.push(
       existsSync(filter)
-        ? { name: "zizmor", program: "sh", needs: "zizmor", args: ["-c", filtered, "sh", ...args] }
-        : { name: "zizmor", program: "zizmor", args: [...args, "--min-severity=medium", ".github"] },
+        ? { name: "zizmor", program: "sh", needs: "zizmor", optional, args: ["-c", filtered, "sh", ...args] }
+        : { name: "zizmor", program: "zizmor", optional, args: [...args, "--min-severity=medium", ".github"] },
     );
   }
   return steps;
+}
+
+const DOCKERFILE_BASE_RE =
+  /^(?:(?:Dockerfile|Containerfile)(?:\..+)?|.+\.(?:Dockerfile|dockerfile|Containerfile|containerfile))$/;
+const DOCKERFILE_NON_IMAGE_EXT_RE = /\.(?:dockerignore|j2|jinja|tmpl|tpl|template|example|sample|md|txt)$/i;
+const DOCKERFILE_STAGE_RE = /^\s*FROM\s+(?:--\S+\s+)*\S+\s+AS\s+([\w.-]+)(?:\s|$)/i;
+const COMPOSE_BASE_RE = /^(?:docker-)?compose(?:[.-][\w.-]+)?\.ya?ml$/;
+const DOCKERFILE_GLOBS = [
+  "Dockerfile",
+  "*/Dockerfile",
+  "Dockerfile.*",
+  "*/Dockerfile.*",
+  "Containerfile",
+  "*/Containerfile",
+  "Containerfile.*",
+  "*/Containerfile.*",
+  "*.Dockerfile",
+  "*.dockerfile",
+  "*.Containerfile",
+  "*.containerfile",
+] as const;
+const COMPOSE_GLOBS = [
+  "compose.yml",
+  "*/compose.yml",
+  "compose.yaml",
+  "*/compose.yaml",
+  "compose[.-]*.yml",
+  "*/compose[.-]*.yml",
+  "compose[.-]*.yaml",
+  "*/compose[.-]*.yaml",
+  "docker-compose.yml",
+  "*/docker-compose.yml",
+  "docker-compose.yaml",
+  "*/docker-compose.yaml",
+  "docker-compose[.-]*.yml",
+  "*/docker-compose[.-]*.yml",
+  "docker-compose[.-]*.yaml",
+  "*/docker-compose[.-]*.yaml",
+] as const;
+const HADOLINT_CONFIGS = [".hadolint.yaml", ".hadolint.yml"] as const;
+const HADOLINT_CONFIG_RE = /^\.hadolint\.ya?ml$/;
+const HADOLINT_KEY_RE = /^[\s{]*["']?([A-Za-z0-9_-]+)["']?\s*:(.*)$/;
+const HADOLINT_INLINE_IGNORED_RE = /(?:^|[{,\s])["']?ignored["']?\s*:\s*\[([^\]]*)\]/;
+const HADOLINT_SPLIT_RE = /\bDL300[267]\b/;
+
+function isDockerfile(file: string): boolean {
+  const base = path.basename(file);
+  return DOCKERFILE_BASE_RE.test(base) && !DOCKERFILE_NON_IMAGE_EXT_RE.test(base);
+}
+
+function isComposeFile(file: string): boolean {
+  return COMPOSE_BASE_RE.test(path.basename(file));
+}
+
+function dockerfileStages(file: string): ReadonlySet<string> {
+  const stages = new Set<string>();
+  const normalized = readFileSync(file, "utf8").replaceAll(/\\\r?\n/g, " ");
+  for (const line of normalized.split(/\r?\n/)) {
+    const match = DOCKERFILE_STAGE_RE.exec(line);
+    if (match?.[1] !== undefined) stages.add(match[1].toLowerCase());
+  }
+  return stages;
+}
+
+function hadolintConfigDisablesSplitRules(configPath: string): boolean {
+  let inIgnored = false;
+  for (const raw of readFileSync(configPath, "utf8").split(/\r?\n/)) {
+    const line = raw.replace(/#.*$/, "");
+    const inline = HADOLINT_INLINE_IGNORED_RE.exec(line);
+    if (inline !== null) {
+      if (HADOLINT_SPLIT_RE.test(inline[1] ?? "")) return true;
+      inIgnored = false;
+      continue;
+    }
+    const match = HADOLINT_KEY_RE.exec(line);
+    if (match !== null) {
+      inIgnored = match[1] === "ignored";
+      if (inIgnored && HADOLINT_SPLIT_RE.test(match[2] ?? "")) return true;
+    } else if (inIgnored && HADOLINT_SPLIT_RE.test(line)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function parseDockerArgs(args: readonly string[]): {
+  readonly targets: readonly string[];
+  readonly flags: readonly string[];
+  readonly files: readonly string[];
+} {
+  const targets: string[] = [];
+  const flags: string[] = [];
+  const files: string[] = [];
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i] ?? "";
+    const stage = args[i + 1];
+    if (arg === "--target" && stage !== undefined) {
+      targets.push(stage);
+      i += 1;
+    } else {
+      (arg.startsWith("-") ? flags : files).push(arg);
+    }
+  }
+  return { targets, flags, files };
+}
+
+function safePathArg(file: string): string {
+  return file.startsWith("-") ? `./${file}` : file;
+}
+
+/**
+ * Runs the Docker check on every Dockerfile and Compose file, unless `more` names files. `check-docker.ts` wants each
+ * `--target` in every Dockerfile it gets, so those with the same named stages share a run. A stage that no Dockerfile
+ * has goes to all of them, and fails.
+ */
+function dockerCheckSteps(step: Step, more: readonly string[]): readonly Step[] {
+  const { targets, flags, files } = parseDockerArgs(more);
+  if (files.length > 0) return [{ ...step, args: [...step.args, ...more] }];
+  const dockerfiles = repoFiles(...DOCKERFILE_GLOBS).filter(isDockerfile);
+  const composeFiles = repoFiles(...COMPOSE_GLOBS).filter(isComposeFile);
+  const stages = new Map(targets.length > 0 ? dockerfiles.map((file) => [file, dockerfileStages(file)]) : []);
+  const has = (file: string, target: string): boolean => stages.get(file)?.has(target.toLowerCase()) === true;
+  const missing = targets.some((target) => !dockerfiles.some((file) => has(file, target)));
+  const runs = new Map<string, { readonly targets: readonly string[]; readonly files: string[] }>();
+  for (const file of dockerfiles) {
+    const own = missing ? targets : targets.filter((target) => has(file, target));
+    const run = runs.get(own.join(" ")) ?? { targets: own, files: [] };
+    run.files.push(file);
+    runs.set(own.join(" "), run);
+  }
+  if (runs.size === 0) runs.set("", { targets, files: [] });
+  return [...runs.values()].map((run, i) => ({
+    ...step,
+    args: [
+      ...step.args,
+      ...flags,
+      ...run.targets.flatMap((target) => ["--target", target]),
+      ...[...run.files, ...(i === 0 ? composeFiles : [])].map(safePathArg),
+    ],
+  }));
+}
+
+/** Pairs `hadolint` with `scripts/check-docker.ts` so `.hadolint.yaml` cannot silently drop DL3002/DL3006/DL3007. */
+function dockerSteps(files: readonly string[], runFull: boolean, optional: boolean): readonly Step[] {
+  const scriptTouched = files.includes("scripts/check-docker.ts");
+  const fullScan = runFull || scriptTouched || files.some((file) => HADOLINT_CONFIG_RE.test(file));
+  const dockerfiles = fullScan
+    ? repoFiles(...DOCKERFILE_GLOBS).filter(isDockerfile)
+    : files.filter((file) => isDockerfile(file) && existsSync(file));
+  const composeFiles = fullScan
+    ? repoFiles(...COMPOSE_GLOBS).filter(isComposeFile)
+    : files.filter((file) => isComposeFile(file) && existsSync(file));
+  const config = HADOLINT_CONFIGS.find((file) => existsSync(file));
+  const steps: Step[] = [];
+  if (dockerfiles.length > 0) {
+    steps.push({
+      name: "hadolint",
+      program: "hadolint",
+      optional,
+      args: ["--disable-ignore-pragma", ...(config !== undefined ? ["--config", config] : []), "--", ...dockerfiles],
+    });
+  }
+  const splitDisabled = config !== undefined && hadolintConfigDisablesSplitRules(config);
+  if (
+    !existsSync("scripts/check-docker.ts") &&
+    (dockerfiles.length > 0 || composeFiles.length > 0) &&
+    (splitDisabled || (scriptTouched && !optional))
+  ) {
+    const message = splitDisabled
+      ? `${config} turns off DL3002/DL3006/DL3007 for scripts/check-docker.ts, which is missing; copy kits/docker/scripts/check-docker.ts`
+      : "scripts/check-docker.ts was deleted while Docker or Compose files exist; restore it from kits/docker/scripts/check-docker.ts";
+    steps.push({
+      name: "docker",
+      program: "node",
+      args: ["-e", `console.error(${JSON.stringify(message)}); process.exit(1);`],
+    });
+  }
+  return steps;
+}
+
+const TF_GLOBS = [
+  "*.tf",
+  "*.tf.json",
+  "*.tfvars",
+  "*.tfvars.json",
+  "*.tftest.hcl",
+  "*.tofu",
+  "*.tofu.json",
+  "*.tofutest.hcl",
+] as const;
+const TF_TRIGGER_RE =
+  /(?:^|\/)\.tflint\.hcl$|\.(?:tf(?:\.json)?|tfvars(?:\.json)?|tftest\.hcl|tofu(?:\.json)?|tofutest\.hcl)$/;
+
+/** Pairs `<engine> fmt` and `tflint` with `scripts/check-terraform.ts`; passes an absolute config path for `--recursive`. */
+function terraformSteps(matches: (re: RegExp) => boolean, optional: boolean): readonly Step[] {
+  if (!matches(TF_TRIGGER_RE) || repoFiles(...TF_GLOBS).length === 0) {
+    return [];
+  }
+  const engine = process.env["TF_ENGINE"] ?? "terraform";
+  const tflintArgs = ["--recursive", ...(existsSync(".tflint.hcl") ? ["--config", path.resolve(".tflint.hcl")] : [])];
+  return [
+    {
+      name: `${engine} fmt`,
+      program: engine,
+      optional,
+      args: ["fmt", "-check", "-recursive", "-diff"],
+    },
+    {
+      name: "tflint",
+      program: "tflint",
+      optional,
+      args: tflintArgs,
+    },
+  ];
 }
 
 /** The checks of the other kits that the project copied, each with the words of `CHECK_<NAME>_ARGS` as its arguments. */
@@ -802,20 +1168,24 @@ function kitChecks(optional: boolean): Step[] {
       args: ["scripts/check-terraform.ts", `--engine=${process.env["TF_ENGINE"] ?? "terraform"}`],
     },
     { name: "deps", program: "node", args: ["scripts/check-deps.ts"] },
+    { name: "mcp", program: "node", args: ["scripts/check-mcp.ts"] },
+    { name: "shape", program: "node", args: ["scripts/code-shape.ts"] },
+    { name: "drift", program: "node", args: ["scripts/check-drift.ts"] },
   ];
   return checks
-    .filter(({ args: [file = ""] }) => existsSync(file))
-    .map((step) => {
-      const more = process.env[`CHECK_${step.name.toUpperCase()}_ARGS`] ?? "";
-      return { ...step, args: [...step.args, ...more.split(/\s+/).filter(Boolean)] };
+    // Without its script the drift check would pass, so its manifest alone runs it too, and it fails.
+    .filter(({ name, args: [file = ""] }) => existsSync(file) || (name === "drift" && existsSync(".coding-kit.json")))
+    .flatMap((step) => {
+      const more = (process.env[`CHECK_${step.name.toUpperCase()}_ARGS`] ?? "").split(/\s+/).filter(Boolean);
+      return step.name === "docker" ? dockerCheckSteps(step, more) : [{ ...step, args: [...step.args, ...more] }];
     });
 }
 
 function buildSteps(options: VerifyOptions, files: readonly string[], runFull: boolean): readonly Step[] {
   const matches = (re: RegExp): boolean => runFull || files.some((file) => re.test(file));
-  /** The files a tool reads: every tracked one of `globs` in a full run, and the changed ones that match `re` otherwise. */
+  /** The files a tool reads, those that match `re`: every one of `globs` in a full run, and the changed ones otherwise. */
   const select = (re: RegExp, ...globs: readonly string[]): readonly string[] =>
-    (runFull ? trackedFiles(...globs) : files.filter((file) => re.test(file))).filter((file) => existsSync(file));
+    (runFull ? repoFiles(...globs) : files).filter((file) => re.test(file) && existsSync(file));
 
   const steps: Step[] = [];
   // A laptop may lack one of these tools. CI and a full run may not: they decide what merges.
@@ -853,12 +1223,14 @@ function buildSteps(options: VerifyOptions, files: readonly string[], runFull: b
     steps.push({
       name: "diff integrity",
       program: "node",
-      args: ["scripts/check-diff-integrity.ts", options.baseRef],
+      args: ["scripts/check-diff-integrity.ts", ...(runFull ? ["--full"] : []), options.baseRef],
       speaks: true,
     });
   }
 
   steps.push(...kitChecks(optional));
+  steps.push(...dockerSteps(files, runFull, optional));
+  steps.push(...terraformSteps(matches, optional));
 
   const mdFiles = select(/\.md$/, "*.md");
   if (mdFiles.length > 0) {
@@ -870,7 +1242,11 @@ function buildSteps(options: VerifyOptions, files: readonly string[], runFull: b
     });
   }
 
-  const proseFiles = select(/\.(?:md|mdx|txt)$/, "*.md", "*.mdx", "*.txt");
+  // The words that typos.toml allows count in the files that nobody changed, too.
+  const proseRe = /\.(?:md|mdx|txt)$/;
+  const proseFiles = files.includes("typos.toml")
+    ? repoFiles("*.md", "*.mdx", "*.txt")
+    : select(proseRe, "*.md", "*.mdx", "*.txt");
   if (proseFiles.length > 0) {
     steps.push({
       name: "typos",
@@ -880,23 +1256,26 @@ function buildSteps(options: VerifyOptions, files: readonly string[], runFull: b
     });
   }
 
-  const shFiles = select(/(?:^\.githooks\/|\.(?:sh|bash)$)/, "*.sh", "*.bash", ".githooks/*");
+  // A Git hook has no extension. A folder of hooks can hold their tests too.
+  const shFiles = select(/(?:^\.githooks\/[^/.]+$|\.(?:sh|bash)$)/, "*.sh", "*.bash", ".githooks/*");
   if (shFiles.length > 0) {
     steps.push(
       {
         name: "shellcheck",
         program: "shellcheck",
+        optional,
         args: ["--norc", "--color=never", ...shFiles],
       },
       {
         name: "shfmt",
         program: "shfmt",
+        optional,
         args: ["-d", ...shFiles],
       },
     );
   }
 
-  steps.push(...workflowSteps(matches));
+  steps.push(...workflowSteps(matches, optional));
 
   // The coding-kit package's Opengrep taint rules (SSRF, path traversal). A full run follows request
   // input across files; a diff-aware run reads each changed file on its own, and --force-exclude
@@ -915,7 +1294,7 @@ function buildSteps(options: VerifyOptions, files: readonly string[], runFull: b
   }
 
   if (existsSync("buf.yaml") && matches(/(?:\.proto|(?:^|\/)buf\.(?:yaml|lock))$/)) {
-    steps.push(...bufSteps(options.baseRef));
+    steps.push(...bufSteps(options.baseRef, process.cwd(), optional));
   }
 
   if (existsSync("turbo.json") && matches(SCRIPT_INPUT_RE)) {
@@ -973,7 +1352,7 @@ function buildSteps(options: VerifyOptions, files: readonly string[], runFull: b
     const pnpm = phase.filter(({ program }) => program === "pnpm");
     return phase.map((step) => {
       const before = pnpm[pnpm.indexOf(step) - 1];
-      return before === undefined ? step : { ...step, after: before.name };
+      return before === undefined ? step : { ...step, waitsFor: before.name };
     });
   };
   return [...chainPnpm(steps.filter((step) => !isLocked(step))), ...chainPnpm(steps.filter(isLocked))];
@@ -986,17 +1365,9 @@ async function main(): Promise<void> {
     ? { fallbackFull: true, files: [] as readonly string[] }
     : detectChangedFiles(options.baseRef);
   const runFull = detected.fallbackFull || (process.env["CI"] !== undefined && detected.files.length === 0);
-  const scripts = (
-    runFull
-      ? [
-          ...new Set([
-            ...trackedFiles("*.ts", "*.tsx", "*.js", "*.jsx", "*.mts", "*.mjs", "*.cts", "*.cjs", "*.astro"),
-            ...trackedFiles("--others", "--exclude-standard").filter((file) => DISABLE_SCAN_RE.test(file)),
-          ]),
-        ]
-      : detected.files.filter((file) => DISABLE_SCAN_RE.test(file))
-  ).filter((file) => existsSync(file));
-  const disableViolations = scripts.flatMap((file) => findDisallowedDisables(file, readFileSync(file, "utf8")));
+  const disableViolations = disableScanFiles(runFull ? repoFiles() : detected.files).flatMap((file) =>
+    findDisallowedDisables(file, readFileSync(file, "utf8")),
+  );
   const stepEnv = buildStepEnv(process.env, options);
   const allSteps = buildSteps(options, detected.files, runFull).filter(
     (step) => !(options.fast && step.heavy === true),
@@ -1009,7 +1380,7 @@ async function main(): Promise<void> {
   }
   process.exitCode = await runChecks(
     selection.matched,
-    { quiet: options.quiet, env: stepEnv, limit: 1 },
+    { quiet: options.quiet, env: stepEnv, suiteLimit: suiteStepLimit() },
     disableViolations,
   );
 }

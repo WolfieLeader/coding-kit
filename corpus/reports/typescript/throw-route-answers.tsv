@@ -1,0 +1,1 @@
+real	directus-labs/agency-os/nuxt/layers/portal/server/api/stripe/webhooks.post.ts:33:3	nothing throws the error, so a failed event is answered as a success

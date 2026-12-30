@@ -52,4 +52,4 @@ const files = unzipSync(upload, { filter: (file) => file.originalSize <= MAX_BYT
 
 ## Details
 
-Require finite `maxOutputLength` on `node:zlib` buffer decompression calls (streams need a byte-counting Transform right after them: `createWriteStream`, `res` and `reply` don't count), an `out` buffer on `fflate` calls or a `filter` on its `unzip`, and `readMaxBytes` on Connect servers (default ~4 GiB per message). Data that is written in the code passes.
+Require finite `maxOutputLength` on `node:zlib` buffer decompression calls (streams need a byte-counting Transform right after them: `createWriteStream`, `res` and `reply` don't count), an `out` buffer on `fflate` calls or a `filter` on its `unzip`, and `readMaxBytes` on Connect servers (default ~4 GiB per message). `new zlib.Gunzip()` counts as `createGunzip()`. `new Gunzip(…)` of `fflate` needs a function that counts the bytes and throws. `Bun.gunzipSync`, `Bun.inflateSync` and `Bun.zstdDecompress` have no limit at all: use the ones of `node:zlib`. A `TextDecoderStream` after a `DecompressionStream` limits nothing. Data that is written in the code passes.

@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 const SAFE_READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const RETRYABLE_READ_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
 const SENSITIVE_HEADER_RE =
@@ -173,7 +171,7 @@ export function createHttpClient(defaults: HttpClientOptions = {}) {
       const method = (init.method ?? "GET").toUpperCase();
       const timeoutMs = init.timeoutMs ?? defaultTimeoutMs;
       const headers = new Headers(init.headers);
-      const requestId = headers.get("x-client-request-id") ?? init.requestId ?? randomUUID();
+      const requestId = headers.get("x-client-request-id") ?? init.requestId ?? crypto.randomUUID();
       if (!headers.has("x-client-request-id")) {
         headers.set("x-client-request-id", requestId);
       }

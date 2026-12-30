@@ -180,10 +180,10 @@ checks:
         [externalErrorReassign]
   gosec:
     - state: on
-      why: "Unsafe calls, servers without timeouts, URL path traversal, and contexts that are dropped."
+      why: "Unsafe calls, servers without timeouts, archives unpacked with no limit, URL path traversal, and contexts that are dropped."
       checks:
-        [G102, G103, G106, G107, G108, G109, G110, G111, G112, G113, G114, G117, G118, G119,
-         G120, G121, G122, G123, G124, G125]
+        [G102, G103, G106, G107, G108, G109, G110, G111, G112, G113, G114, G117, G118,
+         G119, G121, G122, G123, G124, G125]
     - state: on
       why: "Injection: SQL built from strings, templates fed unescaped data, commands built from input."
       checks:
@@ -216,6 +216,10 @@ checks:
       why: "errcheck owns unchecked errors, with the kit's one list of calls whose error may be dropped."
       checks:
         [G104]
+    - state: off
+      why: "boundedio, of the kit's analyzers, owns a body that is read with no limit. It also knows http.MaxBytesHandler, io.ReadAll, encoding/json/v2 and FormFile."
+      checks:
+        [G120]
     - state: off
       why: "bidichk owns bidirectional control characters."
       checks:

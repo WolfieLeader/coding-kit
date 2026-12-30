@@ -12,11 +12,14 @@ export const FILE_WARN = 800;
 export const FILE_FAIL = 1500;
 export const TEST_WARN = 1000;
 
-const SOURCE_RE = /\.(?:[cm]?tsx?|go|rs)$/;
+const SOURCE_RE = /\.(?:[cm]?[jt]sx?|go|rs|py)$/;
 const SKIPPED_RE =
-  /(?:^|\/)(?:node_modules|vendor|third_party|target|dist|build|out|generated|__generated__|gen|fixtures?)\/|\.d\.ts$|\.(?:generated|gen|g|pb)\.(?:[cm]?tsx?|go|rs)$/;
+  /(?:^|\/)(?:node_modules|vendor|third_party|generated|__generated__|gen|fixtures?)\/|\.d\.[cm]?ts$|\.(?:generated|gen|g|pb|min)\.(?:[cm]?[jt]sx?|go|rs|py)$/;
+/** What a build writes, at the root or in a package. `src/out/` and `internal/build/` are source. */
+const BUILT_RE =
+  /^(?:(?:apps|packages|services|crates|libs|kits|examples|tools)\/(?:@[^/]+\/)?[^/]+\/)?(?:target|dist|build|out)\//;
 const TEST_RE =
-  /(?:^|\/)(?:tests?|benches|e2e|__tests__)\/|(?:^|\/)tests?\.(?:rs|go)$|_test\.go$|\.(?:test|spec)\.[cm]?tsx?$/;
+  /(?:^|\/)(?:tests?|benches|e2e|__tests__)\/|(?:^|\/)tests?\.(?:rs|go)$|_test\.(?:go|rs|py)$|(?:^|\/)test_[^/]+\.py$|\.(?:test|spec|e2e)\.[cm]?[jt]sx?$/;
 
 export interface Offender {
   readonly path: string;
@@ -32,7 +35,7 @@ export interface ShapeReport {
 }
 
 export function isSourceFile(filePath: string): boolean {
-  return SOURCE_RE.test(filePath) && !SKIPPED_RE.test(filePath);
+  return SOURCE_RE.test(filePath) && !SKIPPED_RE.test(filePath) && !BUILT_RE.test(filePath);
 }
 
 export function isTestFile(filePath: string): boolean {
@@ -136,7 +139,7 @@ function runCli(): void {
   const allowRaise = args.has("--allow-raise");
   const excFile = "scripts/file-size-exceptions.txt";
 
-  const listed = spawnSync("git", ["ls-files", "-z"], {
+  const listed = spawnSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
     encoding: "utf8",
     maxBuffer: 256 * 1024 * 1024,
   });

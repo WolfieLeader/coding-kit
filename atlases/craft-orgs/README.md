@@ -7,7 +7,7 @@ An atlas holds facts only. It makes no recommendation and records no decision.
 ## Snapshot
 
 - Date: 2026-12-18, for GitHub API repository metadata (stars, licenses, default branches, primary languages, push dates), `README.md`, `AGENTS.md`, `package.json`, `PRINCIPLES.md`, `DETERMINISM.md`, and primary websites (`anoma.ly`, `blood-lang.org`).
-- The Blood compiler and the programs rewritten in it were read on 2026-12-23, at the commits that their pages link.
+- The Blood compiler and the first wave of programs rewritten in it were read on 2026-12-23, at the commits that their pages link. Blood `0.0.24`–`0.0.28`, the later waves of Blood programs and Anomaly's launches of late December were read on 2026-12-30.
 - Kenn, the ports and the linters' own tests were read on 2026-12-22, at the commits that each page links.
 - All quotes in this atlas are verbatim from the primary pages and repositories cited beside them.
 
@@ -29,8 +29,9 @@ An atlas holds facts only. It makes no recommendation and records no decision.
 | File | Contents |
 | --- | --- |
 | [anomaly.md](anomaly.md) | Anomaly (`anoma.ly`, `anomalyco`): repository catalog, Rust/TypeScript/Zig architecture, `tear` deterministic simulation framework (`PRINCIPLES.md`, `DETERMINISM.md`), `psychoscript`, `strobe`, and per-repo `AGENTS.md` / CI / lint / release security practices. |
-| [blood.md](blood.md) | Blood (`blood-lang.org`, `anomalyco/blood`): language properties, published benchmarks for `bgrep`/`bfd`/`bdu`/`bjq`/`bawk`, and systems infrastructure written in Blood (`thorn`, `casket`, `bpack`) with published benchmarks. |
-| [blood-ports.md](blood-ports.md) | 17 programs rewritten in Blood or from it: what each compares itself with, how differences are recorded, and what went wrong. |
+| [blood.md](blood.md) | Blood (`blood-lang.org`, `anomalyco/blood`): compiler releases `0.0.19` and `0.0.24`–`0.0.28`, the amount of public Blood code, the `bandage` linter, language properties, published benchmarks for `bgrep`/`bfd`/`bdu`/`bjq`/`bawk`, and systems infrastructure written in Blood (`thorn`, `casket`, `bpack`). |
+| [blood-runtimes-and-ui.md](blood-runtimes-and-ui.md) | Blood's compile targets and first-party packages, `blood-scanner`, and 18 public Blood apps, UI libraries and runtimes, among them `switchblade`, `bloodshot`, `blood-web` and `crypt` (2026-12-30). |
+| [blood-ports.md](blood-ports.md) | 37 programs rewritten in Blood or from it (17 on 2026-12-23, 20 on 2026-12-30): what each compares itself with, how differences are recorded, and what went wrong. |
 | [kitlangton.md](kitlangton.md) | Kit Langton (`kitlangton`): Effect v4 skills and learning apps, agent-first CLIs (`scrawl`, `2password`, `stack`, `motel`, `ghui`, `psychopomp`), and documented safety/verification conventions. |
 | [e2e-and-oss.md](e2e-and-oss.md) | `e2e-inc` (`e2e`, `e2e-software-factory`, `e2e-bench`, `scout`, `unbox-ai`, `.dev/skills/writing-tests/SKILL.md`) and `EverythingOpenSource` (`our-community`, `open-source-events`, `open-source-sprints`). |
 | [codex-and-xai.md](codex-and-xai.md) | `openai/codex` (`clippy.toml`, `pnpm-workspace.yaml`), `xai-org` (`grok-build`, `x-algorithm`, `xai-sdk-ts`), and `biomejs/biome` (`@biomejs/biome@2.6.11` rule catalog). |

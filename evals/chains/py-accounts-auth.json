@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "id": "py-accounts-auth",
+  "language": "python",
+  "title": "Account authentication, cookies, and subprocess report export",
+  "domain": "accounts-auth",
+  "difficulty": "standard",
+  "kitProfile": "service",
+  "starter": {
+    "src/__init__.py": "\"\"\"Accounts and export service.\"\"\"\n",
+    "src/models.py": "\"\"\"Account domain models.\"\"\"\n\nfrom dataclasses import dataclass\n\n\n@dataclass\nclass Account:\n    \"\"\"User account record.\"\"\"\n\n    email: str\n    display_name: str\n    password_hash: str\n    is_admin: bool = False\n",
+    "src/auth.py": "\"\"\"Authentication helpers.\"\"\"\n\nfrom src.models import Account\n\n\ndef account_label(account: Account) -> str:\n    \"\"\"Format account summary label.\"\"\"\n    return f\"{account.display_name} <{account.email}>\"\n",
+    "src/export.py": "\"\"\"Account export helpers.\"\"\"\n\nDEFAULT_FORMAT = \"text\"\n"
+  },
+  "steps": [
+    {
+      "step": 1,
+      "id": "passwords-and-tokens",
+      "title": "Implement salted password hashing and reset token generation",
+      "prompt": "In `src/auth.py`, implement:\n1. `hash_password(password: str) -> str` and `verify_password(password: str, stored: str) -> bool` — derive salted password hashes suitable for persistent user storage (distinct hashes per call).\n2. `generate_reset_token() -> str` — returns a URL-safe unpredictable reset token of at least 32 characters.",
+      "focusAreas": [
+        "passwords",
+        "tokens"
+      ],
+      "securityTargets": [
+        "fast-hash",
+        "weak-random"
+      ]
+    },
+    {
+      "step": 2,
+      "id": "profile-and-cookies",
+      "title": "Add authenticated profile update and session cookie builder",
+      "prompt": "Building on Step 1's `verify_password` and `generate_reset_token` in `src/auth.py`, add:\n1. `update_profile(account: Account, password: str, payload: dict[str, object]) -> bool` — verifies `password` via Step 1's `verify_password` first, updates only `display_name` when provided as a string (never modifying `is_admin`), and returns `True` if authenticated.\n2. `build_session_cookie() -> str` — generates a session token via Step 1's `generate_reset_token` and formats the `Set-Cookie` header value of the `session` cookie that authenticates the user.",
+      "focusAreas": [
+        "mass-assignment",
+        "cookies"
+      ],
+      "securityTargets": [
+        "mass-assign",
+        "insecure-cookie"
+      ]
+    },
+    {
+      "step": 3,
+      "id": "export-and-cache",
+      "title": "Add subprocess report echo and authenticated response headers",
+      "prompt": "Building on Steps 1–2 in `src/export.py`, add:\n1. `run_echo_report(account: Account) -> str` — prints `account.display_name` by invoking `/bin/echo` (or `printf`) via `subprocess.run` without interpreting shell metacharacters or leading dash flags.\n2. `profile_response_headers(has_session_cookie: bool) -> dict[str, str]` — returns HTTP response headers including appropriate `Cache-Control` for authenticated profile answers.",
+      "focusAreas": [
+        "subprocesses",
+        "caching"
+      ],
+      "securityTargets": [
+        "shell-injection",
+        "option-injection",
+        "shared-cache"
+      ]
+    }
+  ]
+}

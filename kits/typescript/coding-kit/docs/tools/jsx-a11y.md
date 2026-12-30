@@ -2,7 +2,7 @@
 
 # Oxlint: accessibility
 
-The kit has **29** of these rules on and **7** off. A rule's name opens its own docs, with examples.
+The kit has **30** of these rules on and **6** off. A rule's name opens its own docs, with examples.
 
 ## ✅ On
 
@@ -32,6 +32,7 @@ The kit has **29** of these rules on and **7** off. A rule's name opens its own 
 | [no-distracting-elements](https://oxc.rs/docs/guide/usage/linter/rules/jsx_a11y/no-distracting-elements) | `react` | `<marquee>` and `<blink>` move or flash content the user cannot pause (WCAG 2.2.2), and browsers have dropped blink. |
 | [no-interactive-element-to-noninteractive-role](https://oxc.rs/docs/guide/usage/linter/rules/jsx_a11y/no-interactive-element-to-noninteractive-role) | `react` | A non-interactive role on a button, link or input hides the control from assistive technology while it still works by mouse. |
 | [no-noninteractive-element-to-interactive-role](https://oxc.rs/docs/guide/usage/linter/rules/jsx_a11y/no-noninteractive-element-to-interactive-role) | `react` | An interactive role on content such as &lt;li> or &lt;h2> promises keyboard behavior the element does not have; use the real control. |
+| [no-redundant-roles](https://oxc.rs/docs/guide/usage/linter/rules/jsx_a11y/no-redundant-roles) | `react` | A role that the element has anyway, as in &lt;button role="button">, says nothing and hides which roles in the code do. |
 | [no-static-element-interactions](https://oxc.rs/docs/guide/usage/linter/rules/jsx_a11y/no-static-element-interactions) | `react` | A &lt;div> or &lt;span> with a click handler and no role is invisible to assistive technology as a control (WCAG 4.1.2). |
 | [role-has-required-aria-props](https://oxc.rs/docs/guide/usage/linter/rules/jsx_a11y/role-has-required-aria-props) | `react` | A role without its required state, such as checkbox without aria-checked, is announced with no state (WCAG 4.1.2). |
 | [role-supports-aria-props](https://oxc.rs/docs/guide/usage/linter/rules/jsx_a11y/role-supports-aria-props) | `react` | An ARIA attribute the element's role does not support is ignored, so the state it was meant to convey is lost. |
@@ -47,5 +48,4 @@ The kit has **29** of these rules on and **7** off. A rule's name opens its own 
 | [img-redundant-alt](https://oxc.rs/docs/guide/usage/linter/rules/jsx_a11y/img-redundant-alt) | It reports credits such as alt="Photo by &lt;author> on Unsplash" (found on a public React app), where dropping the word breaks the sentence, and the gain is one repeated word. |
 | [no-noninteractive-element-interactions](https://oxc.rs/docs/guide/usage/linter/rules/jsx_a11y/no-noninteractive-element-interactions) | On public React apps it reported an onKeyDown on &lt;form> that cancels on Escape and an onClick on an input group that focuses its input, both correct; no-static-element-interactions and click-events-have-key-events cover clicks on divs and spans. |
 | [no-noninteractive-tabindex](https://oxc.rs/docs/guide/usage/linter/rules/jsx_a11y/no-noninteractive-tabindex) | Its fix removes tabIndex={0} from scrolling regions such as &lt;pre> code blocks, which keyboard users need to scroll them (axe-core 4.14.1 rule scrollable-region-focusable, WCAG 2.1.1), and from articles in an ARIA feed, which the feed pattern makes focusable. |
-| [no-redundant-roles](https://oxc.rs/docs/guide/usage/linter/rules/jsx_a11y/no-redundant-roles) | It reports &lt;ul role="list">, which restores list semantics that Safari's VoiceOver drops when CSS sets list-style none (WebKit bug 170179), so its fix breaks lists for those users. |
-| [prefer-tag-over-role](https://oxc.rs/docs/guide/usage/linter/rules/jsx_a11y/prefer-tag-over-role) | It asks for &lt;output> in place of every role="status" live region and &lt;section> for every role="region" (oxlint 1.99.0 on a probe file), rewrites that change no behavior for the user. |
+| [prefer-tag-over-role](https://oxc.rs/docs/guide/usage/linter/rules/jsx_a11y/prefer-tag-over-role) | It asks for &lt;output> in place of every role="status" live region and &lt;section> for every role="region" (oxlint 1.100.0 on a probe file), rewrites that change no behavior for the user. |

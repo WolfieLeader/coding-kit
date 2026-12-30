@@ -326,6 +326,8 @@ real	anomalyco/opencode/packages/util/src/observability.ts:22:15	hidden default 
 -	anomalyco/opencode/services/site/src/routes/api/voice/speech.ts:13:15
 -	anomalyco/opencode/services/site/src/routes/api/voice/speech.ts:7:15
 -	anomalyco/opencode/services/site/src/routes/api/voice/transcribe.ts:9:15
+real	directus-labs/agency-os/nuxt/server/utils/directus-server.ts:14:21	a missing address passes the cast and fails on the first request
+real	directus-labs/agency-os/nuxt/server/utils/directus-server.ts:18:20	a missing token passes the cast and fails on the first request
 -	documenso/documenso/apps/remix/server/main.js:21:19
 -	documenso/documenso/apps/remix/server/main.js:47:23
 -	documenso/documenso/packages/api/v1/implementation.ts:226:11

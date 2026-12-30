@@ -12,12 +12,13 @@ Targets Go 1.27 (`go1.27.5`) and `golangci-lint` v2.16.0, and nothing older.
 | `checks.yaml` | Every check inside the linters that have their own (`govet`, `staticcheck`, `gocritic`, `gosec`, `modernize`, `testifylint`, `revive`, `godoclint`), on or off with the reason. |
 | `settings.yaml` | Linter settings shared by every profile. |
 | `testdata/fixtures/` | A Go module the profiles are tested on: code that must be flagged, and code that must pass. |
-| [analyzers/](analyzers/README.md) | Go analyzers (`go tool coding-kit`): standalone Go module with 43 `go/analysis` passes: 41 custom Go analyzers and 2 upstream `x/tools` passes not wired into `golangci-lint`. |
+| [analyzers/](analyzers/README.md) | Go analyzers (`go tool coding-kit`): standalone Go module with 44 `go/analysis` passes: 43 custom Go analyzers and 1 upstream `x/tools` pass (`scannererr`) not wired into `golangci-lint`. |
 | [validate/](validate/README.md) | `validate`: Go module whose `Decode[T]` reads a JSON body with `encoding/json/v2`, requires every non-optional field and runs your own go-playground/validator, answering with JSON Pointer problems that never echo the input. XML, YAML, TOML and TOON get the same checks through the same `json` tags. |
 | `templates/Makefile` | Copy-and-adapt parallel verification Makefile (`make verify`, `make full`, `make fix`). |
 | `templates/service/` | Copy-and-adapt entrypoint of a service: timeouts, health routes, and a shutdown that finishes the running requests. |
 | `templates/routes/` | Copy-and-adapt test that knocks on every route, and fails for one that answers a caller with no session and isn't on a reviewed public list. Beside it, helpers for what depends on your service: another customer's record, password guessing, account names, negative amounts and races. |
 | `templates/query/` | Copy-and-adapt type for SQL whose text changes, such as a filter or a sort order. The compiler refuses a value in it. |
+| `templates/redacted/` | Copy-and-adapt type for a password, a key or a token: `redacted.Secret[string]` prints, logs and marshals as `[redacted]`, and only `Expose()` returns the value. |
 | `templates/architecture/` | Copy-and-adapt test that holds package folders, `doc.go`, and which modules may import each other. |
 | [`templates/proto/buf.yaml`](templates/proto/buf.yaml) | Copy-and-adapt `buf` v2 config (`STANDARD` lint with `PROTOVALIDATE`, `FILE` breaking); with it at the root, `verify.ts` runs `buf format`, `buf lint` and `buf breaking` against the merge base, so a removed or renumbered field fails. Copy to `buf.yaml`. |
 
@@ -53,7 +54,7 @@ The Go kit uses native Go tooling with no wrapper CLI or extra manifest format.
 2. **Install the Go analyzers, `deadcode` and `govulncheck` as Go tools** in `go.mod`:
 
    ```sh
-   go get -tool github.com/WolfieLeader/coding-kit/kits/go/analyzers/cmd/coding-kit@v0.5.0
+   go get -tool github.com/WolfieLeader/coding-kit/kits/go/analyzers/cmd/coding-kit@v0.6.0
    go get -tool golang.org/x/tools/cmd/deadcode@v0.54.0
    go get -tool golang.org/x/vuln/cmd/govulncheck@v1.11.0
    go mod tidy
@@ -72,6 +73,7 @@ The Go kit uses native Go tooling with no wrapper CLI or extra manifest format.
    - `templates/service/main.go.tmpl`: copy to `cmd/<name>/main.go` for a new service. It has every server timeout and a limit on every body, answers 503 on `/readyz` until each dependency that you list there answers, and finishes the running requests on SIGTERM.
    - `templates/routes/`: copy `routes.go`, `walk_test.go` and `routes_test.go` into your HTTP server package, and register every route through `Mux`. Rename the package in all three to yours, and import your package in `routes_test.go` in place of the kit's. No test can import `package main`: there, the two tests are `package main` too. In `routes_test.go`, build your handler, sign in, and list the public routes with a reason. The test sends each other route a request with no session (401) and a write from another site (403). It also checks body limits (413), shared caches, page headers and debug pages. Copy `abuse_test.go` too, and call its helpers with your own requests: one customer asks for another's record, or twenty requests at once spend the same coupon.
    - `templates/query/`: copy both files as they are, for a query whose text changes. The Makefile sets `-sqltext.strict`, so `make verify` asks of every query whether its text was written in the code ([strict](analyzers/docs/sqltext.md#strict-nothing-to-guess)). It needs `v0.4.0` of the analyzers. Leave it out while an older project still builds its queries as text.
+   - `templates/redacted/`: copy both files as they are, and hold every secret of your settings in a `redacted.Secret`. A search for `.Expose()` then finds each place that one leaves by.
    - `templates/architecture/architecture_test.go.tmpl` — copy next to `go.mod` as `architecture_test.go`. With Go files beside it, name its package after theirs (`main_test` beside `package main`). Then set `policy`, whose folders are examples, and a pattern that matches no package fails: the `folders` that may hold a package, the `modules` that import each other only through an edge, the `roots` that may import them all, and the `edges`, each with its reason. Shared code imports no module. The TypeScript kit's [`checkArchitecture()`](../typescript/coding-kit/README.md#module-boundaries) holds the same policy.
 
 5. **Install the pinned CLI tools** (`golangci-lint`, `betterleaks`, `actionlint`, `zizmor`, `hadolint`) using [kits/repo/tools/README.md](../repo/tools/README.md).
@@ -145,3 +147,22 @@ Inside those linters every check is decided by name in `checks.yaml`, and a prof
 ## Moving to a new `golangci-lint` or Go
 
 Change the version in `decisions.yaml` and in `kits/repo/tools/tools.tsv`, then run `go test ./...` in `go`. The tests fail on every linter that is new or gone until it is decided, and on every check inside a linter that is new or gone.
+
+## OWASP Top 10:2025 coverage
+
+<!-- BEGIN GENERATED OWASP COVERAGE -->
+Generated by `node invariants/attacks/coverage.ts --write` from [`invariants/attacks/manifest.json`](../../invariants/attacks/manifest.json) (47 of 57 attack samples statically caught; 7 held by copyable runtime test templates). See [full attack proof coverage](../../invariants/attacks/COVERAGE.md).
+
+| OWASP Top 10:2025 | Coverage | Rules & test templates | Uncovered |
+| --- | ---: | --- | --- |
+| A01 Broken Access Control | 10 of 13 (+3 test) | `G305`, `G703`, `G704`, `G710`, `massassign`, `origincheck`, `returnAfterHttpError`, `sharedcache`, `websocketorigin`, [`abuse_test.go`](templates/routes/abuse_test.go) (test), [`walk_test.go`](templates/routes/walk_test.go) (test) | — |
+| A02 Security Misconfiguration | 3 of 5 (+1 test) | `G124`, `G402`, `origincheck`, [`walk_test.go`](templates/routes/walk_test.go) (test) | `debug-route` (nothing yet) |
+| A03 Software Supply Chain Failures | supply chain | `govulncheck`, `go.sum`, `gomoddirectives`, `osv-scanner` | — |
+| A04 Cryptographic Failures | 6 of 6 | `G401`, `G404`, `G407`, `G501`, `passwordhash`, `plainhttp`, `secretequal` | — |
+| A05 Injection | 17 of 18 | `G103`, `G203`, `G204`, `G702`, `G705`, `G708`, `hostlink`, `requestcode`, `sharedcache`, `sqltext` | `prompt-injection` (nothing yet) |
+| A06 Insecure Design | 1 of 2 (+1 test) | `stalewrite`, [`abuse_test.go`](templates/routes/abuse_test.go) (test) | — |
+| A07 Authentication Failures | 3 of 6 (+2 test) | `Betterleaks`, `tokencheck`, [`abuse_test.go`](templates/routes/abuse_test.go) (test) | `secret-fallback` (nothing yet) |
+| A08 Software or Data Integrity Failures | 2 of 2 | `droppedcheck`, `requestcode` | — |
+| A09 Security Logging and Alerting Failures | 2 of 2 | `G706`, `slogsafe` | — |
+| A10 Mishandling of Exceptional Conditions | 3 of 3 | `boundedio`, `failopen`, `httperrortext` | — |
+<!-- END GENERATED OWASP COVERAGE -->

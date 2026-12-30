@@ -37,3 +37,31 @@ pub fn rename_user(id: i64, caller: i64, name: str) -> http.Response needs { sql
     let _ = sql"UPDATE users SET name = $name WHERE id = $id".exec()?
     http.Response.no_content()
 }
+
+pub const CODE_OK: u64 = 200
+
+@derive(Copy)
+pub struct StatusReply { pub CODE_OK: u64 }
+
+@derive(Copy)
+pub enum SyncEvent {
+    Done { CODE_OK: u64 }
+    Idle
+}
+
+/// Since Blood 0.0.26 `{ CODE_OK }` binds a new local instead of matching `CODE_OK`.
+pub fn reply_code(r: StatusReply) -> u64 {
+    match r {
+        StatusReply { CODE_OK } => CODE_OK
+    }
+}
+
+pub fn event_code(e: SyncEvent) -> u64 {
+    if e is SyncEvent.Done { CODE_OK } { return CODE_OK }
+    0
+}
+
+pub fn require_code(e: SyncEvent) -> u64 {
+    let SyncEvent.Done { CODE_OK } = e else { return 0 }
+    CODE_OK
+}

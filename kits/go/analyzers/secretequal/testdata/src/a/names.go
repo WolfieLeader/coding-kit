@@ -1,6 +1,7 @@
 package a
 
 import (
+	"bytes"
 	"cmp"
 	_ "net/http"
 	"os"
@@ -170,4 +171,24 @@ func goodSwitch(v vault, given string) bool {
 	}
 
 	return false
+}
+
+// Secret is the type of the kit's template templates/redacted.
+type Secret[T any] struct{ value func() T }
+
+func (s Secret[T]) Expose() T { return s.value() }
+
+type exposed struct{}
+
+func (exposed) Expose() string { return "" }
+
+func badExposed(given string, key Secret[string], raw Secret[[]byte], port Secret[int], page exposed) bool {
+	if given == key.Expose() { // want "compare secrets in constant time"
+		return true
+	}
+	if bytes.Equal([]byte(given), raw.Expose()) { // want "compare secrets in constant time"
+		return true
+	}
+
+	return key.Expose() == "" || port.Expose() == len(given) || given == page.Expose()
 }

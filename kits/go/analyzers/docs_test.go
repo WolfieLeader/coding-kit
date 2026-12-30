@@ -13,7 +13,8 @@ import (
 	"testing"
 
 	"golang.org/x/tools/go/analysis"
-	"golang.org/x/tools/go/analysis/analysistest"
+	"golang.org/x/tools/go/analysis/checker"
+	"golang.org/x/tools/go/packages"
 
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers"
 )
@@ -24,15 +25,6 @@ var (
 	hiddenChar = regexp.MustCompile(`<U\+([0-9A-F]{4,5})>`)
 	linkTarget = regexp.MustCompile(`\]\(([^)]*)\)`)
 )
-
-// loadErrors keeps what analysistest says, apart from the reports: the examples carry no want comments.
-type loadErrors struct{ all []string }
-
-func (e *loadErrors) Errorf(format string, args ...any) {
-	if message := fmt.Sprintf(format, args...); !strings.Contains(message, ": unexpected ") {
-		e.all = append(e.all, message)
-	}
-}
 
 // inTests are the analyzers that also read _test.go files. The others leave them out.
 var inTests = []string{
@@ -58,24 +50,27 @@ func TestDocs(t *testing.T) {
 	copyStubs(t, gopath)
 
 	custom := analyzers.Custom()
+	want := map[string]int{} // example → reports
+	for _, a := range analyzers.All() {
+		page := readText(t, filepath.Join("docs", a.Name+".md"))
+		summary, _, _ := strings.Cut(strings.TrimPrefix(page, "# "+a.Name+"\n\n"), "\n")
+		if row := fmt.Sprintf("| [%#q](docs/%[1]s.md) |", a.Name); !strings.Contains(readme, row) || !strings.Contains(readme, "| "+summary+" |") {
+			t.Errorf("README.md needs a row that starts with %s and ends with the page's first line: %s", row, summary)
+		}
+
+		_, examples, _ := strings.Cut(page, "\n## ❌ Bad\n")
+		bad, good, _ := strings.Cut(examples, "\n## ✅ Good\n")
+		writeExamples(t, gopath, a.Name+"/bad", bad, 1, want, asWritten)
+		writeExamples(t, gopath, a.Name+"/good", good, 0, want, asWritten)
+		writeExamples(t, gopath, a.Name+"/tests", bad, reportsIf(slices.Contains(inTests, a.Name)), want, asTest)
+		writeExamples(t, gopath, a.Name+"/generated", bad, reportsIf(!slices.Contains(custom, a)), want, asGenerated)
+	}
+
+	pkgs := loadExamples(t, gopath, want)
 	for _, a := range analyzers.All() {
 		t.Run(a.Name, func(t *testing.T) {
 			t.Parallel()
-
-			page := readText(t, filepath.Join("docs", a.Name+".md"))
-			summary, _, _ := strings.Cut(strings.TrimPrefix(page, "# "+a.Name+"\n\n"), "\n")
-			if row := fmt.Sprintf("| [%#q](docs/%[1]s.md) |", a.Name); !strings.Contains(readme, row) || !strings.Contains(readme, "| "+summary+" |") {
-				t.Errorf("README.md needs a row that starts with %s and ends with the page's first line: %s", row, summary)
-			}
-
-			_, examples, _ := strings.Cut(page, "\n## ❌ Bad\n")
-			bad, good, _ := strings.Cut(examples, "\n## ✅ Good\n")
-			want := map[string]int{} // example → reports
-			writeExamples(t, gopath, a.Name+"/bad", bad, 1, want, asWritten)
-			writeExamples(t, gopath, a.Name+"/good", good, 0, want, asWritten)
-			writeExamples(t, gopath, a.Name+"/tests", bad, reportsIf(slices.Contains(inTests, a.Name)), want, asTest)
-			writeExamples(t, gopath, a.Name+"/generated", bad, reportsIf(!slices.Contains(custom, a)), want, asGenerated)
-			checkExamples(t, gopath, a, want)
+			checkExamples(t, a, pkgs, want)
 		})
 	}
 }
@@ -126,25 +121,58 @@ func writeExamples(t *testing.T, gopath, prefix, text string, reports int, want 
 	}
 }
 
-func checkExamples(t *testing.T, gopath string, a *analysis.Analyzer, want map[string]int) {
+// loadExamples loads the examples of every page at once, as analysistest does. It would do so for each analyzer,
+// and read the standard library from source each time.
+func loadExamples(t *testing.T, gopath string, want map[string]int) []*packages.Package {
 	t.Helper()
 
-	var failed loadErrors
+	pkgs, err := packages.Load(&packages.Config{
+		Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedImports |
+			packages.NeedTypes | packages.NeedTypesSizes | packages.NeedSyntax | packages.NeedTypesInfo |
+			packages.NeedDeps | packages.NeedModule,
+		Dir:   gopath,
+		Tests: true,
+		Env:   append(os.Environ(), "GOPATH="+gopath, "GO111MODULE=off", "GOWORK=off"),
+	}, slices.Sorted(maps.Keys(want))...)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return pkgs
+}
+
+// checkExamples runs an analyzer on the examples of its own page.
+func checkExamples(t *testing.T, a *analysis.Analyzer, pkgs []*packages.Package, want map[string]int) {
+	t.Helper()
+
+	own := func(path string) bool { return strings.HasPrefix(path, a.Name+"/") }
+	pkgs = slices.DeleteFunc(slices.Clone(pkgs), func(pkg *packages.Package) bool { return !own(pkg.PkgPath) })
+	graph, err := checker.Analyze([]*analysis.Analyzer{a}, pkgs, &checker.Options{SanityCheck: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	reports := map[string]map[string]bool{} // a test file is in two packages, so its report comes twice
-	for _, result := range analysistest.Run(&failed, gopath, a, slices.Sorted(maps.Keys(want))...) {
-		pkg := result.Action.Package
+	for _, act := range graph.Roots {
+		pkg := act.Package
+		if act.Err != nil || len(pkg.Errors) > 0 {
+			t.Errorf("%s: %v %v", pkg, act.Err, pkg.Errors)
+		}
 		if reports[pkg.PkgPath] == nil {
 			reports[pkg.PkgPath] = map[string]bool{}
 		}
-		for _, d := range result.Action.Diagnostics {
+		for _, d := range act.Diagnostics {
 			reports[pkg.PkgPath][pkg.Fset.Position(d.Pos).String()+": "+d.Message] = true
 		}
 	}
 
-	for _, message := range failed.all {
-		t.Error(message)
-	}
 	for pkg, count := range want {
+		if !own(pkg) {
+			continue
+		}
+		if reports[pkg] == nil {
+			t.Errorf("%s: not loaded", pkg)
+		}
 		if len(reports[pkg]) != count {
 			t.Errorf("%s: %d reports, want %d: %v", pkg, len(reports[pkg]), count, reports[pkg])
 		}

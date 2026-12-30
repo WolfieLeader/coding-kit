@@ -29,7 +29,6 @@ import (
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
-	"golang.org/x/tools/go/analysis/passes/inspect"
 	"golang.org/x/tools/go/ast/inspector"
 
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/typeutil"
@@ -70,38 +69,45 @@ func (*noLocker) String() string { return "noLocker" }
 var Analyzer = &analysis.Analyzer{
 	Name:      "gooselock",
 	Doc:       "report goose migration runs that take no lock: the package-level Up, Down and Run functions, and NewProvider without WithSessionLocker or WithLocker",
-	Requires:  []*analysis.Analyzer{inspect.Analyzer},
 	Run:       run,
 	FactTypes: []analysis.Fact{new(noLocker)},
 }
 
 func run(pass *analysis.Pass) (any, error) {
-	return typeutil.RunInspect(pass, func(insp *inspector.Inspector) {
-		// The package-level functions run on the dialect SetDialect last set,
-		// postgres before any; "" stands for one with no locker.
-		dialect := "postgres"
-		for _, imp := range pass.Pkg.Imports() {
-			if pass.ImportPackageFact(imp, new(noLocker)) {
-				dialect = ""
-			}
+	// The package-level functions run on the dialect SetDialect last set,
+	// postgres before any; "" stands for one with no locker.
+	dialect, usesGoose := "postgres", false
+	for _, imp := range pass.Pkg.Imports() {
+		usesGoose = usesGoose || imp.Path() == goose
+		if pass.ImportPackageFact(imp, new(noLocker)) {
+			dialect = ""
 		}
+	}
 
+	// This runs on every dependency, and few of them use goose: only those get an index of their syntax.
+	var insp *inspector.Inspector
+	if usesGoose {
+		insp = inspector.New(pass.Files)
 		visit(pass, insp, (*ast.CallExpr)(nil), func(n ast.Node, _ []ast.Node) {
 			call, _ := n.(*ast.CallExpr)
 			if dialect != "" && typeutil.IsFunc(typeutil.CalleeFunc(pass.TypesInfo, call), goose, "SetDialect") && len(call.Args) == 1 {
 				dialect = lockable(pass, call.Args[0])
 			}
 		})
+	}
 
-		if dialect == "" {
-			pass.ExportPackageFact(new(noLocker))
-		}
+	if dialect == "" {
+		pass.ExportPackageFact(new(noLocker))
+	}
 
+	if usesGoose {
 		visit(pass, insp, (*ast.Ident)(nil), func(n ast.Node, stack []ast.Node) {
 			id, _ := n.(*ast.Ident)
 			checkUse(pass, id, stack, dialect)
 		})
-	})
+	}
+
+	return nil, nil
 }
 
 // visit calls f on each node of the type outside generated and test files.

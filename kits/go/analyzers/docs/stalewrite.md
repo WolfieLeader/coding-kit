@@ -65,6 +65,6 @@ func spend(ctx context.Context, tx *sql.Tx, id, amount int64) error {
 
 An `UPDATE` whose value was read before, by `Scan`, `GetContext` of `sqlx` or the rows of `pgx`, with something added or taken away: `balance-amount`, `next := balance - amount`, `balance -= amount`, `max(0, balance-amount)`. The same for the parameters of a query that sqlc wrote (`UpdateAccountParams{Balance: account.Balance - amount}`), and for `db.Save(&account)` of GORM after `First`.
 
-It passes when the function locks the row in a transaction (`FOR UPDATE`; without one the lock is gone before the next line) or runs in a stricter isolation level (`SERIALIZABLE`), and when the `WHERE` compares the old value or the row's version, or asks whether this worker still holds the row (`claimed_by`, `lease_token`). SQLite refuses the second of two transactions that read and then write, so a `*sql.Tx` passes in a package that imports its driver.
+It passes when the function locks the row in a transaction (`FOR UPDATE`; without one the lock is gone before the next line; in a log line or an SQL comment it is no lock) or runs in a stricter isolation level (`SERIALIZABLE`), and when the `WHERE` compares the old value or the row's version, or asks whether this worker still holds the row (`claimed_by`, `lease_token`). SQLite refuses the second of two transactions that read and then write, so a `*sql.Tx` passes in a package that imports its driver.
 
 It doesn't see a value that is multiplied, and in MySQL `REPEATABLE READ` passes although it lets both writes through.

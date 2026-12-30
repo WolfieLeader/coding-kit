@@ -3,14 +3,20 @@ import {
   getMemberPropertyName,
   getPropertyName,
   getStringValue,
+  importedName,
   isAstNode,
+  nameOf,
   resolveConstExpr,
+  resolveStaticString,
+  splitWords,
   unwrapExpression,
   walkAst,
   type AstNode,
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
+import { isGuarded } from "../origin.ts";
+import { namesSecret } from "../sensitive-names.ts";
 
 const EFFECT_UI_SOURCE = /^effect\/ui(?:\/|$)/;
 // Effect UI escapes text children and attribute values, and drops `javascript:` URLs. These names skip that.
@@ -18,35 +24,22 @@ const RAW_HTML_PROPERTIES = new Set(["innerHTML", "outerHTML", "srcdoc"]);
 const EVENT_ATTRIBUTE = /^on[a-z]/i;
 // `h` leaves these tags out on purpose; `h.el(tag)` builds them with raw text.
 const RAW_ELEMENTS = new Set(["script", "style"]);
-const SECRET_LAST_WORDS = new Set(["password", "passcode", "passphrase"]);
-const SECRET_KEYS = new Set([
-  "secret",
-  "clientsecret",
-  "apikey",
-  "apisecret",
-  "privatekey",
-  "accesstoken",
-  "refreshtoken",
-  "idtoken",
-  "sessiontoken",
-  "otp",
-  "totp",
-]);
+/** Names that hold a secret here, and aren't in the shared list. */
+const SECRET_KEYS = new Set(["apisecret", "idtoken", "otp", "passcode", "totp"]);
+/** The constructors that take the fields of a message or a model: `Schema.Struct({ … })`. */
+const TAKES_FIELDS = new Set(["Class", "Struct", "TaggedClass", "TaggedStruct"]);
+/** Attributes that load what their URL holds. */
+const URL_ATTRIBUTE = /^(?:action|data|formaction|href|src|xlink:href)$/i;
+const HTML_IN_URL = /^\s*data:text\/html/i;
 const NON_TEXT_SCHEMAS = new Set(["Boolean", "Number", "BigInt", "Date", "DateTimeUtc"]);
 // `@effect/ui-devtools` 4.2.1 modules whose Layers run the inspector, its MCP server or its log socket.
 const DEVTOOLS_SOURCE = /^@effect\/ui-devtools(?:\/|$)/;
 const DEVTOOLS_MODULES = new Set(["DevTools", "DevToolsServer", "DevToolsHeadless"]);
 const DEVTOOLS_LAYERS = new Set(["layer", "layerWebSocket"]);
-// A development flag in a condition (Vite's `import.meta.env.DEV`, `NODE_ENV`, an `isDev` name), or a dev-only entry.
-const DEV_FLAG = /\bimport\.meta\.env\.DEV\b|\bNODE_ENV\b|\bisDev(?:elopment)?\b/;
 const DEV_ENTRY_FILE = /\.dev\.[cm]?[jt]sx?$/;
-const CAMEL_BOUNDARY = /([a-z\d])([A-Z])/g;
-const WORD_SEPARATORS = /[\s_-]+/;
 
 function isSecretKey(key: string): boolean {
-  const words = key.replaceAll(CAMEL_BOUNDARY, "$1 $2").toLowerCase().split(WORD_SEPARATORS);
-  const last = words.at(-1);
-  return (last !== undefined && SECRET_LAST_WORDS.has(last)) || SECRET_KEYS.has(words.join(""));
+  return namesSecret(key) || SECRET_KEYS.has(splitWords(key).join(""));
 }
 
 function keepsSecretOutOfState(value: AstNode): boolean {
@@ -71,19 +64,48 @@ function devtoolsModuleLocals(node: AstNode, source: string, out: Set<string>): 
   }
 }
 
+const DEV_NAME = /^(?:DEV|isDev(?:elopment)?)$/;
+const PROD_NAME = /^(?:PROD|isProd(?:uction)?)$/;
+
+/** Whether this part of a test says that the build is no production one: `isDev`, `!PROD`, `NODE_ENV !== "production"`. */
+function saysDevelopment(part: AstNode, negated: boolean): boolean {
+  const name = nameOf(part) ?? "";
+  if (DEV_NAME.test(name)) return !negated;
+  if (PROD_NAME.test(name)) return negated;
+  const sides = part.type === "BinaryExpression" ? [part.left, part.right].map((side) => unwrapExpression(side)) : [];
+  const mode = sides.map((side) => getStringValue(side)).find((text) => text !== undefined);
+  if (mode === undefined || !sides.some((side) => /^(?:MODE|NODE_ENV)$/.test(nameOf(side) ?? ""))) return false;
+  const isEqual = /^===?$/.test(part.operator ?? "") !== negated;
+  return mode === "production" ? !isEqual : isEqual && mode !== "";
+}
+
 /** True when a development flag chooses this call, or the file is a development-only entry. */
 function isDevelopmentOnly(node: AstNode, context: RuleContext): boolean {
-  if (DEV_ENTRY_FILE.test(context.filename)) return true;
-  for (let current = node.parent; current !== null && current !== undefined; current = current.parent) {
-    const condition =
-      current.type === "ConditionalExpression" || current.type === "IfStatement"
-        ? current.test
-        : current.type === "LogicalExpression"
-          ? current.left
-          : undefined;
-    if (isAstNode(condition) && DEV_FLAG.test(context.sourceCode.getText(condition))) return true;
-  }
-  return false;
+  return DEV_ENTRY_FILE.test(context.filename) || isGuarded(node, context, saysDevelopment);
+}
+
+/** `Struct` for `Schema.Struct`, `S.Struct` under another name, and a `Struct` of `effect/Schema`. */
+function schemaMethod(callee: AstNode | undefined, context: RuleContext): string | undefined {
+  const { from, name } = importedName(callee, context) ?? {};
+  if (from === "effect/Schema") return name;
+  if (from !== undefined) return from === "effect" && name?.startsWith("Schema.") === true ? name.slice(7) : undefined;
+  return getIdentifierName(unwrapExpression(callee?.object)) === "Schema" ? getMemberPropertyName(callee) : undefined;
+}
+
+/** The fields in `Schema.Struct(fields)`, `Schema.TaggedStruct("SignIn", fields)` and `Schema.Class("User")(fields)`. */
+function schemaFields(call: AstNode, context: RuleContext): AstNode | undefined {
+  let callee = unwrapExpression(call.callee);
+  if (callee?.type === "CallExpression") callee = unwrapExpression(callee.callee);
+  if (!TAKES_FIELDS.has(schemaMethod(callee, context) ?? "")) return undefined;
+  const given = (call.arguments ?? []).map((part) => resolveConstExpr(part, context));
+  return given.find((part) => part?.type === "ObjectExpression");
+}
+
+/** The text that a URL starts with: `data:text/html,` in ``data:text/html,${page}``. */
+function startOf(node: AstNode | undefined, context: RuleContext): string {
+  const value = resolveConstExpr(node, context);
+  const [first] = value?.type === "TemplateLiteral" ? (value.quasis ?? []) : [];
+  return first?.value.cooked ?? resolveStaticString(value, context) ?? "";
 }
 
 function staticName(node: AstNode | null | undefined, context: RuleContext): string | undefined {
@@ -99,7 +121,7 @@ export const effectUiSecurity: RuleModule = {
     },
     messages: {
       rawHtml:
-        "`{{name}}` puts its value into the page as HTML, with none of Effect UI's escaping. Build the markup with `h` elements and `children`, or render trusted Markdown with `Markdown`.",
+        "`{{name}}` puts HTML into the page, with none of Effect UI's escaping. Build the markup with `h` elements and `children`, or render trusted Markdown with `Markdown`.",
       eventAttribute:
         'An `{{name}}` attribute is inline script, and Effect UI writes it verbatim. Handle the event with `.on("{{event}}", …)`.',
       rawElement:
@@ -116,17 +138,33 @@ export const effectUiSecurity: RuleModule = {
     // Local names bound to a DevTools module.
     const devtools = new Set<string>();
 
+    /** A name that takes HTML, in any case as an attribute (`SRCDOC`), and a URL that holds a page of its own. */
+    const isRawHtml = (name: string, value: AstNode | undefined, isAttribute: boolean): boolean =>
+      RAW_HTML_PROPERTIES.has(name) ||
+      name.toLowerCase() === "srcdoc" ||
+      (isAttribute && URL_ATTRIBUTE.test(name) && HTML_IN_URL.test(startOf(value, context)));
+
     const checkObjectKeys = (object: AstNode | undefined, checkEvents: boolean): void => {
       if (object?.type !== "ObjectExpression") return;
       for (const property of object.properties ?? []) {
         if (property.type !== "Property") continue;
         const name = getPropertyName(property.key, Boolean(property.computed));
         if (name === undefined) continue;
-        if (RAW_HTML_PROPERTIES.has(name)) {
+        const value = isAstNode(property.value) ? property.value : undefined;
+        if (isRawHtml(name, value, checkEvents)) {
           context.report({ node: property, messageId: "rawHtml", data: { name } });
         } else if (checkEvents && EVENT_ATTRIBUTE.test(name)) {
           context.report({ node: property, messageId: "eventAttribute", data: { name, event: name.slice(2) } });
         }
+      }
+    };
+
+    const checkFields = (fields: AstNode): void => {
+      for (const property of fields.properties ?? []) {
+        if (property.type !== "Property" || !isAstNode(property.value)) continue;
+        const name = getPropertyName(property.key, Boolean(property.computed));
+        if (name === undefined || !isSecretKey(name) || keepsSecretOutOfState(property.value)) continue;
+        context.report({ node: property, messageId: "secretNotRedacted", data: { name } });
       }
     };
 
@@ -148,6 +186,11 @@ export const effectUiSecurity: RuleModule = {
       },
       CallExpression(node) {
         const callee = unwrapExpression(node.callee);
+        const fields = importsEffectUi ? schemaFields(node, context) : undefined;
+        if (fields !== undefined) {
+          checkFields(fields);
+          return;
+        }
         if (callee?.type !== "MemberExpression") return;
         const method = getMemberPropertyName(callee);
         if (reportDevtoolsLayer(node, callee, method)) return;
@@ -157,7 +200,7 @@ export const effectUiSecurity: RuleModule = {
         if (method === "prop" || method === "attr") {
           const name = staticName(first, context);
           if (name === undefined) return;
-          if (RAW_HTML_PROPERTIES.has(name)) {
+          if (isRawHtml(name, node.arguments?.[1], method === "attr")) {
             context.report({ node, messageId: "rawHtml", data: { name } });
           } else if (method === "attr" && EVENT_ATTRIBUTE.test(name)) {
             context.report({ node, messageId: "eventAttribute", data: { name, event: name.slice(2) } });
@@ -174,16 +217,6 @@ export const effectUiSecurity: RuleModule = {
             context.report({ node, messageId: "rawElement", data: { name: tag } });
           }
           return;
-        }
-        if (method === "Struct" && getIdentifierName(unwrapExpression(callee.object)) === "Schema") {
-          const fields = resolveConstExpr(first, context);
-          if (fields?.type !== "ObjectExpression") return;
-          for (const property of fields.properties ?? []) {
-            if (property.type !== "Property" || !isAstNode(property.value)) continue;
-            const name = getPropertyName(property.key, Boolean(property.computed));
-            if (name === undefined || !isSecretKey(name) || keepsSecretOutOfState(property.value)) continue;
-            context.report({ node: property, messageId: "secretNotRedacted", data: { name } });
-          }
         }
       },
     };

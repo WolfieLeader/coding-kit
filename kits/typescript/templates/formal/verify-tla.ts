@@ -1,6 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  accessSync,
+  constants,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -12,7 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, delimiter, dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
@@ -34,15 +36,27 @@ const DEFAULT_JAR_LOCATIONS: readonly string[] = [
 ];
 
 /**
- * `tla-ts` (`npm` package `tla`) exits 0 even when it skips exported functions (`async`, `any`,
- * or >1M argument combinations) as long as at least one other function ran. Treat any skip line
- * as a hard failure so unchecked functions never pass silently in CI.
+ * `tla-ts` exits 0 even when it checks only some of the exported functions, or none: it can't call a generator, or a
+ * function whose arguments have no bound, and an assumption that no call meets makes a check say nothing. It prints a
+ * line for each. Treat any of them as a failure, so that an unchecked function never passes in CI.
  */
-const TLA_TS_SKIP_RE = /\btla-ts calls no\b/i;
+const TLA_TS_SKIP_RE =
+  /\btla-ts calls no\b|\btla-ts can't check any export\b|\btla-ts checks \d+ of the \d+ functions\b|\bNo call that tla-ts makes meets what\b/i;
 
-function commandExists(name: string): boolean {
-  const res = spawnSync("sh", ["-c", `command -v "$1" >/dev/null 2>&1`, "_", name]);
-  return res.status === 0;
+/** Whether PATH has a program of this name. Asked without a shell, so it works on Windows too. */
+export function commandExists(name: string, env: Readonly<Record<string, string | undefined>> = process.env): boolean {
+  const endings = process.platform === "win32" ? (env["PATHEXT"] ?? ".EXE;.CMD;.BAT").split(";") : [""];
+  const folders = (env["PATH"] ?? "").split(delimiter).filter((folder) => folder !== "");
+  return folders.some((folder) => endings.some((ending) => isProgram(join(folder, name + ending))));
+}
+
+function isProgram(file: string): boolean {
+  try {
+    accessSync(file, constants.X_OK);
+    return statSync(file).isFile();
+  } catch {
+    return false;
+  }
 }
 
 function findLocalBin(name: string, startDirs: readonly string[]): string | null {
@@ -67,11 +81,11 @@ export function resolveTlcCommand(env: Readonly<Record<string, string | undefine
     return { kind: "tla-ts", program: localTla, baseArgs: [] };
   }
 
-  if (commandExists("tla")) {
+  if (commandExists("tla", env)) {
     return { kind: "tla-ts", program: "tla", baseArgs: [] };
   }
 
-  if (commandExists("tlc")) {
+  if (commandExists("tlc", env)) {
     return { kind: "tlc", program: "tlc", baseArgs: [] };
   }
 
@@ -80,7 +94,7 @@ export function resolveTlcCommand(env: Readonly<Record<string, string | undefine
     ...DEFAULT_JAR_LOCATIONS,
   ];
   const jarPath = jarCandidates.find((candidate) => candidate.length > 0 && existsSync(candidate));
-  if (jarPath !== undefined && commandExists("java")) {
+  if (jarPath !== undefined && commandExists("java", env)) {
     return {
       kind: "tlc",
       program: "java",
@@ -218,7 +232,7 @@ export function evaluateTlaTsOutput(
   if (TLA_TS_SKIP_RE.test(output)) {
     return {
       ok: false,
-      output: `${output}\nverify-tla: tla-ts skipped one or more exported functions ("tla-ts calls no ..."); make checked transitions synchronous with bounded literal types.`,
+      output: `${output}\nverify-tla: tla-ts did not check every exported function, and the lines above say why. Give each argument a bounded literal type, and export only what it should call.`,
     };
   }
   return { ok: true, output };

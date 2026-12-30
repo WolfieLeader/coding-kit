@@ -128,3 +128,11 @@ pub fn clear() needs { sql.Db } fails { sql.Error } {
     let _ = sql.exec(text, [])?
     let _ = sql.unsafe_raw("DELETE FROM tasks").exec()?
 }
+
+pub fn all_tasks() -> sql.Query { sql"SELECT * FROM tasks ORDER BY id LIMIT 50" }
+
+pub fn task_owners() -> sql.Query {
+    sql"SELECT t.id, p.* FROM tasks t JOIN people p ON p.id = t.parent_id ORDER BY t.id LIMIT 50"
+}
+
+pub fn add_person(name: str) -> sql.Query { sql"INSERT INTO people (name) VALUES ($name) RETURNING *" }

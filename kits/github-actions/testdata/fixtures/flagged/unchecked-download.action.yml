@@ -1,0 +1,9 @@
+# path: .github/actions/tools/action.yml
+# want: runs what it downloads
+name: Tools
+description: Installs the tools
+runs:
+  using: composite
+  steps:
+    - run: curl -fsSL https://example.com/install.sh | bash
+      shell: bash

@@ -14,6 +14,7 @@ import {
   importedName,
   isAstNode,
   isClientStatement,
+  isDecidedOn,
   mentionsInCode,
   nameOf,
   pickedFrom,
@@ -210,10 +211,15 @@ function comparesByHand(verify: AstNode, isProviders: boolean, context: RuleCont
   return hasPart(scope, (node) => {
     switch (node.type) {
       case "MemberExpression":
-        return OWNER_CLAIMS.has(getMemberPropertyName(node) ?? "");
+        return OWNER_CLAIMS.has(getMemberPropertyName(node) ?? "") && isDecidedOn(node, context);
       case "Property": {
         const isOwner = OWNER_CLAIMS.has(getPropertyName(node.key, node.computed) ?? "");
-        return isOwner && (!isSchema(node.value) || takesOne(node.value));
+        // `const { iss } = payload`.
+        if (node.parent?.type === "ObjectPattern") {
+          return isOwner && isAstNode(node.value) && isDecidedOn(node.value, context);
+        }
+        const isGiven = isAstNode(node.value) && isDecidedOn(node.value, context);
+        return isOwner && isGiven && (!isSchema(node.value) || takesOne(node.value));
       }
       case "BinaryExpression": {
         const isEquality = /^[!=]==?$/.test(node.operator ?? "");
@@ -261,17 +267,21 @@ function isProvidersKey(key: AstNode | undefined, context: RuleContext): boolean
  * Whether this `jwtVerify` takes every token that the key ever signed. With the key set of a provider, which signs for other
  * apps too, `algorithms` alone still lets their tokens in.
  */
-function takesAnyones(verify: AstNode, context: RuleContext): boolean {
+function takesAnyones(verify: AstNode, context: RuleContext, bindings: readonly string[] = BINDINGS): boolean {
   const [, key, options] = verify.arguments ?? [];
-  const isLeftOut = (name: string): boolean => options === undefined || leavesOut(options, name, context);
+  // `verify(token, key, "HS256")` of `hono/jwt` names the algorithm alone.
+  const isText = resolveStaticString(options, context) !== undefined;
+  const isLeftOut = (name: string): boolean => options === undefined || isText || leavesOut(options, name, context);
   const isProviders = isProvidersKey(key, context);
-  if (!(isProviders ? BINDINGS.slice(0, 2) : BINDINGS).every(isLeftOut)) return false;
+  if (!(isProviders ? bindings.slice(0, 2) : bindings).every(isLeftOut)) return false;
   // The file makes these tokens itself, and only this kind.
   let made = 0;
   walkAst(
     closest(verify, ({ type }) => type === "Program"),
     ({ type, callee }) => {
-      if (type === "NewExpression" && nameOf(callee) === "SignJWT") made += 1;
+      const { from, name } = type === "CallExpression" ? (importedName(callee, context) ?? {}) : {};
+      if ((type === "NewExpression" && nameOf(callee) === "SignJWT") || (from === "hono/jwt" && name === "sign"))
+        made += 1;
     },
   );
   return (isProviders || made !== 1) && !comparesByHand(verify, isProviders, context);
@@ -368,6 +378,34 @@ function signsEndless(sign: AstNode, from: string, context: RuleContext): boolea
   return hasNoOptions && !isJsonwebtokenForApplePush(claims, options, context);
 }
 
+/** What `verify` of `hono/jwt` can compare. It always asks for the algorithm. */
+const HONO_BINDINGS = ["iss", "aud"];
+
+/**
+ * `jwt.verify(token, publicKey, { issuer })`: which algorithms pass then depends on what the key looks like. A name
+ * such as `JWT_SECRET` says that it is a secret, and with one only the HMAC ones pass.
+ */
+function leavesAlgorithmOpen(verify: AstNode, context: RuleContext): boolean {
+  const [, key, options] = verify.arguments ?? [];
+  const isSecret = [key, resolveConstExpr(key, context)].some((part) => /secret/i.test(nameOf(part) ?? ""));
+  if (key === undefined || isSecret) return false;
+  return options === undefined || FUNCTION_TYPES.has(options.type) || leavesOut(options, "algorithms", context);
+}
+
+/** What a verifier leaves out, as the message that says so. */
+function looseVerify(call: AstNode, verifier: string, context: RuleContext): string | undefined {
+  switch (verifier) {
+    case "jose jwtVerify":
+      return takesAnyones(call, context) ? "unbound" : undefined;
+    case "hono/jwt verify":
+      return takesAnyones(call, context, HONO_BINDINGS) ? "unbound" : undefined;
+    case "jsonwebtoken verify":
+      return leavesAlgorithmOpen(call, context) ? "openAlgorithm" : undefined;
+    default:
+      return undefined;
+  }
+}
+
 export const requireTokenChecks: RuleModule = {
   meta: {
     type: "problem",
@@ -380,6 +418,8 @@ export const requireTokenChecks: RuleModule = {
         "`{{name}}` reads the token and checks nothing, so anyone can write one that says they are an admin. Use `{{verify}}` with the issuer's key.",
       unbound:
         "This takes every token that the key signed, also one that was made for another app or for another use. Say whose tokens you take: `jwtVerify(token, key, { issuer, audience, algorithms })`.",
+      openAlgorithm:
+        'Without `algorithms`, the token and the look of the key decide how the signature is checked, and older versions then take one that was made with your public key as an HMAC secret. Name what you sign with: `{ algorithms: ["RS256"] }`.',
       endless:
         'This token has no end, so a stolen one works forever. Give it one: `.setExpirationTime("15m")` with `jose`, `expiresIn` with `jsonwebtoken`, `exp` in the payload with `hono/jwt`.',
       openCallback:
@@ -414,10 +454,8 @@ export const requireTokenChecks: RuleModule = {
           const verify = VERIFIERS[from] ?? "jwtVerify";
           context.report({ node, messageId: "unverified", data: { name: nameOf(node.callee) ?? name, verify } });
         }
-        if (from === "jose" && name === "jwtVerify") {
-          if (takesAnyones(node, context)) context.report({ node, messageId: "unbound" });
-          return;
-        }
+        const issue = looseVerify(node, `${from} ${name}`, context);
+        if (issue !== undefined) context.report({ node, messageId: issue });
         if (name === "sign" && signsEndless(node, from, context)) context.report({ node, messageId: "endless" });
         // `body.set("grant_type", "authorization_code")`.
         const isSet = /^(?:append|set)$/.test(getMemberPropertyName(unwrapExpression(node.callee)) ?? "");

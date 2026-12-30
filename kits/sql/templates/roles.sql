@@ -67,7 +67,9 @@ BEGIN
 
     SELECT string_agg(p, ', ' ORDER BY p) INTO hits
     FROM unnest(ARRAY['pg_read_all_data', 'pg_write_all_data', 'pg_read_server_files',
-                      'pg_write_server_files', 'pg_execute_server_program', 'pg_maintain']) AS p
+                      'pg_write_server_files', 'pg_execute_server_program', 'pg_maintain',
+                      'pg_read_all_stats', 'pg_monitor', 'pg_create_subscription',
+                      'pg_signal_backend', 'pg_checkpoint']) AS p
     WHERE pg_has_role(r.oid, p::regrole, 'MEMBER');
     IF hits IS NOT NULL THEN problems := array_append(problems, ('member of ' || hits)); END IF;
 
@@ -76,27 +78,29 @@ BEGIN
     FROM pg_shdepend AS d, pg_identify_object(d.classid, d.objid, d.objsubid) AS o
     WHERE d.refclassid = 'pg_authid'::regclass AND d.deptype = 'o'
       AND d.dbid IN (0, (SELECT oid FROM pg_database WHERE datname = current_database()))
-      AND d.classid <> 'pg_largeobject'::regclass AND o.schema IS DISTINCT FROM 'pg_temp'
+      AND d.classid <> 'pg_largeobject'::regclass
+      AND (o.schema IS NULL OR (o.schema <> 'pg_temp' AND o.schema NOT LIKE 'pg\_temp\_%'))
       AND pg_has_role(r.oid, d.refobjid, 'MEMBER');
     IF hits IS NOT NULL THEN problems := array_append(problems, ('owns, or is a member of the owner of, ' || hits)); END IF;
 
-    -- What GRANT ALL gives beyond the rows.
+    -- What GRANT ALL gives beyond the rows, directly or through any role it can SET ROLE to,
+    -- at once or after it grants itself that, which ADMIN OPTION allows.
     FOREACH item IN ARRAY ARRAY['TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN'] LOOP
         SELECT string_agg(format('%I.%I', n.nspname, c.relname), ', ' ORDER BY 1) INTO hits
         FROM pg_class AS c JOIN pg_namespace AS n ON n.oid = c.relnamespace
         WHERE c.relkind IN ('r', 'p')
           AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_%'
-          AND has_table_privilege(r.oid, c.oid, item);
+          AND EXISTS (SELECT FROM pg_roles AS m WHERE pg_has_role(r.oid, m.oid, 'SET, SET WITH ADMIN OPTION') AND has_table_privilege(m.oid, c.oid, item));
         IF hits IS NOT NULL THEN problems := array_append(problems, format('%s on %s', item, hits)); END IF;
     END LOOP;
 
     SELECT string_agg(quote_ident(n.nspname), ', ' ORDER BY 1) INTO hits
     FROM pg_namespace AS n
     WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_%'
-      AND has_schema_privilege(r.oid, n.oid, 'CREATE');
+      AND EXISTS (SELECT FROM pg_roles AS m WHERE pg_has_role(r.oid, m.oid, 'SET, SET WITH ADMIN OPTION') AND has_schema_privilege(m.oid, n.oid, 'CREATE'));
     IF hits IS NOT NULL THEN problems := array_append(problems, ('CREATE on schema ' || hits)); END IF;
 
-    IF has_database_privilege(r.oid, current_database(), 'CREATE') THEN
+    IF EXISTS (SELECT FROM pg_roles AS m WHERE pg_has_role(r.oid, m.oid, 'SET, SET WITH ADMIN OPTION') AND has_database_privilege(m.oid, current_database(), 'CREATE')) THEN
         problems := array_append(problems, 'CREATE on the database');
     END IF;
 
@@ -154,7 +158,11 @@ BEGIN
         ),
         hits (kind, name) AS (
             SELECT 'SECURITY DEFINER with no fixed search_path', name FROM definers
-            WHERE NOT EXISTS (SELECT FROM unnest(proconfig) AS setting WHERE setting LIKE 'search\_path=%')
+            WHERE NOT EXISTS (
+                SELECT FROM unnest(proconfig) AS setting
+                WHERE setting IN ('search_path=', 'search_path=""')
+                   OR (setting ~ '^search_path=.+,\s*pg_temp$' AND setting !~ '^search_path=(.*,)?\s*pg_temp\s*,')
+            )
             UNION ALL
             SELECT 'SECURITY DEFINER that PUBLIC may call', name FROM definers
             WHERE has_function_privilege('public', oid, 'EXECUTE')
@@ -173,6 +181,13 @@ BEGIN
             SELECT 'constraints left NOT VALID', format('%I on %s', k.conname, relations.name)
             FROM pg_constraint AS k JOIN relations ON relations.oid = k.conrelid
             WHERE NOT k.convalidated AND k.conenforced
+            UNION ALL
+            SELECT 'constraints left NOT VALID', format('%I on %s', k.conname, (pg_identify_object('pg_type'::regclass, t.oid, 0)).identity)
+            FROM pg_constraint AS k
+            JOIN pg_type AS t ON t.oid = k.contypid
+            JOIN ours ON ours.oid = t.typnamespace
+            WHERE NOT k.convalidated AND k.conenforced
+              AND ('pg_type'::regclass, t.oid) NOT IN (SELECT classid, objid FROM extension_objects)
         )
         SELECT format('%s: %s', kind, string_agg(name, ', ' ORDER BY name)) FROM hits GROUP BY kind ORDER BY kind
     LOOP
@@ -187,7 +202,8 @@ BEGIN
 
     SELECT string_agg(format('%I.%I', n.nspname, c.relname), ', ' ORDER BY 1) INTO problem
     FROM pg_class AS c JOIN pg_namespace AS n ON n.oid = c.relnamespace
-    WHERE n.nspname = ANY (rls_schemas) AND c.relkind IN ('r', 'p') AND NOT (c.relrowsecurity AND c.relforcerowsecurity);
+    WHERE n.nspname = ANY (rls_schemas) AND c.relkind IN ('r', 'p') AND NOT (c.relrowsecurity AND c.relforcerowsecurity)
+      AND NOT EXISTS (SELECT FROM pg_depend AS d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e');
     IF problem IS NOT NULL THEN
         problems := array_append(problems, ('tables without ENABLE and FORCE ROW LEVEL SECURITY: ' || problem));
     END IF;
@@ -246,6 +262,7 @@ BEGIN
              has_table_privilege('pg_catalog.pg_authid', 'SELECT')),
             ('GRANT pg_write_all_data TO kit_planted', 'member of pg_write_all_data', true),
             ('GRANT pg_read_server_files TO kit_planted', 'member of pg_read_server_files', true),
+            ('GRANT pg_monitor TO kit_planted', 'member of pg_monitor', true),
             ('CREATE ROLE kit_planted_group SUPERUSER; GRANT kit_planted_group TO kit_planted', 'privileged role: kit_planted_group', true),
             ('CREATE ROLE kit_planted_group BYPASSRLS; GRANT kit_planted_group TO kit_planted', 'privileged role: kit_planted_group', true),
             ('CREATE ROLE kit_planted_group CREATEROLE; GRANT kit_planted_group TO kit_planted', 'privileged role: kit_planted_group', true),
@@ -254,6 +271,9 @@ BEGIN
             ('CREATE SCHEMA kit_planted_in; CREATE TYPE kit_planted_in.owned AS ENUM (); ALTER TYPE kit_planted_in.owned OWNER TO kit_planted_readers',
              'the owner of, type kit_planted_in.owned', true),
             ('CREATE SCHEMA kit_planted_in CREATE TABLE rows (id bigint) GRANT TRUNCATE ON rows TO kit_planted',
+             'TRUNCATE on kit_planted_in.rows', true),
+            ('CREATE SCHEMA kit_planted_in CREATE TABLE rows (id bigint); CREATE ROLE kit_planted_sneaky; '
+             'GRANT TRUNCATE ON kit_planted_in.rows TO kit_planted_sneaky; GRANT kit_planted_sneaky TO kit_planted WITH INHERIT FALSE, SET TRUE',
              'TRUNCATE on kit_planted_in.rows', true),
             ('CREATE SCHEMA kit_planted_in CREATE TABLE rows (id bigint) GRANT REFERENCES ON rows TO kit_planted',
              'REFERENCES on kit_planted_in.rows', true),
@@ -273,6 +293,8 @@ BEGIN
             (format('ALTER ROLE kit_planted IN DATABASE %I SET statement_timeout = 0', current_database()), 'no statement_timeout', true),
             ('CREATE SCHEMA kit_planted_in; CREATE FUNCTION kit_planted_in.pathless() RETURNS int LANGUAGE sql SECURITY DEFINER AS ''SELECT 1''; '
              'REVOKE ALL ON FUNCTION kit_planted_in.pathless() FROM PUBLIC', 'no fixed search_path: kit_planted_in.pathless()', true),
+            ('CREATE SCHEMA kit_planted_in; CREATE FUNCTION kit_planted_in.tempfirst() RETURNS int LANGUAGE sql SECURITY DEFINER SET search_path = pg_temp, kit_planted_in AS ''SELECT 1''; '
+             'REVOKE ALL ON FUNCTION kit_planted_in.tempfirst() FROM PUBLIC', 'no fixed search_path: kit_planted_in.tempfirst()', true),
             ('CREATE SCHEMA kit_planted_in; CREATE FUNCTION kit_planted_in.open() RETURNS int LANGUAGE sql SECURITY DEFINER SET search_path = '''' AS ''SELECT 1''',
              'PUBLIC may call: kit_planted_in.open()', true),
             ('CREATE SCHEMA kit_planted_in CREATE VIEW plain AS SELECT 1 AS n', 'views without security_invoker: kit_planted_in.plain', true),
@@ -281,6 +303,8 @@ BEGIN
              'rules: keep on kit_planted_in.rows', true),
             ('CREATE SCHEMA kit_planted_in CREATE TABLE rows (id bigint); ALTER TABLE kit_planted_in.rows ADD CONSTRAINT later CHECK (id > 0) NOT VALID',
              'constraints left NOT VALID: later on kit_planted_in.rows', true),
+            ('CREATE SCHEMA kit_planted_in; CREATE DOMAIN kit_planted_in.pos AS int; ALTER DOMAIN kit_planted_in.pos ADD CONSTRAINT later CHECK (VALUE > 0) NOT VALID',
+             'constraints left NOT VALID: later on kit_planted_in.pos', true),
             ('CREATE SCHEMA kit_planted_in CREATE TABLE rows (id bigint); ALTER TABLE kit_planted_in.rows ENABLE ROW LEVEL SECURITY',
              'ROW LEVEL SECURITY: kit_planted_in.rows', true),
             ('CREATE SCHEMA kit_planted_in CREATE TABLE rows (id bigint); ALTER TABLE kit_planted_in.rows FORCE ROW LEVEL SECURITY',

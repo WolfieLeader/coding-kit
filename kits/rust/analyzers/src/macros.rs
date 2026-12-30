@@ -8,6 +8,7 @@
 
 use proc_macro2::Span;
 use syn::ext::IdentExt as _;
+use syn::parse::discouraged::Speculative as _;
 use syn::parse::{Parse, ParseStream, Parser as _};
 use syn::spanned::Spanned as _;
 use syn::{
@@ -156,15 +157,14 @@ fn json_value(
     found: &mut Vec<Entry>,
 ) -> syn::Result<()> {
     if input.peek(token::Brace) {
-        let object;
-        braced!(object in input);
-        while !object.is_empty() {
-            let (name, span) = json_key(&object)?;
-            object.parse::<Token![:]>()?;
-            let keys: Vec<String> = keys.iter().cloned().chain([name]).collect();
-            json_value(&object, &keys, Some(span), found)?;
-            comma(&object)?;
+        let fork = input.fork();
+        let mut entries = Vec::new();
+        if json_object(&fork, keys, &mut entries).is_ok() {
+            input.advance_to(&fork);
+            found.extend(entries);
+            return Ok(());
         }
+        // Not a JSON object: fall through to parse a Rust block expression such as `{ true }`.
     } else if input.peek(token::Bracket) {
         let list;
         bracketed!(list in input);
@@ -172,14 +172,27 @@ fn json_value(
             json_value(&list, keys, key, found)?;
             comma(&list)?;
         }
-    } else {
-        let value: Expr = input.parse()?;
-        let span = key.unwrap_or_else(|| value.span());
-        found.push(Entry {
-            keys: keys.to_vec(),
-            value,
-            span,
-        });
+        return Ok(());
+    }
+    let value: Expr = input.parse()?;
+    let span = key.unwrap_or_else(|| value.span());
+    found.push(Entry {
+        keys: keys.to_vec(),
+        value,
+        span,
+    });
+    Ok(())
+}
+
+fn json_object(input: ParseStream<'_>, keys: &[String], found: &mut Vec<Entry>) -> syn::Result<()> {
+    let object;
+    braced!(object in input);
+    while !object.is_empty() {
+        let (name, span) = json_key(&object)?;
+        object.parse::<Token![:]>()?;
+        let keys: Vec<String> = keys.iter().cloned().chain([name]).collect();
+        json_value(&object, &keys, Some(span), found)?;
+        comma(&object)?;
     }
     Ok(())
 }
@@ -289,28 +302,43 @@ fn log_arguments(input: ParseStream<'_>, has_level: bool, is_span: bool) -> syn:
     Ok(found)
 }
 
-/// Whether `target: "app"` stands here, and no field of `log` such as `user:? = user`.
+/// Whether `target: "app"` stands here, and no field of `log` such as `user:? = user`
+/// or `name:debug = user`.
 fn is_setting(input: ParseStream<'_>) -> bool {
-    let is_known = input.fork().parse::<Ident>().is_ok_and(|name| {
-        ["target", "parent", "name", "logger"]
-            .iter()
-            .any(|known| name == known)
-    });
-    is_known
-        && input.peek2(Token![:])
-        && !input.peek2(Token![::])
-        && !input.peek3(Token![?])
-        && !input.peek3(Token![%])
+    let fork = input.fork();
+    let Ok(name) = fork.parse::<Ident>() else {
+        return false;
+    };
+    if !["target", "parent", "name", "logger"]
+        .iter()
+        .any(|known| name == known)
+    {
+        return false;
+    }
+    if !fork.peek(Token![:]) || fork.peek(Token![::]) {
+        return false;
+    }
+    if fork.parse::<Token![:]>().is_err() {
+        return false;
+    }
+    if fork.peek(Token![?]) || fork.peek(Token![%]) {
+        return false;
+    }
+    // Reject `log` kv modifiers (`name:debug = user` or shorthand `name:debug; "msg"`).
+    if fork.peek(Ident) && fork.parse::<Ident>().is_ok() {
+        let is_assign = fork.peek(Token![=]) && !fork.peek(Token![==]);
+        if is_assign || fork.peek(Token![;]) {
+            return false;
+        }
+    }
+    true
 }
 
 impl Parse for Field {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         let sigil = parse_sigil(input)?;
         if sigil.is_some() || !input.peek(LitStr) {
-            // The name is a path of fields, `user.email`, and so is an expression too.
-            let value: Expr = input.call(field_path)?;
-            let name = dotted(&value).ok_or_else(|| input.error("the name of a field"))?;
-            let span = value.span();
+            let (name, span, shorthand) = input.call(field_path)?;
             // `log` writes `user:? = user`, or `user:debug = user`.
             let sigil = if input.parse::<Option<Token![:]>>()?.is_some() {
                 parse_modifier(input)?
@@ -318,6 +346,7 @@ impl Parse for Field {
                 sigil
             };
             if input.parse::<Option<Token![=]>>()?.is_none() {
+                let value = shorthand.ok_or_else(|| input.error("the name of a field"))?;
                 return Ok(Self {
                     name,
                     sigil,
@@ -367,22 +396,25 @@ fn parse_modifier(input: ParseStream<'_>) -> syn::Result<Option<char>> {
     })
 }
 
-/// Reads `user.email`, and leaves the `=` after it.
-fn field_path(input: ParseStream<'_>) -> syn::Result<Expr> {
-    let mut path = quote::ToTokens::into_token_stream(input.call(Ident::parse_any)?);
+/// Reads `user.email` or `event.type`, and leaves the `=` after it.
+///
+/// Keyword segments such as `type` or `in` are valid field names before `=`,
+/// even though they are not valid Rust expressions on their own.
+fn field_path(input: ParseStream<'_>) -> syn::Result<(String, Span, Option<Expr>)> {
+    let first = input.call(Ident::parse_any)?;
+    let start_span = first.span();
+    let mut name = name_of(&first);
+    let mut path = quote::ToTokens::into_token_stream(first);
     while input.peek(Token![.]) {
         let dot: Token![.] = input.parse()?;
         let next = input.call(Ident::parse_any)?;
+        name.push('.');
+        name.push_str(&name_of(&next));
         path.extend(quote::quote!(#dot #next));
     }
-    syn::parse2(path)
-}
-
-fn dotted(expr: &Expr) -> Option<String> {
-    match expr {
-        Expr::Field(node) => Some(format!("{}.{}", dotted(&node.base)?, last_name(expr)?)),
-        _ => last_name(expr),
-    }
+    let expr = syn::parse2::<Expr>(path).ok();
+    let span = expr.as_ref().map_or(start_span, |node| node.span());
+    Ok((name, span, expr))
 }
 
 /// One arm of a `select!`: `Some(job) = jobs.recv(), if is_open => run(job).await`.
@@ -484,8 +516,16 @@ pub fn expressions(node: &Macro) -> Vec<Expr> {
         return found.into_expressions();
     }
     // `vec![0; 32]`
+    let reads_type = name(node).starts_with("query_as");
     let list = |input: ParseStream<'_>| {
         let mut found = Vec::new();
+        // `sqlx::query_as!(Row<i64>, "...")`: a type with arguments is no expression, so `()` stands for it.
+        let fork = input.fork();
+        if reads_type && !(fork.parse::<Expr>().is_ok() && fork.peek(Token![,])) {
+            input.parse::<syn::Type>()?;
+            input.parse::<Token![,]>()?;
+            found.push(syn::parse_quote!(()));
+        }
         while !input.is_empty() {
             found.push(input.parse()?);
             if input.parse::<Option<Token![;]>>()?.is_none() {

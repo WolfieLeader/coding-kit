@@ -44,4 +44,6 @@ The kit sets `disallowJit` for `cloudflare-workers` and `bun-compile`, where `ji
 
 ## Details
 
-Refuse Drizzle `and(...list)` / `or(...list)` empty-spread traps that silently drop WHERE predicates (a list that its type keeps from being empty passes: `readonly [SQL, ...SQL[]]`); with `disallowJit` (on in `cloudflare-workers` and `bun-compile`), flag `jit: true`.
+Refuse Drizzle `and(...list)` / `or(...list)` empty-spread traps that silently drop WHERE predicates (a list that its type keeps from being empty passes: `readonly [SQL, ...SQL[]]`); with `disallowJit` (on in `cloudflare-workers` and `bun-compile`), flag `jit: true`, and `decode: "jit"` or `encode: "jit"` of a codec.
+
+A list beside a condition that can be `undefined`, `and(maybe, ...filters)`, can come out empty too, so it is reported. `and(eq(users.teamId, teamId), ...filters)` always has its first condition, and passes.

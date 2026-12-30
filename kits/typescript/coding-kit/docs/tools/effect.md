@@ -2,7 +2,7 @@
 
 # Effect (@effect/tsgo)
 
-The kit has **48** of these rules on and **112** off. A rule's name opens its own docs, with examples.
+The kit has **48** of these rules on and **114** off. A rule's name opens its own docs, with examples.
 
 ## ✅ On
 
@@ -150,6 +150,8 @@ The kit has **48** of these rules on and **112** off. A rule's name opens its ow
 | [redundantMapError](https://github.com/Effect-TS/tsgo/blob/main/docs/rules/redundant-map-error.md) | Taste: another spelling of the same program, with no bug behind it. |
 | [redundantOrDie](https://github.com/Effect-TS/tsgo/blob/main/docs/rules/redundant-or-die.md) | Taste: another spelling of the same program, with no bug behind it. |
 | [redundantSchemaTagIdentifier](https://github.com/Effect-TS/tsgo/blob/main/docs/rules/redundant-schema-tag-identifier.md) | Taste: another spelling of the same program, with no bug behind it. |
+| [reexportBarrelImport](https://github.com/Effect-TS/tsgo/blob/main/docs/rules/reexport-barrel-import.md) | It needs a list of packages the kit does not set. |
+| [reexportNamespaceImport](https://github.com/Effect-TS/tsgo/blob/main/docs/rules/reexport-namespace-import.md) | It needs a list of packages the kit does not set. |
 | [resultMatchToFromResult](https://github.com/Effect-TS/tsgo/blob/main/docs/rules/result-match-to-from-result.md) | Taste: another spelling of the same program, with no bug behind it. |
 | [runOfExitToRunExit](https://github.com/Effect-TS/tsgo/blob/main/docs/rules/run-of-exit-to-run-exit.md) | Taste: another spelling of the same program, with no bug behind it. |
 | [schemaClassMissingBrand](https://github.com/Effect-TS/tsgo/blob/main/docs/rules/schema-class-missing-brand.md) | Taste: another spelling of the same program, with no bug behind it. |

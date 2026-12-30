@@ -1,13 +1,14 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
 import {
   changedFilesSince,
+  commandExists,
   ensureTlaJar,
   specsToRun,
   evaluateTlaTsOutput,
@@ -35,11 +36,39 @@ describe("verify-tla", () => {
       output: "Checked 42 distinct states. No errors.",
     });
 
-    const skipped = evaluateTlaTsOutput(0, "tla-ts calls no async functions: skipping handleWebhook");
-    expect(skipped.ok).toBe(false);
-    expect(skipped.output).toContain("skipped one or more exported functions");
-
     expect(evaluateTlaTsOutput(1, "Invariant Safety violated").ok).toBe(false);
+  });
+
+  // The words of tla-ts 0.0.24 (`src/typescript/spec/export-lines.ts`), and the last one of 0.0.36.
+  it.each([
+    "tla-ts calls no handleWebhook: it is a generator",
+    "tla-ts can't check any export of queue: it calls only the functions that a module exports by name, and queue exports none",
+    "tla-ts can't check any export of queue: it calls no function that it exports, for the reasons above",
+    "tla-ts checks 3 of the 5 functions that queue exports: the lines above say why it calls none of the others",
+    "tla-ts checks 5 of the 5 functions that queue exports: the lines above say which 2 it calls only on the program's own literal calls",
+    "No call that tla-ts makes meets what handleWebhook assumes, so a check of it says nothing",
+  ])("fails a run that says: %s", (line) => {
+    const result = evaluateTlaTsOutput(0, `42 states generated\n${line}\nNo error has been found.`);
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain("did not check every exported function");
+  });
+
+  it("finds a checker on PATH without a shell", () => {
+    const dir = mkdtempSync(join(tmpdir(), "coding-kit-path-"));
+    try {
+      const windows = process.platform === "win32";
+      writeFileSync(join(dir, windows ? "tlc.cmd" : "tlc"), "#!/bin/sh\n", { mode: 0o755 });
+      writeFileSync(join(dir, "java"), "not a program", { mode: 0o644 });
+      mkdirSync(join(dir, "folder"));
+      const paths = { PATH: ["", join(dir, "gone"), dir].join(delimiter), PATHEXT: ".EXE;.CMD" };
+      expect(commandExists("tlc", paths)).toBe(true);
+      expect(commandExists("tla; true", paths)).toBe(false);
+      expect(commandExists("folder", paths)).toBe(false);
+      expect(commandExists("tlc", {})).toBe(false);
+      expect(commandExists("java", paths)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("refuses checking a .tla.ts file when only Java TLC is configured", () => {
@@ -92,6 +121,42 @@ describe("verify-tla", () => {
         to: "if (false && tok < storageMaxToken) {",
       },
       {
+        guard: "the owner and token check in release",
+        spec: "lease-lock.tla.ts",
+        from: "if (leaseOwner === worker && currentToken === tok) {",
+        to: "if (true) {",
+      },
+      {
+        guard: "the wait for the lease to expire",
+        spec: "lease-lock.tla.ts",
+        from: 'if (leaseOwner !== "none" && !leaseExpired) return false;',
+        to: "",
+      },
+      {
+        guard: "a way to take an expired lease",
+        spec: "lease-lock.tla.ts",
+        from: 'if (leaseOwner !== "none" && !leaseExpired) return false;',
+        to: 'if (leaseOwner !== "none") return false;',
+      },
+      {
+        guard: "the wait for the lease to expire",
+        spec: "idempotent-queue.tla.ts",
+        from: 'return !(storeStatus === "leased" && !leaseExpired);',
+        to: "return true;",
+      },
+      {
+        guard: "a way to claim an expired job",
+        spec: "idempotent-queue.tla.ts",
+        from: 'return !(storeStatus === "leased" && !leaseExpired);',
+        to: 'return storeStatus !== "leased";',
+      },
+      {
+        guard: "the expiry check in commit",
+        spec: "idempotent-queue.tla.ts",
+        from: 'if (storeStatus === "leased" && !leaseExpired && storeToken === tok) {',
+        to: 'if (storeStatus === "leased" && storeToken === tok) {',
+      },
+      {
         guard: "the provider's idempotency key",
         spec: "idempotent-queue.tla.ts",
         from: "if (!providerChargedForJobKey) {",
@@ -112,13 +177,15 @@ describe("verify-tla", () => {
       {
         guard: "the stop after completion",
         spec: "idempotent-queue.tla.ts",
-        from: 'if (storeStatus === "completed") return;',
+        from: 'if (storeStatus === "completed") return false;',
         to: "",
       },
     ])("fails $spec without $guard", ({ spec, from, to }) => {
       const source = readFileSync(join(formalDir, spec), "utf8");
       expect(source).toContain(from);
-      expect(check(source.replace(from, to)).ok).toBe(false);
+      const { ok, output } = check(source.replace(from, to));
+      expect(ok).toBe(false);
+      expect(output).toMatch(/Invariant \w+ is violated/);
     });
   });
 });

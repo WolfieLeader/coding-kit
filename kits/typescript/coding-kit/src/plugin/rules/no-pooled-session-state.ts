@@ -73,8 +73,19 @@ const SESSION_STATE: readonly (readonly [string, RegExp])[] = [
     "sessionSetting",
     /(?:^|;)\s*SET\s+(?!(?:LOCAL|TRANSACTION|CONSTRAINTS)\b)(?:(?:SESSION|ROLE|TIME\s+ZONE)\b|["\w.?]+\s*(?:=|TO\b))/i,
   ],
-  ["sessionConfig", /\bset_config\s*\((?:[^()']|'[^']*'|\([^()]*\))*,\s*(?:false|'f(?:alse)?')\s*\)/i],
+  // It takes back what the next client of this connection set, or what the pool sets for all of them.
+  ["sessionReset", /(?:^|;)\s*RESET\s+["\w?]/i],
+  [
+    "sessionConfig",
+    /\bset_config\s*\((?:[^()']|'[^']*'|\([^()]*\))*,\s*(?:(?:false|'f(?:alse)?')(?:\s*::\s*bool(?:ean)?)?|CAST\s*\(\s*false\s+AS\s+bool(?:ean)?\s*\))\s*\)/i,
+  ],
   ["sessionLock", /\bpg_(?:try_)?advisory_(?:un)?lock(?:_shared|_all)?\s*\(/i],
+  // `ON COMMIT DROP` ends it with the transaction.
+  [
+    "sessionTable",
+    /(?:^|;)\s*CREATE\s+(?:LOCAL\s+|GLOBAL\s+)?TEMP(?:ORARY)?\s+(?:TABLE|VIEW|SEQUENCE)\b(?![^;]+\bON\s+COMMIT\s+DROP\b)/i,
+  ],
+  ["sessionStatement", /(?:^|;)\s*(?:PREPARE\s+(?!TRANSACTION\b)["\w?]+(?:\s*\(|\s+AS\b)|DEALLOCATE\s+["\w?])/i],
   ["sessionListen", /(?:^|;)\s*(?:UN)?LISTEN\s+["\w*?]/i],
 ];
 
@@ -90,13 +101,19 @@ export const noPooledSessionState: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Refuse Postgres state that belongs to a session, which a transaction pooler such as PgBouncer hands to the next client: `SET` without `LOCAL`, `set_config(…, false)`, session advisory locks and `LISTEN`.",
+        "Refuse Postgres state that belongs to a session, which a transaction pooler such as PgBouncer hands to the next client: `SET` without `LOCAL`, `set_config(…, false)`, `RESET`, session advisory locks, temporary tables, `PREPARE` and `LISTEN`.",
     },
     messages: {
       sessionSetting:
         "A transaction pooler gives this connection to another client next, and the setting stays on it. Use `SET LOCAL` inside a transaction.",
       sessionConfig:
         "`set_config(…, false)` stays on the connection, which a transaction pooler gives to another client next. Pass `true` inside a transaction.",
+      sessionReset:
+        "A transaction pooler gives this connection to another client next, so `RESET` changes the settings of whoever has it now. Use `SET LOCAL`, which ends with the transaction and needs no `RESET`.",
+      sessionTable:
+        "A temporary table stays on the connection, which a transaction pooler gives to another client next: that one finds it, and this one may not. Add `ON COMMIT DROP`, inside a transaction.",
+      sessionStatement:
+        "A prepared statement belongs to the connection, which a transaction pooler gives to another client next. Let the driver prepare it, or run the query as it is.",
       sessionLock:
         "This lock belongs to the connection, which a transaction pooler gives to another client next, so nobody may unlock it. Use `pg_advisory_xact_lock()`, which ends with the transaction.",
       sessionListen:

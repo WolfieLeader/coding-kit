@@ -18,12 +18,12 @@ import { Effect } from "effect";
 const user = Effect.tryPromise({ try: () => fetch(url, { signal }) });
 ```
 
-Every failure disappears here.
+Every failure disappears here, a bug in `save` too.
 
 ```ts
 import { Effect } from "effect";
 
-const saved = save(order).pipe(Effect.catch(() => Effect.void));
+const saved = save(order).pipe(Effect.catchCause(() => Effect.void));
 ```
 
 One query per item, one after the other.
@@ -78,7 +78,7 @@ const users = Effect.forEach(ids, loadUser, { concurrency: 4 });
 
 It knows `Effect` by each name that an import gives it: `import { Effect as Fx } from "effect"`, `import * as Fx from "effect/Effect"`, `E.Effect` after `import * as E from "effect"`, and each function on its own: `import { tryPromise } from "effect/Effect"`. `pipe(effect, …)` counts the same as `effect.pipe(…)`, and `effect.pipe(Effect.runPromise)` runs it.
 
-No text or caught value as a failure (the compiler reports a plain `new Error()`: use `tsconfig/effect.json`), `Effect.try*` catch mappers, bounded concurrency, no database read or request per list item (queue, polling and first-match loops pass), no rejecting `Effect.promise`, no unrun Effects. `Effect.ignore` and a named `catchTag` say that a failure may be dropped, so they pass; `Effect.ignoreCause` and an empty `catchAll` don't, except in `Effect.addFinalizer`, where nobody is left to tell. A loop over batches passes (`inArray(users.id, batch)`), and so does a caught value that the pipe around the generator reads.
+No text or caught value as a failure (`@effect/tsgo` reports a plain `new Error()`), `Effect.try*` catch mappers, bounded concurrency, no database read or request per list item (queue, polling and first-match loops pass), no rejecting `Effect.promise`, no unrun Effects. `Effect.ignore`, `Effect.catch(() => Effect.void)` and a `catchTag` drop only the failures that the types name, so they pass. `Effect.ignoreCause`, and an empty `catchCause` or `catchDefect`, also hide bugs, so they don't, except in `Effect.addFinalizer` and other clean-up, where nobody is left to tell. A loop over batches passes (`inArray(users.id, batch)`), and so does a caught value that the pipe around the generator reads.
 
 A throw counts in each callback that Effect calls, `Effect.forEach` and `Effect.catchTag` too, also when the callback has a name of its own in this file, unless it is `async`: other code may await that one. `Effect.tryPromise(read)` has no `catch` either, so it is reported, and options that a caller hands on aren't. `Effect.all(orders.map(load), { mode: "result" })` passes: `Effect.forEach` can't give each result.
 

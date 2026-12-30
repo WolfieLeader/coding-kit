@@ -16,6 +16,8 @@ priv enum Use {
     Location
     /// The site that may read an answer.
     Reader
+    /// A WebSocket handshake upgrade reached without refusing a cross-site Origin.
+    WsUpgrade
     /// An argument of a program.
     Argument
     /// The program itself.
@@ -74,6 +76,10 @@ priv fn is_one_of(name: str, all: [str]) -> bool { all.any({ other => other == n
 
 priv fn is_request(name: str) -> bool { name == "http.Request" || name == "http.At" }
 
+priv fn has_request_value(program: Program, r: Run) -> bool {
+    r.names.any({ n => is_request(n.1.type_name) || program.requests.contains(last_part(n.1.type_name)) })
+}
+
 /// The methods of an `http.Request` that read what the caller wrote.
 priv fn is_from_caller(method: str) -> bool {
     match method {
@@ -105,7 +111,7 @@ priv fn is_called(t: Token, text: str) -> bool { t.kind is .Text && t.text.eq_ig
 /// The address that the call or the struct at `i` sends a request to.
 priv fn client_url(code: [Token], i: u64) -> Option<(u64, u64)> {
     let name = code[i].text
-    if (last_part(name) == "ClientRequest" || last_part(name) == "FetchRequest") && is_at(code, i + 1, "{") {
+    if last_part(name) == "ClientRequest" && is_at(code, i + 1, "{") {
         for (from, to) in items(code, i + 1) { if is_at(code, from, "url") { return .Some((if to > from + 1 { from + 2 } else { from }, to)) } }
         return .None
     }
@@ -121,7 +127,7 @@ priv fn client_url(code: [Token], i: u64) -> Option<(u64, u64)> {
 }
 
 /// Keeps what the call at `i` does with its arguments.
-priv fn take_call(code: [Token], i: u64, args: Vec<Argument>, mut r: Run) {
+priv fn take_call(program: Program, code: [Token], i: u64, args: Vec<Argument>, mut r: Run) {
     if args.is_empty() { return }
     let name = code[i].text
     let method = last_part(name)
@@ -166,6 +172,12 @@ priv fn take_call(code: [Token], i: u64, args: Vec<Argument>, mut r: Run) {
     // `sql.exec(text)` runs what it is given, and whoever puts the text together reports it.
     if is_sql_piece(name) || (is_sql_call(name) && shown(args[0].value) != r.quest.text) { arrive(.Sql, i, args[0].from, args[0].value, mut r) }
     if name.starts_with("jwt.sign_raw_payload") && args.len() > 1 && r.stack.is_empty() && args[1].value.what is .Text(json) && json.starts_with("{") && !json.contains("\"exp\"") { keep(Arrival { use: .Endless, at: i, from: i }, mut r) }
+    if name == "http.websocket_accept_key" || name == "websocket_accept_key" {
+        if has_request_value(program, r) {
+            let place = if r.stack.is_empty() { i } else { r.call.0 }
+            keep(Arrival { use: .WsUpgrade, at: place, from: place }, mut r)
+        }
+    }
     if name.starts_with("http.Response.") { take_answer(i, method, args, mut r) }
 }
 
@@ -420,7 +432,7 @@ priv fn attack_texts(use: Use, hints: Vec<Hint>, lengths: Vec<u64>) -> Vec<(str,
     let cores: Vec<str> = match use {
         .Path => ["$up$GOAL/passwd", "/$up$GOAL/passwd", "../$GOAL", "x/$up$GOAL", "/$GOAL/passwd", "${"....//".repeat(12)}$GOAL", "${"..././".repeat(12)}$GOAL", "${"%2e%2e%2f".repeat(12)}$GOAL", " $up$GOAL"]
         .Folder => ["..", "$up$GOAL/passwd", "/$up$GOAL/passwd", "../$GOAL", "x/$up$GOAL", "/$GOAL/passwd", "${"....//".repeat(12)}$GOAL", "${"..././".repeat(12)}$GOAL", "${"%2e%2e%2f".repeat(12)}$GOAL"]
-        .Reader => ["https://$EVIL", "http://$EVIL"]
+        .Reader | .WsUpgrade => ["https://$EVIL", "http://$EVIL"]
         .Address => ["https://$EVIL/", "https://$EVIL", "http://$EVIL/", ".$EVIL/", "@$EVIL/", EVIL.clone(), "https%3a%2f%2f$EVIL%2f"]
         .Location => ["https://$EVIL/", "//$EVIL/", "/\\$EVIL/", "\\\\$EVIL/", "\\\\$EVIL", "/\t/$EVIL/", "\t//$EVIL/", "/$EVIL/", "\\$EVIL", ".$EVIL/", "@$EVIL/", "https:\\\\$EVIL/", "%2f%2f$EVIL%2f", "/%2f$EVIL%2f", "/%5c$EVIL"]
         .Argument => ["--evil=1", "-evil", " --evil=1", "evil=1"]
@@ -459,7 +471,7 @@ priv fn attack_texts(use: Use, hints: Vec<Hint>, lengths: Vec<u64>) -> Vec<(str,
             if start.is_empty() && end.is_empty() { continue }
             let texts: Vec<str> = match use {
                 .Path | .Folder => ["$start/$up$GOAL/x$end", "$start$up$GOAL/x$end", "$start../$GOAL$end", "$start/$GOAL$end", "$start/$up$GOAL.$end"]
-                .Reader => ["$start$EVIL", "$start.$EVIL", "https://$start.$EVIL", if end.starts_with(".") { "" } else { "https://evil$end" }]
+                .Reader | .WsUpgrade => ["$start$EVIL", "$start.$EVIL", "https://$start.$EVIL", if end.starts_with(".") { "" } else { "https://evil$end" }]
                 .Address | .Location => ["$start$EVIL/$end", "$start/$EVIL/$end", "$start.$EVIL/$end", "$start@$EVIL/$end", "$start://$EVIL/$end", "${start}https://$EVIL/$end", if end.starts_with(".") { "" } else { "${start}https://evil$end" }, "${start}https://$EVIL/?$end", "/$start/$EVIL/$end"]
                 .Argument => ["$start--evil=$end", "--evil=$start$end"]
                 .Program => ["$start/../evil$end", "evil$end"]
@@ -491,6 +503,7 @@ priv fn is_fit(use: Use, place: str, text: str) -> bool {
         .Link => is_host && (place != "header host" || text.skip_bytes(0, { b => std.text.is_ascii_alnum(b) || b == '.' || b == '-' || b == ':' }) == text.len())
         // A browser sends a scheme and a host, and nothing after them.
         .Reader => read_url(text) is .Some(url) && url.origin() == text
+        .WsUpgrade => place == "header origin" && read_url(text) is .Some(url) && url.origin() == text
         // The visitor is on this site already, or comes from there.
         .Location => !is_host && place != "header referer" && (!place.starts_with("path") || text.starts_with("/"))
         _ => !place.starts_with("path") || text.starts_with("/")
@@ -629,6 +642,7 @@ priv fn is_worth_running(code: [Token], program: Program) -> bool {
         if is_request(name) || name == "http.Response" || name == "std.sys.command" || name.ends_with("sys.Command") || name.ends_with(".raw_trusted") || is_sql_call(name) { return true }
         if ["http.Response.", "http.Cookie.", "jwt.sign_raw", "std.sys.argv_command", "std.sys.run_argvs", "std.sys.exec_replace", "std.sys.RawCommand.", "std.sys.Command."].any({ start => name.starts_with(start) }) || is_shell_call(name) { return true }
         let last = last_part(name)
+        if program.requests.contains(last) || last == "Upgrade" || last == "websocket_accept_key" { return true }
         if program.shells.contains(last) && call_open(code, i) is .Some(_) { return true }
         if program.open.contains(last) || last == "Option" || last == "None" || last == "Some" || ["sql.opt", "sql.where_", "sql.and_all", "sql.or_all"].any({ start => name.starts_with(start) }) { has_gap = true }
     }
@@ -639,11 +653,15 @@ priv fn is_worth_running(code: [Token], program: Program) -> bool {
 priv fn attacked(program: Program, code: [Token], place: Place) -> Search {
     if !is_worth_running(code, program) { return Search {} }
     let first = search(program, code, place, Quest {}, [])
-    let attacks: Vec<Use> = [.Path, .Folder, .Address, .Location, .Reader, .Argument, .Program, .Shell, .Page, .Link, .Sql]
+    let attacks: Vec<Use> = [.Path, .Folder, .Address, .Location, .Reader, .WsUpgrade, .Argument, .Program, .Shell, .Page, .Link, .Sql]
     let found = [a.clone() for a in first.found if !attacks.contains(a.use)]
     let open = [a.clone() for a in first.found if attacks.contains(a.use)]
+    if open.any({ a => a.use == .WsUpgrade && last_part(code[a.at].text) == "Upgrade" }) {
+        open.retain { a => a.use != .WsUpgrade || last_part(code[a.at].text) == "Upgrade" }
+    }
     let steps = first.steps
     first.places.push(OWN_TEXTS.clone())
+    if open.any({ a => a.use == .WsUpgrade }) && !first.places.contains("header origin") { first.places.push("header origin") }
     for part in first.places {
         if open.is_empty() || steps > MAX_ATTACK_STEPS { break }
         // Where this part alone gets, and what it is compared with on the way.
@@ -655,7 +673,7 @@ priv fn attacked(program: Program, code: [Token], place: Place) -> Search {
             for (text, goal) in attack_texts(use, own.hints, own.lengths) {
                 if wanted.is_empty() || steps > MAX_ATTACK_STEPS { break }
                 if !is_fit(use, part, text) { continue }
-                let runs = search(program, code, place, Quest { place: part.clone(), text: text.clone(), goal: goal.clone() }, wanted)
+                let runs = search(program, code, place, Quest { place: part.clone(), text: text.clone(), goal: goal.clone(), is_browser_ws: use == .WsUpgrade }, wanted)
                 steps += runs.steps
                 for a in runs.found {
                     if !wanted.contains(a) { continue }

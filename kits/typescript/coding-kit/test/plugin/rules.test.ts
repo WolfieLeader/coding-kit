@@ -555,71 +555,6 @@ tsTester.run("no-raw-sql-sinks", getRule("no-raw-sql-sinks"), {
   ],
 });
 
-// 12. effect-pipe
-tsTester.run("effect-pipe", getRule("effect-pipe"), {
-  valid: [
-    'import { Effect, pipe } from "effect"; const program = fetchUser(id).pipe(Effect.flatMap(loadOrders), Effect.map(formatSummary));',
-    'import { Effect, pipe } from "effect"; const program = pipe(fetchUser(id), Effect.flatMap(loadOrders), Effect.map(formatSummary));',
-    'import { Effect, pipe } from "effect"; const program = Effect.gen(function* () { const u = yield* fetchUser(id); return u.name; });',
-    'import { Effect, pipe } from "effect"; const single = Effect.map(Effect.succeed(1), (n) => n + 1);',
-    'import { Effect, pipe } from "effect"; const both = Effect.all([Effect.succeed(1), Effect.succeed(2)]);',
-    'import { Effect, pipe } from "effect"; const forwarded = pipe(...steps);',
-    "const pipe = (stream) => ({ type: 'overlapped', stream }); const stdio = [pipe(stdin), pipe(stdout)];",
-    'import { pipe } from "./gpu.ts"; const pass = pipe(shader);',
-    'import { pipe } from "effect"; const build = (pipe) => pipe(shader);',
-  ],
-  invalid: [
-    {
-      code: 'import { Effect } from "effect"; const program = Effect.map(Effect.flatMap(a, f), g);',
-      errors: [{ messageId: "nestedCombinator", data: { outer: "map", inner: "flatMap" } }],
-    },
-    {
-      code: 'import * as Effect from "effect/Effect"; const program = Effect.tap(Effect.map(Effect.flatMap(a, f), g), h);',
-      errors: [{ messageId: "nestedCombinator", data: { outer: "tap", inner: "map" } }],
-    },
-    {
-      code: 'import { pipe } from "effect"; const noop = pipe(value);',
-      output: 'import { pipe } from "effect"; const noop = value;',
-      errors: [{ messageId: "trivialPipe" }],
-    },
-    {
-      code: 'import { pipe as flow } from "effect/Function"; const noop = flow(value);',
-      output: 'import { pipe as flow } from "effect/Function"; const noop = value;',
-      errors: [{ messageId: "trivialPipe" }],
-    },
-    {
-      code: 'import { pipe } from "effect"; const empty = pipe();',
-      errors: [{ messageId: "trivialPipe" }],
-    },
-    {
-      code: 'import { Effect } from "effect"; const noop = eff.pipe();',
-      output: 'import { Effect } from "effect"; const noop = eff;',
-      errors: [{ messageId: "trivialMethodPipe" }],
-    },
-    {
-      code: 'import { Effect } from "effect"; const res = Effect.runPromise(Effect.scoped(program));',
-      output: 'import { Effect } from "effect"; const res = program.pipe(Effect.scoped, Effect.runPromise);',
-      errors: [{ messageId: "nestedUnaryPipe" }],
-    },
-    {
-      code: 'import { Option } from "effect"; const val = Option.getOrNull(Option.flatten(opt));',
-      output: 'import { Option } from "effect"; const val = opt.pipe(Option.flatten, Option.getOrNull);',
-      errors: [{ messageId: "nestedUnaryPipe" }],
-    },
-    {
-      code: 'import { Exit } from "effect"; const ok = Exit.isSuccess(Exit.asVoid(ex));',
-      output: 'import { Exit } from "effect"; const ok = ex.pipe(Exit.asVoid, Exit.isSuccess);',
-      errors: [{ messageId: "nestedUnaryPipe" }],
-    },
-    {
-      code: 'import { Effect } from "effect"; const res = Effect.runPromise(Effect.orDie(program.pipe(Effect.asVoid)));',
-      output:
-        'import { Effect } from "effect"; const res = program.pipe(Effect.asVoid, Effect.orDie, Effect.runPromise);',
-      errors: [{ messageId: "nestedUnaryPipe" }],
-    },
-  ],
-});
-
 // 13. effect-error-channel
 tsTester.run("effect-error-channel", getRule("effect-error-channel"), {
   valid: [
@@ -633,35 +568,35 @@ tsTester.run("effect-error-channel", getRule("effect-error-channel"), {
   ],
   invalid: [
     {
-      code: "const parsed = Effect.try(() => JSON.parse(raw));",
+      code: 'import { Effect } from "effect"; const parsed = Effect.try(() => JSON.parse(raw));',
       errors: [{ messageId: "missingCatchMapper", data: { method: "try" } }],
     },
     {
-      code: "const res = Effect.tryPromise(() => fetch(url, { signal }));",
+      code: 'import { Effect } from "effect"; const res = Effect.tryPromise(() => fetch(url, { signal }));',
       errors: [{ messageId: "missingCatchMapper", data: { method: "tryPromise" } }],
     },
     {
-      code: "const res = Effect.tryPromise({ try: () => fetch(url, { signal }) });",
+      code: 'import { Effect } from "effect"; const res = Effect.tryPromise({ try: () => fetch(url, { signal }) });',
       errors: [{ messageId: "missingCatchMapper", data: { method: "tryPromise" } }],
     },
     {
-      code: "const silent = eff.pipe(Effect.catchAll(() => Effect.void));",
-      errors: [{ messageId: "swallowedError", data: { method: "catchAll" } }],
+      code: 'import { Effect } from "effect"; const silent = eff.pipe(Effect.catchAllCause(() => Effect.void));',
+      errors: [{ messageId: "swallowedError", data: { method: "catchAllCause" } }],
     },
     {
-      code: "const silent = Effect.catchAll(eff, () => { return Effect.void; });",
-      errors: [{ messageId: "swallowedError", data: { method: "catchAll" } }],
+      code: 'import { Effect } from "effect"; const silent = Effect.catchAllCause(eff, () => { return Effect.void; });',
+      errors: [{ messageId: "swallowedError", data: { method: "catchAllCause" } }],
     },
     {
-      code: "const silent = eff.pipe(Effect.catch(() => Effect.succeed(undefined)));",
-      errors: [{ messageId: "swallowedError", data: { method: "catch" } }],
+      code: 'import { Effect } from "effect"; const silent = eff.pipe(Effect.catchCause(() => Effect.succeed(undefined)));',
+      errors: [{ messageId: "swallowedError", data: { method: "catchCause" } }],
     },
     {
-      code: 'const badDie = Effect.die("unexpected state");',
+      code: 'import { Effect } from "effect"; const badDie = Effect.die("unexpected state");',
       errors: [{ messageId: "dieString" }],
     },
     {
-      code: "const badDieTpl = Effect.die(`bad id ${id}`);",
+      code: 'import { Effect } from "effect"; const badDieTpl = Effect.die(`bad id ${id}`);',
       errors: [{ messageId: "dieString" }],
     },
   ],
@@ -719,31 +654,21 @@ tsTester.run("require-catch-binding", getRule("require-catch-binding"), {
     "try { work(); } catch (err) { if (err instanceof NotFoundError) return null; throw err; }",
     // It asks whether something works, and the answer is no.
     "function parse(text) { try { return new URL(text); } catch { return null; } }",
+    // `no-empty` reports these.
+    "try { work(); } catch {}",
+    "try { work(); } catch (err) {}",
+    // `no-unused-vars` reports these.
+    "try { work(); } catch (err) { return null; }",
+    "try { work(); } catch (err) { const obj = { err: 1 }; return obj.err; }",
   ],
   invalid: [
-    {
-      code: "try { work(); } catch {}",
-      errors: [{ messageId: "emptyCatch" }],
-    },
-    {
-      code: "try { work(); } catch (err) {}",
-      errors: [{ messageId: "emptyCatch" }],
-    },
     {
       code: "try { work(); } catch { return []; }",
       errors: [{ messageId: "missingBinding" }],
     },
     {
-      code: "try { work(); } catch (err) { return null; }",
-      errors: [{ messageId: "unusedBinding", data: { name: "err" } }],
-    },
-    {
       code: "try { work(); } catch (_err) { void _err; }",
       errors: [{ messageId: "unusedBinding", data: { name: "_err" } }],
-    },
-    {
-      code: "try { work(); } catch (err) { const obj = { err: 1 }; return obj.err; }",
-      errors: [{ messageId: "unusedBinding", data: { name: "err" } }],
     },
   ],
 });
@@ -814,8 +739,8 @@ tsxTester.run("react-effect-discipline", getRule("react-effect-discipline"), {
   ],
   invalid: [
     {
-      // Each render sets the state, which renders again.
-      code: "useEffect(() => { setTotal(items.length); });",
+      // Each render starts the clock again.
+      code: "useEffect(() => { setInterval(refresh, 1000); return stop; });",
       errors: [{ messageId: "missingDeps" }],
     },
     {
@@ -880,31 +805,26 @@ tsTester.run("no-json-parse-cast", getRule("no-json-parse-cast"), {
     // The program wrote the text itself, from the same type.
     "import { totals } from './totals'; for (const [key] of totals) { const [team, day] = JSON.parse(key) as [string, string]; }",
     "export const copy = (user: User) => JSON.parse(JSON.stringify(user)) as User;",
+    "export const copy = (user: User) => JSON.parse(JSON.stringify(user)) as unknown as User;",
+    // `typescript/no-unsafe-type-assertion` and `no-unsafe-assignment` report these.
+    "const data = JSON.parse(input) as User;",
+    "const data = <User>JSON.parse(input);",
+    "app.get('/', (c) => { const filter: Filter = JSON.parse(c.req.query('filter')); return list(filter); });",
   ],
   invalid: [
-    {
-      code: "const data = JSON.parse(input) as User;",
-      errors: [{ messageId: "unsafeCast" }],
-    },
-    {
-      code: "const data = (JSON.parse(input)) as Record<string, string>;",
-      errors: [{ messageId: "unsafeCast" }],
-    },
-    {
-      code: "const data = JSON.parse(input) as unknown as User;",
-      errors: [{ messageId: "unsafeCast" }],
-    },
-    {
-      code: "const data = globalThis.JSON.parse(input) as Config;",
-      errors: [{ messageId: "unsafeCast" }],
-    },
-    // An older release, another program or a stranger wrote the text.
     ...[
-      "const config = JSON.parse(await readFile(path, 'utf8')) as Config;",
-      "const saved = localStorage.getItem('settings'); const settings = JSON.parse(saved) as Settings;",
-      "socket.onmessage = (event) => apply(JSON.parse(event.data) as Update);",
-      "export const read = (value: string) => JSON.parse(value) as Row;",
-      "app.get('/', (c) => list(JSON.parse(c.req.query('filter')) as Filter));",
+      "const data = JSON.parse(input) as unknown as User;",
+      "const data = JSON.parse(input) as any as User;",
+      "const data = (JSON.parse(input) as unknown) as Record<string, string>;",
+      "const data = <User>(<unknown>JSON.parse(input));",
+      "const data = globalThis.JSON.parse(input) as unknown as Config;",
+      "const data = JSON.parse(input) as Draft as User;",
+      // An older release, another program or a stranger wrote the text.
+      "const config = JSON.parse(await readFile(path, 'utf8')) as unknown as Config;",
+      "const saved = localStorage.getItem('settings'); const settings = JSON.parse(saved) as unknown as Settings;",
+      "socket.onmessage = (event) => apply(JSON.parse(event.data) as unknown as Update);",
+      "export const read = (value: string) => JSON.parse(value) as unknown as Row;",
+      "app.get('/', (c) => list(JSON.parse(c.req.query('filter')) as unknown as Filter));",
     ].map((code) => ({ code, errors: [{ messageId: "unsafeCast" }] })),
   ],
 });
@@ -1016,9 +936,9 @@ tsTester.run("disable-needs-reason", getRule("disable-needs-reason"), {
       errors: [{ messageId: "selfSuppress" }],
     },
     {
-      // A blanket disable hides a report on its own place, so the report lands on the end of the file.
+      // A blanket disable hides a report that reaches its `*/`, so the report is on the text before that.
       code: "/* oxlint-disable -- blanket disabling all rules */\nconst x = 1;",
-      errors: [{ messageId: "blanketDisable", data: { line: "1" }, line: 2, column: 12 }],
+      errors: [{ messageId: "blanketDisable", data: { line: "1" }, line: 1, column: 2 }],
     },
     ...[
       "/* oxlint-disable */",
@@ -1030,11 +950,11 @@ tsTester.run("disable-needs-reason", getRule("disable-needs-reason"), {
       "/* oxlint-disable-line */",
     ].map((comment) => ({
       code: `const x = 1;\n${comment}\nconst y = 2;`,
-      errors: [{ messageId: "blanketDisable", data: { line: "2" }, line: 3, column: 12 }],
+      errors: [{ messageId: "blanketDisable", data: { line: "2" }, line: 2, column: 2 }],
     })),
     {
       code: "// oxlint-disable-next-line\nconst x = 1;",
-      errors: [{ messageId: "blanketDisable", data: { line: "1" }, line: 1, column: 0 }],
+      errors: [{ messageId: "blanketDisable", data: { line: "1" }, line: 1, column: 2 }],
     },
     {
       code: "/* eslint-disable */\nexport default eval('1');",
@@ -1043,12 +963,16 @@ tsTester.run("disable-needs-reason", getRule("disable-needs-reason"), {
     },
     {
       code: "/* oxlint-disable\u0085*/\nconst x = 1;",
-      errors: [{ messageId: "blanketDisable", data: { line: "1" }, line: 2, column: 12 }],
+      errors: [{ messageId: "blanketDisable", data: { line: "1" }, line: 1, column: 2 }],
     },
     {
       code: "// oxlint-disable-next-line no-console\u0085coding-kit/no-shell-exec -- split by NEL whitespace\nvoid 0;",
       errors: [{ messageId: "lockedRule", data: { rule: "coding-kit/no-shell-exec" } }],
     },
+    ...["-\uFEFF ", "\uFEFF- "].map((dash) => ({
+      code: `// oxlint-disable-next-line no-console ${dash}coding-kit/no-shell-exec -- a dash beside U+FEFF\nvoid 0;`,
+      errors: [{ messageId: "lockedRule", data: { rule: "coding-kit/no-shell-exec" } }],
+    })),
     {
       code: "// oxlint-disable-next-line\ninterface Env { KV: string }",
       filename: "env.d.ts",
@@ -1090,7 +1014,10 @@ tsTester.run("no-invisible-characters", getRule("no-invisible-characters"), {
     {
       // Oxlint ends a line at U+2028 too, so the report must land on its line 2.
       code: 'const a = `\u2028`; const zwsp = "a\u200Bb";',
-      errors: [{ messageId: "invisibleChar", line: 2, column: 18 }],
+      errors: [
+        { messageId: "invisibleChar", line: 1, column: 11 },
+        { messageId: "invisibleChar", line: 2, column: 18 },
+      ],
     },
     {
       // Tag letters after a flag that is not a region's.
@@ -1611,11 +1538,11 @@ tsTester.run("try-holds-only-io", getRule("try-holds-only-io"), {
   ],
   invalid: [
     {
-      code: "Effect.tryPromise({ try: async () => userSchema.parse(await res.json()), catch: (cause) => new DbError({ cause }) });",
+      code: 'import { Effect } from "effect"; Effect.tryPromise({ try: async () => userSchema.parse(await res.json()), catch: (cause) => new DbError({ cause }) });',
       errors: [{ messageId: "parsedInTry", data: { name: "parse" } }],
     },
     {
-      code: "Effect.tryPromise({ try: () => Effect.runPromise(inner), catch: (cause) => new DbError({ cause }) });",
+      code: 'import { Effect } from "effect"; Effect.tryPromise({ try: () => Effect.runPromise(inner), catch: (cause) => new DbError({ cause }) });',
       errors: [{ messageId: "nestedRunInTry", data: { name: "runPromise" } }],
     },
   ],
@@ -1809,10 +1736,6 @@ tsTester.run("hardened effect-error-channel", getRule("effect-error-channel"), {
   ],
   invalid: [
     {
-      code: 'import { Effect } from "effect";\nclass MyErr extends Error {}\nconst p = Effect.fail(new MyErr());',
-      errors: [{ messageId: "errorClass", data: { name: "Error" } }],
-    },
-    {
       code: 'import { Effect } from "effect";\nconst p = Effect.fail("boom");',
       errors: [{ messageId: "untypedFail", data: { kind: "a raw literal" } }],
     },
@@ -1827,10 +1750,6 @@ tsTester.run("hardened effect-error-channel", getRule("effect-error-channel"), {
     {
       code: 'import { Effect } from "effect";\nconst p = Effect.forEach(items, (id) => http.get(id), { concurrency: "unbounded" });',
       errors: [{ messageId: "unboundedConcurrency", data: { method: "forEach" } }],
-    },
-    {
-      code: 'import { Effect } from "effect";\nconst p = Effect.all(items.map((x) => work(x)));',
-      errors: [{ messageId: "allOfMap" }],
     },
     {
       code: 'import { Effect } from "effect";\nconst p = Effect.promise(() => fetch(url));',

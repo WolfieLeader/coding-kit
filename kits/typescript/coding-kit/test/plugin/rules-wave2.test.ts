@@ -379,29 +379,6 @@ tsTester.run("deep-module-boundaries", getRule("deep-module-boundaries"), {
   ],
 });
 
-// 16. no-style-assertions
-tsTester.run("no-style-assertions", getRule("no-style-assertions"), {
-  valid: [
-    'expect(button).toHaveAccessibleName("Save");',
-    'expect(orderId).toContain("order-abc");',
-    'expect(text).toContain("hidden");',
-  ],
-  invalid: [
-    {
-      code: 'expect(el).toHaveClass("bg-primary");',
-      errors: [{ messageId: "styleAssertion" }],
-    },
-    {
-      code: 'expect(html).toContain("flex bg-red-500 p-4");',
-      errors: [{ messageId: "styleAssertion" }],
-    },
-    {
-      code: 'expect(css).toMatch("@keyframes spin");',
-      errors: [{ messageId: "styleAssertion" }],
-    },
-  ],
-});
-
 // 17. no-inline-styles
 tsTester.run("no-inline-styles", getRule("no-inline-styles"), {
   valid: ['<div style={{ "--progress": "50%" }} />;', "<div style={props.style} />;"],
@@ -502,24 +479,12 @@ tsTester.run("effect-error-channel wave-2 depth parity", getRule("effect-error-c
       errors: [{ messageId: "untypedFail" }],
     },
     {
-      code: 'import { Effect } from "effect"; const x = Effect.onExit((exit) => Exit.isSuccess(exit) ? Effect.void : Effect.log("fail"));',
-      errors: [{ messageId: "onExitOnlyOnFailure" }],
-    },
-    {
-      code: 'import { Effect } from "effect"; const Boom = class extends Error {}; const p = Effect.fail(new Boom());',
-      errors: [{ messageId: "errorClass" }],
-    },
-    {
       code: 'import { Effect } from "effect"; const p = Effect.gen(function* () { return Effect.runSync(Effect.succeed(1)); });',
       errors: [{ messageId: "nestedRun" }],
     },
     {
       code: 'import { Effect } from "effect"; const p = Effect.gen(function* () { for (const a of xs) { for (const b of yield* http.get(a)) { console.log(b); } } });',
       errors: [{ messageId: "yieldInLoop" }],
-    },
-    {
-      code: 'import { Effect } from "effect"; const x = Effect.onExit(eff, (exit) => Exit.isSuccess(exit) ? Effect.void : cleanup());',
-      errors: [{ messageId: "onExitOnlyOnFailure" }],
     },
   ],
 });

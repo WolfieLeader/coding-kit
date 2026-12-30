@@ -4,16 +4,20 @@ import { walkAst, type AstNode, type RuleModule } from "../ast.ts";
  * Flags Trojan Source BiDi override characters (CVE-2021-42574), invisible zero-width formatting
  * characters, Hangul fillers and the rest of Unicode's Default_Ignorable_Code_Point (what a program
  * shows as nothing), Unicode Tag block (U+E0000..U+E007F), and 2+ Variation Selectors with nothing
- * visible between them (Unicode smuggling). Mongolian's own selectors stay out: its text needs them.
+ * visible between them (Unicode smuggling). Mongolian has its own selectors, one after a letter of it.
+ * U+2028 and U+2029 end a line for JavaScript, and an editor may show none: code after one looks like a part of the comment.
  * Permits UTF-8 BOM at offset 0, and permits ZWJ (U+200D), ZWNJ (U+200C), and a single Variation
  * Selector in string/comment text (e.g. emoji) — while ALWAYS rejecting them inside identifiers.
- * A joiner between two English letters, or four in a row, joins nothing and can spell out hidden data.
+ * A joiner with no emoji and no letter of another script before it, or four in a row, joins nothing: it can spell out
+ * hidden data, and `"admin\u200D"` is not `"admin"`.
+ * One before a letter of a script that has joiners is spelling: a Persian ending on an English word needs it, and one
+ * on what a bracket or a closing quote ends, such as `${count}`. A straight quote opens a text too, so there it stays out.
  * Permits a pair of direction isolates (U+2066..U+2069) on one line of one string, template or JSX text
  * that has right-to-left letters or a placeholder: translations need them. Nested ones stay out, since
  * they can swap two parts of a string that is code itself, such as a query.
  */
 const INVISIBLE_CHAR_PATTERN =
-  /\u034F|\u17B4|\u17B5|(?<=\w)[\u200C\u200D]+(?=\w)|[\u200C\u200D]{4,}|[\u00AD\u061C\u115F\u1160\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u206F\u3164\uFEFF\uFFA0\uFFF0-\uFFFB]|[\u{1BCA0}-\u{1BCA3}\u{1D173}-\u{1D17A}\u{E0000}-\u{E00FF}\u{E01F0}-\u{E0FFF}]|[\uFE00-\uFE0F\u{E0100}-\u{E01EF}](?:[\u200C\u200D]*[\uFE00-\uFE0F\u{E0100}-\u{E01EF}])+/gu;
+  /[\u034F\u2028\u2029]|(?<![\p{sc=Mongolian}])[\u180B-\u180D\u180F]+|[\u180B-\u180D\u180F]{2,}|\u17B4|\u17B5|(?<![\p{L}\p{M}\p{N}\p{Pe}\p{Pf}\p{Extended_Pictographic}\p{Emoji_Modifier}\u200C\u200D])[\u200C\u200D]+|(?<=[\p{Pe}\p{Pf}])[\u200C\u200D]+(?![\u200C\u200D\p{sc=Arabic}\p{sc=Syriac}\p{sc=Nko}\p{sc=Adlam}\p{sc=Mongolian}\p{sc=Devanagari}\p{sc=Bengali}\p{sc=Gurmukhi}\p{sc=Gujarati}\p{sc=Oriya}\p{sc=Tamil}\p{sc=Telugu}\p{sc=Kannada}\p{sc=Malayalam}\p{sc=Sinhala}\p{sc=Khmer}\p{sc=Myanmar}])|(?<=[\p{sc=Latin}\p{N}])[\u200C\u200D]+(?![\u200C\u200D]|(?![\p{sc=Latin}\p{sc=Cyrillic}\p{sc=Greek}])\p{L})|[\u200C\u200D]{4,}|[\u00AD\u061C\u115F\u1160\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u206F\u3164\uFEFF\uFFA0\uFFF0-\uFFFB]|[\u{1BCA0}-\u{1BCA3}\u{1D173}-\u{1D17A}\u{E0000}-\u{E00FF}\u{E01F0}-\u{E0FFF}]|[\uFE00-\uFE0F\u{E0100}-\u{E01EF}](?:[\u200C\u200D]*[\uFE00-\uFE0F\u{E0100}-\u{E01EF}])+/gu;
 
 /** The flags of England, Scotland and Wales: a black flag, `gbeng`, `gbsct` or `gbwls` in tag letters, and an end. */
 const REGION_FLAG =

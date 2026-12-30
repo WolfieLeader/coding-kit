@@ -1,14 +1,19 @@
-import type { AstComment, RuleModule } from "../ast.ts";
+import type { AstComment, AstSourceLocation, RuleModule, RuleSourceCode } from "../ast.ts";
 import { textLength } from "../reason-text.ts";
 
-const DISABLE_DIRECTIVE = /^[\s*]*(?:eslint|oxlint)-disable(?:-(?:next-line|line))?(?:\s([^]*))?$/;
-const NEXT_LINE_DISABLE = /^[\s*]*(?:eslint|oxlint)-disable-next-line(?=\s|$)/;
-const REST_OF_FILE_DISABLE = /^[\s*]*(?:eslint|oxlint)-disable(?=\s|$)/;
-const ENABLE_DIRECTIVE = /^[\s*]*(?:eslint|oxlint)-enable(?=\s|$)((?:(?!--)[^])*)/;
+// Oxlint reads a directive with Rust's `char::is_whitespace`, which is `\p{White_Space}`. `\s` differs from it in U+FEFF
+// and U+0085, and a difference lets a comment name a rule that this file doesn't see.
+const DISABLE_DIRECTIVE =
+  /^[\p{White_Space}*]*(?:eslint|oxlint)-disable(?:-(?:next-line|line))?(?:\p{White_Space}([^]*))?$/u;
+const THIS_LINE_DISABLE = /^[\p{White_Space}*]*(?:eslint|oxlint)-disable-line(?=\p{White_Space}|$)/u;
+const REST_OF_FILE_DISABLE = /^[\p{White_Space}*]*(?:eslint|oxlint)-disable(?=\p{White_Space}|$)/u;
+const ENABLE_DIRECTIVE = /^[\p{White_Space}*]*(?:eslint|oxlint)-enable(?=\p{White_Space}|$)((?:(?!--)[^])*)/u;
 // Oxlint ends the rule list at the first `--`, spaced or not (`rule-- reason` still names `rule`), or at a spaced `-`:
-// https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/disable_directives.rs#L939-L983
-const RULE_LIST_END = /--|(?<!\S)-(?=\s)/;
-const REASON_SEPARATOR = /\s--\s+/;
+// https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/disable_directives.rs#L957-L1000
+const RULE_LIST_END = /--|(?<!\P{White_Space})-(?=\p{White_Space})/u;
+/** The long name of a plugin: `eslint-plugin-react/no-danger` is `react/no-danger`. */
+const PLUGIN_PREFIX = /^(?:eslint|oxlint)-plugin-/;
+const REASON_SEPARATOR = /\p{White_Space}--\p{White_Space}+/u;
 const MIN_REASON_ALNUM = 6;
 const PLACEHOLDER_REASON_RE =
   /^(?:todo|fixme|fix\s+later|wip|temp|temporary|ignore|ignored|none|n\/a|na|tbd|later|placeholder|ok|because|reason|needed|required|legacy|hack|xxx|test|testing)$/i;
@@ -24,7 +29,7 @@ function isPlaceholderReason(reason: string): boolean {
 }
 
 const ALLOWED_TOOL_DIRECTIVES: readonly RegExp[] = [
-  /^[\s*]*(?:oxlint|eslint)-disable(?:-next-line|-line)?(?=\s|$)/,
+  /^[\p{White_Space}*]*(?:oxlint|eslint)-disable(?:-next-line|-line)?(?=\p{White_Space}|$)/u,
   /^[\s*]*@ts-expect-error\s+\S/,
   /^[\s*]*@vitest-environment\s+\S/,
   /^\*[\s*]*@public\b/,
@@ -51,6 +56,17 @@ export const DEFAULT_LOCKED_RULES: readonly string[] = [
   "coding-kit/no-redacted-value",
   "coding-kit/no-json-parse-cast",
   "coding-kit/no-dynamic-regexp",
+  "coding-kit/no-code-from-input",
+  "coding-kit/no-raw-html-answer",
+  "coding-kit/no-proto-merge",
+  "coding-kit/no-dropped-check",
+  "coding-kit/no-host-header-link",
+  "coding-kit/no-plain-http",
+  "coding-kit/no-public-cache-with-cookie",
+  "coding-kit/no-public-env-secret",
+  "coding-kit/no-token-in-web-storage",
+  "coding-kit/require-origin-check",
+  "coding-kit/require-token-checks",
 ];
 
 interface DisableNeedsReasonOptions {
@@ -58,19 +74,16 @@ interface DisableNeedsReasonOptions {
   readonly disallowNonDirectiveComments?: boolean;
 }
 
-function normalizeDirectiveWhitespace(value: string): string {
-  // Oxlint uses Rust's `char::is_whitespace`, which treats U+0085 (NEL) as whitespace while JS `\s` does not.
-  return value.replaceAll("\u0085", " ");
-}
-
 function parseDisabledRuleNames(rulePart: string): string[] {
-  return rulePart.split(/[\s,]+/).filter((name) => name.length > 0);
+  return rulePart
+    .split(/[\p{White_Space},]+/u)
+    .filter((name) => name.length > 0)
+    .map((name) => name.replace(PLUGIN_PREFIX, ""));
 }
 
 function isAllowedDirectiveComment(comment: AstComment): boolean {
   if (comment.type === "Shebang") return true;
-  const value = normalizeDirectiveWhitespace(comment.value);
-  return ALLOWED_TOOL_DIRECTIVES.some((pattern) => pattern.test(value));
+  return ALLOWED_TOOL_DIRECTIVES.some((pattern) => pattern.test(comment.value));
 }
 
 /** `// Stripe types this as any.` right above the disable comment says why as well as text after ` -- ` does. */
@@ -86,10 +99,20 @@ function explainsNextLine(above: AstComment | undefined, comment: AstComment): b
 /** `eslint-enable` further down, for every one of these rules or for all. */
 function isEnabledAgain(rules: readonly string[], below: readonly AstComment[]): boolean {
   const enabled = below.flatMap(({ value }) => {
-    const named = ENABLE_DIRECTIVE.exec(normalizeDirectiveWhitespace(value))?.[1];
+    const named = ENABLE_DIRECTIVE.exec(value)?.[1];
     return named === undefined ? [] : named.trim() === "" ? rules : parseDisabledRuleNames(named);
   });
   return rules.every((rule) => enabled.includes(rule));
+}
+
+/**
+ * The text between the comment's delimiters. Oxlint's disables end before their own text or start after it, so no
+ * comment hides a report there that is about itself:
+ * https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/disable_directives.rs#L657-L804
+ */
+function textLocation(comment: AstComment, sourceCode: RuleSourceCode): AstSourceLocation {
+  const end = comment.range[1] - (comment.type === "Block" ? 2 : 0);
+  return { start: sourceCode.getLocFromIndex(end - comment.value.length), end: sourceCode.getLocFromIndex(end) };
 }
 
 function inspectDisableComment(
@@ -100,7 +123,7 @@ function inspectDisableComment(
 ):
   | { readonly kind: "self" | "locked" | "blanket" | "restOfFile" | "missingReason"; readonly rule?: string }
   | undefined {
-  const value = normalizeDirectiveWhitespace(comment.value);
+  const { value } = comment;
   const match = DISABLE_DIRECTIVE.exec(value);
   if (match === null) return undefined;
 
@@ -177,20 +200,26 @@ export const disableNeedsReason: RuleModule = {
     return {
       Program() {
         const comments = context.sourceCode.getAllComments();
+        /** The line of the last comment that hides this rule's reports on everything after it. */
+        let hiddenAfter: number | undefined;
         for (const [index, comment] of comments.entries()) {
           const issue = inspectDisableComment(comment, index, comments, locked);
           if (issue !== undefined) {
             if (issue.kind === "self" || issue.kind === "blanket") {
-              // Oxlint drops reports on the directive's own comment and on the Program, but no
-              // disable directive reaches the end of the file, so report there and name the line.
-              // A blanket `-next-line` never covers its own comment, so that report stays on it.
-              const end = context.sourceCode.getLocFromIndex(context.sourceCode.text.length);
-              const onComment =
-                issue.kind === "blanket" && NEXT_LINE_DISABLE.test(normalizeDirectiveWhitespace(comment.value));
+              const line = comment.loc?.start.line ?? 1;
+              if (!THIS_LINE_DISABLE.test(comment.value)) {
+                hiddenAfter = line;
+              } else if (hiddenAfter === line) {
+                // This comment hides the report on the one before it, and that one hides the report here. No disable
+                // reaches an error of the plugin.
+                throw new Error(
+                  `Lint disable comments on line ${line} that hide each other's report are not allowed. Remove them, or name the specific rule in one comment.`,
+                );
+              }
               context.report({
-                ...(onComment ? { node: comment } : { loc: { start: end, end } }),
+                loc: textLocation(comment, context.sourceCode),
                 messageId: issue.kind === "self" ? "selfSuppress" : "blanketDisable",
-                data: { line: String(comment.loc?.start.line ?? 1) },
+                data: { line: String(line) },
               });
             } else if (issue.kind === "locked") {
               context.report({ node: comment, messageId: "lockedRule", data: { rule: issue.rule ?? "" } });

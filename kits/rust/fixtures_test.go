@@ -70,8 +70,21 @@ func buildFixtureWorkspace(t *testing.T, profile, srcFile string, withChrono boo
 		}
 	}
 
+	src, err := os.ReadFile(srcFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Off for a fixture that doesn't use it, as in most services: the ban of a path that isn't there must not warn.
+	features := ""
+	if bytes.Contains(src, []byte("reqwest::blocking")) {
+		features = `, features = ["blocking"]`
+	}
+
 	var deps strings.Builder
-	for _, crate := range []string{"axum", "hmac", "md5", "reqwest", "sha1", "sha2", "sqlx"} {
+	fmt.Fprintf(&deps, "reqwest = { path = %q%s }\n", filepath.Join(stubsAbs, "reqwest"), features)
+
+	for _, crate := range []string{"axum", "hmac", "md5", "sha1", "sha2", "sqlx"} {
 		fmt.Fprintf(&deps, "%s = { path = %q }\n", crate, filepath.Join(stubsAbs, crate))
 	}
 
@@ -107,11 +120,6 @@ workspace = true
 	}
 
 	if err := os.WriteFile(filepath.Join(dir, "fixture", "Cargo.toml"), []byte(memberCargo), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	src, err := os.ReadFile(srcFile)
-	if err != nil {
 		t.Fatal(err)
 	}
 
@@ -239,6 +247,11 @@ func TestClippyFlaggedFixture(t *testing.T) {
 		if !slices.Contains(got, w.rule) {
 			t.Errorf("line %d: want %s, got %v", w.line, w.rule, got)
 		}
+
+		// A lint of its own and the list of banned methods would report one call twice.
+		if w.rule != "clippy::disallowed_methods" && slices.Contains(got, "clippy::disallowed_methods") {
+			t.Errorf("line %d: %s and clippy::disallowed_methods both report it", w.line, w.rule)
+		}
 	}
 }
 
@@ -262,6 +275,7 @@ func TestClippyCleanFixtures(t *testing.T) {
 	}{
 		{"service", "service", filepath.Join("testdata", "fixtures", "clean", "service_clean.rs")},
 		{"cli", "cli", filepath.Join("testdata", "fixtures", "clean", "cli_clean.rs")},
+		{"desktop", "desktop", filepath.Join("testdata", "fixtures", "clean", "desktop_clean.rs")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -412,28 +426,34 @@ func denyWorkspace(t *testing.T, deps ...string) string {
 	member("sqlx-mysql", "MIT OR Apache-2.0", "sha1")
 	member("tungstenite", "MIT OR Apache-2.0", "sha1")
 	member("axum", "MIT", "sha1", "tungstenite")
+	member("time", "MIT OR Apache-2.0")
+	member("cookie", "MIT OR Apache-2.0", "time")
 	member("webpki-root-certs", "CDLA-Permissive-2.0")
 	member("app", "MIT", deps...)
 
 	return dir
 }
 
-// TestCargoDenyPicks passes what the kit's own picks depend on, and still refuses a
-// broken hash that the app takes itself.
+// TestCargoDenyPicks passes what the kit's own picks depend on, and still refuses the
+// same crate when the app takes it itself.
 func TestCargoDenyPicks(t *testing.T) {
 	t.Parallel()
 	needTool(t, "cargo-deny")
 
 	check := []string{"deny", "check", "bans", "licenses", "sources"}
 
-	picks := denyWorkspace(t, "axum", "sqlx-mysql", "sqlx-postgres", "webpki-root-certs")
+	picks := denyWorkspace(t, "axum", "cookie", "sqlx-mysql", "sqlx-postgres", "webpki-root-certs")
 	if out, err := runIn(t, picks, "cargo", check...); err != nil {
 		t.Errorf("cargo-deny refuses the kit's own picks: %v\n%s", err, out)
 	}
 
-	for crate, name := range map[string]string{"md-5": "MD5", "sha1": "SHA-1"} {
+	for crate, reason := range map[string]string{
+		"md-5": "MD5 is cryptographically broken",
+		"sha1": "SHA-1 is cryptographically broken",
+		"time": "Use jiff",
+	} {
 		out, err := runIn(t, denyWorkspace(t, crate), "cargo", check...)
-		if err == nil || !strings.Contains(out, name+" is cryptographically broken") {
+		if err == nil || !strings.Contains(out, reason) {
 			t.Errorf("cargo-deny lets an app depend on %s: %v\n%s", crate, err, out)
 		}
 	}
@@ -444,7 +464,7 @@ func TestOpengrepCases(t *testing.T) {
 	t.Parallel()
 	needTool(t, "opengrep")
 
-	out, err := runIn(t, "opengrep", "opengrep", "test", "--config", "request-input.yaml", "request-input.rs")
+	out, err := runIn(t, "opengrep", "opengrep", "test", "--timeout=30", "--config", "request-input.yaml", "request-input.rs")
 	if err != nil || !strings.Contains(out, "All tests passed") {
 		t.Errorf("opengrep test: %v\n%s", err, out)
 	}

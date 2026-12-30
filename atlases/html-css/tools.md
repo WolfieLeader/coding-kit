@@ -404,8 +404,8 @@ Rule IDs at the versions above. "—" means no rule with that purpose was found 
 | Image alt text | `image-alt` | `wcag/h37` | `alt-require` | `useAltText` | `alt-text` | `require-img-alt` | `H013` |
 | Form control label | `label` | `input-missing-label` | `input-requires-label` | `noLabelWithoutControl`, nursery `useControlLabel` | `label-has-associated-control` | `require-input-label` | — |
 | Link text | `link-name` | `wcag/h30` | — | `useAnchorContent` | `anchor-has-content` | — | — |
-| Button name or type | `button-name` | — | `button-type-require` (type) | `useButtonType` (type) | — | `require-button-type` | `H043` (type) |
-| `html` `lang` | `html-has-lang`, `html-lang-valid` | — | `html-lang-require` | `useHtmlLang`, `useValidLang` | `html-has-lang`, `lang` | `require-lang` | `H005`, `H055` |
+| Button name or type | `button-name` | `text-content`, `no-implicit-button-type` | `button-type-require` (type) | `useButtonType` (type) | — | `require-button-type` | `H043` (type) |
+| `html` `lang` | `html-has-lang`, `html-lang-valid` | `element-required-attributes` | `html-lang-require` | `useHtmlLang`, `useValidLang` | `html-has-lang`, `lang` | `require-lang` | `H005`, `H055` |
 | Headings | `heading-order`, `empty-heading`, `page-has-heading-one` | `heading-level`, `empty-heading` | `h1-require` | `useHeadingContent` | `heading-has-content` | `no-skip-heading-levels`, `no-empty-headings` | — |
 | Duplicate `id` | `duplicate-id` (deprecated), `duplicate-id-aria` | `no-dup-id` | `id-unique` | — | — | `no-duplicate-id` | `H053` |
 | Valid ARIA role | `aria-roles` | `no-abstract-role` | — | `useValidAriaRole` | `aria-role` | `no-invalid-role` | `H051` |
@@ -415,7 +415,7 @@ Rule IDs at the versions above. "—" means no rule with that purpose was found 
 | Color contrast | `color-contrast` | — | — | — | — | — | — |
 | Landmarks | `region`, `landmark-one-main` | `unique-landmark`, `no-multiple-main` | `main-require` | — | — | — | — |
 | Document title | `document-title` | `empty-title`, `long-title` | `title-require` | — | — | `require-title` | `H016` |
-| `iframe` title | `frame-title` | — | `frame-title-require` | `useIframeTitle` | `iframe-has-title` | `require-frame-title` | `H045` |
+| `iframe` title | `frame-title` | `element-required-attributes` | `frame-title-require` | `useIframeTitle` | `iframe-has-title` | `require-frame-title` | `H045` |
 | `autocomplete` value | `autocomplete-valid` | `valid-autocomplete` | — | `useValidAutocomplete` | `autocomplete-valid` | — | — |
 | Table header scope | `scope-attr-valid`, `th-has-data-cells` | `wcag/h63` | — | `noHeaderScope` | `scope` | — | — |
 | `accesskey` | `accesskeys` | — | — | `noAccessKey` | `no-access-key` | `no-accesskey-attrs` | — |

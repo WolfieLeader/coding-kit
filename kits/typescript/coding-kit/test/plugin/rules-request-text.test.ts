@@ -540,10 +540,10 @@ run(
   "unsafeCast",
   [
     // `{ email: { $ne: null } }` fits neither, and nothing says so.
-    "const body = JSON.parse(await c.req.text()) as { email?: string };",
-    "const body = JSON.parse(await c.req.text()) as Partial<User>;",
+    "const body = JSON.parse(await c.req.text()) as unknown as { email?: string };",
+    "const body = JSON.parse(await c.req.text()) as unknown as Partial<User>;",
   ],
-  ["const body = JSON.parse(await c.req.text()) as { email?: unknown };"],
+  ["const body = JSON.parse(await c.req.text()) as unknown as { email?: unknown };"],
 );
 
 run(

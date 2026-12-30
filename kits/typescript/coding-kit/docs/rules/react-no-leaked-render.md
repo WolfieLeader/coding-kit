@@ -26,4 +26,4 @@ const view = <div>{isOpen && <Modal />}</div>;
 
 ## Details
 
-Refuse potentially numeric `{count && <Comp />}` / `{items.length && <Comp />}` expressions that leak `0` into HTML.
+Refuse potentially numeric `{count && <Comp />}` / `{items.length && <Comp />}` expressions that leak `0` into HTML, also further in: in a branch of `open ? … : null`, after `??` or `||`, and in what `rows.map(…)` returns. `first + last && …` passes unless one side is a number: two texts show nothing when they are empty.

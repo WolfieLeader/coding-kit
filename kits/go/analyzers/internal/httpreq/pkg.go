@@ -16,6 +16,7 @@ type pkg struct {
 
 	starts    map[*types.Var]ast.Expr // what each variable of the package starts with
 	functions map[*types.Func]*ast.FuncDecl
+	scopes    map[ast.Decl]*Scope // outside tests and generated files
 }
 
 func (p *pkg) funcs() map[*types.Func]*ast.FuncDecl {

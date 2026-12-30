@@ -38,7 +38,7 @@ const CRYPTO_MODULES = new Set(["crypto", "node:crypto"]);
 const BUN_HASH_CLASSES = new Set(["CryptoHasher", "MD5", "SHA1"]);
 const WEAK_HASHES = new Set(["md4", "md5", "sha1", "sha-1", "ripemd160"]);
 const WEAK_SIGN_PATTERN = /(?:^|-)(?:md4|md5|sha1|sha-1)$/i;
-const WEAK_CIPHER_PATTERN = /(?:^|-)(?:ecb|des|rc2|rc4|bf)(?:$|-)/i;
+const WEAK_CIPHER_PATTERN = /(?:^|-)(?:ecb|des[3x]?|rc2|rc4|bf)(?:$|-)/i;
 /** What a broken hash gives away or lets someone forge. A cache key, an ETag or an ID made with one loses nothing. */
 const GUARDED_WORDS = new Set([
   "auth",
@@ -516,26 +516,23 @@ function isStaticZeroOrLiteralIv(node: AstNode, arg: AstNode | undefined, contex
     if (first?.type === "Literal" && typeof first.value === "number") return true;
     if (isLiteralByteArray(first, context)) return true;
   }
-  if (target.type === "CallExpression") {
-    const callee = unwrapExpression(target.callee);
-    const objName =
-      callee?.type === "MemberExpression" ? getIdentifierName(unwrapExpression(callee.object)) : undefined;
-    const method = callee?.type === "MemberExpression" ? getMemberPropertyName(callee) : undefined;
-    if (objName === "Buffer") {
-      if (method === "alloc") return true;
-      if (
-        method === "from" &&
-        (resolveStaticString(target.arguments?.[0], context) !== undefined ||
-          isLiteralByteArray(target.arguments?.[0], context))
-      ) {
-        return true;
-      }
-    }
-    if (objName === "Uint8Array" && method === "from" && isLiteralByteArray(target.arguments?.[0], context)) {
-      return true;
-    }
+  return target.type === "CallExpression" && makesFixedBytes(target, context);
+}
+
+/** `Buffer.alloc(12)`, `Buffer.from("…")`, `Uint8Array.of(1, 2)` and `new Uint8Array(12).fill(0)`. */
+function makesFixedBytes(call: AstNode, context: RuleContext): boolean {
+  const callee = unwrapExpression(call.callee);
+  const [first] = call.arguments ?? [];
+  const owner = getIdentifierName(unwrapExpression(callee?.object));
+  const method = getMemberPropertyName(callee);
+  if (method === "fill" || (owner === "Uint8Array" && method === "of")) {
+    return call.arguments?.every((part) => typeof resolveConstExpr(part, context)?.value === "number") === true;
   }
-  return false;
+  if (owner === "Buffer" && method === "alloc") return true;
+  if (method !== "from" || (owner !== "Buffer" && owner !== "Uint8Array")) return false;
+  return (
+    isLiteralByteArray(first, context) || (owner === "Buffer" && resolveStaticString(first, context) !== undefined)
+  );
 }
 
 function isWebCrypto(node: AstNode | null | undefined): boolean {
@@ -753,12 +750,30 @@ function inspectNodeCryptoCall(node: AstNode, cryptoFn: string, args: readonly A
   }
 }
 
+/** Where a call of Web Crypto takes the algorithm of a key. */
+const KEY_ALGORITHM: ReadonlyMap<string, number> = new Map([
+  ["deriveBits", 0],
+  ["deriveKey", 0],
+  ["generateKey", 0],
+  ["importKey", 2],
+]);
+
+/** `SHA-1` in `{ name: "HMAC", hash: "SHA-1" }`. In RSA-OAEP the hash guards nothing by itself. */
+function weakKeyHash(node: AstNode | undefined, context: RuleContext): string | undefined {
+  const algorithm = resolveConstExpr(node, context);
+  const [name = ""] = resolveStaticStringValues(optionOf(algorithm, "name", context), context);
+  if (/^RSA-OAEP$/i.test(name)) return undefined;
+  return getSubtleAlgorithmNames(optionOf(algorithm, "hash", context), context).find((hash) => isWeakHashName(hash));
+}
+
 function inspectSubtleCryptoCall(
   node: AstNode,
   method: string | undefined,
   args: readonly AstNode[],
   context: RuleContext,
 ): void {
+  const keyHash = weakKeyHash(args[KEY_ALGORITHM.get(method ?? "") ?? args.length], context);
+  if (keyHash !== undefined) context.report({ node, messageId: "weakHash", data: { algorithm: keyHash } });
   if (method === "digest") {
     const algorithms = getSubtleAlgorithmNames(args[0], context);
     const weak = algorithms.find((a) => isWeakHashName(a));

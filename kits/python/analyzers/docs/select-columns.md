@@ -55,4 +55,4 @@ Reports `SELECT *`, `SELECT u.*` and `RETURNING *` in the text of a query. A sta
 
 These pass, because they read no column or name their own: `count(*)`, `EXISTS (SELECT * ...)`, `SELECT id FROM (SELECT * ...)`, `LIMIT 0`, `EXPLAIN`, a star over a CTE, a subquery, a function or the database's own tables (`sqlite_master`, `information_schema.tables`), and `CREATE VIEW ... AS SELECT *`. So does a table whose name this file doesn't show, `f"SELECT * FROM {table}"`: nobody can name its columns there. The value of a parameter is no query. SQLAlchemy's `select(User)` passes too.
 
-Files of tests are left out, and so are migrations and scripts that set a database up: a folder or a file named `migrations`, `alembic`, `setup`, `bootstrap` or `seed`.
+Files of tests are left out, and so are migrations and scripts that set a database up: a folder or a file named `migrations`, `alembic`, `setup`, `bootstrap` or `seed`. This rule also leaves out a `backup`, a `dump` and an `export`, which copy a table as it is.

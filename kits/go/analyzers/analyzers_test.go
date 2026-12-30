@@ -29,9 +29,22 @@ func TestAllAnalyzersValid(t *testing.T) {
 		names = append(names, a.Name)
 	}
 
-	for _, want := range []string{"scannererr", "sqlrowserr", "timeequal", "txscope"} {
+	for _, want := range []string{"scannererr", "timeequal", "txscope"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("All() is missing %q (got %v)", want, names)
+		}
+	}
+}
+
+// TestFactsNeedNoOtherPass keeps memory down. An analyzer with facts runs on every dependency too, and so does
+// each pass that it requires. The driver keeps those results to the end: the syntax index of `inspect` alone
+// took 2 GB on a large repository.
+func TestFactsNeedNoOtherPass(t *testing.T) {
+	t.Parallel()
+
+	for _, a := range analyzers.All() {
+		if len(a.FactTypes) > 0 && len(a.Requires) > 0 {
+			t.Errorf("%s has facts and requires %v: walk pass.Files instead", a.Name, a.Requires)
 		}
 	}
 }

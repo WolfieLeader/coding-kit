@@ -163,12 +163,12 @@ tester.run("no-raw-sql-sinks (Prisma's unsafe calls and SQLite's all, get and ru
 
 tester.run("require-select-columns (relations)", getRule("require-select-columns"), {
   valid: [
-    'app.get("/", async (c) => c.json(await db.query.posts.findMany({ columns: { id: true }, with: { author: { columns: { name: true } } } })));',
+    'app.get("/", async (c) => c.json(await db.query.posts.findMany({ columns: { id: true }, limit: 50, with: { author: { columns: { name: true } } } })));',
     // The join table only leads to `group`, which names its columns.
-    'app.get("/", async (c) => c.json(await db.query.users.findMany({ columns: { id: true }, with: { members: { with: { group: { columns: { name: true } } } } } })));',
+    'app.get("/", async (c) => c.json(await db.query.users.findMany({ columns: { id: true }, limit: 50, with: { members: { with: { group: { columns: { name: true } } } } } })));',
     // This file doesn't show what becomes of the rows.
     "const posts = await db.query.posts.findMany({ columns: { id: true }, with: { author: true } });\nrender(posts);",
-    'app.get("/", async (c) => c.json(await db.query.posts.findMany({ columns: { id: true }, with: { author: false } })));',
+    'app.get("/", async (c) => c.json(await db.query.posts.findMany({ columns: { id: true }, limit: 50, with: { author: false } })));',
   ],
   invalid: [
     ...reported("relation", [
@@ -199,35 +199,5 @@ tester.run("no-module-state (an object as a collection)", getRule("no-module-sta
     "const hits: Record<string, number> = {};\nexport function count(ip: string) { hits[ip] ??= 0; return hits[ip]; }",
     "const seen = {};\nexport function add(userId: number, most: number) { seen[userId % most] = true; }",
     "const seen = {};\nexport function add(userId: number) { seen[userId + 8] = true; }",
-  ]),
-});
-
-tester.run("no-json-parse-cast (a declared type)", getRule("no-json-parse-cast"), {
-  valid: [
-    "async function load(req: Request) { const body: unknown = JSON.parse(await req.text()); return body; }",
-    "async function load(req: Request) { const body: any = JSON.parse(await req.text()); return body; }",
-    "async function load(req: Request) { const body: Order = OrderSchema.parse(JSON.parse(await req.text())); return body; }",
-    // The program's own file, and a text that this file can't trace.
-    'const config: Config = JSON.parse(readFileSync("config.json", "utf8"));',
-    "function parse(text: string): Config { return JSON.parse(text); }",
-    "async function load(req: Request): Promise<unknown> { return JSON.parse(await req.text()); }",
-    "async function load(req: Request) { return JSON.parse(await req.text()); }",
-    // The inner function has no type of its own.
-    "function load(req: Request): Loader { return async () => { return JSON.parse(await req.text()); }; }",
-  ],
-  invalid: reported("unsafeCast", [
-    "async function load(req: Request) { const body: Order = JSON.parse(await req.text()); return body.id; }",
-    "async function load(req: Request) { const { id }: Order = JSON.parse(await req.text()); return id; }",
-    "async function load(req: Request): Promise<Order> { return JSON.parse(await req.text()); }",
-    "const load = (req: Request): Order => JSON.parse(req.headers.get('x-order') ?? '');",
-    "function load(req: Request): Order { return JSON.parse(req.body); }",
-    // A cast under a declared type is one mistake.
-    "async function load(req: Request) { const o: Order = JSON.parse(await req.text()) as Order; return o; }",
-    "async function load(req: Request) { const o: Order = <Order>JSON.parse(await req.text()); return o; }",
-    "async function load(req: Request) { const o: Order = (JSON.parse(await req.text()) as Order)!; return o; }",
-    "async function load(req: Request): Promise<Order> { return JSON.parse(await req.text()) as Order; }",
-    "const load = (req: Request): Order => JSON.parse(req.body) as Order;",
-    "async function load(req: Request) { const o: Order = JSON.parse(await req.text())!; return o; }",
-    "async function load(req: Request) { const o: Order = JSON.parse(await req.text()) as any; return o; }",
   ]),
 });

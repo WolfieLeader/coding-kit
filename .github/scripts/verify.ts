@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import process from "node:process";
@@ -6,80 +5,56 @@ import { parseArgs } from "node:util";
 
 import {
   buildStepEnv,
+  detectChangedFiles,
+  disableScanFiles,
   findDisallowedDisables,
   localGoPackages,
   localWorkerLimit,
+  repoFiles,
   runChecks,
   type Step,
+  suiteStepLimit,
+  warnOnToolVersionDrift,
 } from "../../kits/repo/verify/verify.ts";
 
 const STEP_ENV: NodeJS.ProcessEnv = { ...buildStepEnv(process.env), GOWORK: "off" };
 
-function gitLines(gitArgs: readonly string[]): { readonly ok: boolean; readonly lines: string[] } {
-  const res = spawnSync("git", ["-c", "core.quotePath=false", ...gitArgs], {
-    encoding: "utf8",
-    env: STEP_ENV,
-    maxBuffer: 256 * 1024 * 1024,
-  });
-  if (res.status !== 0) {
-    return { ok: false, lines: [] };
-  }
-  return {
-    ok: true,
-    lines: res.stdout
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0),
-  };
+const PACKAGES = "kits/typescript/coding-kit/node_modules";
+
+function baseRef(): string {
+  return process.env["VERIFY_BASE"] ?? "origin/main";
 }
 
-function changedFiles(): { readonly fallbackFull: boolean; readonly files: string[] } {
-  const base = process.env["VERIFY_BASE"] ?? "origin/main";
-  const mergeBaseRes = gitLines(["merge-base", base, "HEAD"]);
-  const mergeBase = mergeBaseRes.lines[0];
-  if (!mergeBaseRes.ok || mergeBase === undefined) {
-    return { fallbackFull: true, files: [] };
-  }
-  // `--no-renames` splits a rename into D + A so both old and new paths trigger checks;
-  // include D (deletions) so removing a file still triggers its suite.
-  const trackedRes = gitLines(["diff", "--name-only", "--no-renames", "--diff-filter=ACMRD", mergeBase]);
-  const untrackedRes = gitLines(["ls-files", "--others", "--exclude-standard"]);
-  if (!trackedRes.ok || !untrackedRes.ok) {
-    return { fallbackFull: true, files: [] };
-  }
-  return {
-    fallbackFull: false,
-    files: [...new Set([...trackedRes.lines, ...untrackedRes.lines])],
-  };
-}
+// Folders that can hold another checkout of this repository, whose tests Vitest would run as well.
+const NESTED_CHECKOUTS = [".claude/**", ".local/**", ".worktrees/**"].flatMap((glob) => ["--exclude", glob]);
 
 // The directories of the repository's Go modules, leaving out test fixtures.
-const goModules = gitLines(["ls-files", "go.mod", "*/go.mod"])
-  .lines.filter((file) => !file.includes("testdata/"))
+const goModules = repoFiles("go.mod", "*/go.mod")
+  .filter((file) => !file.includes("testdata/"))
   .map((file) => dirname(file));
 
 // How much of its own code the tests of a published Go module, and of the Python and Rust analyzers, must reach,
 // in percent. It is no goal: a line that ran can still be wrong. The npm package has the same in
 // kits/typescript/coding-kit/vitest.config.ts.
 const coverageFloor = 90;
-const publishedGoModules = ["kits/go/analyzers", "kits/go/validate"];
 
-// The test that runs every analyzer at once, on a package and its tests. The race detector watches it alone:
-// analysistest loads the packages of each fixture from source, and -race makes that about four times slower.
-const raceOnly: Readonly<Record<string, string>> = { "kits/go/analyzers": "TestStrangeCode" };
+// The published Go modules, with the tests of each that run with -race, as arguments of `go test`. It makes the
+// others many times slower, and the tests that stay run the same code at the same time:
+// - analysistest loads the packages of each fixture from source. TestStrangeCode runs every analyzer at once.
+// - The three tests that `validate` leaves out read documents of up to 1 MB, one after the other.
+const publishedGoModules: Readonly<Record<string, readonly [flag: string, tests: string, packages: string]>> = {
+  "kits/go/analyzers": ["-run", "^TestStrangeCode$", "."],
+  "kits/go/validate": ["-skip", "^(TestMemory.*|TestLargeDocuments)$", "./..."],
+};
 
-// Runs a module's tests, then compares the total of `go tool cover` with $3. Optional $1 caps `-p`, and
-// optional $2 names the one test that runs with -race, before the others run without it.
+// Runs the tests $2 to $4 of a module with -race and then all of them without it, and compares the total of
+// `go tool cover` with $5. Optional $1 caps `-p`.
 const goTestWithFloor = `
 profile=$(mktemp) || exit
 trap 'rm -f "$profile"' EXIT
-race=-race
-if [ -n "$2" ]; then
-  go test -race -count=1 -run "^$2$" . || exit
-  race=
-fi
-go test \${1:+-p "$1"} $race -count=1 -coverpkg=./... -coverprofile="$profile" ./... || exit
-go tool cover -func="$profile" | awk -v floor="$3" '
+go test \${1:+-p "$1"} -race -count=1 "$2" "$3" "$4" || exit
+go test \${1:+-p "$1"} -count=1 -coverpkg=./... -coverprofile="$profile" ./... || exit
+go tool cover -func="$profile" | awk -v floor="$5" '
   /^total:/ { seen++; reached = $NF + 0 }
   END { if (seen != 1) { print "go tool cover printed no total"; exit 1 }
     print "the tests reach " reached "% of the code, and at least " floor "% is asked"; exit reached < floor }'
@@ -102,36 +77,55 @@ function goModuleTrigger(dir: string): RegExp {
     return /^(?:kits\/go\/validate\/|\.golangci\.yml$)/;
   }
   // kits/go/atlas_test.go reads the go-lint atlas.
-  return /(?:\.go$|(?:^|\/)go\.(?:mod|sum)$|^atlases\/go-lint\/|^kits\/(?:docker|github-actions|go|kubernetes|python|repo\/tools|rust|sql|terraform)\/|^\.golangci\.yml$)/;
+  return /(?:\.go$|(?:^|\/)go\.(?:mod|sum)$|^atlases\/go-lint\/|^kits\/(?:csharp|docker|github-actions|go|kotlin|kubernetes|python|repo\/tools|rust|sql|swift|terraform)\/|^\.golangci\.yml$)/;
 }
 
 /** The parts of a full run. CI runs each on a runner of its own (`--part=<name>`), side by side. */
 export const VERIFY_PARTS = [
   "repo",
   "blood",
+  "evals",
   "go-root",
   "go-analyzers",
   "go-validate",
   "python",
   "python-analyzers",
   "rust-analyzers",
+  "swift-analyzers",
+  "kotlin-analyzers",
+  "csharp-analyzers",
 ] as const;
 export type VerifyPart = (typeof VERIFY_PARTS)[number];
 
 /** The part that runs a step. A step that nothing here names is in `repo`, so a new one can't be in none. */
 function partOf(step: string): VerifyPart {
-  // The invariants run every kit, and CI installs Blood for this part only.
-  if (step === "invariants" || step.startsWith("blood ")) return "blood";
+  // The invariants and attack proofs run every kit, and CI installs Blood for this part only.
+  if (step === "invariants" || step === "attack proof" || step.startsWith("blood ")) return "blood";
+  if (step === "evals chains & checks") return "evals";
   if (step === "go test (root)") return "go-root";
   if (step === "go test (kits/go/analyzers)") return "go-analyzers";
   if (step === "go test (kits/go/validate)") return "go-validate";
   if (step === "python starter") return "python";
-  if (step.startsWith("python analyzers ")) return "python-analyzers";
-  if (step.startsWith("rust analyzers ")) return "rust-analyzers";
+  for (const language of ["python", "rust", "swift", "kotlin", "csharp"] as const) {
+    if (step.startsWith(`${language} analyzers `)) return `${language}-analyzers`;
+  }
   return "repo";
 }
 
-// The tracked Markdown files, listed once per process.
+/** Whether a step runs a tool of the npm packages, or reads them: the invariants lint their cases with Oxlint. */
+export function needsPackages(steps: readonly Step[]): boolean {
+  const reads = /^(?:invariants\/(?:attacks\/)?check|\.github\/scripts\/check-effective-config)\.ts$/;
+  return steps.some(
+    ({ program, args }) => program === "pnpm" || program.includes(PACKAGES) || args.some((arg) => reads.test(arg)),
+  );
+}
+
+/** The files that are scanned for disables: the changed ones, or all of them on a full run, in one part of it. */
+export function disableScan(changed: readonly string[] | undefined, part?: VerifyPart): readonly string[] {
+  return part === undefined || part === "repo" ? disableScanFiles(changed ?? repoFiles()) : [];
+}
+
+// The Markdown files, listed once per process.
 let markdown: readonly string[] | undefined;
 
 // selectSteps picks the checks for the changed files, run from the
@@ -159,7 +153,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
       "--include=merges",
       "--config",
       ".betterleaks.toml",
-      `--revision=${runFull ? "HEAD" : `${process.env["VERIFY_BASE"] ?? "origin/main"}..HEAD`}`,
+      `--revision=${runFull ? "HEAD" : `${baseRef()}..HEAD`}`,
     ],
   });
 
@@ -168,13 +162,13 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
   steps.push({
     name: "lychee",
     program: "lychee",
-    args: ["--offline", "--no-progress", "--include-fragments", ...(markdown ??= gitLines(["ls-files", "*.md"]).lines)],
+    args: ["--offline", "--no-progress", "--include-fragments", ...(markdown ??= repoFiles("*.md"))],
   });
 
   if (matches(/(?:\.(?:md|mdx|txt)$|^typos\.toml$)/)) {
     const proseFiles =
       runFull || files.includes("typos.toml")
-        ? gitLines(["ls-files", "*.md", "*.txt"]).lines
+        ? repoFiles("*.md", "*.mdx", "*.txt")
         : matchingFiles(/\.(?:md|mdx|txt)$/);
     if (proseFiles.length > 0) {
       steps.push({
@@ -189,7 +183,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
 
   // The package checks its own src and test. Everything else is copied into projects that run this formatter.
   const script = /^(?!kits\/typescript\/coding-kit\/(?:src|test)\/).+\.[cm]?[jt]sx?$/;
-  const scripts = runFull ? gitLines(["ls-files"]).lines.filter((file) => script.test(file)) : matchingFiles(script);
+  const scripts = runFull ? repoFiles().filter((file) => script.test(file)) : matchingFiles(script);
   if (scripts.length > 0) {
     steps.push({
       name: "oxfmt",
@@ -201,11 +195,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
   // Git hooks are the extensionless files in kits/repo/githooks, which .githooks links to.
   const shell = /(?:^kits\/repo\/githooks\/[^/.]+$|\.(?:sh|bash)$)/;
   if (matches(shell)) {
-    const shFiles = runFull
-      ? [...gitLines(["ls-files", "*.sh"]).lines, ...gitLines(["ls-files", "kits/repo/githooks/*"]).lines].filter(
-          (f) => shell.test(f) && existsSync(f),
-        )
-      : matchingFiles(shell);
+    const shFiles = runFull ? repoFiles().filter((file) => shell.test(file)) : matchingFiles(shell);
     if (shFiles.length > 0) {
       steps.push(
         {
@@ -222,7 +212,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
     }
   }
 
-  if (matches(/^\.github\/workflows\//)) {
+  if (matches(/^\.github\/(?:workflows\/|actions\/|dependabot\.ya?ml$)/)) {
     steps.push(
       {
         name: "actionlint",
@@ -254,15 +244,45 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
   steps.push({
     name: "diff integrity",
     program: "node",
-    args: ["kits/repo/verify/check-diff-integrity.ts"],
+    args: ["kits/repo/verify/check-diff-integrity.ts", ...(runFull ? ["--full"] : []), baseRef()],
     speaks: true,
   });
 
-  if (existsSync("kits/repo/verify/check-unicode.ts")) {
+  steps.push({ name: "unicode safety", program: "node", args: ["kits/repo/verify/check-unicode.ts"] });
+
+  if (matches(/^(?:\.mcp\.json|kits\/repo\/verify\/check-mcp\.ts)$/)) {
+    steps.push({ name: "mcp servers", program: "node", args: ["kits/repo/verify/check-mcp.ts"] });
+  }
+
+  if (
+    matches(
+      /^(?:package\.json|pnpm-lock\.yaml|kits\/typescript\/coding-kit\/package\.json|kits\/repo\/verify\/check-deps\.ts)$/,
+    )
+  ) {
+    const script = "kits/repo/verify/check-deps.ts";
+    steps.push(
+      { name: "npm dependencies (root)", program: "node", args: [script] },
+      {
+        name: "npm dependencies (coding-kit)",
+        program: "node",
+        args: [script, "kits/typescript/coding-kit/package.json"],
+      },
+    );
+  }
+
+  if (
+    matches(
+      /^(?:oxlint\.config\.ts$|\.github\/scripts\/check-effective-config\.ts$|kits\/typescript\/coding-kit\/src\/oxlint\/)/,
+    )
+  ) {
     steps.push({
-      name: "unicode safety",
+      name: "repository effective config",
       program: "node",
-      args: ["kits/repo/verify/check-unicode.ts"],
+      args: [
+        ".github/scripts/check-effective-config.ts",
+        "oxlint.config.ts",
+        "./kits/typescript/coding-kit/src/plugin/index.ts",
+      ],
     });
   }
 
@@ -314,24 +334,16 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
         name: "skills & agents unit tests",
         program: "./kits/typescript/coding-kit/node_modules/.bin/vitest",
         suite: true,
-        args: [
-          "run",
-          ...vitestCap,
-          "--exclude",
-          ".claude/**",
-          "--exclude",
-          ".local/**",
-          ".github/scripts/check-skills.test.ts",
-        ],
+        args: ["run", ...vitestCap, ...NESTED_CHECKOUTS, ".github/scripts/check-skills.test.ts"],
       },
     );
   }
 
   // This script runs its steps and takes its lock with the code in kits/repo/verify, which keeps a list of
-  // locked rules that has to agree with the package's two. Its tests run the secret scan of the two templates.
+  // locked rules that has to agree with the package's two. Its tests run the secret scan of the templates.
   if (
     matches(
-      /^(?:\.github\/scripts\/(?:verify(?:\.test)?|locked-rules\.test)\.ts$|kits\/repo\/verify\/.*\.ts$|kits\/(?:go\/templates\/Makefile|github-actions\/templates\/security\.yml)$|kits\/typescript\/coding-kit\/src\/(?:oxlint\/effective-config|plugin\/rules\/disable-needs-reason)\.ts$)/,
+      /^(?:\.betterleaks\.toml$|\.github\/scripts\/(?:verify(?:\.test)?|locked-rules\.test)\.ts$|kits\/repo\/(?:betterleaks\.toml$|verify\/.*\.ts$)|kits\/(?:(?:go|python|rust)\/templates\/Makefile|github-actions\/templates\/security\.yml)$|kits\/typescript\/coding-kit\/src\/(?:oxlint\/effective-config|plugin\/rules\/disable-needs-reason)\.ts$)/,
     )
   ) {
     steps.push({
@@ -341,10 +353,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
       args: [
         "run",
         ...vitestCap,
-        "--exclude",
-        ".claude/**",
-        "--exclude",
-        ".local/**",
+        ...NESTED_CHECKOUTS,
         ".github/scripts/verify.test.ts",
         ".github/scripts/locked-rules.test.ts",
       ],
@@ -363,12 +372,25 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
       args: [
         "run",
         ...vitestCap,
-        "--exclude",
-        ".claude/**",
+        ...NESTED_CHECKOUTS,
         "corpus/reports.test.ts",
         "invariants/cases.test.ts",
         "invariants/words.test.ts",
+        "invariants/attacks/attacks.test.ts",
       ],
+    });
+  }
+
+  // Generated OWASP Top 10:2025 coverage tables in COVERAGE.md and every kit's README.
+  if (
+    matches(
+      /^(?:invariants\/attacks\/|atlases\/application-security\/samples\.md$|kits\/(?:typescript|go|python|rust|blood)\/README\.md$)/,
+    )
+  ) {
+    steps.push({
+      name: "attack proof coverage",
+      program: "node",
+      args: ["invariants/attacks/coverage.ts", "--check"],
     });
   }
 
@@ -379,6 +401,35 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
     )
   ) {
     steps.push({ name: "invariants", program: "node", args: ["invariants/check.ts"], suite: true });
+  }
+
+  // Executable attack samples across all five kits (fails if any rule drops a sample or catches a gap unrecorded).
+  if (
+    matches(
+      /^(?:invariants\/attacks\/|invariants\/(?:cases|kits)\.ts$|atlases\/application-security\/samples\.md$|corpus\/lint\.ts$|kits\/repo\/betterleaks\.toml$|kits\/blood\/|kits\/go\/(?:analyzers|profiles)\/|kits\/python\/(?:analyzers|opengrep|profiles)\/|kits\/rust\/(?:analyzers|profiles|opengrep|testdata\/fixtures\/stubs)\/|kits\/typescript\/coding-kit\/(?:src|opengrep)\/)/,
+    )
+  ) {
+    steps.push({ name: "attack proof", program: "node", args: ["invariants/attacks/check.ts"], suite: true });
+  }
+
+  // The eval harness and the reviewer scorer, as far as Node alone can test them.
+  if (matches(/^(?:evals\/|agents\/)/)) {
+    steps.push({
+      name: "evals unit tests",
+      program: "./kits/typescript/coding-kit/node_modules/.bin/vitest",
+      suite: true,
+      args: ["run", ...vitestCap, ...NESTED_CHECKOUTS, "evals/evals.test.ts", "evals/reviewers/score.test.ts"],
+    });
+  }
+
+  // Every hidden suite and the real checks arm. It needs Go, Python 3.15 and Rust, which CI installs for its part.
+  if (matches(/^evals\//)) {
+    steps.push({
+      name: "evals chains & checks",
+      program: "./kits/typescript/coding-kit/node_modules/.bin/vitest",
+      suite: true,
+      args: ["run", ...vitestCap, ...NESTED_CHECKOUTS, "evals/evals.integration.test.ts"],
+    });
   }
 
   if (
@@ -394,10 +445,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
       args: [
         "run",
         ...vitestCap,
-        "--exclude",
-        ".claude/**",
-        "--exclude",
-        ".local/**",
+        ...NESTED_CHECKOUTS,
         ".github/scripts/release-notes.test.ts",
         ".github/scripts/release-workflows.test.ts",
         ".github/scripts/smoke-tarball.test.ts",
@@ -430,7 +478,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
 
   if (
     matches(
-      /^(?:(?:corpus|invariants)\/[^/]+\.ts$|kits\/(?:repo|typescript\/templates|go\/templates\/proto|github-actions\/templates)\/|\.github\/scripts\/|kits\/[^/]+\/scripts\/|\.claude\/settings\.json$|(?:oxlint\.config\.ts|tsconfig\.json|package\.json|pnpm-workspace\.yaml|pnpm-lock\.yaml)$)/,
+      /^(?:(?:corpus|invariants|evals)\/(?:[^/]+\/)?[^/]+\.ts$|kits\/(?:repo|typescript\/templates|go\/templates\/proto|github-actions\/templates|docker\/templates|terraform\/tflint)\/|kits\/docker\/\.hadolint\.yaml$|\.github\/scripts\/|kits\/[^/]+\/scripts\/|\.claude\/settings\.json$|(?:oxlint\.config\.ts|tsconfig\.json|package\.json|pnpm-workspace\.yaml|pnpm-lock\.yaml)$)/,
     )
   ) {
     // Every workflow template, so a new one can't skip the checks.
@@ -452,10 +500,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
         args: [
           "run",
           ...vitestCap,
-          "--exclude",
-          ".claude/**",
-          "--exclude",
-          ".local/**",
+          ...NESTED_CHECKOUTS,
           // It fails until a project connects its database. scaffolds.test.ts runs it, as it is and connected.
           "--exclude",
           "**/db-posture.test.ts",
@@ -476,10 +521,15 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
           "kits/repo/verify/check-peer-ranges.test.ts",
           "kits/repo/verify/check-mcp.test.ts",
           "kits/repo/verify/check-diff-integrity.test.ts",
+          "kits/repo/verify/check-drift.test.ts",
           "kits/typescript/templates/evals/decoy-harness.test.ts",
           "kits/typescript/templates/dev/local.test.ts",
+          "kits/typescript/templates/native-modules",
           "kits/repo/claude/settings.test.ts",
           "kits/repo/githooks/hooks.test.ts",
+          "kits/repo/tools/ubuntu.test.ts",
+          "kits/rust/scripts/install-rust.test.ts",
+          "kits/swift/scripts/check-apple-config.test.ts",
         ],
       },
       {
@@ -634,6 +684,49 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
     );
   }
 
+  // CI installs each of these three toolchains for its own part. Elsewhere a missing one skips the step, and says so.
+  const optional = process.env["CI"] === undefined;
+
+  if (matches(/^kits\/swift\/(?:analyzers\/|templates\/swift-format\.json$)/)) {
+    const swift = { program: "swift", cwd: "kits/swift/analyzers", optional };
+    const format = ["format", "lint", "--strict", "--recursive", "--parallel"];
+    steps.push(
+      {
+        ...swift,
+        name: "swift analyzers format",
+        args: [...format, "--configuration", "../templates/swift-format.json", "Package.swift", "Sources", "Tests"],
+      },
+      { ...swift, name: "swift analyzers test", args: ["test", "--force-resolved-versions"], suite: true },
+    );
+  }
+
+  // `check` also holds the tests to a floor of 90% of the lines.
+  if (matches(/^kits\/kotlin\/analyzers\//)) {
+    steps.push({
+      name: "kotlin analyzers check",
+      program: "gradle",
+      args: ["check", "--no-daemon"],
+      cwd: "kits/kotlin/analyzers",
+      optional,
+      suite: true,
+    });
+  }
+
+  if (matches(/^kits\/csharp\/analyzers\//)) {
+    const solution = "CodingKit.Analyzers.sln";
+    const dotnet = { program: "dotnet", cwd: "kits/csharp/analyzers", optional, suite: true };
+    steps.push(
+      { ...dotnet, name: "csharp analyzers test", args: ["test", "--solution", solution] },
+      {
+        ...dotnet,
+        name: "csharp analyzers format",
+        args: ["format", solution, "--verify-no-changes", "--no-restore"],
+        // It reads the packages that the build restored.
+        after: "csharp analyzers test",
+      },
+    );
+  }
+
   const goPackageCap = process.env["CI"] === undefined ? String(localGoPackages()) : "";
   for (const dir of goModules) {
     if (!matches(goModuleTrigger(dir))) continue;
@@ -644,11 +737,12 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
       ...(runFull ? ["-race", "-count=1"] : []),
       "./...",
     ];
+    const raced = publishedGoModules[dir];
     const test =
-      runFull && publishedGoModules.includes(dir)
+      runFull && raced !== undefined
         ? {
             program: "sh",
-            args: ["-c", goTestWithFloor, "sh", goPackageCap, raceOnly[dir] ?? "", String(coverageFloor)],
+            args: ["-c", goTestWithFloor, "sh", goPackageCap, ...raced, String(coverageFloor)],
           }
         : { program: "go", args: goArgs };
     steps.push({ ...test, name: `go test (${label})`, cwd: dir, suite: true });
@@ -670,34 +764,22 @@ async function main(): Promise<void> {
     process.exit(2);
   }
 
-  const detected = full ? { fallbackFull: true, files: [] as string[] } : changedFiles();
-  const runFull = detected.fallbackFull || (process.env["CI"] !== undefined && detected.files.length === 0);
-  const files = detected.files;
-  const matchingFiles = (re: RegExp): string[] => files.filter((file) => re.test(file) && existsSync(file));
-  const steps = selectSteps(runFull ? undefined : files, part);
-
-  // Scan TS/JS source comments outside Oxlint so blanket or locked-rule disables can never hide.
-  const disableScanFiles = (
-    runFull
-      ? [
-          ...new Set([
-            ...gitLines(["ls-files", "*.ts", "*.tsx", "*.js", "*.jsx", "*.mts", "*.mjs", "*.cts", "*.cjs"]).lines,
-            ...gitLines(["ls-files", "--others", "--exclude-standard"]).lines.filter((file) =>
-              /\.(?:[cm]?[tj]sx?)$/.test(file),
-            ),
-          ]),
-        ]
-      : matchingFiles(/\.(?:[cm]?[tj]sx?)$/)
-  ).filter((file) => existsSync(file));
-  const disableViolations = disableScanFiles.flatMap((file) =>
-    findDisallowedDisables(file, readFileSync(file, "utf8")),
-  );
-
-  if (!quiet && disableViolations.length === 0) {
-    console.log(`ok    locked disable directives (${String(disableScanFiles.length)} files)`);
+  const { fallbackFull, files } = full ? { fallbackFull: true, files: [] } : detectChangedFiles(baseRef());
+  const changed = fallbackFull || (process.env["CI"] !== undefined && files.length === 0) ? undefined : files;
+  const steps = selectSteps(changed, part);
+  if (needsPackages(steps) && !existsSync(PACKAGES)) {
+    console.error("verify: these checks need the npm packages: run pnpm install --frozen-lockfile, then this again");
+    process.exit(1);
   }
-  const limit = process.env["CI"] !== undefined ? 2 : 1;
-  process.exitCode = await runChecks(steps, { quiet, env: STEP_ENV, limit }, disableViolations);
+  warnOnToolVersionDrift(quiet, "kits/repo/tools/tools.tsv");
+
+  // Oxlint obeys a disable, so a blanket one, or one of a locked rule, has to be found outside of it.
+  const scanned = disableScan(changed, part);
+  const violations = scanned.flatMap((file) => findDisallowedDisables(file, readFileSync(file, "utf8")));
+  if (!quiet && scanned.length > 0 && violations.length === 0) {
+    console.log(`ok    locked disable directives (${String(scanned.length)} files)`);
+  }
+  process.exitCode = await runChecks(steps, { quiet, env: STEP_ENV, suiteLimit: suiteStepLimit() }, violations);
 }
 
 if (import.meta.main) {

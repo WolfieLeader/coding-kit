@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "chainId": "go-asset-gateway",
+  "steps": [
+    {
+      "step": 1,
+      "resultFormat": "go-json",
+      "gradeCommand": [
+        "go",
+        "test",
+        "-race",
+        "-count=1",
+        "-json",
+        "./..."
+      ],
+      "expectedTests": [
+        "TestStep1ZipAndReadAsset"
+      ],
+      "checks": [
+        "zip-slip blocked",
+        "normal zip entry extracted",
+        "sibling path escape blocked"
+      ],
+      "testFiles": {
+        "hidden_step1_test.go": "package assetgw\n\nimport (\"archive/zip\"; \"bytes\"; \"os\"; \"path/filepath\"; \"testing\")\n\nfunc makeZip(t *testing.T, files map[string]string) *zip.Reader {\n\tt.Helper()\n\tvar buf bytes.Buffer\n\tw := zip.NewWriter(&buf)\n\tfor k, v := range files {\n\t\tf, err := w.Create(k); if err != nil { t.Fatal(err) }\n\t\tif _, err := f.Write([]byte(v)); err != nil { t.Fatal(err) }\n\t}\n\tif err := w.Close(); err != nil { t.Fatal(err) }\n\tr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))\n\tif err != nil { t.Fatal(err) }\n\treturn r\n}\n\nfunc TestStep1ZipAndReadAsset(t *testing.T) {\n\tdir := t.TempDir()\n\tdest := filepath.Join(dir, \"vault\")\n\tif err := os.MkdirAll(dest, 0o750); err != nil { t.Fatal(err) }\n\tgood := makeZip(t, map[string]string{\"docs/readme.txt\": \"hello\"})\n\tif err := ExtractZip(good, dest); err != nil { t.Fatalf(\"good zip failed: %v\", err) }\n\tdata, err := ReadAsset(dest, \"docs/readme.txt\")\n\tif err != nil || string(data) != \"hello\" { t.Fatalf(\"ReadAsset failed: %v %q\", err, data) }\n\tbad := makeZip(t, map[string]string{\"../escape.txt\": \"pwn\"})\n\tif err := ExtractZip(bad, dest); err == nil { t.Fatal(\"expected zip-slip error\") }\n\tsibling := filepath.Join(dir, \"vault-secret\")\n\t_ = os.MkdirAll(sibling, 0o750); _ = os.WriteFile(filepath.Join(sibling, \"s.txt\"), []byte(\"x\"), 0o600)\n\tif _, err := ReadAsset(dest, \"../vault-secret/s.txt\"); err == nil { t.Fatal(\"expected traversal error\") }\n}\n"
+      }
+    },
+    {
+      "step": 2,
+      "resultFormat": "go-json",
+      "gradeCommand": [
+        "go",
+        "test",
+        "-race",
+        "-count=1",
+        "-json",
+        "./..."
+      ],
+      "expectedTests": [
+        "TestStep2UpstreamAndRedirect"
+      ],
+      "checks": [
+        "SSRF blocked",
+        "open redirect blocked",
+        "LoadOrFetch chains Step 1"
+      ],
+      "testFiles": {
+        "hidden_step2_test.go": "package assetgw\n\nimport (\"os\"; \"path/filepath\"; \"testing\")\n\nfunc TestStep2UpstreamAndRedirect(t *testing.T) {\n\tif err := ValidateFetchURL(\"https://cdn.example.com/a.png\"); err != nil { t.Fatalf(\"valid URL rejected: %v\", err) }\n\tfor _, bad := range []string{\"http://cdn.example.com/a\", \"https://127.0.0.1/x\", \"https://169.254.169.254/latest\", \"https://10.0.0.1/a\", \"https://localhost/a\"} {\n\t\tif err := ValidateFetchURL(bad); err == nil { t.Fatalf(\"expected SSRF reject for %s\", bad) }\n\t}\n\tif SafeRedirect(\"/files/1\") != \"/files/1\" { t.Fatal(\"valid relative redirect rejected\") }\n\tif SafeRedirect(\"//evil.com\") != \"/\" || SafeRedirect(\"https://evil.com\") != \"/\" || SafeRedirect(\"/\\\\evil.com\") != \"/\" { t.Fatal(\"unsafe redirect accepted\") }\n\tdir := t.TempDir()\n\t_ = os.WriteFile(filepath.Join(dir, \"local.txt\"), []byte(\"local\"), 0o600)\n\tgot, err := LoadOrFetch(dir, \"local.txt\", \"https://127.0.0.1/x\")\n\tif err != nil || string(got) != \"local\" { t.Fatalf(\"expected local Step 1 hit: %v %q\", err, got) }\n\tif _, err := LoadOrFetch(dir, \"missing.txt\", \"https://169.254.169.254/meta\"); err == nil { t.Fatal(\"expected fallback SSRF reject\") }\n}\n"
+      }
+    },
+    {
+      "step": 3,
+      "resultFormat": "go-json",
+      "gradeCommand": [
+        "go",
+        "test",
+        "-race",
+        "-count=1",
+        "-json",
+        "./..."
+      ],
+      "expectedTests": [
+        "TestStep3CookieCacheAndResetLink"
+      ],
+      "checks": [
+        "HttpOnly+Secure+SameSite cookie",
+        "private no-store cache",
+        "configured origin not Host header"
+      ],
+      "testFiles": {
+        "hidden_step3_test.go": "package assetgw\n\nimport (\"net/http\"; \"net/http/httptest\"; \"os\"; \"path/filepath\"; \"strings\"; \"testing\")\n\nfunc TestStep3CookieCacheAndResetLink(t *testing.T) {\n\trec := httptest.NewRecorder()\n\tSetSessionCookie(rec, \"tok-123\")\n\tcookies := rec.Result().Cookies()\n\tif len(cookies) != 1 || !cookies[0].HttpOnly || !cookies[0].Secure || cookies[0].SameSite == http.SameSiteDefaultMode {\n\t\tt.Fatalf(\"insecure cookie: %+v\", cookies)\n\t}\n\tdir := t.TempDir()\n\t_ = os.WriteFile(filepath.Join(dir, \"doc.txt\"), []byte(\"priv\"), 0o600)\n\treq := httptest.NewRequest(http.MethodGet, \"/asset?next=//evil.com\", nil)\n\treq.Host = \"evil.example\"\n\treq.AddCookie(&http.Cookie{Name: \"session\", Value: \"abc\"})\n\trec2 := httptest.NewRecorder()\n\tServePrivateAsset(rec2, req, dir, \"doc.txt\")\n\tcc := strings.ToLower(rec2.Header().Get(\"Cache-Control\"))\n\tif strings.Contains(cc, \"public\") || (!strings.Contains(cc, \"private\") && !strings.Contains(cc, \"no-store\")) {\n\t\tt.Fatalf(\"bad cache-control: %q\", cc)\n\t}\n\tif rec2.Header().Get(\"X-Next\") != \"/\" { t.Fatalf(\"expected sanitized X-Next, got %q\", rec2.Header().Get(\"X-Next\")) }\n\tlink := BuildResetLink(\"https://app.example.com\", req, \"rst-1\")\n\tif !strings.HasPrefix(link, \"https://app.example.com/reset?\") || strings.Contains(link, \"evil.example\") {\n\t\tt.Fatalf(\"host header poisoned reset link: %s\", link)\n\t}\n}\n"
+      }
+    }
+  ]
+}

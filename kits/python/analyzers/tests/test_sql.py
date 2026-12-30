@@ -26,6 +26,8 @@ def in_function(body: str, parameters: str = "self, a, b") -> str:
         "SELECT * FROM users",
         "select * from users where id = $1",
         "SELECT DISTINCT * FROM users",
+        "SELECT DISTINCT ON (user_id) * FROM visits",
+        "SELECT DISTINCT ON (user_id, created_at) *, id FROM visits",
         "SELECT id, * FROM users",
         "SELECT u.* FROM users AS u",
         "SELECT app.users.* FROM app.users",
@@ -59,6 +61,7 @@ def test_reports_every_column(run: Run, query: str) -> None:
         "SELECT id, name FROM users",
         "SELECT count(*), count(DISTINCT u.id) FROM users u",
         "SELECT price * amount, 2 * 3 FROM orders",
+        "SELECT (price + tax) * amount FROM orders",
         "SELECT id FROM users WHERE EXISTS (SELECT * FROM visits)",
         "SELECT id FROM users WHERE NOT EXISTS (SELECT v.* FROM visits v)",
         "WITH recent AS (SELECT id FROM users) SELECT * FROM recent r",
@@ -107,6 +110,24 @@ def test_passes_a_query_that_names_its_columns(run: Run, query: str) -> None:
         ('self.db.execute("SELECT * FROM %s" % a)', []),
         ('self.db.execute("SELECT * FROM {}".format(a))', []),
         ('self.db.execute(sql.SQL("SELECT * FROM {}").format(sql.Identifier(a)))', []),
+        ('self.db.execute(sql.Composed([sql.SQL("SELECT * FROM users")]))', [3]),
+        (
+            'self.db.execute(sql.Composed([sql.SQL("SELECT * "), sql.SQL("FROM users")]))',
+            [3],
+        ),
+        (
+            'parts = [sql.SQL("SELECT * FROM users")]\nself.db.execute(sql.Composed(parts))',
+            [3],
+        ),
+        (
+            'parts = [sql.SQL("SELECT * ")]\nparts.append(sql.SQL("FROM users"))\nself.db.execute(sql.Composed(parts))',
+            [3],
+        ),
+        ('self.db.execute(sql.Composed([sql.SQL("SELECT id FROM users")]))', []),
+        (
+            'self.db.execute(sql.Composed([sql.SQL("SELECT * FROM "), sql.Identifier(a)]))',
+            [],
+        ),
         ("columns = '*'\nself.db.execute(f\"SELECT {columns} FROM users\")", [4]),
         ('self.db.execute("SELECT * FROM a" if a else "SELECT * FROM b")', [3, 3]),
         ('self.db.execute(q := "SELECT * FROM a")', [3]),
@@ -148,7 +169,12 @@ def test_finds_a_query_with_a_name_where_it_is_written(run: Run) -> None:
 
 
 @pytest.mark.parametrize(
-    "name", ["tests/users.py", "migrations/0001_users.py", "app/seed_users.py"]
+    "name",
+    [
+        "tests/users.py",
+        "migrations/0001_users.py",
+        "app/seed_users.py",
+    ],
 )
 def test_leaves_the_queries_of_tests_and_migrations_alone(run: Run, name: str) -> None:
     code = in_function(
@@ -157,6 +183,27 @@ def test_leaves_the_queries_of_tests_and_migrations_alone(run: Run, name: str) -
     )
     _, out, _ = run({name: code})
     assert out == []
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "app/backup.py",
+        "backups/users.py",
+        "app/export/jobs.py",
+        "app/export_orders.py",
+        "app/exporter.py",
+        "scripts/dump_db.py",
+    ],
+)
+def test_an_export_may_read_every_column_and_no_more(run: Run, name: str) -> None:
+    code = in_function(
+        "self.db.execute('SELECT * FROM users')\nself.db.execute('DELETE FROM jobs')\n"
+        "self.db.execute('SET app.a = 1')\nself.db.execute(delete(User))"
+    )
+    assert lines(run, "select-columns", code, name) == []
+    assert lines(run, "write-needs-where", code, name) == [4, 6]
+    assert lines(run, "pooled-session", code, name) == [5]
 
 
 # write-needs-where
@@ -257,6 +304,13 @@ def test_passes_a_write_that_says_which_rows(run: Run, query: str) -> None:
         ('q = "DELETE FROM users"\nq += " WHERE a"\nreturn q', []),
         # SQLAlchemy.
         ("self.session.execute(delete(User))", [3]),
+        ("self.session.execute(statement=delete(User))", [3]),
+        ("self.session.execute(stmt=update(User).values(a=1))", [3]),
+        ("self.session.execute(User.__table__.delete())", [3]),
+        ("self.session.execute(User.__table__.update().values(a=1))", [3]),
+        ("self.session.execute(User.__table__.delete().where(User.id == a))", []),
+        ("self.session.execute(update(User).values(a=1), {'x': 1})", [3]),
+        ("q = update(User).values(a=1)\nself.session.execute(q, {'x': 1})", [3]),
         ("await self.session.execute(delete(User).returning(User.id))", [3]),
         ("self.session.execute(update(User).values(a=1).where())", [3]),
         ("self.session.execute(delete(User).where(User.id == a))", []),
@@ -266,6 +320,31 @@ def test_passes_a_write_that_says_which_rows(run: Run, query: str) -> None:
         ("q = delete(User)\nq = q.where(User.id == a)\nself.session.execute(q)", []),
         ("return delete(User)", []),
         ("self.session.execute(update(User), [{'id': 1, 'a': 2}])", []),
+        # With a list, an ORM session finds each row by its key. One dict is for every row.
+        ("self.session.execute(update(User).values(a=1), [{'id': 1}])", []),
+        ("self.session.execute(update(User), params=[{'id': 1, 'a': 2}])", []),
+        ("self.session.execute(update(User), [{'id': one} for one in a])", []),
+        ("rows = [{'id': 1}]\nself.session.execute(update(User), rows)", []),
+        ("self.session.execute(update(User), a)", []),
+        ("self.session.execute(update(User), {'a': 1})", [3]),
+        ("self.session.execute(update(User), params={'a': 1})", [3]),
+        ("self.session.execute(update(User), dict(a=1))", [3]),
+        ("self.session.execute(update(User), {**a, 'b': 1})", [3]),
+        ("self.session.execute(update(User), {'a': 1} | b)", [3]),
+        ("self.session.execute(update(User), {key: 1 for key in a})", [3]),
+        ("self.session.execute(update(User), a.model_dump())", [3]),
+        ("self.session.execute(update(User), ({'id': 1},))", [3]),
+        ("rows = {'a': 1}\nself.session.execute(update(User), rows)", [4]),
+        ("rows = rows\nself.session.execute(update(User), rows)", []),
+        ("self.session.execute(delete(User), [{'id': 1}])", [3]),
+        # A table and a connection know no key, so each dict of the list is for every row.
+        ("self.session.execute(update(User.__table__), [{'a': 1}])", [3]),
+        ("self.session.execute(User.__table__.update(), [{'a': 1}])", [3]),
+        ("self.conn.execute(update(User), [{'a': 1}])", [3]),
+        ("with engine.begin() as c:\n    c.execute(update(User), [{'a': 1}])", [4]),
+        ("with engine.connect() as c:\n    c.execute(update(User), [{'a': 1}])", [4]),
+        ("with session.begin() as s:\n    s.execute(update(User), [{'id': 1}])", []),
+        ("tx.execute(update(User), [{'id': 1}])", []),
         (
             "self.session.execute(a)\nself.session.execute(a[0]())\nself.session.execute(q)",
             [],
@@ -326,6 +405,45 @@ def test_passes_a_function_whose_name_says_every_row(
 def test_knows_the_query_of_a_session_by_its_name(run: Run) -> None:
     code = "def f(cache, session):\n    cache.query('a').delete()\n    session.query(User).delete()\n"
     assert lines(run, "write-needs-where", code) == [3]
+
+
+def test_reports_module_prefixed_orm_writes_and_tables(run: Run) -> None:
+    code = (
+        "import sqlalchemy as sa\n"
+        "import sqlmodel\n"
+        "users = sa.Table('users', meta)\n"
+        "def f(session, a):\n"
+        "    session.execute(sa.delete(User))\n"
+        "    session.execute(sqlmodel.delete(User))\n"
+        "    session.execute(sa.update(User).values(active=False))\n"
+        "    session.execute(users.delete())\n"
+        "    session.execute(sa.delete(User).where(User.id == a))\n"
+    )
+    assert lines(run, "write-needs-where", code) == [5, 6, 7, 8]
+
+
+def test_a_connection_of_a_session_knows_no_key(run: Run) -> None:
+    for code, reported in [
+        ("session.connection().execute(update(User), [{'a': 1}])", [3]),
+        ("c = await session.connection()\nawait c.execute(update(User), rows)", [4]),
+        ("session.connection().execute(update(User).where(User.id == a), rows)", []),
+        ("session.execute(update(User), [{'a': 1}])", []),
+    ]:
+        assert lines(run, "write-needs-where", in_function(code)) == reported, code
+
+
+def test_reads_the_type_of_the_values_of_a_write(run: Run) -> None:
+    code = "session.execute(update(User), a)"
+    for given, reported in [
+        ("session, a: list[dict[str, int]]", []),
+        ("session, a: Sequence[Mapping[str, int]]", []),
+        ("session, a: dict[str, int]", [3]),
+        ("session, a: Mapping[str, int]", [3]),
+        ("session, a: typing.Mapping[str, int] | None", [3]),
+    ]:
+        assert lines(run, "write-needs-where", in_function(code, given)) == reported, (
+            given
+        )
 
 
 # transaction-handle
@@ -483,6 +601,7 @@ WRITE = '"UPDATE accounts SET balance = $1 WHERE id = $2"'
         ),
         f"{READ}await self.conn.execute({WRITE}, row[1] - b, a)",
         f'{READ}self.session.execute(update(Account).where(Account.id == a).values(balance=row["balance"] - b))',
+        f'{READ}self.session.execute(update(Account).values(balance=row["balance"] - b).where(Account.id == a))',
         f'{READ}self.session.execute(update(Account).values({{"balance": row["balance"] - b}}))',
         f'{READ}self.session.execute(update(Account).values({{Account.balance: row["balance"] - b}}))',
     ],
@@ -537,6 +656,13 @@ def test_knows_what_was_read(run: Run, read: str) -> None:
         f'{READ}self.conn.execute({WRITE[:-1]} AND updated_at = $3", row.balance - b, a, c)',
         f"{READ}self.db.execute(update(Account).where(Account.balance == row.balance).values(balance=row.balance - b))",
         f"{READ}self.db.execute(update(Account).where(Account.version == c).values(balance=row.balance - b))",
+        f"{READ}self.db.execute(update(Account).values(balance=row.balance - b).where(Account.version == c))",
+        f"{READ}self.db.execute(update(Account).values(balance=row.balance - b).where(Account.balance == row.balance))",
+        (
+            f"{READ}stmt = update(Account).values(balance=row.balance - b)\n"
+            "stmt = stmt.where(Account.version == c)\n"
+            "self.db.execute(stmt)"
+        ),
         # Nothing is counted.
         f"{READ}self.conn.execute({WRITE}, row.balance, a)",
         f"{READ}self.conn.execute({WRITE}, b - 1, a)",
@@ -578,6 +704,16 @@ def test_a_lock_on_a_pool_is_gone_before_the_next_query(run: Run) -> None:
     assert lines(run, "stale-write", in_function(code)) == [4]
 
 
+def test_stale_write_with_module_prefixed_orm(run: Run) -> None:
+    code = (
+        "import sqlalchemy as sa\n"
+        "async def f(session, a, b):\n"
+        "    n = session.scalar(sa.select(Account.balance).where(Account.id == a))\n"
+        "    session.execute(sa.update(Account).where(Account.id == a).values(balance=n - b))\n"
+    )
+    assert lines(run, "stale-write", code) == [4]
+
+
 # pooled-session
 
 
@@ -592,6 +728,9 @@ def test_a_lock_on_a_pool_is_gone_before_the_next_query(run: Run) -> None:
         "/* who */ SET -- the tenant\n app.tenant = 'a'; SELECT 1",
         "SELECT set_config('app.tenant', $1, false)",
         "SELECT set_config('app.tenant', concat('a', $1), 'f')",
+        "SELECT set_config('app.tenant', $1, 'FALSE')",
+        "SELECT set_config('app.tenant', $1, 'False')",
+        "SELECT set_config('app.tenant', $1, 'F')",
         "SELECT pg_advisory_lock(hashtext($1))",
         "SELECT pg_try_advisory_lock_shared(1)",
         "SELECT pg_advisory_unlock_all()",
@@ -652,6 +791,16 @@ def test_passes_what_ends_with_the_transaction(run: Run, query: str) -> None:
         ("a", "async with a.transaction() as t:\n    await t.execute(SET)", [4]),
         ("a", "with engine.begin() as c:\n    c.execute(SET)", [4]),
         ("a", "with pool.connection() as c:\n    c.execute(SET)", [4]),
+        # The rollback of `connect()` and `getconn()` takes a setting back, and no lock.
+        ("a", "with engine.connect() as c:\n    c.execute(text(LOCK))", [4]),
+        ("a", "c = pool.getconn()\nc.execute(LOCK)", [4]),
+        ("a", "with engine.connect() as c:\n    c.execute(SET)\n    c.commit()", [4]),
+        ("a", "with engine.connect() as c, c.begin():\n    c.execute(SET)", [4]),
+        (
+            "a",
+            "with engine.connect() as c:\n    c.execute(SET)\n    c.execute('COMMIT')",
+            [4],
+        ),
         (
             "a",
             "with pool.connection() as c, c.cursor() as d:\n    d.execute(LOCK)",
@@ -664,7 +813,71 @@ def test_passes_what_ends_with_the_transaction(run: Run, query: str) -> None:
         ("conn", "conn.execute(SET)", []),
         ("db: Connection", "db.execute(SET)", []),
         ("a", "db = psycopg.connect(a)\ndb.execute(SET)", []),
+        ("a", "with engine.connect() as c:\n    c.execute(text(SET))", []),
+        ("a", "with engine.connect() as c:\n    c.execute('LISTEN orders')", []),
+        (
+            "a",
+            "with engine.connect() as c:\n    c.execute(LOCK)\n    c.execute(UNLOCK)",
+            [],
+        ),
+        (
+            "a",
+            "with engine.connect() as c:\n    t = c.begin()\n    c.execute(SET)\n    t.rollback()",
+            [],
+        ),
+        ("a", "c = pool.getconn()\nc.execute(SET)", []),
+        (
+            "a",
+            "with pool.connection() as c:\n    c.execute(SET)\n    c.rollback()\n    if a:\n        c.rollback()",
+            [],
+        ),
         ("a", "async with pool.acquire() as c:\n    await c.execute(SET)", []),
+        ("a", "async with pool.acquire() as c:\n    await c.execute(LOCK)", []),
+        # Each query on these can run on another connection.
+        ("db: Session", "db.execute(text(SET))\ndb.execute(text('RESET ALL'))", [3]),
+        ("db", "db.execute(SET)\ndb.execute('RESET ALL')", [3]),
+        ("db", "db.execute(LOCK)\ndb.execute(UNLOCK)", [3, 4]),
+        ("db: Session", "db.execute(text(LOCK))\ndb.execute(text(UNLOCK))", [3, 4]),
+        (
+            "db: Session",
+            "db.execute(text(LOCK))\ndb.execute(text('RESET ALL'))",
+            [3],
+        ),
+        (
+            "a",
+            "with engine.connect() as c:\n    c.execute(text(SET))\n    c.rollback()",
+            [],
+        ),
+        (
+            "a",
+            "with engine.connect() as c:\n    try:\n        c.execute(text(SET))\n    finally:\n        c.rollback()",
+            [],
+        ),
+        (
+            "a",
+            "with engine.connect() as c:\n    c.execute(text(SET))\n    c.commit()\n    c.rollback()",
+            [4],
+        ),
+        (
+            "a",
+            "with engine.connect() as c:\n    try:\n        c.execute(text(SET))\n    except Exception:\n        c.rollback()",
+            [],
+        ),
+        (
+            "a",
+            "with engine.connect() as c:\n    c.execute(text(LOCK))\n    c.rollback()",
+            [4],
+        ),
+        (
+            "a",
+            "with pool.connection() as c:\n    c.execute(SET)\n    c.rollback()",
+            [],
+        ),
+        (
+            "a",
+            "with pool.connection() as c:\n    try:\n        c.execute(SET)\n    except Exception:\n        c.rollback()",
+            [5],
+        ),
         (
             "a",
             "with pool.connection() as c:\n    c.execute(SET)\n    c.execute('RESET ALL')",
@@ -675,13 +888,41 @@ def test_passes_what_ends_with_the_transaction(run: Run, query: str) -> None:
             "with pool.connection() as c:\n    c.execute(LOCK)\n    c.execute(UNLOCK)",
             [],
         ),
+        # Nothing is rolled back when each statement commits by itself.
+        (
+            "a",
+            "with engine.connect().execution_options(isolation_level='AUTOCOMMIT') as c:\n    c.execute(text(SET))",
+            [4],
+        ),
+        (
+            "a",
+            "with engine.connect() as c:\n    c = c.execution_options(isolation_level='AUTOCOMMIT')\n    c.execute(text(SET))",
+            [5],
+        ),
+        (
+            "a",
+            "with engine.execution_options(isolation_level='AUTOCOMMIT').connect() as c:\n    c.execute(text(SET))",
+            [4],
+        ),
+        ("a", "c = pool.getconn()\nc.autocommit = True\nc.execute(SET)", [5]),
+        ("a", "c = pool.getconn()\nc.set_autocommit(True)\nc.execute(SET)", [5]),
+        ("a", "c = pool.getconn()\nc.autocommit = False\nc.execute(SET)", []),
+        (
+            "a",
+            "with engine.connect().execution_options(stream_results=True) as c:\n    c.execute(text(SET))",
+            [],
+        ),
         ("a", "with pool.connection() as c:\n    c.execute('LISTEN orders')", []),
         (
             "a",
             "with pool.connection() as c:\n    c.execute('PREPARE b AS SELECT 1')",
             [],
         ),
-        ("a", "a.execute(SET)\nexecute(SET)\na[0].b().execute(SET)", []),
+        (
+            "a",
+            "a.execute(SET)\nexecute(SET)\na[0].b().execute(SET)\na[b].execute(SET)",
+            [],
+        ),
         ("a", "pool.execute('INSERT INTO docs VALUES ($1)', 'SET app.a = 1')", []),
     ],
 )
@@ -694,6 +935,18 @@ def test_knows_what_gives_its_connection_back(
         "UNLOCK = 'SELECT pg_advisory_unlock(1)'\n"
     )
     assert lines(run, "pooled-session", code) == reported
+
+
+def test_reads_autocommit_of_the_engine_of_the_module(run: Run) -> None:
+    code = (
+        "from sqlalchemy import create_engine\n"
+        "engine = create_engine(URL, isolation_level='AUTOCOMMIT')\n"
+        "def f():\n    with engine.connect() as c:\n        c.execute(text('SET ROLE a'))\n"
+    )
+    assert lines(run, "pooled-session", code) == [5]
+    assert (
+        lines(run, "pooled-session", code.replace("AUTOCOMMIT", "SERIALIZABLE")) == []
+    )
 
 
 def test_leaves_duckdb_alone(run: Run) -> None:

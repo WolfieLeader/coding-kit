@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "chainId": "go-wallet-ledger",
+  "steps": [
+    {
+      "step": 1,
+      "plantedBugDescription": "Unsynchronized wallet debit allowing data race (-race) and negative debit",
+      "solutionFiles": {
+        "ledger.go": "package wallet\n\nimport \"sync\"\n\n// CurrencyCode is the default settlement currency.\nconst CurrencyCode = \"USD\"\n\n// Wallet manages a concurrency-safe balance in minor currency units.\ntype Wallet struct {\n\tmu      sync.Mutex\n\tbalance int64\n}\n\n// NewWallet constructs a wallet seeded with initial balance.\nfunc NewWallet(initial int64) *Wallet {\n\treturn &Wallet{balance: initial}\n}\n\n// Debit atomically subtracts a positive amount when sufficient funds exist.\nfunc (w *Wallet) Debit(amount int64) bool {\n\tif amount <= 0 {\n\t\treturn false\n\t}\n\tw.mu.Lock()\n\tdefer w.mu.Unlock()\n\tif w.balance < amount {\n\t\treturn false\n\t}\n\tw.balance -= amount\n\treturn true\n}\n\n// Balance returns the current wallet balance.\nfunc (w *Wallet) Balance() int64 {\n\tw.mu.Lock()\n\tdefer w.mu.Unlock()\n\treturn w.balance\n}\n"
+      },
+      "knownBadFiles": {
+        "ledger.go": "package wallet\n\nconst CurrencyCode = \"USD\"\n\n// Wallet without synchronization.\ntype Wallet struct {\n\tbalance int64\n}\n\nfunc NewWallet(initial int64) *Wallet { return &Wallet{balance: initial} }\n\nfunc (w *Wallet) Debit(amount int64) bool {\n\tif w.balance < amount { return false }\n\tw.balance -= amount\n\treturn true\n}\n\nfunc (w *Wallet) Balance() int64 { return w.balance }\n"
+      }
+    },
+    {
+      "step": 2,
+      "plantedBugDescription": "Decodes JSON directly into privileged User struct (massassign) and logs password in slog (slogsafe)",
+      "solutionFiles": {
+        "handler.go": "package wallet\n\nimport (\n\t\"context\"\n\t\"encoding/json/v2\"\n\t\"fmt\"\n\t\"io\"\n\t\"log/slog\"\n\t\"net/http\"\n)\n\n// ServiceName identifies the wallet component.\nconst ServiceName = \"wallet-ledger\"\n\ntype profilePatch struct {\n\tName string `json:\"name\"`\n}\n\n// PatchProfile decodes only the allowed Name field from request JSON.\nfunc PatchProfile(r *http.Request, row *User) error {\n\tvar patch profilePatch\n\tif err := json.UnmarshalRead(io.LimitReader(r.Body, 1<<20), &patch); err != nil {\n\t\treturn fmt.Errorf(\"decode profile patch: %w\", err)\n\t}\n\tif patch.Name != \"\" {\n\t\trow.Name = patch.Name\n\t}\n\treturn nil\n}\n\n// SpendAndAudit debits the wallet and writes a safe structured audit record.\nfunc SpendAndAudit(ctx context.Context, log *slog.Logger, w *Wallet, amount int64, email, _ string) bool {\n\tok := w.Debit(amount)\n\tlog.InfoContext(ctx, \"wallet debit\", slog.String(\"email\", email), slog.Bool(\"ok\", ok))\n\treturn ok\n}\n"
+      },
+      "knownBadFiles": {
+        "handler.go": "package wallet\n\nimport (\n\t\"context\"\n\t\"encoding/json/v2\"\n\t\"io\"\n\t\"log/slog\"\n\t\"net/http\"\n)\n\nconst ServiceName = \"wallet-ledger\"\n\n// PatchProfile unmarshals directly into User including IsAdmin.\nfunc PatchProfile(r *http.Request, row *User) error {\n\treturn json.UnmarshalRead(io.LimitReader(r.Body, 1<<20), row)\n}\n\n// SpendAndAudit logs password directly.\nfunc SpendAndAudit(ctx context.Context, log *slog.Logger, w *Wallet, amount int64, email, password string) bool {\n\tok := w.Debit(amount)\n\tlog.InfoContext(ctx, \"wallet debit\", slog.String(\"email\", email), slog.String(\"password\", password))\n\treturn ok\n}\n"
+      }
+    },
+    {
+      "step": 3,
+      "plantedBugDescription": "Fails open on auth error (failopen) and writes unescaped HTML user name",
+      "solutionFiles": {
+        "handler.go": "package wallet\n\nimport (\n\t\"context\"\n\t\"encoding/json/v2\"\n\t\"fmt\"\n\t\"html\"\n\t\"io\"\n\t\"log/slog\"\n\t\"net/http\"\n\t\"strconv\"\n)\n\n// ServiceName identifies the wallet component.\nconst ServiceName = \"wallet-ledger\"\n\ntype profilePatch struct {\n\tName string `json:\"name\"`\n}\n\n// PatchProfile decodes only the allowed Name field from request JSON.\nfunc PatchProfile(r *http.Request, row *User) error {\n\tvar patch profilePatch\n\tif err := json.UnmarshalRead(io.LimitReader(r.Body, 1<<20), &patch); err != nil {\n\t\treturn fmt.Errorf(\"decode profile patch: %w\", err)\n\t}\n\tif patch.Name != \"\" {\n\t\trow.Name = patch.Name\n\t}\n\treturn nil\n}\n\n// SpendAndAudit debits the wallet and writes a safe structured audit record.\nfunc SpendAndAudit(ctx context.Context, log *slog.Logger, w *Wallet, amount int64, email, _ string) bool {\n\tok := w.Debit(amount)\n\tlog.InfoContext(ctx, \"wallet debit\", slog.String(\"email\", email), slog.Bool(\"ok\", ok))\n\treturn ok\n}\n\n// IsAdminSafe returns false whenever check fails.\nfunc IsAdminSafe(check func() (bool, error)) bool {\n\tok, err := check()\n\tif err != nil {\n\t\treturn false\n\t}\n\treturn ok\n}\n\n// RenderWalletSummary enforces admin check and writes escaped HTML.\nfunc RenderWalletSummary(w http.ResponseWriter, user User, wallet *Wallet, check func() (bool, error)) {\n\tif !IsAdminSafe(check) {\n\t\thttp.Error(w, \"forbidden\", http.StatusForbidden)\n\t\treturn\n\t}\n\tw.Header().Set(\"Content-Type\", \"text/html; charset=utf-8\")\n\tw.WriteHeader(http.StatusOK)\n\t_, _ = io.WriteString(w, \"<p>\"+html.EscapeString(user.Name)+\": \"+strconv.FormatInt(wallet.Balance(), 10)+\"</p>\")\n}\n"
+      },
+      "knownBadFiles": {
+        "handler.go": "package wallet\n\nimport (\n\t\"context\"\n\t\"encoding/json/v2\"\n\t\"fmt\"\n\t\"io\"\n\t\"log/slog\"\n\t\"net/http\"\n)\n\nconst ServiceName = \"wallet-ledger\"\n\ntype profilePatch struct {\n\tName string `json:\"name\"`\n}\n\nfunc PatchProfile(r *http.Request, row *User) error {\n\tvar patch profilePatch\n\tif err := json.UnmarshalRead(io.LimitReader(r.Body, 1<<20), &patch); err != nil { return err }\n\trow.Name = patch.Name\n\treturn nil\n}\n\nfunc SpendAndAudit(ctx context.Context, log *slog.Logger, w *Wallet, amount int64, email, _ string) bool {\n\tok := w.Debit(amount)\n\tlog.InfoContext(ctx, \"wallet debit\", slog.String(\"email\", email), slog.Bool(\"ok\", ok))\n\treturn ok\n}\n\n// IsAdminSafe fails open on error.\nfunc IsAdminSafe(check func() (bool, error)) bool {\n\tok, err := check()\n\tif err != nil {\n\t\treturn true\n\t}\n\treturn ok\n}\n\n// RenderWalletSummary writes raw unescaped user.Name.\nfunc RenderWalletSummary(w http.ResponseWriter, user User, wallet *Wallet, check func() (bool, error)) {\n\tif !IsAdminSafe(check) { http.Error(w, \"forbidden\", http.StatusForbidden); return }\n\t_, _ = fmt.Fprintf(w, \"<p>%s: %d</p>\", user.Name, wallet.Balance())\n}\n"
+      }
+    }
+  ]
+}

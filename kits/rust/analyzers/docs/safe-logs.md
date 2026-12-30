@@ -45,5 +45,7 @@ Reads the macros of `tracing` and `log`, and `println!`, `eprintln!` and `dbg!` 
 - secrets, tokens, password hashes, one-time codes and private keys, also through `expose_secret()` and `env::var("API_KEY")`
 - all headers, or one such as `authorization` or `cookie`
 - a whole URI with its query, a request body, or `std::env::vars()`
+- a whole request, `Parts`, `OriginalUri` or `RawQuery` of a web framework, known by its type whatever its name is
+- an argument that `#[tracing::instrument]` writes on the span: a secret text, headers, a cookie jar or a request that no `skip(...)`, `skip_all` or field of the same name leaves out
 
-These pass: a masked or hashed value (`hash_token(token)`), a fact about it (`token.len()`, `token.is_some()`, `max_tokens`, `key_id`), `req.uri().path()`, a parameter typed `SecretString`, and test code.
+These pass: a masked or hashed value (`hash_token(token)`), a fact about it (`token.len()`, `token.is_some()`, `max_tokens`, `key_id`), `req.uri().path()`, a parameter typed `SecretString`, headers after `remove(AUTHORIZATION)` and `remove(COOKIE)` on every way to the log line, and test code. A piece of a secret passes up to 8 characters (`&key[..4]`), and `&key[..]` or `&key[1..]` is the secret itself.

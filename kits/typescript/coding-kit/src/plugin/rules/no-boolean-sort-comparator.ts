@@ -1,4 +1,11 @@
-import { getMemberPropertyName, onlyReturnedValue, unwrapExpression, type AstNode, type RuleModule } from "../ast.ts";
+import {
+  getMemberPropertyName,
+  isTypeChecked,
+  onlyReturnedValue,
+  unwrapExpression,
+  type AstNode,
+  type RuleModule,
+} from "../ast.ts";
 
 const SORT_METHODS = new Set(["sort", "toSorted"]);
 const BOOLEAN_COMPARE_OPS = new Set(["<", "<=", ">", ">=", "==", "===", "!=", "!=="]);
@@ -12,7 +19,7 @@ export const noBooleanSortComparator: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Disallow boolean comparison expressions (`a > b`, `a < b`) as return values of `Array.prototype.sort()` / `toSorted()` comparators.",
+        "Disallow boolean comparison expressions (`a > b`, `a < b`) as return values of `Array.prototype.sort()` / `toSorted()` comparators, in the files that `tsc` doesn't read.",
     },
     messages: {
       booleanComparator:
@@ -23,6 +30,8 @@ export const noBooleanSortComparator: RuleModule = {
   create(context) {
     return {
       CallExpression(node) {
+        // TS2345: a boolean is no number.
+        if (isTypeChecked(context.filename)) return;
         const callee = unwrapExpression(node.callee);
         if (callee?.type !== "MemberExpression") return;
         const method = getMemberPropertyName(callee);

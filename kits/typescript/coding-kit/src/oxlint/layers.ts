@@ -73,7 +73,7 @@ export const layerSpecs: Readonly<Record<DecisionLayerName, LayerSpec>> = {
         import: "react",
         names: ["createElement"],
         use: "JSX",
-        why: "React lists createElement under legacy APIs, and the kit's JSX rules do not read it: on oxlint 1.99.0, jsx-key, jsx-no-script-url and alt-text reported a missing key, a javascript: URL and an image without alt written in JSX, and none of the three written with createElement.",
+        why: "React lists createElement under legacy APIs, and the kit's JSX rules do not read it: on oxlint 1.100.0, jsx-key, jsx-no-script-url and alt-text reported a missing key, a javascript: URL and an image without alt written in JSX, and none of the three written with createElement.",
       },
       {
         import: "prop-types",
@@ -90,17 +90,102 @@ export const layerSpecs: Readonly<Record<DecisionLayerName, LayerSpec>> = {
         use: 'React, this package\'s `frontend`, or `frontend: "effect-ui"` in a package of its own',
         why: "Effect UI renders its own component tree, so one package with both gets two renderers and two state models.",
       },
+      ...["vue", "vue/*", "svelte", "svelte/*"].map((specifier) => ({
+        import: specifier,
+        use: "React, this package's `frontend`, or the other one in a package of its own",
+        why: "Each of them renders its own component tree, so one package with both gets two renderers and two state models.",
+      })),
+    ],
+  },
+  "react-native": {
+    layer: "react-native",
+    axis: "runtime",
+    why: "Code that runs on phones under React Native's Hermes engine has no DOM, no `crypto` global and no `Temporal`, and what it stores or ships can be read on the device.",
+    bans: [
+      {
+        property: "Math.random",
+        use: "`getRandomValues` or `randomUUID` from `expo-crypto`",
+        why: "`Math.random` is predictable, so an id, token or sample drawn from it can be guessed. React Native has no global `crypto`.",
+      },
+      {
+        import: "react-native",
+        names: ["SafeAreaView"],
+        use: "`react-native-safe-area-context`",
+        why: "React Native deprecates its `SafeAreaView`, which pads nothing on Android.",
+      },
+      {
+        import: "moment",
+        use: "`Intl.DateTimeFormat`, with `date-fns` for arithmetic",
+        why: "`moment` is in maintenance mode and ships mutable date objects and un-treeshakable locales. Hermes has no `Temporal`.",
+        exceptLayers: ["effect"],
+      },
     ],
   },
   "effect-ui": {
     layer: "effect-ui",
     axis: "ui",
     why: "Effect UI (`effect/ui`, marked experimental in Effect 4.2) renders components, routes and queries as Effects, with Effect Schema fields, and renders on the server with `HtmlServer` (`HtmlServerVite` for Vite).",
-    bans: ["react", "react-dom", "react/*", "react-dom/*"].map((specifier) => ({
-      import: specifier,
-      use: 'Effect UI (`effect/ui`), this package\'s `frontend`, or `frontend: "react"` in a package of its own',
-      why: "React renders its own component tree, so one package with both gets two renderers and two state models.",
-    })),
+    bans: [
+      ...["react", "react-dom", "react/*", "react-dom/*"].map((specifier) => ({
+        import: specifier,
+        use: 'Effect UI (`effect/ui`), this package\'s `frontend`, or `frontend: "react"` in a package of its own',
+        why: "React renders its own component tree, so one package with both gets two renderers and two state models.",
+      })),
+      ...["vue", "vue/*", "svelte", "svelte/*"].map((specifier) => ({
+        import: specifier,
+        use: "Effect UI (`effect/ui`), this package's `frontend`, or the other one in a package of its own",
+        why: "Each of them renders its own component tree, so one package with both gets two renderers and two state models.",
+      })),
+    ],
+  },
+  vue: {
+    layer: "vue",
+    axis: "ui",
+    why: "Vue 3.5 with `<script setup>`: props, refs and computed values that the compiler and `vue-tsc` type. Oxlint reads the script of a `.vue` file and not its template.",
+    bans: ["react", "react-dom", "react/*", "react-dom/*", "svelte", "svelte/*", "effect/ui", "effect/ui/*"].map(
+      (specifier) => ({
+        import: specifier,
+        use: "Vue, this package's `frontend`, or the other one in a package of its own",
+        why: "Each of them renders its own component tree, so one package with both gets two renderers and two state models.",
+      }),
+    ),
+  },
+  svelte: {
+    layer: "svelte",
+    axis: "ui",
+    why: "Svelte 5 with runes: `$props`, `$state` and `$derived` say what is reactive, in components and in `.svelte.ts` files. Oxlint reads the scripts of a `.svelte` file and not its markup.",
+    bans: [
+      ...["react", "react-dom", "react/*", "react-dom/*", "vue", "vue/*", "effect/ui", "effect/ui/*"].map(
+        (specifier) => ({
+          import: specifier,
+          use: "Svelte, this package's `frontend`, or the other one in a package of its own",
+          why: "Each of them renders its own component tree, so one package with both gets two renderers and two state models.",
+        }),
+      ),
+      {
+        import: "svelte",
+        names: ["createEventDispatcher"],
+        use: "a callback prop (`let { onclose } = $props()`)",
+        why: "Svelte 5 deprecates `createEventDispatcher`; a callback prop is typed, and a parent that forgets a required one gets a type error.",
+      },
+      {
+        import: "svelte",
+        names: ["beforeUpdate"],
+        use: "`$effect.pre`",
+        why: "`beforeUpdate` throws in a component that uses runes.",
+      },
+      {
+        import: "svelte",
+        names: ["afterUpdate"],
+        use: "`$effect`",
+        why: "`afterUpdate` throws in a component that uses runes.",
+      },
+      {
+        import: "svelte/legacy",
+        use: "runes, and plain event handlers",
+        why: "Svelte's migration script writes these helpers to keep Svelte 4 behavior; new code has none to keep.",
+      },
+    ],
   },
   "tanstack-start": {
     layer: "tanstack-start",
@@ -148,6 +233,52 @@ export const layerSpecs: Readonly<Record<DecisionLayerName, LayerSpec>> = {
         why: "`z` from `astro:content` is deprecated since Astro 6 and goes away in Astro 8.",
       },
     ],
+  },
+  nuxt: {
+    layer: "nuxt",
+    axis: "framework",
+    why: "Nuxt 4 renders Vue on a server and serves `server/` routes through Nitro. Its docs say never to keep a `ref` at module scope, to return `navigateTo` from middleware, and to keep secrets out of `runtimeConfig.public`.",
+    needs: ["vue", "runtime"],
+    generated: [".nuxt/**", ".output/**"],
+  },
+  sveltekit: {
+    layer: "sveltekit",
+    axis: "framework",
+    why: "SvelteKit 3 renders Svelte on a server, with `load` functions, form actions and endpoints that take untrusted input. `redirect` and `error` throw, and its build keeps server-only modules out of the browser.",
+    needs: ["svelte", "runtime"],
+    generated: [".svelte-kit/**"],
+    bans: [
+      ...["$env/static/private", "$env/dynamic/private", "$env/static/public", "$env/dynamic/public"].map(
+        (specifier) => ({
+          import: specifier,
+          use: "`$app/env/private` or `$app/env/public`, with each variable declared in `src/env.ts`",
+          why: "SvelteKit 3 deprecates the `$env/*` modules, which check no value; `defineEnvVars` checks each one with a schema when the app starts.",
+        }),
+      ),
+      {
+        import: "$app/stores",
+        use: "`$app/state`",
+        why: "SvelteKit 3 removed `$app/stores`, and importing it throws.",
+      },
+      {
+        import: "$app/environment",
+        use: "`$app/env`",
+        why: "SvelteKit 3 deprecates `$app/environment` and moved what it exports to `$app/env`.",
+      },
+      {
+        import: "@sveltejs/kit",
+        names: ["json"],
+        use: "`Response.json()`",
+        why: "SvelteKit 3 deprecates its own `json` helper for the platform's.",
+      },
+    ],
+  },
+  expo: {
+    layer: "expo",
+    axis: "framework",
+    why: "Expo SDK 58 builds React Native apps for Android, iOS and the web, with file-based routes, native modules in Swift and Kotlin, and encrypted storage.",
+    needs: ["react", "runtime"],
+    generated: ["expo-env.d.ts", ".expo/**"],
   },
   effect: {
     layer: "effect",

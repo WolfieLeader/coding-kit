@@ -1,0 +1,28 @@
+# redirect-target
+
+**Severity:** 🟠 High  
+**Profiles:** `service`  
+**Runs:** Outside tests
+
+Unvalidated redirects turn trusted URLs into open redirectors for phishing campaigns.
+
+## Bad
+
+```swift
+func login(next: String) -> Response { return Response.redirect(to: next) }
+```
+
+## Good
+
+```swift
+func login(next: String) -> Response {
+  guard next.hasPrefix("/") && !next.hasPrefix("//") else { return Response.redirect(to: "/") }
+  return Response.redirect(to: next)
+}
+```
+
+## Details
+
+These pass: a path or a host of your own before the value (`"\(baseURL)/orders/\(id)"`), a value that an allowlist checked or gave back (`allowed.first(where: { $0 == next })`), an `if` or `switch` expression whose branches all pass, and an enum case named `redirect`.
+
+A check counts until the name gets a new value: after `next = request.other` or `let next = request.other`, check it again. A variable is yours only when every value it gets is, and that holds for `guard var`, `if var`, and `self.target` too. `blocked.contains(next) == false` is a blocklist, and proves nothing.

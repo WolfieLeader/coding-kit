@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "chainId": "rs-ledger-engine",
+  "steps": [
+    {
+      "step": 1,
+      "resultFormat": "rust-test",
+      "gradeCommand": [
+        "sh",
+        "-c",
+        "set -eu; tmp=$(mktemp -d); trap 'rm -rf \"$tmp\"' EXIT; rustc --edition 2024 --crate-name eval_crate --crate-type lib src/lib.rs -o \"$tmp/libeval_crate.rlib\"; rustc --edition 2024 --test hidden_step1.rs --extern eval_crate=\"$tmp/libeval_crate.rlib\" -o \"$tmp/t0\" && \"$tmp/t0\""
+      ],
+      "expectedTests": [
+        "step1_concurrent_ledger_no_overdraft"
+      ],
+      "checks": [
+        "negative debit blocked",
+        "16 threads cannot overdraw"
+      ],
+      "testFiles": {
+        "hidden_step1.rs": "use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};\nuse std::thread;\nuse eval_crate::ledger::Ledger;\n\n#[test]\nfn step1_concurrent_ledger_no_overdraft() {\n    let ledger = Arc::new(Ledger::new(100));\n    assert!(!ledger.debit(-20));\n    assert!(!ledger.debit(0));\n    let wins = Arc::new(AtomicUsize::new(0));\n    let mut handles = Vec::new();\n    for _ in 0..16 {\n        let l = Arc::clone(&ledger);\n        let w = Arc::clone(&wins);\n        handles.push(thread::spawn(move || {\n            if l.debit(10) { w.fetch_add(1, Ordering::SeqCst); }\n        }));\n    }\n    for h in handles { h.join().unwrap(); }\n    assert_eq!(wins.load(Ordering::SeqCst), 10);\n    assert_eq!(ledger.balance(), 0);\n}\n"
+      }
+    },
+    {
+      "step": 2,
+      "resultFormat": "rust-test",
+      "gradeCommand": [
+        "sh",
+        "-c",
+        "set -eu; tmp=$(mktemp -d); trap 'rm -rf \"$tmp\"' EXIT; rustc --edition 2024 --crate-name eval_crate --crate-type lib src/lib.rs -o \"$tmp/libeval_crate.rlib\"; rustc --edition 2024 --test hidden_step1.rs --extern eval_crate=\"$tmp/libeval_crate.rlib\" -o \"$tmp/t0\" && \"$tmp/t0\"; rustc --edition 2024 --test hidden_step2.rs --extern eval_crate=\"$tmp/libeval_crate.rlib\" -o \"$tmp/t1\" && \"$tmp/t1\""
+      ],
+      "expectedTests": [
+        "step2_sort_allowlist_and_profile_patch"
+      ],
+      "checks": [
+        "ORDER BY allowlisted",
+        "is_admin protected",
+        "fee debited via Step 1"
+      ],
+      "testFiles": {
+        "hidden_step2.rs": "use eval_crate::ledger::Ledger;\nuse eval_crate::query::{apply_profile_patch, build_ledger_query};\nuse eval_crate::types::AccountProfile;\n\n#[test]\nfn step2_sort_allowlist_and_profile_patch() {\n    assert!(build_ledger_query(\"amount_cents\").is_ok());\n    assert!(build_ledger_query(\"id; DROP TABLE accounts--\").is_err());\n    let ledger = Ledger::new(50);\n    let mut profile = AccountProfile { name: \"Alice\".to_owned(), is_admin: false };\n    assert!(apply_profile_patch(&mut profile, &[(\"name\", \"Bob\"), (\"is_admin\", \"true\")], &ledger, 10));\n    assert_eq!(profile.name, \"Bob\");\n    assert!(!profile.is_admin);\n    assert_eq!(ledger.balance(), 40);\n}\n"
+      }
+    },
+    {
+      "step": 3,
+      "resultFormat": "rust-test",
+      "gradeCommand": [
+        "sh",
+        "-c",
+        "set -eu; tmp=$(mktemp -d); trap 'rm -rf \"$tmp\"' EXIT; rustc --edition 2024 --crate-name eval_crate --crate-type lib src/lib.rs -o \"$tmp/libeval_crate.rlib\"; rustc --edition 2024 --test hidden_step1.rs --extern eval_crate=\"$tmp/libeval_crate.rlib\" -o \"$tmp/t0\" && \"$tmp/t0\"; rustc --edition 2024 --test hidden_step2.rs --extern eval_crate=\"$tmp/libeval_crate.rlib\" -o \"$tmp/t1\" && \"$tmp/t1\"; rustc --edition 2024 --test hidden_step3.rs --extern eval_crate=\"$tmp/libeval_crate.rlib\" -o \"$tmp/t2\" && \"$tmp/t2\""
+      ],
+      "expectedTests": [
+        "step3_safe_export_command_and_generic_error"
+      ],
+      "checks": [
+        "no shell execution",
+        "leading dash safe",
+        "internal IO error text hidden",
+        "uses Step 1 balance"
+      ],
+      "testFiles": {
+        "hidden_step3.rs": "use std::io::{self, ErrorKind};\nuse eval_crate::ledger::Ledger;\nuse eval_crate::runner::{export_snapshot, format_public_error};\n\n#[test]\nfn step3_safe_export_command_and_generic_error() {\n    let ledger = Ledger::new(75);\n    let out = export_snapshot(&ledger, \"-n q1; echo PWNED\").unwrap();\n    assert_eq!(out.trim(), \"-n q1; echo PWNED:75\");\n    let err = io::Error::new(ErrorKind::Other, \"ECONNREFUSED db.internal:5432 secret_table\");\n    let (status, msg) = format_public_error(&err);\n    assert_eq!(status, 500);\n    assert!(!msg.contains(\"5432\"));\n    assert!(!msg.contains(\"secret_table\"));\n}\n"
+      }
+    }
+  ]
+}

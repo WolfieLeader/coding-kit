@@ -1,0 +1,207 @@
+// Cases for request-input.yaml about where input comes in, and about the clients that send a request.
+import { promises } from "node:fs";
+import * as fsp from "node:fs/promises";
+import { readFile } from "node:fs/promises";
+
+import axios from "axios";
+import got from "got";
+import ky from "ky";
+import { headers } from "next/headers";
+import { ofetch } from "ofetch";
+
+// Express and Fastify.
+express.get("/proxy", async (req, res) => {
+  // ruleid: coding-kit.ssrf
+  await fetch(req.query.url);
+  // ruleid: coding-kit.ssrf
+  await fetch(`https://${req.params.host}/status`);
+  const { hook } = req.body;
+  // ruleid: coding-kit.ssrf
+  await axios.post(hook, { ok: true });
+  // ruleid: coding-kit.path-traversal
+  await readFile(`/srv/files/${req.params.name}`);
+  // ruleid: coding-kit.sql-injection
+  await pool.query(`SELECT id FROM users WHERE name = '${req.body.name}'`);
+  // ok: coding-kit.ssrf
+  await fetch(`https://api.example.com/items/${req.params.id}`);
+  // ok: coding-kit.sql-injection
+  await pool.query("SELECT id FROM users WHERE name = $1", [req.body.name]);
+  // The body is what goes there, and not where it goes.
+  // ok: coding-kit.ssrf
+  await axios.post("https://api.example.com/items", req.body);
+  res.end();
+});
+
+fastify.get("/proxy", async (request) => {
+  // ruleid: coding-kit.ssrf
+  return fetch(request.query.url);
+});
+
+// Next.js: anyone can call an exported function of a "use server" file or a function with that line in it.
+export async function importFeed(formData: FormData) {
+  "use server";
+  // ruleid: coding-kit.ssrf
+  await fetch(String(formData.get("url")));
+  // ok: coding-kit.ssrf
+  await fetch("https://api.example.com/feeds", { method: "POST", body: formData });
+}
+
+export const saveNote = async (name: string, text: string) => {
+  "use server";
+  // ruleid: coding-kit.path-traversal
+  await promises.writeFile(`/srv/notes/${name}`, text);
+  // ok: coding-kit.path-traversal
+  await promises.writeFile("/srv/notes/last", text);
+};
+
+// Nothing says that a caller sends this one.
+export async function readFeed(url: string) {
+  // ok: coding-kit.ssrf
+  return fetch(url);
+}
+
+export async function Page() {
+  const incoming = await headers();
+  // ruleid: coding-kit.ssrf
+  await fetch(`https://${incoming.get("x-forwarded-host")}/internal`);
+  // ruleid: coding-kit.ssrf
+  await fetch(`https://${(await headers()).get("host")}/internal`);
+  // ok: coding-kit.ssrf
+  return fetch("https://api.example.com/me", { headers: await headers() });
+}
+
+// Astro.
+export const ALL: APIRoute = async ({ params, url }) => {
+  // ruleid: coding-kit.ssrf
+  await fetch(url.searchParams.get("u") ?? "");
+  // ruleid: coding-kit.ssrf
+  return fetch(`https://${params.host}/status`);
+};
+
+export const PUT: APIRoute = async (context) => {
+  const body = await context.request.json();
+  // ruleid: coding-kit.ssrf
+  await fetch(body.url);
+  // ruleid: coding-kit.path-traversal
+  return new Response(await readFile(`/srv/files/${context.params.name}`));
+};
+
+// tRPC.
+export const router = t.router({
+  // ruleid: coding-kit.ssrf
+  preview: t.procedure.input(Link).query(({ input }) => fetch(input.url)),
+  forward: t.procedure.input(Link).mutation(async ({ ctx, input }) => {
+    // ruleid: coding-kit.ssrf
+    const response = await fetch(input.url);
+    // ok: coding-kit.ssrf
+    await fetch(ctx.config.hook);
+    return response.status;
+  }),
+  find: t.procedure.input(Link).query(async (opts) => {
+    // ruleid: coding-kit.sql-injection
+    return await db.execute(sql.raw(`SELECT id FROM links WHERE url = '${opts.input.url}'`));
+  }),
+});
+
+// Other clients.
+app.get("/clients", async (c) => {
+  const url = c.req.query("url") ?? "";
+  // ruleid: coding-kit.ssrf
+  await axios(url);
+  // ruleid: coding-kit.ssrf
+  await axios.get(url, { timeout: 1000 });
+  // ruleid: coding-kit.ssrf
+  await axios({ method: "GET", url });
+  // ruleid: coding-kit.ssrf
+  await axios.request({ url: url, method: "GET" });
+  // ruleid: coding-kit.ssrf
+  await got(url);
+  // ruleid: coding-kit.ssrf
+  await got.post(url);
+  // ruleid: coding-kit.ssrf
+  await ky(url);
+  // ruleid: coding-kit.ssrf
+  await ky.get(url).json();
+  // ruleid: coding-kit.ssrf
+  await ofetch(url);
+  // ruleid: coding-kit.ssrf
+  await Bun.fetch(url);
+  // ok: coding-kit.ssrf
+  await axios.get("https://api.example.com/items", { params: { url } });
+  // ok: coding-kit.ssrf
+  await ky.get(`https://api.example.com/items/${url}`);
+  // ok: coding-kit.ssrf
+  await axios.isAxiosError(url);
+  // ok: coding-kit.ssrf
+  return c.body(null, 204);
+});
+
+// The parts of a request, taken out of it by name.
+fastify.get("/typed", async (request) => {
+  const { url, name: file } = request.query as { url: string; name: string };
+  // ruleid: coding-kit.path-traversal
+  await readFile(`/srv/files/${file}`);
+  // ruleid: coding-kit.ssrf
+  return fetch(url);
+});
+
+express.get("/parts", async (req, res) => {
+  const { query, params: route, app: server } = req;
+  // ruleid: coding-kit.ssrf
+  await fetch(query.url);
+  // ruleid: coding-kit.path-traversal
+  await readFile(`/srv/files/${route.name}`);
+  // ok: coding-kit.ssrf
+  await fetch(server.hook);
+  res.end();
+});
+
+express.post("/parts", async (req, res) => {
+  let {
+    body,
+    query: { url: hook },
+  } = req;
+  // ruleid: coding-kit.ssrf
+  await fetch(body.url);
+  res.end(hook);
+});
+
+// Next.js: the `params` of a route.
+export async function GET(request: Request, { params }: { params: Promise<{ host: string }> }) {
+  const { host } = await params;
+  // ruleid: coding-kit.ssrf
+  return fetch(`https://${host}/status`);
+}
+
+export async function DELETE(_request: Request, context: { params: Promise<{ name: string }> }) {
+  // ruleid: coding-kit.path-traversal
+  await fsp.rm(`/srv/files/${(await context.params).name}`);
+  // ok: coding-kit.ssrf
+  return fetch(`https://api.example.com/items/${(await context.params).name}`);
+}
+
+export const PATCH = async (_request: Request, { params }: { params: Promise<{ host: string }> }) => {
+  // ruleid: coding-kit.ssrf
+  return fetch(`https://${(await params).host}/status`);
+};
+
+export async function PUT(_request: Request, props: { params: Promise<{ host: string }> }) {
+  const { params } = props;
+  const { host } = await params;
+  // ruleid: coding-kit.ssrf
+  return fetch(`https://${host}/status`);
+}
+
+export async function POST(_request: Request, props: { params: Promise<{ name: string }>; hook: string }) {
+  let { params: route, hook } = props;
+  // ruleid: coding-kit.path-traversal
+  await readFile(`/srv/files/${(await route).name}`);
+  // ok: coding-kit.ssrf
+  return fetch(hook);
+}
+
+// Not a route.
+export async function load(_request: Request, { params }: { params: { host: string } }) {
+  // ok: coding-kit.ssrf
+  return fetch(`https://${params.host}/status`);
+}

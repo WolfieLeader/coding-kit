@@ -44,6 +44,8 @@ checks:
     why: "GitHub signs a token for every repository, and the trust policy alone says which one may take the role: IAM refuses a missing sub and a lone star when it saves the policy, but takes repo:acme/* (https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_create_for-idp_oidc.html), and Google accepts every token when attribute_condition is unset."
   - id: public-database-port
     why: "A database or broker port open to every address leaves one password, or one missing patch, between a stranger and the data; its clients have a security group or a network range of their own to name."
+  - id: public-bucket
+    why: "TFLint checks an ACL only for its spelling, a bucket that everyone may read gives its files to whoever finds the name, and an aws_s3_bucket_public_access_block turns off each of S3's four default settings that it leaves out (https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_bucket_public_access_block)."
 # The engine's own validate, which the quick start runs in each root module after init: it reads
 # the schema of every provider init installs, and check-terraform.ts reads files alone.
 validate: "An unknown argument, a wrong type or a missing required one fails before plan; validate exits 0 on a warning (a deprecated argument among them), so the quick start also fails on a warning_count of validate -json above 0."

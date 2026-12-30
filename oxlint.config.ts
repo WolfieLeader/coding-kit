@@ -13,7 +13,7 @@ export default defineCodingKitConfig({
     scripts: [
       "kits/*/scripts/**",
       "kits/repo/**",
-      "kits/typescript/templates/{dev,evals,formal,library,verification}/**",
+      "kits/typescript/templates/{dev,evals,formal,library,native-modules,verification}/**",
     ],
   },
   ignorePatterns: [{ files: ["kits/typescript/coding-kit/**"], reason: "the package has its own lint config" }],

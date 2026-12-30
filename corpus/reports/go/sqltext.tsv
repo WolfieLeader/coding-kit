@@ -1,1 +1,3 @@
 false	kenn-io/agentsview/internal/db/skills.go:117:30	only the program calls it, with a SELECT that it wrote
+false	kenn-io/msgvault/cmd/msgvault/cmd/serve.go:2020:56	the folder comes from the settings of the program
+false	kenn-io/msgvault/cmd/msgvault/cmd/serve.go:2358:36	the folder comes from the settings of the program

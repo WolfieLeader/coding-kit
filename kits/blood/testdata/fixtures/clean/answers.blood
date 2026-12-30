@@ -37,3 +37,64 @@ pub fn find_task(id: i64, caller: i64) -> http.Response needs { sql.Db } fails {
         http.Response.ok("$id")
     }
 }
+
+pub const CODE_OK: u64 = 200
+
+pub struct StatusReply { pub CODE_OK: u64, pub label: str }
+
+/// Explicit `{ CODE_OK: CODE_OK }` matches the constant, and lowercase `{ label }` binds normally.
+pub fn is_ok_reply(r: StatusReply) -> bool {
+    match r {
+        StatusReply { CODE_OK: CODE_OK, label } => !label.is_empty()
+        _ => false
+    }
+}
+
+/// Struct construction `{ CODE_OK }` is an expression, not a pattern.
+pub fn make_reply() -> StatusReply {
+    match true {
+        true => StatusReply { CODE_OK, label: "ok" }
+        false => StatusReply { CODE_OK: 0, label: "no" }
+    }
+}
+
+pub const MAX_A: u64 = 10
+pub const MAX_B: u64 = 20
+
+@derive(Copy)
+pub enum Kind { Alpha, Beta }
+
+@derive(Copy)
+pub struct Vec2 { pub X: u64, pub Y: u64 }
+
+@derive(Copy)
+pub struct Mat { pub M: u64 }
+
+/// `{ MAX_A }` is the `if` body, not a struct pattern on `Kind.Alpha`.
+pub fn limit_for(k: Kind) -> u64 {
+    if k is Kind.Alpha { MAX_A } else { MAX_B }
+}
+
+/// Struct literal on the line after `is .Alpha` is an expression, not a pattern.
+pub fn make_mat(k: Kind) -> Mat {
+    let _is_a = k is .Alpha
+    let M: u64 = 1
+    Mat { M }
+}
+
+/// Uppercase struct fields with no matching `const` in scope are normal bindings.
+pub fn sum_vec(v: Vec2) -> u64 {
+    match v {
+        Vec2 { X, Y } => X + Y
+    }
+}
+
+/// Dotted enum value inside an `if ... is ...` body is not a shorthand field binding.
+pub fn drop_alpha(k: Kind) -> Option<u64> {
+    if k is Kind.Alpha { Option.None } else { .Some(1) }
+}
+
+/// Leading-dot `if k is .Alpha { MAX_A } else { MAX_B }` is an `if` body, not a pattern.
+pub fn limit_dot(k: Kind) -> u64 {
+    if k is .Alpha { MAX_A } else { MAX_B }
+}

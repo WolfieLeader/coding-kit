@@ -248,3 +248,13 @@ pub fn drop_in_order() needs { sql.Db } fails { sql.Error } {
         let _ = tx.exec(sql"DELETE FROM users WHERE id IN (${sql.unsafe_raw("SELECT id FROM archive ORDER BY id LIMIT 20")})")?
     })?
 }
+
+priv fn kinds() -> Vec<str> { ["old", "new"] }
+
+priv fn kinds_and_names() -> Vec<(str, str)> { [("old", "Ann"), ("new", "Bob")] }
+
+/// The texts of a list that a function writes out are as fixed as those of a constant.
+pub fn drop_kinds(mut db: bsqlite.Database) needs { std.sys.Fs } fails { bsqlite.Error } {
+    for kind in kinds() { let _ = db.exec("DELETE FROM users WHERE kind = '$kind'")? }
+    for row in kinds_and_names() { let _ = db.exec("DELETE FROM users WHERE kind = '${row.0}' AND name = '${row.1}'")? }
+}

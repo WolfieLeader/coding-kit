@@ -46,7 +46,7 @@ function getInstalledOxlintRules(): Map<string, Set<string>> {
 describe("rule name spellings", () => {
   it("canonicalizes every plugin spelling the way oxlint --print-config resolves it", () => {
     const plugins = ["eslint", "typescript", "react", "react-perf", "import", "jsx-a11y", "nextjs"];
-    plugins.push("unicorn", "oxc", "jest", "vitest", "promise", "node", "jsdoc");
+    plugins.push("unicorn", "oxc", "jest", "vitest", "promise", "node", "jsdoc", "vue");
     // An unprefixed name is ESLint's here; Oxlint resolves other unprefixed names by search (see changedKitRule).
     const keys: string[] = ["no-debugger", "@typescript-eslint/no-restricted-imports"];
     keys.push("typescript/no-unused-vars", "typescript/consistent-return", "eslint-plugin-typescript/no-shadow");
@@ -408,6 +408,7 @@ const RULE_PLUGIN_PREFIXES = new Set([
   "typescript",
   "unicorn",
   "vitest",
+  "vue",
   "coding-kit",
   "regexp",
   "kit",

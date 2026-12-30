@@ -30,4 +30,4 @@ export const Route = createFileRoute("/users")({
 
 ## Details
 
-Enforce TanStack Router route option order (`validateSearch` -> `search` -> `loaderDeps` -> `context` -> `beforeLoad` -> `loader` -> `head`) without ESLint.
+Enforce TanStack Router route option order (`validateSearch` -> `search` -> `loaderDeps` -> `context` -> `beforeLoad` -> `loader` -> `head`) without ESLint, for the `createFileRoute`, `createRoute` and `createRootRoute` of TanStack Router, also with the options in a const. `createRoute` of `@hono/zod-openapi` has an order of its own.

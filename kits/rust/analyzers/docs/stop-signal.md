@@ -42,8 +42,8 @@ async fn stopped() -> std::io::Result<()> {
 
 ## Details
 
-Reports the first `tokio::signal::ctrl_c()` or `SignalKind::interrupt()` in a file that names no `SignalKind::terminate()` and no `SIGTERM`. A `SIGTERM` that the file only sends, `kill(child, SIGTERM)`, handles nothing.
+Reports the first `tokio::signal::ctrl_c()`, `SignalKind::interrupt()` or `ctrlc::set_handler()` in a file that names no `SignalKind::terminate()` and no `SIGTERM`. A `SIGTERM` that the file only sends, `kill(child, SIGTERM)`, handles nothing.
 
-The rule reads one file at a time: wait for both signals in one place, which is also easier to read. It doesn't read the crate `ctrlc`, whose feature `termination` adds `SIGTERM` in `Cargo.toml`.
+The rule reads one file at a time: wait for both signals in one place, which is also easier to read. `ctrlc::set_handler()` passes when the `Cargo.toml` of the crate or its workspace turns on the feature `termination`, which adds `SIGTERM`.
 
-A command that a person runs in a terminal may need only Ctrl+C. Turn the rule off for it with `--allow stop-signal`, or wait for both signals.
+A command that a person runs in a terminal may need only Ctrl+C. A file passes when it reads arguments (`clap`, `argh`, `pico_args`, `env::args`), prints or asks (`println!`, `stdin`, `dialoguer`), and shows nothing that works until someone stops it: a server, a `loop`, a `spawn`, or a name such as `worker`, `queue` or `consumer`. Turn the rule off for another one with `--allow stop-signal`, or wait for both signals.

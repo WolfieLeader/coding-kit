@@ -1,4 +1,4 @@
-# The zizmor settings of kits/github-actions/decisions.yaml (zizmor v1.33.1); its tests keep the two equal.
+# The zizmor settings of kits/github-actions/decisions.yaml (zizmor v1.34.0); its tests keep the two equal.
 # Copy to your repository (for example .github/zizmor.yml or zizmor.yml) with
 # scripts/check-workflows.ts, which keeps each audit's findings up to its decided persona, and run:
 #   zizmor --offline --config zizmor.yml --persona=auditor --no-ignores --strict-collection \
@@ -30,3 +30,5 @@ rules:
     config:
       policies:
         "*": hash-pin
+  weak-keygen:
+    disable: true

@@ -58,11 +58,10 @@ func goodBodies(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPut:
 		text(w, http.StatusBadRequest, err.Error())
 	case http.MethodPatch:
-		// The text is sometimes the program's own.
+		// The program's own text takes the place of the error's.
 		message := err.Error()
-		if r.ContentLength > 0 {
-			message = "save failed"
-		}
+		slog.ErrorContext(r.Context(), message)
+		message = "save failed"
 		http.Error(w, message, http.StatusInternalServerError)
 	default:
 		message := "save failed"
@@ -88,5 +87,6 @@ func waits(w http.ResponseWriter, a answer, err error, done <-chan struct{}) {
 
 	a.w.WriteHeader(http.StatusInternalServerError)
 	texts[0] = err.Error()
-	_, _ = a.w.Write([]byte(texts[0]))
+	_, _ = a.w.Write([]byte(texts[0]))    // want `a.w.Write sends the error's text to the client`
+	_, _ = a.w.Write([]byte(err.Error())) // want `a.w.Write sends the error's text to the client`
 }

@@ -43,7 +43,7 @@ deny = [
   { crate = "sha-1", reason = "Use sha2 (SHA-256) or blake3, and hmac for login codes; SHA-1 is cryptographically broken." },
   { crate = "sha1", wrappers = ["axum", "sqlx-mysql", "tungstenite"], reason = "Use sha2 (SHA-256) or blake3, and hmac for login codes; SHA-1 is cryptographically broken." },
   { crate = "slog", reason = "Use tracing and tracing-subscriber for structured, async-aware logs." },
-  { crate = "time", reason = "Use jiff for date, time, and IANA timezone handling." },
+  { crate = "time", wrappers = ["cookie"], reason = "Use jiff for date, time, and IANA timezone handling." },
 ]
 
 [sources]

@@ -66,8 +66,16 @@ def lock(pool: ConnectionPool, job: int) -> None:
 | `SET LOCAL`, `SET TRANSACTION`, `SET CONSTRAINTS`, `set_config(..., true)`, `pg_advisory_xact_lock`, `ON COMMIT DROP` | ✅ passes: it ends with the transaction |
 | `SET GLOBAL` of MySQL, `RESET`, `NOTIFY` | ✅ passes |
 
-**Where it runs:** on something that is named, typed or made as a pool, an engine, a database, a session or a transaction. A connection from `pool.connection()` of `psycopg_pool` counts too, because it goes back as the code leaves it. It passes when the function takes the setting or the lock back (`RESET`, `DISCARD`, `pg_advisory_unlock`), or only listens, prepares a statement or makes a temporary table on it.
+**Where it runs:** on something that is named, typed or made as a pool, an engine, a database, a session or a transaction. On a pool, a database or a session a later `RESET` or `pg_advisory_unlock` mends nothing, because it can run on another connection.
 
-**A connection of your own passes,** as in a callback that configures each new one. So does one from `pool.acquire()`, which asyncpg resets when it goes back, and one from `engine.connect()`, which SQLAlchemy rolls back. So does a file that imports DuckDB, where most settings are those of the whole database.
+| One connection for the whole block | A setting | A lock |
+| --- | --- | --- |
+| `pool.connection()` of `psycopg_pool`, which goes back as the code leaves it | 🛑 reported, unless the function runs `RESET` or `DISCARD`, or always rolls back and never commits | 🛑 reported, unless the function runs `pg_advisory_unlock` |
+| `engine.connect()` of SQLAlchemy and `pool.getconn()` of psycopg, which are rolled back when they go back | ✅ passes, unless the function commits, opens a `begin()` or runs in autocommit | 🛑 reported, unless the function unlocks it: a rollback keeps a lock |
+| `pool.acquire()` of asyncpg, which runs `pg_advisory_unlock_all()` and `RESET ALL` | ✅ passes | ✅ passes |
+
+On each of these, `LISTEN`, a prepared statement and a temporary table pass.
+
+**A connection of your own passes,** as in a callback that configures each new one. So does a file that imports DuckDB, where most settings are those of the whole database.
 
 The value of a parameter is no query. Files of tests are left out, and so are migrations and scripts that set a database up: a folder or a file named `migrations`, `alembic`, `setup`, `bootstrap` or `seed`.

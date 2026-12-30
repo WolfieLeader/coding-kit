@@ -10,12 +10,14 @@ import {
   onlyReturnedValue,
   resolveConstExpr,
   resolveStaticBoolean,
+  resolveStaticString,
   unwrapExpression,
   walkAst,
   type AstNode,
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
+import { canVanish, isSetBefore } from "./drizzle-write-needs-where.ts";
 
 const COMBINATORS = new Set(["and", "or"]);
 
@@ -209,13 +211,15 @@ export const drizzleSqlTraps: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Reject Drizzle `and(...list)` and `or(...list)` spreads, which return `undefined` on an empty list and silently drop the WHERE clause, and optionally `jit: true`, whose row mappers are built from strings where that throws or runs slowly (Cloudflare Workers, `bun compile`).",
+        'Reject Drizzle `and(...list)` and `or(...list)` spreads, which return `undefined` on an empty list and silently drop the WHERE clause, and optionally `jit: true` and `decode: "jit"`, which build code from strings where that throws or runs slowly (Cloudflare Workers, `bun compile`).',
     },
     messages: {
       spreadCondition:
         "`{{name}}(...list)` returns `undefined` when `list` is empty, causing Drizzle to drop the predicate and match every row. Guard empty arrays explicitly or pass fixed arguments.",
       jitMappers:
         "`jit: true` makes Drizzle build its row mappers from strings at run time. Cloudflare Workers refuse that, so Drizzle logs an error on each `drizzle()` call and falls back; a `bun compile` executable interprets them, and on Bun 1.5.0 all 6 measured queries ran 1.2x to 2.3x slower there. Leave `jit` off, Drizzle's default.",
+      jitCodecs:
+        '`"jit"` makes the driver build its decoders from strings at run time. Cloudflare Workers refuse that, so making the client throws. Leave the option out there.',
     },
     schema: [
       {
@@ -236,11 +240,26 @@ export const drizzleSqlTraps: RuleModule = {
     const checkJit = (arg: AstNode): void => {
       const config = resolveConstExpr(arg, context);
       if (config?.type !== "ObjectExpression") return;
-      const jit = getObjectProperty(config, "jit");
-      if (!isAstNode(jit?.value) || resolveStaticBoolean(jit.value, context) !== true) return;
-      const properties = config.properties ?? [];
-      if (properties.slice(properties.indexOf(jit) + 1).some((property) => property.type === "SpreadElement")) return;
-      context.report({ node: jit, messageId: "jitMappers" });
+      const connection = getObjectProperty(config, "connection")?.value;
+      const options = isAstNode(connection) ? resolveConstExpr(connection, context) : undefined;
+      for (const [holder, name] of [
+        [config, "jit"],
+        [config, "decode"],
+        [config, "encode"],
+        [options, "decode"],
+        [options, "encode"],
+      ] as const) {
+        const setting = getObjectProperty(holder, name);
+        const value = isAstNode(setting?.value) ? setting.value : undefined;
+        const isOn =
+          name === "jit"
+            ? resolveStaticBoolean(value, context) === true
+            : resolveStaticString(value, context) === "jit";
+        if (setting === undefined || !isOn) continue;
+        const properties = holder?.properties ?? [];
+        if (properties.slice(properties.indexOf(setting) + 1).some(({ type }) => type === "SpreadElement")) continue;
+        context.report({ node: setting, messageId: name === "jit" ? "jitMappers" : "jitCodecs" });
+      }
     };
 
     // `eq(...)`, sql`...`, or an `and(...)` that holds one.
@@ -258,6 +277,17 @@ export const drizzleSqlTraps: RuleModule = {
       if (OPERATORS.has(getIdentifierName(unwrapExpression(node.callee)) ?? "")) return true;
       const isCombinator = COMBINATORS.has(tracker.resolveCallName(node.callee, context) ?? "");
       return isCombinator && (node.arguments ?? []).some(isPredicate);
+    };
+
+    /** A condition by itself, unless the code shows that it can be `undefined`: `q ? eq(…) : undefined`, `where?: SQL`. */
+    const isThere = (arg: AstNode): boolean => {
+      if (isPredicate(arg)) return true;
+      const name = unwrapExpression(arg);
+      const made = name?.type === "Identifier" ? findVariable(name, context)?.defs?.[0]?.node : undefined;
+      // `let where; if (q) where = eq(…);`.
+      const isEmpty = made?.type === "VariableDeclarator" && made.init == null && made.id?.typeAnnotation == null;
+      if (isEmpty && name !== undefined) return isSetBefore(name, context);
+      return !canVanish(context, arg);
     };
 
     const holdsPredicate = (spread: AstNode): boolean => {
@@ -302,10 +332,12 @@ export const drizzleSqlTraps: RuleModule = {
         const args = node.arguments ?? [];
         const hasSpread = args.some((arg) => arg.type === "SpreadElement");
         if (!hasSpread) return;
-        // A fixed leading non-spread predicate (e.g. `and(eq(t.orgId, id), ...filters)`) guarantees
+        // A predicate that is always there (e.g. `and(eq(t.orgId, id), ...filters)`) guarantees
         // Drizzle never collapses the combinator to `undefined` even if `filters` is empty.
         // So does a list that cannot be empty here.
-        const hasFixedPredicate = args.some((arg) => arg.type !== "SpreadElement" || holdsPredicate(arg));
+        const hasFixedPredicate = args.some((arg) =>
+          arg.type === "SpreadElement" ? holdsPredicate(arg) : isThere(arg),
+        );
         if (!hasFixedPredicate) {
           context.report({ node, messageId: "spreadCondition", data: { name: combinator } });
         }

@@ -12,6 +12,7 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/analysis"
 
@@ -46,7 +47,10 @@ func newAnalyzer() *analysis.Analyzer {
 
 // flows says which parameters of a function end in a query that it runs, and
 // which in the text that it returns.
-type flows struct{ Runs, Gives []param }
+type flows struct {
+	Runs, Gives []param
+	Safe        string // the quotes between which the result is safe, because the function doubles them
+}
 
 func (*flows) AFact() {}
 
@@ -54,6 +58,7 @@ func (*flows) AFact() {}
 type param struct {
 	At     int
 	Joined bool
+	Open   byte // the quote that the function puts before it
 }
 
 // origin says where the text of a function's result or of a field comes from,
@@ -97,14 +102,16 @@ type checker struct {
 	changed bool
 	done    map[token.Pos]bool
 	quiet   bool
-	worst   source // the worst part of a joined text, in a quiet walk
+	left    map[*ast.Ident]byte // what leftOpen said about a use
+	open    byte                // the quote around the text at hand, or 0
+	worst   source              // the worst part of a joined text, in a quiet walk
 }
 
 func reportOutside(pass *analysis.Pass, files []*ast.File) {
 	c := &checker{
 		pass: pass, holds: map[*types.Var][]value{}, from: map[*types.Var]source{}, settings: map[*types.Var]bool{},
 		checked: map[*types.Var][]check{}, elems: map[*types.Var]ast.Expr{}, lits: map[*types.Var][]*types.Signature{},
-		asks: map[ast.Node]bool{}, known: map[visit]source{}, done: map[token.Pos]bool{},
+		asks: map[ast.Node]bool{}, known: map[visit]source{}, done: map[token.Pos]bool{}, left: map[*ast.Ident]byte{},
 	}
 
 	c.fillTable(files)
@@ -116,7 +123,7 @@ func reportOutside(pass *analysis.Pass, files []*ast.File) {
 func (c *checker) judge() {
 	for _, q := range c.queries {
 		if q.joined {
-			c.join(q.expr, false)
+			c.join(q.expr, q.open)
 		} else if c.text(q.expr, q.result, false) == request {
 			c.report(q.expr)
 		}
@@ -155,7 +162,8 @@ func (c *checker) exportFacts() {
 
 			if s, ok := typeutil.Under[*types.Struct](obj.Type()); ok {
 				for f := range s.Fields() {
-					if f.Pkg() == c.pass.Pkg { // not so in type Range net.IPNet
+					// Not so in type Range net.IPNet. The walk is slow, and most fields need none.
+					if f.Pkg() == c.pass.Pkg && f.Exported() && httpreq.IsText(f.Type()) && len(c.holds[f]) > 0 {
 						c.exportOrigin(f, f, unknown)
 					}
 				}
@@ -181,6 +189,9 @@ func (c *checker) exportFlows(fn *types.Func, asked map[visit]bool) {
 	if givesText(sig) {
 		c.exportOrigin(fn, sig.Results().At(0), ours)
 		fact.Gives = reached(sig, c.seen)
+		if len(fact.Gives) > 0 {
+			fact.Safe = c.safeIn(sig.Results().At(0))
+		}
 	}
 
 	if len(fact.Runs)+len(fact.Gives) > 0 {
@@ -203,14 +214,36 @@ func (c *checker) exportOrigin(of types.Object, v *types.Var, safest source) {
 	}
 }
 
+// safeIn returns the quotes between which v holds nothing from outside, as it doubles them.
+func (c *checker) safeIn(v *types.Var) string {
+	var safe strings.Builder
+
+	for _, open := range opens[1:] {
+		var from source
+
+		c.settle(func() {
+			c.worst = ours
+			from = max(c.within(open, func() source { return c.variable(v, false) }), c.worst)
+		})
+
+		if from == ours {
+			safe.WriteString(string(open))
+		}
+	}
+
+	return safe.String()
+}
+
 // reached returns the parameters that the walks behind seen came by.
 func reached(sig *types.Signature, seen map[visit]bool) []param {
 	var params []param
 
 	for i := range sig.Params().Len() {
 		for _, joined := range []bool{false, true} {
-			if _, ok := seen[visit{of: sig.Params().At(i), joined: joined}]; ok {
-				params = append(params, param{i, joined})
+			for _, open := range opens {
+				if _, ok := seen[visit{of: sig.Params().At(i), joined: joined, open: open}]; ok {
+					params = append(params, param{At: i, Joined: joined, Open: open})
+				}
 			}
 		}
 	}

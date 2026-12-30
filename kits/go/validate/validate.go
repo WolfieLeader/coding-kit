@@ -51,7 +51,10 @@ const MaxIssues = 100
 // Issue is one problem with the input: where it is, as a JSON Pointer ("" is
 // the whole body), and what it is. Code is required, null, unknown_key,
 // duplicate_key, invalid_type, malformed, too_large, unreadable,
-// unsupported_media_type, or the validate tag that failed, with its parameter.
+// unsupported_media_type, or the validate tag that failed. Param carries the
+// bound for min, max, len, gt, gte, lt and lte, or the target JSON member for
+// cross-field rules, omitting server literals such as eq or oneof and Go field
+// names.
 type Issue struct {
 	Path  string `json:"path"`
 	Code  string `json:"code"`
@@ -96,6 +99,9 @@ func Decode[T any](v *validator.Validate, w http.ResponseWriter, r *http.Request
 	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || media != "application/json" {
 		return zero, fail(http.StatusUnsupportedMediaType, "", "unsupported_media_type")
+	}
+	if r.Body == nil {
+		return zero, fail(http.StatusBadRequest, "", "malformed")
 	}
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxBody))
 	if err != nil {
@@ -203,14 +209,15 @@ func decodeError(t reflect.Type, err error) *Error {
 // field is one JSON member of a struct, as encoding/json/v2 names it, or an
 // embed fallback. Fields of embedded structs sit in their parent's list.
 type field struct {
-	index    []int // the Go field path, through embedded structs
-	typ      reflect.Type
-	name     string
-	tagged   bool // its json tag names it
-	optional bool // may be missing
-	nullable bool // may be null
-	fallback bool // an embed map or jsontext.Value that holds unknown members
-	fold     bool // matches a key in any case, ignoring _ and - (case:ignore)
+	index       []int // the Go field path, through embedded structs
+	typ         reflect.Type
+	name        string
+	tagged      bool // its json tag names it
+	optional    bool // may be missing
+	nullable    bool // may be null
+	fallback    bool // an embed map or jsontext.Value that holds unknown members
+	fold        bool // matches a key in any case, ignoring _ and - (case:ignore)
+	stringified bool // its json tag has the string option
 }
 
 var fieldCache sync.Map // reflect.Type -> []field
@@ -310,8 +317,9 @@ func fieldOf(sf reflect.StructField, index []int) (f field, embed reflect.Type, 
 		tagged: tagged,
 		optional: nillable(sf.Type) || slices.Contains(options, "omitzero") ||
 			slices.Contains(options, "omitempty"),
-		nullable: nillable(sf.Type),
-		fold:     slices.Contains(options, "case:ignore"),
+		nullable:    nillable(sf.Type),
+		fold:        slices.Contains(options, "case:ignore"),
+		stringified: slices.Contains(options, "string"),
 	}, nil, true
 }
 
@@ -343,12 +351,12 @@ func safePath(t reflect.Type, path jsontext.Pointer) string {
 		case opaque(t):
 			return b.String()
 		case t.Kind() == reflect.Struct:
-			member, name, ok := memberType(t, token)
+			f, ok := memberField(t, token)
 			if !ok {
 				return b.String()
 			}
-			b.WriteString("/" + pointerToken(name)) // a case:ignore key as T names it, not as sent
-			t = member
+			b.WriteString("/" + pointerToken(f.name)) // a case:ignore key as T names it, not as sent
+			t = f.typ
 		case t.Kind() == reflect.Slice || t.Kind() == reflect.Array:
 			if _, err := strconv.Atoi(token); err != nil {
 				return b.String()
@@ -379,24 +387,23 @@ func safeIssues(t reflect.Type, issues []Issue) []Issue {
 	return out
 }
 
-// memberType finds t's member for key as encoding/json/v2 matches it: by its
-// exact name, else by the folded name of a case:ignore field. It returns the
-// member's type and its own name.
-func memberType(t reflect.Type, key string) (reflect.Type, string, bool) {
+// memberField finds t's member for key as encoding/json/v2 matches it: by its
+// exact name, else by the folded name of a case:ignore field.
+func memberField(t reflect.Type, key string) (field, bool) {
 	fields := fieldsOf(t)
 	for _, f := range fields {
 		if !f.fallback && f.name == key {
-			return f.typ, f.name, true
+			return f, true
 		}
 	}
 	folded := foldName(key)
 	for _, f := range fields {
 		if f.fold && foldName(f.name) == folded {
-			return f.typ, f.name, true
+			return f, true
 		}
 	}
 
-	return nil, "", false
+	return field{}, false
 }
 
 var pointerEscaper = strings.NewReplacer("~", "~0", "/", "~1")
@@ -645,10 +652,14 @@ func ruleIssues(v *validator.Validate, t reflect.Type, value reflect.Value, seen
 	start, inMap, mapPath := 0, false, "" // the issues of the map being read start at issues[start]
 	for _, fe := range errs {
 		namespace := fe.StructNamespace()
-		if t.Kind() == reflect.Struct {
-			_, namespace, _ = strings.Cut(namespace, ".") // drop the struct's own name
+		if t.Kind() == reflect.Struct && t.Name() != "" {
+			if rest, ok := strings.CutPrefix(namespace, t.Name()+"."); ok {
+				namespace = rest
+			} else if namespace == t.Name() {
+				namespace = ""
+			}
 		}
-		path, key := jsonPath(t, namespace)
+		path, key, parent := jsonPath(t, namespace)
 		if !inMap || key < 0 || path[:key] != mapPath {
 			sortByPath(issues[start:])
 			if len(seen)+len(issues) >= MaxIssues {
@@ -660,7 +671,11 @@ func ruleIssues(v *validator.Validate, t reflect.Type, value reflect.Value, seen
 			}
 		}
 		if !covered(path, reported) {
-			issues = append(issues, Issue{Path: path, Code: fe.Tag(), Param: fe.Param()})
+			issues = append(issues, Issue{
+				Path:  path,
+				Code:  safeCode(parent, fe),
+				Param: safeParam(parent, fe.ActualTag(), fe.Param()),
+			})
 		}
 	}
 	sortByPath(issues[start:])
@@ -719,30 +734,16 @@ func covered(path string, reported map[string]bool) bool {
 
 // jsonPath turns validator's namespace of Go names below t ("Lines[0].SKU")
 // into a JSON Pointer ("/lines/0/sku"), and returns where its first map key
-// starts in it, or -1.
-func jsonPath(t reflect.Type, namespace string) (string, int) {
+// starts in it (or -1) and the struct type immediately enclosing the leaf field.
+func jsonPath(t reflect.Type, namespace string) (string, int, reflect.Type) {
 	var b strings.Builder
 	mapKey := -1
-	for segment := range strings.SplitSeq(namespace, ".") {
-		name, keys, bracketed := strings.Cut(segment, "[")
-		for t.Kind() == reflect.Pointer {
-			t = t.Elem()
-		}
-		if t.Kind() == reflect.Struct {
-			if sf, ok := t.FieldByName(name); ok {
-				if f, found := lookup(t, sf.Index[len(sf.Index)-1]); found && !f.fallback {
-					b.WriteString("/" + pointerToken(f.name))
-				}
-				t = sf.Type
-			}
-		}
-		for key := range strings.SplitSeq(strings.TrimSuffix(keys, "]"), "][") {
-			if !bracketed {
-				break
-			}
-			for t.Kind() == reflect.Pointer {
-				t = t.Elem()
-			}
+	var parent reflect.Type
+	for i := 0; i < len(namespace); {
+		t = derefAll(t)
+		if namespace[i] == '[' {
+			var key string
+			key, i = cutBracket(namespace, i)
 			if t.Kind() == reflect.Map && mapKey < 0 {
 				mapKey = b.Len()
 			}
@@ -750,10 +751,210 @@ func jsonPath(t reflect.Type, namespace string) (string, int) {
 			if t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
 				t = t.Elem()
 			}
+
+			continue
+		}
+		var name string
+		name, i = cutField(namespace, i)
+		if name != "" && t.Kind() == reflect.Struct {
+			parent = t
+			t = writeField(&b, t, name)
 		}
 	}
 
-	return b.String(), mapKey
+	return b.String(), mapKey, parent
+}
+
+func cutBracket(s string, start int) (string, int) {
+	end := closingBracket(s, start)
+	next := end + 1
+	if next < len(s) && s[next] == '.' {
+		next++
+	}
+
+	return s[start+1 : end], next
+}
+
+func cutField(s string, start int) (string, int) {
+	end := start
+	for end < len(s) && s[end] != '.' && s[end] != '[' {
+		end++
+	}
+	next := end
+	if next < len(s) && s[next] == '.' {
+		next++
+	}
+
+	return s[start:end], next
+}
+
+func writeField(b *strings.Builder, t reflect.Type, name string) reflect.Type {
+	sf, ok := t.FieldByName(name)
+	if !ok {
+		return t
+	}
+	if f, found := lookup(t, sf.Index[len(sf.Index)-1]); found && !f.fallback {
+		b.WriteString("/" + pointerToken(f.name))
+	}
+
+	return sf.Type
+}
+
+// closingBracket finds the ']' closing the bracketed key or index at start.
+// Map keys can contain '.' or ']', so a ']' followed by '.', '[' or end wins.
+func closingBracket(s string, start int) int {
+	first := -1
+	for j := start + 1; j < len(s); j++ {
+		if s[j] != ']' {
+			continue
+		}
+		if first < 0 {
+			first = j
+		}
+		if j+1 == len(s) || s[j+1] == '.' || s[j+1] == '[' {
+			return j
+		}
+	}
+	if first >= 0 {
+		return first
+	}
+
+	return len(s)
+}
+
+// safeCode is the tag that failed, without the "=param" that validator leaves
+// in a tag with an "|", so server literals and Go field names never leak
+// through Issue.Code: "eq=secret|ne=admin" is "eq|ne". A param can hold a "|"
+// of its own, written 0x7C, which only the field's tag tells apart.
+func safeCode(parent reflect.Type, fe validator.FieldError) string {
+	tag := fe.Tag()
+	before, rest, found := strings.Cut(tag, "=")
+	if !found {
+		return tag
+	}
+	if !strings.Contains(rest, "|") {
+		return before
+	}
+	if parent = derefAll(parent); parent != nil && parent.Kind() == reflect.Struct {
+		name, _, _ := strings.Cut(fe.StructField(), "[")
+		if field, ok := parent.FieldByName(name); ok {
+			for _, value := range tags(string(field.Tag)) {
+				for rule := range strings.SplitSeq(value, ",") {
+					if paramEscapes.Replace(rule) == tag {
+						return ruleNames(rule)
+					}
+				}
+			}
+		}
+	}
+
+	return before // no tag shows where the first param ends
+}
+
+// paramEscapes are what validator reads as "," and "|" in a param.
+var paramEscapes = strings.NewReplacer("0x2C", ",", "0x7C", "|")
+
+func ruleNames(rule string) string {
+	parts := strings.Split(rule, "|")
+	for i, part := range parts {
+		parts[i], _, _ = strings.Cut(part, "=")
+	}
+
+	return strings.Join(parts, "|")
+}
+
+// safeParam returns the parameter safe to expose in an Issue: numeric/length
+// bounds pass through, cross-field parameters map Go field names to their JSON
+// names or JSON Pointers, and literal rules (eq, ne, oneof, ...) omit their
+// parameters.
+func safeParam(parent reflect.Type, tag, param string) string {
+	if param == "" {
+		return ""
+	}
+	switch tag {
+	case "min", "max", "len", "gt", "gte", "lt", "lte":
+		return param
+	case "eqfield", "nefield", "gtfield", "gtefield", "ltfield", "ltefield",
+		"fieldcontains", "fieldexcludes", "postcode_iso3166_alpha2_field":
+		if strings.ContainsAny(param, ".[") {
+			return jsonPathParam(parent, param)
+		}
+
+		return jsonFieldParam(parent, param)
+	case "eqcsfield", "necsfield", "gtcsfield", "gtecsfield", "ltcsfield", "ltecsfield":
+		return jsonPathParam(parent, param)
+	default:
+		return ""
+	}
+}
+
+func jsonFieldParam(parent reflect.Type, name string) string {
+	parent = derefAll(parent)
+	if parent == nil || parent.Kind() != reflect.Struct {
+		return ""
+	}
+	sf, ok := parent.FieldByName(name)
+	if !ok {
+		return ""
+	}
+	member, _ := jsonMemberByIndex(parent, sf.Index)
+
+	return member
+}
+
+func jsonPathParam(parent reflect.Type, path string) string {
+	cur := derefAll(parent)
+	if cur == nil || cur.Kind() != reflect.Struct {
+		return ""
+	}
+	var b strings.Builder
+	for i := 0; i < len(path); {
+		cur = derefAll(cur)
+		if cur == nil {
+			return ""
+		}
+		if path[i] == '[' {
+			if cur.Kind() != reflect.Slice && cur.Kind() != reflect.Array {
+				return ""
+			}
+			var key string
+			key, i = cutBracket(path, i)
+			if _, err := strconv.Atoi(key); err != nil {
+				return ""
+			}
+			b.WriteString("/" + key)
+			cur = cur.Elem()
+
+			continue
+		}
+		if cur.Kind() != reflect.Struct {
+			return ""
+		}
+		var part string
+		part, i = cutField(path, i)
+		sf, ok := cur.FieldByName(part)
+		if !ok {
+			return ""
+		}
+		if name, found := jsonMemberByIndex(cur, sf.Index); found {
+			b.WriteString("/" + pointerToken(name))
+		} else if !sf.Anonymous || derefAll(sf.Type).Kind() != reflect.Struct {
+			return ""
+		}
+		cur = sf.Type
+	}
+
+	return b.String()
+}
+
+func jsonMemberByIndex(t reflect.Type, index []int) (string, bool) {
+	for _, f := range fieldsOf(t) {
+		if !f.fallback && slices.Equal(f.index, index) {
+			return f.name, true
+		}
+	}
+
+	return "", false
 }
 
 // lookup finds t's own member at Go field index, not one of an embedded struct.

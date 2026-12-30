@@ -612,6 +612,154 @@ impl Store {
 }
 ```
 
+## Bad: a helper of the store runs its query on the outer handle
+
+> **Python differs:** `transaction-handle` reads the block, and not the helper that it calls.
+>
+> **Rust differs:** `transaction-handle` reads one function, and not the helper that it calls.
+
+```ts
+import { db } from "./db.ts";
+import { users } from "./schema.ts";
+
+export class Store {
+  async add(name: string): Promise<void> {
+    await db.insert(users).values({ name });
+  }
+
+  async addTwo(): Promise<void> {
+    await db.transaction(async (tx) => {
+      await tx.insert(users).values({ name: "a" });
+      await this.add("b"); // bad
+    });
+  }
+}
+```
+
+```go
+package store
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type store struct{ conn *pgx.Conn }
+
+func (s *store) add(ctx context.Context) error {
+	_, err := s.conn.Exec(ctx, "INSERT INTO users DEFAULT VALUES")
+	return err
+}
+
+func (s *store) addTwo(ctx context.Context) error {
+	return pgx.BeginFunc(ctx, s.conn, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "INSERT INTO users DEFAULT VALUES"); err != nil {
+			return err
+		}
+		return s.add(ctx) // bad
+	})
+}
+```
+
+```py
+from app.db import pool
+
+
+class Store:
+    async def add(self, name: str) -> None:
+        await pool.execute("INSERT INTO users (name) VALUES ($1)", name)
+
+    async def add_two(self) -> None:
+        async with pool.transaction() as tx:
+            await tx.execute("INSERT INTO users (name) VALUES ($1)", "a")
+            await self.add("b")  # bad
+```
+
+```blood
+namespace app
+
+fn add(name: str) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT INTO users (name) VALUES ($name)".exec()?
+}
+
+pub fn add_two(name: str) needs { sql.Db } fails { sql.Error } {
+    sql.tx(|mut tx: sql.Tx| -> () {
+        let _ = tx.exec(sql"INSERT INTO users (name) VALUES ($name)")?
+        add(name)? // bad
+    })?
+}
+```
+
+```rs
+pub struct Store {
+    pool: sqlx::PgPool,
+}
+
+impl Store {
+    async fn add(&self, name: &str) -> Result<(), sqlx::Error> {
+        sqlx::query("INSERT INTO users (name) VALUES ($1)").bind(name).execute(&self.pool).await?;
+        Ok(())
+    }
+
+    pub async fn add_two(&self) -> Result<(), sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("INSERT INTO users (name) VALUES ($1)").bind("a").execute(&mut *tx).await?;
+        self.add("b").await?; // bad
+        tx.commit().await
+    }
+}
+```
+
+## Bad: the transaction has an explicit begin and commit
+
+> **Python differs:** `transaction-handle` reads `async with pool.transaction()`, and no explicit `begin`.
+
+> **No TypeScript case:** `db.transaction()` is the one way to begin in Drizzle, and it takes a callback.
+
+```go
+package store
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+)
+
+func add(ctx context.Context, conn *pgx.Conn) error {
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, err := conn.Exec(ctx, "INSERT INTO users DEFAULT VALUES"); err != nil { // bad
+		return err
+	}
+	return tx.Commit(ctx)
+}
+```
+
+> **No Blood case:** `sql.tx` is the one way to begin, and it takes a callback.
+
+```py
+from app.db import pool
+
+
+async def add(name: str) -> None:
+    tx = await pool.begin()
+    await pool.execute("INSERT INTO users (name) VALUES ($1)", name)  # bad
+    await tx.commit()
+```
+
+```rs
+pub async fn add(pool: &sqlx::PgPool, name: &str) -> Result<(), sqlx::Error> {
+    let tx = pool.begin().await?;
+    sqlx::query("INSERT INTO users (name) VALUES ($1)").bind(name).execute(pool).await?; // bad
+    tx.commit().await
+}
+```
+
 ## Good: every query on the transaction
 
 ```ts

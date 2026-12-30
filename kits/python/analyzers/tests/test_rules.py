@@ -15,6 +15,7 @@ def lines(run: Run, code: str, name: str = "main.py") -> list[int]:
         "token = random.random()",
         "token: str = hex(random.getrandbits(128))",
         "token = f'{random.randint(0, 9)}'",
+        "token = t'{random.randint(0, 9)}'",
         "token = 't_%s' % random.random()",
         "token = 't_{}'.format(random.random())",
         "token = str(random.random())[2:]",
@@ -98,6 +99,7 @@ def test_passes_what_is_no_guessable_token(run: Run, code: str) -> None:
         ("    token = shared.random()", [3]),
         # Through a function of the file.
         ("    token = text(8)", [3]),
+        ("    token = from_shared()", [3]),
         ("    token = self.text(8)", [3]),
         ("    token = other.text(8)", []),
         ("    token = pick()", []),
@@ -107,6 +109,7 @@ def test_follows_a_number(run: Run, body: str, reported: list[int]) -> None:
     code = (
         f"import random\ndef f(self, b):\n{body}\nshared = random.Random(4)\n"
         "def text(n):\n    return ''.join(random.choice('ab') for _ in range(n))\n"
+        "def from_shared():\n    return str(shared.randint(0, 9))\n"
         "def pick():\n    return random.choice('ab')\n"
     )
     assert lines(run, code) == reported

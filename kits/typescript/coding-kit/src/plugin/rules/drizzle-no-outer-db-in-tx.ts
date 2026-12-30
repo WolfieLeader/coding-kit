@@ -6,12 +6,14 @@ import {
   getBlockStatements,
   getIdentifierName,
   getMemberPropertyName,
+  getObjectProperty,
   getPropertyName,
   getRootIdentifierName,
   importedName,
   isAstNode,
   isTransparentWrapper,
   nameOf,
+  pickedFrom,
   resolveConstExpr,
   unwrapExpression,
   walkAst,
@@ -19,6 +21,7 @@ import {
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
+import { isInside } from "../origin.ts";
 
 const DRIZZLE_DB_METHODS = new Set([
   "select",
@@ -45,6 +48,10 @@ const DRIZZLE_QUERIES = new Set(["select", "insert", "update", "delete", "execut
 const TX_NAME = /^(?:tx|trx|transaction)$/;
 const SQLITE_DRIVERS = new Set(["better-sqlite3", "bun:sqlite"]);
 const DB_HANDLE = /(?:^|\.)(?:db|database)$/;
+/** `getDb()` and `useDatabase()` give the same handle each time. */
+const GIVES_DB = /(?:^|[a-z_])(?:[dD]b|DB|[dD]atabase)$/;
+/** `withTx(…)`, `inTransaction(…)` and `runInTx(…)` say in their name what their callback runs in. */
+const TX_HELPER = /^(?:with|in|run|run_?in)_?(?:tx|trx|transaction)$/i;
 
 interface DrizzleNoOuterDbInTxOptions {
   /** Your own functions that open a transaction and hand it to their callback, such as `withTenant`. */
@@ -88,10 +95,25 @@ interface Handle {
   readonly isDb: boolean;
 }
 
-/** The path of a handle, behind each `const other = db` on the way. */
+/** `getDb()` and `await this.getDb()`, by what they call. */
+function calledHandle(call: AstNode): Handle | undefined {
+  const callee = unwrapExpression(call.callee);
+  const path = receiverPath(callee);
+  if (callee === undefined || path === undefined || (call.arguments?.length ?? 0) > 0) return undefined;
+  // In a helper's callback it may well be the transaction, so only the same call says that it is the outer one.
+  return GIVES_DB.test(path) ? { path: `${path}()`, root: callee, isDb: false } : undefined;
+}
+
+/** The path of a handle, behind each `const other = db`, `const { db: other } = ctx` and `const repo = { db }` on the way. */
 function handleOf(node: AstNode | null | undefined, context: RuleContext, depth = 0): Handle | undefined {
-  const target = unwrapExpression(node);
+  let target = unwrapExpression(node);
+  if (target?.type === "AwaitExpression") target = unwrapExpression(target.argument);
+  if (target?.type === "CallExpression") return calledHandle(target);
   if (target?.type === "MemberExpression") {
+    const holder = depth > 4 ? undefined : resolveConstExpr(target.object, context);
+    const field = getObjectProperty(holder, getMemberPropertyName(target) ?? "")?.value;
+    const kept = isAstNode(field) ? handleOf(field, context, depth + 1) : undefined;
+    if (kept !== undefined) return kept;
     const owner = target.computed === true ? undefined : handleOf(target.object, context, depth);
     if (owner === undefined) return undefined;
     const path = `${owner.path}.${getMemberPropertyName(target) ?? ""}`;
@@ -100,6 +122,12 @@ function handleOf(node: AstNode | null | undefined, context: RuleContext, depth 
   const path = receiverPath(target);
   if (target === undefined || path === undefined) return undefined;
   const isDb = DB_HANDLE.test(path);
+  const { key, owner } = pickedFrom(target, context) ?? {};
+  const from = key === undefined || depth > 4 ? undefined : handleOf(owner, context, depth + 1);
+  if (from !== undefined) {
+    const whole = `${from.path}.${key ?? ""}`;
+    return { path: whole, root: from.root, isDb: isDb || DB_HANDLE.test(whole) };
+  }
   const made = resolveConstExpr(target, context, 1);
   const behind = made === target || depth > 4 ? undefined : handleOf(made, context, depth + 1);
   return behind === undefined ? { path, root: target, isDb } : { ...behind, isDb: isDb || behind.isDb };
@@ -108,6 +136,23 @@ function handleOf(node: AstNode | null | undefined, context: RuleContext, depth 
 function firstParamName(fnNode: AstNode): string | undefined {
   const first = fnNode.params?.[0];
   return getIdentifierName(first?.type === "AssignmentPattern" ? first.left : first);
+}
+
+/** The `tx` of `(tx) => …`, `({ tx }) => …` and `(ctx, tx) => …`, or else the first parameter. */
+function txParam(fnNode: AstNode): string | undefined {
+  const names = (fnNode.params ?? []).flatMap((param) =>
+    param.type === "ObjectPattern"
+      ? (param.properties ?? []).map(({ value }) => getIdentifierName(isAstNode(value) ? value : undefined))
+      : [getIdentifierName(param)],
+  );
+  return names.find((name) => TX_NAME.test(name ?? "")) ?? firstParamName(fnNode);
+}
+
+/** `Effect.fn` for a member of `Effect`, also as `E.fn` or as the `fn` of `effect/Effect`. */
+function isOfEffect(node: AstNode | null | undefined, methods: RegExp, context: RuleContext): boolean {
+  const { from, name = "" } = importedName(node, context) ?? {};
+  const isImported = from === "effect" ? name.startsWith("Effect.") : from === "effect/Effect";
+  return (isImported || getRootIdentifierName(node) === "Effect") && methods.test(nameOf(node) ?? "");
 }
 
 /** `withRetries(async (tx) => { await tx.insert(users)... })`. */
@@ -164,8 +209,9 @@ function callbackOf(node: AstNode, isEffect: boolean, context: RuleContext): Ast
   const made = resolveConstExpr(node, context);
   let maker = made?.type === "CallExpression" ? unwrapExpression(made.callee) : undefined;
   if (maker?.type === "CallExpression") maker = unwrapExpression(maker.callee);
-  const isEffectFn = getRootIdentifierName(maker) === "Effect" && /^fn(?:Untraced)?$/.test(nameOf(maker) ?? "");
-  return isEffectFn ? functionOf(made?.arguments?.[0], context) : undefined;
+  return isOfEffect(maker, /^fn(?:Untraced(?:Eager)?)?$/, context)
+    ? functionOf(made?.arguments?.[0], context)
+    : undefined;
 }
 
 /**
@@ -173,7 +219,7 @@ function callbackOf(node: AstNode, isEffect: boolean, context: RuleContext): Ast
  * `withTransaction`, which keeps the connection in the fiber, so the outer handle runs inside the transaction too.
  * An async callback is a promise driver's.
  */
-function isEffectTransaction(call: AstNode, callback: AstNode): boolean {
+function isEffectTransaction(call: AstNode, callback: AstNode, context: RuleContext): boolean {
   if (callback.async === true) return false;
   let parent = call.parent;
   while (parent !== null && parent !== undefined && isTransparentWrapper(parent)) parent = parent.parent;
@@ -183,11 +229,7 @@ function isEffectTransaction(call: AstNode, callback: AstNode): boolean {
   const last = getBlockStatements(body).at(-1);
   const result = unwrapExpression(last?.type === "ReturnStatement" ? last.argument : body);
   // `Effect.runPromise(...)` returns a promise, for a promise driver.
-  return (
-    result?.type === "CallExpression" &&
-    getRootIdentifierName(result.callee) === "Effect" &&
-    getMemberPropertyName(unwrapExpression(result.callee))?.startsWith("run") !== true
-  );
+  return result?.type === "CallExpression" && isOfEffect(result.callee, /^(?!run)/, context);
 }
 
 /** `db: Database` or `db: Database.Database`, with the type of a SQLite driver. */
@@ -259,19 +301,20 @@ function openedScope(
   if (callee?.type === "MemberExpression" && getMemberPropertyName(callee) === "transaction") {
     const [given] = call.arguments ?? [];
     const callback = given === undefined ? undefined : callbackOf(given, isEffect, context);
-    if (callback === undefined || (!isEffect && isEffectTransaction(call, callback))) return undefined;
+    if (callback === undefined || (!isEffect && isEffectTransaction(call, callback, context))) return undefined;
     if (isSqliteDriver(callee.object, context)) return undefined;
     const outerKey = handleOf(callee.object, context)?.path;
     const txParamName = firstParamName(callback);
     return outerKey === undefined || outerKey === txParamName ? undefined : { fnNode: callback, outerKey, txParamName };
   }
-  const isOpener = openers.has(nameOf(callee) ?? "");
+  const name = nameOf(callee) ?? "";
+  const isOpener = openers.has(name) || TX_HELPER.test(name);
   for (const argument of call.arguments ?? []) {
     const callback = callbackOf(argument, isEffect, context);
     if (callback === undefined) continue;
-    const txParamName = firstParamName(callback);
+    const txParamName = txParam(callback);
     if (txParamName === undefined || !(isOpener || TX_NAME.test(txParamName))) continue;
-    if (!isEffect && isEffectTransaction(call, callback)) continue;
+    if (!isEffect && isEffectTransaction(call, callback, context)) continue;
     if (!isOpener && !runsQueriesOn(callback, txParamName)) continue;
     const given = handleOf(call.arguments?.[0], context)?.path;
     const isQueried = given !== undefined && given !== txParamName && queriesHandle(callback, given, context);
@@ -361,6 +404,27 @@ export const drizzleNoOuterDbInTx: RuleModule = {
       });
     };
 
+    /** The function of this file that a call runs, unless it stands in the callback, whose queries are checked by themselves. */
+    const calledHelper = (call: AstNode, { fnNode }: TxScope): AstNode | undefined => {
+      const callee = unwrapExpression(call.callee);
+      const helper = functionOf(callee, context) ?? (callee === undefined ? undefined : methodOf(callee, context));
+      return helper === undefined || isInside(helper, fnNode) || isInside(fnNode, helper) ? undefined : helper;
+    };
+
+    const outerQueryIn = (helper: AstNode, scope: TxScope): AstNode | undefined => {
+      let found: AstNode | undefined;
+      walkAst(isAstNode(helper.body) ? helper.body : undefined, (inner) => {
+        if (inner.type !== "MemberExpression" || !isDrizzleUsage(inner)) return found === undefined;
+        const handle = handleOf(inner.object, context);
+        const defined = handle && findVariable(handle.root, context)?.defs?.[0]?.name;
+        // `(id, db = tx) => …` has a handle of its own.
+        const isOwn = defined != null && isInside(defined, helper);
+        if (handle !== undefined && !isOwn && isOuter(scope, handle)) found ??= inner;
+        return found === undefined;
+      });
+      return found;
+    };
+
     const checkQuery = (node: AstNode): void => {
       const handle = handleOf(node.object, context);
       if (handle === undefined || !isAstNode(node.object)) return;
@@ -379,11 +443,19 @@ export const drizzleNoOuterDbInTx: RuleModule = {
       const tx = around[0]?.txParamName;
       const getsTx = tx !== undefined && passed.some((arg) => handleOf(arg, context)?.path === tx);
       if (getsTx && !disallowOuterHandleArg) return;
+      let isReported = false;
       for (const candidate of passed) {
         const handle = handleOf(candidate, context);
         const scope = handle && around.find((each) => isOuter(each, handle));
-        if (scope !== undefined) report(candidate, candidate, scope);
+        if (scope === undefined) continue;
+        report(candidate, candidate, scope);
+        isReported = true;
       }
+      // `await insertAudit(id)`, a function of this file that queries `db` by itself.
+      const [scope] = around;
+      const helper = isReported || getsTx || scope === undefined ? undefined : calledHelper(node, scope);
+      const query = helper && scope && outerQueryIn(helper, scope);
+      if (query?.object != null && scope !== undefined) report(node, query.object, scope);
     };
 
     return {

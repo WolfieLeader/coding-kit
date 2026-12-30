@@ -46,6 +46,9 @@ var (
 	// lockText and lockName are how the database makes the second of two writers wait, or refuses it.
 	lockText = regexp.MustCompile(`(?is)(?:^|\bSELECT\b.*\bFROM\b.*)\s*\bFOR\s+(?:NO\s+KEY\s+)?UPDATE\b|\bISOLATION\s+LEVEL\s+(?:SERIALIZABLE|REPEATABLE\s+READ)\b|\bpg_\w*advisory_\w*lock`)
 	lockName = regexp.MustCompile(`^(?i:find|get|load|lock|read|select).*For(?:NoKey)?Update$|^(?:Level)?(?:Serializable|RepeatableRead)$|(?i:advisory(?:xact)?lock)`)
+	comments = regexp.MustCompile(`(?s)--[^\n]*|/\*.*?\*/`)
+	// logs names a function that writes a line for a person.
+	logs = regexp.MustCompile(`^(?:Debug|Error|Fatal|Info|Log|Msg|Panic|Print|Trace|Warn)`)
 	// checked is an UPDATE that asks whether the row is still the same, or still held by this worker.
 	checked = regexp.MustCompile(`(?is)\bWHERE\b.*\b(?:claimed\w*|lease_(?:by|expires\w*|holder|owner|token|until)|locked_by|revision|updated_at|version)\s*[=<>]`)
 	runs    = regexp.MustCompile(`^(?:Exec|Query|QueryRow|Queue)(?:Context)?$`)
@@ -413,7 +416,8 @@ func (w write) isSent(all []ast.Expr, written, old ast.Expr, isCompared func(int
 }
 
 // locks reports whether the function around n locks what it reads, or a function
-// around that one: a closure beside it says nothing.
+// around that one: a closure beside it says nothing. A text counts when a call
+// before n gets it, and that call writes no log.
 func (w write) locks(n ast.Node) bool {
 	in := w.Func(n)
 	found := false
@@ -425,19 +429,54 @@ func (w write) locks(n ast.Node) bool {
 
 		switch at := at.(type) {
 		case *ast.CallExpr:
-			if fn := typeutil.CalleeFunc(w.Info, at); typeutil.IsFunc(fn, "fmt", "Errorf") || w.isPool(at) {
-				return false // an error's text, or a lock that ends with its own statement
+			fn := typeutil.CalleeFunc(w.Info, at)
+			if isLog(fn) || w.isPool(at) {
+				return false // words about a lock, or a lock that ends with its own statement
 			}
+
+			isFormat := fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == "fmt"
+			found = found || !isFormat && at.Pos() < n.End() && slices.ContainsFunc(at.Args, func(e ast.Expr) bool { return w.saysLock(e, map[ast.Expr]bool{}) })
 		case *ast.Ident:
-			found = found || lockName.MatchString(at.Name) || lockText.MatchString(w.Text(at)) || isLocking(w.Info, at)
-		case *ast.BasicLit:
-			found = found || lockText.MatchString(w.Text(at))
+			found = found || lockName.MatchString(at.Name) || isLocking(w.Info, at)
 		}
 
 		return !found
 	})
 
 	return found
+}
+
+// isLog reports a function that only writes words: slog.Info, logger.Warn, errors.New, fmt.Errorf.
+func isLog(fn *types.Func) bool {
+	if fn == nil || fn.Pkg() == nil {
+		return false
+	}
+
+	path := fn.Pkg().Path()
+
+	return path == "errors" || path == "log" || path == "log/slog" || logs.MatchString(fn.Name())
+}
+
+// saysLock reports a query in e, or in what a variable in e holds, that locks what it reads.
+func (w write) saysLock(e ast.Expr, seen map[ast.Expr]bool) bool {
+	for n := range ast.Preorder(e) {
+		part, ok := n.(ast.Expr)
+		if !ok || seen[part] {
+			continue
+		}
+
+		seen[part] = true
+
+		if lockText.MatchString(comments.ReplaceAllString(w.Text(part), " ")) {
+			return true
+		}
+
+		if name, ok := part.(*ast.Ident); ok && typeutil.IsText(w.Info.TypeOf(name)) && slices.ContainsFunc(w.Held(name), func(held ast.Expr) bool { return w.saysLock(held, seen) }) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // isPool reports db.QueryRow(…) on a *sql.DB or a pool: each call is a transaction of its own.

@@ -62,7 +62,7 @@ const GUESSED_HASHES = [
 /** The stored hash of a secret is one too: a password or a PIN is guessed from it, and `file_hash` opens nothing. */
 const SECRET_HASHES = [...GUESSED_HASHES, "apikeyhash", "jwthash", "secrethash", "tokenhash"];
 
-const DEFAULT_SENSITIVE_WORDS = new Set([
+export const DEFAULT_SENSITIVE_WORDS: ReadonlySet<string> = new Set([
   ...SECRET_HASHES,
   "password",
   "passwd",

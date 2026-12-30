@@ -30,6 +30,8 @@ def route(body: str, given: str = "next: str", before: str = "") -> str:
 
 # bounded-read
 
+LOOP = "import zlib\nd = zlib.decompressobj()\nfor chunk in chunks:\n"
+
 
 @pytest.mark.parametrize(
     "code",
@@ -44,11 +46,37 @@ def route(body: str, given: str = "next: str", before: str = "") -> str:
         "import gzip, io\nwith gzip.open(io.BytesIO(data)) as z:\n    z.read()  # bad",
         "import gzip\nz = gzip.open(upload.file)\nz.read()  # bad",
         "import gzip\ngzip.decompress(Path(path).read_bytes())  # bad",
+        "import gzip, shutil\nshutil.copyfileobj(gzip.GzipFile(fileobj=f), out)  # bad",
+        "import zlib\nd = zlib.decompressobj()\nfor chunk in chunks:\n    count(d.decompress(chunk))  # bad",
+        "import zlib\nd: zlib._Decompress = zlib.decompressobj()\nd.decompress(data)  # bad",
+        "import gzip\nz: gzip.GzipFile = gzip.GzipFile(fileobj=f)\nz.read()  # bad",
+        "import compression.gzip\nwith compression.gzip.GzipFile(fileobj=f) as z:\n    z.read()  # bad",
+        "import compression.bz2\nwith compression.bz2.BZ2File(f) as z:\n    z.read()  # bad",
+        "import compression.lzma\nwith compression.lzma.LZMAFile(f) as z:\n    z.read()  # bad",
+        "from compression import zstd\nwith zstd.ZstdFile(f) as z:\n    z.read()  # bad",
+        "import compression.zstd, io\nwith compression.zstd.open(io.BytesIO(data)) as z:\n    z.read()  # bad",
+        "import compression.gzip, io\nwith compression.gzip.open(io.BytesIO(data)) as z:\n    z.read()  # bad",
         # They unpack to a limit, or what the program wrote.
         "import zlib\nzlib.decompressobj().decompress(data, 100)",
         "import gzip\nz = gzip.GzipFile(fileobj=f)\nz.read(100)",
+        "from compression import zstd\nwith zstd.ZstdFile(f) as z:\n    z.read(1024)",
         "import zlib\nzlib.decompress(b'x')\nzlib.decompress(TABLE)",
-        "import zlib\nd = zlib.decompressobj()\nfor chunk in chunks:\n    count(d.decompress(chunk))",
+        "import zlib\nd = zlib.decompressobj()\nfor chunk in chunks:\n    count(d.decompress(chunk, max_length=1024))",
+        # A loop that counts what comes out, and stops at a limit.
+        f"{LOOP}    data = d.decompress(chunk)\n    total += len(data)\n    if total > LIMIT:\n        raise ValueError",
+        f"{LOOP}    out += d.decompress(chunk)\n    if len(out) > LIMIT:\n        break",
+        f"{LOOP}    out.extend(d.decompress(chunk))\n    if LIMIT < len(out):\n        raise ValueError",
+        f"{LOOP}    total = total + len(d.decompress(chunk))\n    if total <= LIMIT:\n        keep()\n    else:\n        raise ValueError",
+        "import zlib\nd = zlib.decompressobj()\nwhile total < LIMIT:\n    total += len(d.decompress(take()))",
+        "import zlib\nasync def f(chunks):\n    d = zlib.decompressobj()\n    async for chunk in chunks:\n        out.write(data := d.decompress(chunk))\n        total += len(data)\n        if total >= LIMIT:\n            return",
+        f"{LOOP}    if (total := total + len(d.decompress(chunk))) > LIMIT:\n        raise ValueError",
+        f"{LOOP}    out += d.decompress(chunk)\n    if LIMIT and len(out) > LIMIT:\n        raise ValueError",
+        # It counts what came in, or the pieces, or doesn't stop.
+        f"{LOOP}    total += len(chunk)\n    out.append(d.decompress(chunk))  # bad\n    if total > LIMIT:\n        raise ValueError",
+        f"{LOOP}    out += d.decompress(chunk)  # bad\n    count += 1\n    if count > LIMIT:\n        break",
+        f"{LOOP}    out += d.decompress(chunk)  # bad\n    if len(out) > LIMIT:\n        log(out)",
+        f"{LOOP}    out += d.decompress(chunk)  # bad\n    if len(out) < LIMIT:\n        break",
+        f"{LOOP}    out += d.decompress(chunk)  # bad\nif len(out) > LIMIT:\n    raise ValueError",
         "import shutil\nshutil.copyfileobj(a, b)",
         "import gzip\ngzip.decompress(Path('words.gz').read_bytes())",
         "import gzip\nwith gzip.open(path) as z:\n    z.read()",
@@ -73,6 +101,9 @@ def test_bounded_read_of_packed_data(run: Run, code: str) -> None:
         "async def f(file: UploadFile):\n    if file.size > 100:\n        return\n    await file.read()",
         "async def f(r: Request):\n    if int(r.headers['content-length']) > 9:\n        return\n    await r.body()",
         "app.add_middleware(LimitBodySize)\nasync def f(r: Request):\n    await r.body()",
+        # A total after the fact limits nothing: the read has it all in memory.
+        "async def f(up: UploadFile):\n    while data := await up.read():  # bad\n        total += len(data)\n        if total > MOST:\n            raise ValueError",
+        "async def f(up: UploadFile):\n    while data := await up.read(1024):\n        total += len(data)\n        if total > MOST:\n            raise ValueError",
         # Another library's request.
         "async def f(r: Mine):\n    await r.body()",
     ],
@@ -80,8 +111,8 @@ def test_bounded_read_of_packed_data(run: Run, code: str) -> None:
 def test_bounded_read_of_a_body(run: Run, code: str) -> None:
     imported = "from typing import Annotated\nfrom fastapi import FastAPI, File, Request, UploadFile\n"
     check(run, "bounded-read", f"{imported}app = FastAPI()\n{code}\n")
-    # The file with the app has its middleware, and this one can't say whether a body has a limit.
-    routes = code.replace("  # bad", "")
+    # A router file can't show app middleware for request.body(), but UploadFile.read() is always checked.
+    routes = code.replace("  # bad", "") if "Request" in code else code
     check(run, "bounded-read", f"{imported}router = APIRouter()\n{routes}\n")
 
 
@@ -98,6 +129,10 @@ def test_bounded_read_of_a_body(run: Run, code: str) -> None:
         "compile(next, 'x', 'exec')  # bad",
         "Template(next)  # bad",
         "jinja_env.from_string('Hi ' + next)  # bad",
+        "env2 = jinja2.Environment()\nenv2.from_string(next)  # bad",
+        "renderer = SandboxedEnvironment()\nrenderer.from_string(next)  # bad",
+        "jinja2.Environment().from_string(next)  # bad",
+        "e: jinja2.Environment = jinja2.Environment()\ne.from_string(next)  # bad",
         "run_path('/srv/' + next)  # bad",
         "import_module(PLUGINS[next])",
         "Template('Hi {{ name }}').render(name=next)",
@@ -113,7 +148,11 @@ def test_bounded_read_of_a_body(run: Run, code: str) -> None:
     ],
 )
 def test_code_from_input(run: Run, code: str) -> None:
-    imported = "import re\nfrom importlib import import_module\nfrom runpy import run_path\nfrom jinja2 import Template"
+    imported = (
+        "import re\nimport jinja2\nfrom importlib import import_module\n"
+        "from runpy import run_path\nfrom jinja2 import Template\n"
+        "from jinja2.sandbox import SandboxedEnvironment"
+    )
     check(run, "code-from-input", route(code, before=imported))
 
 
@@ -331,6 +370,7 @@ def test_known_origin_of_a_header_parameter(run: Run) -> None:
         "link = urljoin(str(request.base_url), f'/reset?token={t}')  # bad",
         "link = f'https://{request.url.hostname}/a/{user.reset_token}'  # bad",
         "link = f'https://{request.host}/hello'\nsend_mail(to, link)  # bad",
+        "link = t'https://{request.host}/reset?token={t}'  # bad",
         "send_email(to, body=f'Open https://{request.host}/hello')  # bad",
         "callback = f'https://{request.host}/callback'  # bad",
         # One link is one finding, wherever it goes.
@@ -367,6 +407,11 @@ TO = "return RedirectResponse(next)"
     "code",
     [
         "return RedirectResponse(url=next, status_code=303)  # bad",
+        "return RedirectResponse(f'')",
+        "return RedirectResponse('' + '')",
+        "x = f''\nreturn RedirectResponse(next)  # bad",
+        "return RedirectResponse(t'{next}')  # bad",
+        "return RedirectResponse(t'/users/{next}')",
         "return RedirectResponse('/' + next)  # bad",
         "return RedirectResponse(f'https://app.example.com{next}')  # bad",
         "return RedirectResponse(SITE + next)  # bad",
@@ -378,6 +423,44 @@ TO = "return RedirectResponse(next)"
         f"if next == '':\n    next = '/'\n{TO}  # bad",
         f"if next[0] != '/':\n    return\n{TO}  # bad",
         f"if not next.startswith('/'):\n    abort(400)\n{TO}  # bad",
+        f"if next.startswith():\n    {TO}  # bad",
+        f"if re.fullmatch(r'/.*', next):\n    {TO}  # bad",
+        f"if re.fullmatch(r'/.+', next):\n    {TO}  # bad",
+        f"if re.fullmatch(r'.*', next):\n    {TO}  # bad",
+        f"if re.match(r'^/.*$', next):\n    {TO}  # bad",
+        f"if re.fullmatch(r'/(?:.*)', next):\n    {TO}  # bad",
+        f"if re.fullmatch(r'(?s)/.*', next):\n    {TO}  # bad",
+        f"if re.fullmatch(r'/[^\\s]*', next):\n    {TO}  # bad",
+        f"if re.fullmatch(r'//?.*', next):\n    {TO}  # bad",
+        f"if re.fullmatch(r'/[^/].*', next):\n    {TO}  # bad",
+        f"if re.fullmatch(r'https?://[^/]+/.*', next):\n    {TO}  # bad",
+        f"if re.match(r'(?:/|/a).*\\Z', next):\n    {TO}  # bad",
+        # The test addresses end in `.invalid`, and these let `evil.com` in.
+        f"if re.fullmatch(r'/.{{0,12}}', next):\n    {TO}  # bad",
+        f"if re.fullmatch(r'https://[a-z]+\\.com/.*', next):\n    {TO}  # bad",
+        f"if re.fullmatch(r'^([\\w./:-]+)+\\.(com|org)$', next):\n    {TO}  # bad",
+        f"if re.fullmatch(r'(([a-z./]+)*)*!', next):\n    {TO}  # bad",
+        f"if re.fullmatch(r'/([a-z0-9-]+/)*[a-z0-9-]*', next):\n    {TO}",
+        f"if re.fullmatch(r'/(?:[a-z]{{1,9}}/){{0,3}}', next):\n    {TO}",
+        f"if re.fullmatch(r'/(?:[a-z]+(?:-[a-z]+)*/)*', next):\n    {TO}",
+        f"if re.fullmatch(r'/(?:(?:[a-z.]+(?:-[a-z]+)*)?/)*', next):\n    {TO}  # bad",
+        f"if re.fullmatch(r'(?:[a-z:/.]?){{26}}!', next):\n    {TO}  # bad",
+        f"if re.fullmatch(r'(?i)[A-Z:/.]+', next):\n    {TO}  # bad",
+        f"if re.fullmatch(r'[A-Z:/.]+', next):\n    {TO}",
+        f"if re.fullmatch(r'/(?:\\D\\b|[^\\s]\\B)+?', next):\n    {TO}  # bad",
+        f"if re.fullmatch(r'/(?=[/a-z]).(?!x).*(?<=m)(?<!z)', next):\n    {TO}  # bad",
+        f"if re.fullmatch(r'/(?=[a-z]).*', next):\n    {TO}",
+        f"if re.fullmatch(r'/.*(?<!\\w)', next):\n    {TO}  # bad",
+        f"if re.fullmatch(r'(/)\\1.*', next):\n    {TO}  # bad",
+        f"if re.fullmatch(r'\\/users\\/(?!.*x).*', next):\n    {TO}",
+        f"if re.fullmatch(r'/[(+)*]+', next):\n    {TO}",
+        f"if re.fullmatch(r'https://(?:app|www)\\.example\\.com/.*', next):\n    {TO}",
+        f"if re.fullmatch(r'/(?![/\\\\]).*', next):\n    {TO}",
+        f"if re.fullmatch(r'/[[a-z]+', next):\n    {TO}",
+        f"if re.fullmatch(r'/(', next):\n    {TO}",
+        f"if re.fullmatch(r'/[a-z0-9_-]+', next):\n    {TO}",
+        f"if re.fullmatch(r'https://app\\.example\\.com/.*', next):\n    {TO}",
+        f"if re.fullmatch(r'/users/.*', next):\n    {TO}",
         # `/\evil.example` has no host for Python, and has one for a browser.
         f"if urlsplit(next).netloc != '':\n    return\n{TO}  # bad",
         f"if urlsplit(next).scheme not in ('', 'https'):\n    return\n{TO}  # bad",
@@ -406,8 +489,28 @@ TO = "return RedirectResponse(next)"
     ],
 )
 def test_redirect_target(run: Run, code: str) -> None:
-    before = "from urllib.parse import *\nSITE = 'https://app.example.com'"
+    before = "import re\nfrom urllib.parse import *\nSITE = 'https://app.example.com'"
     check(run, "redirect-target", route(code, before=before))
+
+
+def test_redirect_target_rejects_tainted_prefix_and_imported_models(run: Run) -> None:
+    check(
+        run,
+        "redirect-target",
+        route(
+            f"if next.startswith(prefix):\n    {TO}  # bad",
+            given="next: str, prefix: str",
+        ),
+    )
+    imported = "from app.schemas import LoginBody, RedirectRequest\nfrom fastapi import *\nfrom fastapi.responses import *\n"
+    check(
+        run,
+        "redirect-target",
+        f"{imported}@app.post('/a')\ndef a(body: RedirectRequest):\n    return RedirectResponse(body.next)  # bad\n"
+        "@app.post('/b')\ndef b(body: LoginBody):\n    RedirectResponse(body.id)\n    return RedirectResponse(body.target)  # bad\n"
+        "@app.post('/c')\ndef c(body: LoginBody):\n    if body.next in PAGES:\n        return RedirectResponse(body.next)\n"
+        "@app.post('/d')\ndef d(body: LoginBody):\n    if body.other in PAGES:\n        return RedirectResponse(body.next)  # bad\n",
+    )
 
 
 @pytest.mark.parametrize(
@@ -493,6 +596,7 @@ def test_redirect_target_reads_a_check_that_says_no(run: Run) -> None:
         "return HTMLResponse('<p>%s</p>' % next)  # bad",
         "return HTMLResponse(content='<p>{}</p>'.format(next))  # bad",
         "page = f'<p>{next}</p>'\nreturn HTMLResponse(page)  # bad",
+        "return HTMLResponse(t'<p>{next}</p>')  # bad",
         "return Response(f'<p>{next}</p>', media_type='text/html')  # bad",
         "return HTMLResponse(f'<h1>{post.title}</h1>')  # bad",
         "return HTMLResponse(f'<h1>{row[\"title\"].upper()}</h1>')  # bad",
@@ -536,6 +640,10 @@ def test_server_html_of_flask(run: Run, code: str) -> None:
 def test_server_html_of_a_response_class(run: Run) -> None:
     code = "@app.get('/x', response_class=HTMLResponse)\ndef f(q: str):\n    return f'<p>{q}</p>'  # bad\n"
     check(run, "server-html", code)
+    joined = "@app.get('/x', response_class=HTMLResponse)\ndef f(q: str):\n    return ''.join(['<p>', q, '</p>'])  # bad\n"
+    check(run, "server-html", joined)
+    escaped = "@app.get('/x', response_class=HTMLResponse)\ndef f(q: str):\n    return ''.join(['<p>', escape(q), '</p>'])\n"
+    check(run, "server-html", escaped)
 
 
 # session-cookie
@@ -555,6 +663,15 @@ SAFE = "httponly=True, secure=True"
         "r.set_cookie(settings.session_cookie, v)  # bad",
         "r.set_cookie('session', v, **LOOSE)  # bad",
         "options = dict(httponly=True)\nr.set_cookie('session', v, **options)  # bad",
+        "opts: dict[str, object] = {'httponly': True}\nr.set_cookie('session', v, **opts)  # bad",
+        "def f():\n    opts: dict[str, object] = {'httponly': True}\n    r.set_cookie('session', v, **opts)  # bad",
+        "app.add_middleware(SessionMiddleware, secret_key=KEY)  # bad",
+        "app.add_middleware(SessionMiddleware, secret_key=KEY, https_only=False)  # bad",
+        "Middleware(SessionMiddleware, secret_key=KEY)  # bad",
+        "SessionMiddleware(app, secret_key=KEY)  # bad",
+        "app.add_middleware(SessionMiddleware, secret_key=KEY, https_only=True)",
+        "app.add_middleware(SessionMiddleware, secret_key=KEY, https_only=not DEBUG)",
+        "isinstance(m, SessionMiddleware)",
         "r.headers['Set-Cookie'] = f'session={v}; HttpOnly; Path=/'  # bad",
         "text = f'{SESSION}={v}; Secure'\nr.headers.append('Set-Cookie', text)  # bad",
         "r.headers['Set-Cookie'] = f'session={v}; HttpOnly; Secure; SameSite=Lax'",
@@ -604,6 +721,27 @@ READ = "user = load(request.cookies['sid'])"
         f"{READ}\nresponse.headers.setdefault('Surrogate-Control', 'max-age=60')  # bad",
         f"{READ}\nresponse.headers['Cache-Control'] = 'public, max-age=' + str(ttl)  # bad",
         f"{READ}\nresponse.headers['Cache-Control'] = PUBLIC  # bad",
+        f"{READ}\nresponse.headers['Cache-Control'] = 'PUBLIC, MAX-AGE=60'  # bad",
+        f"{READ}\nresponse.headers['Cache-Control'] = 'S-MaxAge=60'  # bad",
+        f"{READ}\nresponse.headers['CDN-Cache-Control'] = 'Max-Age=60'  # bad",
+        f"{READ}\nresponse.headers['Cache-Control'] = t'public, s-maxage={{ttl}}'  # bad",
+        f"{READ}\nif fmt == 'json':\n    {PUBLIC}  # bad",
+        f"{READ}\nif user:\n    {PUBLIC}  # bad",
+        f"{READ}\nmatch fmt:\n    case 'json':\n        {PUBLIC}  # bad",
+        f"{READ}\n{PUBLIC}\nresponse.headers['Cache-Control'] = 'PRIVATE, NO-STORE'",
+        f"{READ}\nif not user:\n    {PUBLIC}",
+        f"{READ}\nif not user and x:\n    {PUBLIC}",
+        f"{READ}\nif x and user is None:\n    {PUBLIC}",
+        f"{READ}\nif user is None or not user:\n    {PUBLIC}",
+        f"{READ}\nif user or x:\n    pass\nelse:\n    {PUBLIC}",
+        f"{READ}\nif not (user or x):\n    {PUBLIC}",
+        f"{READ}\nif user or x:\n    return\n{PUBLIC}",
+        f"{READ}\nif not user or x:\n    {PUBLIC}  # bad",
+        f"{READ}\nif user and x:\n    pass\nelse:\n    {PUBLIC}  # bad",
+        f"{READ}\nif user and x:\n    return\n{PUBLIC}  # bad",
+        f"{READ}\nif not user and x:\n    pass\nelse:\n    {PUBLIC}  # bad",
+        f"{READ}\nif user:\n    response.headers['Cache-Control'] = 'private'\nelse:\n    {PUBLIC}",
+        f"{READ}\nmatch user:\n    case None:\n        {PUBLIC}",
         f"user = load(request.headers.get('Authorization'))\n{PUBLIC}  # bad",
         f"user = request.session['user']\n{PUBLIC}  # bad",
         f"response.set_cookie('theme', 'dark')\n{PUBLIC}  # bad",
@@ -663,6 +801,8 @@ def test_shared_cache_of_flask(run: Run) -> None:
         "load(ws.headers['cookie'])\nlog(ws.headers.get('origin'))\nawait ws.accept()  # bad",
         "load(ws.cookies['sid'])\nif ws.headers.get('origin') is None:\n    return\nawait ws.accept()  # bad",
         "load(ws.cookies['sid'])\norigin = ws.headers.get('origin')\nif origin == '':\n    return\nawait ws.accept()  # bad",
+        "load(ws.cookies['sid'])\norigin = ws.headers.get('origin')\nif '' != origin:\n    await ws.accept()  # bad",
+        "load(ws.cookies['sid'])\norigin = ws.headers.get('origin')\nif None is origin:\n    return\nawait ws.accept()  # bad",
         "await ws.accept()",
         "load(ws.query_params['ticket'])\nawait ws.accept()",
         "load(ws.cookies['sid'])\norigin = ws.headers['origin']\nif origin != SITE:\n    return\nawait ws.accept()",
@@ -684,6 +824,24 @@ def test_websocket_origin_is_not_covered_by_cors(run: Run) -> None:
     check(run, "websocket-origin", f"{cors}{handler}  # bad\n")
     middleware = "class OriginMiddleware:\n    def f(self, scope):\n        return scope['origin'] in ORIGINS\n"
     check(run, "websocket-origin", f"{middleware}{handler}\n")
+
+
+def test_websocket_origin_checks_duplicate_method_names_across_classes(
+    run: Run,
+) -> None:
+    code = (
+        "class FirstSocket:\n"
+        "    async def on_connect(self, ws: WebSocket):\n"
+        "        load(ws.cookies['sid'])\n"
+        "        await ws.accept()  # bad\n"
+        "class SecondSocket:\n"
+        "    async def on_connect(self, ws: WebSocket):\n"
+        "        load(ws.cookies['sid'])\n"
+        "        if ws.headers['origin'] not in ORIGINS:\n"
+        "            return\n"
+        "        await ws.accept()\n"
+    )
+    check(run, "websocket-origin", code)
 
 
 # Every rule
@@ -753,3 +911,27 @@ finally:
     log(to)
 """
     check(run, "redirect-target", route(code.rstrip("\n")))
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        r"^([\w./:-]+)+\.(com|org)$",
+        "(([a-z./]+)*)*!",
+        "((a*)*)*b",
+        r"(\w|[a-z:/.]+)+!",
+        "(?:[a-z:/.]?){26}!",
+        "(?:[a-z:/.]?){99999}!",
+        "(" * 40 + "[a-z:/.]" + "*)*" * 40 + "!",
+    ],
+)
+def test_a_slow_pattern_of_the_code_stalls_nothing(run: Run, pattern: str) -> None:
+    began = time.perf_counter()
+    run(
+        {
+            "main.py": route(
+                f"if re.fullmatch({pattern!r}, next):\n    {TO}", before="import re"
+            )
+        }
+    )
+    assert time.perf_counter() - began < 2

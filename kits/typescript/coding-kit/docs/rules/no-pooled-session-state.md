@@ -46,6 +46,9 @@ Turn it on where the program reaches Postgres through a transaction pooler. With
 The rule reads the text of `` sql`…` ``, `$queryRaw`, `.query(…)`, `.query({ text })`, `.execute(…)`, `.exec(…)`, `.prepare(…)`, `.unsafe(…)` and `sql.raw(…)`, also from a `const` of the file. It refuses:
 
 - `SET` without `LOCAL`, `SET SESSION`, `SET ROLE` and `SET TIME ZONE`. `SET LOCAL`, `SET TRANSACTION` and `SET CONSTRAINTS` end with the transaction. So does the `SET` of an `UPDATE`, which is no setting.
-- `set_config(…, false)`. A third argument from a variable passes.
+- `set_config(…, false)`, also as `false::boolean`. A third argument from a variable passes.
 - `pg_advisory_lock`, `pg_try_advisory_lock` and `pg_advisory_unlock`. The ones with `xact` in their name end with the transaction.
+- `RESET` and `RESET ALL`, which change the connection for whoever gets it next.
+- `CREATE TEMP TABLE` without `ON COMMIT DROP`.
+- `PREPARE` and `DEALLOCATE`. `PREPARE TRANSACTION` is something else, and passes.
 - `LISTEN` and `UNLISTEN`. `NOTIFY` works through a pooler.

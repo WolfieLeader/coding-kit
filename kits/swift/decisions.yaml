@@ -1,0 +1,10 @@
+# Pinned toolchain and companion CLI releases for the Swift kit.
+# kits/swift/kit_test.go enforces parity with kits/repo/tools/tools.tsv for shared tools.
+swift: "6.4.4"
+swift-tag: "swift-6.4.4-RELEASE"
+swift-tools-version: "6.4"
+swift-syntax: "604.0.0"
+swift-format: "604.0.0"
+swiftlint: "0.65.1"
+opengrep: "v2.2.0"
+osv-scanner: "v2.8.1"

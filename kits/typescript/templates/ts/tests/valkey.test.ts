@@ -40,4 +40,11 @@ describe("createKeyedCache", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain(message);
   });
+
+  it("fails, and doesn't hang, when an invalidation never ends", async () => {
+    await expect(cacheOver({ del: never }).cache.invalidate("1")).rejects.toThrow("Valkey took too long");
+    const del = vi.fn<ValkeyClientLike["del"]>(async () => undefined);
+    await cacheOver({ del }).cache.invalidate("1");
+    expect(del).toHaveBeenCalledWith("user:1");
+  });
 });

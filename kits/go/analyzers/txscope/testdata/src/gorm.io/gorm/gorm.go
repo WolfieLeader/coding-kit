@@ -32,3 +32,7 @@ func (*DB) Transaction(run func(tx *DB) error, options ...*sql.TxOptions) error 
 func (*DB) Raw(sql string, values ...any) *DB { return nil }
 func (*DB) Order(value any) *DB               { return nil }
 func (*DB) Get(key string) (any, bool)        { return nil, false }
+
+func (db *DB) Begin(opts ...*sql.TxOptions) *DB { return db }
+func (db *DB) Commit() *DB                      { return db }
+func (db *DB) Rollback() *DB                    { return db }

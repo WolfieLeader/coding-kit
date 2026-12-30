@@ -25,8 +25,8 @@ export const vitestConfig = {
       TZ: "UTC",
       LC_ALL: "C",
     },
-    include: ["src/**/*.{test,spec}.ts", "test/**/*.{test,spec}.ts", "tests/**/*.{test,spec}.{ts,tsx}"],
-    exclude: ["**/node_modules/**", "**/dist/**", "e2e/**"],
+    include: ["{src,test,tests}/**/*.{test,spec}.{ts,tsx}"],
+    exclude: ["**/node_modules/**", "**/dist/**", ".worktrees/**", "e2e/**"],
     forceRerunTriggers: [
       "**/package.json",
       "**/pnpm-lock.yaml",

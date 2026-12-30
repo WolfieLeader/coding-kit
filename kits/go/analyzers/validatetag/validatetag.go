@@ -48,8 +48,6 @@ import (
 	"time"
 
 	"golang.org/x/tools/go/analysis"
-	"golang.org/x/tools/go/analysis/passes/inspect"
-	"golang.org/x/tools/go/ast/inspector"
 
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/typeutil"
 )
@@ -58,7 +56,6 @@ import (
 var Analyzer = &analysis.Analyzer{
 	Name:      "validatetag",
 	Doc:       "report go-playground/validator struct tags that panic or never check what they say",
-	Requires:  []*analysis.Analyzer{inspect.Analyzer},
 	Run:       run,
 	FactTypes: []analysis.Fact{new(customRules)},
 }
@@ -81,52 +78,54 @@ const (
 var splitParams = regexp.MustCompile(`'[^']*'|\S+`)
 
 func run(pass *analysis.Pass) (any, error) {
-	return typeutil.RunInspect(pass, func(insp *inspector.Inspector) {
-		custom := registered(pass, insp)
-		if len(custom) > 0 {
-			pass.ExportPackageFact(&customRules{Names: slices.Sorted(maps.Keys(custom))})
-		}
-		for _, f := range pass.AllPackageFacts() {
-			if rules, ok := f.Fact.(*customRules); ok {
-				for _, name := range rules.Names {
-					custom[name] = true
-				}
+	custom := registered(pass)
+	if len(custom) > 0 {
+		pass.ExportPackageFact(&customRules{Names: slices.Sorted(maps.Keys(custom))})
+	}
+	for _, f := range pass.AllPackageFacts() {
+		if rules, ok := f.Fact.(*customRules); ok {
+			for _, name := range rules.Names {
+				custom[name] = true
 			}
 		}
-		nodes := []ast.Node{(*ast.File)(nil), (*ast.StructType)(nil)}
+	}
 
-		insp.WithStack(nodes, func(n ast.Node, push bool, _ []ast.Node) bool {
-			if !push {
-				return false
-			}
+	for _, file := range pass.Files {
+		if typeutil.IsGenerated(file) || typeutil.IsTestFile(pass, file) {
+			continue
+		}
 
-			switch n := n.(type) {
-			case *ast.File:
-				return !typeutil.IsGenerated(n) && !typeutil.IsTestFile(pass, n)
-			case *ast.StructType:
+		for n := range ast.Preorder(file) {
+			if n, ok := n.(*ast.StructType); ok {
 				if st, ok := pass.TypesInfo.TypeOf(n).(*types.Struct); ok {
 					checkStruct(pass, custom, n, st)
 				}
 			}
+		}
+	}
 
-			return true
-		})
-	})
+	return nil, nil
 }
 
 // registered collects the rule names this package registers with constant
 // names, so a custom rule near a built-in one is not taken for a typo.
-func registered(pass *analysis.Pass, insp *inspector.Inspector) map[string]bool {
+func registered(pass *analysis.Pass) map[string]bool {
 	names := map[string]bool{}
-	for call := range inspector.All[*ast.CallExpr](insp) {
-		fn := typeutil.CalleeFunc(pass.TypesInfo, call)
-		if len(call.Args) == 0 || !(typeutil.IsMethod(fn, validatorPath, "Validate", "RegisterValidation") ||
-			typeutil.IsMethod(fn, validatorPath, "Validate", "RegisterValidationCtx") ||
-			typeutil.IsMethod(fn, validatorPath, "Validate", "RegisterAlias")) {
-			continue
-		}
-		if tv := pass.TypesInfo.Types[call.Args[0]]; tv.Value != nil && tv.Value.Kind() == constant.String {
-			names[constant.StringVal(tv.Value)] = true
+	for _, file := range pass.Files {
+		for n := range ast.Preorder(file) {
+			call, ok := n.(*ast.CallExpr)
+			if !ok || len(call.Args) == 0 {
+				continue
+			}
+			fn := typeutil.CalleeFunc(pass.TypesInfo, call)
+			if !typeutil.IsMethod(fn, validatorPath, "Validate", "RegisterValidation") &&
+				!typeutil.IsMethod(fn, validatorPath, "Validate", "RegisterValidationCtx") &&
+				!typeutil.IsMethod(fn, validatorPath, "Validate", "RegisterAlias") {
+				continue
+			}
+			if tv := pass.TypesInfo.Types[call.Args[0]]; tv.Value != nil && tv.Value.Kind() == constant.String {
+				names[constant.StringVal(tv.Value)] = true
+			}
 		}
 	}
 

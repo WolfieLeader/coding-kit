@@ -12,8 +12,8 @@ import (
 // postgresImages are the PostgreSQL releases the templates run on, pinned by
 // the digest of the image index (docker buildx imagetools inspect, 2026-12-15).
 var postgresImages = map[string]string{
-	"18": "postgres:18.7-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58",
-	"19": "postgres:19.0-alpine@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89",
+	"18": "postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5",
+	"19": "postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8",
 }
 
 // templateSchema is a project the templates pass on: a runtime role that
@@ -178,11 +178,113 @@ func TestTemplates(t *testing.T) {
 					"ALTER ROLE app SET TimeZone = 'Europe/Paris'", "ALTER ROLE app SET TimeZone = 'UTC'", "the session time zone is Europe/Paris",
 				},
 				{
+					"utc.sql", "app", nil, "",
+					"CREATE TABLE shop.spans (during tsrange)", "DROP TABLE shop.spans", "timestamp without time zone: shop.spans.during",
+				},
+				{
+					"utc.sql", "app", nil, "",
+					"CREATE TABLE shop.mspans (during tsmultirange)", "DROP TABLE shop.mspans", "timestamp without time zone: shop.mspans.during",
+				},
+				{
+					"utc.sql", "app", nil, "",
+					"CREATE TYPE shop.event_stamp AS (at timestamp)", "DROP TYPE shop.event_stamp", "timestamp without time zone: shop.event_stamp.at",
+				},
+				{
+					"utc.sql", "app", nil, "",
+					"CREATE DOMAIN shop.ts1 AS timestamp; CREATE DOMAIN shop.ts2 AS shop.ts1; CREATE TABLE shop.doms (at shop.ts2)",
+					"DROP TABLE shop.doms; DROP DOMAIN shop.ts2; DROP DOMAIN shop.ts1",
+					"timestamp without time zone: shop.doms.at",
+				},
+				{
+					"roles.sql", "postgres",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"BEGIN;\n" +
+						"GRANT TEMPORARY ON DATABASE app TO app;\n" +
+						"SET LOCAL ROLE app;\n" +
+						"CREATE TEMP TABLE scratch (id bigint);\n" +
+						"RESET ROLE;\n" +
+						"DO $$ DECLARE p text[]; BEGIN p := pg_temp.kit_role_problems('app'); ASSERT cardinality(p) = 0, 'temp table false positive: ' || array_to_string(p, '; '); END $$;\n" +
+						"ROLLBACK;\n",
+					"SELECT 1", "SELECT 1",
+					"",
+				},
+				{
 					"roles.sql", "postgres",
 					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
 					"",
 					"GRANT TRUNCATE ON shop.orders TO app", "REVOKE TRUNCATE ON shop.orders FROM app",
 					"TRUNCATE on shop.orders",
+				},
+				{
+					"roles.sql", "postgres",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"",
+					"CREATE ROLE sneaky; GRANT TRUNCATE ON shop.orders TO sneaky; GRANT sneaky TO app WITH INHERIT FALSE, SET TRUE",
+					"REVOKE TRUNCATE ON shop.orders FROM sneaky; DROP ROLE sneaky",
+					"TRUNCATE on shop.orders",
+				},
+				{
+					"roles.sql", "postgres",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"",
+					"CREATE ROLE sneaky; GRANT CREATE ON SCHEMA shop TO sneaky; GRANT sneaky TO app WITH INHERIT FALSE, SET TRUE",
+					"REVOKE CREATE ON SCHEMA shop FROM sneaky; DROP ROLE sneaky",
+					"CREATE on schema shop",
+				},
+				{
+					"roles.sql", "postgres",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"",
+					"CREATE ROLE sneaky; GRANT CREATE ON SCHEMA shop TO sneaky; GRANT sneaky TO app WITH ADMIN TRUE, INHERIT FALSE, SET FALSE",
+					"REVOKE CREATE ON SCHEMA shop FROM sneaky; DROP ROLE sneaky",
+					"CREATE on schema shop",
+				},
+				{
+					"roles.sql", "postgres",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"BEGIN;\n" +
+						"CREATE ROLE unused; GRANT TRUNCATE, REFERENCES, TRIGGER, MAINTAIN ON shop.orders TO unused;\n" +
+						"GRANT CREATE ON SCHEMA shop TO unused; GRANT CREATE ON DATABASE app TO unused;\n" +
+						"GRANT unused TO app WITH INHERIT FALSE, SET FALSE;\n" +
+						"DO $$ DECLARE p text[]; BEGIN p := pg_temp.kit_role_problems('app'); ASSERT cardinality(p) = 0, 'a role it cannot use: ' || array_to_string(p, '; '); END $$;\n" +
+						"ROLLBACK;\n",
+					"SELECT 1", "SELECT 1",
+					"",
+				},
+				{
+					"roles.sql", "postgres",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"",
+					"GRANT pg_monitor TO app", "REVOKE pg_monitor FROM app",
+					"member of pg_monitor",
+				},
+				{
+					"roles.sql", "postgres",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"",
+					"GRANT pg_read_all_stats TO app", "REVOKE pg_read_all_stats FROM app",
+					"member of pg_read_all_stats",
+				},
+				{
+					"roles.sql", "postgres",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"",
+					"GRANT pg_create_subscription TO app", "REVOKE pg_create_subscription FROM app",
+					"member of pg_create_subscription",
+				},
+				{
+					"roles.sql", "postgres",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"",
+					"GRANT pg_signal_backend TO app", "REVOKE pg_signal_backend FROM app",
+					"member of pg_signal_backend",
+				},
+				{
+					"roles.sql", "postgres",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"",
+					"GRANT pg_checkpoint TO app", "REVOKE pg_checkpoint FROM app",
+					"member of pg_checkpoint",
 				},
 				{
 					"roles.sql", "postgres",
@@ -246,6 +348,28 @@ func TestTemplates(t *testing.T) {
 					"",
 					"ALTER FUNCTION shop.latest() RESET search_path", "ALTER FUNCTION shop.latest() SET search_path = ''",
 					"SECURITY DEFINER with no fixed search_path: shop.latest()",
+				},
+				{
+					"roles.sql", "postgres",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"",
+					"ALTER FUNCTION shop.latest() SET search_path = pg_temp, shop", "ALTER FUNCTION shop.latest() SET search_path = ''",
+					"SECURITY DEFINER with no fixed search_path: shop.latest()",
+				},
+				{
+					"roles.sql", "postgres",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"",
+					"ALTER FUNCTION shop.latest() SET SCHEMA 'shop'", "ALTER FUNCTION shop.latest() SET search_path = ''",
+					"SECURITY DEFINER with no fixed search_path: shop.latest()",
+				},
+				{
+					"roles.sql", "postgres",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"",
+					"CREATE DOMAIN shop.pos_int AS int; ALTER DOMAIN shop.pos_int ADD CONSTRAINT pos CHECK (VALUE > 0) NOT VALID",
+					"DROP DOMAIN shop.pos_int",
+					"constraints left NOT VALID: pos on shop.pos_int",
 				},
 				{
 					"roles.sql", "postgres",
@@ -325,6 +449,26 @@ func TestTemplates(t *testing.T) {
 				},
 				{
 					"query-plans.sql", "postgres", nil,
+					"SET ROLE app;\nSELECT pg_temp.kit_check_plan('SELECT account_id FROM shop.orders WHERE account_id + 0 = $1', 'orders_account_idx');\n",
+					"SELECT 1", "SELECT 1",
+					"is not served by orders_account_idx",
+				},
+				{
+					"query-plans.sql", "postgres", nil,
+					"BEGIN;\n" +
+						"CREATE TABLE shop.part_orders (id bigint, account_id bigint NOT NULL) PARTITION BY LIST (account_id);\n" +
+						"CREATE TABLE shop.part_orders_1 PARTITION OF shop.part_orders FOR VALUES IN (1);\n" +
+						"CREATE INDEX part_orders_id_idx ON shop.part_orders (id);\n" +
+						"GRANT SELECT ON shop.part_orders TO app;\n" +
+						"SET LOCAL ROLE app;\n" +
+						"SELECT pg_temp.kit_check_plan('SELECT id FROM shop.part_orders WHERE id = $1', 'part_orders_id_idx');\n" +
+						"SELECT pg_temp.kit_check_plan('SELECT account_id FROM shop.orders WHERE account_id + 0 = $1', 'orders_account_idx', allow_full_index => true);\n" +
+						"ROLLBACK;\n",
+					"SELECT 1", "SELECT 1",
+					"",
+				},
+				{
+					"query-plans.sql", "postgres", nil,
 					"SET ROLE app;\nSET app.account_id = 1;\nSELECT pg_temp.kit_check_plan('SELECT id FROM billing.invoices ORDER BY id LIMIT 20', 'invoices_account_idx');\n",
 					"DROP POLICY own_account ON billing.invoices; CREATE POLICY own_account ON billing.invoices USING (note = current_setting('app.account_id'))", "DROP POLICY own_account ON billing.invoices; CREATE POLICY own_account ON billing.invoices USING (account_id = (SELECT current_setting('app.account_id')::bigint))",
 					"is not served by invoices_account_idx",
@@ -343,6 +487,43 @@ func TestTemplates(t *testing.T) {
 					"ALTER DATABASE app SET jit = on; ALTER DATABASE app SET jit_above_cost = 0", "ALTER DATABASE app RESET jit; ALTER DATABASE app RESET jit_above_cost",
 					"functions with JIT, want none",
 				},
+				{
+					"query-plans-cost.sql", "postgres",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"BEGIN;\n" +
+						"CREATE TABLE billing.part_inv (id bigint NOT NULL, account_id bigint NOT NULL) PARTITION BY RANGE (id);\n" +
+						"CREATE TABLE billing.part_inv_1 PARTITION OF billing.part_inv FOR VALUES FROM (1) TO (100000);\n" +
+						"INSERT INTO billing.part_inv SELECT g, 1 FROM generate_series(1, 5000) AS g;\n" +
+						"ANALYZE billing.part_inv;\n" +
+						"SELECT pg_temp.kit_stale_statistics('billing', 'part_inv', 'account_id');\n" +
+						"DO $$ BEGIN ASSERT (SELECT n_distinct FROM pg_stats WHERE schemaname = 'billing' AND tablename = 'part_inv' AND attname = 'account_id' AND inherited) = -1, 'parent stats not stale'; " +
+						"ASSERT (SELECT n_distinct FROM pg_stats WHERE schemaname = 'billing' AND tablename = 'part_inv_1' AND attname = 'account_id' AND NOT inherited) = -1, 'partition stats not stale'; END $$;\n" +
+						"ROLLBACK;\n",
+					"SELECT 1", "SELECT 1",
+					"",
+				},
+				{
+					"query-plans-cost.sql", "postgres",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"BEGIN;\n" +
+						"SET LOCAL ROLE app;\nSET LOCAL work_mem = '64kB';\n" +
+						"SELECT pg_temp.kit_check_cost('SELECT g, repeat(''x'', 200) AS pad FROM generate_series(1, 5000) AS g ORDER BY pad DESC', max_rows => NULL, max_pages => 10, max_underestimate => NULL);\n" +
+						"ROLLBACK;\n",
+					"SELECT 1", "SELECT 1",
+					"pages, want at most 10",
+				},
+				{
+					"query-plans-cost.sql", "postgres",
+					[]string{"PGOPTIONS=-c kit.runtime_role=app"},
+					"BEGIN;\n" +
+						"CREATE TEMP TABLE kit_local_pages AS SELECT g AS id, repeat('x', 500) AS body FROM generate_series(1, 2000) AS g;\n" +
+						"GRANT SELECT ON kit_local_pages TO app;\n" +
+						"SET LOCAL ROLE app;\n" +
+						"SELECT pg_temp.kit_check_cost('SELECT count(*) FROM kit_local_pages', max_rows => NULL, max_pages => 10, max_underestimate => NULL);\n" +
+						"ROLLBACK;\n",
+					"SELECT 1", "SELECT 1",
+					"pages, want at most 10",
+				},
 			} {
 				data, err := os.ReadFile(filepath.Join("templates", tt.template))
 				if err != nil {
@@ -351,7 +532,16 @@ func TestTemplates(t *testing.T) {
 
 				script := string(data) + tt.add
 
+				if tt.breakIt == "SELECT 1" && tt.want != "" {
+					if out, err := db.psql(t, tt.user, tt.env, script); err == nil || !strings.Contains(out, tt.want) || !strings.Contains(out, "KIT01") {
+						t.Errorf("%s: %v, want KIT01 with %q\n%s", tt.template, err, tt.want, out)
+					}
+					continue
+				}
 				db.run(t, tt.user, tt.env, script)
+				if tt.want == "" {
+					continue
+				}
 				db.run(t, "postgres", nil, tt.breakIt)
 
 				if out, err := db.psql(t, tt.user, tt.env, script); err == nil || !strings.Contains(out, tt.want) || !strings.Contains(out, "KIT01") {
@@ -518,6 +708,45 @@ func TestRlsTemplate(t *testing.T) {
 					"DROP TABLE shop.events", "not enabled on shop.events_1",
 				},
 				{
+					"a partition with RLS enabled but direct leaky policy", "",
+					"CREATE TABLE shop.events (tenant_id bigint) PARTITION BY LIST (tenant_id); CREATE TABLE shop.events_1 PARTITION OF shop.events FOR VALUES IN (1);" +
+						"INSERT INTO shop.events VALUES (1);" +
+						"ALTER TABLE shop.events ENABLE ROW LEVEL SECURITY; ALTER TABLE shop.events FORCE ROW LEVEL SECURITY;" +
+						"ALTER TABLE shop.events_1 ENABLE ROW LEVEL SECURITY; ALTER TABLE shop.events_1 FORCE ROW LEVEL SECURITY;" +
+						"CREATE POLICY tenant ON shop.events USING (tenant_id = current_setting('app.tenant_id')::bigint);" +
+						"CREATE POLICY wide ON shop.events_1 FOR SELECT USING (true);" +
+						"GRANT SELECT, UPDATE, DELETE ON shop.events, shop.events_1 TO app_user",
+					"DROP TABLE shop.events", "reads the rows of tenant 1 in shop.events_1",
+				},
+				{
+					"a policy that lets an empty setting delete", "",
+					"DROP POLICY tenant ON shop.orders; CREATE POLICY own_r ON shop.orders FOR SELECT USING (tenant_id::text = current_setting('app.tenant_id', true));" +
+						"CREATE POLICY del_empty ON shop.orders FOR DELETE USING (current_setting('app.tenant_id', true) IN ('', tenant_id::text))",
+					"DROP POLICY own_r ON shop.orders; DROP POLICY del_empty ON shop.orders; " + restore,
+					"a session with an empty app.tenant_id deletes the rows of shop.orders",
+				},
+				{
+					"a policy that lets an empty setting update", "",
+					"DROP POLICY tenant ON shop.orders; CREATE POLICY own_r ON shop.orders FOR SELECT USING (tenant_id::text = current_setting('app.tenant_id', true));" +
+						"CREATE POLICY upd_empty ON shop.orders FOR UPDATE USING (current_setting('app.tenant_id', true) IN ('', tenant_id::text))",
+					"DROP POLICY own_r ON shop.orders; DROP POLICY upd_empty ON shop.orders; " + restore,
+					"a session with an empty app.tenant_id updates the rows of shop.orders",
+				},
+				{
+					"a policy that lets no setting delete", "",
+					"DROP POLICY tenant ON shop.orders; CREATE POLICY own_r ON shop.orders FOR SELECT USING (tenant_id::text = current_setting('app.tenant_id', true));" +
+						"CREATE POLICY del_null ON shop.orders FOR DELETE USING (coalesce(current_setting('app.tenant_id', true), tenant_id::text) = tenant_id::text)",
+					"DROP POLICY own_r ON shop.orders; DROP POLICY del_null ON shop.orders; " + restore,
+					"a session with no app.tenant_id deletes the rows of shop.orders",
+				},
+				{
+					"a policy that lets no setting update", "",
+					"DROP POLICY tenant ON shop.orders; CREATE POLICY own_r ON shop.orders FOR SELECT USING (tenant_id::text = current_setting('app.tenant_id', true));" +
+						"CREATE POLICY upd_null ON shop.orders FOR UPDATE USING (coalesce(current_setting('app.tenant_id', true), tenant_id::text) = tenant_id::text)",
+					"DROP POLICY own_r ON shop.orders; DROP POLICY upd_null ON shop.orders; " + restore,
+					"a session with no app.tenant_id updates the rows of shop.orders",
+				},
+				{
 					"a second policy that lets everyone read", "",
 					"CREATE POLICY wide ON shop.orders FOR SELECT USING (true)", restore, "reads the rows of tenant 1 in shop.orders",
 				},
@@ -537,6 +766,16 @@ func TestRlsTemplate(t *testing.T) {
 					"a policy that lets a tenant write another one's rows", "",
 					"DROP POLICY tenant ON shop.orders; CREATE POLICY tenant ON shop.orders USING (" + owned + ") WITH CHECK (true)",
 					restore, "gives its rows in shop.orders to another tenant",
+				},
+				{
+					"a policy that lets a tenant take the rows of a partitioned table, where it has no partition", "",
+					"CREATE TABLE shop.parted (id bigint, tenant_id bigint NOT NULL) PARTITION BY LIST (tenant_id); CREATE TABLE shop.parted_1 PARTITION OF shop.parted FOR VALUES IN (1);" +
+						"INSERT INTO shop.parted VALUES (1, 1);" +
+						"ALTER TABLE shop.parted ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY; ALTER TABLE shop.parted_1 ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;" +
+						"CREATE POLICY own_r ON shop.parted FOR SELECT USING (" + owned + ");" +
+						"CREATE POLICY wide ON shop.parted FOR UPDATE USING (true) WITH CHECK (true);" +
+						"GRANT SELECT, UPDATE ON shop.parted TO app_user",
+					"DROP TABLE shop.parted", "tenant 99 updates rows that are not its own in shop.parted",
 				},
 				{
 					"a table that the role reads some columns of", "",
@@ -600,6 +839,48 @@ func TestRlsTemplate(t *testing.T) {
 
 			if out, err := db.psql(t, "app_user", []string{options}, string(data)); err == nil || !strings.Contains(out, "run it as a superuser") {
 				t.Errorf("as the application's role: %v, want KIT01\n%s", err, out)
+			}
+
+			// Secure PARTITION BY LIST with no partition for tenant_b must pass (no 23514 false positive),
+			// and whitespace in kit.tenant_schemas must be trimmed cleanly.
+			db.run(t, "postgres", nil,
+				"CREATE TABLE shop.list_events (id bigint, tenant_id bigint NOT NULL) PARTITION BY LIST (tenant_id);"+
+					"CREATE TABLE shop.list_events_1 PARTITION OF shop.list_events FOR VALUES IN (1);"+
+					"INSERT INTO shop.list_events VALUES (1, 1);"+
+					"ALTER TABLE shop.list_events ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;"+
+					"ALTER TABLE shop.list_events_1 ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;"+
+					"CREATE POLICY tenant ON shop.list_events USING (tenant_id = current_setting('app.tenant_id')::bigint);"+
+					"GRANT SELECT, INSERT, UPDATE, DELETE ON shop.list_events TO app_user")
+			db.run(t, "postgres", []string{`PGOPTIONS=-c kit.runtime_role=app_user -c kit.tenant_schemas=shop,\ shop -c kit.tenant_a=1 -c kit.tenant_b=99`}, string(data))
+			db.run(t, "postgres", nil, "DROP TABLE shop.list_events")
+
+			// So must partitions that the role may write by name: PostgreSQL refuses a row that leaves one.
+			for _, parted := range []string{
+				"PARTITION BY LIST (tenant_id); CREATE TABLE shop.parted_1 PARTITION OF shop.parted FOR VALUES IN (1); CREATE TABLE shop.parted_2 PARTITION OF shop.parted DEFAULT;",
+				"PARTITION BY HASH (tenant_id); CREATE TABLE shop.parted_1 PARTITION OF shop.parted FOR VALUES WITH (MODULUS 2, REMAINDER 0); CREATE TABLE shop.parted_2 PARTITION OF shop.parted FOR VALUES WITH (MODULUS 2, REMAINDER 1);",
+			} {
+				db.run(t, "postgres", nil, "CREATE TABLE shop.parted (id bigint, tenant_id bigint NOT NULL) "+parted+"INSERT INTO shop.parted VALUES (1, 1);")
+				for _, table := range []string{"parted", "parted_1", "parted_2"} {
+					db.run(t, "postgres", nil, "ALTER TABLE shop."+table+" ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY; CREATE POLICY tenant ON shop."+table+" USING ("+owned+");"+
+						"GRANT SELECT, INSERT, UPDATE, DELETE ON shop."+table+" TO app_user")
+				}
+				db.run(t, "postgres", []string{options}, string(data))
+
+				// A leak through each of them still fails.
+				for _, table := range []string{"parted", "parted_1"} {
+					db.run(t, "postgres", nil, "CREATE POLICY wide ON shop."+table+" FOR UPDATE USING (true) WITH CHECK (true)")
+					want := "tenant 99 updates rows that are not its own in shop." + table
+					if strings.Contains(parted, "HASH") && table == "parted_1" {
+						// Tenant 1's row is in one of the two.
+						want = "tenant 99 updates rows that are not its own in shop.parted_"
+						db.run(t, "postgres", nil, "CREATE POLICY wide ON shop.parted_2 FOR UPDATE USING (true) WITH CHECK (true)")
+					}
+					if out, err := db.psql(t, "postgres", []string{options}, string(data)); err == nil || !strings.Contains(out, want) || !strings.Contains(out, "KIT01") {
+						t.Errorf("an open policy on shop.%s: %v, want KIT01 with %q\n%s", table, err, want, out)
+					}
+					db.run(t, "postgres", nil, "DROP POLICY wide ON shop."+table)
+				}
+				db.run(t, "postgres", nil, "DROP TABLE shop.parted")
 			}
 
 			// Every write it tried is gone.
@@ -679,6 +960,15 @@ func TestIndexesTemplate(t *testing.T) {
 				{"the same expression", "CREATE INDEX extra ON shop.orders (lower(status))", "", "shop.extra and shop.orders_status_lower_idx on shop.orders are the same index"},
 				{"the same predicate", "CREATE INDEX extra ON shop.orders (at) WHERE status = 'open'", "", "shop.extra and shop.orders_at_open_idx on shop.orders are the same index"},
 				{"the same access method", "CREATE INDEX extra ON shop.orders USING brin (at)", "", "shop.extra and shop.orders_at_brin on shop.orders are the same index"},
+				{"a BRIN index with other ranges", "CREATE INDEX extra ON shop.orders USING brin (at) WITH (pages_per_range = 8, autosummarize = on)", "", "shop.extra and shop.orders_at_brin on shop.orders are the same index"},
+				{"a GIN index that writes otherwise", "CREATE INDEX extra1 ON shop.orders USING gin (to_tsvector('simple', status)); CREATE INDEX extra2 ON shop.orders USING gin (to_tsvector('simple', status)) WITH (fastupdate = off, gin_pending_list_limit = 128)", "", "shop.extra1 and shop.extra2 on shop.orders are the same index"},
+				{"a GiST index that was built otherwise", "CREATE INDEX extra1 ON shop.orders USING gist (span); CREATE INDEX extra2 ON shop.orders USING gist (span) WITH (buffering = off)", "", "shop.extra1 and shop.extra2 on shop.orders are the same index"},
+				{"an extension's options", "CREATE EXTENSION bloom SCHEMA shop; CREATE INDEX extra1 ON shop.orders USING bloom (status) WITH (length = 80); CREATE INDEX extra2 ON shop.orders USING bloom (status) WITH (length = 160)", "", ""},
+				{"same AM reloptions", "CREATE INDEX extra1 ON shop.orders USING brin (account_id) WITH (pages_per_range = 8); CREATE INDEX extra2 ON shop.orders USING brin (account_id) WITH (pages_per_range = 8)", "", "shop.extra1 and shop.extra2 on shop.orders are the same index"},
+				{"different opclass attoptions", "CREATE INDEX extra1 ON shop.orders USING brin (at timestamptz_minmax_multi_ops(values_per_range = 8)); CREATE INDEX extra2 ON shop.orders USING brin (at timestamptz_minmax_multi_ops(values_per_range = 64))", "", ""},
+				{"same opclass attoptions", "CREATE INDEX extra1 ON shop.orders USING brin (at timestamptz_minmax_multi_ops(values_per_range = 8)); CREATE INDEX extra2 ON shop.orders USING brin (at timestamptz_minmax_multi_ops(values_per_range = 8))", "", "shop.extra1 and shop.extra2 on shop.orders are the same index"},
+				{"the same column, packed otherwise", "CREATE INDEX extra ON shop.orders (at) WITH (fillfactor = 70)", "", "shop.extra and shop.orders_at_idx on shop.orders are the same index"},
+				{"the same column, packed in two ways", "CREATE INDEX extra1 ON shop.orders (at, id) WITH (fillfactor = 70); CREATE INDEX extra2 ON shop.orders (at, id) WITH (deduplicate_items = off, fillfactor = 80)", "", "shop.extra1 and shop.extra2 on shop.orders are the same index"},
 				{"a plain index beside a unique one", "CREATE INDEX extra ON shop.no_key (id)", "", "shop.extra and shop.no_key_id_key on shop.no_key are the same index"},
 				{
 					"an index of a partitioned table, once", "CREATE INDEX extra ON shop.events (at)", "",
@@ -712,6 +1002,60 @@ func TestIndexesTemplate(t *testing.T) {
 				if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(out, "ERROR:  KIT01: "+tt.want+"\n")) {
 					t.Errorf("%s: %v, want %q\n%s", tt.name, err, tt.want, out)
 				}
+			}
+		})
+	}
+}
+
+// TestDrizzleDriftCatalog runs the CATALOG query from drizzle-schema-drift.test.ts
+// on PostgreSQL 18 and 19 to verify it detects sequences and unvalidated NOT NULL constraints.
+func TestDrizzleDriftCatalog(t *testing.T) {
+	t.Parallel()
+
+	if os.Getenv("KIT_POSTGRES") == "" {
+		t.Skip("set KIT_POSTGRES=1 to run the template on PostgreSQL 18 and 19 in docker")
+	}
+
+	raw, err := os.ReadFile(filepath.Join("templates", "drizzle-schema-drift.test.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	src := string(raw)
+	_, rest, ok := strings.Cut(src, "const CATALOG = `\n")
+	if !ok {
+		t.Fatal("CATALOG query not found in drizzle-schema-drift.test.ts")
+	}
+
+	catalogSQL, _, ok := strings.Cut(rest, "`;")
+	if !ok {
+		t.Fatal("unterminated CATALOG query in drizzle-schema-drift.test.ts")
+	}
+
+	catalogSQL = strings.ReplaceAll(catalogSQL, "${SCHEMAS.join(\",\")}", "public")
+
+	for major, image := range postgresImages {
+		t.Run("PostgreSQL "+major, func(t *testing.T) {
+			t.Parallel()
+
+			db := startPostgres(t, image)
+			query := func(changes string) string {
+				out, err := db.psql(t, "postgres", nil, "BEGIN;\nSET LOCAL search_path = '';\n"+changes+"\n"+catalogSQL+"\nROLLBACK;\n")
+				if err != nil {
+					t.Fatalf("catalog query failed: %v\n%s", err, out)
+				}
+				return strings.TrimSpace(out)
+			}
+
+			const base = "CREATE TABLE public.kit_planted (id bigint, note text);"
+			if query(base) == query(base+"\nCREATE SEQUENCE public.kit_planted_seq INCREMENT BY 2;") {
+				t.Errorf("CATALOG missed CREATE SEQUENCE")
+			}
+
+			validated := query(base + "\nALTER TABLE public.kit_planted ALTER COLUMN note SET NOT NULL;")
+			notValid := query(base + "\nALTER TABLE public.kit_planted ADD CONSTRAINT note_nn NOT NULL note NOT VALID;")
+			if validated == notValid {
+				t.Errorf("CATALOG missed unvalidated NOT NULL constraint against validated one")
 			}
 		})
 	}

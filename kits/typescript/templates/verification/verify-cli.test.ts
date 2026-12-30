@@ -1,4 +1,5 @@
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -6,6 +7,36 @@ import { describe, expect, it } from "vitest";
 
 import type { FeatureSpec } from "./feature-map.ts";
 import { comparisonVerdict, runVerification } from "./verify-cli.ts";
+
+type End = (status: number, headers: Readonly<Record<string, string>>, body: string) => void;
+
+/** Runs one HTTP probe of `/` that expects 200, against a server that answers as given. */
+async function probe(answer: (url: string | undefined, end: End) => void) {
+  const asked: (string | undefined)[] = [];
+  const server = createServer(({ url }, response) => {
+    asked.push(url);
+    answer(url, (status, headers, body) => response.writeHead(status, headers).end(body));
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const outDir = mkdtempSync(join(tmpdir(), "coding-kit-vcli-http-"));
+  try {
+    const address = server.address();
+    const port = typeof address === "object" ? address?.port : undefined;
+    const http = { kind: "http", name: "home", method: "GET", path: "/", expectStatus: 200 } as const;
+    const { results } = await runVerification({
+      features: [{ id: "http", title: "HTTP", owner: "web", routes: ["/"], probes: [http], artifacts: [] }],
+      baseUrl: `http://127.0.0.1:${String(port)}`,
+      outDir,
+    });
+    return { asked, status: results[0]?.status, saved: readFileSync(join(outDir, "http", "home.json"), "utf8") };
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    rmSync(outDir, { recursive: true, force: true });
+  }
+}
 
 describe("runVerification", () => {
   it("marks dry-run probes as skipped (0 passed) and writes dry-run-summary.json separately", async () => {
@@ -114,6 +145,27 @@ describe("runVerification", () => {
     '{"password":"SECRET123',
     JSON.stringify({ body: JSON.stringify({ password: "SECRET123" }) }),
     "api_key='SECRET123 x'",
+    "Cookie: theme=dark; sid=SECRET123",
+    "Set-Cookie: sid=abc; Path=/; note=SECRET123",
+    '{"cookie":"theme=dark; sid=SECRET123"}',
+    "{ cookie: 'theme=dark; sid=SECRET123' }",
+    "session_id=SECRET123",
+    "sessionId: SECRET123",
+    "jwt=SECRET123",
+    "passwd=SECRET123",
+    "passphrase: SECRET123",
+    '{"secretKey":"SECRET123"}',
+    "AWS_SECRET_ACCESS_KEY=SECRET123",
+    "SECRET_KEY_BASE=SECRET123",
+    '{"accessKey":"SECRET123"}',
+    // A JWT with no name beside it.
+    `signed in as ${["eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiJTRUNSRVQxMjMifQ", "SECRET123"].join(".")}`,
+    '{"credentials":"SECRET123"}',
+    '{"private_key":"-----BEGIN\\nSECRET123"}',
+    // A quote inside the value, at the first and at the second level of JSON.
+    JSON.stringify({ password: 'a\\"SECRET123' }),
+    JSON.stringify({ body: JSON.stringify({ password: 'a"SECRET123' }) }),
+    JSON.stringify({ body: JSON.stringify({ password: 'a\\"SECRET123' }) }),
   ])("keeps the secret out of the saved output: %s", async (line) => {
     const outDir = mkdtempSync(join(tmpdir(), "coding-kit-vcli-secret-"));
     try {
@@ -131,6 +183,37 @@ describe("runVerification", () => {
     } finally {
       rmSync(outDir, { recursive: true, force: true });
     }
+  });
+
+  it.each(["eyJ", "eyJa.", "secret_access_", "secret_key_", 'password="', "\\", "cookie", "passphrase "])(
+    "redacts a long hostile text at once: %s",
+    async (part) => {
+      const text = `${part.repeat(64_000 / part.length)}\npassword=SECRET123`;
+      const { saved } = await probe((_url, end) => end(200, {}, text));
+      expect(saved).toContain("[REDACTED]");
+      expect(saved).not.toContain("SECRET123");
+    },
+    2_000,
+  );
+
+  it("keeps the field after a secret that ends in a backslash", async () => {
+    const body = JSON.stringify({ password: "SECRET123\\", next: "kept" });
+    for (const [sent, kept] of [
+      [body, '{"password":[REDACTED],"next":"kept"}'],
+      [JSON.stringify({ body }), String.raw`{"body":"{\"password\":[REDACTED],\"next\":\"kept\"}"}`],
+    ] as const) {
+      const { saved } = await probe((_url, end) => end(200, {}, sent));
+      expect(JSON.parse(saved)).toMatchObject({ body: kept });
+    }
+  });
+
+  it("doesn't follow a redirect, which would take the headers along", async () => {
+    const { asked, status, saved } = await probe((url, end) =>
+      url === "/" ? end(302, { location: "/leak" }, "") : end(200, {}, "followed"),
+    );
+    expect(asked).toStrictEqual(["/"]);
+    expect(status).toBe("failed");
+    expect(JSON.parse(saved)).toMatchObject({ status: 302 });
   });
 
   it("reports a command that can't start as a failed probe", async () => {

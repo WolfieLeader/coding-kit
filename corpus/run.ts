@@ -53,13 +53,12 @@ function add(places: Places, rule: string, place: string): void {
 
 async function runTypeScript(repos: readonly TypeScriptRepo[]): Promise<Places> {
   const places: Places = new Map(Object.keys(plugin.rules).map((rule) => [rule, new Set()]));
-  pruneCache();
   // Oxlint runs these rules on one thread, so the repositories go side by side.
   await Promise.all(
-    repos.map(async ({ config, ...repo }) => {
+    repos.map(async ({ config, exclude = [], ...repo }) => {
       const dir = await checkout(repo);
-      await checkFiles(repo, dir, ["."], TYPESCRIPT_FILES);
-      for (const { rule, file, line, column } of await lintTypeScript(dir, config))
+      await checkFiles(repo, dir, ["."], TYPESCRIPT_FILES, exclude);
+      for (const { rule, file, line, column } of await lintTypeScript(dir, config, { exclude }))
         add(places, rule, `${repo.repo}/${file}:${String(line)}:${String(column)}`);
     }),
   );
@@ -76,12 +75,13 @@ function isPlatformFile(file: string): boolean {
 
 async function runGo(repos: readonly GoRepo[]): Promise<Places> {
   const places: Places = new Map((await buildGo()).map((name) => [name, new Set()]));
-  // One at a time: the analyzers use every core, and up to 9 GB on the largest repository.
+  // One at a time: the analyzers use every core. The largest repository keeps 7 GB in use, and without a limit Go
+  // lets that grow to 16 GB before it collects, which is all that a runner of GitHub has.
   for (const { role, modules, ...repo } of repos) {
     const dir = await checkout(repo);
     await checkFiles(repo, dir, modules, [".go"]);
     for (const module of modules) {
-      const env = { CODING_KIT_ROLE: role, GOWORK: "off", GOFLAGS: "-mod=mod" };
+      const env = { CODING_KIT_ROLE: role, GOWORK: "off", GOFLAGS: "-mod=readonly", GOMEMLIMIT: "8GiB" };
       for (const { rule, file, line, column } of await lintGo(join(dir, module), env)) {
         if (isPlatformFile(join(dir, module, file))) continue;
         add(places, rule, `${repo.repo}/${join(module, file)}:${String(line)}:${String(column)}`);
@@ -150,6 +150,7 @@ async function main(args: readonly string[]): Promise<void> {
   const record = new Map<Kit, Map<string, Reports>>(KITS.map((kit) => [kit, readKit(kit)]));
   let changed = false;
   let missed = 0;
+  pruneCache();
   const runs = await Promise.all(kits.map(async (kit) => ({ kit, places: await RUNNERS[kit]() })));
   for (const { kit, places } of runs) {
     const before = record.get(kit) ?? new Map<string, Reports>();

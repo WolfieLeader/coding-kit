@@ -2,7 +2,7 @@
 # Four follow a value from where it came in, through variables and functions, to the call that
 # misuses it. Two look at one call. Each is decided in kits/python/checks.yaml.
 #
-#   opengrep scan --config opengrep/request-input.yaml --no-rewrite-rule-ids --error .
+#   opengrep scan --config opengrep/request-input.yaml --enable-interfile --no-rewrite-rule-ids --error .
 #
 # `request-input.py` beside this file holds each rule's cases: `opengrep test` checks them.
 rules:
@@ -189,9 +189,14 @@ rules:
                     ...
                     return ...
                   ...
-              - pattern-inside: |
-                  if $X in $LIST:
-                    ...
+              # The lines under the `if`, and not those under its `else`.
+              - patterns:
+                  - pattern: |
+                      if $X in $LIST:
+                        ...
+                        $LINE
+                        ...
+                  - focus-metavariable: $LINE
           - metavariable-regex:
               metavariable: $LIST
               regex: ^(?:(?:\w+\.)*_?[A-Z][A-Z0-9_]*|(?:self\.)?_?(?:settings|config)\.\w+|(?:frozenset\(|set\()?[({\[]\s*["'][^+]*)$
@@ -202,9 +207,13 @@ rules:
       - pattern: psycopg.sql.Placeholder(...)
       - pattern: sqlalchemy.bindparam(...)
       - pattern: sqlalchemy.quoted_name(...)
-      - pattern: sqlalchemy.select(...)
-      - pattern: sqlalchemy.func.$NAME(...)
-      - patterns:
+      # The statement is clean, and a `text(f"...")` in it is still read (`exact`).
+      - exact: true
+        pattern: sqlalchemy.select(...)
+      - exact: true
+        pattern: sqlalchemy.func.$NAME(...)
+      - exact: true
+        patterns:
           - pattern: $STATEMENT.$PART(...)
           - metavariable-regex:
               metavariable: $PART
@@ -228,7 +237,11 @@ rules:
                       - pattern: $DB.executemany($QUERY, ...)
                       - pattern: $DB.executescript($QUERY, ...)
                       - pattern: $DB.exec_driver_sql($QUERY, ...)
-                      - pattern: $DB.execute(query=$QUERY, ...)
+                      - pattern: $DB.exec_driver_sql(..., statement=$QUERY, ...)
+                      - pattern: $DB.execute(..., query=$QUERY, ...)
+                      - pattern: $DB.execute(..., statement=$QUERY, ...)
+                      - pattern: $DB.executemany(..., query=$QUERY, ...)
+                      - pattern: $DB.executemany(..., statement=$QUERY, ...)
                   - metavariable-regex:
                       metavariable: $DB
                       regex: (?i)^(?!.*(?:executor|runner|command|cmd|workflow|tool|agent|ssh|shell|task|handler|plugin|client)(?:\(\))?$)
@@ -238,18 +251,26 @@ rules:
                       - pattern: $DB.copy($QUERY, ...)
                       - pattern: $DB.scalar($QUERY, ...)
                       - pattern: $DB.scalars($QUERY, ...)
+                      - pattern: $DB.stream(..., statement=$QUERY, ...)
+                      - pattern: $DB.scalar(..., statement=$QUERY, ...)
+                      - pattern: $DB.scalars(..., statement=$QUERY, ...)
                   - metavariable-regex:
                       metavariable: $DB
                       regex: (?i)(?:db|conn|connection|cur|cursor|session|tx)$
           # Opengrep doesn't look at a sink inside another one.
-          - pattern-not: $DB.$RUN(sqlalchemy.text(...), ...)
+          - pattern-not: $DB.$RUN(<... sqlalchemy.text(...) ...>, ...)
+          - pattern-not: $DB.$RUN(<... sqlalchemy.literal_column(...) ...>, ...)
+          - pattern-not: $DB.$RUN(..., statement=<... sqlalchemy.text(...) ...>, ...)
+          - pattern-not: $DB.$RUN(..., statement=<... sqlalchemy.literal_column(...) ...>, ...)
           - pattern-not: $DB.$RUN(psycopg.sql.SQL(...), ...)
           - focus-metavariable: $QUERY
       - requires: INPUT and BUILT
         patterns:
           - pattern-either:
               - pattern: sqlalchemy.text($QUERY, ...)
+              - pattern: sqlalchemy.text(..., text=$QUERY, ...)
               - pattern: sqlalchemy.literal_column($QUERY, ...)
+              - pattern: sqlalchemy.literal_column(..., text=$QUERY, ...)
               - pattern: psycopg.sql.SQL($QUERY)
           - focus-metavariable: $QUERY
 
@@ -307,6 +328,21 @@ rules:
                   - pattern-inside: "[... for $P in $FILES]"
               - pattern: $P.filename
               - *upload
+      # AnyIO starts a list as a program with its arguments, and hands a text to the shell. A list that
+      # becomes a text again, `" ".join(argv)`, is a script.
+      - label: ARGV
+        exact: true
+        pattern-either:
+          - pattern: "[...]"
+          - pattern: ($FIRST, ...)
+          - pattern: shlex.split(...)
+      - label: SCRIPT
+        requires: ARGV
+        pattern-either:
+          - pattern: '"...".join(...)'
+          - pattern: f"...{$X}..."
+          - pattern: $A % $B
+          - pattern: $A.format(...)
     pattern-sanitizers:
       - *number
       - *length
@@ -327,6 +363,23 @@ rules:
               # Paramiko and AsyncSSH: the server hands the text to the user's shell.
               - pattern: $SSH.exec_command($SCRIPT, ...)
               - patterns:
+                  - &remote
+                    pattern-either:
+                      - pattern: $SSH.run($SCRIPT, ...)
+                      - pattern: $SSH.run(..., command=$SCRIPT, ...)
+                      - pattern: $SSH.create_process($SCRIPT, ...)
+                      - pattern: $SSH.create_process(..., command=$SCRIPT, ...)
+                  - pattern-either:
+                      - pattern-inside: |
+                          async with asyncssh.connect(...) as $SSH:
+                            ...
+                      - pattern-inside: |
+                          async with await asyncssh.connect(...) as $SSH:
+                            ...
+                      - pattern-inside: |
+                          $SSH = await asyncssh.connect(...)
+                          ...
+              - patterns:
                   - pattern-either:
                       # The command itself, wherever it goes: into a variable, or to `args=`.
                       - pattern: "[..., $SHELL, $FLAG, $SCRIPT, ...]"
@@ -338,6 +391,23 @@ rules:
                   - metavariable-regex:
                       metavariable: $FLAG
                       regex: ^["'](?:-\w*c|/[cC]|-Command)["']$
+          - focus-metavariable: $SCRIPT
+      - requires: ((INPUT and BUILT) or REQUEST) and (SCRIPT or not ARGV)
+        patterns:
+          - pattern-either:
+              - pattern: anyio.run_process($SCRIPT, ...)
+              - pattern: anyio.run_process(..., command=$SCRIPT, ...)
+              - pattern: anyio.open_process($SCRIPT, ...)
+              - pattern: anyio.open_process(..., command=$SCRIPT, ...)
+          - focus-metavariable: $SCRIPT
+      - requires: *pasted
+        patterns:
+          - pattern-inside: |
+              def $F(..., $SSH: $T, ...): ...
+          - *remote
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?:\w+\.)*SSHClientConnection$
           - focus-metavariable: $SCRIPT
 
   - id: python-ssrf
@@ -394,28 +464,376 @@ rules:
       - pattern: urllib.parse.quote(..., safe="", ...)
       - pattern: urllib.parse.quote_plus(...)
       - pattern: urllib.parse.urlencode(...)
-      # Code that branches on the host checked it: on the parts, or on the text that they came from.
+      # Code that checks the host against our own non-empty allowlist or fixed host.
       - patterns:
-          - pattern-either:
-              - patterns:
-                  - pattern-inside: |
-                      if <... $PARTS.$HOST ...>: ...
-                      ...
-                  - pattern: $PARTS
-              - patterns:
-                  - pattern-either:
-                      - pattern-inside: |
-                          $PARTS = $PARSE($TEXT)
-                          ...
-                          if <... $PARTS.$HOST ...>: ...
-                          ...
-                      - pattern-inside: |
-                          if <... $PARSE($TEXT).$HOST ...>: ...
-                          ...
-                  - pattern: $TEXT
+          - &refused
+            pattern-either:
+              - pattern-inside: |
+                  if $COND:
+                    ...
+                    raise ...
+                  ...
+              - pattern-inside: |
+                  if $COND:
+                    ...
+                    return ...
+                  ...
+          - &part-out
+            metavariable-pattern:
+              metavariable: $COND
+              patterns:
+                - pattern-either:
+                    - pattern: <... $PARTS.$HOST not in $ALLOW ...>
+                    - pattern: <... $PARTS.$HOST != $ALLOW ...>
+                    - pattern: <... not ($PARTS.$HOST in $ALLOW) ...>
+                    - patterns:
+                        - pattern: <... not $PARTS.$HOST.endswith($ALLOW) ...>
+                        - &dotted-end
+                          # `evil-example.com` ends with `example.com`, and not with `.example.com`.
+                          metavariable-regex:
+                            metavariable: $ALLOW
+                            regex: ^(?:["']\.|[^"'({\[]|[({\[]\s*["']\.[^"']*["'](?:\s*,\s*["']\.[^"']*["'])*\s*,?\s*[)}\]]$)
+                - &ours
+                  metavariable-regex:
+                    metavariable: $ALLOW
+                    regex: ^(?:(?:\w+\.)*_?[A-Z][A-Z0-9_]*|(?:self\.)?_?(?:settings|config)\.\w+|["'][^"'\s]+["']|(?:frozenset\(|set\()?[({\[]\s*["'][^+]*)$
+                - &host-part
+                  metavariable-regex:
+                    metavariable: $HOST
+                    regex: ^(?:host|hostname|netloc)$
+          # `host not in HOSTS and not DEBUG` refuses nothing while DEBUG is on: each side must ask about the host.
+          - &parts-and
+            metavariable-pattern:
+              metavariable: $COND
+              patterns:
+                - pattern: $ALL
+                - pattern-not-inside:
+                    patterns:
+                      - pattern-either:
+                          - pattern: <... $SIDE and $OTHER ...>
+                          - pattern: <... $OTHER and $SIDE ...>
+                      - metavariable-pattern:
+                          metavariable: $SIDE
+                          patterns:
+                            - pattern-not-inside:
+                                patterns:
+                                  - pattern: <... $PARTS.$PART ...>
+                                  - metavariable-regex:
+                                      metavariable: $PART
+                                      regex: ^(?:host|hostname|netloc)$
+          # After `url = other` the check says nothing of `url`. `url = url.strip()` keeps its host.
+          - &parts-set-again
+            pattern-not-inside:
+              patterns:
+                - pattern-inside: |
+                    if $COND: ...
+                    ...
+                - pattern-either:
+                    - pattern: |
+                        $PARTS = $NEW
+                        ...
+                    - patterns:
+                        - pattern-inside: |
+                            if $COND: ...
+                            ...
+                        - pattern: |
+                            if $WHEN:
+                              ...
+                              $PARTS = $NEW
+                              ...
+                            ...
+                        - pattern-not: |
+                            if $COND: ...
+                            ...
+                - metavariable-pattern:
+                    metavariable: $NEW
+                    patterns:
+                      - pattern-not-inside: <... $PARTS ...>
+          - pattern: $PARTS
+      - patterns:
+          - &allowed
+            patterns:
+              - pattern: |
+                  if $COND:
+                    ...
+                    $LINE
+                    ...
+              - focus-metavariable: $LINE
+          - &part-in
+            metavariable-pattern:
+              metavariable: $COND
+              patterns:
+                - pattern-either:
+                    - pattern: <... $PARTS.$HOST in $ALLOW ...>
+                    - pattern: <... $PARTS.$HOST == $ALLOW ...>
+                    - patterns:
+                        - pattern: <... $PARTS.$HOST.endswith($ALLOW) ...>
+                        - *dotted-end
+                - pattern-not-inside: <... not ($PARTS.$HOST in $ALLOW) ...>
+                - pattern-not-inside: <... not ($PARTS.$HOST == $ALLOW) ...>
+                - pattern-not-inside: <... not $PARTS.$HOST.endswith($ALLOW) ...>
+                - *ours
+                - *host-part
+          # `host in HOSTS or DEBUG` lets any host in.
+          - &parts-or
+            metavariable-pattern:
+              metavariable: $COND
+              patterns:
+                - pattern: $ALL
+                - pattern-not-inside:
+                    patterns:
+                      - pattern-either:
+                          - pattern: <... $SIDE or $OTHER ...>
+                          - pattern: <... $OTHER or $SIDE ...>
+                      - metavariable-pattern:
+                          metavariable: $SIDE
+                          patterns:
+                            - pattern-not-inside:
+                                patterns:
+                                  - pattern: <... $PARTS.$PART ...>
+                                  - metavariable-regex:
+                                      metavariable: $PART
+                                      regex: ^(?:host|hostname|netloc)$
+          - *parts-set-again
+          - pattern: $PARTS
+      - patterns:
+          - pattern-inside: |
+              $PARTS = $PARSE($TEXT)
+              ...
+          - *refused
+          - *part-out
+          - *parts-and
+          - &text-set-again-parsed
+            pattern-not-inside:
+              patterns:
+                - pattern-inside: |
+                    $PARTS = $PARSE($TEXT)
+                    ...
+                - &text-reset
+                  pattern-either:
+                    - pattern: |
+                        $TEXT = $NEW
+                        ...
+                    - patterns:
+                        - pattern-inside: |
+                            if $COND: ...
+                            ...
+                        - pattern: |
+                            if $WHEN:
+                              ...
+                              $TEXT = $NEW
+                              ...
+                            ...
+                        - pattern-not: |
+                            if $COND: ...
+                            ...
+                - &new-text
+                  metavariable-pattern:
+                    metavariable: $NEW
+                    patterns:
+                      - pattern-not-inside: <... $TEXT ...>
+          - pattern: $TEXT
+      - patterns:
+          - pattern-inside: |
+              $PARTS = $PARSE($TEXT)
+              ...
+          - *allowed
+          - *part-in
+          - *parts-or
+          - *text-set-again-parsed
+          - pattern: $TEXT
+      - patterns:
+          - *refused
+          - &call-out
+            metavariable-pattern:
+              metavariable: $COND
+              patterns:
+                - pattern-either:
+                    - pattern: <... $PARSE($TEXT).$HOST not in $ALLOW ...>
+                    - pattern: <... $PARSE($TEXT).$HOST != $ALLOW ...>
+                    - pattern: <... not ($PARSE($TEXT).$HOST in $ALLOW) ...>
+                    - patterns:
+                        - pattern: <... not $PARSE($TEXT).$HOST.endswith($ALLOW) ...>
+                        - *dotted-end
+                - *ours
+                - *host-part
+          - &call-and
+            metavariable-pattern:
+              metavariable: $COND
+              patterns:
+                - pattern: $ALL
+                - pattern-not-inside:
+                    patterns:
+                      - pattern-either:
+                          - pattern: <... $SIDE and $OTHER ...>
+                          - pattern: <... $OTHER and $SIDE ...>
+                      - metavariable-pattern:
+                          metavariable: $SIDE
+                          patterns:
+                            - pattern-not-inside:
+                                patterns:
+                                  - pattern: <... $PARSE($TEXT).$PART ...>
+                                  - metavariable-regex:
+                                      metavariable: $PART
+                                      regex: ^(?:host|hostname|netloc)$
+          - &text-set-again
+            pattern-not-inside:
+              patterns:
+                - pattern-inside: |
+                    if $COND: ...
+                    ...
+                - *text-reset
+                - *new-text
+          - pattern: $TEXT
+      - patterns:
+          - *allowed
+          - &call-in
+            metavariable-pattern:
+              metavariable: $COND
+              patterns:
+                - pattern-either:
+                    - pattern: <... $PARSE($TEXT).$HOST in $ALLOW ...>
+                    - pattern: <... $PARSE($TEXT).$HOST == $ALLOW ...>
+                    - patterns:
+                        - pattern: <... $PARSE($TEXT).$HOST.endswith($ALLOW) ...>
+                        - *dotted-end
+                - pattern-not-inside: <... not ($PARSE($TEXT).$HOST in $ALLOW) ...>
+                - pattern-not-inside: <... not ($PARSE($TEXT).$HOST == $ALLOW) ...>
+                - pattern-not-inside: <... not $PARSE($TEXT).$HOST.endswith($ALLOW) ...>
+                - *ours
+                - *host-part
+          - &call-or
+            metavariable-pattern:
+              metavariable: $COND
+              patterns:
+                - pattern: $ALL
+                - pattern-not-inside:
+                    patterns:
+                      - pattern-either:
+                          - pattern: <... $SIDE or $OTHER ...>
+                          - pattern: <... $OTHER or $SIDE ...>
+                      - metavariable-pattern:
+                          metavariable: $SIDE
+                          patterns:
+                            - pattern-not-inside:
+                                patterns:
+                                  - pattern: <... $PARSE($TEXT).$PART ...>
+                                  - metavariable-regex:
+                                      metavariable: $PART
+                                      regex: ^(?:host|hostname|netloc)$
+          - *text-set-again
+          - pattern: $TEXT
+      - patterns:
+          - pattern-inside: |
+              $NAME = <... $PARSE($TEXT).$HOST ...>
+              ...
+          - *refused
+          - &name-out
+            metavariable-pattern:
+              metavariable: $COND
+              patterns:
+                - pattern-either:
+                    - pattern: <... $NAME not in $ALLOW ...>
+                    - pattern: <... $NAME != $ALLOW ...>
+                    - pattern: <... not ($NAME in $ALLOW) ...>
+                    - patterns:
+                        - pattern: <... not $NAME.endswith($ALLOW) ...>
+                        - *dotted-end
+                - *ours
           - metavariable-regex:
               metavariable: $HOST
               regex: ^(?:host|hostname|netloc)$
+          - &name-and
+            metavariable-pattern:
+              metavariable: $COND
+              patterns:
+                - pattern: $ALL
+                - pattern-not-inside:
+                    patterns:
+                      - pattern-either:
+                          - pattern: <... $SIDE and $OTHER ...>
+                          - pattern: <... $OTHER and $SIDE ...>
+                      - metavariable-pattern:
+                          metavariable: $SIDE
+                          patterns:
+                            - pattern-not-inside: <... $NAME ...>
+          - &text-set-again-named
+            pattern-not-inside:
+              patterns:
+                - pattern-inside: |
+                    $NAME = <... $PARSE($TEXT).$HOST ...>
+                    ...
+                - *text-reset
+                - *new-text
+          - pattern: $TEXT
+      - patterns:
+          - pattern-inside: |
+              $NAME = <... $PARSE($TEXT).$HOST ...>
+              ...
+          - *allowed
+          - &name-in
+            metavariable-pattern:
+              metavariable: $COND
+              patterns:
+                - pattern-either:
+                    - pattern: <... $NAME in $ALLOW ...>
+                    - pattern: <... $NAME == $ALLOW ...>
+                    - patterns:
+                        - pattern: <... $NAME.endswith($ALLOW) ...>
+                        - *dotted-end
+                - pattern-not-inside: <... not ($NAME in $ALLOW) ...>
+                - pattern-not-inside: <... not ($NAME == $ALLOW) ...>
+                - pattern-not-inside: <... not $NAME.endswith($ALLOW) ...>
+                - *ours
+          - metavariable-regex:
+              metavariable: $HOST
+              regex: ^(?:host|hostname|netloc)$
+          - &name-or
+            metavariable-pattern:
+              metavariable: $COND
+              patterns:
+                - pattern: $ALL
+                - pattern-not-inside:
+                    patterns:
+                      - pattern-either:
+                          - pattern: <... $SIDE or $OTHER ...>
+                          - pattern: <... $OTHER or $SIDE ...>
+                      - metavariable-pattern:
+                          metavariable: $SIDE
+                          patterns:
+                            - pattern-not-inside: <... $NAME ...>
+          - *text-set-again-named
+          - pattern: $TEXT
+      - patterns:
+          - pattern-inside: |
+              $PARTS = $PARSE($TEXT)
+              ...
+          - pattern-inside: |
+              $NAME = <... $PARTS.$HOST ...>
+              ...
+          - *refused
+          - *name-out
+          - metavariable-regex:
+              metavariable: $HOST
+              regex: ^(?:host|hostname|netloc)$
+          - *name-and
+          - *text-set-again-parsed
+          - pattern: $TEXT
+      - patterns:
+          - pattern-inside: |
+              $PARTS = $PARSE($TEXT)
+              ...
+          - pattern-inside: |
+              $NAME = <... $PARTS.$HOST ...>
+              ...
+          - *allowed
+          - *name-in
+          - metavariable-regex:
+              metavariable: $HOST
+              regex: ^(?:host|hostname|netloc)$
+          - *name-or
+          - *text-set-again-parsed
+          - pattern: $TEXT
       - patterns:
           - pattern: $CHECK(...)
           - metavariable-regex:
@@ -466,9 +884,26 @@ rules:
                       - pattern-inside: |
                           async with httpx.AsyncClient(...) as $HTTP:
                             ...
+                      - pattern-inside: |
+                          with httpx2.Client(...) as $HTTP:
+                            ...
+                      - pattern-inside: |
+                          async with httpx2.AsyncClient(...) as $HTTP:
+                            ...
                   - *send
+              - patterns:
+                  - *send
+                  - metavariable-pattern:
+                      metavariable: $HTTP
+                      pattern-either:
+                        - pattern: httpx.Client(...)
+                        - pattern: httpx.AsyncClient(...)
+                        - pattern: httpx2.Client(...)
+                        - pattern: httpx2.AsyncClient(...)
               - pattern: httpx.Client(..., base_url=$URL, ...)
               - pattern: httpx.AsyncClient(..., base_url=$URL, ...)
+              - pattern: httpx2.Client(..., base_url=$URL, ...)
+              - pattern: httpx2.AsyncClient(..., base_url=$URL, ...)
               - pattern: urllib.request.urlopen($URL, ...)
               - pattern: urllib.request.urlopen(..., url=$URL, ...)
               - pattern: urllib.request.Request($URL, ...)
@@ -492,6 +927,14 @@ rules:
     options: *options
     pattern-sources:
       - *stranger
+      # A path, and not a new name for a playlist: `playlist.rename(title)`.
+      - label: PATH
+        pattern-either:
+          - pattern: $A / $B
+          - pattern: pathlib.Path(...)
+          - pattern: anyio.Path(...)
+          - pattern: $A.joinpath(...)
+          - pattern: os.path.join(...)
     pattern-sanitizers:
       - *number
       - *length
@@ -545,9 +988,13 @@ rules:
                     ...
                     return ...
                   ...
-              - pattern-inside: |
-                  if re.fullmatch($WORD, $NAME, ...):
-                    ...
+              - patterns:
+                  - pattern: |
+                      if re.fullmatch($WORD, $NAME, ...):
+                        ...
+                        $LINE
+                        ...
+                  - focus-metavariable: $LINE
           - metavariable-regex:
               metavariable: $WORD
               regex: ^r?["'](?:\[(?:\\[wd]|[\w-])+\]|\\[wd]|[\w-]|[+*?]|\{\d+(?:,\d*)?\}|\\\.(?:\w+(?![\w*?{])|\((?:\?:)?\w+(?:\|\w+)*\)(?![*?{])))+["']$
@@ -583,6 +1030,9 @@ rules:
                   - metavariable-regex:
                       metavariable: $DO
                       regex: ^(?:read_text|read_bytes|write_text|write_bytes|open|unlink|mkdir|rmdir|iterdir|rename|touch|symlink_to|hardlink_to)$
+              # `Path.replace(target)` takes one argument; `str.replace(old, new)` takes at least two.
+              - pattern: $FILE.replace($TO)
+              - pattern: $FILE.replace(target=$TO)
               # A dict and a list have a copy() too, and theirs takes no argument.
               - patterns:
                   - pattern-either:
@@ -593,6 +1043,51 @@ rules:
                       metavariable: $DO
                       regex: ^(?:copy|copy_into|move|move_into)$
           - focus-metavariable: $FILE
+      # Where a file goes. A playlist and a Redis client have a rename() too, so the target or what it is
+      # called on has to be a path.
+      - requires: REQUEST and PATH
+        patterns:
+          - &moves
+            pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: $SRC.$DO($TO, ...)
+                      - pattern: $SRC.$DO(..., target=$TO, ...)
+                      - pattern: $SRC.$DO(..., target_dir=$TO, ...)
+                  - metavariable-regex:
+                      metavariable: $DO
+                      regex: ^(?:copy|copy_into|move|move_into|rename|symlink_to|hardlink_to)$
+              - pattern: $SRC.replace($TO)
+              - pattern: $SRC.replace(target=$TO)
+          - focus-metavariable: $TO
+      - requires: REQUEST
+        patterns:
+          - *moves
+          - pattern-either:
+              - patterns:
+                  - pattern: $SRC.$ANY(...)
+                  - metavariable-pattern:
+                      metavariable: $SRC
+                      pattern-either:
+                        - pattern: $A / $B
+                        - pattern: pathlib.Path(...)
+                        - pattern: anyio.Path(...)
+              - pattern-inside: |
+                  $SRC = pathlib.Path(...)
+                  ...
+              - pattern-inside: |
+                  $SRC = anyio.Path(...)
+                  ...
+              - pattern-inside: |
+                  $SRC = $A / $B
+                  ...
+              - patterns:
+                  - pattern-inside: |
+                      def $F(..., $SRC: $T, ...): ...
+                  - metavariable-regex:
+                      metavariable: $T
+                      regex: ^(?:\w+\.)*Path$
+          - focus-metavariable: $TO
 
   - id: python-tar-fully-trusted
     languages: [python]
@@ -645,7 +1140,21 @@ rules:
           - metavariable-regex:
               metavariable: $SWITCH
               regex: ^(?!False$)
+      # Ruff's S501 doesn't know httpx2, so report literal `verify=False` and constants alike.
+      - pattern: httpx2.$CALL(..., verify=False, ...)
       - pattern: aiohttp.TCPConnector(..., ssl=False, ...)
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  import aiohttp
+                  ...
+              - pattern-inside: |
+                  from aiohttp import $X
+                  ...
+          - pattern: $SESSION.$SEND(..., ssl=False, ...)
+          - metavariable-regex:
+              metavariable: $SEND
+              regex: ^(?:get|post|put|patch|delete|head|options|request|ws_connect)$
       - pattern: $CALL(..., cert_reqs=ssl.CERT_NONE, ...)
       - pattern: $CALL(..., cert_reqs="CERT_NONE", ...)
 
@@ -664,6 +1173,9 @@ rules:
     pattern-either:
       - pattern: httpx.Timeout(None)
       - pattern: httpx.Timeout(timeout=None)
+      - pattern: httpx2.Timeout(None)
+      - pattern: httpx2.Timeout(timeout=None)
+      - pattern: httpx2.$CALL(..., timeout=None, ...)
       - patterns:
           - pattern-either:
               - pattern: $HTTP.$SEND(..., timeout=None, ...)
@@ -673,6 +1185,32 @@ rules:
               regex: ^(?:\w+\.)*_?(?:\w+_)?(?:client|http|session)$
       - patterns:
           - pattern-either:
+              - pattern-inside: |
+                  with httpx.Client(...) as $HTTP:
+                    ...
+              - pattern-inside: |
+                  async with httpx.AsyncClient(...) as $HTTP:
+                    ...
+              - pattern-inside: |
+                  with httpx2.Client(...) as $HTTP:
+                    ...
+              - pattern-inside: |
+                  async with httpx2.AsyncClient(...) as $HTTP:
+                    ...
+          - pattern-either:
+              - pattern: $HTTP.$SEND(..., timeout=None, ...)
+              - pattern: $HTTP.timeout = None
+      - patterns:
+          - pattern: $HTTP.$SEND(..., timeout=None, ...)
+          - metavariable-pattern:
+              metavariable: $HTTP
+              pattern-either:
+                - pattern: httpx.Client(...)
+                - pattern: httpx.AsyncClient(...)
+                - pattern: httpx2.Client(...)
+                - pattern: httpx2.AsyncClient(...)
+      - patterns:
+          - pattern-either:
               - pattern: $SESSION.$SEND(...)
               - pattern: requests.Session().$SEND(...)
           - pattern-inside: |
@@ -680,6 +1218,7 @@ rules:
               ...
           - pattern-not: $SESSION.$SEND(..., timeout=$SECONDS, ...)
           - pattern-not: $SESSION.$SEND(..., **$OPTIONS)
+          - pattern-not-inside: await $SESSION.$SEND(...)
           - metavariable-regex:
               metavariable: $SESSION
               regex: ^(?!request\.|(?:\w+\.)*(?:\w+_)?_?(?:db|database)_session$)(?:(?:\w+\.)*_?(?:\w+_)?session|requests\.Session\(\))$
@@ -702,3 +1241,50 @@ rules:
                       - pattern: ftplib.FTP_TLS(...)
           - pattern-not: $CALL(..., timeout=$SECONDS, ...)
           - pattern-not: $CALL(..., **$OPTIONS)
+
+  - id: python-unsafe-deserialization
+    languages: [python]
+    severity: ERROR
+    message: >-
+      This loader executes arbitrary Python code when reading untrusted input (unsafe
+      deserialization). Use `yaml.safe_load()` / `yaml.safe_load_all()` for YAML, JSON or a
+      schema-checked format instead of pickle/cloudpickle/joblib, `allow_pickle=False` for NumPy,
+      and `weights_only=True` for PyTorch.
+    metadata:
+      category: security
+      cwe: "CWE-502: Deserialization of Untrusted Data"
+    # `pickle.*` belongs to Ruff's S301, and `yaml.load()` to Ruff's S506.
+    pattern-either:
+      - pattern: yaml.unsafe_load(...)
+      - pattern: yaml.full_load(...)
+      - pattern: yaml.unsafe_load_all(...)
+      - pattern: yaml.full_load_all(...)
+      # A `SafeLoader` builds plain data, and a `BaseLoader` only texts, lists and dicts.
+      - patterns:
+          - pattern: yaml.load_all(...)
+          - pattern-not: yaml.load_all(..., Loader=yaml.SafeLoader, ...)
+          - pattern-not: yaml.load_all($DATA, yaml.SafeLoader, ...)
+          - pattern-not: yaml.load_all(..., Loader=yaml.CSafeLoader, ...)
+          - pattern-not: yaml.load_all($DATA, yaml.CSafeLoader, ...)
+          - pattern-not: yaml.load_all(..., Loader=yaml.BaseLoader, ...)
+          - pattern-not: yaml.load_all($DATA, yaml.BaseLoader, ...)
+          - pattern-not: yaml.load_all(..., Loader=yaml.CBaseLoader, ...)
+          - pattern-not: yaml.load_all($DATA, yaml.CBaseLoader, ...)
+          - pattern-not: yaml.load_all(..., Loader=yaml.loader.SafeLoader, ...)
+          - pattern-not: yaml.load_all($DATA, yaml.loader.SafeLoader, ...)
+          - pattern-not: yaml.load_all(..., Loader=yaml.loader.BaseLoader, ...)
+          - pattern-not: yaml.load_all($DATA, yaml.loader.BaseLoader, ...)
+          - pattern-not: yaml.load_all(..., Loader=yaml.cyaml.CSafeLoader, ...)
+          - pattern-not: yaml.load_all($DATA, yaml.cyaml.CSafeLoader, ...)
+          - pattern-not: yaml.load_all(..., Loader=yaml.cyaml.CBaseLoader, ...)
+          - pattern-not: yaml.load_all($DATA, yaml.cyaml.CBaseLoader, ...)
+      - pattern: _pickle.load(...)
+      - pattern: _pickle.loads(...)
+      - pattern: _pickle.Unpickler(...)
+      - pattern: cloudpickle.load(...)
+      - pattern: cloudpickle.loads(...)
+      - pattern: cloudpickle.Unpickler(...)
+      - pattern: joblib.load(...)
+      - pattern: numpy.load(..., allow_pickle=True, ...)
+      - pattern: numpy.load($FILE, $MODE, True, ...)
+      - pattern: torch.load(..., weights_only=False, ...)

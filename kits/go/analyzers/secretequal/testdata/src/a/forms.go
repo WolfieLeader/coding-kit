@@ -1,6 +1,9 @@
 package a
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"hash"
 	"net/http"
@@ -29,6 +32,26 @@ func goodSums(sums []hash.Hash, given string) bool {
 	return string(sums[0].Sum(nil)) == given
 }
 
+// The same field of two values of one type tells whether something changed.
 func asked(last, tok session, isNew bool) bool {
-	return (tok.Token != last.Token) == isNew // want "compare secrets in constant time"
+	return (tok.Token != last.Token) == isNew
+}
+
+type cluster struct{ cfg session }
+
+type loginRequest struct{ Token string }
+
+func changed(c, updated *cluster, a, b loginRequest, given, received session) bool {
+	return c.cfg.Token != updated.cfg.Token ||
+		a.Token != b.Token || // want "compare secrets in constant time"
+		given.Token != c.cfg.Token || // want "compare secrets in constant time"
+		c.cfg.Token != received.Token // want "compare secrets in constant time"
+}
+
+func badNested(key, body []byte, got string) bool {
+	mac := hmac.New(sha256.New, key)
+	mac.Write(body)
+	expected := "sha256=" + string([]byte(hex.EncodeToString(mac.Sum(nil))))
+
+	return expected == got // want "compare secrets in constant time"
 }

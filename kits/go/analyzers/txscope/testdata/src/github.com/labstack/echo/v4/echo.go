@@ -14,11 +14,14 @@ type (
 		Cookie(name string) (*http.Cookie, error)
 		Bind(into any) error
 		String(code int, text string) error
+		JSON(code int, body any) error
 	}
 	Response    struct{}
 	HandlerFunc func(Context) error
 )
 
 var ErrForbidden = errors.New("forbidden")
+
+func NewHTTPError(code int, message ...any) error { return nil }
 
 func (*Response) Header() http.Header { return nil }

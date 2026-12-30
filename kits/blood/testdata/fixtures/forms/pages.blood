@@ -227,3 +227,46 @@ pub fn ok_cached10(req: http.Request) -> http.Response {
     let ttl: u64 = 0
     http.Response.ok(user).with_header("cdn-cache-control", "max-age=$ttl")
 }
+
+// ---- host-link: a function that doesn't compare
+priv fn link_on(site: str) -> str { "$site/reset" }
+pub fn pl1(req: http.Request, mut outbox: Vec<str>) {
+    let host = req.header("host") ?? ""
+    outbox.push(link_on("https://$host")) // want host-link
+}
+/// The name says csrf or origin, and the function writes a link.
+priv fn with_csrf(link: str, csrf: str) -> str { "$link&csrf=$csrf" }
+priv fn origin_link(site: str) -> str { "$site/reset" }
+pub fn pl2(req: http.Request, csrf: str, mut outbox: Vec<str>) {
+    let host = req.header("host") ?? ""
+    outbox.push(with_csrf("https://$host/reset?t=1", csrf)) // want host-link
+}
+pub fn pl3(req: http.Request, csrf: str, mut outbox: Vec<str>) {
+    let host = req.header("host") ?? ""
+    let link = "https://$host/reset?t=1" // want host-link
+    outbox.push(with_csrf(link, csrf))
+}
+pub fn pl4(req: http.Request, mut outbox: Vec<str>) {
+    let host = req.header("host") ?? ""
+    outbox.push(origin_link("https://$host")) // want host-link
+}
+/// A name that starts with a check, and says csrf or origin, compares.
+priv fn verify_origin(origin: str, own: str) -> bool { origin == own }
+priv fn validate_csrf(origin: str, own: str) -> bool { origin == own }
+priv fn is_same_origin(origin: str, own: str) -> bool { origin == own }
+pub fn ok_pl1(req: http.Request) -> bool {
+    let host = req.header("host") ?? ""
+    let origin = req.header("origin") ?? ""
+    let own = "https://$host"
+    verify_origin(origin, "https://$host") && validate_csrf(origin, own) && is_same_origin(origin, own)
+}
+/// The comparison that Blood's `http` has.
+pub fn ok_pl2(req: http.Request) -> bool fails { http.BadUrl } {
+    let host = req.header("host") ?? ""
+    http.same_origin(http.parse_url(req.header("origin") ?? "")?, http.parse_url("https://$host")?)
+}
+pub fn ok_pl3(req: http.Request) -> bool fails { http.BadUrl } {
+    let host = req.header("host") ?? ""
+    let own = "https://$host"
+    http.same_origin(http.parse_url(req.header("origin") ?? "")?, http.parse_url(own)?)
+}

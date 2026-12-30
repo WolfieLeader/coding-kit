@@ -11,17 +11,17 @@ use syn::parse::{ParseStream, Parser as _};
 use syn::spanned::Spanned as _;
 use syn::visit::{self, Visit};
 use syn::{
-    BinOp, Block, Expr, ExprCall, ExprClosure, ExprIf, ExprMacro, ExprMatch, ExprMethodCall,
-    Fields, FnArg, GenericArgument, GenericParam, Ident, ItemConst, ItemEnum, ItemFn, ItemImpl,
-    ItemMod, ItemStatic, ItemStruct, Lit, Local, Macro, Member, Pat, PathArguments, Signature,
-    Stmt, Token, Type, TypeParamBound, UnOp, WherePredicate,
+    Attribute, BinOp, Block, Expr, ExprCall, ExprClosure, ExprIf, ExprMacro, ExprMatch,
+    ExprMethodCall, Fields, FnArg, GenericArgument, GenericParam, Ident, ItemConst, ItemEnum,
+    ItemFn, ItemImpl, ItemMod, ItemStatic, ItemStruct, Lit, Local, Macro, Member, Pat,
+    PathArguments, Signature, Stmt, Token, Type, TypeParamBound, UnOp, WherePredicate,
 };
 
 use crate::macros;
 use crate::names::{is_secret, words};
 use crate::scope::{
-    Function, full_path, functions, is_for_tests, last_name, literal_text, member_name, name_of,
-    pattern_name,
+    Function, branches, full_path, functions, is_for_tests, last_name, literal_text, member_name,
+    name_of, pattern_name,
 };
 use crate::source::{Report, Rule, Source};
 
@@ -30,9 +30,18 @@ pub const RULES: &[Rule] = &[
         name: "bounded-read",
         says: "a request's body or unpacked data that is read with no limit",
         check: |source| {
-            check(source, &["Deco", "deco", "to_bytes"], |facts| {
-                follow(facts, &UNPACKED)
-            })
+            let hints = &[
+                "Deco",
+                "deco",
+                "to_bytes",
+                "BodyExt",
+                "BodyLimit",
+                "PayloadConfig",
+                "JsonConfig",
+                "FormConfig",
+                "ZipArchive",
+            ];
+            check(source, hints, |facts| follow(facts, &UNPACKED))
         },
     },
     Rule {
@@ -128,6 +137,9 @@ const PLAIN: &[&str] = &[
     "Decimal", "IpAddr", "SocketAddr", "StatusCode", "Option", "Vec",
 ];
 
+/// A line and a column.
+type Place = (usize, usize);
+
 struct Facts<'a> {
     source: &'a Source,
     functions: Vec<Function<'a>>,
@@ -139,6 +151,17 @@ struct Facts<'a> {
     owners: HashMap<(usize, usize), String>,
     /// Names of fields that never hold a text in this file.
     plain_fields: HashSet<String>,
+    /// Each struct, and each variant of an enum, of a type: what is written above it, and its fields.
+    parts: HashMap<String, Vec<Part<'a>>>,
+    /// The `impl Display` of a type.
+    displays: HashMap<String, &'a ItemImpl>,
+}
+
+/// A variant of an enum, or a whole struct under its own name.
+struct Part<'a> {
+    name: String,
+    attrs: &'a [Attribute],
+    fields: &'a Fields,
 }
 
 impl<'a> Facts<'a> {
@@ -153,6 +176,8 @@ impl<'a> Facts<'a> {
             types: HashMap::new(),
             owners: HashMap::new(),
             plain_fields: HashSet::new(),
+            parts: HashMap::new(),
+            displays: HashMap::new(),
         };
         facts.visit_file(&source.file);
         let fields: Vec<(String, bool)> = facts
@@ -188,10 +213,74 @@ impl<'a> Facts<'a> {
     }
 
     /// Whether a type is an error of another crate, whose text this project didn't write.
+    ///
+    /// Pure in-memory serialization errors (`serde_json::Error`, `serde_html_form::ser::Error`,
+    /// `serde_urlencoded::ser::Error`, `prost::EncodeError`) are excluded per path, so a mixed
+    /// type like `(serde_json::Error, sqlx::Error)` still counts as a foreign error.
     fn is_foreign_error(&self, kind: &Type) -> bool {
-        names_in(kind)
-            .iter()
-            .any(|name| self.is_foreign_error_name(name))
+        struct Foreign<'a> {
+            facts: &'a Facts<'a>,
+            found: bool,
+        }
+        impl Visit<'_> for Foreign<'_> {
+            fn visit_type_path(&mut self, node: &syn::TypePath) {
+                if let Some(last) = node.path.segments.last() {
+                    let name = name_of(&last.ident);
+                    if self.facts.is_foreign_error_name(&name)
+                        && !self.facts.is_serialization_error_path(&node.path)
+                        || is_report(&self.facts.path(&node.path))
+                    {
+                        self.found = true;
+                    }
+                }
+                visit::visit_type_path(self, node);
+            }
+        }
+        let mut check = Foreign {
+            facts: self,
+            found: false,
+        };
+        check.visit_type(kind);
+        check.found
+    }
+
+    fn is_serialization_error_path(&self, path: &syn::Path) -> bool {
+        let full = self.path(path);
+        matches!(
+            full.as_str(),
+            "serde_json::Result"
+                | "serde_json::Error"
+                | "serde_html_form::ser::Error"
+                | "serde_urlencoded::ser::Error"
+                | "prost::EncodeError"
+        ) || full.ends_with("::serde_json::Result")
+            || full.ends_with("::serde_json::Error")
+            || full.ends_with("::ser::Error")
+            || full.ends_with("::EncodeError")
+    }
+
+    /// Whether a type is strictly a pure in-memory serialization/encoding error or `Result`
+    /// with no other foreign error type mixed in.
+    fn is_serialization_error(&self, kind: &Type) -> bool {
+        if matches!(kind, Type::Tuple(_)) || self.is_foreign_error(kind) {
+            return false;
+        }
+        struct Ser<'a> {
+            facts: &'a Facts<'a>,
+            found: bool,
+        }
+        impl Visit<'_> for Ser<'_> {
+            fn visit_type_path(&mut self, node: &syn::TypePath) {
+                self.found |= self.facts.is_serialization_error_path(&node.path);
+                visit::visit_type_path(self, node);
+            }
+        }
+        let mut ser = Ser {
+            facts: self,
+            found: false,
+        };
+        ser.visit_type(kind);
+        ser.found
     }
 
     fn is_foreign_error_name(&self, name: &str) -> bool {
@@ -226,6 +315,12 @@ impl<'a> Visit<'a> for Facts<'a> {
     }
 
     fn visit_item_struct(&mut self, node: &'a ItemStruct) {
+        let part = Part {
+            name: name_of(&node.ident),
+            attrs: &node.attrs,
+            fields: &node.fields,
+        };
+        self.parts.insert(part.name.clone(), vec![part]);
         self.add_fields(&node.ident, &node.fields);
     }
 
@@ -236,6 +331,12 @@ impl<'a> Visit<'a> for Facts<'a> {
             name_of(&node.ident),
             fields.map(|field| (String::new(), &field.ty)).collect(),
         );
+        let parts = node.variants.iter().map(|variant| Part {
+            name: name_of(&variant.ident),
+            attrs: &variant.attrs,
+            fields: &variant.fields,
+        });
+        self.parts.insert(name_of(&node.ident), parts.collect());
         for variant in &node.variants {
             self.add_fields(&variant.ident, &variant.fields);
         }
@@ -245,6 +346,14 @@ impl<'a> Visit<'a> for Facts<'a> {
         if let Type::Path(owner) = &*node.self_ty
             && let Some(owner) = owner.path.segments.last()
         {
+            if let Some((shown, _)) = &node.trait_
+                && shown
+                    .segments
+                    .last()
+                    .is_some_and(|last| last.ident == "Display")
+            {
+                self.displays.insert(name_of(&owner.ident), node);
+            }
             for item in &node.items {
                 if let syn::ImplItem::Fn(item) = item {
                     self.owners
@@ -262,8 +371,20 @@ impl<'a> Visit<'a> for Facts<'a> {
     }
 }
 
-fn place(span: Span) -> (usize, usize) {
+/// The error of a crate that holds any other one, and whose name says nothing of it.
+fn is_report(path: &str) -> bool {
+    ["eyre::Report", "color_eyre::Report", "miette::Report"].contains(&path)
+        || ["::eyre::Report", "::miette::Report"]
+            .iter()
+            .any(|end| path.ends_with(end))
+}
+
+fn place(span: Span) -> Place {
     (span.start().line, span.start().column)
+}
+
+fn end_place(span: Span) -> Place {
+    (span.end().line, span.end().column)
 }
 
 /// The text of a constant, or that of the pattern in `LazyLock::new(|| Regex::new("...").unwrap())`.
@@ -601,9 +722,10 @@ type Branch<'b, 'a> = (Taint, &'b mut dyn FnMut(&mut Flow<'a>) -> Value);
 #[derive(Clone, Default)]
 struct State {
     checked: Taint,
-    /// The names that stand for the headers of a request, and for a request.
+    /// The names that stand for the headers of a request, for a request, and for a caller request body.
     headers: HashSet<String>,
     requests: HashSet<String>,
+    caller_bodies: HashSet<String>,
 }
 
 /// Names, with what each one holds, or `None` when it stands for nothing.
@@ -633,6 +755,11 @@ struct Flow<'a> {
     shadowed: Vec<(String, Option<Value>)>,
     /// What a function gives back, at each place where it ends.
     results: Vec<Value>,
+    /// The variables that hold a status of 500 to 599.
+    failures: HashSet<String>,
+    /// The variants that `self` can be in this arm of a `match self`, and those that an arm above has answered.
+    is_one_of: Option<HashSet<String>>,
+    is_none_of: HashSet<String>,
     /// The next line never runs.
     has_ended: bool,
     is_quiet: bool,
@@ -774,6 +901,9 @@ impl<'a> Flow<'a> {
             state: State::default(),
             shadowed: Vec::new(),
             results: Vec::new(),
+            failures: HashSet::new(),
+            is_one_of: None,
+            is_none_of: HashSet::new(),
             has_ended: false,
             is_quiet: false,
             depth: 0,
@@ -801,6 +931,13 @@ impl<'a> Flow<'a> {
         self.has_asked = false;
         self.told.clear();
         self.results.clear();
+        self.is_one_of = None;
+        self.is_none_of.clear();
+        self.failures = if self.rule.is_error {
+            failures(function.body)
+        } else {
+            HashSet::new()
+        };
         self.has_ended = false;
         for input in &function.signature.inputs {
             if let FnArg::Typed(input) = input {
@@ -817,13 +954,22 @@ impl<'a> Flow<'a> {
     }
 
     fn parameter(&mut self, pattern: &Pat, kind: &Type) {
-        self.bind(pattern, &Value::default());
+        let initial = if self.rule.is_error && self.facts.is_serialization_error(kind) {
+            Value {
+                has_fixed_error: true,
+                ..Value::default()
+            }
+        } else {
+            Value::default()
+        };
+        self.bind(pattern, &initial);
         for name in names_in(kind) {
             let known = match name.as_str() {
                 "HeaderMap" => &mut self.state.headers,
                 "Request" | "HttpRequest" | "ServiceRequest" | "Parts" | "RequestHead" => {
                     &mut self.state.requests
                 }
+                "Body" | "Incoming" => &mut self.state.caller_bodies,
                 _ => continue,
             };
             known.extend(names_of(pattern));
@@ -1057,6 +1203,30 @@ impl<'a> Flow<'a> {
         if self.is_headers(&init.expr) {
             self.state.headers.extend(pattern_name(&node.pat));
         }
+        // Track caller request body extracted via `request.into_parts()` or `request.into_body()`.
+        for bound in names_of(&node.pat) {
+            self.state.caller_bodies.remove(&bound);
+        }
+        if let Expr::MethodCall(call) = &*init.expr
+            && variable(&call.receiver).is_some_and(|req| self.state.requests.contains(&req))
+        {
+            match name_of(&call.method).as_str() {
+                "into_body" | "body" | "body_mut" => {
+                    self.state.caller_bodies.extend(names_of(&node.pat));
+                }
+                "into_parts" => {
+                    if let Pat::Tuple(tuple) = &node.pat {
+                        if let Some(parts_pat) = tuple.elems.first() {
+                            self.state.requests.extend(names_of(parts_pat));
+                        }
+                        if let Some(body_pat) = tuple.elems.iter().nth(1) {
+                            self.state.caller_bodies.extend(names_of(body_pat));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
         self.bind(&node.pat, &value);
     }
 
@@ -1171,6 +1341,25 @@ impl<'a> Flow<'a> {
                 let base = self.eval(&node.base);
                 if let Some(held) = variable(expr).and_then(|name| self.held.get(&name)) {
                     return held.clone();
+                }
+                if self.rule.is_error
+                    && variable(&node.base).is_some_and(|name| name == "self")
+                    && let Some(owner) = self.owner()
+                    && let Some(fields) = self.facts.types.get(owner)
+                {
+                    let member = match &node.member {
+                        Member::Named(name) => name_of(name),
+                        Member::Unnamed(at) => at.index.to_string(),
+                    };
+                    if fields
+                        .iter()
+                        .any(|(f, ty)| *f == member && self.facts.is_serialization_error(ty))
+                    {
+                        return Value {
+                            has_fixed_error: true,
+                            ..Value::default()
+                        };
+                    }
                 }
                 match &node.member {
                     Member::Named(name) if self.facts.plain_fields.contains(&name_of(name)) => {
@@ -1420,12 +1609,19 @@ impl<'a> Flow<'a> {
         } else {
             self.proven(&subject)
         };
+        let is_self = self.rule.is_error && variable(&node.expr).is_some_and(|name| name == "self");
+        let mut answered = HashSet::new();
         let mut arms: Vec<_> = node
             .arms
             .iter()
             .map(|arm| {
                 let subject = &subject;
                 let (pattern, guard) = guarded(&arm.pat);
+                let variants = variants_of(pattern);
+                let above = answered.clone();
+                if guard.is_none() {
+                    answered.extend(variants.iter().flatten().cloned());
+                }
                 let proven = if is_value(pattern) {
                     proven.clone()
                 } else {
@@ -1437,7 +1633,15 @@ impl<'a> Flow<'a> {
                         let test = flow.eval(guard);
                         flow.state.checked.extend(test.yes.names);
                     }
-                    flow.eval(&arm.body)
+                    if !is_self {
+                        return flow.eval(&arm.body);
+                    }
+                    let one_of = std::mem::replace(&mut flow.is_one_of, variants.clone());
+                    let none_of = std::mem::replace(&mut flow.is_none_of, above.clone());
+                    let found = flow.eval(&arm.body);
+                    flow.is_one_of = one_of;
+                    flow.is_none_of = none_of;
+                    found
                 };
                 (proven, run)
             })
@@ -1764,9 +1968,18 @@ impl<'a> Flow<'a> {
             }
             _ => {}
         }
-        // axum's own rejections are about the request.
+        // axum's own rejections and pure in-memory serialization errors never leak internal host/DB details.
         let has_fixed_error = ["HeaderValue", "HeaderName"].contains(&owner)
-            || ["from_request", "from_request_parts"].contains(&name);
+            || ["from_request", "from_request_parts"].contains(&name)
+            || matches!(
+                path.as_str(),
+                "serde_json::to_vec"
+                    | "serde_json::to_vec_pretty"
+                    | "serde_json::to_string"
+                    | "serde_json::to_string_pretty"
+                    | "serde_html_form::to_string"
+                    | "serde_urlencoded::to_string"
+            );
         if is_form {
             let taint = all(&args);
             return Value {
@@ -1982,6 +2195,27 @@ impl<'a> Flow<'a> {
                 has_fixed_error: true,
                 ..Value::default()
             },
+            // Encoding our own outgoing value into a buffer (`prost::Message::encode(&mut buf)`).
+            "encode"
+                if self.rule.is_error
+                    && node.args.first().is_some_and(
+                        |arg| matches!(arg, Expr::Reference(r) if r.mutability.is_some()),
+                    ) =>
+            {
+                Value {
+                    has_fixed_error: true,
+                    ..Value::default()
+                }
+            }
+            // Collecting the caller's own HTTP body stream (`body.collect().await` or `req.into_body().collect().await`).
+            "collect"
+                if self.rule.is_error && args.is_empty() && self.is_caller_body(&node.receiver) =>
+            {
+                Value {
+                    has_fixed_error: true,
+                    ..Value::default()
+                }
+            }
             name if LETTERS.contains(&name) => Value::answer(receiver.taint),
             name if HOSTS.contains(&name) && !is_ours_receiver => {
                 receiver.changed().with(Shape::Host)
@@ -2062,6 +2296,7 @@ impl<'a> Flow<'a> {
             "cfg" => return Value::default(),
             _ => {}
         }
+        let ends = ["panic", "todo", "unimplemented", "unreachable", "bail"];
         let Some(format) = macros::format(node) else {
             let values: Vec<Value> = macros::expressions(node)
                 .iter()
@@ -2070,6 +2305,8 @@ impl<'a> Flow<'a> {
             if values.is_empty() {
                 self.escapes(node.tokens.clone());
             }
+            // `bail!(MyError::Gone)` and `panic!()`
+            self.has_ended |= ends.contains(&name.as_str());
             // A line of a log gives nothing back.
             return if macros::log(node).is_some() {
                 Value::default()
@@ -2082,6 +2319,11 @@ impl<'a> Flow<'a> {
             pieces.push(match piece {
                 Ok(text) => Piece {
                     value: Value::written(text),
+                    name: None,
+                },
+                // `{self}` is `self.to_string()`.
+                Err(value) if self.rule.is_error && code_of(&value) == "self" => Piece {
+                    value: self.eval(&syn::parse_quote!(self.to_string())),
                     name: None,
                 },
                 Err(value) => Piece {
@@ -2099,7 +2341,7 @@ impl<'a> Flow<'a> {
                 }
                 Value::default()
             }
-            "panic" | "todo" | "unimplemented" | "unreachable" | "bail" => {
+            name if ends.contains(&name) => {
                 self.has_ended = true;
                 Value::default()
             }
@@ -2167,6 +2409,24 @@ impl<'a> Flow<'a> {
     }
 
     // What is read from a request.
+
+    /// Whether this is the body of a request: `body: Incoming`, or `request.into_body()`.
+    fn is_caller_body(&self, expr: &Expr) -> bool {
+        variable(expr).is_some_and(|name| self.state.caller_bodies.contains(&name))
+            || matches!(expr, Expr::MethodCall(node) if node.method == "into_body"
+                && variable(&node.receiver).is_some_and(|name| self.state.requests.contains(&name)))
+    }
+
+    /// The value that a variable got in the last `let` before this place.
+    fn given_before(&self, name: &str, before: (usize, usize)) -> Option<&'a Expr> {
+        let mut lets = Lets(Vec::new());
+        lets.visit_block(self.body?);
+        let found = lets.0.into_iter().rev();
+        found
+            .filter(|(one, value)| one == name && end_place(value.span()) < before)
+            .map(|(_, value)| value)
+            .next()
+    }
 
     fn is_request(&self, expr: &Expr) -> bool {
         last_name(expr).is_some_and(|name| {
@@ -2331,6 +2591,8 @@ fn format_pieces(format: &macros::Format) -> Vec<Result<String, Expr>> {
         };
         let value = match place {
             Some(place) => format.values.get(place).map(|(_, value)| value.clone()),
+            // No name of its own to `syn`.
+            None if name == "self" => Some(syn::parse_quote!(self)),
             None => syn::parse_str::<Ident>(name).ok().map(|name| {
                 let name = Ident::new(&name.to_string(), format.text.span());
                 syn::parse_quote!(#name)
@@ -2487,8 +2749,13 @@ fn request(flow: &Flow<'_>, expr: &Expr) -> Taint {
 
 const UNPACK_MESSAGE: &str = "a few kilobytes can unpack to gigabytes and take all the memory: \
                               read it through .take(LIMIT + 1), and refuse what reaches the limit";
+const COLLECT_MESSAGE: &str = "a caller can send as much as they like, and this keeps all of it in memory: \
+                               collect Limited::new(body, LIMIT) instead";
 const BODY_MESSAGE: &str = "a caller can send as much as they like, and this keeps all of it in memory: \
                             give to_bytes() the largest size that you accept";
+#[rustfmt::skip]
+const LAYER_MESSAGE: &str = "a caller can send as much as they like, and an extractor keeps all of it in memory: set \
+                             the largest size that you accept, or add RequestBodyLimitLayer::new(LIMIT) beside it";
 #[rustfmt::skip]
 const UNPACKERS: &[&str] = &[
     "GzDecoder", "MultiGzDecoder", "DeflateDecoder", "ZlibDecoder", "BzDecoder", "MultiBzDecoder", "XzDecoder",
@@ -2498,6 +2765,9 @@ const UNPACKERS: &[&str] = &[
 /// what our key decrypts.
 const PACKED: &str = "unpacked";
 const OURS_ALONE: &str = "ours";
+/// A file in a zip, and a decoder that writes what it unpacks into a `Vec`.
+const ZIPPED: &str = "zipped";
+const WRITES: &str = "writes";
 /// They unpack all that they get, and take no limit.
 #[rustfmt::skip]
 const UNPACKS: &[&str] = &[
@@ -2517,6 +2787,16 @@ const UNPACKED: Follow = Follow {
             Expr::MethodCall(node) if is_decryption(&name_of(&node.method)) => {
                 return named(OURS_ALONE);
             }
+            // `archive.by_index(0)?`
+            Expr::MethodCall(node)
+                if ["by_index", "by_name", "by_index_decrypt", "by_name_decrypt"]
+                    .contains(&name_of(&node.method).as_str())
+                    && variable(&node.receiver)
+                        .and_then(|name| flow.held.get(&name))
+                        .is_some_and(|held| held.taint.contains(ZIPPED)) =>
+            {
+                return named(ZIPPED);
+            }
             _ => return Taint::new(),
         };
         if is_our_file(flow, node) {
@@ -2531,9 +2811,20 @@ const UNPACKED: Follow = Follow {
         let path = flow.facts.path(&path.path);
         let is_unpacker = path.strip_suffix("::new").is_some_and(|start| {
             ends_in(start, UNPACKERS) || start.starts_with("zstd::") && ends_in(start, &["Decoder"])
-        }) && !path.contains("::write::");
-        if is_unpacker && !node.args.first().is_some_and(|one| is_our_data(flow, one)) {
+        });
+        let first = node.args.first();
+        if is_unpacker && path.contains("::write::") {
+            return if first.is_some_and(|out| is_new_list(flow, out)) {
+                named(WRITES)
+            } else {
+                Taint::new()
+            };
+        }
+        let is_ours = first.is_some_and(|one| is_our_data(flow, one));
+        if is_unpacker && !is_ours {
             named(PACKED)
+        } else if ends_in(&path, &["ZipArchive::new"]) && !is_ours {
+            named(ZIPPED)
         } else {
             Taint::new()
         }
@@ -2541,13 +2832,40 @@ const UNPACKED: Follow = Follow {
     // The whole type, because the bytes in `GzDecoder<&[u8]>` alone would pass for numbers.
     given: |_, kind| extractor(kind, UNPACKERS).map(|_| kind),
     sink: |flow, event| match event {
-        Event::Method { node, receiver, .. } => {
-            if (node.method == "read_to_end" || node.method == "read_to_string")
-                && is_packed(receiver)
-            {
-                unpacked(flow, node.span());
+        Event::Method {
+            whole,
+            node,
+            receiver,
+            args,
+        } => match name_of(&node.method).as_str() {
+            "read_to_end" | "read_to_string" if is_packed(receiver) => {
+                unpacked(flow, receiver, node.span());
             }
-        }
+            "write_all"
+                if receiver.taint.contains(WRITES)
+                    && !node.args.iter().any(|one| is_our_data(flow, one))
+                    && !args.iter().any(|one| one.taint.contains(OURS_ALONE)) =>
+            {
+                unpacked(flow, receiver, node.span());
+            }
+            // actix: `PayloadConfig::default().limit(usize::MAX)`
+            "limit"
+                if node.args.first().is_some_and(is_endless)
+                    && ["payloadconfig", "jsonconfig", "formconfig"]
+                        .iter()
+                        .any(|config| code_of(chain(whole).1).contains(config)) =>
+            {
+                flow.report(node.span(), LAYER_MESSAGE);
+            }
+            "collect"
+                if node.args.is_empty()
+                    && is_whole_body(flow, &node.receiver)
+                    && !has_limit(flow) =>
+            {
+                flow.report(node.span(), COLLECT_MESSAGE);
+            }
+            _ => {}
+        },
         Event::Call {
             path,
             node,
@@ -2556,15 +2874,29 @@ const UNPACKED: Follow = Follow {
             ..
         } => {
             if ends_in(path, &["body::to_bytes"])
-                && node.is_some_and(|node| takes_any_size(flow.facts, node))
+                && node.is_some_and(takes_any_size)
+                && !has_limit(flow)
             {
                 flow.report(*span, BODY_MESSAGE);
             }
+            let takes_all = ends_in(path, &["DefaultBodyLimit::max", "PayloadConfig::new"])
+                && node.is_some_and(|node| node.args.first().is_some_and(is_endless));
+            if (takes_all || ends_in(path, &["DefaultBodyLimit::disable"]))
+                && !has_limit_layer(flow.facts)
+            {
+                flow.report(*span, LAYER_MESSAGE);
+            }
             let Some(first) = args.first() else { return };
+            if let ("io::copy", Some(out)) = (&path[path.len().saturating_sub(8)..], args.get(1))
+                && out.taint.contains(WRITES)
+                && !first.taint.contains(OURS_ALONE)
+            {
+                unpacked(flow, out, *span);
+            }
             let is_copy = ends_in(path, &["io::copy", "io::copy_buf", "io::read_to_string"]);
             let is_ours = first.is_written || first.taint.contains(OURS_ALONE);
             if is_copy && is_packed(first) || ends_in(path, UNPACKS) && !is_ours {
-                unpacked(flow, *span);
+                unpacked(flow, first, *span);
             }
         }
         _ => {}
@@ -2573,7 +2905,83 @@ const UNPACKED: Follow = Follow {
 };
 
 fn is_packed(value: &Value) -> bool {
-    value.taint.iter().any(|name| name != OURS_ALONE)
+    value
+        .taint
+        .iter()
+        .any(|name| name != OURS_ALONE && name != WRITES)
+}
+
+/// Whether this is an empty `Vec`, which grows with all that it gets.
+fn is_new_list(flow: &Flow<'_>, expr: &Expr) -> bool {
+    let is_new = |expr: &Expr| {
+        let code = code_of(expr);
+        code == "vec::new()" || code == "vec![]" || code.starts_with("vec::with_capacity(")
+    };
+    is_new(expr)
+        || variable(expr)
+            .and_then(|name| flow.given_before(&name, place(expr.span())))
+            .is_some_and(is_new)
+}
+
+/// Code in lower case, without its spaces, underscores and comments.
+fn squeezed(code: &impl quote::ToTokens) -> String {
+    let code = code.to_token_stream().to_string().to_lowercase();
+    code.replace([' ', '\n', '_'], "")
+}
+
+/// Whether a layer of the file limits each body, also the one that `into_body()` gives.
+fn has_limit_layer(facts: &Facts<'_>) -> bool {
+    let code = squeezed(&facts.source.file);
+    code.contains("requestbodylimitlayer::new(")
+        && !code.contains("requestbodylimitlayer::new(usize::max")
+}
+
+/// Whether something limits the body that this function reads: the function, one of the file that it calls, a
+/// middleware, or a layer. `DefaultBodyLimit` is for the extractors, and does nothing for a body that code reads.
+fn has_limit(flow: &Flow<'_>) -> bool {
+    let limits = |code: &str| {
+        let code = code.replace("defaultbodylimit", "");
+        LIMITS.iter().any(|word| code.contains(word))
+    };
+    let (Some(signature), Some(body)) = (flow.signature, flow.body) else {
+        return false;
+    };
+    let code = squeezed(signature) + &squeezed(body);
+    limits(&code)
+        || flow.facts.functions.iter().any(|one| {
+            let is_middleware = one.signature.inputs.iter().any(
+                |input| matches!(input, FnArg::Typed(input) if names_in(&input.ty) == ["Next"]),
+            );
+            let is_called =
+                code.contains(&format!("{}(", one.name.replace('_', "").to_lowercase()));
+            (is_middleware || is_called) && limits(&squeezed(one.body))
+        })
+        || has_limit_layer(flow.facts)
+}
+
+/// Whether a function holds a size against a limit of its own: `file.size() > MAX_ENTRY`.
+fn names_a_limit(flow: &Flow<'_>) -> bool {
+    struct Limits(bool);
+    impl Visit<'_> for Limits {
+        fn visit_ident(&mut self, node: &Ident) {
+            let words = words(&name_of(node));
+            self.0 |= words.len() > 1 && words.iter().any(|word| word == "max" || word == "limit");
+        }
+    }
+    let mut limits = Limits(false);
+    if let Some(body) = flow.body {
+        limits.visit_block(body);
+    }
+    limits.0
+}
+
+/// Whether this is a request's body with nothing around it that counts its bytes.
+fn is_whole_body(flow: &Flow<'_>, expr: &Expr) -> bool {
+    let is_request = variable(expr).is_some_and(|name| flow.state.requests.contains(&name));
+    // hyper gives a client the same type for what a server answers.
+    let is_answer = || squeezed(&flow.facts.source.file).contains("response<incoming>");
+    let is_named = matches!(expr, Expr::Path(_));
+    is_request || flow.is_caller_body(expr) && !(is_named && is_answer())
 }
 
 /// `File::open(path)`: a path mostly names a file of our own.
@@ -2585,8 +2993,12 @@ fn is_decryption(name: &str) -> bool {
     words(name).contains(&"decrypt".to_owned())
 }
 
-fn unpacked(flow: &mut Flow<'_>, span: Span) {
-    if !reads_its_own_format(flow) {
+fn unpacked(flow: &mut Flow<'_>, value: &Value, span: Span) {
+    // A zip says how large each file is, and a decoder can be asked how much it has written.
+    let is_measured = [ZIPPED, WRITES]
+        .iter()
+        .any(|one| value.taint.contains(*one));
+    if !reads_its_own_format(flow) && !(is_measured && names_a_limit(flow)) {
         flow.report(span, UNPACK_MESSAGE);
     }
 }
@@ -2653,30 +3065,26 @@ fn is_our_data(flow: &Flow<'_>, expr: &Expr) -> bool {
     }
 }
 
-/// Whether this reads a request's body, `to_bytes(body, usize::MAX)`, in a file that says nothing of a limit.
-fn takes_any_size(facts: &Facts<'_>, node: &ExprCall) -> bool {
-    let codes: Vec<String> = node.args.iter().map(code_of).collect();
-    let [body, limit] = &codes[..] else {
-        return false;
-    };
-    // `DefaultBodyLimit` is for the extractors, and does nothing for this call.
-    let text = facts
-        .source
-        .text
-        .to_lowercase()
-        .replace('_', "")
-        .replace("defaultbodylimit", "");
-    // `usize::max(a, b)` is another one.
-    let is_endless = ["size::max", "u32::max", "u64::max"].iter().any(|most| {
+/// `usize::MAX` and `u32::MAX as usize`. `usize::max(a, b)` is another one.
+fn is_endless(limit: &Expr) -> bool {
+    let limit = code_of(limit);
+    ["size::max", "u32::max", "u64::max"].iter().any(|most| {
         limit
             .split_once(most)
             .is_some_and(|(_, rest)| !rest.starts_with('('))
-    });
-    is_endless
+    })
+}
+
+/// Whether this reads all of a request's body: `to_bytes(body, usize::MAX)`.
+fn takes_any_size(node: &ExprCall) -> bool {
+    let Some((body, limit)) = node.args.first().zip(node.args.get(1)) else {
+        return false;
+    };
+    let body = code_of(body);
+    is_endless(limit)
         && !["res.", "resp.", "response", "limited"]
             .iter()
             .any(|word| body.contains(word))
-        && !LIMITS.iter().any(|word| text.contains(word))
 }
 
 // code-from-input
@@ -2741,6 +3149,14 @@ const ERROR_TEXTS: &[&str] = &["message", "msg", "reason", "detail", "details", 
 
 const ERRORS: Follow = Follow {
     source: |flow, expr| {
+        // `self.to_string()`, when that is the text of an error of another crate.
+        if let Expr::MethodCall(node) = expr
+            && node.method == "to_string"
+            && variable(&node.receiver).is_some_and(|name| name == "self")
+            && passes_an_error_on(flow)
+        {
+            return named(ERROR);
+        }
         // `struct AppError(anyhow::Error)`, whose `self.0` another crate wrote.
         let Expr::Field(node) = expr else {
             return Taint::new();
@@ -2777,7 +3193,10 @@ const ERRORS: Follow = Follow {
     },
     sink: |flow, event| match event {
         Event::Tuple { node, items, .. } => {
-            let is_error = node.elems.first().is_some_and(is_server_error);
+            let is_error = node
+                .elems
+                .first()
+                .is_some_and(|status| is_server_error(status, &flow.failures));
             if is_error && items.iter().skip(1).any(|item| !item.taint.is_empty()) {
                 flow.report(node.span(), ERROR_MESSAGE);
             }
@@ -2798,7 +3217,7 @@ const ERRORS: Follow = Follow {
                 .contains(&name_of(&node.method).as_str());
             if is_body
                 && args.iter().any(|one| !one.taint.is_empty())
-                && answers_with_server_error(&node.receiver)
+                && answers_with_server_error(&node.receiver, &flow.failures)
             {
                 flow.report(node.span(), ERROR_MESSAGE);
             }
@@ -2839,7 +3258,169 @@ fn is_error_parameter(facts: &Facts<'_>, signature: &Signature, name: &Ident) ->
         })
 }
 
-fn is_server_error(expr: &Expr) -> bool {
+/// The parts of a type whose own text has the text of another crate's error in it.
+fn leaking_parts(facts: &Facts<'_>, owner: &str) -> Vec<String> {
+    let parts = facts.parts.get(owner).into_iter().flatten();
+    let leaks = parts.filter(|part| {
+        part.fields.iter().enumerate().any(|(at, field)| {
+            let name = field.ident.as_ref().map_or_else(|| at.to_string(), name_of);
+            facts.is_foreign_error(&field.ty) && shows_field(facts, owner, part, &name)
+        })
+    });
+    leaks.map(|part| part.name.clone()).collect()
+}
+
+/// Whether the text of an error names a field: `#[error("failed: {0}")]`, `#[error(transparent)]`, or an
+/// `impl Display` that gives the field a name.
+fn shows_field(facts: &Facts<'_>, owner: &str, part: &Part<'_>, field: &str) -> bool {
+    let attr = part.attrs.iter().find(|attr| attr.path().is_ident("error"));
+    if let Some(syn::Meta::List(list)) = attr.map(|attr| &attr.meta) {
+        let mut tokens = list.tokens.clone().into_iter();
+        return match tokens.next() {
+            Some(TokenTree::Ident(name)) => name == "transparent",
+            Some(TokenTree::Literal(text)) => {
+                let text = text.to_string();
+                let values = tokens.collect::<TokenStream>().to_string().replace(' ', "");
+                text.contains(&format!("{{{field}}}"))
+                    || text.contains(&format!("{{{field}:"))
+                    || values.contains(&format!(".{field}"))
+            }
+            _ => false,
+        };
+    }
+    facts.displays.get(owner).is_some_and(|display| {
+        let mut shown = Shown {
+            part: &part.name,
+            field,
+            found: false,
+        };
+        shown.visit_item_impl(display);
+        shown.found
+    })
+}
+
+/// Whether an `impl Display` reads a field: `self.0`, or `Self::Database(error) => ...`.
+struct Shown<'s> {
+    part: &'s str,
+    field: &'s str,
+    found: bool,
+}
+
+impl Visit<'_> for Shown<'_> {
+    fn visit_expr_field(&mut self, node: &syn::ExprField) {
+        self.found |= code_of(&Expr::Field(node.clone())) == format!("self.{}", self.field);
+        visit::visit_expr_field(self, node);
+    }
+
+    fn visit_pat_tuple_struct(&mut self, node: &syn::PatTupleStruct) {
+        let is_named = node.elems.iter().any(|one| !names_of(one).is_empty());
+        self.found |= name_of_path(&node.path) == self.part && is_named;
+        visit::visit_pat_tuple_struct(self, node);
+    }
+
+    fn visit_pat_struct(&mut self, node: &syn::PatStruct) {
+        let is_named = node.fields.iter().any(|one| {
+            member_name(&one.member).is_some_and(|name| name == self.field)
+                && !names_of(&one.pat).is_empty()
+        });
+        self.found |= name_of_path(&node.path) == self.part && is_named;
+        visit::visit_pat_struct(self, node);
+    }
+}
+
+/// Whether `self` can be, in this place, an error whose text another crate wrote.
+fn passes_an_error_on(flow: &Flow<'_>) -> bool {
+    let Some(owner) = flow.owner() else {
+        return false;
+    };
+    leaking_parts(flow.facts, owner).iter().any(|part| {
+        !flow.is_none_of.contains(part)
+            && flow
+                .is_one_of
+                .as_ref()
+                .is_none_or(|parts| parts.contains(part))
+    })
+}
+
+/// The variants that a pattern names, or `None` when it takes any: `_` and `other`.
+fn variants_of(pattern: &Pat) -> Option<HashSet<String>> {
+    match pattern {
+        Pat::Path(node) => Some(HashSet::from([name_of_path(&node.path)])),
+        Pat::TupleStruct(node) => Some(HashSet::from([name_of_path(&node.path)])),
+        Pat::Struct(node) => Some(HashSet::from([name_of_path(&node.path)])),
+        Pat::Ident(node) if name_of(&node.ident).starts_with(char::is_uppercase) => {
+            Some(HashSet::from([name_of(&node.ident)]))
+        }
+        Pat::Paren(node) => variants_of(&node.pat),
+        Pat::Reference(node) => variants_of(&node.pat),
+        Pat::Or(node) => {
+            node.cases
+                .iter()
+                .map(variants_of)
+                .try_fold(HashSet::new(), |mut all, one| {
+                    all.extend(one?);
+                    Some(all)
+                })
+        }
+        _ => None,
+    }
+}
+
+/// Each `let` of a function that gives one name.
+struct Lets<'b>(Vec<(String, &'b Expr)>);
+
+impl<'b> Visit<'b> for Lets<'b> {
+    fn visit_local(&mut self, node: &'b Local) {
+        if let (Some(name), Some(init)) = (pattern_name(&node.pat), &node.init) {
+            self.0.push((name, &init.expr));
+        }
+        visit::visit_local(self, node);
+    }
+
+    fn visit_item(&mut self, _: &'b syn::Item) {}
+}
+
+/// The variables that hold a status of 500 to 599, but for those that the function asks which one they hold.
+fn failures(body: &Block) -> HashSet<String> {
+    let mut lets = Lets(Vec::new());
+    lets.visit_block(body);
+    let none = HashSet::new();
+    let mut found = HashSet::new();
+    let mut others = HashSet::new();
+    for (name, value) in lets.0 {
+        let is_failure = branches(value)
+            .into_iter()
+            .any(|one| is_server_error(one, &none));
+        if is_failure {
+            found.insert(name);
+        } else {
+            others.insert(name);
+        }
+    }
+    found.retain(|name| !others.contains(name));
+    if found.is_empty() {
+        return found;
+    }
+    each(body, &mut |expr, _| match expr {
+        Expr::MethodCall(node)
+            if ["is_server_error", "is_client_error"].contains(&name_of(&node.method).as_str()) =>
+        {
+            found.retain(|name| Some(name) != variable(&node.receiver).as_ref());
+        }
+        Expr::Binary(node) if matches!(node.op, BinOp::Eq(_) | BinOp::Ne(_)) => {
+            let sides = [variable(&node.left), variable(&node.right)];
+            found.retain(|name| !sides.iter().flatten().any(|side| side == name));
+        }
+        _ => {}
+    });
+    found
+}
+
+fn is_server_error(expr: &Expr, failures: &HashSet<String>) -> bool {
+    if variable(expr).is_some_and(|name| failures.contains(&name)) {
+        return true;
+    }
+    let is_server_error = |expr: &Expr| is_server_error(expr, failures);
     match expr {
         Expr::Path(node) => SERVER_ERRORS.contains(&name_of_path(&node.path).as_str()),
         Expr::Lit(node) => {
@@ -2853,7 +3434,8 @@ fn is_server_error(expr: &Expr) -> bool {
 }
 
 /// Whether the calls before a body say that the server failed.
-fn answers_with_server_error(expr: &Expr) -> bool {
+fn answers_with_server_error(expr: &Expr, failures: &HashSet<String>) -> bool {
+    let is_server_error = |expr: &Expr| is_server_error(expr, failures);
     let (calls, first) = chain(expr);
     let is_named = match first {
         // `HttpResponse::InternalServerError()` and `HttpResponse::build(StatusCode::BAD_GATEWAY)`
@@ -2926,7 +3508,7 @@ const ORIGINS: Follow = Follow {
             receiver,
             args,
         } => {
-            if mirrors_with_credentials(whole) {
+            if mirrors_with_credentials(flow, whole) {
                 flow.report(node.span(), REFLECT_MESSAGE);
             }
             if is_open_check(&name_of(&node.method), receiver, args.first()) {
@@ -2978,11 +3560,19 @@ fn is_open_check(method: &str, receiver: &Value, other: Option<&Value>) -> bool 
 }
 
 /// Whether the last of these calls is the one that sends each origin back with credentials.
-fn mirrors_with_credentials(expr: &Expr) -> bool {
+fn mirrors_with_credentials(flow: &Flow<'_>, expr: &Expr) -> bool {
     if !matches!(expr, Expr::MethodCall(node) if CORS.iter().any(|name| node.method == name)) {
         return false;
     }
-    let (calls, _) = chain(expr);
+    let (mut calls, mut first) = chain(expr);
+    // `let cors = CorsLayer::new().allow_origin(...); cors.allow_credentials(true)`
+    while let Some(before) =
+        variable(first).and_then(|name| flow.given_before(&name, place(first.span())))
+    {
+        let (more, start) = chain(before);
+        calls.extend(more);
+        first = start;
+    }
     let is_mirror = |call: &&&ExprMethodCall| {
         call.method == "allow_any_origin"
             || call.method == "allowed_origin_fn"
@@ -3106,7 +3696,12 @@ fn is_loose(pattern: &str) -> bool {
 
 const LINK_MESSAGE: &str = "whoever sends the request writes its Host header, so this link can open their site with \
                             the token in it: take the address of your site from the settings";
-const HOST_HEADERS: &[&str] = &["host", "x-forwarded-host", "x-original-host"];
+const HOST_HEADERS: &[&str] = &[
+    "host",
+    "x-forwarded-host",
+    "x-forwarded-server",
+    "x-original-host",
+];
 const TOKENS: &[&str] = &[
     "token",
     "code",
@@ -3596,6 +4191,14 @@ const CDN_HEADERS: &[&str] = &[
     "cloudflare-cdn-cache-control",
     "surrogate-control",
 ];
+/// A cache looks at the address alone, unless `Vary` names one of these.
+const VARYING_HEADERS: &[&str] = &[
+    "authorization",
+    "cookie",
+    "x-forwarded-host",
+    "x-forwarded-proto",
+    "x-forwarded-scheme",
+];
 const COOKIES: &[&str] = &[
     "CookieJar",
     "SignedCookieJar",
@@ -3666,6 +4269,21 @@ fn visitors(signature: &Signature, is_socket: bool) -> Vec<String> {
         .collect()
 }
 
+/// The name of the header that `headers.get("cookie")` reads.
+fn header_got(facts: &Facts<'_>, expr: &Expr) -> Option<String> {
+    let Expr::MethodCall(node) = expr else {
+        return None;
+    };
+    let is_headers = match &*node.receiver {
+        Expr::MethodCall(owner) => owner.method == "headers",
+        owner => last_name(owner).is_some_and(|name| name.ends_with("headers")),
+    };
+    if node.method != "get" || !is_headers {
+        return None;
+    }
+    header_name(node.args.first()?, &facts.texts)
+}
+
 /// Whether this reads a cookie, or the token of a request.
 fn reads_visitor(facts: &Facts<'_>, expr: &Expr, is_socket: bool) -> bool {
     let Expr::MethodCall(node) = expr else {
@@ -3675,21 +4293,10 @@ fn reads_visitor(facts: &Facts<'_>, expr: &Expr, is_socket: bool) -> bool {
         last_name(&node.receiver)
             .is_some_and(|name| ["req", "request", "parts"].contains(&name.as_str()))
     };
-    let is_headers = || match &*node.receiver {
-        Expr::MethodCall(owner) => owner.method == "headers",
-        owner => last_name(owner).is_some_and(|name| name.ends_with("headers")),
-    };
     match name_of(&node.method).as_str() {
         "cookie" | "cookies" => is_request(),
-        "get" if is_headers() => {
-            let name = node
-                .args
-                .first()
-                .and_then(|one| header_name(one, &facts.texts))
-                .unwrap_or_default();
-            name == "cookie" || name == "authorization" && !is_socket
-        }
-        _ => false,
+        _ => header_got(facts, expr)
+            .is_some_and(|name| name == "cookie" || name == "authorization" && !is_socket),
     }
 }
 
@@ -3699,6 +4306,8 @@ struct Leaves<'a> {
     names: Vec<String>,
     /// The line of each `if let Some(user) = user { return page(user) }`.
     lines: Vec<usize>,
+    /// Where each branch starts and ends that nobody who is signed in gets to, as far as the file shows.
+    strangers: Vec<(Place, Place)>,
 }
 
 impl Leaves<'_> {
@@ -3741,11 +4350,36 @@ impl Visit<'_> for Leaves<'_> {
             node.then_branch.stmts.last(),
             Some(Stmt::Expr(Expr::Return(_), _))
         );
-        if is_there && ends && self.is_about_visitor(&node.cond) {
-            self.lines.push(node.span().start().line);
+        if self.is_about_visitor(&node.cond) {
+            if is_there && ends {
+                self.lines.push(node.span().start().line);
+            }
+            if !is_there {
+                self.strangers.push(ends_of(node.then_branch.span()));
+            }
+            if let Some((_, other)) = &node.else_branch {
+                self.strangers.push(ends_of(other.span()));
+            }
         }
         visit::visit_expr_if(self, node);
     }
+
+    fn visit_expr_match(&mut self, node: &ExprMatch) {
+        if self.is_about_visitor(&node.expr) {
+            let is_there = |pattern: &Pat| {
+                matches!(guarded(pattern).0, Pat::TupleStruct(found)
+                    if found.path.is_ident("Some") || found.path.is_ident("Ok"))
+            };
+            let others = node.arms.iter().filter(|arm| !is_there(&arm.pat));
+            self.strangers
+                .extend(others.map(|arm| ends_of(arm.body.span())));
+        }
+        visit::visit_expr_match(self, node);
+    }
+}
+
+fn ends_of(span: Span) -> (Place, Place) {
+    (place(span), end_place(span))
 }
 
 /// Whether a shared cache keeps an answer with this header.
@@ -3769,9 +4403,17 @@ fn shared_cache(facts: &Facts<'_>) -> BTreeSet<Report> {
         let locals = Locals::new(facts, function.body);
         let names = visitors(function.signature, false);
         let mut is_personal = !names.is_empty();
+        // What one branch knows of the visitor says nothing of the other ones.
+        let mut is_personal_everywhere = is_personal;
         let mut kept: Vec<(String, String, Span, bool)> = Vec::new();
         each(function.body, &mut |expr, is_branch| {
-            is_personal |= reads_visitor(facts, expr, false);
+            // `if scheme == "http" { return redirect }` leaves, and what follows is the same for all.
+            let reads = reads_visitor(facts, expr, false)
+                || !is_branch
+                    && header_got(facts, expr)
+                        .is_some_and(|name| VARYING_HEADERS.contains(&name.as_str()));
+            is_personal |= reads;
+            is_personal_everywhere |= reads && !is_branch;
             // actix: `HttpResponse::Ok().cookie(cookie)`
             is_personal |= matches!(expr, Expr::MethodCall(node) if node.method == "cookie" && matches!(chain(expr).1, Expr::Call(_)));
             for (name, value) in headers_set(expr) {
@@ -3782,8 +4424,9 @@ fn shared_cache(facts: &Facts<'_>) -> BTreeSet<Report> {
         let is_varied = kept.iter().any(|(name, text, ..)| {
             let text = text.to_lowercase();
             name == "vary"
-                && ["cookie", "authorization", "*", "?"]
+                && VARYING_HEADERS
                     .iter()
+                    .chain(&["*", "?"])
                     .any(|word| text.contains(word))
         });
         if !is_personal || is_varied {
@@ -3793,6 +4436,7 @@ fn shared_cache(facts: &Facts<'_>) -> BTreeSet<Report> {
             facts,
             names,
             lines: Vec::new(),
+            strangers: Vec::new(),
         };
         leaves.visit_block(function.body);
         for (at, (name, text, span, is_branch)) in kept.iter().enumerate() {
@@ -3802,7 +4446,14 @@ fn shared_cache(facts: &Facts<'_>) -> BTreeSet<Report> {
                     && (text.contains("private") || text.contains("no-store"))
             });
             let is_for_strangers = leaves.lines.iter().any(|line| *line < span.start().line);
-            if keeps(name, text) && !is_branch && !is_replaced && !is_for_strangers {
+            let at = place(*span);
+            let is_open = !is_branch
+                || is_personal_everywhere
+                    && !leaves
+                        .strangers
+                        .iter()
+                        .any(|(start, end)| *start <= at && at < *end);
+            if keeps(name, text) && is_open && !is_replaced && !is_for_strangers {
                 found.insert(Report::at(*span, CACHE_MESSAGE));
             }
         }

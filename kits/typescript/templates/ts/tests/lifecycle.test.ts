@@ -1,4 +1,7 @@
+import { spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { join } from "node:path";
+import process from "node:process";
 
 import { describe, expect, it } from "vitest";
 
@@ -85,6 +88,20 @@ describe("lifecycle", () => {
     const result = await lifecycle.shutdown("SIGTERM");
     expect(result.timedOut).toBe(true);
     expect(result.signal).toBe("SIGTERM");
+  });
+
+  it("says that a hook hangs also when nothing else keeps the process alive", () => {
+    const source = `
+      const { createLifecycle } = await import("./lifecycle.ts");
+      const onComplete = ({ timedOut }) => console.log("timed out:", timedOut);
+      const lifecycle = createLifecycle({ timeoutMs: 25, onComplete });
+      lifecycle.onShutdown("stuck", () => new Promise(() => {}));
+      void lifecycle.shutdown();`;
+    const { stdout } = spawnSync(process.execPath, ["--input-type=module", "-e", source], {
+      cwd: join(import.meta.dirname, ".."),
+      encoding: "utf8",
+    });
+    expect(stdout).toBe("timed out: true\n");
   });
 
   it("removes signal listeners on dispose", () => {

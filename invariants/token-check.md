@@ -80,7 +80,7 @@ func issue(userID string, key []byte) (string, error) {
 ```blood
 namespace app
 
-pub fn issue(user: str, key: jwt.SigningKey) -> str fails { jwt.Error } {
+pub fn issue(user: str, key: jwt.SigningKey) -> str needs { crypto.Crypto } fails { jwt.Error } {
     jwt.sign(jwt.Header { alg: .HS256 }, jwt.Claims { sub: .Some(user.clone()) }, key)? // bad
 }
 ```
@@ -147,12 +147,12 @@ func userOf(raw string, key jwt.Keyfunc) (string, error) {
 ```blood
 namespace app
 
-pub fn issue(user: str, now: i64, key: jwt.SigningKey) -> str fails { jwt.Error } {
+pub fn issue(user: str, now: i64, key: jwt.SigningKey) -> str needs { crypto.Crypto } fails { jwt.Error } {
     let claims = jwt.Claims { sub: .Some(user.clone()), exp: .Some(now + 900) }
     jwt.sign(jwt.Header { alg: .HS256 }, claims, key)?
 }
 
-pub fn read(token: str, now: i64, key: jwt.VerifyingKey) -> jwt.Token fails { jwt.Error } {
+pub fn read(token: str, now: i64, key: jwt.VerifyingKey) -> jwt.Token needs { crypto.Crypto } fails { jwt.Error } {
     jwt.verify(token, key, jwt.Validation.new(.HS256, now))?
 }
 ```
@@ -244,7 +244,7 @@ func userOf(raw string, keys map[string]jwt.Keyfunc) (string, error) {
 ```blood
 namespace app
 
-pub fn read(token: str, now: i64, keys: Map<str, jwt.VerifyingKey>) -> jwt.Token fails { jwt.Error, std.NotFound } {
+pub fn read(token: str, now: i64, keys: Map<str, jwt.VerifyingKey>) -> jwt.Token needs { crypto.Crypto } fails { jwt.Error, std.NotFound } {
     let name = jwt.peek_header(token)?.kid ?? fail std.NotFound {}
     jwt.verify(token, keys.get_view(name) ?? fail std.NotFound {}, jwt.Validation.new(.HS256, now))?
 }

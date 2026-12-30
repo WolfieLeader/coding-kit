@@ -75,7 +75,7 @@ ENTRYPOINT ["/server"]
 
 **Severity:** 🔴 Critical
 
-With no ignore file, the whole folder goes to the build. `COPY . .` then puts `.env` and `.git` in the image.
+With no ignore file—or one that does not exclude `.git` and `.env`—the whole folder goes to the build. `COPY . .` then puts `.env` and `.git` in the image.
 
 ❌ Nothing keeps `.env` out:
 
@@ -99,6 +99,67 @@ CMD ["server.js"]
 # .dockerignore
 *
 !server.js
+```
+
+## inline-suppression
+
+**Severity:** 🟠 High
+
+BuildKit v0.35.2 honors per-instruction `# check=skip=` comments even when `BUILDKIT_DOCKERFILE_CHECK` is passed on the command line, and `# hadolint` pragmas suppress checks per line. Forbidding both outside heredoc bodies keeps policy centralized and reviewable.
+
+❌ Suppresses BuildKit checks on the next instruction:
+
+```dockerfile
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+# check=skip=SecretsUsedInArgOrEnv
+COPY server /server
+USER 65532:65532
+ENTRYPOINT ["/server"]
+```
+
+❌ Suppresses hadolint inline:
+
+```dockerfile
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+# hadolint ignore=DL3006
+COPY server /server
+USER 65532:65532
+ENTRYPOINT ["/server"]
+```
+
+✅ Fix the underlying finding instead of suppressing it inline:
+
+```dockerfile
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+COPY server /server
+USER 65532:65532
+ENTRYPOINT ["/server"]
+```
+
+## secret-arg-env
+
+**Severity:** 🔴 Critical
+
+`ARG` and `ENV` values are persisted in image metadata and build history, where anyone who can inspect or pull the image can read them. Checking secret-like names in `check-docker.ts` enforces this statically even without a running BuildKit daemon.
+
+❌ Passes a secret through `ARG` or `ENV`:
+
+```dockerfile
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+ARG API_TOKEN
+COPY server /server
+USER 65532:65532
+ENTRYPOINT ["/server"]
+```
+
+✅ Mount build-time secrets with `RUN --mount=type=secret`, and keep non-secret build metadata explicitly named:
+
+```dockerfile
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+ARG PUBLIC_KEY=pub
+COPY server /server
+USER 65532:65532
+ENTRYPOINT ["/server"]
 ```
 
 ## compose-schema

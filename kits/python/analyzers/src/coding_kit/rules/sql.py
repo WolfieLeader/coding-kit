@@ -12,7 +12,7 @@ from enum import Enum, auto
 from pathlib import PurePath
 
 from coding_kit.names import words
-from coding_kit.scope import Function, full_name, last_name, scopes
+from coding_kit.scope import Function, full_name, last_name, own_nodes, scopes
 from coding_kit.source import Report, Rule, Source
 
 # ---------------------------------------------------------------------------------------------------------
@@ -232,15 +232,31 @@ def _stars(tokens: list[_Token], start: int) -> tuple[int, list[str | None]]:
             before = tokens[end - 1]
             if before.is_sign("."):
                 stars.append(tokens[end - 2].text)
-            elif before.is_word(
-                "SELECT", "RETURNING", "DISTINCT", "ALL"
-            ) or before.is_sign(","):
+            elif (
+                before.is_word("SELECT", "RETURNING", "DISTINCT", "ALL")
+                or before.is_sign(",")
+                or (before.is_sign(")") and _after_distinct_on(tokens, end - 1, depth))
+            ):
                 stars.append(None)
         end += 1
         # A word of a function's arguments ends no list: `extract(year FROM created_at)`.
         while _at(tokens, end).depth > depth:
             end += 1
     return end, stars
+
+
+def _after_distinct_on(tokens: list[_Token], close_at: int, depth: int) -> bool:
+    """Says whether the `)` at `close_at` closes `DISTINCT ON (...)`."""
+    open_at = close_at - 1
+    while open_at >= 0 and (
+        tokens[open_at].depth > depth or not tokens[open_at].is_sign("(")
+    ):
+        open_at -= 1
+    return (
+        open_at >= 2
+        and _at(tokens, open_at - 1).is_word("ON")
+        and _at(tokens, open_at - 2).is_word("DISTINCT")
+    )
 
 
 def _asks_for_no_row(rest: list[_Token]) -> bool:
@@ -368,15 +384,24 @@ def _session_state(tokens: list[_Token]) -> str | None:
             last = given[commas[1] + 1 :] if len(commas) > 1 else []
             if last and (
                 last[0].is_word("FALSE")
-                or (last[0].kind == "text" and last[0].text in {"f", "false"})
+                or (
+                    last[0].kind == "text"
+                    and last[0].text.strip().lower()
+                    in {"f", "false", "0", "n", "no", "off"}
+                )
             ):
                 return "set_config"
     return None
 
 
-def _gives_back(tokens: list[_Token]) -> bool:
-    """Says whether a statement takes the state of a connection back."""
-    return tokens[0].is_word("RESET", "DISCARD") or any(
+def _resets_state(tokens: list[_Token]) -> bool:
+    """Says whether a statement resets session settings: RESET or DISCARD."""
+    return tokens[0].is_word("RESET", "DISCARD")
+
+
+def _unlocks_advisory(tokens: list[_Token]) -> bool:
+    """Says whether a statement releases session advisory locks."""
+    return (tokens[0].is_word("DISCARD") and _at(tokens, 1).is_word("ALL")) or any(
         token.kind == "word" and token.text.startswith("PG_ADVISORY_UNLOCK")
         for token in tokens
     )
@@ -460,11 +485,17 @@ def _awaited(node: ast.expr) -> ast.expr:
     return node
 
 
-def _chain(node: ast.expr) -> tuple[ast.expr, list[tuple[str, ast.Call]]]:
+def _chain(
+    node: ast.expr, imports: dict[str, str] | None = None
+) -> tuple[ast.expr, list[tuple[str, ast.Call]]]:
     """Cuts `delete(User).where(a).returning(b)` into `delete(User)`, and its methods from left to right."""
     methods: list[tuple[str, ast.Call]] = []
     node = _awaited(node)
     while isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        if imports is not None and (full_name(node.func, imports) or "").startswith(
+            _ORMS
+        ):
+            break
         methods.append((node.func.attr, node))
         node = _awaited(node.func.value)
     methods.reverse()
@@ -668,10 +699,48 @@ class _Names:
                 method in _KEEPS
             ):
                 return self.texts(owner, seen)
+            case ast.Call(func=func, args=[first, *_]) if last_name(func) == "Composed":
+                return self._composed(first, node, seen)
             case ast.Call(func=func, args=[first, *_]) if last_name(func) in _WRAPS:
                 return self.texts(first, seen)
             case ast.Name() | ast.Attribute() as at:
                 return self._held(at, seen)
+            case _:
+                return []
+
+    def _composed(
+        self, arg: ast.expr, at: ast.expr, seen: frozenset[int]
+    ) -> list[_Text]:
+        """Joins the pieces passed to `psycopg.sql.Composed([...])`."""
+
+        def join_parts(parts: list[ast.expr], below: frozenset[int]) -> _Text:
+            if not parts:
+                return _Text("", at)
+            found = self._part(parts[0], below)
+            for part in parts[1:]:
+                found = found.plus(self._part(part, below))
+            return found
+
+        match arg:
+            case ast.List(elts=parts) | ast.Tuple(elts=parts):
+                return [join_parts(parts, seen)]
+            case ast.Name() | ast.Attribute():
+                key = _key(arg)
+                if key is None:
+                    return []
+                found: list[_Text] = []
+                for given in self.reach(key, arg):
+                    if id(given.value) in seen:
+                        continue
+                    below = seen | {id(given.value)}
+                    if given.how is _How.IS and isinstance(
+                        given.value, ast.List | ast.Tuple
+                    ):
+                        found.append(join_parts(given.value.elts, below))
+                    elif given.how is _How.ADDS and self.always(given, key, arg):
+                        more = self._part(given.value, below)
+                        found = [one.plus(more) for one in found]
+                return found
             case _:
                 return []
 
@@ -743,6 +812,8 @@ _SETUP = frozenset(
         "seeds",
     }
 )
+# They copy whole tables, so a query there may read every column. What it writes is checked as anywhere.
+_COPIES = frozenset({"backup", "backups", "dump", "export", "exporter"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -767,7 +838,7 @@ def _query(call: ast.Call, names: _Names) -> _Query | None:
         # The arguments after the query are values of it, and a value is no query.
         first = [*call.args[:1], *keywords][:1]
         return _Query(call, first[0], names.texts(first[0])) if first else None
-    if name and not _RUN_WORDS.isdisjoint(words(name)):
+    if name and name not in _WRAPS and not _RUN_WORDS.isdisjoint(words(name)):
         for given in [*call.args, *keywords]:
             texts = [one for one in names.texts(given) if _STARTS.match(one.text)]
             if texts:
@@ -825,10 +896,10 @@ def _loose_texts(names: _Names) -> Iterator[_Text]:
                     )
 
 
-def _is_setup(path: str) -> bool:
+def _is_setup(path: str, named: frozenset[str] = _SETUP) -> bool:
     """Says whether a file sets a database up: a migration, or a script that seeds it."""
     *folders, name = PurePath(path).parts
-    return not _SETUP.isdisjoint([*folders, *words(name.partition(".")[0])])
+    return not named.isdisjoint([*folders, *words(name.partition(".")[0])])
 
 
 def _wrong_texts(
@@ -851,7 +922,7 @@ _STAR = re.compile(r"\b(?:select|returning)\b", re.IGNORECASE)
 def _select_columns(source: Source) -> Iterator[Report]:
     if "*" not in source.text or not _STAR.search(source.text):
         return
-    if source.is_test or _is_setup(source.path):
+    if source.is_test or _is_setup(source.path, _SETUP | _COPIES):
         return
     message = (
         "this reads every column, also the ones that someone adds later, such as a password hash: "
@@ -869,6 +940,9 @@ def _select_columns(source: Source) -> Iterator[Report]:
 _WRITE = re.compile(r"\b(?:delete|update)\b", re.IGNORECASE)
 _ORMS = ("sqlalchemy.", "sqlmodel.")
 _FILTERS = frozenset({"where", "filter", "filter_by"})
+_MAPPINGS = frozenset({"dict", "Dict", "Mapping", "MutableMapping", "TypedDict"})
+# They give one dict: `body.model_dump()`.
+_MAKES_DICT = frozenset({"dict", "model_dump", "asdict", "_asdict"})
 
 
 def _write_needs_where(source: Source) -> Iterator[Report]:
@@ -903,7 +977,8 @@ def _means_every_row(names: _Names) -> bool:
 
 def _unfiltered(call: ast.Call, names: _Names) -> ast.expr | None:
     """Gives the `delete(User)` or `update(User)` that a call runs with no filter, or with one that can be left out."""
-    owner, methods = _chain(call)
+    imports = names.source.imports
+    owner, methods = _chain(call, imports)
     # `session.query(User).delete()` runs at once.
     if (
         methods
@@ -911,32 +986,141 @@ def _unfiltered(call: ast.Call, names: _Names) -> ast.expr | None:
         and any(name == "query" for name, _ in methods[:-1])
     ):
         is_ours = (last_name(owner) or "").endswith("session") or any(
-            name.startswith(_ORMS) for name in names.source.imports.values()
+            name.startswith(_ORMS) for name in imports.values()
         )
         return None if not is_ours or _has_filter(methods, names) else call
-    if last_name(call.func) not in _RUNS or not call.args:
+    keywords = [one.value for one in call.keywords if one.arg in _QUERY_KEYWORDS]
+    first = [*call.args[:1], *keywords][:1]
+    if last_name(call.func) not in _RUNS or not first:
         return None
-    write = _bare_write(call.args[0], names, frozenset())
-    # `execute(update(User), rows)` finds each row by the key in it.
-    is_by_key = (
-        len(call.args) > 1
-        and isinstance(write, ast.Call)
-        and last_name(write.func) == "update"
+    write = _bare_write(first[0], names, frozenset())
+    return None if write and _is_row_by_row(call, write, names) else write
+
+
+def _is_table(node: ast.expr, names: _Names, seen: frozenset[int]) -> bool:
+    """Says whether an expression is a SQLAlchemy Table (`User.__table__` or `Table(...)`)."""
+    match node:
+        case ast.Attribute(attr="__table__"):
+            return True
+        case ast.Call():
+            name = full_name(node.func, names.source.imports) or ""
+            return name.startswith(_ORMS) and name.endswith(".Table")
+        case ast.Name() | ast.Attribute():
+            key = _key(node)
+            if key is None:
+                return False
+            return any(
+                id(given.value) not in seen
+                and given.how is _How.IS
+                and _is_table(given.value, names, seen | {id(given.value)})
+                for given in names.reach(key, node)
+            )
+        case _:
+            return False
+
+
+def _is_row_by_row(call: ast.Call, write: ast.expr, names: _Names) -> bool:
+    """Says whether an ORM session runs `update(User)` with a list, which finds each row by the key in it.
+
+    One dict is the values of every row. So is each dict of the list on a table or on a connection, which know no key.
+    """
+    given = [
+        *call.args[1:2],
+        *(one.value for one in call.keywords if one.arg in {"params", "parameters"}),
+    ]
+    if not given or _is_mapping(given[0], names, frozenset()):
+        return False
+    match write:
+        case ast.Call(func=func, args=[table, *_]) if last_name(func) == "update":
+            return not _is_table(table, names, frozenset()) and not _is_core(
+                call, names
+            )
+        case _:
+            return False
+
+
+def _is_core(call: ast.Call, names: _Names) -> bool:
+    """Says whether a query runs on a connection or an engine of SQLAlchemy, and not on a session."""
+    if not isinstance(call.func, ast.Attribute):
+        return False
+    owner = call.func.value
+    if _is_connection_of_session(owner, names, frozenset()):
+        return True
+    key = _key(owner)
+    kind = _kind(owner, names)
+    # `tx` can be a session's, unless this code shows that an engine began it.
+    return kind in _CORE or (
+        kind is _Kind.TRANSACTION and key is not None and bool(names.reach(key, owner))
     )
-    return None if is_by_key else write
+
+
+def _is_connection_of_session(
+    node: ast.expr, names: _Names, seen: frozenset[int]
+) -> bool:
+    """Says whether this is `session.connection()`, which reads no key either."""
+    node = _awaited(node)
+    if isinstance(node, ast.Call):
+        return last_name(node.func) == "connection"
+    key = _key(node)
+    return key is not None and any(
+        id(given.value) not in seen
+        and given.how is _How.IS
+        and _is_connection_of_session(given.value, names, seen | {id(given.value)})
+        for given in names.reach(key, node)
+    )
+
+
+def _is_mapping(node: ast.expr, names: _Names, seen: frozenset[int]) -> bool:
+    """Says whether the values of a query are one dict, or a tuple, which SQLAlchemy doesn't read by key either."""
+    match _awaited(node):
+        case ast.Dict() | ast.DictComp() | ast.Tuple():
+            return True
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            return _is_mapping(left, names, seen) or _is_mapping(right, names, seen)
+        case ast.Call(func=func):
+            return last_name(func) in _MAKES_DICT
+        case ast.Name() | ast.Attribute() as at if key := _key(at):
+            annotation = names.parameters.get(key)
+            return _is_mapping_type(annotation) or any(
+                id(given.value) not in seen
+                and given.how is _How.IS
+                and _is_mapping(given.value, names, seen | {id(given.value)})
+                for given in names.reach(key, at)
+            )
+        case _:
+            return False
+
+
+def _is_mapping_type(annotation: ast.expr | None) -> bool:
+    """Reads a type: `dict[str, int]` is one dict, and `list[dict[str, int]]` is none."""
+    match annotation:
+        case ast.Subscript(value=value):
+            return _is_mapping_type(value)
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            return _is_mapping_type(left) or _is_mapping_type(right)
+        case None:
+            return False
+        case _:
+            return last_name(annotation) in _MAPPINGS
 
 
 def _bare_write(node: ast.expr, names: _Names, seen: frozenset[int]) -> ast.expr | None:
-    root, methods = _chain(node)
+    imports = names.source.imports
+    root, methods = _chain(node, imports)
     if _has_filter(methods, names):
         return None
     if isinstance(root, ast.Call):
-        name = full_name(root.func, names.source.imports) or ""
-        return (
-            root
-            if name.startswith(_ORMS) and name.endswith((".delete", ".update"))
-            else None
-        )
+        name = full_name(root.func, imports) or ""
+        if name.startswith(_ORMS) and name.endswith((".delete", ".update")):
+            return root
+    if (
+        methods
+        and methods[0][0] in {"delete", "update"}
+        and not methods[0][1].args
+        and not methods[0][1].keywords
+        and _is_table(root, names, seen)
+    ):
+        return methods[0][1]
     key = _key(root)
     if key is None:
         return None
@@ -946,7 +1130,7 @@ def _bare_write(node: ast.expr, names: _Names, seen: frozenset[int]) -> ast.expr
             continue
         if given.how is _How.IS:
             found = found or _bare_write(given.value, names, seen | {id(given.value)})
-        elif _has_filter(_chain(given.value)[1], names) and names.always(
+        elif _has_filter(_chain(given.value, imports)[1], names) and names.always(
             given, key, root
         ):
             return None
@@ -1011,6 +1195,8 @@ class _Kind(Enum):
     CONNECTION = auto()
     # A connection that goes back to its pool as the code leaves it.
     BORROWED = auto()
+    # One that is rolled back when it goes back: a setting that nobody committed is gone, and a lock is not.
+    ROLLED_BACK = auto()
     TRANSACTION = auto()
 
 
@@ -1020,6 +1206,8 @@ _KINDS = {
     "cur": _Kind.CONNECTION, "tx": _Kind.TRANSACTION, "trx": _Kind.TRANSACTION, "txn": _Kind.TRANSACTION,
     "transaction": _Kind.TRANSACTION,
 }  # fmt: skip
+# What SQLAlchemy runs a query on without a session.
+_CORE = frozenset({_Kind.POOL, _Kind.CONNECTION, _Kind.BORROWED, _Kind.ROLLED_BACK})
 # They make a pool: `create_engine(...)`.
 _MAKES_POOL = frozenset({"create_engine", "create_async_engine", "create_pool"})
 
@@ -1067,18 +1255,27 @@ def _made(call: ast.Call, names: _Names, seen: frozenset[int]) -> _Kind | None:
         else None
     )
     match name:
-        case "cursor":
+        # `engine.connect().execution_options(isolation_level="AUTOCOMMIT")`
+        case "cursor" | "execution_options":
             return owner
         case "connection":
             # psycopg_pool commits when the block ends, and puts the connection back as it is.
             return _Kind.BORROWED if owner is _Kind.POOL else owner or _Kind.CONNECTION
-        # asyncpg resets a connection when it goes back, and SQLAlchemy and psycopg2 roll it back.
-        case "connect" | "acquire" | "getconn":
+        case "connect" | "getconn" if owner is _Kind.POOL:
+            return _Kind.ROLLED_BACK
+        # asyncpg gives back every setting, lock and LISTEN of a connection that goes back to the pool.
+        case "connect" | "getconn" | "acquire":
             return _Kind.CONNECTION
         case "begin" | "transaction":
             return (
                 owner
-                if owner in {_Kind.SESSION, _Kind.CONNECTION, _Kind.BORROWED}
+                if owner
+                in {
+                    _Kind.SESSION,
+                    _Kind.CONNECTION,
+                    _Kind.BORROWED,
+                    _Kind.ROLLED_BACK,
+                }
                 else _Kind.TRANSACTION
             )
         case _ if name in _MAKES_POOL:
@@ -1107,6 +1304,45 @@ _INSTEAD = {
     "temporary table": "make it with ON COMMIT DROP, in a transaction",
 }
 _STAYS = frozenset({"SET", "set_config", "lock"})
+_TX_SETTINGS = frozenset({"SET", "set_config"})
+# One connection for the whole block, so what the code does there reaches the same one.
+_HELD = frozenset({_Kind.BORROWED, _Kind.ROLLED_BACK})
+
+
+def _commits_itself(names: _Names) -> bool:
+    """Says whether the function, or the engine of its module, commits each statement: no rollback takes it back."""
+    for node in (*names.nodes, *own_nodes(names.source.tree)):
+        match node:
+            case ast.Constant(value=str(text)) if text.upper() == "AUTOCOMMIT":
+                return True
+            case (
+                ast.keyword(arg="autocommit", value=ast.Constant(value=True))
+                | ast.Assign(
+                    targets=[ast.Attribute(attr="autocommit")],
+                    value=ast.Constant(value=True),
+                )
+                | ast.Call(
+                    func=ast.Attribute(attr="set_autocommit"),
+                    args=[ast.Constant(value=True)],
+                )
+            ):
+                return True
+    return False
+
+
+def _loses_settings(names: _Names, kind: _Kind, ran: list[list[_Token]]) -> bool:
+    """Says whether a rollback surely takes the settings of a connection back: the code's own, or its pool's."""
+    calls = [node for node in names.nodes if isinstance(node, ast.Call)]
+    called = {last_name(node.func) for node in calls}
+    if "commit" in called or any(tokens[0].is_word("COMMIT") for tokens in ran):
+        return False
+    if _commits_itself(names):
+        return False
+    # `with conn.begin():` commits when the block ends.
+    return (kind is _Kind.ROLLED_BACK and "begin" not in called) or any(
+        last_name(node.func) == "rollback" and not names.paths[id(node)]
+        for node in calls
+    )
 
 
 def _pooled_session(source: Source) -> Iterator[Report]:
@@ -1117,12 +1353,14 @@ def _pooled_session(source: Source) -> Iterator[Report]:
         return
     for names in _all_names(source):
         queries = names.queries()
-        gives_back = any(
-            _gives_back(tokens)
+        all_tokens = [
+            tokens
             for one in queries
             for text in one.texts
             for tokens in _statements(text.text)
-        )
+        ]
+        resets = any(_resets_state(tokens) for tokens in all_tokens)
+        unlocks = any(_unlocks_advisory(tokens) for tokens in all_tokens)
         for query in queries:
             states = {
                 _session_state(tokens)
@@ -1134,8 +1372,15 @@ def _pooled_session(source: Source) -> Iterator[Report]:
             kind = _kind(query.runs_on, names)
             if kind is None or kind is _Kind.CONNECTION:
                 continue
-            if kind is _Kind.BORROWED and (gives_back or states.isdisjoint(_STAYS)):
-                continue
+            if kind in _HELD:
+                is_lost = _loses_settings(names, kind, all_tokens)
+                states &= _STAYS
+                if unlocks:
+                    states -= {"lock"}
+                if resets or is_lost:
+                    states -= _TX_SETTINGS
+                if not states:
+                    continue
             state = min(one for one in states if one)
             yield source.at(
                 query.call,
@@ -1290,7 +1535,7 @@ class _Stale:
             return text.holes[token.hole]
         given = [one for one in query.call.args if one is not query.query]
         if token.text.startswith(":"):
-            _, methods = _chain(query.query)
+            _, methods = _chain(query.query, self.names.source.imports)
             calls = [query.call, *(call for _, call in methods)]
             named = {one.arg: one.value for call in calls for one in call.keywords}
             for one in map(self._literal, [*given, *named.values()]):
@@ -1323,15 +1568,36 @@ class _Stale:
 
     def written_by_orm(self) -> Iterator[tuple[ast.expr, str]]:
         """Gives the values of `update(Account).where(...).values(balance=...)`."""
+        imports = self.names.source.imports
+        parents = {
+            child: parent
+            for parent in self.names.nodes
+            for child in ast.iter_child_nodes(parent)
+        }
         for node in self.names.nodes:
             if not isinstance(node, ast.Call) or last_name(node.func) != "values":
                 continue
-            root, methods = _chain(node)
-            name = (
-                full_name(root.func, self.names.source.imports)
-                if isinstance(root, ast.Call)
-                else None
-            )
+            outer: ast.expr = node
+            while (
+                isinstance(attr := parents.get(outer), ast.Attribute)
+                and isinstance(call := parents.get(attr), ast.Call)
+                and call.func is attr
+            ):
+                outer = call
+            root, methods = _chain(outer, imports)
+            # Follow `stmt = update(...).values(...); stmt = stmt.where(...)`.
+            assigned_to = parents.get(outer)
+            if isinstance(assigned_to, ast.Assign) and len(assigned_to.targets) == 1:
+                if key := _key(assigned_to.targets[0]):
+                    for given in self.names.given.get(key, []):
+                        if given.how is _How.ADDS:
+                            methods.extend(_chain(given.value, imports)[1])
+            elif isinstance(assigned_to, ast.AnnAssign):
+                if key := _key(assigned_to.target):
+                    for given in self.names.given.get(key, []):
+                        if given.how is _How.ADDS:
+                            methods.extend(_chain(given.value, imports)[1])
+            name = full_name(root.func, imports) if isinstance(root, ast.Call) else None
             if not name or not name.startswith(_ORMS) or not name.endswith(".update"):
                 continue
             asked = {
@@ -1480,13 +1746,14 @@ class _Stale:
         return bool(ran) and any(_selects(text.text, column) for text in ran[-1].texts)
 
     def _is_orm_select(self, node: ast.expr, column: str | None) -> bool:
-        root, _ = _chain(node)
+        imports = self.names.source.imports
+        root, _ = _chain(node, imports)
         if isinstance(root, ast.Name):
             held = self.names.reach(root.id, root)
-            root = _chain(held[0].value)[0] if held else root
+            root = _chain(held[0].value, imports)[0] if held else root
         if not isinstance(root, ast.Call):
             return False
-        name = full_name(root.func, self.names.source.imports) or ""
+        name = full_name(root.func, imports) or ""
         is_select = name.startswith(_ORMS) and name.endswith(".select")
         return is_select and (
             column is None or any(last_name(one) == column for one in root.args)
@@ -1496,7 +1763,13 @@ class _Stale:
 def _is_no_number(node: ast.expr) -> bool:
     """A text grows with + too, and a time that moves on is no count."""
     match node:
-        case ast.Constant(value=str()) | ast.JoinedStr() | ast.List() | ast.Dict():
+        case (
+            ast.Constant(value=str())
+            | ast.JoinedStr()
+            | ast.TemplateStr()
+            | ast.List()
+            | ast.Dict()
+        ):
             return True
         case ast.Call(func=func):
             return last_name(func) in {"timedelta", "relativedelta", "str"}
@@ -1739,7 +2012,14 @@ class _Transaction:
         # A connection may be the one that the transaction runs on, unless a pool gave another for it.
         return (
             kind
-            if self.outer and kind in {_Kind.CONNECTION, _Kind.BORROWED, _Kind.SESSION}
+            if self.outer
+            and kind
+            in {
+                _Kind.CONNECTION,
+                _Kind.BORROWED,
+                _Kind.ROLLED_BACK,
+                _Kind.SESSION,
+            }
             else None
         )
 

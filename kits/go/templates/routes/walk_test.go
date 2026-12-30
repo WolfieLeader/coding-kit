@@ -224,6 +224,13 @@ func (w *walker) checkWrite(pattern, method, target string, isPublic bool) {
 
 	if !isPublic {
 		w.checkCrossSite(pattern, method, target)
+
+		// A caller that is refused at the door says nothing of the limit behind it.
+		if w.send(method, target, http.NoBody, w.signIn).status == http.StatusUnauthorized {
+			w.report(pattern, "answers 401 to a signed-in caller too. Fix signIn, or list the route if it has its own check")
+
+			return
+		}
 	}
 
 	w.checkBodyLimit(pattern, method, target)

@@ -1,6 +1,6 @@
 # Anomaly (`anoma.ly` / `anomalyco`)
 
-Facts gathered on 2026-12-18 from `https://anoma.ly/`, GitHub API metadata for `https://github.com/anomalyco` (`110` public repositories, description `"For whatever you build."`), and each named repository's default branch.
+Facts gathered on 2026-12-18 from `https://anoma.ly/`, GitHub API metadata for `https://github.com/anomalyco` (`110` public repositories, description `"For whatever you build."`), and each named repository's default branch. The [launches of late December](#launches-in-late-december-2026) were read on 2026-12-30.
 
 ## Flagship and inspected repositories
 
@@ -22,6 +22,26 @@ Facts gathered on 2026-12-18 from `https://anoma.ly/`, GitHub API metadata for `
 | [`anomalyco/strobe`](https://github.com/anomalyco/strobe) | `dev` | Rust | 206 | MIT | 2026-12-11 | "Measure and explain performance: web pages, Electron apps, Bun/Node, any process. Agent-native CLI + MCP." |
 
 Other active repositories in `anomalyco` on 2026-12-18 include `sst` (26,499 stars), `openauth` (7,475 stars), `rift` (1,408 stars), `openmono` (1,163 stars, 90-style monospace font under SIL OFL 1.1), `deadbolt` (980 stars), `spaceman` (855 stars, macOS tiling window manager in Rust), `opentunnel` (681 stars), `terminal-control` (446 stars), `isocast` (282 stars, Rust OBS alternative for Apple silicon with CLI + MCP), `hokum` (268 stars, Wayland notifications drawn with Rune), `crypt` (161 stars, local-first mail client in Rust), `wrath` (159 stars), `grim` (135 stars), `torpedo` (116 stars, Go), `thorn` (83 stars, Blood), `bpack` (21 stars, Blood), `graft` (15 stars, GitHub Desktop rebuilt in Rust + Rune), and `casket` (4 stars, Blood).
+
+## Launches in late December 2026
+
+GitHub metadata and each repository's default branch, read on 2026-12-30. `anomalyco` had `120` public repositories, up from `110` on 2026-12-18.
+
+| Repository | Created | Stars | License | Written in | What it is |
+| --- | --- | ---: | --- | --- | --- |
+| [`anomalyco/bloodshot`](https://github.com/anomalyco/bloodshot/tree/bfa3e7152076a8eb498041f9c62a0202d2dbe318) | 2026-12-25 | 7,230 | MIT | Blood | Films written in code, path-traced ([details](blood-runtimes-and-ui.md#anomalycobloodshot)) |
+| [`anomalyco/switchblade`](https://github.com/anomalyco/switchblade/tree/51f8e1eb3c06669d41970118bf068668d5bd47f7) | 2026-12-28 | 685 | MIT | Blood | Desktop launcher with WebAssembly plugins ([details](blood-runtimes-and-ui.md#anomalycoswitchblade)) |
+| [`anomalyco/blood-web`](https://github.com/anomalyco/blood-web/tree/7455e0ebf55a8fe4691380ed100dc1eef2054687) | 2026-12-26 | 278 | MIT | Blood | Web framework, marked experimental ([details](blood-runtimes-and-ui.md#anomalycoblood-web)) |
+| [`anomalyco/opencode-mobile`](https://github.com/anomalyco/opencode-mobile/tree/f5373b8963b7d4d4b526373589d0e01d49fa54d4) | 2026-12-03 | 213 | MIT | Swift, Kotlin, TypeScript | OpenCode for iOS and Android, and the relay for its notifications |
+| [`anomalyco/witness`](https://github.com/anomalyco/witness/tree/68d1701bd3db8707680491ffe348504f97963c82) | 2026-12-28 | 116 | MIT | Swift | iPhone Pro camera for visual effects. It records video with depth, camera path, light and sound into an open `.witness` folder |
+| [`anomalyco/blood-watch`](https://github.com/anomalyco/blood-watch/tree/405932fd8ca80c6b254bff035e17442fb6856058) | 2026-12-24 | 36 | MIT | Blood | Counts public Blood code ([numbers](blood.md#public-blood-code-counted-by-blood-watch)) |
+| [`anomalyco/awslc`](https://github.com/anomalyco/awslc/tree/9574f96ae7013fd1a25f23340703655fb36c97d2) | 2026-12-29 | 2 | MIT | Python scripts | AWS-LC and Argon2 as prebuilt static libraries |
+
+- **`awslc`:** "This is not a fork." It pins both upstreams by tag and commit, and renames every symbol (`anomaly_awslc_`, `anomaly_argon2_`), so that a program can also link OpenSSL. It builds for eight targets, and each release has checksums and build attestations ([`README.md`](https://github.com/anomalyco/awslc/blob/9574f96ae7013fd1a25f23340703655fb36c97d2/README.md#L7-L32)). Blood `0.0.28` links release `v5.19.0-1`.
+- **`thermite` as a library:** the infrastructure tool (`83` stars) also has a Blood API, `thermite.open("./infra")`, and its command line is one user of it ([`blood/LIBRARY.md`](https://github.com/anomalyco/thermite/blob/e39961e34e365e26124095090c767dd711dd65bd/blood/LIBRARY.md#L1-L6)).
+- **`crypt` in Blood:** `0.2.0` (2026-12-20) replaced the Rust program, and `0.3.4` came out on 2026-12-30 under MIT (`345` stars, [details](blood-runtimes-and-ui.md#anomalycocrypt)).
+- **`opencode-mobile`:** the apps release from `dev`. The live relay deploys when `production` is fast-forwarded from `dev` ([README](https://github.com/anomalyco/opencode-mobile/blob/f5373b8963b7d4d4b526373589d0e01d49fa54d4/README.md)).
+- **`witness`:** no accounts and no analytics. The iOS Simulator gets a made-up scene and made-up sensors, so the app runs without an iPhone ([README](https://github.com/anomalyco/witness/blob/68d1701bd3db8707680491ffe348504f97963c82/README.md)).
 
 ## `opencode`
 

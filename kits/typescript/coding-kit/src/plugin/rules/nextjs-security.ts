@@ -1,6 +1,8 @@
 import {
   FUNCTION_TYPES,
+  bindingOf,
   createModuleImportTracker,
+  enclosingFunction,
   findVariable,
   getBlockStatements,
   getIdentifierName,
@@ -47,19 +49,43 @@ function directiveOf(statements: readonly AstNode[]): string | undefined {
   return undefined;
 }
 
-/** A CSP that sandboxes the document or sets `script-src 'none'`, as the default does. */
+/**
+ * A CSP that sandboxes the document or sets `script-src 'none'`, as the default does. A browser takes the first of two
+ * directives of one name, and `default-src` where no `script-src` is.
+ */
 function blocksScripts(policy: string): boolean {
-  return policy.includes("sandbox") || policy.includes("script-src 'none'");
+  const directives = new Map<string, readonly string[]>();
+  for (const part of policy.toLowerCase().split(";")) {
+    const [name = "", ...values] = part.trim().split(/\s+/);
+    if (!directives.has(name)) directives.set(name, values);
+  }
+  if (directives.get("sandbox")?.includes("allow-scripts") === false) return true;
+  const isNone = (values: readonly string[] | undefined): boolean => values?.length === 1 && values[0] === "'none'";
+  // These two count more than `script-src` does.
+  const isOpened = ["script-src-elem", "script-src-attr"].some(
+    (name) => directives.has(name) && !isNone(directives.get(name)),
+  );
+  return !isOpened && isNone(directives.get("script-src") ?? directives.get("default-src"));
 }
 
 function isPrivateCache(directive: string): boolean {
   return USE_CACHE.exec(directive)?.[1] === "private";
 }
 
+/** `export default Page`, `export { Page as default }` and `export { generateMetadata }`. */
+function isExportedSegment({ parent }: AstNode): boolean {
+  if (parent?.type === "ExportDefaultDeclaration") return true;
+  const name = parent?.type === "ExportSpecifier" ? getPropertyName(parent.exported) : undefined;
+  return name !== undefined && (name === "default" || PAGE_SEGMENT_EXPORTS.has(name));
+}
+
 /** The default export, or an exported `generateMetadata`/`generateViewport`, which Next renders with page props. */
-function isPageSegmentFunction(fn: AstNode): boolean {
+function isPageSegmentFunction(fn: AstNode, context: RuleContext): boolean {
   const parent = fn.parent;
   if (parent?.type === "ExportDefaultDeclaration") return true;
+  const binding = bindingOf(fn);
+  const uses = binding === undefined ? [] : (findVariable(binding, context)?.references ?? []);
+  if (uses.some(({ identifier }) => isExportedSegment(identifier))) return true;
   if (fn.type === "FunctionDeclaration") {
     const name = getIdentifierName(fn.id);
     return parent?.type === "ExportNamedDeclaration" && name !== undefined && PAGE_SEGMENT_EXPORTS.has(name);
@@ -100,18 +126,12 @@ function areWrittenOut(headers: AstNode, context: RuleContext): boolean {
   });
 }
 
-/** True when the property sits in the object under a `serverActions` key. */
-function isServerActionsKey(prop: AstNode): boolean {
-  const owner = prop.parent?.parent;
-  return owner?.type === "Property" && getPropertyName(owner.key, Boolean(owner.computed)) === "serverActions";
-}
-
 export const nextjsSecurity: RuleModule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        'Flag Next.js 16 code that passes `next build` and then fails or leaks: request APIs or `searchParams` inside `"use cache"`, `NextResponse.next({ headers })`, the deprecated Edge Runtime, and unsafe `next.config` literals (`"null"` in `serverActions.allowedOrigins`, inline SVG pass-through, the testing API in production).',
+        'Flag Next.js 16 code that passes `next build` and then fails or leaks: request APIs or `searchParams` inside `"use cache"`, `NextResponse.next({ headers })`, the deprecated Edge Runtime, and unsafe `next.config` literals (`"null"` in `serverActions.allowedOrigins`, inline SVG pass-through, images from private addresses, the testing API in production).',
     },
     messages: {
       requestApiInCache:
@@ -126,6 +146,8 @@ export const nextjsSecurity: RuleModule = {
         '`"null"` in `serverActions.allowedOrigins` matches the `Origin: null` that sandboxed iframes and `data:` pages send, so any site can call your Server Actions from one, past the CSRF check and with whatever cookies the browser attaches. Remove it and list real hosts only.',
       inlineSvg:
         '`dangerouslyAllowSVG` with `contentDispositionType: "inline"` and a `contentSecurityPolicy` that neither sandboxes nor sets `script-src \'none\'` lets a remote SVG run its scripts as a page on your origin. Keep the default disposition `"attachment"` and the default policy, or set `unoptimized` on SVG images instead.',
+      localImageIp:
+        "`images.dangerouslyAllowLocalIP: true` lets `/_next/image` fetch from loopback and private addresses, so anyone who finds a URL that your `remotePatterns` allow and that leads there can read your internal network through it. Take it out, and serve local images from `public/` or by their public address.",
       testingApiInProduction:
         "`exposeTestingApiInProductionBuild: true` ships Next's test-only Instant Navigation API in every production build, user-facing ones included. Set it from an environment variable that only the end-to-end test build sets.",
     },
@@ -141,6 +163,15 @@ export const nextjsSecurity: RuleModule = {
     const directives = new Map<AstNode, string | undefined>();
     // Cached page segment functions whose props object is a plain parameter, by its name.
     const cachedPageProps = new Map<AstNode, string>();
+
+    /** `{ searchParams }`, which reads it. */
+    const reportPicked = (pattern: AstNode): void => {
+      for (const prop of pattern.properties ?? []) {
+        if (prop.type === "Property" && getPropertyName(prop.key, Boolean(prop.computed)) === "searchParams") {
+          context.report({ node: prop, messageId: "searchParamsInCache" });
+        }
+      }
+    };
 
     const functionDirective = (fn: AstNode): string | undefined => {
       if (directives.has(fn)) return directives.get(fn);
@@ -160,51 +191,73 @@ export const nextjsSecurity: RuleModule = {
       return fileDirective === USE_SERVER ? undefined : fileDirective;
     };
 
+    /** The cached function that runs this code through helpers of this file: `Page` for `cookies()` in its `readSession`. */
+    const callersDirective = (node: AstNode, seen = new Set<AstNode>()): string | undefined => {
+      for (let fn = enclosingFunction(node); fn !== undefined; fn = enclosingFunction(fn)) {
+        // A Server Action runs in a request of its own.
+        if (seen.has(fn) || functionDirective(fn) === USE_SERVER) return undefined;
+        seen.add(fn);
+        const binding = bindingOf(fn);
+        for (const { identifier } of binding === undefined ? [] : (findVariable(binding, context)?.references ?? [])) {
+          if (identifier.parent?.type !== "CallExpression" || identifier.parent.callee !== identifier) continue;
+          const directive = cacheDirective(identifier) ?? callersDirective(identifier, seen);
+          if (directive !== undefined) return directive;
+        }
+      }
+      return undefined;
+    };
+
     const checkPageProps = (fn: AstNode): void => {
-      if (!isPage || !isPageSegmentFunction(fn)) return;
+      if (!isPage || !isPageSegmentFunction(fn, context)) return;
       const directive = functionDirective(fn) ?? fileDirective;
       if (directive === undefined || directive === USE_SERVER || isPrivateCache(directive)) return;
       const props = fn.params?.[0];
       if (props?.type === "ObjectPattern") {
-        for (const prop of props.properties ?? []) {
-          if (prop.type === "Property" && getPropertyName(prop.key, Boolean(prop.computed)) === "searchParams") {
-            context.report({ node: prop, messageId: "searchParamsInCache" });
-          }
-        }
+        reportPicked(props);
         return;
       }
       const name = getIdentifierName(props);
       if (name !== undefined) cachedPageProps.set(fn, name);
     };
 
-    /** `props.searchParams` where `props` is a cached page segment function's first parameter. */
-    const checkPropsRead = (node: AstNode): void => {
-      if (cachedPageProps.size === 0 || getMemberPropertyName(node) !== "searchParams") return;
-      const name = getIdentifierName(unwrapExpression(node.object));
-      if (name === undefined) return;
-      for (let current = node.parent; current !== null && current !== undefined; current = current.parent) {
-        if (!FUNCTION_TYPES.has(current.type)) continue;
-        if (cachedPageProps.get(current) === name) {
-          context.report({ node, messageId: "searchParamsInCache" });
-          return;
-        }
+    /** Whether this is the `props` that a cached page segment function gets first. */
+    const areCachedProps = (node: AstNode | null | undefined): boolean => {
+      const name = cachedPageProps.size === 0 ? undefined : getIdentifierName(unwrapExpression(node));
+      if (name === undefined) return false;
+      for (let fn = enclosingFunction(node); fn !== undefined; fn = enclosingFunction(fn)) {
+        if (cachedPageProps.get(fn) === name) return true;
         // An inner function that rebinds the name reads its own value.
-        if ((current.params ?? []).some((param) => getIdentifierName(param) === name)) return;
+        if ((fn.params ?? []).some((param) => getIdentifierName(param) === name)) return false;
+      }
+      return false;
+    };
+
+    /** `props.searchParams`. */
+    const checkPropsRead = (node: AstNode): void => {
+      if (getMemberPropertyName(node) === "searchParams" && areCachedProps(node.object)) {
+        context.report({ node, messageId: "searchParamsInCache" });
+      }
+    };
+
+    /** An opaque origin becomes the host "null" (dist/server/app-render/action-handler.js:472-475), which the list then matches verbatim (dist/server/app-render/csrf-protection.js:75-82). */
+    const checkServerActions = (options: AstNode | undefined): void => {
+      const allowed = getObjectProperty(resolveConstExpr(options, context), "allowedOrigins")?.value;
+      const list = isAstNode(allowed) ? resolveConstExpr(allowed, context) : undefined;
+      for (const element of list?.type === "ArrayExpression" ? (list.elements ?? []) : []) {
+        if (element !== null && resolveStaticStringValues(element, context).includes("null")) {
+          context.report({ node: element, messageId: "nullOrigin" });
+        }
       }
     };
 
     const checkConfigProperty = (node: AstNode): void => {
       const key = getPropertyName(node.key, Boolean(node.computed));
       const value = isAstNode(node.value) ? node.value : undefined;
-      if (key === "allowedOrigins" && isServerActionsKey(node)) {
-        // An opaque origin becomes the host "null" (dist/server/app-render/action-handler.js:472-475), which the
-        // list then matches verbatim (dist/server/app-render/csrf-protection.js:75-82).
-        const list = resolveConstExpr(value, context);
-        for (const element of list?.type === "ArrayExpression" ? (list.elements ?? []) : []) {
-          if (element !== null && resolveStaticStringValues(element, context).includes("null")) {
-            context.report({ node: element, messageId: "nullOrigin" });
-          }
-        }
+      if (key === "serverActions") {
+        checkServerActions(value);
+      } else if (key === "dangerouslyAllowLocalIP") {
+        // dist/shared/lib/image-config.js:116: off by default.
+        if (resolveStaticBoolean(value, context) === true) context.report({ node, messageId: "localImageIp" });
       } else if (key === "exposeTestingApiInProductionBuild") {
         // dist/docs/app/api-reference/config/next-config-js/exposeTestingApiInProductionBuild.md:16-21,67.
         if (resolveStaticBoolean(value, context) === true)
@@ -238,6 +291,8 @@ export const nextjsSecurity: RuleModule = {
       VariableDeclarator(node) {
         nextHeaders.onVariableDeclarator(node);
         nextServer.onVariableDeclarator(node);
+        // `const { searchParams } = props`.
+        if (node.id?.type === "ObjectPattern" && areCachedProps(node.init)) reportPicked(node.id);
       },
       FunctionDeclaration: checkPageProps,
       FunctionExpression: checkPageProps,
@@ -261,7 +316,7 @@ export const nextjsSecurity: RuleModule = {
         const api = nextHeaders.resolveCallName(callee, context) ?? nextServer.resolveCallName(callee, context);
         if (api === undefined || (!REQUEST_APIS.has(api) && api !== CONNECTION)) return;
         // dist/docs/app/api-reference/directives/use-cache.md:252 and dist/docs/messages/next-request-in-use-cache.md.
-        const directive = cacheDirective(node);
+        const directive = cacheDirective(node) ?? callersDirective(node);
         if (directive === undefined || (api !== CONNECTION && isPrivateCache(directive))) return;
         context.report({ node, messageId: "requestApiInCache", data: { name: api, directive } });
       },

@@ -1,7 +1,13 @@
 import type { DummyRuleMap, ExternalPluginEntry, OxlintConfig, OxlintOverride } from "oxlint";
 
 import type { AttachedBoundaryPolicy, boundaryPolicySymbol, overrideReason } from "./reason.ts";
-import type { CodingKitSchema, CodingKitServer, CodingKitStack, CodingKitStyle } from "./stack.ts";
+import type {
+  CodingKitNativeModules,
+  CodingKitSchema,
+  CodingKitServer,
+  CodingKitStack,
+  CodingKitStyle,
+} from "./stack.ts";
 
 export type BuiltinOxlintPlugin =
   | "eslint"
@@ -17,7 +23,8 @@ export type BuiltinOxlintPlugin =
   | "react-perf"
   | "typescript"
   | "unicorn"
-  | "vitest";
+  | "vitest"
+  | "vue";
 
 export type OxlintPluginKey =
   | "eslint"
@@ -33,7 +40,8 @@ export type OxlintPluginKey =
   | "react_perf"
   | "typescript"
   | "unicorn"
-  | "vitest";
+  | "vitest"
+  | "vue";
 
 /** The layers the kit's decision tables are keyed on. The stack keys in `stack.ts` resolve to these. */
 export type DecisionLayerName =
@@ -43,11 +51,17 @@ export type DecisionLayerName =
   | "bun-compile"
   | "cloudflare-workers"
   | "browser"
+  | "react-native"
   | "react"
   | "effect-ui"
+  | "vue"
+  | "svelte"
   | "tanstack-start"
   | "nextjs"
   | "astro"
+  | "nuxt"
+  | "sveltekit"
+  | "expo"
   | "effect"
   | "service"
   | "web-app"
@@ -133,6 +147,8 @@ export interface BanSpec {
   readonly why: string;
   /** Only when one of these layers is on. */
   readonly layers?: readonly DecisionLayerName[];
+  /** Not when one of these layers is on, which has an answer of its own. */
+  readonly exceptLayers?: readonly DecisionLayerName[];
 }
 
 /** An import that means a choice was made: a module, a `*` prefix, or some of a module's names. */
@@ -158,6 +174,8 @@ interface PickBase {
   readonly why: string;
   readonly open?: boolean;
   readonly layers?: readonly DecisionLayerName[];
+  /** Not where one of these layers is on: the answer doesn't run there. */
+  readonly exceptLayers?: readonly DecisionLayerName[];
   readonly packages?: readonly string[];
   /** Banned whatever the choice, with the picked choice's message. */
   readonly imports?: readonly string[];
@@ -170,6 +188,7 @@ export type PickSpec = PickBase &
     | { readonly choose: "style"; readonly choices: Readonly<Record<CodingKitStyle, ChoiceSpec>> }
     | { readonly choose: "schema"; readonly choices: Readonly<Record<CodingKitSchema, ChoiceSpec>> }
     | { readonly choose: "server"; readonly choices: Readonly<Record<CodingKitServer, ChoiceSpec>> }
+    | { readonly choose: "nativeModules"; readonly choices: Readonly<Record<CodingKitNativeModules, ChoiceSpec>> }
   );
 
 export interface LayerSpec {
@@ -223,6 +242,8 @@ export interface CodingKitExceptionRecord {
   readonly files: readonly string[];
   readonly rules: readonly string[];
   readonly reason: string;
+  /** Why the kit itself set these bans, in `domainPurity()`. It lets no other override lift them. */
+  readonly isBan?: boolean;
 }
 
 export interface CodingKitConfigOptions extends CodingKitStack {

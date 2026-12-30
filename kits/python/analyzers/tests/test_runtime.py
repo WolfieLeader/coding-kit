@@ -161,13 +161,17 @@ def test_reads_only_what_a_runner_calls(run: Run) -> None:
         "requests.request('POST', 'http://api.example.com')",
         "requests.get(url='http://api.example.com?a=1')",
         "httpx.AsyncClient(base_url='http://api.example.com')",
+        "httpx2.get('http://api.example.com/a')",
+        "httpx2.AsyncClient(base_url='http://api.example.com')",
         "urlopen('http://user:key@api.example.com')",
         "requests.get(f'{BASE}/orders')",
+        "requests.get(t'{BASE}/orders')",
         "requests.get(BASE + '/orders')",
         "requests.get('%s/orders/%d' % (BASE, 1))",
         "requests.get('%s' % BASE)",
         "requests.get('{}/orders/{}'.format(BASE, 1))",
         "requests.get(f'http://{region}.example.com/')",
+        "requests.get(t'http://{region}.example.com/')",
         "requests.get(urljoin(BASE, path))",
         "requests.get(httpx.URL(BASE))",
         "requests.Session().get(BASE)",
@@ -184,7 +188,7 @@ def test_reads_only_what_a_runner_calls(run: Run) -> None:
 )
 def test_reports_a_request_without_encryption(run: Run, code: str) -> None:
     before = (
-        "import httpx, requests, websockets\nfrom urllib.request import urlopen\n"
+        "import httpx, httpx2, requests, websockets\nfrom urllib.request import urlopen\n"
         "BASE = 'http://api.example.com'\nmade = requests.Session()\n"
     )
     assert found(run, "plain-http", f"{before}{code}\n") == [5]
@@ -231,7 +235,8 @@ def test_passes_what_stays_inside(run: Run, code: str) -> None:
 
 def test_reads_the_variables_that_a_function_sees(run: Run) -> None:
     code = """
-        import httpx
+        from typing import Annotated
+        import httpx, httpx2
         URL = "http://api.example.com"
 
         def a(): httpx.get(URL)
@@ -244,8 +249,14 @@ def test_reads_the_variables_that_a_function_sees(run: Run) -> None:
                 web.get(URL)
         def e(items):
             for URL in items: httpx.get(URL)
+        def f(api: httpx.AsyncClient):
+            api.get(URL)
+        def g(api: Annotated[httpx2.Client, Depends(make)]):
+            api.get(URL)
+        def h(headers: httpx.Headers):
+            headers.get(URL)
     """
-    assert found(run, "plain-http", code) == [5, 12]
+    assert found(run, "plain-http", code) == [6, 13, 17, 19]
     assert found(run, "plain-http", code, "test_main.py") == []
 
 
@@ -263,6 +274,22 @@ def test_names_the_host(run: Run) -> None:
     "code",
     [
         "signal.signal(signal.SIGINT, stop)",
+        "signal.signal(signal.SIGINT, handler=stop)",
+        "signal.signal(signalnum=signal.SIGINT, handler=stop)",
+        "loop.add_signal_handler(signal.SIGINT, callback=stop)",
+        "signal.signal(signal.SIGINT, stop); log(signal.SIGTERM)",
+        "signal.signal(signal.SIGINT, stop); signal.getsignal(signal.SIGTERM)",
+        "signal.signal(signal.SIGINT, stop); code = -signal.SIGTERM",
+        "signal.signal(signal.SIGINT, stop); log('got %s', signal.SIGTERM)",
+        "signal.signal(signal.SIGINT, stop); print(signal.SIGTERM, file=out)",
+        "signal.signal(signal.SIGINT, stop); names = {signal.SIGHUP: 'HUP'}; names[signal.SIGTERM]",
+        "signal.signal(signal.SIGINT, stop); on(signal.SIGTERM, 'a text')",
+        "signal.signal(signal.SIGINT, stop)\nfor one in (signal.SIGTERM, signal.SIGKILL): child.send_signal(one)",
+        "signal.signal(signal.SIGINT, stop); log.info('%s %s', signal.SIGTERM, name)",
+        "signal.signal(signal.SIGINT, stop); self.logger.warning('got', signal.SIGTERM, extra)",
+        "signal.signal(signal.SIGINT, stop); print(signal.SIGTERM, name)",
+        "signal.signal(signal.SIGINT, stop); send(signal.SIGTERM, pid)",
+        "signal.signal(signal.SIGINT, stop); send_signal(signal.SIGTERM, child)",
         "signal.signal(SIGINT, stop)",
         "signal.signal(signal.Signals.SIGINT, stop)",
         "loop.add_signal_handler(signal.SIGINT, stop)",
@@ -284,6 +311,20 @@ def test_reports_a_file_that_handles_only_sigint(run: Run, code: str) -> None:
     "code",
     [
         "signal.signal(signal.SIGINT, stop); signal.signal(signal.SIGTERM, stop)",
+        "signal.signal(signal.SIGINT, handler=stop); signal.signal(signal.SIGTERM, handler=stop)",
+        "signal.signal(signal.SIGINT, handler=signal.SIG_IGN)",
+        # The file registers it in a way that one line doesn't show.
+        "SIGNALS = [signal.SIGINT]\nSIGNALS.append(signal.SIGTERM)\nfor one in SIGNALS: signal.signal(one, stop)",
+        "SIGNALS = {signal.SIGINT}\nSIGNALS.add(signal.SIGTERM)\nfor one in SIGNALS: signal.signal(one, stop)",
+        "SIGNALS = [signal.SIGINT]\nSIGNALS.extend([signal.SIGTERM])\nfor one in SIGNALS: signal.signal(one, stop)",
+        "signal.signal(signal.SIGINT, stop)\nhandlers = {signal.SIGTERM: stop}\nfor one, do in handlers.items(): signal.signal(one, do)",
+        "signal.signal(signal.SIGINT, stop)\nhandlers[signal.SIGTERM] = stop",
+        "signal.signal(signal.SIGINT, stop); on(signal.SIGTERM, stop)",
+        "signal.signal(signal.SIGINT, stop); on(signal.SIGTERM, lambda *_: stop())",
+        "signal.signal(signal.SIGINT, stop); self.signals.register(signal.SIGTERM, self.stop)",
+        "signal.signal(signal.SIGINT, stop); on(signal.SIGTERM, handler=stop)",
+        "signal.signal(signal.SIGINT, stop)\n@on(signal.SIGTERM)\ndef leave(): ...",
+        "signal.signal(signal.SIGINT, stop)\nSTOPS = (signal.SIGINT, signal.SIGTERM)\nfor _, one in enumerate(STOPS): signal.signal(one, stop)",
         "for one in (signal.SIGINT, signal.SIGTERM): signal.signal(one, stop)",
         "signal.signal(signal.SIGINT, signal.SIG_IGN)",
         "signal.signal(signal.SIGINT, signal.SIG_DFL)",
@@ -314,8 +355,10 @@ def test_passes_a_file_that_stops_on_sigterm_or_on_nothing(run: Run, code: str) 
         "span.set_attribute(SpanAttributes.HTTP_URL, url)",
         "counter.add(1, {LABEL_USER_ID: one})",
         "span.set_attribute(f'user.{user_id}', 1)",
+        "span.set_attribute(t'user.{user_id}', 1)",
         "tracer.start_span('order', attributes={'jwt': value})",
         "tracer.start_as_current_span(f'order {order_id}')",
+        "tracer.start_as_current_span(t'order {order_id}')",
         "tracer.start_as_current_span(f'order {order.id}')",
         "tracer.start_as_current_span('order ' + str(id))",
         "tracer.start_as_current_span('order %s' % order_id)",
@@ -406,7 +449,9 @@ def waits(run: Run, body: str, name: str = "test_main.py") -> list[int]:
     ("body", "line"),
     [
         ("time.sleep(1)\nassert saved()", 1),
+        ("time.sleep(0.001)\nassert saved()", 1),
         ("await asyncio.sleep(0.1)\nassert saved() == 1", 1),
+        ("await asyncio.sleep(0.002)\nassert saved() == 1", 1),
         ("time.sleep(wait)\nassert saved()", 1),
         ("if slow:\n    time.sleep(1)\nassert not saved()", 2),
         # What comes between is more than a look, or the check is about something else.
@@ -444,6 +489,8 @@ def test_reports_a_fixed_wait(run: Run, body: str, line: int) -> None:
     [
         "time.sleep(0)",
         "await asyncio.sleep(0.0)",
+        "await asyncio.sleep(0.001)",
+        "await asyncio.sleep(0.0001)",
         "time.sleep()",
         "clock.sleep(5)",
         # Nothing came.
@@ -518,3 +565,48 @@ def test_leaves_out_real_services_and_fake_clocks(run: Run) -> None:
     ):
         assert waits(run, body, name) == []
     assert waits(run, f"clock = MockClock()\n{body}") == []
+
+
+def test_skips_marked_integration_e2e_and_redis_tests(run: Run) -> None:
+    code = """
+        import time, pytest
+
+        @pytest.mark.integration
+        def test_integration():
+            time.sleep(1)
+            assert saved()
+
+        @pytest.mark.e2e()
+        def test_e2e():
+            time.sleep(1)
+            assert saved()
+
+        @pytest.mark.redis
+        def test_redis():
+            time.sleep(1)
+            assert saved()
+
+        @pytest.mark.integration
+        class TestLive:
+            def test_inside(self):
+                time.sleep(1)
+                assert saved()
+
+        @pytest.mark.slow
+        def test_unit():
+            time.sleep(1)
+            assert saved()
+    """
+    assert found(run, "test-clock", code, "test_main.py") == [27]
+    module_marked = (
+        "import time, pytest\n"
+        "pytestmark = pytest.mark.integration\n"
+        "def test_live():\n    time.sleep(1)\n    assert saved()\n"
+    )
+    assert found(run, "test-clock", module_marked, "test_main.py") == []
+    module_list = (
+        "import time, pytest\n"
+        "pytestmark = [pytest.mark.slow, pytest.mark.redis]\n"
+        "def test_live():\n    time.sleep(1)\n    assert saved()\n"
+    )
+    assert found(run, "test-clock", module_list, "test_main.py") == []

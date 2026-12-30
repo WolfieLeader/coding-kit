@@ -558,3 +558,145 @@ func parse[T any](v *validator.Validate) func([]byte) error {
 		return err
 	}
 }
+
+func TestDecodeNilBody(t *testing.T) {
+	t.Parallel()
+
+	r, err := http.NewRequest(http.MethodPost, "/orders", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header.Set("Content-Type", "application/json")
+	_, err = validate.Decode[Order](validator.New(validator.WithRequiredStructEnabled()), httptest.NewRecorder(), r)
+	verr, ok := errors.AsType[*validate.Error](err)
+	if !ok || verr.Status != http.StatusBadRequest || !slices.Equal(verr.Issues, []validate.Issue{{Code: "malformed"}}) {
+		t.Errorf("got %v, want 400 (body) malformed", err)
+	}
+}
+
+func TestAnonymousStructAndDottedMapKeys(t *testing.T) {
+	t.Parallel()
+
+	v := validator.New(validator.WithRequiredStructEnabled())
+
+	t.Run("anonymous top-level struct paths and dedup", func(t *testing.T) {
+		t.Parallel()
+
+		type anon = struct {
+			ID   int    `json:"id"   validate:"gt=0"`
+			Name string `json:"name" validate:"min=1"`
+		}
+		_, err := validate.Parse[anon](v, []byte(`{"id":0}`))
+		verr, ok := errors.AsType[*validate.Error](err)
+		want := []validate.Issue{
+			{Path: "/name", Code: "required"},
+			{Path: "/id", Code: "gt", Param: "0"},
+		}
+		if !ok || !slices.Equal(verr.Issues, want) {
+			t.Errorf("got %v, want %+v", err, want)
+		}
+	})
+
+	t.Run("dotted map key covered dedup", func(t *testing.T) {
+		t.Parallel()
+
+		type doc struct {
+			ByKey map[string]Line `json:"by_key" validate:"dive"`
+		}
+		for _, body := range []string{
+			`{"by_key":{"a.b":{"qty":1}}}`,
+			`{"by_key":{"a[0]":{"qty":1}}}`,
+			`{"by_key":{"a]b":{"qty":1}}}`,
+		} {
+			_, err := validate.Parse[doc](v, []byte(body))
+			verr, ok := errors.AsType[*validate.Error](err)
+			want := []validate.Issue{{Path: "/by_key", Code: "required"}}
+			if !ok || !slices.Equal(verr.Issues, want) {
+				t.Errorf("%s: got %v, want %+v", body, err, want)
+			}
+		}
+	})
+}
+
+func TestIssueParamSafety(t *testing.T) {
+	t.Parallel()
+
+	type nested struct {
+		MaxAllowed int    `json:"max_allowed"`
+		Secret     string `json:"-"`
+	}
+	type row struct {
+		Max int `json:"max"`
+	}
+	type doc struct {
+		Meta
+
+		Secret       string `json:"secret"        validate:"eq=super-secret-token"`
+		Role         string `json:"role"          validate:"oneof=admin internal_ops"`
+		Disallowed   string `json:"disallowed"    validate:"ne=root_bypass"`
+		OrSecret     string `json:"or_secret"     validate:"eq=or-secret-a|eq=or-secret-b"`
+		OrPipeSecret string `json:"or_pipe"       validate:"eq=aa0x7Cs3cret|eq=bb"`
+		OrCommaPipe  string `json:"or_comma_pipe" validate:"required,eq=a0x2Cs3cret|eq=b0x7Cs3cret"`
+		OrHidden     string `json:"or_hidden"`
+		OrField      string `json:"or_field"      validate:"eqfield=PasswordHash|eq=override-secret"`
+		AliasSecret  string `json:"alias_secret"  validate:"secret_token"`
+		PasswordHash string `json:"password"`
+		Confirm      string `json:"confirm"       validate:"eqfield=PasswordHash"`
+		AliasConfirm string `json:"alias_confirm" validate:"pw_match"`
+		Nested       nested `json:"nested"`
+		Rows         []row  `json:"rows"`
+		Count        int    `json:"count"         validate:"ltecsfield=Nested.MaxAllowed"`
+		FieldNested  int    `json:"field_nested"  validate:"ltefield=Nested.MaxAllowed"`
+		RowBound     int    `json:"row_bound"     validate:"ltecsfield=Rows[0].Max"`
+		MatchEmbed   string `json:"match_embed"   validate:"eqcsfield=Meta.Source"`
+		MatchNested  string `json:"match_nested"  validate:"eqcsfield=Nested.Secret"`
+		Hidden       string `json:"-"`
+		MatchHidden  string `json:"match_hidden"  validate:"eqfield=Hidden"`
+		Name         string `json:"name"          validate:"min=3"`
+	}
+	v := validator.New(validator.WithRequiredStructEnabled())
+	v.RegisterAlias("secret_token", "eq=aliased-secret")
+	v.RegisterAlias("pw_match", "eqfield=PasswordHash")
+	v.RegisterStructValidationMapRules(map[string]string{"OrHidden": "hexcolor|eq=c0x7Cs3cret|eq=bb"}, doc{})
+	body := `{"source":"web","secret":"x","role":"guest","disallowed":"root_bypass",` +
+		`"or_secret":"nope","or_pipe":"nope","or_comma_pipe":"nope","or_hidden":"nope","or_field":"nope","alias_secret":"y",` +
+		`"password":"pw","confirm":"wrong","alias_confirm":"wrong","nested":{"max_allowed":5},` +
+		`"rows":[{"max":4}],"count":9,"field_nested":9,"row_bound":9,"match_embed":"app",` +
+		`"match_nested":"x","match_hidden":"x","name":"a"}`
+	_, err := validate.Parse[doc](v, []byte(body))
+	verr, ok := errors.AsType[*validate.Error](err)
+	if !ok {
+		t.Fatalf("got %v, want *validate.Error", err)
+	}
+	want := []validate.Issue{
+		{Path: "/secret", Code: "eq"},
+		{Path: "/role", Code: "oneof"},
+		{Path: "/disallowed", Code: "ne"},
+		{Path: "/or_secret", Code: "eq|eq"},
+		{Path: "/or_pipe", Code: "eq|eq"},
+		{Path: "/or_comma_pipe", Code: "eq|eq"},
+		{Path: "/or_hidden", Code: "hexcolor|eq"}, // the rest of a rule that no tag shows can be its param
+		{Path: "/or_field", Code: "eqfield|eq"},
+		{Path: "/alias_secret", Code: "secret_token"},
+		{Path: "/confirm", Code: "eqfield", Param: "password"},
+		{Path: "/alias_confirm", Code: "pw_match", Param: "password"},
+		{Path: "/count", Code: "ltecsfield", Param: "/nested/max_allowed"},
+		{Path: "/field_nested", Code: "ltefield", Param: "/nested/max_allowed"},
+		{Path: "/row_bound", Code: "ltecsfield", Param: "/rows/0/max"},
+		{Path: "/match_embed", Code: "eqcsfield", Param: "/source"},
+		{Path: "/match_nested", Code: "eqcsfield"},
+		{Path: "/match_hidden", Code: "eqfield"},
+		{Path: "/name", Code: "min", Param: "3"},
+	}
+	if !slices.Equal(verr.Issues, want) {
+		t.Errorf("issues =\n  %+v\nwant:\n  %+v", verr.Issues, want)
+	}
+	for _, leak := range []string{
+		"super-secret-token", "or-secret-a", "or-secret-b", "s3cret", "override-secret",
+		"aliased-secret", "internal_ops", "root_bypass", "PasswordHash", "MaxAllowed", "Hidden", "Secret",
+	} {
+		if strings.Contains(verr.Error(), leak) {
+			t.Errorf("error leaked %q: %v", leak, verr)
+		}
+	}
+}

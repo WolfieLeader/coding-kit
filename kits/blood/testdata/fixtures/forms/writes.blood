@@ -13,7 +13,7 @@ pub fn w10(id: i64, amount: i64) -> bool needs { sql.Db } fails { sql.Error } {
     sql"UPDATE wallets SET cents = $cents WHERE id = $id".exec()? == 1 // want stale-write
 }
 pub fn w11(id: i64, amount: i64) -> bool needs { sql.Db } fails { sql.Error } {
-    let wallet = sql"SELECT * FROM wallets WHERE id = $id".query_one<Wallet>()?
+    let wallet = sql"SELECT id, cents FROM wallets WHERE id = $id".query_one<Wallet>()?
     if wallet.cents < amount { return false }
     sql"UPDATE wallets SET cents = ${wallet.cents - amount} WHERE id = $id".exec()? == 1 // want stale-write
 }
@@ -220,4 +220,21 @@ pub fn g8(name: str) -> std.sys.Command needs { sql.Db } fails { sql.Error } {
 pub fn g9(name: str) -> i64 needs { sql.Db } fails { sql.Error } {
     let part = sql"SELECT col FROM reports WHERE name = $name".scalar<str>()?
     sql"SELECT id FROM reports ORDER BY ${sql.unsafe_raw(part)}".scalar<i64>()? // want sql-text
+}
+
+// ---- sql-text: a list with a value in it, and one that the code doesn't write out
+priv fn pairs(name: str) -> Vec<(str, str)> { [("Ann", "old"), (name.clone(), "new")] }
+priv fn grown(names: Vec<str>) -> Vec<str> {
+    let all: Vec<str> = []
+    all.append_move(names.clone())
+    all
+}
+pub fn li1(name: str) needs { sql.Db } fails { sql.Error } {
+    for row in pairs(name) { let _ = sql.exec("DELETE FROM users WHERE name = '${row.0}'", [])? } // want sql-text
+}
+pub fn li2(names: Vec<str>) needs { sql.Db } fails { sql.Error } {
+    for name in grown(names) { let _ = sql.exec("DELETE FROM users WHERE name = '$name'", [])? } // want sql-text
+}
+pub fn li3(row: (str, str)) needs { sql.Db } fails { sql.Error } {
+    let _ = sql.exec("DELETE FROM users WHERE name = '${row.0}'", [])? // want sql-text
 }

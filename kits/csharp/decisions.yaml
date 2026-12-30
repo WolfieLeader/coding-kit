@@ -1,0 +1,16 @@
+# Pinned toolchain, analyzer packages, and companion CLI releases for the C#/.NET kit.
+# kits/csharp/kit_test.go enforces parity with kits/repo/tools/tools.tsv for shared CLIs.
+dotnet: "11.0.1"
+sdk: "11.0.101"
+lts-dotnet: "10.0.16"
+lts-sdk: "10.0.405"
+csharp: "15"
+netanalyzers: "11.0.101"
+meziantou: "3.0.367"
+banned-api-analyzers: "5.6.0"
+roslyn: "5.0.0"
+coding-kit-analyzers: "0.1.0"
+osv-scanner: "v2.8.1"
+betterleaks: "v2.0.3"
+actionlint: "v1.7.12"
+zizmor: "v1.34.0"

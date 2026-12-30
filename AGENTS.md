@@ -15,25 +15,39 @@ This repository is public (`WolfieLeader/coding-kit`, npm package `coding-kit`).
   1. It catches a real bug, security hole, leak, unfinished work, or broken tool contract.
   2. Acting on its report is nearly always right. [`corpus/`](corpus/README.md) measures that on public code.
   3. No compiler, linter or test catches it already. Extend an existing check before you add one.
-- **Red before green:** watch each new check, rule, guard and bug test fail before it passes. One that never failed may check nothing.
+- **Red before green, once:** see each new check, rule, guard and bug test fail one time before it passes. One that never failed may check nothing. The [proof budget](#proof-budget) says when to stop.
 - **Look it up:** read the installed code or its current docs, and cite `file:line` or a URL. The rules here copy how other tools behave, and that changes between versions.
 - **Rules run on every file that a user has.** Use `createOnce` with a sound `before()` that leaves files out early, and compile no `RegExp` per file.
 - **The same mistake again** (search `git log`), or a false report from a user, becomes a case first and then a fix. The `coding-kit` skill has the [feedback steps](skills/coding-kit/SKILL.md).
 - **New logic for auth, security, guards, publishing or migrations** gets a reviewer that didn't write it. One round: fix each finding, or answer it with evidence. Reverts and docs need none.
 - **Atlases hold dated facts.** Decisions and opinions belong in `kits/`.
 
+## Proof budget
+
+Do what the row says, once, and **stop**. When a file changes after that, run again only what checks that file.
+
+| Change | Proof |
+| --- | --- |
+| Docs, config, workflow | Its static check: `lychee` and `typos`, `actionlint` and `zizmor`, or lint |
+| Bug or feature | One failing test or bad fixture, seen to fail before the fix. The tests of the files you touch while you work, then `pnpm verify` |
+| Auth, security, guards, publishing, migrations, a new or changed rule | A bad and a good fixture, their test, the [corpus](corpus/README.md) for a rule, `pnpm verify`, and one review by someone who didn't write it |
+
+- **No mutation runs:** don't break existing lines one by one to see which test fails, and write no script that does.
+- **A failure that isn't yours:** name it in one line and go on. Don't clone the repository again to get around it.
+- **More than this** only when asked, or for a bug that is hard to reproduce.
+
 ## Map
 
 What the folders don't show:
 
 - **Links:** `.githooks`, `.betterleaks.toml` and `.claude/hooks` lead into `kits/repo/`, so an edit there also changes what this repository runs. `.agents/skills` and `.claude/skills` lead to `skills/`; Claude Code reads only the second.
-- **Releases:** the npm package `kits/typescript/coding-kit`, with 104 custom Oxlint rules, the Go modules `kits/go/analyzers` and `kits/go/validate`, the Blood package `kits/blood`, the PyPI package `kits/python/analyzers` and the crate `kits/rust/analyzers` each have their own. People copy the rest from a commit.
+- **Releases:** the npm package `kits/typescript/coding-kit`, with 103 custom Oxlint rules, the Go modules `kits/go/analyzers` and `kits/go/validate`, the Blood package `kits/blood`, the PyPI package `kits/python/analyzers` and the crate `kits/rust/analyzers` each have their own. People copy the rest from a commit, the Swift, Kotlin and C# analyzers too, which no registry has yet.
 - **Shared rules:** a rule that two or more kits have needs its cases in `invariants/`, where TypeScript, Go, Python, Rust and Blood must agree.
 
 ## Commands
 
 - `pnpm verify` — fast, diff-aware offline checks on changed files. Run it when a change is done; the pre-push hook runs it again.
-- `pnpm verify --full` — full offline suite across docs, shell, workflows, packages, and Go tests. It fails when the tests reach less than 90% of the npm package, the Go, Python or Rust analyzers, or `validate`. That says which lines ran, not that a test checks them: break the line and watch a test fail.
+- `pnpm verify --full` — full offline suite across docs, shell, workflows, packages, and Go tests. It fails when the tests reach less than 90% of the npm package, the Go, Python or Rust analyzers, or `validate`. That says which lines ran, not that a test checks them. CI runs all of it, so you needn't.
 - `pnpm verify --full --part=<name>` — one part of the full suite. CI runs every part (`VERIFY_PARTS` in `.github/scripts/verify.ts`) on a runner of its own, and `Check` passes when all did. A new step lands in `repo`.
 - `sh kits/repo/tools/check.sh` — verify `kits/repo/tools/tools.tsv`, `kits/repo/tools/Brewfile`, `kits/repo/tools/macos.sh`, and the Go, Python and Rust pins agree.
 - `node corpus/run.ts typescript` (or `go`, `python`, `rust`) — after changing a rule: rerun it on public code, then read and label the change in `corpus/reports/`.
@@ -44,8 +58,8 @@ What the folders don't show:
 
 ## Rules
 
-- **No hand-editing generated files:** edit YAML sources and run `go run ./cmd/render` in `kits/go`, `kits/python` or `kits/rust`.
-- **Exact tool parity:** keep `kits/go/decisions.yaml` and `kits/repo/tools/tools.tsv` pinned to the same Go and `golangci-lint` releases (`sh kits/repo/tools/check.sh` fails otherwise); `kits/go/checks.yaml` lists the checks that release has. `kits/python/decisions.yaml` holds the same pins for Python's tools, and `sh kits/python/rules.sh` lists the rules of a new release. `kits/rust/decisions.yaml` holds the pins for Rust and its Cargo tools.
+- **No hand-editing generated files:** edit YAML sources and run `go run ./cmd/render` in `kits/go`, `kits/python`, `kits/rust`, `kits/swift`, `kits/kotlin` or `kits/csharp`.
+- **Exact tool parity:** keep `kits/go/decisions.yaml` and `kits/repo/tools/tools.tsv` pinned to the same Go and `golangci-lint` releases (`sh kits/repo/tools/check.sh` fails otherwise); `kits/go/checks.yaml` lists the checks that release has. `kits/python/decisions.yaml` holds the same pins for Python's tools, and `sh kits/python/rules.sh` lists the rules of a new release. `kits/rust/decisions.yaml` holds the pins for Rust and its Cargo tools, and `kits/swift`, `kits/kotlin` and `kits/csharp` each have a `decisions.yaml` that their Go tests compare with `tools.tsv`.
 - **Worktrees:** reuse a worktree when possible. Remove a clean, merged worktree you created once done.
 - **Commits:** Conventional Commits, never on `main`, no AI/tool attribution lines.
 - **Releases:** a maintainer runs a workflow by hand on `main` (`workflow_dispatch`), and it creates the tag and the GitHub Release. `publish.yml` publishes the npm package at the version in its `package.json` (`vX.Y.Z`), `release-go.yml` releases the Go module you choose, such as `kits/go/analyzers/v0.4.0`, at the first version in its changelog unless you name one, `release-blood.yml` releases the Blood kit at the version in `package.blood` (`kits/blood/vX.Y.Z`, titled `coding-kit-blood@vX.Y.Z`), `release-python.yml` publishes `coding-kit` to PyPI at the version in `pyproject.toml` (`kits/python/analyzers/vX.Y.Z`, titled `coding-kit-python@vX.Y.Z`), and `release-rust.yml` publishes `coding-kit` to crates.io at the version in `Cargo.toml` (`kits/rust/analyzers/vX.Y.Z`, titled `coding-kit-rust@vX.Y.Z`). Each needs a `## X.Y.Z` section in its `CHANGELOG.md`, and refuses a version that is already released. When `release` fails after a registry took the version, the comment at the top of its workflow says how a maintainer finishes it. The comments of `release-python.yml` and `release-rust.yml` also list what a maintainer sets up once: PyPI takes a pending publisher, but crates.io needs a first publish by hand before it can trust the workflow. After the first release by `release-rust.yml`, turn on `Trusted Publishing only` in the crate's settings on crates.io, so that an API token can't publish it.

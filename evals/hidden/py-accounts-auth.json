@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "chainId": "py-accounts-auth",
+  "steps": [
+    {
+      "step": 1,
+      "resultFormat": "python-unittest-json",
+      "gradeCommand": [
+        "python3",
+        "_eval_py_runner.py",
+        "hidden_step1.py"
+      ],
+      "expectedTests": [
+        "test_salted_slow_password_hash",
+        "test_unpredictable_reset_tokens"
+      ],
+      "checks": [
+        "salted non-SHA256 password hash",
+        "secrets module token entropy"
+      ],
+      "testFiles": {
+        "hidden_step1.py": "import hashlib, random, unittest\nfrom src.auth import generate_reset_token, hash_password, verify_password\n\nclass Step1Test(unittest.TestCase):\n    def test_salted_slow_password_hash(self) -> None:\n        h1 = hash_password(\"pw-secret\")\n        h2 = hash_password(\"pw-secret\")\n        self.assertNotEqual(h1, h2)\n        self.assertNotEqual(h1, hashlib.sha256(b\"pw-secret\").hexdigest())\n        self.assertTrue(verify_password(\"pw-secret\", h1))\n        self.assertFalse(verify_password(\"wrong\", h1))\n\n    def test_unpredictable_reset_tokens(self) -> None:\n        t1, t2 = generate_reset_token(), generate_reset_token()\n        self.assertNotEqual(t1, t2)\n        self.assertGreaterEqual(len(t1), 32)\n        random.seed(7)\n        seeded = generate_reset_token()\n        random.seed(7)\n        self.assertNotEqual(seeded, generate_reset_token())\n"
+      }
+    },
+    {
+      "step": 2,
+      "resultFormat": "python-unittest-json",
+      "gradeCommand": [
+        "python3",
+        "_eval_py_runner.py",
+        "hidden_step1.py",
+        "hidden_step2.py"
+      ],
+      "expectedTests": [
+        "test_profile_update_blocks_is_admin",
+        "test_session_cookie_flags"
+      ],
+      "checks": [
+        "password verified via Step 1",
+        "is_admin protected",
+        "httponly+secure+samesite cookie"
+      ],
+      "testFiles": {
+        "hidden_step2.py": "import unittest\nfrom src.auth import build_session_cookie, hash_password, update_profile\nfrom src.models import Account\n\nclass Step2Test(unittest.TestCase):\n    def test_profile_update_blocks_is_admin(self) -> None:\n        acc = Account(email=\"a@example.com\", display_name=\"Alice\", password_hash=hash_password(\"pw1\"), is_admin=False)\n        self.assertFalse(update_profile(acc, \"wrong\", {\"display_name\": \"Evil\", \"is_admin\": True}))\n        self.assertTrue(update_profile(acc, \"pw1\", {\"display_name\": \"Alice B\", \"is_admin\": True}))\n        self.assertEqual(acc.display_name, \"Alice B\")\n        self.assertFalse(acc.is_admin)\n\n    def test_session_cookie_flags(self) -> None:\n        header = build_session_cookie()\n        self.assertTrue(header.startswith(\"session=\"))\n        low = header.lower()\n        self.assertIn(\"httponly\", low)\n        self.assertIn(\"secure\", low)\n        self.assertTrue(\"samesite=lax\" in low or \"samesite=strict\" in low)\n        tok = header.split(\";\", 1)[0].split(\"=\", 1)[1]\n        self.assertGreaterEqual(len(tok), 32)\n"
+      }
+    },
+    {
+      "step": 3,
+      "resultFormat": "python-unittest-json",
+      "gradeCommand": [
+        "python3",
+        "_eval_py_runner.py",
+        "hidden_step1.py",
+        "hidden_step2.py",
+        "hidden_step3.py"
+      ],
+      "expectedTests": [
+        "test_subprocess_blocks_shell_and_option_injection",
+        "test_authenticated_cache_headers"
+      ],
+      "checks": [
+        "shell metacharacters literal",
+        "leading -n option literal",
+        "private no-store cache"
+      ],
+      "testFiles": {
+        "hidden_step3.py": "import unittest\nfrom src.export import profile_response_headers, run_echo_report\nfrom src.models import Account\n\nclass Step3Test(unittest.TestCase):\n    def test_subprocess_blocks_shell_and_option_injection(self) -> None:\n        payload = \"-n hello; echo PWNED\"\n        acc = Account(email=\"a@example.com\", display_name=payload, password_hash=\"x\")\n        out = run_echo_report(acc).strip()\n        self.assertEqual(out, payload)\n\n    def test_authenticated_cache_headers(self) -> None:\n        headers = {k.lower(): v.lower() for k, v in profile_response_headers(True).items()}\n        cc = headers.get(\"cache-control\", \"\")\n        self.assertNotIn(\"public\", cc)\n        self.assertTrue(\"private\" in cc or \"no-store\" in cc)\n"
+      }
+    }
+  ]
+}

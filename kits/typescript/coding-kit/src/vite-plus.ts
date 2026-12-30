@@ -11,6 +11,10 @@ export { oxfmtConfig } from "./oxfmt/index.ts";
 export type { OxfmtConfigOptions } from "./oxfmt/index.ts";
 
 export interface VitePlusCodingKitOptions {
+  /**
+   * The same options as `defineCodingKitConfig()`. `typeCheck` is on unless you turn it off, because `vp check` runs the
+   * TypeScript compiler through Oxlint, and only with this option.
+   */
   readonly lint: CodingKitConfigOptions;
   readonly fmt?: OxfmtConfigOptions;
 }
@@ -27,7 +31,7 @@ export interface VitePlusCodingKitConfig {
  */
 export function defineVitePlusCodingKit(options: VitePlusCodingKitOptions): VitePlusCodingKitConfig {
   return {
-    lint: defineCodingKitConfig(options.lint),
+    lint: defineCodingKitConfig({ ...options.lint, typeCheck: options.lint.typeCheck ?? true }),
     fmt: oxfmtConfig(options.fmt),
   };
 }

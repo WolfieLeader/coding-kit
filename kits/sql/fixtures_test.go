@@ -295,10 +295,38 @@ func TestRowsInBlocks(t *testing.T) {
 		{"every row in a counted WITH", "DO $$ DECLARE n int; BEGIN WITH gone AS (DELETE FROM orders RETURNING id) SELECT count(*) INTO n FROM gone; END $$;\n", []string{"all-rows"}},
 		{"every row in a loop over them", "DO $$ DECLARE r record; BEGIN FOR r IN UPDATE orders SET at = now() RETURNING id LOOP NULL; END LOOP; END $$;\n", []string{"all-rows"}},
 		{"every row after a label", "DO $$ BEGIN <<all>> DELETE FROM orders; END $$;\n", []string{"all-rows"}},
-		{"every row in an escaped block", `DO E'BEGIN\nDELETE FROM orders; RAISE NOTICE \'done\'; END';` + "\n", []string{"all-rows"}},
+		{"every row in an escaped block", `DO E'BEGIN\nDELETE FROM orders; RAISE NOTICE \'done\'; END';` + "\n", []string{"unread-sql"}},
 		{"some rows in a block with a doubled quote", "DO 'BEGIN DELETE FROM orders WHERE a = ''it''''s'' OR b = ''''; END';\n", nil},
-		{"every row in an escaped block after a text that ends in a backslash", `DO E'DECLARE x text; BEGIN x := ''C:\\''; DELETE FROM orders; END';` + "\n", []string{"all-rows"}},
-		{"some rows in an escaped block with a doubled quote", `DO E'BEGIN DELETE FROM orders WHERE a = \'it\'\'s\' OR b = \'\'; END';` + "\n", nil},
+		{"every row in an escaped block after a text that ends in a backslash", `DO E'DECLARE x text; BEGIN x := ''C:\\''; DELETE FROM orders; END';` + "\n", []string{"unread-sql"}},
+		{"some rows in an escaped block with a doubled quote", `DO E'BEGIN DELETE FROM orders WHERE a = \'it\'\'s\' OR b = \'\'; END';` + "\n", []string{"unread-sql"}},
+		{"every row in a cursor WITH in a block", "DO $$ DECLARE c refcursor; BEGIN OPEN c FOR WITH d AS (DELETE FROM orders RETURNING id) SELECT id FROM d; END $$;\n", []string{"all-rows"}},
+		{"every row under EXPLAIN ANALYZE in a loop", "DO $a$ DECLARE r record; BEGIN FOR r IN EXPLAIN ANALYZE DELETE FROM shop.b LOOP NULL; END LOOP; END $a$;\n", []string{"all-rows"}},
+		{"every row under EXPLAIN ANALYZE behind a cursor", "DO $$ DECLARE c refcursor; BEGIN OPEN c FOR EXPLAIN (ANALYZE) UPDATE orders SET at = now(); END $$;\n", []string{"all-rows"}},
+		{"every row in a COPY", "DO $a$ BEGIN COPY (DELETE FROM shop.b RETURNING id) TO '/dev/null'; END $a$;\n", []string{"all-rows"}},
+		{"some rows in a COPY and under EXPLAIN", "DO $$ DECLARE r record; BEGIN COPY (DELETE FROM b WHERE id = 1 RETURNING id) TO '/dev/null'; FOR r IN EXPLAIN SELECT 1 LOOP NULL; END LOOP; END $$;\n", nil},
+		{"every row between escape strings in a quoted block", `DO 'BEGIN PERFORM E''\; DELETE FROM shop.b; PERFORM E\; END';` + "\n", []string{"unread-sql"}},
+		{"every row behind an escape string that a dollar quote comes before", `DO 'BEGIN PERFORM $q$''$q$; PERFORM e''\; DELETE FROM shop.b; PERFORM e\; END';` + "\n", []string{"unread-sql"}},
+		{"every row between dollar quotes in a quoted block", "DO 'BEGIN PERFORM $q$''$q$; DELETE FROM shop.b; PERFORM $q$''$q$; END';\n", []string{"all-rows"}},
+		{"a string that ends in e in a quoted block", "DO 'BEGIN PERFORM ''e'', ''vitamin e'', \"type e\"; /* it''s e'' */ PERFORM $q$ e'' $q$; -- e''\nEND';\n", nil},
+		{"every row after a string that ends in e in a quoted block", "DO 'BEGIN PERFORM ''vitamin e''; DELETE FROM shop.b; PERFORM ''e''; END';\n", []string{"all-rows"}},
+		{"an escape string after one that ends in e", `DO 'BEGIN PERFORM ''vitamin e'', $a$ '' $a$, ''it''''s e''; PERFORM E''\''''; DELETE FROM shop.b; PERFORM E''\''''; END';` + "\n", []string{"unread-sql"}},
+		{"every row behind a cursor", "DO $$ DECLARE c refcursor; BEGIN OPEN c FOR DELETE FROM shop.b RETURNING id; END $$;\n", []string{"all-rows"}},
+		{"every row behind a cursor that does not scroll", "DO $$ DECLARE c refcursor; BEGIN OPEN c NO SCROLL FOR UPDATE orders SET at = now() RETURNING id; END $$;\n", []string{"all-rows"}},
+		{"every row in a cursor declared FOR", "DO $$ DECLARE c CURSOR FOR DELETE FROM shop.b RETURNING id; BEGIN OPEN c; END $$;\n", []string{"all-rows"}},
+		{"every row in a cursor declared IS", "DO $$ DECLARE c NO SCROLL CURSOR (n int) IS DELETE FROM shop.b RETURNING id; BEGIN OPEN c(1); END $$;\n", []string{"all-rows"}},
+		{"every row in a WITH of a declared cursor", "DO $$ DECLARE c CURSOR IS WITH d AS (DELETE FROM shop.b RETURNING id) SELECT id FROM d; BEGIN OPEN c; END $$;\n", []string{"all-rows"}},
+		{"every row under EXPLAIN in a declared cursor", "DO $$ DECLARE c CURSOR IS EXPLAIN ANALYZE DELETE FROM shop.b; BEGIN OPEN c; END $$;\n", []string{"all-rows"}},
+		{"every row in a WITH in brackets", "DO $$ DECLARE r record; c refcursor; BEGIN FOR r IN (WITH d AS (DELETE FROM shop.b RETURNING id) SELECT id FROM d) LOOP NULL; END LOOP; OPEN c FOR ((WITH d AS (UPDATE orders SET at = now() RETURNING id) SELECT id FROM d)); END $$;\n", []string{"all-rows"}},
+		{"every row in a prepared statement", "DO $$ DECLARE r record; BEGIN PREPARE d AS DELETE FROM shop.b; FOR r IN EXPLAIN ANALYZE EXECUTE d LOOP NULL; END LOOP; END $$;\n", []string{"all-rows"}},
+		{
+			"some rows behind cursors",
+			"DO $$ DECLARE a CURSOR FOR SELECT id FROM orders FOR UPDATE; b CURSOR (n int) IS DELETE FROM orders WHERE id = n RETURNING id; c refcursor; BEGIN OPEN c FOR SELECT id FROM orders FOR UPDATE; " +
+				"OPEN c FOR TABLE orders FOR UPDATE; OPEN c SCROLL FOR SELECT id FROM orders WHERE at IS NULL; PERFORM cursor FROM orders FOR UPDATE; " +
+				"OPEN c FOR UPDATE orders SET at = now() WHERE id = 1 RETURNING id; IF 1 IN (WITH x AS (SELECT 1 AS n) SELECT n FROM x) THEN DELETE FROM orders WHERE id = 2; END IF; END $$;\n",
+			nil,
+		},
+		{"every row after a WITH in a condition", "DO $$ BEGIN IF 1 IN (WITH x AS (SELECT 1 AS n) SELECT n FROM x) THEN DELETE FROM orders; END IF; END $$;\n", []string{"all-rows"}},
+		{"a typed string in a quoted block", "DO 'BEGIN PERFORM date''2026-01-01''; END';\n", nil},
 		{"a merge in a block", "DO $$ BEGIN MERGE INTO orders USING old ON orders.id = old.id WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN DO NOTHING; END $$;\n", nil},
 		{"some rows into a table of the block", "DO $$ BEGIN CREATE TEMP TABLE gone ON COMMIT DROP AS WITH x AS (DELETE FROM orders WHERE id = 1 RETURNING id) SELECT id FROM x; END $$;\n", nil},
 		{"some rows in a loop over them", "DO $$ DECLARE r record; BEGIN FOR r IN DELETE FROM orders WHERE id = 1 RETURNING id LOOP DELETE FROM old WHERE id = r.id; END LOOP; END $$;\n", nil},
@@ -349,12 +377,21 @@ func TestViewSecurityInvoker(t *testing.T) {
 
 	// ALTER TABLE sets a view's options too, and a view may have any name.
 	for sql, want := range map[string][]string{
-		"ALTER TABLE v SET (security_invoker = false)":                  {"view-security-invoker"},
-		"ALTER TABLE v RESET (security_invoker)":                        {"view-security-invoker"},
-		"CREATE VIEW security_invoker AS SELECT 1":                      {"view-security-invoker"},
-		"ALTER TABLE v SET (security_invoker = true)":                   nil,
-		"ALTER TABLE t SET (fillfactor = 70)":                           nil,
-		"ALTER TABLE t ALTER COLUMN security_invoker SET DEFAULT false": nil,
+		"ALTER TABLE v SET (security_invoker = false)":                                                         {"view-security-invoker"},
+		"ALTER TABLE v SET (security_invoker = E'0')":                                                          {"view-security-invoker"},
+		"ALTER TABLE v RESET (security_invoker)":                                                               {"view-security-invoker"},
+		"CREATE VIEW security_invoker AS SELECT 1":                                                             {"view-security-invoker"},
+		"CREATE SCHEMA s CREATE VIEW v AS SELECT 1":                                                            {"view-security-invoker"},
+		"CREATE SCHEMA s CREATE VIEW v WITH (security_invoker = true) AS SELECT 1":                             nil,
+		"CREATE SCHEMA s CREATE VIEW v1 WITH (security_invoker = true) AS SELECT 1 CREATE VIEW v2 AS SELECT 2": {"view-security-invoker"},
+		"CREATE VIEW v WITH (security_invoker = E'false') AS SELECT 1":                                         {"view-security-invoker"},
+		"CREATE VIEW v WITH (security_invoker = U&'\\0066alse') AS SELECT 1":                                   {"view-security-invoker"},
+		"CREATE VIEW v WITH (security_invoker = 'bogus') AS SELECT 1":                                          {"view-security-invoker"},
+		"CREATE VIEW v AS SELECT shop.set(security_invoker) FROM orders":                                       {"view-security-invoker"},
+		"CREATE VIEW v WITH (security_invoker = true) AS SELECT reset(security_invoker) FROM orders":           nil,
+		"ALTER TABLE v SET (security_invoker = true)":                                                          nil,
+		"ALTER TABLE t SET (fillfactor = 70)":                                                                  nil,
+		"ALTER TABLE t ALTER COLUMN security_invoker SET DEFAULT false":                                        nil,
 	} {
 		got := runScript(t, "", map[string]string{"001_v.sql": "-- +goose Up\nSET lock_timeout = '1s';\nSET statement_timeout = '5s';\n" + sql + ";\n"})
 		if !slices.Equal(got, want) {
@@ -400,6 +437,12 @@ func TestDoBlock(t *testing.T) {
 		{"PL/pgSQL in capitals, after the body", "DO $$ BEGIN PERFORM 1; END $$ LANGUAGE PLpgSQL;\n", nil},
 		{"a body in Unicode escapes", `DO U&'BEGIN \0044ROP TABLE a; END';` + "\n", []string{"unread-sql"}},
 		{"a body in Unicode escapes of its own", `DO U&'BEGIN !0044ROP TABLE a; END' UESCAPE '!';` + "\n", []string{"unread-sql"}},
+		{"nested DO block", "DO $a$ BEGIN DO $b$ BEGIN DROP TABLE t1; EXECUTE 'x'; END $b$; END $a$;\n", []string{"unread-sql"}},
+		{"a body in hex escapes", `DO E'BEGIN \x44ROP TABLE t2; END';` + "\n", []string{"unread-sql"}},
+		{"a body in octal escapes", `DO E'BEGIN \105XECUTE ''x''; END';` + "\n", []string{"unread-sql"}},
+		{"a body in comment newline escape", `DO E'BEGIN -- comment\nDROP TABLE t3; END';` + "\n", []string{"unread-sql"}},
+		{"adjacent string continuation", "DO 'BEGIN DR'\n'OP TABLE t4; END';\n", []string{"unread-sql"}},
+		{"REPACK inside DO on 18", "DO $$ BEGIN REPACK orders; END $$;\n", []string{"postgres-19"}},
 		{"a block that is read after one that is not", "DO LANGUAGE plperl $$ 1; $$;\nDO $$ BEGIN DROP TABLE a; EXECUTE 'x'; END $$;\n", []string{"ban-drop-table", "unread-sql"}},
 		{"a lock that lets others write", "DO $$ BEGIN LOCK TABLE a IN ROW EXCLUSIVE MODE; END $$;\n", nil},
 		{"words that are no statement", "DO $$ BEGIN RAISE NOTICE 'x; DROP TABLE a; EXECUTE b;'; /* DROP TABLE b; EXECUTE c; */ PERFORM CASE WHEN true THEN 1 ELSE 2 END; END $$;\n", nil},
@@ -429,6 +472,54 @@ func TestDoBlock(t *testing.T) {
 	if got := runScript(t, "", map[string]string{"001_do.sql": alone}); !slices.Equal(got, []string{"no-transaction"}) {
 		t.Errorf("a DO block beside VACUUM broke %v, want [no-transaction]", got)
 	}
+
+	// REPACK inside DO on PostgreSQL 19 is flagged under table-rewrite.
+	if got := runScript(t, "19", map[string]string{"001_do.sql": up + "DO $$ BEGIN REPACK orders; END $$;\n"}); !slices.Equal(got, []string{"table-rewrite"}) {
+		t.Errorf("REPACK in DO on 19 broke %v, want [table-rewrite]", got)
+	}
+}
+
+// TestRepackAndLockingDDL holds PostgreSQL 18/19 table-rewrite, locking DDL,
+// non-transactional statement detection, and keyword scoping.
+func TestRepackAndLockingDDL(t *testing.T) {
+	t.Parallel()
+
+	const (
+		up   = "-- +goose Up\nSET LOCAL lock_timeout = '1s';\nSET LOCAL statement_timeout = '5s';\n"
+		notx = "-- +goose NO TRANSACTION\n-- +goose Up\nSET lock_timeout = '1s';\nSET statement_timeout = '5s';\n"
+		conc = "-- +goose NO TRANSACTION\n-- +goose Up\nSET lock_timeout = 0;\nSET statement_timeout = 0;\n"
+	)
+
+	for _, tt := range []struct {
+		name, pg, sql string
+		want          []string
+	}{
+		{"REPACK orders on 19", "19", up + "REPACK orders;\n", []string{"table-rewrite"}},
+		{"REPACK USING INDEX on 19", "19", up + "REPACK orders USING INDEX idx;\n", []string{"table-rewrite"}},
+		{"bare REPACK in NO TRANSACTION on 19", "19", notx + "REPACK;\n", []string{"table-rewrite"}},
+		{"bare REPACK in transaction on 19", "19", up + "REPACK;\n", []string{"table-rewrite", "transaction"}},
+		{"REPACK CONCURRENTLY false on 19", "19", up + "REPACK (CONCURRENTLY false) orders;\n", []string{"table-rewrite"}},
+		{"REPACK CONCURRENTLY true on 19", "19", conc + "REPACK (CONCURRENTLY true) orders;\n", nil},
+		{"bare CLUSTER in NO TRANSACTION on 18", "18", notx + "CLUSTER;\n", []string{"table-rewrite"}},
+		{"VACUUM FULL false on 18", "18", notx + "VACUUM (FULL false) orders;\n", nil},
+		{"ALTER CONSTRAINT ENFORCED", "18", up + "ALTER TABLE orders ALTER CONSTRAINT c ENFORCED;\n", []string{"locks-whole-table"}},
+		{"ALTER TABLE SET TABLESPACE", "18", up + "ALTER TABLE orders SET TABLESPACE fast;\n", []string{"locks-whole-table"}},
+		{"ALTER INDEX SET TABLESPACE", "18", up + "ALTER INDEX orders_at SET TABLESPACE fast;\n", []string{"locks-whole-table"}},
+		{"ALTER INDEX ALL IN TABLESPACE", "18", up + "ALTER INDEX ALL IN TABLESPACE slow SET TABLESPACE fast;\n", []string{"locks-whole-table"}},
+		{"ALTER INDEX with a storage option", "18", up + "ALTER INDEX orders_at SET (fillfactor = 70);\n", nil},
+		{"DISCARD ALL in transaction", "18", up + "DISCARD ALL;\n", []string{"transaction"}},
+		{"DISCARD ALL in NO TRANSACTION", "18", notx + "DISCARD ALL;\n", nil},
+		{"CREATE SUBSCRIPTION in transaction", "18", up + "CREATE SUBSCRIPTION s CONNECTION 'c' PUBLICATION p;\n", []string{"transaction"}},
+		{"DROP SUBSCRIPTION in transaction", "18", up + "DROP SUBSCRIPTION s;\n", []string{"transaction"}},
+		{"ALTER DATABASE SET TABLESPACE in transaction", "18", up + "ALTER DATABASE app SET TABLESPACE fast;\n", []string{"transaction"}},
+		{"UPDATE SET expression is not set-expression", "18", up + "UPDATE rules SET expression = 'x' WHERE id = 1;\n", nil},
+		{"CREATE FUNCTION concurrently is not transaction", "18", up + "CREATE FUNCTION concurrently() RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;\n", nil},
+		{"REINDEX TABLE system is not transaction", "18", up + "REINDEX TABLE system;\n", []string{"require-concurrent-reindex"}},
+	} {
+		if got := runScript(t, tt.pg, map[string]string{"001_a.sql": tt.sql}); !slices.Equal(got, tt.want) {
+			t.Errorf("%s: broke %v, want %v", tt.name, got, tt.want)
+		}
+	}
 }
 
 // TestPrivilegeChecks holds that the privilege checks read a name as
@@ -454,8 +545,15 @@ func TestPrivilegeChecks(t *testing.T) {
 		{fmt.Sprintf(definer, " SET search_path = '' SET lock_timeout TO DEFAULT"), nil},
 		{fmt.Sprintf(definer, " SET search_path = '' SET app.search_path TO DEFAULT"), nil},
 		{fmt.Sprintf(definer, " SET \"Search_Path\" TO shop, pg_temp"), nil},
+		{fmt.Sprintf(definer, " SET search_path = pg_catalog, pg_temp"), nil},
+		{fmt.Sprintf(definer, " SET search_path = 'shop', 'pg_temp'"), nil},
+		{fmt.Sprintf(definer, " SET search_path = 'shop, pg_temp'"), path},
 		{fmt.Sprintf(definer, " SET search_path FROM CURRENT"), nil},
-		{fmt.Sprintf(definer, " SET SCHEMA 'shop'"), nil},
+		{fmt.Sprintf(definer, " SET SCHEMA 'shop'"), path},
+		{fmt.Sprintf(definer, " SET search_path = pg_temp, shop"), path},
+		{fmt.Sprintf(definer, " SET search_path = shop"), path},
+		{fmt.Sprintf(definer, " SET search_path = pg_temp"), path},
+		{fmt.Sprintf(definer, " SET search_path = '' SET search_path = pg_temp, shop"), path},
 		{"CREATE PROCEDURE p() LANGUAGE sql EXTERNAL SECURITY DEFINER AS $$ SELECT 1 $$;\n", path},
 		{"GRANT SELECT ON orders TO GROUP Public WITH GRANT OPTION;\n", public},
 		{"GRANT SELECT ON orders TO \"public\";\n", public},
@@ -467,6 +565,26 @@ func TestPrivilegeChecks(t *testing.T) {
 		{"CREATE ROLE bypassrls;\n", nil},
 		{"CREATE ROLE helper IN ROLE superuser;\n", nil},
 		{"CREATE POLICY p ON orders USING ((TRUE));\n", open},
+		{"CREATE POLICY p ON orders USING ('t'::boolean);\n", open},
+		{"CREATE POLICY p ON orders USING (true::boolean);\n", open},
+		{"CREATE POLICY p ON orders USING (NOT false);\n", open},
+		{"CREATE POLICY p ON orders USING (NOT 'f'::bool);\n", open},
+		{"CREATE POLICY p ON orders USING (CAST('true' AS boolean));\n", open},
+		{"CREATE POLICY p ON orders USING (bool 't');\n", open},
+		{"CREATE POLICY p ON orders USING (E'true'::boolean);\n", open},
+		{"CREATE POLICY p ON orders USING (e' T '::boolean);\n", open},
+		{"CREATE POLICY p ON orders USING (E'\\x74rue'::boolean);\n", open},
+		{"CREATE POLICY p ON orders USING (U&'\\0074rue'::boolean);\n", open},
+		{"CREATE POLICY p ON orders USING (U&'on'::boolean);\n", open},
+		{"CREATE POLICY p ON orders USING ($$true$$::boolean);\n", open},
+		{"CREATE POLICY p ON orders USING ($yes$1$yes$::boolean);\n", open},
+		{"CREATE POLICY p ON orders USING (NOT E'false'::boolean);\n", open},
+		{"CREATE POLICY p ON orders USING (E'false'::boolean);\n", nil},
+		{"CREATE POLICY p ON orders USING ($$false$$::boolean);\n", nil},
+		{"CREATE POLICY p ON orders USING (NOT $$true$$::boolean);\n", nil},
+		{"CREATE POLICY p ON orders USING (kind = E'\\x74rue');\n", nil},
+		{"CREATE POLICY p ON orders USING (NOT true);\n", nil},
+		{"CREATE POLICY p ON orders USING (false);\n", nil},
 		{"CREATE POLICY p ON orders FOR ALL TO app, Public USING (true) WITH CHECK (id = 1);\n", open},
 		{"CREATE POLICY p ON orders AS PERMISSIVE FOR INSERT WITH CHECK (true);\n", open},
 		{"CREATE POLICY p ON orders FOR DELETE TO \"public\" USING (true);\n", open},
@@ -536,6 +654,39 @@ func TestCreatedHere(t *testing.T) {
 			nil,
 		},
 		{"a function only some may call", "CREATE " + purge + "REVOKE ALL ON FUNCTION purge() FROM PUBLIC;\nGRANT EXECUTE ON FUNCTION purge() TO app;\n", nil},
+		{"an overloaded function", "CREATE FUNCTION f(int) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;\nREVOKE ALL ON FUNCTION f(text) FROM PUBLIC;\n", revoke},
+		{"a function with a matching alias signature", "CREATE FUNCTION f(a integer) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;\nREVOKE ALL ON FUNCTION f(int) FROM PUBLIC;\n", nil},
+		{"a function named without its arguments", "CREATE FUNCTION shop.f(a int) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;\nREVOKE ALL ON FUNCTION shop.f FROM PUBLIC;\n", nil},
+		{"a procedure and a routine named without their arguments", "CREATE PROCEDURE p(a int) LANGUAGE sql AS $$ SELECT 1 $$;\nREVOKE ALL ON PROCEDURE p FROM PUBLIC;\nREVOKE ALL ON ROUTINE p FROM PUBLIC;\n", nil},
+		{"another function named without its arguments", "CREATE FUNCTION shop.f(a int) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;\nREVOKE ALL ON FUNCTION f FROM PUBLIC;\n", revoke},
+		{"one of two functions named without their arguments", "CREATE FUNCTION f(a int) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;\nREVOKE ALL ON FUNCTION f, g FROM PUBLIC;\n", revoke},
+		{"a function that is replaced, named without its arguments", "CREATE OR REPLACE " + purge + "REVOKE ALL ON FUNCTION purge FROM PUBLIC;\n", revoke},
+		{"a function made in a DO block, named without its arguments", "DO $a$ BEGIN CREATE FUNCTION f() RETURNS void LANGUAGE sql AS $$ SELECT 1 $$; END $a$;\nREVOKE ALL ON FUNCTION f FROM PUBLIC;\n", revoke},
+		{
+			"a function whose types have modifiers",
+			"CREATE FUNCTION f(a varchar(10), b numeric(10, 2), c character(3), d bit varying(8), e timestamp(3) with time zone, g time(0) without time zone, h numeric(4)[]) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;\n" +
+				"REVOKE ALL ON FUNCTION f(varchar, numeric, char, varbit, timestamptz, time, numeric[]) FROM PUBLIC;\n",
+			nil,
+		},
+		{
+			"a function whose types have modifiers in the REVOKE",
+			"CREATE FUNCTION f(a varchar, b decimal, c float8, d varbit, e timestamptz, g interval, h interval, i int[]) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;\n" +
+				"REVOKE ALL ON FUNCTION f(character varying(10), dec(10,2), float, bit varying, timestamp (6) with time zone, interval day to second(3), interval(2), int[3][3]) FROM PUBLIC;\n",
+			nil,
+		},
+		{"float by its precision", "CREATE FUNCTION f(a float, b float(24), c float(25)) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;\nREVOKE ALL ON FUNCTION f(double precision, real, double precision) FROM PUBLIC;\n", nil},
+		{"float of another precision", "CREATE FUNCTION f(a float(24)) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;\nREVOKE ALL ON FUNCTION f(double precision) FROM PUBLIC;\n", revoke},
+		{"the type \"char\", which is not char", "CREATE FUNCTION f(a \"char\") RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;\nREVOKE ALL ON FUNCTION f(char) FROM PUBLIC;\n", revoke},
+		{
+			"a function whose arrays are written ARRAY",
+			"CREATE FUNCTION f(a int ARRAY, b varchar(10) array[3], c text[], d float(24) ARRAY) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;\nREVOKE ALL ON FUNCTION f(int[], varchar[], text ARRAY[4], real[]) FROM PUBLIC;\n",
+			nil,
+		},
+		{"an array written ARRAY is another type", "CREATE FUNCTION f(a int ARRAY) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;\nREVOKE ALL ON FUNCTION f(int) FROM PUBLIC;\n", revoke},
+		{"an array is another type", "CREATE FUNCTION f(a varchar(10)) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;\nREVOKE ALL ON FUNCTION f(varchar[]) FROM PUBLIC;\n", revoke},
+		{"a conditional table inside DO", "DO $$ BEGIN IF false THEN CREATE TABLE orders (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY); END IF; END $$;\nALTER TABLE orders ENABLE ROW LEVEL SECURITY;\nREVOKE ALL ON orders FROM PUBLIC;\n", append(rls, revoke...)},
+		{"a mixed-quote schema and table", "CREATE TABLE \"Shop\".ORDERS (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY);\nALTER TABLE \"Shop\".orders ENABLE ROW LEVEL SECURITY;\n", nil},
+		{"a quoted uppercase table does not match lowercase", "CREATE TABLE \"Shop\".\"ORDERS\" (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY);\nALTER TABLE \"Shop\".orders ENABLE ROW LEVEL SECURITY;\n", rls},
 		{"a schema", "CREATE SCHEMA shop;\nREVOKE ALL ON SCHEMA shop FROM PUBLIC;\n", nil},
 		{"another table", table + "ALTER TABLE shop.users ENABLE ROW LEVEL SECURITY;\n", rls},
 		{"turned off again", table + "ALTER TABLE shop.orders DISABLE ROW LEVEL SECURITY;\n", rls},
@@ -601,6 +752,10 @@ func TestMigrationHistory(t *testing.T) {
 		{name: "edited, with CDPATH set", change: write("svc/migrations/9_b.sql", fmt.Sprintf(table, "edited")), env: "CDPATH=.:/nonexistent", want: "svc/migrations/9_b.sql: modified"},
 		{name: "older than a migration main merged since", change: mainMovesOn("svc/migrations/20_m.sql", "svc/migrations/10_c.sql", fmt.Sprintf(table, "m")), want: "svc/migrations/10_c.sql: sorts before or equal to svc/migrations/20_m.sql"},
 		{name: "the migration main merged since, on the branch too", change: mainMovesOn("svc/migrations/20_m.sql", "svc/migrations/20_m.sql", fmt.Sprintf(table, "m"))},
+		{name: "the migration main merged since, mutated on the branch", change: all(mainMovesOn("svc/migrations/21_m.sql", "svc/migrations/21_m.sql", fmt.Sprintf(table, "m")), write("svc/migrations/21_m.sql", fmt.Sprintf(table, "mutated"))), want: "svc/migrations/21_m.sql: modified, but origin/main already has it"},
+		{name: "current directory as ./", cwd: "svc/migrations", arg: "./"},
+		{name: "path containing equals sign", change: all(write("env=prod/001_a.sql", fmt.Sprintf(table, "a")), write("env=prod/002_b.sql", "-- +goose Up\nSET lock_timeout = '1s';\nSET statement_timeout = '5s';\nDROP TABLE orders;\n")), arg: "env=prod", want: "env=prod/002_b.sql:4:1: warning: ban-drop-table"},
+		{name: "directory starting with dash", change: write("-migrations/001_a.sql", fmt.Sprintf(table, "a")), option: "--", arg: "-migrations"},
 		{name: "folded without the flag", change: all(remove("svc/migrations/8_a.sql"), remove("svc/migrations/9_b.sql"), write("svc/migrations/10_base.sql", fmt.Sprintf(table, "a"))), want: "svc/migrations/9_b.sql: removed"},
 		{name: "folded", change: all(remove("svc/migrations/8_a.sql"), remove("svc/migrations/9_b.sql"), write("svc/migrations/10_base.sql", fmt.Sprintf(table, "a"))), env: "ALLOW_BASELINE_FOLD=1"},
 		{name: "folded, by option", change: all(remove("svc/migrations/8_a.sql"), remove("svc/migrations/9_b.sql"), write("svc/migrations/10_base.sql", fmt.Sprintf(table, "a")), write("svc/migrations/11_more.sql", fmt.Sprintf(table, "b"))), option: "--baseline-fold"},
@@ -700,7 +855,9 @@ func TestExceptions(t *testing.T) {
 		up  = "-- +goose Up\nSET LOCAL lock_timeout = '1s';\nSET LOCAL statement_timeout = '5s';\n"
 		sql = "TRUNCATE\n    drafts;\nTRUNCATE carts;\n" +
 			"ALTER TABLE orders\n    ADD COLUMN note text,\n    DROP COLUMN old_note;\n/* 日本語 */ ALTER TABLE orders DROP COLUMN ref;\n" +
-			"DO $$ BEGIN EXECUTE 'SELECT ' || 1; END $$;\nDO 'BEGIN DROP POLICY own ON orders; END';\nDO LANGUAGE plperl $$ 1; $$;\n"
+			"DO $$ BEGIN EXECUTE 'SELECT ' || 1; END $$;\nDO 'BEGIN DROP POLICY own ON orders; END';\nDO LANGUAGE plperl $$ 1; $$;\n" +
+			"WITH d AS (DELETE FROM orders RETURNING id) SELECT id FROM d;\n" +
+			"DO 'BEGIN UPDATE orders SET note = ''x''; END';\n"
 		every = "# Reviewed: nobody reads these tables yet.\n\n" +
 			"migrations/001_a.sql | truncate | TRUNCATE drafts;\n" +
 			"migrations/001_a.sql | truncate | TRUNCATE carts\n" +
@@ -708,7 +865,9 @@ func TestExceptions(t *testing.T) {
 			"migrations/001_a.sql | ban-drop-column | ALTER TABLE orders DROP COLUMN ref\n" +
 			"migrations/001_a.sql | unread-sql | EXECUTE 'SELECT ' || 1\n" +
 			"migrations/001_a.sql | ban-drop-policy | DROP POLICY own ON orders\n" +
-			"migrations/001_a.sql | unread-sql | DO LANGUAGE plperl $$ 1; $$\n"
+			"migrations/001_a.sql | unread-sql | DO LANGUAGE plperl $$ 1; $$\n" +
+			"migrations/001_a.sql | all-rows | WITH d AS (DELETE FROM orders RETURNING id) SELECT id FROM d\n" +
+			"migrations/001_a.sql | all-rows | UPDATE orders SET note = 'x'\n"
 	)
 
 	for _, tt := range []struct {
@@ -718,15 +877,15 @@ func TestExceptions(t *testing.T) {
 		{"every finding", every, nil},
 		{
 			"none", "# nothing\n",
-			[]string{"001_a.sql:4: truncate", "001_a.sql:6: truncate", "001_a.sql:13: unread-sql", "001_a.sql:11: unread-sql", "001_a.sql:9:5: warning: ban-drop-column", "001_a.sql:10:36: warning: ban-drop-column", "001_a.sql:12:11: warning: ban-drop-policy"},
+			[]string{"001_a.sql:4: truncate", "001_a.sql:6: truncate", "001_a.sql:14: all-rows", "001_a.sql:15: all-rows", "001_a.sql:13: unread-sql", "001_a.sql:11: unread-sql", "001_a.sql:9:5: warning: ban-drop-column", "001_a.sql:10:36: warning: ban-drop-column", "001_a.sql:12:11: warning: ban-drop-policy"},
 		},
 		{"one of two statements", strings.Replace(every, "migrations/001_a.sql | truncate | TRUNCATE carts\n", "", 1), []string{"001_a.sql:6: truncate"}},
 		{"one of two of squawk's", strings.Replace(every, "migrations/001_a.sql | ban-drop-column | ALTER TABLE orders DROP COLUMN ref\n", "", 1), []string{"001_a.sql:10:36: warning: ban-drop-column"}},
-		{"another statement", every + "migrations/001_a.sql | truncate | TRUNCATE orders\n", []string{"reviewed.txt:10: this exception"}},
-		{"another rule", every + "migrations/001_a.sql | ban-drop-table | TRUNCATE carts\n", []string{"reviewed.txt:10: this exception"}},
-		{"another migration", every + "migrations/002_b.sql | truncate | TRUNCATE carts\n", []string{"reviewed.txt:10: this exception"}},
-		{"the same entry twice", every + "migrations/001_a.sql | truncate | TRUNCATE carts\n", []string{"reviewed.txt:10: this exception"}},
-		{"no statement", every + "migrations/001_a.sql | truncate\n", []string{"reviewed.txt:10: want"}},
+		{"another statement", every + "migrations/001_a.sql | truncate | TRUNCATE orders\n", []string{"reviewed.txt:12: this exception"}},
+		{"another rule", every + "migrations/001_a.sql | ban-drop-table | TRUNCATE carts\n", []string{"reviewed.txt:12: this exception"}},
+		{"another migration", every + "migrations/002_b.sql | truncate | TRUNCATE carts\n", []string{"reviewed.txt:12: this exception"}},
+		{"the same entry twice", every + "migrations/001_a.sql | truncate | TRUNCATE carts\n", []string{"reviewed.txt:12: this exception"}},
+		{"no statement", every + "migrations/001_a.sql | truncate\n", []string{"reviewed.txt:12: want"}},
 	} {
 		for _, reporter := range []string{"gcc", "tty"} {
 			if reporter == "tty" && tt.name == "none" {
@@ -764,6 +923,18 @@ func TestExceptions(t *testing.T) {
 			}
 		}
 	}
+
+	// A syntax error is never excusable, even if listed in the exceptions file.
+	root := t.TempDir()
+	write("migrations/001_bad.sql", up+"SELECT id FROM t WHERE;\n")(t, root)
+	write("reviewed.txt", "migrations/001_bad.sql | syntax-error | SELECT id FROM t WHERE\n")(t, root)
+	cmd := exec.CommandContext(t.Context(), "sh", script, "--exceptions", "reviewed.txt", "migrations")
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "SKIP_HISTORY_CHECK=1", "SQUAWK_REPORTER=gcc")
+	out, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "error: syntax-error") {
+		t.Errorf("syntax-error must not be excusable, got %v:\n%s", err, out)
+	}
 }
 
 // TestSQLiteMigrations holds what --sqlite reports in a SQLite or D1 migration,
@@ -780,6 +951,8 @@ func TestSQLiteMigrations(t *testing.T) {
 			"INSERT INTO `__new_users`(\"id\", \"name\") SELECT \"id\", \"name\" FROM `users`;--> statement-breakpoint\n" +
 			"DROP TABLE `users`;--> statement-breakpoint\n" +
 			"ALTER TABLE `__new_users` RENAME TO `users`;--> statement-breakpoint\nPRAGMA foreign_keys=ON;\n"
+
+		copied = "CREATE TABLE n (id);\nINSERT INTO n SELECT id FROM users;\nDROP TABLE users;\nALTER TABLE n RENAME TO users;\n"
 	)
 
 	for _, tt := range []struct {
@@ -802,6 +975,23 @@ func TestSQLiteMigrations(t *testing.T) {
 		{"a string of two lines, then every row", "INSERT INTO notes VALUES ('one\n; two');\nDELETE FROM notes;\n", []string{"3 " + rows}},
 		{"after a trigger", "CREATE TRIGGER t AFTER INSERT ON a BEGIN DELETE FROM b; END;\nDELETE FROM b;\n", []string{"2 " + rows}},
 		{"before a Down section", "-- +goose Up\nDROP TABLE users;\n-- +goose Down\nDROP TABLE orders;\n", []string{"2 " + table}},
+		{"Down inside block comment", "/*\n-- +goose Down\n*/\nDROP TABLE users;\n", []string{"4 " + table}},
+		{"Down inside multiline string", "INSERT INTO notes VALUES ('\n-- +goose Down\n');\nDROP TABLE users;\n", []string{"4 " + table}},
+		{"CTE named replace", "WITH replace AS (SELECT 1) DELETE FROM users;\n", []string{"1 " + rows}},
+		{"TEMP table does not excuse main DROP TABLE", "CREATE TEMP TABLE users (id);\nDROP TABLE main.users;\n", []string{"2 " + table}},
+		{"TEMP table dropped twice hits main", "CREATE TEMP TABLE users (id);\nDROP TABLE users;\nDROP TABLE users;\n", []string{"3 " + table}},
+		{"copy from other schema does not excuse main DROP TABLE", "CREATE TABLE n (id);\nINSERT INTO n SELECT id FROM other.users;\nDROP TABLE users;\nALTER TABLE n RENAME TO users;\n", []string{"3 " + table}},
+		{"PRAGMA foreign_keys OFF after BEGIN does not excuse rebuild", "BEGIN;\nPRAGMA foreign_keys = OFF;\nCREATE TABLE n (id);\nINSERT INTO n SELECT id FROM users;\nDROP TABLE users;\nALTER TABLE n RENAME TO users;\nCOMMIT;\n", []string{"5 " + table}},
+		{"PRAGMA foreign_keys OFF after SAVEPOINT does not excuse rebuild", "SAVEPOINT x;\nPRAGMA foreign_keys = OFF;\n" + copied + "RELEASE x;\n", []string{"5 " + table}},
+		{"PRAGMA foreign_keys OFF after an inner RELEASE does not excuse rebuild", "SAVEPOINT x;\nSAVEPOINT y;\nRELEASE SAVEPOINT Y;\nPRAGMA foreign_keys = OFF;\n" + copied + "RELEASE x;\n", []string{"7 " + table}},
+		{"PRAGMA foreign_keys OFF after ROLLBACK TO does not excuse rebuild", "SAVEPOINT x;\nROLLBACK TRANSACTION TO SAVEPOINT x;\nPRAGMA foreign_keys = OFF;\n" + copied + "RELEASE x;\n", []string{"6 " + table}},
+		{"PRAGMA foreign_keys OFF after a RELEASE inside BEGIN does not excuse rebuild", "BEGIN;\nSAVEPOINT x;\nRELEASE x;\nPRAGMA foreign_keys = OFF;\n" + copied + "COMMIT;\n", []string{"7 " + table}},
+		{"PRAGMA foreign_keys OFF before SAVEPOINT excuses rebuild", "PRAGMA foreign_keys = OFF;\nSAVEPOINT x;\n" + copied + "RELEASE x;\nPRAGMA foreign_keys = ON;\n", nil},
+		{"PRAGMA foreign_keys OFF after the last RELEASE excuses rebuild", "SAVEPOINT x;\nSAVEPOINT y;\nRELEASE x;\nPRAGMA foreign_keys = OFF;\n" + copied, nil},
+		{"PRAGMA foreign_keys OFF before BEGIN excuses rebuild", "PRAGMA foreign_keys = OFF;\nBEGIN;\nCREATE TABLE n (id);\nINSERT INTO n SELECT id FROM users;\nDROP TABLE users;\nALTER TABLE n RENAME TO users;\nCOMMIT;\nPRAGMA foreign_keys = ON;\n", nil},
+		{"rebuild with CREATE TABLE AS SELECT", "CREATE TABLE n AS SELECT id FROM users;\nDROP TABLE users;\nALTER TABLE n RENAME TO users;\n", nil},
+		{"rebuild with comma join", "CREATE TABLE n (id);\nINSERT INTO n SELECT u.id FROM a, users u;\nDROP TABLE users;\nALTER TABLE n RENAME TO users;\n", nil},
+		{"rebuild with main-qualified copy and drop", "CREATE TABLE n (id);\nINSERT INTO n SELECT id FROM main.users;\nDROP TABLE main.users;\nALTER TABLE n RENAME TO users;\n", nil},
 
 		{"a rebuild", rebuild, nil},
 		{"two rebuilds, of one table", rebuild + rebuild, nil},

@@ -39,11 +39,16 @@ Each name opens its page: why the rule is there, a bad example, a good one, and 
 
 ## Services
 
+Three of them are off until you name them, as in `cargo coding-kit --enable detached-spawn .`: `blocking-in-async`, `detached-spawn` and `unbounded-channel`. The page of each says why.
+
 | Rule | Severity | In one line |
 | --- | --- | --- |
+| [`blocking-in-async`](blocking-in-async.md) | 🟠 High | Don't call blocking I/O, sleep, or sync subprocesses directly inside async code. |
+| [`detached-spawn`](detached-spawn.md) | 🟡 Medium | Track spawned Tokio tasks in a JoinSet or TaskTracker instead of dropping the JoinHandle. |
 | [`plain-http`](plain-http.md) | 🟠 High | Call other machines over `https://` and `wss://`. |
 | [`stop-signal`](stop-signal.md) | 🟡 Medium | Handle `SIGTERM` wherever you handle `SIGINT`. |
 | [`telemetry-keys`](telemetry-keys.md) | 🟡 Medium | Keep personal data out of traces, and IDs out of metric labels and names. |
+| [`unbounded-channel`](unbounded-channel.md) | 🟡 Medium | Use a bounded channel with an explicit capacity instead of an unbounded queue. |
 
 ## Tests
 
@@ -61,3 +66,4 @@ Each name opens its page: why the rule is there, a bad example, a good one, and 
 | [`transaction-handle`](transaction-handle.md) | 🟠 High | Inside a transaction, use its handle and not the pool. |
 | [`stale-write`](stale-write.md) | 🟠 High | Let the database count. Don't write a number that you read before. |
 | [`pooled-session`](pooled-session.md) | 🟠 High | Leave no setting, lock or `LISTEN` behind on a connection of the pool. |
+| [`query-in-loop`](query-in-loop.md) | 🟠 High | Batch queries instead of running a database query on every iteration of a loop. |

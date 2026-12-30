@@ -2,7 +2,6 @@ real	LemmyNet/lemmy/crates/api/api/src/federation/user_settings_backup.rs:384:5	
 real	LemmyNet/lemmy/crates/apub/send/src/worker.rs:628:5	the check after it already waits for each activity, so the wait adds nothing
 real	LemmyNet/lemmy/crates/apub/send/src/worker.rs:657:7	the check after it already waits for each activity, so the wait adds nothing
 false	atuinsh/atuin/crates/atuin-client/src/ai_session/database/index/tests.rs:784:5	waits for the worker's first attempt to fail, which it only logs
-false	atuinsh/atuin/crates/atuin-common/src/db/sqlite/observe/driver.rs:624:13	varies the offset between two commits on purpose; the pause is the workload
 false	atuinsh/atuin/crates/atuin-common/src/fs/tree_watcher/mod.rs:594:13	spaces three writes so that each is an event of its own; the pause is the workload
 real	atuinsh/atuin/crates/atuin-daemon/src/desktop_capture/store/tests.rs:1037:5	waits so that two times differ; they are arguments, and the file's at() makes fixed ones
 real	atuinsh/atuin/crates/atuin-daemon/src/desktop_capture/store/tests.rs:1039:5	waits so that two times differ; they are arguments, and the file's at() makes fixed ones
@@ -16,11 +15,8 @@ real	atuinsh/atuin/crates/atuin-daemon/src/interrupt/mod.rs:1774:9	guesses 30 ms
 real	atuinsh/atuin/crates/atuin-daemon/src/interrupt/mod.rs:1784:9	guesses 40 ms for the slot to come free; the semaphore's permits can be polled
 real	atuinsh/atuin/crates/atuin-daemon/src/interrupt/mod.rs:1786:9	guesses 30 ms for the second call, and a notify before it is lost; the call count can be polled
 real	atuinsh/atuin/crates/atuin-daemon/src/interrupt/mod.rs:1788:9	guesses 40 ms for the delivery; the fake judge can signal its end
-false	atuinsh/atuin/crates/atuin-daemon/src/output_capture/persistence/index/sqlite.rs:401:9	lets two writes queue behind a database lock, and nothing signals that they did
 false	atuinsh/atuin/crates/atuin-daemon/src/session_capture/engine/mod.rs:1106:13	proves that no further row is stored; absence has no signal
-false	atuinsh/atuin/crates/atuin-daemon/src/session_capture/mod.rs:2996:9	lets the append queue behind a lock, and nothing signals that it did
 false	atuinsh/atuin/crates/atuin-daemon/tests/concurrency.rs:388:5	lands inside a reload, a tenth of its measured time; nothing signals its middle
-false	atuinsh/atuin/crates/atuin-daemon/tests/concurrency.rs:394:5	lets the writer queue behind a lock, and nothing signals that it did
 false	atuinsh/atuin/crates/atuin-daemon/tests/history_delete.rs:540:5	lets the delete block on a locked store, and nothing signals that it did
 real	atuinsh/atuin/crates/atuin-daemon/tests/interrupt.rs:219:5	guesses 60 ms for the evaluation; the fake judge's call count can be polled
 real	rust-lang/crates.io/crates/crates_io_worker/tests/runner.rs:443:5	guesses 1 s for LISTEN, and a slow start misses the notification; pg_stat_activity shows when it is there

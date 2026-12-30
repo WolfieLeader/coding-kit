@@ -1,0 +1,175 @@
+# One pick per job for the Kotlin kit (2026-12-30 baseline).
+#
+# Import bans render into detekt style.ForbiddenImport; method bans render into
+# detekt style.ForbiddenMethodCall per profile. Every ban names the pick and states a factual reason.
+picks:
+  - id: date-time
+    job: Date and time
+    use: "kotlin.time, kotlinx.datetime, or java.time"
+    why: "java.util.Date and java.text.SimpleDateFormat are mutable and not thread-safe; kotlin.time and java.time are immutable and explicit about time zones."
+    forbidden_imports:
+      - value: "java.util.Date"
+        reason: "Use kotlin.time.Instant, kotlinx.datetime, or java.time instead of mutable java.util.Date."
+      - value: "java.text.SimpleDateFormat"
+        reason: "Use java.time.format.DateTimeFormatter or kotlinx.datetime; SimpleDateFormat is not thread-safe."
+      - value: "java.util.Calendar"
+        reason: "Use java.time or kotlinx.datetime instead of mutable java.util.Calendar."
+    layers: [service, mobile, native-module, library, cli]
+
+  - id: logging
+    job: Structured logging
+    use: "io.github.oshai:kotlin-logging with SLF4J/Logback (server) or an R8-stripped structured logger (mobile)"
+    why: "Bare println and System.out bypass structured log pipelines, log levels, and redaction filters."
+    forbidden_imports:
+      - value: "java.util.logging.*"
+        reason: "Use io.github.oshai:kotlin-logging over SLF4J/Logback instead of java.util.logging."
+    forbidden_methods:
+      - value: "kotlin.io.print"
+        reason: "Use a structured logger (io.github.oshai:kotlin-logging) instead of kotlin.io.print."
+      - value: "kotlin.io.println"
+        reason: "Use a structured logger (io.github.oshai:kotlin-logging) instead of kotlin.io.println."
+      - value: "java.io.PrintStream.print"
+        reason: "Use a structured logger instead of writing directly to System.out or System.err."
+      - value: "java.io.PrintStream.println"
+        reason: "Use a structured logger instead of writing directly to System.out or System.err."
+    layers: [service, mobile, native-module, library]
+
+  - id: process-exit
+    job: Process lifecycle and graceful shutdown
+    use: "Structured shutdown hooks, cancellation, and typed errors"
+    why: "exitProcess and System.exit terminate the JVM immediately without unwinding coroutines, flushing logs, or draining in-flight requests."
+    forbidden_methods:
+      - value: "kotlin.system.exitProcess"
+        reason: "Propagate errors or signal graceful shutdown instead of calling exitProcess."
+      - value: "java.lang.System.exit"
+        reason: "Propagate errors or signal graceful shutdown instead of calling System.exit."
+      - value: "java.lang.Runtime.halt"
+        reason: "Never call Runtime.halt; shut down gracefully so cleanup hooks run."
+    layers: [service, mobile, native-module, library]
+
+  - id: serialization
+    job: JSON serialization
+    use: "kotlinx.serialization 1.13.0"
+    why: "kotlinx.serialization generates compile-time serializers that respect Kotlin nullability and defaults without reflection overhead; Gson ignores Kotlin non-null types."
+    forbidden_imports:
+      - value: "com.google.gson.*"
+        reason: "Use kotlinx.serialization; Gson uses reflection that bypasses Kotlin non-null guarantees and default parameters."
+      - value: "org.json.*"
+        reason: "Use kotlinx.serialization typed data classes instead of untyped org.json trees."
+    layers: [service, mobile, native-module, library, cli]
+
+  - id: http-server
+    job: HTTP service framework
+    use: "Ktor 3.6.3 (default) or Spring Boot 4.2.1 (enterprise JVM)"
+    why: "Ktor is coroutine-native with explicit plugins and graceful shutdown; Spring Boot 4.2.1 brings first-class JSpecify nullability and suspend handlers."
+    layers: [service]
+
+  - id: http-client
+    job: Outbound HTTP client
+    use: "Ktor HttpClient (with HttpTimeout) or OkHttp 5.5.1 (with explicit callTimeout)"
+    why: "Legacy HttpURLConnection and Apache HttpClient lack structured coroutine cancellation and default to infinite timeouts."
+    forbidden_imports:
+      - value: "org.apache.http.*"
+        reason: "Use Ktor HttpClient with HttpTimeout or OkHttp with explicit callTimeout instead of legacy Apache HttpClient."
+    forbidden_methods:
+      - value: "java.net.URL.openConnection"
+        reason: "Use Ktor HttpClient with HttpTimeout or OkHttp with callTimeout instead of URL.openConnection."
+      - value: "java.net.URL.openStream"
+        reason: "Use Ktor HttpClient with HttpTimeout or OkHttp with callTimeout instead of URL.openStream."
+    layers: [service, mobile, native-module, library, cli]
+
+  - id: database-server
+    job: Server database access
+    use: "Exposed 1.6.2 or SQLDelight 2.4.1 with HikariCP 7.1.0"
+    why: "Exposed and SQLDelight generate Kotlin-typed parameterized queries; raw java.sql.Statement invites SQL injection."
+    forbidden_methods:
+      - value: "java.sql.Statement.execute"
+        reason: "Use PreparedStatement, Exposed, or SQLDelight with bound parameters instead of raw Statement.execute."
+      - value: "java.sql.Statement.executeQuery"
+        reason: "Use PreparedStatement, Exposed, or SQLDelight with bound parameters instead of raw Statement.executeQuery."
+      - value: "java.sql.Statement.executeUpdate"
+        reason: "Use PreparedStatement, Exposed, or SQLDelight with bound parameters instead of raw Statement.executeUpdate."
+    layers: [service]
+
+  - id: database-mobile
+    job: On-device database
+    use: "Room 2.8.5 / Room 3.0.3 or SQLDelight 2.4.1"
+    why: "Room and SQLDelight verify SQL queries at compile time and bind parameters safely."
+    layers: [mobile]
+
+  - id: device-secret-storage
+    job: On-device secret storage
+    use: "Android Keystore + Tink (com.google.crypto.tink:tink-android 1.24.0)"
+    why: "androidx.security:security-crypto (including EncryptedSharedPreferences) was deprecated in 1.1.0 (2025-07-30) with no future release planned."
+    forbidden_imports:
+      - value: "androidx.security.crypto.*"
+        reason: "androidx.security:security-crypto is deprecated since 1.1.0; encrypt DataStore payloads with Tink backed by Android Keystore."
+    layers: [mobile, native-module]
+
+  - id: webview-file-access
+    job: WebView local content loading
+    use: "androidx.webkit.WebViewAssetLoader"
+    why: "Enabling WebView file URL access lets compromised scripts read private app files; AGP 9.5.3 relies on API 30+ defaults rather than a dedicated lint ID."
+    forbidden_methods:
+      - value: "android.webkit.WebSettings.setAllowFileAccess"
+        reason: "Use androidx.webkit.WebViewAssetLoader instead of enabling WebSettings.setAllowFileAccess."
+      - value: "android.webkit.WebSettings.setAllowFileAccessFromFileURLs"
+        reason: "Never enable setAllowFileAccessFromFileURLs; use WebViewAssetLoader."
+      - value: "android.webkit.WebSettings.setAllowUniversalAccessFromFileURLs"
+        reason: "Never enable setAllowUniversalAccessFromFileURLs; use WebViewAssetLoader."
+    layers: [mobile, native-module]
+
+  - id: native-bridge-apis
+    job: React Native Android bridge registration and Activity access
+    use: "Expo Modules API, Nitro Modules, or BaseReactPackage with reactApplicationContext.currentActivity"
+    why: "TurboReactPackage is deprecated in favor of BaseReactPackage, and ReactContextBaseJavaModule.getCurrentActivity is deprecated since React Native 0.80."
+    forbidden_imports:
+      - value: "com.facebook.react.TurboReactPackage"
+        reason: "Use BaseReactPackage instead of deprecated TurboReactPackage."
+    forbidden_methods:
+      - value: "com.facebook.react.bridge.ReactContextBaseJavaModule.getCurrentActivity"
+        reason: "Read reactApplicationContext.currentActivity on demand instead of deprecated getCurrentActivity() and never cache it."
+    layers: [native-module]
+
+  - id: concurrency
+    job: Structured concurrency
+    use: "kotlinx.coroutines 1.11.0"
+    why: "Coroutines provide structured cancellation and dispatcher control; Timer, AsyncTask, and RxJava fragment cancellation and error handling."
+    forbidden_imports:
+      - value: "java.util.Timer"
+        reason: "Use kotlinx.coroutines delay/Flow loops instead of java.util.Timer."
+      - value: "java.util.TimerTask"
+        reason: "Use kotlinx.coroutines instead of java.util.TimerTask."
+      - value: "android.os.AsyncTask"
+        reason: "Use viewModelScope and kotlinx.coroutines instead of deprecated android.os.AsyncTask."
+      - value: "io.reactivex.*"
+        reason: "Use kotlinx.coroutines and Flow instead of RxJava."
+    layers: [service, mobile, native-module, library, cli]
+
+  - id: numeric-precision
+    job: Decimal construction
+    use: "BigDecimal.valueOf(Double) or String.toBigDecimalOrNull()"
+    why: "BigDecimal(Double) preserves binary floating-point rounding artifacts, and BigDecimal(String) throws on malformed input."
+    forbidden_methods:
+      - value: "java.math.BigDecimal.<init>(kotlin.Double)"
+        reason: "Use BigDecimal.valueOf(Double) or String.toBigDecimalOrNull() to avoid binary float artifacts."
+      - value: "kotlin.system.measureTimeMillis"
+        reason: "Use kotlin.time.measureTime or measureTimedValue instead of obsolete measureTimeMillis."
+    layers: [service, mobile, native-module, library, cli]
+
+  - id: testing
+    job: Unit and coroutine testing
+    use: "JUnit Jupiter 6.1.3, Kotest 6.3.0, Turbine 1.2.1, and kotlinx-coroutines-test"
+    why: "JUnit 4 annotations lack nested lifecycle, extensions, and Kotlin 2.5 coroutine test integration."
+    forbidden_imports:
+      - value: "junit.framework.*"
+        reason: "Use JUnit Jupiter (org.junit.jupiter.api.Test) instead of legacy JUnit 3/4 junit.framework."
+      - value: "org.junit.Test"
+        reason: "Use org.junit.jupiter.api.Test (JUnit Jupiter) instead of legacy JUnit 4 org.junit.Test."
+    layers: [service, mobile, native-module, library, cli]
+
+  - id: cli-parsing
+    job: Command-line argument parsing
+    use: "Clikt 5.2.1"
+    why: "Clikt provides typed options, environment fallbacks, help generation, and test runners with zero reflection."
+    layers: [cli]

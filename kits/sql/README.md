@@ -154,8 +154,8 @@ The kit's own checks are in [checks.yaml](checks.yaml), and [RULES.md](RULES.md)
 | [`truncate`](RULES.md#truncate) | `TRUNCATE` with no `CASCADE` (`squawk`'s `ban-truncate-cascade` reports the rest) |
 | [`role-bypasses-rls`](RULES.md#role-bypasses-rls) | `CREATE ROLE` (or `USER`, `GROUP`) with `SUPERUSER` or `BYPASSRLS` (`squawk`'s `ban-alter-role-options` reports `ALTER ROLE`) |
 | [`open-rls-policy`](RULES.md#open-rls-policy) | a `CREATE POLICY` with `USING (true)` or `WITH CHECK (true)` for every role: no `TO`, or `TO PUBLIC`. `FOR SELECT` and `AS RESTRICTIVE` pass |
-| [`locks-whole-table`](RULES.md#locks-whole-table) | `LOCK TABLE` with no mode or in one that stops writes (`SHARE`, `SHARE ROW EXCLUSIVE`, `EXCLUSIVE`, `ACCESS EXCLUSIVE`), and `ALTER TABLE ... SET LOGGED` or `SET UNLOGGED` |
-| [`unread-sql`](RULES.md#unread-sql) | what the checks cannot read: `EXECUTE` in a `DO` block, a `DO` block in another language or in a `U&''` string, `CREATE RULE`, `CREATE MATERIALIZED VIEW` |
+| [`locks-whole-table`](RULES.md#locks-whole-table) | `LOCK TABLE` with no mode or in one that stops writes (`SHARE`, `SHARE ROW EXCLUSIVE`, `EXCLUSIVE`, `ACCESS EXCLUSIVE`), `ALTER TABLE ... SET LOGGED` or `SET UNLOGGED`, and `ALTER TABLE` or `ALTER INDEX ... SET TABLESPACE` |
+| [`unread-sql`](RULES.md#unread-sql) | what the checks cannot read: `EXECUTE` in a `DO` block, a `DO` block in another language or in a `U&''` string, or in quotes with an `E''` string inside (write the body in `$$`), `CREATE RULE`, `CREATE MATERIALIZED VIEW` |
 
 The linters a project already runs hold the rest of the decisions, in its code:
 
@@ -166,7 +166,7 @@ The linters a project already runs hold the rest of the decisions, in its code:
 | `migrations` pick | `depguard` (Go kit) | an import of `golang-migrate`, Atlas, `sql-migrate` or `dbmate` |
 | `gooselock` | Go analyzers (Go kit) | goose's package-level `Up`, `Down`, `Run`, ... or `NewProvider` without `WithSessionLocker` or `WithLocker`, outside tests |
 
-No tool checks for `drizzle-kit push` in scripts and CI; decision 1 rules it out.
+No tool checks for `drizzle-kit push` in scripts and CI; decision 1 rules it out. The repo kit's [agent settings](../repo/claude/settings.json) ask you before an agent runs it.
 
 ## Calls a project may notice
 
@@ -206,7 +206,7 @@ Drizzle 1.0.0-rc.6 has no helper for three of them:
 
 | Rule | Fails on |
 | --- | --- |
-| [`write-needs-where`](RULES.md#write-needs-where) | a query that starts with `UPDATE` or `DELETE` (after any comments) and has no `WHERE` outside its strings and comments. Write `WHERE true` when every row is meant. A `WHERE` inside a subquery or a CTE hides a missing one. The TypeScript kit's `drizzle-write-needs-where` holds the same rule for Drizzle. |
+| [`write-needs-where`](RULES.md#write-needs-where) | a query that runs `UPDATE` or `DELETE`, first or in or after a `WITH`, and has no `WHERE` outside its strings and comments, or a `WITH` that the rule cannot read, such as one with comments nested more than eight deep. Write `WHERE true` when every row is meant. A `WHERE` inside a subquery or a CTE hides a missing one. The TypeScript kit's `drizzle-write-needs-where` holds the same rule for Drizzle. |
 
 `go test -run TestSqlcVetTemplate ./kits/sql/` runs the pinned `sqlc` on [testdata/sqlc](testdata/sqlc) and checks which queries it reports.
 
@@ -229,7 +229,7 @@ Drizzle 1.0.0-rc.6 has no helper for three of them:
 
 - **The role's attributes and memberships:** it is `SUPERUSER`, `BYPASSRLS`, `CREATEROLE`, `CREATEDB`, or `REPLICATION`, or a member of a role that is; or it reads or writes every table or the server's files.
 - **What the role owns:** any object, such as a table, function, type or schema, itself or through a role it is a member of. Large objects are data, and pass.
-- **What the role was granted:** `TRUNCATE`, `REFERENCES`, `TRIGGER` or `MAINTAIN` on a table, which `GRANT ALL` gives, or `CREATE` on a schema or the database.
+- **What the role was granted:** `TRUNCATE`, `REFERENCES`, `TRIGGER` or `MAINTAIN` on a table, which `GRANT ALL` gives, or `CREATE` on a schema or the database, itself or through a role that it can `SET ROLE` to, or can grant itself that (`ADMIN OPTION`).
 - **The role's settings:** an MD5 password, or no `TimeZone`, `statement_timeout`, or `idle_in_transaction_session_timeout` of its own (`0` in any unit is none, and what `ALTER ROLE … IN DATABASE` sets for this database wins).
 - **The database, outside extensions:** a `SECURITY DEFINER` function with no fixed `search_path`, or that `PUBLIC` may call; a view without `security_invoker`, a materialized view, or a rule; a constraint left `NOT VALID`.
 - **Row-level security, when you ask:** with `-c kit.rls_schemas=shop,billing`, a table in those schemas without both `ENABLE` and `FORCE ROW LEVEL SECURITY`, or a permissive policy there with `USING (true)` or `WITH CHECK (true)`, for more than `SELECT`, that applies to `PUBLIC`, the role, or a role it is a member of. Keep the migrations' own table in another schema.
@@ -246,7 +246,7 @@ It reads `pg_roles`, so the role that migrates can run it on a live database. Su
 
 ### What indexes.sql reports
 
-- **The same index twice:** one table, access method and `WHERE`, and the same columns or expressions in the same order, with the same operator classes, collations and directions. Every write pays for both. One of them may do more, by being unique for example: keep that one.
+- **The same index twice:** one table, access method and `WHERE`, and the same columns or expressions in the same order, with the same operator classes, collations and directions. Storage options such as `fillfactor`, `fastupdate` and `pages_per_range` make no difference: they change an index's size and speed, and not the rows it finds. Every write pays for both. One of them may do more, by being unique for example: keep that one.
 - **A unique index with the whole primary key in it,** such as `UNIQUE (status, id)` beside `PRIMARY KEY (id)`. Its uniqueness is redundant with the primary key: no two rows have the same `id` anyway. One that a foreign key or the replica identity uses passes.
 
 ⚠️ **That is no order to drop the index.** It may serve reads, where a plain index does the same, or an `ON CONFLICT (status, id)` may name it. List each one that you keep, by schema and name: `PGOPTIONS='-c kit.allowed_indexes=shop.orders_status_id_key'`. A name that excuses nothing fails.

@@ -136,3 +136,45 @@ func Convert(r *http.Request) error {
 
 	return nil
 }
+
+// EvaluateByOption runs a value as code through the options that other interpreters have for it.
+func EvaluateByOption(ctx context.Context, code string) error {
+	if err := exec.CommandContext(ctx, "node", "-p", code).Run(); err != nil { // want gosec
+		return fmt.Errorf("node -p: %w", err)
+	}
+
+	if err := exec.CommandContext(ctx, "php", "-r", code).Run(); err != nil { // want gosec
+		return fmt.Errorf("php: %w", err)
+	}
+
+	if err := exec.CommandContext(ctx, "perl", "-E", code).Run(); err != nil { // want gosec
+		return fmt.Errorf("perl: %w", err)
+	}
+
+	if err := exec.CommandContext(ctx, "/usr/bin/python3.12", "-m", code).Run(); err != nil { // want gosec
+		return fmt.Errorf("python: %w", err)
+	}
+
+	if err := exec.CommandContext(ctx, "ruby", "-ne", code).Run(); err != nil { // want gosec
+		return fmt.Errorf("ruby: %w", err)
+	}
+
+	return exec.CommandContext(ctx, "lua5.4", code).Run() // want gosec
+}
+
+// RunThrough names a program that takes code or another program as its first argument.
+func RunThrough(ctx context.Context, code string) error {
+	if err := exec.CommandContext(ctx, "awk", code).Run(); err != nil { // want gosec
+		return fmt.Errorf("awk: %w", err)
+	}
+
+	if err := exec.CommandContext(ctx, "env", code).Run(); err != nil { // want gosec
+		return fmt.Errorf("env: %w", err)
+	}
+
+	if err := exec.CommandContext(ctx, "find", ".", "-exec", code, "{}", ";").Run(); err != nil { // want gosec
+		return fmt.Errorf("find: %w", err)
+	}
+
+	return exec.CommandContext(ctx, "xargs", code).Run() // want gosec
+}

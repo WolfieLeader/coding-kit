@@ -17,5 +17,6 @@ class Settings(BaseSettings):
     # How long one request may take, and one call to another service.
     request_seconds: float = Field(default=20, gt=0)
     call_seconds: float = Field(default=5, gt=0)
+    max_body_size: int = Field(default=1_048_576, ge=0)
     orders_url: HttpUrl = HttpUrl("https://orders.example.com")
     orders_token: SecretStr = SecretStr("")

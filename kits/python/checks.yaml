@@ -33,3 +33,7 @@ rules:
     state: on
     beside: [S113]
     why: "A call without a deadline waits for good; Ruff's S113 sees the module functions of requests and httpx, and not a client, a session, a socket or a mail server."
+  - rule: python-unsafe-deserialization
+    state: on
+    beside: [S301, S506]
+    why: "Unsafe YAML and pickle loaders execute arbitrary code on untrusted data; Ruff's S301 and S506 miss yaml.unsafe_load/full_load/load_all, _pickle, cloudpickle, joblib, numpy allow_pickle=True and torch weights_only=False."

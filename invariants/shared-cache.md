@@ -132,6 +132,124 @@ pub async fn me(jar: CookieJar) -> impl IntoResponse {
 }
 ```
 
+## Bad: an answer from a forwarded header is public
+
+```ts
+import { Hono } from "hono";
+
+export const app = new Hono().get("/feed", (c) => {
+  const self = `${c.req.header("x-forwarded-proto") ?? "https"}://shop.example.com/feed`;
+  c.header("cache-control", "public, max-age=300"); // bad
+  return c.json({ self });
+});
+```
+
+```go
+package feed
+
+import "net/http"
+
+func feed(w http.ResponseWriter, r *http.Request) {
+	self := r.Header.Get("X-Forwarded-Proto") + "://shop.example.com/feed"
+	w.Header().Set("Cache-Control", "public, max-age=300") // bad
+	w.Header().Set("X-Self", self)
+}
+```
+
+```py
+from fastapi import FastAPI, Request, Response
+
+app = FastAPI()
+
+
+@app.get("/feed")
+async def feed(request: Request, response: Response) -> dict[str, str]:
+    scheme = request.headers.get("x-forwarded-proto", "https")
+    response.headers["Cache-Control"] = "public, max-age=300"  # bad
+    return {"self": f"{scheme}://shop.example.com/feed"}
+```
+
+```blood
+namespace app
+
+pub fn feed(req: http.Request) -> http.Response {
+    let scheme = req.header("x-forwarded-proto") ?? "https"
+    http.Response.ok("$scheme://shop.example.com/feed").with_header("cache-control", "public, max-age=300") // bad
+}
+```
+
+```rs
+use axum::http::HeaderMap;
+use axum::response::IntoResponse;
+
+pub async fn feed(headers: HeaderMap) -> impl IntoResponse {
+    let scheme = headers.get("x-forwarded-proto").and_then(|value| value.to_str().ok()).unwrap_or("https");
+    let body = format!("{scheme}://shop.example.com/feed");
+    ([("cache-control", "public, max-age=300")], body) // bad
+}
+```
+
+## Good: the cache keeps one for each forwarded header
+
+```ts
+import { Hono } from "hono";
+
+export const app = new Hono().get("/feed", (c) => {
+  const self = `${c.req.header("x-forwarded-proto") ?? "https"}://shop.example.com/feed`;
+  c.header("vary", "X-Forwarded-Proto");
+  c.header("cache-control", "public, max-age=300");
+  return c.json({ self });
+});
+```
+
+```go
+package feed
+
+import "net/http"
+
+func feed(w http.ResponseWriter, r *http.Request) {
+	self := r.Header.Get("X-Forwarded-Proto") + "://shop.example.com/feed"
+	w.Header().Set("Vary", "X-Forwarded-Proto")
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	w.Header().Set("X-Self", self)
+}
+```
+
+```py
+from fastapi import FastAPI, Request, Response
+
+app = FastAPI()
+
+
+@app.get("/feed")
+async def feed(request: Request, response: Response) -> dict[str, str]:
+    scheme = request.headers.get("x-forwarded-proto", "https")
+    response.headers["Vary"] = "X-Forwarded-Proto"
+    response.headers["Cache-Control"] = "public, max-age=300"
+    return {"self": f"{scheme}://shop.example.com/feed"}
+```
+
+```blood
+namespace app
+
+pub fn feed(req: http.Request) -> http.Response {
+    let scheme = req.header("x-forwarded-proto") ?? "https"
+    let varied = http.Response.ok("$scheme://shop.example.com/feed").with_header("vary", "x-forwarded-proto")
+    varied.with_header("cache-control", "public, max-age=300")
+}
+```
+
+```rs
+use axum::http::HeaderMap;
+use axum::response::IntoResponse;
+
+pub async fn feed(headers: HeaderMap) -> impl IntoResponse {
+    let scheme = headers.get("x-forwarded-proto").and_then(|value| value.to_str().ok()).unwrap_or("https");
+    let body = format!("{scheme}://shop.example.com/feed");
+    ([("vary", "x-forwarded-proto"), ("cache-control", "public, max-age=300")], body)
+}
+```
+
 ## Look-alike: the same file for everyone
 
 ```ts

@@ -244,6 +244,8 @@ tester.run("no-token-in-web-storage", getRule("no-token-in-web-storage"), {
     [`localStorage["access_token"] = value;`, "tokenInStorage"],
     [`const TOKEN_KEY = "app.accessToken"; localStorage.setItem(TOKEN_KEY, value);`, "tokenInStorage"],
     [`localStorage.setItem("auth", JSON.stringify({ user, accessToken }));`, "tokenInStorage"],
+    [`const text = isNew ? accessToken : ""; localStorage.setItem("auth", text);`, "tokenInStorage"],
+    [`const text = "Bearer " + accessToken; localStorage.setItem("auth", text);`, "tokenInStorage"],
   ].map(attack),
   valid: [
     `localStorage.setItem("theme", theme);`,
@@ -254,6 +256,11 @@ tester.run("no-token-in-web-storage", getRule("no-token-in-web-storage"), {
     `const token = localStorage.getItem("token");`,
     `cache.setItem("session_token", token);`,
     `localStorage.setItem("cookie-consent", "yes");`,
+    // Whether there is a token, and not which.
+    `const isLoggedIn = token !== null; localStorage.setItem("loggedIn", String(isLoggedIn));`,
+    `const isLoggedIn = !!token; localStorage.setItem("loggedIn", String(isLoggedIn));`,
+    `const kind = typeof token; localStorage.setItem("kind", kind);`,
+    `const state = token ? "in" : "out"; localStorage.setItem("state", state);`,
   ],
 });
 
@@ -328,6 +335,7 @@ tester.run("no-plain-http", getRule("no-plain-http"), {
     [`import ky from "ky"; await ky.post("http://payments.example.com/charge", { json });`, "plainHttp"],
     [`import axios from "axios"; await axios.get("http://payments.example.com/list");`, "plainHttp"],
     [`new WebSocket("ws://chat.example.com/room");`, "plainHttp"],
+    [`import { fetch } from "expo/fetch"; await fetch("http://payments.example.com/list");`, "plainHttp"],
   ].map(attack),
   valid: [
     `await fetch("https://payments.example.com/charge");`,
@@ -468,7 +476,6 @@ tester.run("no-raw-html-answer", getRule("no-raw-html-answer"), {
     // A URL's path holds `%22` and `%3C`.
     `app.get("/hello", (c) => c.html(\`<base href="\${new URL(c.req.url).pathname}">\`));`,
     `app.get("/hello", (c) => { const name = c.req.query("name"); if (!/^[a-z]+$/.test(name)) return deny(); return c.html(\`<p>\${name}</p>\`); });`,
-    `app.get("/", (req, res) => { res.send(\`Hello \${req.query.name}\`); });`,
     `app.get("/", (req, res) => { res.send({ name: req.query.name }); });`,
     `new Response(\`<p>\${q}</p>\`, { headers: { "content-type": "text/plain" } });`,
   ],

@@ -1,7 +1,9 @@
 import {
   type AstNode,
+  createBunTracker,
   createModuleImportTracker,
   findVariable,
+  functionOf,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
@@ -10,9 +12,11 @@ import {
   isAstNode,
   isUndefinedNode,
   nameOf,
+  resolveBunApi,
   resolveConstExpr,
   type RuleContext,
   type RuleModule,
+  someNode,
   unwrapExpression,
 } from "../ast.ts";
 import { CONNECT_SERVER_MODULES, resolveConnectServer } from "../connect.ts";
@@ -59,6 +63,15 @@ const STREAM_DECOMPRESS_CTORS = new Set([
   "createBrotliDecompress",
   "createZstdDecompress",
 ]);
+
+/** Node's own classes behind `createGunzip()` and the others: `new zlib.Gunzip()`. */
+const STREAM_CLASSES = new Set(["BrotliDecompress", "Gunzip", "Inflate", "InflateRaw", "Unzip", "ZstdDecompress"]);
+/** They give each piece to a function, and stop when that throws. */
+const FFLATE_CLASSES = new Set(["Decompress", "Gunzip", "Inflate", "Unzlib"]);
+/** They have no option for the size (bun-types 1.3 `bun.d.ts`). */
+const BUN_DECOMPRESS = new Set(["gunzipSync", "inflateSync", "zstdDecompress", "zstdDecompressSync"]);
+/** Steps of a pipe that let every byte through. */
+const LIMITS_NOTHING = new Set(["CompressionStream", "TextDecoderStream", "TextEncoderStream"]);
 
 /** An answer or a file takes every byte: `res`, `reply.raw` and `createWriteStream(path)`. */
 const TAKES_EVERYTHING = /^(?:createWriteStream|reply|res|response)$/;
@@ -139,6 +152,25 @@ function checkOptionsArg(context: RuleContext, arg: AstNode | undefined, key = "
   return true;
 }
 
+/** `new Gunzip((chunk) => { if ((size += chunk.length) > MAX) throw … })`, and the same in `gunzip.ondata = …`. */
+function countsPieces(node: AstNode, context: RuleContext): boolean {
+  const holder = node.parent?.type === "VariableDeclarator" ? node.parent.id : undefined;
+  const uses = holder == null ? [] : (findVariable(holder, context)?.references ?? []);
+  const later = uses.map(({ identifier: { parent } }) =>
+    getMemberPropertyName(parent) === "ondata" && parent?.parent?.type === "AssignmentExpression"
+      ? parent.parent.right
+      : undefined,
+  );
+  const given = [...(node.arguments ?? []), ...later].filter((part) => part != null);
+  const takers = given.filter((part) => resolveConstExpr(part, context)?.type !== "ObjectExpression");
+  const functions = takers.map((part) => functionOf(part, context));
+  // Another file has the function.
+  if (functions.some((fn) => fn === undefined)) return true;
+  return functions.some((fn) =>
+    someNode([fn], ({ type, operator }) => type === "ThrowStatement" || /^[<>]=?$/.test(operator ?? "")),
+  );
+}
+
 function isPipedIntoAnotherTransform(node: AstNode): boolean {
   // Recognize `stream.pipeThrough(new DecompressionStream("gzip")).pipeThrough(byteLimitStream)`
   const pipeCall = node.parent;
@@ -148,10 +180,11 @@ function isPipedIntoAnotherTransform(node: AstNode): boolean {
     return false;
   }
   const outerMember = pipeCall.parent;
-  if (outerMember?.type === "MemberExpression" && outerMember.object === pipeCall) {
-    return getMemberPropertyName(outerMember) === "pipeThrough";
-  }
-  return false;
+  if (outerMember?.type !== "MemberExpression" || outerMember.object !== pipeCall) return false;
+  if (getMemberPropertyName(outerMember) !== "pipeThrough") return false;
+  const next = unwrapExpression(outerMember.parent?.arguments?.[0]);
+  const isOpen = next?.type === "NewExpression" && LIMITS_NOTHING.has(getIdentifierName(next.callee) ?? "");
+  return !isOpen || isPipedIntoAnotherTransform(next);
 }
 
 /** `new Blob([bytes])` in `new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))`: what is unpacked. */
@@ -180,6 +213,10 @@ export const boundedDecompress: RuleModule = {
         "`fflate.{{method}}()` without a pre-allocated `{ out }` buffer cap is vulnerable to decompression bombs. Pass a bounded `{ out: new Uint8Array(MAX_BYTES) }` or use `node:zlib` with `maxOutputLength`.",
       unboundedUnzip:
         "`fflate.{{method}}()` unpacks every file in the archive, however large, and is vulnerable to decompression bombs. Pass a `filter` that refuses a file by its `originalSize`: `{ filter: (file) => file.originalSize <= MAX_BYTES }`.",
+      unboundedFflateStream:
+        "`new {{method}}()` of `fflate` gives you every byte that comes out, however many, and is vulnerable to decompression bombs. Count them in its function, and throw past your limit.",
+      unboundedBun:
+        "`Bun.{{method}}()` has no limit for what comes out, and is vulnerable to decompression bombs. Use the one of `node:zlib` with `{ maxOutputLength: ... }`, which Bun has too.",
       unboundedWebStream:
         "`new DecompressionStream()` has no built-in byte limit and is vulnerable to decompression bombs. Pipe its output immediately through a byte-limiting `TransformStream` (`.pipeThrough(limitBytes(...))`).",
       unboundedConnectServer:
@@ -192,25 +229,47 @@ export const boundedDecompress: RuleModule = {
     const zlibTracker = createModuleImportTracker(ZLIB_SPECIFIERS);
     const fflateTracker = createModuleImportTracker(FFLATE_SPECIFIERS);
     const connectTracker = createModuleImportTracker(CONNECT_SERVER_MODULES);
+    const bunTracker = createBunTracker();
+
+    const reportBunCall = (node: AstNode): boolean => {
+      const method = resolveBunApi(node.callee, bunTracker, context) ?? "";
+      if (!BUN_DECOMPRESS.has(method)) return false;
+      const [bytes] = node.arguments ?? [];
+      if (bytes === undefined || originOf(bytes, context, "written") !== "fixed") {
+        context.report({ node, messageId: "unboundedBun", data: { method } });
+      }
+      return true;
+    };
 
     return {
       ImportDeclaration(node) {
         zlibTracker.onImportDeclaration(node);
         fflateTracker.onImportDeclaration(node);
         connectTracker.onImportDeclaration(node);
+        bunTracker.onImportDeclaration(node);
       },
       TSImportEqualsDeclaration(node) {
         zlibTracker.onImportEqualsDeclaration(node);
         fflateTracker.onImportEqualsDeclaration(node);
         connectTracker.onImportEqualsDeclaration(node);
+        bunTracker.onImportEqualsDeclaration(node);
       },
       VariableDeclarator(node) {
         zlibTracker.onVariableDeclarator(node);
         fflateTracker.onVariableDeclarator(node);
         connectTracker.onVariableDeclarator(node);
+        bunTracker.onVariableDeclarator(node);
       },
       NewExpression(node) {
         const callee = unwrapExpression(node.callee);
+        const nodeClass = zlibTracker.resolveCallName(callee, context) ?? "";
+        if (STREAM_CLASSES.has(nodeClass) && !isNodeStreamBounded(node, context)) {
+          context.report({ node, messageId: "unboundedNodeStream", data: { method: `new ${nodeClass}` } });
+        }
+        const fflateClass = fflateTracker.resolveCallName(callee, context) ?? "";
+        if (FFLATE_CLASSES.has(fflateClass) && !countsPieces(node, context)) {
+          context.report({ node, messageId: "unboundedFflateStream", data: { method: fflateClass } });
+        }
         const ctor =
           callee?.type === "MemberExpression" && getIdentifierName(unwrapExpression(callee.object)) === "globalThis"
             ? getMemberPropertyName(callee)
@@ -265,6 +324,8 @@ export const boundedDecompress: RuleModule = {
             return;
           }
         }
+
+        if (reportBunCall(node)) return;
 
         const fflateCall = fflateTracker.resolveCall(node, context);
         if (fflateCall === undefined) return;

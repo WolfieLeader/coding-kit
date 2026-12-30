@@ -1,16 +1,26 @@
 """Answers what a rule asks of a syntax tree: what a name was imported as, and what a function holds."""
 
 import ast
-from collections.abc import Iterator
+from functools import lru_cache
+from weakref import WeakKeyDictionary
 
 type Function = ast.FunctionDef | ast.AsyncFunctionDef
 type Scope = ast.Module | Function
+
+# What runs in each scope of the files that are still in use.
+_OWN: WeakKeyDictionary[Scope, tuple[ast.AST, ...]] = WeakKeyDictionary()
+
+
+@lru_cache(maxsize=1)
+def every_node(tree: ast.Module) -> tuple[ast.AST, ...]:
+    """Gives each node of a file, as `ast.walk` does. Every rule asks for them, one after another, so they are kept."""
+    return tuple(ast.walk(tree))
 
 
 def imports(tree: ast.Module) -> dict[str, str]:
     """Gives the full name of each imported one: {"c": "random.choice"} for `from random import choice as c`."""
     found: dict[str, str] = {}
-    for node in ast.walk(tree):
+    for node in every_node(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 # `import a.b` gives the name `a`.
@@ -47,19 +57,28 @@ def last_name(node: ast.AST) -> str | None:
             return None
 
 
-def scopes(tree: ast.Module) -> Iterator[Scope]:
+@lru_cache(maxsize=1)
+def scopes(tree: ast.Module) -> tuple[Scope, ...]:
     """Gives the module, then each function in it, however deep."""
-    yield tree
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            yield node
+    functions = (
+        node
+        for node in every_node(tree)
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+    )
+    return tree, *functions
 
 
-def own_nodes(scope: Scope) -> Iterator[ast.AST]:
+def own_nodes(scope: Scope) -> tuple[ast.AST, ...]:
     """Gives what runs in a scope, as it is written, without the bodies of the functions in it."""
+    known = _OWN.get(scope)
+    if known is not None:
+        return known
+    found: list[ast.AST] = []
     left: list[ast.AST] = list(reversed(scope.body))
     while left:
         node = left.pop()
-        yield node
+        found.append(node)
         if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             left.extend(reversed(list(ast.iter_child_nodes(node))))
+    _OWN[scope] = known = tuple(found)
+    return known

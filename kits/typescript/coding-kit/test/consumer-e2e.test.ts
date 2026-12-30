@@ -40,6 +40,95 @@ function runBin(
   }
 }
 
+/** What Expo's own templates and guides look like: images by `require`, roles on a `View`, and a list. */
+const EXPO_SCREEN = `import { Link, useLocalSearchParams } from "expo-router";
+import { useState } from "react";
+import {
+  ActivityIndicator,
+  FlatList,
+  Image,
+  Linking,
+  Platform,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+
+interface Shop {
+  readonly id: string;
+  readonly name: string;
+  readonly tags: readonly string[];
+}
+
+const copyOf = (shop: Shop): unknown => JSON.parse(JSON.stringify(shop));
+
+function Row({ item, onOpen }: { readonly item: Shop; readonly onOpen: (shop: unknown) => void }) {
+  return (
+    <Pressable
+      accessibilityLabel={item.name}
+      accessibilityRole="button"
+      hitSlop={8}
+      onPress={() => {
+        onOpen(copyOf(item));
+      }}
+      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+    >
+      <Text>{item.name}</Text>
+      {item.tags.length > 0 ? <Text>{item.tags.join(", ")}</Text> : null}
+    </Pressable>
+  );
+}
+
+export default function ShopsScreen({ shops }: { readonly shops: readonly Shop[] | undefined }) {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState<unknown>();
+
+  if (shops === undefined) return <ActivityIndicator accessibilityLabel="Loading" />;
+
+  return (
+    <SafeAreaView edges={["top"]} style={styles.screen}>
+      <Image accessibilityIgnoresInvertColors alt="" source={require("../../assets/logo.png")} style={styles.logo} />
+      <View role="summary">
+        <Text role="heading">Shop {id}</Text>
+        <TextInput autoFocus inputMode="search" onChangeText={setQuery} placeholder="Search" value={query} />
+      </View>
+      <FlatList
+        data={shops.filter((shop) => shop.name.includes(query))}
+        keyExtractor={(shop) => shop.id}
+        ListEmptyComponent={<Text>No shops</Text>}
+        refreshControl={<RefreshControl refreshing={false} />}
+        renderItem={({ item }) => <Row item={item} onOpen={setOpen} />}
+      />
+      {open === undefined ? null : <Text>Open</Text>}
+      <Link asChild href="/settings">
+        <Pressable>
+          <Text>Settings</Text>
+        </Pressable>
+      </Link>
+      <Text
+        onPress={() => {
+          void Linking.openURL("https://example.com/help");
+        }}
+      >
+        Help
+      </Text>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  logo: { height: 40, width: 120 },
+  pressed: { opacity: 0.6 },
+  row: { minHeight: 44, paddingVertical: Platform.select({ default: 8, ios: 12 }) },
+  screen: { flex: 1 },
+});
+`;
+
 describe("end-to-end consumer monorepo proof", () => {
   let root = "";
 
@@ -291,6 +380,43 @@ describe("end-to-end consumer monorepo proof", () => {
       join(workerTest, "worker.test.ts"),
       'import { env } from "cloudflare:workers";\n\nexport function seedTest(): readonly string[] {\n  return [env.DB, env.CACHE];\n}\n',
     );
+
+    // 7. Expo app — an ordinary screen passes, and the rules still see what is wrong in one.
+    const mobile = join(root, "apps", "mobile");
+    mkdirSync(join(mobile, "src", "app"), { recursive: true });
+    for (const style of ["plain", "effect"]) {
+      writeFileSync(
+        join(mobile, `oxlint.${style}.config.ts`),
+        [
+          'import { defineCodingKitConfig, override } from "coding-kit";',
+          "export default defineCodingKitConfig({",
+          '  runtime: ["react-native"],',
+          `  style: "${style}",`,
+          '  framework: "expo",',
+          "  overrides: [",
+          "    override({",
+          '      files: ["src/**"],',
+          "      rules: {",
+          ...["argument", "assignment", "call", "member-access", "return"].map(
+            (kind) => `"typescript/no-unsafe-${kind}": "off",`,
+          ),
+          "      },",
+          '      reason: "This folder has no node_modules, so every type of React Native is an error here.",',
+          "    }),",
+          "  ],",
+          "});",
+          "",
+        ].join("\n"),
+      );
+    }
+    writeFileSync(join(mobile, "src", "app", "index.tsx"), EXPO_SCREEN);
+    writeFileSync(
+      join(mobile, "src", "app", "bad.tsx"),
+      EXPO_SCREEN.replace("<Text>{item.name}</Text>", "{item.name}")
+        .replace('role="summary"', 'role="sumary"')
+        .replace('"https://example.com/help"', "String(id)"),
+    );
+    writeFileSync(join(mobile, "src", "dates.ts"), 'import moment from "moment";\n\nexport const now = moment();\n');
   });
 
   afterAll(() => {
@@ -325,6 +451,23 @@ describe("end-to-end consumer monorepo proof", () => {
     const res = runBin("oxlint", ["-c", "oxlint.config.ts", "src/bad-viewport.tsx"], join(root, "apps", "web"));
     expect(res.status).not.toBe(0);
     expect(res.output).toContain("coding-kit(no-zoom-lock)");
+  });
+
+  it("passes an ordinary Expo screen, and still finds what is wrong in one", () => {
+    const mobile = join(root, "apps", "mobile");
+    for (const style of ["plain", "effect"]) {
+      // The formats that Oxlint picks by itself, on GitHub Actions and for agents, leave the help text out.
+      const config = ["--format=default", "-c", `oxlint.${style}.config.ts`];
+      const clean = runBin("oxlint", [...config, "--deny-warnings", "src/app/index.tsx"], mobile);
+      expect(clean.status, clean.output).toBe(0);
+      const bad = runBin("oxlint", [...config, "src/app/bad.tsx"], mobile);
+      expect(bad.status).not.toBe(0);
+      expect(bad.output).toContain("coding-kit(react-native-footguns)");
+      expect(bad.output).toContain("coding-kit(react-native-security)");
+      const dates = runBin("oxlint", [...config, "src/dates.ts"], mobile);
+      expect(dates.output).toContain(style === "effect" ? 'DateTime from "effect"' : "Intl.DateTimeFormat");
+      expect(dates.output.includes("date-fns"), dates.output).toBe(style === "plain");
+    }
   });
 
   it("emits declarations for a library package extending coding-kit/tsconfig/{base,node,library}.json with tsrs (no TS5096)", () => {

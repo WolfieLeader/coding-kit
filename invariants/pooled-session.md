@@ -187,6 +187,90 @@ pub async fn follow(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
 }
 ```
 
+## Bad: a temporary table that the next request finds
+
+```ts
+import type { Pool } from "pg";
+
+export async function stage(pool: Pool) {
+  await pool.query("CREATE TEMP TABLE staged (id bigint)"); // bad
+}
+```
+
+```go
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+)
+
+func stage(ctx context.Context, db *sql.DB) error {
+	if _, err := db.ExecContext(ctx, "CREATE TEMP TABLE staged (id bigint)"); err != nil { // bad
+		return fmt.Errorf("stage: %w", err)
+	}
+	return nil
+}
+```
+
+```py
+from asyncpg import Pool
+
+
+async def stage(pool: Pool) -> None:
+    await pool.execute("CREATE TEMP TABLE staged (id bigint)")  # bad
+```
+
+```rs
+pub async fn stage(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
+    sqlx::query("CREATE TEMP TABLE staged (id bigint)").execute(pool).await?; // bad
+    Ok(())
+}
+```
+
+## Bad: a statement that another connection never prepared
+
+```ts
+import type { Pool } from "pg";
+
+export async function prepare(pool: Pool) {
+  await pool.query("PREPARE one_user AS SELECT id FROM users WHERE id = $1"); // bad
+}
+```
+
+```go
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+)
+
+func prepare(ctx context.Context, db *sql.DB) error {
+	if _, err := db.ExecContext(ctx, "PREPARE one_user AS SELECT id FROM users WHERE id = $1"); err != nil { // bad
+		return fmt.Errorf("prepare: %w", err)
+	}
+	return nil
+}
+```
+
+```py
+from asyncpg import Pool
+
+
+async def prepare(pool: Pool) -> None:
+    await pool.execute("PREPARE one_user AS SELECT id FROM users WHERE id = $1")  # bad
+```
+
+```rs
+pub async fn prepare(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
+    sqlx::query("PREPARE one_user AS SELECT id FROM users WHERE id = $1").execute(pool).await?; // bad
+    Ok(())
+}
+```
+
 ## Good: it ends with the transaction
 
 ```ts
@@ -246,6 +330,53 @@ pub async fn start(pool: &sqlx::PgPool, tenant: &str, job: i64) -> Result<(), sq
 }
 ```
 
+## Good: a temporary table that its transaction drops
+
+```ts
+import { sql } from "drizzle-orm";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+
+export async function stage(db: NodePgDatabase) {
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`CREATE TEMP TABLE staged (id bigint) ON COMMIT DROP`);
+  });
+}
+```
+
+```go
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+)
+
+func stage(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, "CREATE TEMP TABLE staged (id bigint) ON COMMIT DROP"); err != nil {
+		return fmt.Errorf("stage: %w", err)
+	}
+	return nil
+}
+```
+
+```py
+from asyncpg import Pool
+
+
+async def stage(pool: Pool) -> None:
+    async with pool.acquire() as conn, conn.transaction():
+        await conn.execute("CREATE TEMP TABLE staged (id bigint) ON COMMIT DROP")
+```
+
+```rs
+pub async fn stage(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("CREATE TEMP TABLE staged (id bigint) ON COMMIT DROP").execute(&mut *tx).await?;
+    tx.commit().await
+}
+```
+
 ## Look-alike: a value that reads like a setting
 
 ```ts
@@ -284,6 +415,50 @@ async def note(pool: Pool) -> None:
 ```rs
 pub async fn note(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
     sqlx::query("INSERT INTO notes (body) VALUES ($1)").bind("SET app.tenant = 'a'").execute(pool).await?;
+    Ok(())
+}
+```
+
+## Look-alike: a RESET takes a setting back
+
+> **TypeScript differs:** its rule is for a program behind a transaction pooler, where the setting that goes is the one of whoever has the connection now.
+
+```ts
+import type { Pool } from "pg";
+
+export async function restore(pool: Pool) {
+  await pool.query("RESET statement_timeout"); // reported
+}
+```
+
+```go
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+)
+
+func restore(ctx context.Context, db *sql.DB) error {
+	if _, err := db.ExecContext(ctx, "RESET statement_timeout"); err != nil {
+		return fmt.Errorf("restore: %w", err)
+	}
+	return nil
+}
+```
+
+```py
+from asyncpg import Pool
+
+
+async def restore(pool: Pool) -> None:
+    await pool.execute("RESET statement_timeout")
+```
+
+```rs
+pub async fn restore(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
+    sqlx::query("RESET statement_timeout").execute(pool).await?;
     Ok(())
 }
 ```

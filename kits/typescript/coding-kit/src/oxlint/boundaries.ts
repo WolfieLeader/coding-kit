@@ -9,9 +9,9 @@ export interface DomainPurityOptions {
   readonly files: readonly string[];
   /** Additional module specifiers or regex patterns to forbid inside pure domain code. */
   readonly extraBannedImports?: readonly string[];
-  /** Allow `Date.now` / `new Date()` when true (default: false — inject a Clock capability). */
+  /** Allow `Date.now()`, `new Date()` and `performance.now()` when true (default: false — inject a Clock capability). */
   readonly allowDate?: boolean;
-  /** Allow `Math.random()` when true (default: false — inject an Rng capability). */
+  /** Allow `Math.random()` and `crypto.randomUUID()` when true (default: false — inject an Rng capability). */
   readonly allowMathRandom?: boolean;
 }
 
@@ -38,7 +38,8 @@ function assertLinearPatterns(helper: string, regexes: readonly string[]): void 
 
 /**
  * Enforce explicit capabilities inside pure domain modules using Oxlint's native restriction rules:
- * forbids `node:*` built-ins, `fetch`, `process`, timers, `Date.now`, and `Math.random` so domain
+ * forbids the built-ins of `node:*`, `bun:*` and `cloudflare:*`, `fetch`, `process`, timers, the clock and random values,
+ * also through `globalThis`, so domain
  * logic receives Clock/Rng/Store capabilities explicitly and tests run deterministically.
  */
 export function domainPurity(options: DomainPurityOptions): ReasonedOverride {
@@ -46,6 +47,10 @@ export function domainPurity(options: DomainPurityOptions): ReasonedOverride {
     {
       regex: "^node:",
       message: "Pure domain modules must not import Node.js built-ins. Inject the required capability instead.",
+    },
+    {
+      regex: "^(?:bun(?::|$)|cloudflare:)",
+      message: "Pure domain modules must not import what one runtime has. Inject the required capability instead.",
     },
   ];
 
@@ -75,32 +80,42 @@ export function domainPurity(options: DomainPurityOptions): ReasonedOverride {
       name: "setInterval",
       message: "Pure domain modules must not schedule real timers. Inject a Clock/Scheduler capability.",
     },
+    {
+      name: "Bun",
+      message: "Pure domain modules must not import what one runtime has. Inject the required capability instead.",
+    },
   ];
 
+  const ambient = globals.map(({ name, message }) => ({ property: name, message }));
   const properties: Record<string, unknown>[] = [];
   if (options.allowDate !== true) {
-    properties.push({
-      object: "Date",
-      property: "now",
-      message: "Inject a Clock capability instead of reading Date.now() in pure domain modules.",
-    });
+    const message = "Inject a Clock capability instead of reading the time in pure domain modules.";
+    properties.push(
+      { object: "Date", property: "now", message },
+      { object: "performance", property: "now", message },
+      { object: "Temporal", property: "Now", message },
+    );
+    ambient.push({ property: "performance", message }, { property: "Temporal", message });
   }
   if (options.allowMathRandom !== true) {
-    properties.push({
-      object: "Math",
-      property: "random",
-      message: "Inject a deterministic Rng capability instead of calling Math.random() in pure domain modules.",
-    });
+    const message = "Inject a deterministic Rng capability instead of a random value in pure domain modules.";
+    properties.push(
+      { object: "Math", property: "random", message },
+      { object: "crypto", property: "randomUUID", message },
+      { object: "crypto", property: "getRandomValues", message },
+    );
+    ambient.push({ property: "crypto", message });
+  }
+  // `globalThis.fetch(url)`, which no ban on the name `fetch` sees.
+  for (const object of ["globalThis", "window", "self", "global"]) {
+    properties.push(...ambient.map((ban) => ({ object, ...ban })));
   }
 
   const rules: DummyRuleMap = {
     "eslint/no-restricted-imports": ["error", { patterns }],
     "eslint/no-restricted-globals": ["error", ...globals],
+    "eslint/no-restricted-properties": ["error", ...properties],
   };
-
-  if (properties.length > 0) {
-    rules["eslint/no-restricted-properties"] = ["error", ...properties];
-  }
 
   return {
     files: [...options.files],
@@ -109,6 +124,7 @@ export function domainPurity(options: DomainPurityOptions): ReasonedOverride {
     [boundaryPolicySymbol]: {
       files: [...options.files],
       patterns,
+      ...(options.allowDate === true ? {} : { banNow: true }),
     },
   };
 }

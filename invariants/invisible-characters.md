@@ -4,7 +4,7 @@ A zero-width space makes `"admin"` a different string, a direction override show
 
 In the cases, `<U+200B>` stands for the character itself.
 
-Checked by `no-invisible-characters` (TypeScript), `invisiblechar` (Go), `invisible-characters` or `PLE2502` (Python) and `invisible-characters` or `text_direction_codepoint_in_literal` (Rust). The second name of Python and Rust is the rule of Ruff and of `rustc` for direction overrides, which the kit's own rule leaves to them.
+Checked by `no-invisible-characters` (TypeScript), `invisiblechar` or `bidichk` (Go), `invisible-characters` or `PLE2502` (Python) and `invisible-characters` or `text_direction_codepoint_in_literal` (Rust). The second name is the rule of golangci-lint, Ruff and `rustc` for direction overrides, which the kit's own rule leaves to them, so that one mistake gets one report.
 
 > **No Blood case:** neither the compiler nor the kit reads for them. `check-unicode.ts` of the repo kit does, in every file.
 
@@ -227,8 +227,6 @@ ROLE = "user<U+202E> // admin<U+202C>"  # bad
 ```rs
 pub const ROLE: &str = "user<U+202E> // admin<U+202C>"; // bad
 ```
-
-> **Go differs:** `bidichk`, which the Go kit turns on in golangci-lint, already reports these, and one mistake gets one report.
 
 ## Good: the character as an escape
 

@@ -2,26 +2,26 @@
 
 `coding-kit` ships one skill, [`coding-kit`](skills/coding-kit/SKILL.md): adopt the kit, prove the setup catches planted bugs, and report what the kit gets wrong. For everything else, install maintained skills from the people who build each library or tool.
 
-**The one rule:** install a skill only for a library or tool the project uses, pinned to a commit. Skip process and workflow skills (planning, TDD, debugging routines): the repository's `AGENTS.md` and its checks hold those rules, and every installed skill's description takes context in every session.
+**The one rule:** install a skill only for a library or tool the project uses, pinned to a full 40-character commit. Skip always-on process and workflow skills (planning, TDD, debugging routines): the repository's `AGENTS.md` and its checks hold those rules, and every installed skill's description takes context in every session.
 
 ## Install the `coding-kit` skill
 
 ```sh
-npx skills add WolfieLeader/coding-kit@v0.5.0 --skill coding-kit
+npx skills add WolfieLeader/coding-kit@v0.6.0 --skill coding-kit
 ```
 
 Commit the `skills-lock.json` it writes, which locks the skill to a commit and a content hash. The installer sends an anonymous install count to [skills.sh](https://www.skills.sh/docs/cli); `DISABLE_TELEMETRY=1` turns that off. `coding-kit` itself sends nothing. Two other ways:
 
-- `gh skill install WolfieLeader/coding-kit coding-kit@v0.5.0`
+- `gh skill install WolfieLeader/coding-kit coding-kit@v0.6.0`
 - In a TypeScript repository, the npm package ships the same file at `node_modules/coding-kit/skills/coding-kit/SKILL.md`. pnpm 12.11+ links it into the agent skill folders that exist (`.agents/skills`, `.claude/skills`) once `pnpm-workspace.yaml` approves it by name: `permissions: { coding-kit: { skills: [coding-kit] } }`, as the [workspace template](kits/typescript/templates/pnpm-workspace.yaml) does.
 
 `node .github/scripts/check-skills.ts` validates the skill and the [reviewer agents](agents/README.md): frontmatter, and no load-time shell commands, `Bash` grants, floating `latest` pins, pipe-to-shell commands, remote instructions or frontmatter hooks.
 
 ## Recommended
 
-Pin the commit given, the one the catalog's row names, and read the folder at that commit before installing (see the [adoption checklist](#adoption-checklist)). The catalog has the caveats.
+The table and catalog below display 7-character commit prefixes for readability. Resolve each prefix to its full 40-character commit SHA before pinning, and read the folder at that commit before installing (see the [adoption checklist](#adoption-checklist)). The catalog has the caveats.
 
-| The project uses | Install | Pin |
+| The project uses | Install | Version / commit prefix |
 | --- | --- | --- |
 | Effect 4 | [Effect-TS/skills](https://github.com/Effect-TS/skills) | `155c50c` |
 | Hono | [honojs/skills](https://github.com/honojs/skills) | `e54ce51` |
@@ -41,11 +41,11 @@ Pin the commit given, the one the catalog's row names, and read the folder at th
 | Expo or React Native | [expo/skills](https://github.com/expo/skills) without the MCP server and EAS skills, and [callstackincubator/agent-skills](https://github.com/callstackincubator/agent-skills) | `6ec5639`, `59e9d17` |
 | User docs | [canonical/copilot-collections](https://github.com/canonical/copilot-collections) `documentation-diataxis`, `documentation-verify` | `481cc93` |
 
-Go, TanStack Start and PostgreSQL have no pick yet. The [Go analyzers](kits/go/analyzers/README.md) and `golangci-lint` profiles, the package's TanStack rules and the [SQL kit](kits/sql/README.md) check what a check can hold, and the catalog lists skills worth reading.
+Go, TanStack Start, PostgreSQL, Rust, Python and Kubernetes have no recommended external skill yet. The [Go analyzers](kits/go/analyzers/README.md) and `golangci-lint` profiles, the package's TanStack rules, the [SQL kit](kits/sql/README.md), the [Rust kit](kits/rust/README.md) and [analyzers](kits/rust/analyzers/README.md), the [Python kit](kits/python/README.md) and [analyzers](kits/python/analyzers/README.md), and the [Kubernetes kit](kits/kubernetes/README.md) check what a check can hold, and the catalog lists skills worth reading.
 
 ## Catalog
 
-The rest is worth reading, and adopting in part where its row says so. Metadata verified on 2026-12-19, and the Next.js, Buf and Cloudflare rows on 2026-12-20; research notes and rule-to-enforcement extractions live in [atlases/go-lint/skills-and-harnesses.md](atlases/go-lint/skills-and-harnesses.md) and [atlases/craft-orgs/README.md](atlases/craft-orgs/README.md).
+Library and tool skills below can be adopted where their row says so (resolving each 7-character commit prefix to its full 40-character SHA when pinning); process and workflow repositories are listed as reference only. Metadata verified on 2026-12-19, and the Next.js, Buf and Cloudflare rows on 2026-12-20; research notes and rule-to-enforcement extractions live in [atlases/go-lint/skills-and-harnesses.md](atlases/go-lint/skills-and-harnesses.md) and [atlases/craft-orgs/README.md](atlases/craft-orgs/README.md).
 
 ### Go debugging, profiling, and idioms
 
@@ -60,18 +60,20 @@ The rest is worth reading, and adopting in part where its row says so. Metadata 
 
 ### Cross-language engineering workflows and agents
 
-| Repository / URL | License | Notable skills / focus | Best fit |
+Process and workflow repositories here are **reference only**: per the rule above, fold useful practices into `AGENTS.md`, `REVIEW.md` or deterministic checks instead of installing them as always-on skills. Library and tool rows (Effect, Buf, PostgreSQL) follow the normal adoption checklist.
+
+| Repository / URL | License | Notable skills / focus | How to use with `coding-kit` |
 | --- | --- | --- | --- |
-| [mattpocock/skills](https://github.com/mattpocock/skills) | MIT | Focused single-purpose engineering workflows (`/grill-me`, `/tdd`, codebase-design, domain-modeling, handoff, writing-for-agents). | Planning, design interviews, TDD loops, and concise agent instructions across any language. |
-| [poteto/noodle](https://github.com/poteto/noodle) · [poteto/how](https://github.com/poteto/how) · [poteto/verification-skill-example](https://github.com/poteto/verification-skill-example) · [poteto/brainmaxxing](https://github.com/poteto/brainmaxxing) | MIT (`noodle`) | Skill-driven orchestration (`noodle`), codebase architecture explainers (`how`), typed feature-map verification (`verification-skill-example`), and memory/skill refinement (`brainmaxxing`). | Multi-step verification workflows and project-local architecture discovery. |
-| [skills.kitlangton.com](https://skills.kitlangton.com/) ([kitlangton/skills](https://github.com/kitlangton/skills)) | MIT | The git repository holds one skill, `effect` (Effect 4, read at `71195e3`); `swarm`, `api-design`, `simplify`, `first-principles`, `decisions`, `catch-up` and `pr-brief` are served only by the site, with a sha256 per file in `/.well-known/skills.json`. | Pin the `effect` skill by commit and override its barrel imports (`from "effect"`); pin site skills by their published sha256. |
-| [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) | MIT | Production engineering skills for API design, security checklists, performance, observability, and frontend UI. | Architecture and web/UI design checklists alongside language-specific linters. |
-| [obra/superpowers](https://github.com/obra/superpowers) | MIT | Structured engineering workflow skills: systematic debugging, verification before completion, planning, and receiving code review. | Process discipline for complex multi-PR changes. |
-| [bufbuild/claude-plugins](https://github.com/bufbuild/claude-plugins) (`plugins/protobuf`) | Apache-2.0 | One protobuf skill from Buf: API design, `buf lint` and `buf breaking`, protovalidate, and a review checklist. The plugin adds only the `buf lsp serve` language server: no hooks, no MCP. | Pin at `f11bef1` in gRPC/Connect projects, with [`bufSteps`](kits/repo/verify/verify.ts) in `verify.ts` as the check. Keep the kit's pinned `buf`: `references/protoc_toolchain.md` installs `protoc-gen-go@latest`. |
-| [timescale/pg-aiguide](https://github.com/timescale/pg-aiguide) | Apache-2.0 | PostgreSQL indexing, schema, migration, and query-safety skills plus an MCP documentation server. | Deep PostgreSQL schema/query design paired with `squawk`, `sqlc`, and [`kits/sql/scripts/check-migrations.sh`](kits/sql/scripts/check-migrations.sh). |
-| [dmmulroy/anti-slop](https://github.com/dmmulroy/anti-slop) | MIT | Visible, copy-and-adapt in-repo anti-slop discipline, rules, and instructions teams inspect and customize directly. | Reference model for `coding-kit`'s hybrid npm-package + copyable templates and skills design. |
-| [bookingcom/temper](https://github.com/bookingcom/temper) | Apache-2.0 | Claude Code plugin with a Python standard-library CLI (read at commit `9cb7ce2`). Intent, plan, build, review, check and finish, with three human approvals. Each test must fail before it passes, and a script judges every check from recorded evidence. A `PreToolUse` hold denies project edits until the plan is approved, a `pre-commit` gate refuses commits while a check fails, and a failed check gets at most two agent retries. | Reference design for evidence-judged gates and plan-approval holds. Its hooks fail open and its README says it is not a sandbox, so permission rules, git hooks and `pnpm verify` stay the enforcement. |
-| [tankpkg/packages](https://github.com/tankpkg/packages) ([`@tank/bulletproof`](https://www.tankpkg.dev/skills/%40tank/bulletproof)) | MIT | 131 skills, each with a `tank.json` permission manifest (read at commit `cde3054`). `@tank/bulletproof` (registry v1.1.0) joins intent-driven development (`skills/idd`: `INTENT.md`, critique, section locking, drift checks) with real-system BDD end-to-end tests (`skills/bdd-e2e-testing`). The repository has no `bulletproof` folder; its bridge between the two is `skills/idd-bdd-pack`. | The intent, failing scenario, code loop for features. Its "no mocking" rule conflicts with the kit's `go.uber.org/mock` pick, and its `name: "@tank/..."` frontmatter fails the `SKILL.md` validator: rename it when vendoring. |
+| [mattpocock/skills](https://github.com/mattpocock/skills) | MIT | Focused single-purpose engineering workflows (`/grill-me`, `/tdd`, codebase-design, domain-modeling, handoff, writing-for-agents). | Reference only: mine patterns for `AGENTS.md` and design/test loops rather than installing as always-on workflow skills. |
+| [poteto/noodle](https://github.com/poteto/noodle) · [poteto/how](https://github.com/poteto/how) · [poteto/verification-skill-example](https://github.com/poteto/verification-skill-example) · [poteto/brainmaxxing](https://github.com/poteto/brainmaxxing) | MIT (`noodle`) | Skill-driven orchestration (`noodle`), codebase architecture explainers (`how`), typed feature-map verification (`verification-skill-example`), and memory/skill refinement (`brainmaxxing`). | Reference only: ideas for multi-step verification scripts and project-local architecture discovery. |
+| [skills.kitlangton.com](https://skills.kitlangton.com/) ([kitlangton/skills](https://github.com/kitlangton/skills)) | MIT | The git repository holds one skill, `effect` (Effect 4, read at `71195e3`); `swarm`, `api-design`, `simplify`, `first-principles`, `decisions`, `catch-up` and `pr-brief` are served only by the site, with a sha256 per file in `/.well-known/skills.json`. | Pin the `effect` library skill by full commit and override its barrel imports (`from "effect"`); treat the site's workflow skills as reference only (if vendoring one, pin by its published sha256). |
+| [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) | MIT | Production engineering skills for API design, security checklists, performance, observability, and frontend UI. | Reference only: mine architecture and UI checklists into `REVIEW.md` and language-specific linters. |
+| [obra/superpowers](https://github.com/obra/superpowers) | MIT | Structured engineering workflow skills: systematic debugging, verification before completion, planning, and receiving code review. | Reference only: read for process ideas to encode in `AGENTS.md` and `REVIEW.md`; do not install as an always-on workflow pack. |
+| [bufbuild/claude-plugins](https://github.com/bufbuild/claude-plugins) (`plugins/protobuf`) | Apache-2.0 | One protobuf skill from Buf: API design, `buf lint` and `buf breaking`, protovalidate, and a review checklist. The plugin adds only the `buf lsp serve` language server: no hooks, no MCP. | Pin at `f11bef1` (full 40-character SHA) in gRPC/Connect projects, with [`bufSteps`](kits/repo/verify/verify.ts) in `verify.ts` as the check. Keep the kit's pinned `buf`: `references/protoc_toolchain.md` installs `protoc-gen-go@latest`. |
+| [timescale/pg-aiguide](https://github.com/timescale/pg-aiguide) | Apache-2.0 | PostgreSQL indexing, schema, migration, and query-safety skills plus an MCP documentation server. | Reference for PostgreSQL schema/query design paired with `squawk`, `sqlc`, and [`kits/sql/scripts/check-migrations.sh`](kits/sql/scripts/check-migrations.sh). |
+| [dmmulroy/anti-slop](https://github.com/dmmulroy/anti-slop) | MIT | Visible, copy-and-adapt in-repo anti-slop discipline, rules, and instructions teams inspect and customize directly. | Reference only: design model for `coding-kit`'s hybrid npm-package + copyable templates and skills layout. |
+| [bookingcom/temper](https://github.com/bookingcom/temper) | Apache-2.0 | Claude Code plugin with a Python standard-library CLI (read at commit `9cb7ce2`). Intent, plan, build, review, check and finish, with three human approvals. Each test must fail before it passes, and a script judges every check from recorded evidence. A `PreToolUse` hold denies project edits until the plan is approved, a `pre-commit` gate refuses commits while a check fails, and a failed check gets at most two agent retries. | Reference only: design study for evidence-judged gates and plan-approval holds. Its hooks fail open and its README says it is not a sandbox, so permission rules, git hooks and `pnpm verify` stay the enforcement. |
+| [tankpkg/packages](https://github.com/tankpkg/packages) ([`@tank/bulletproof`](https://www.tankpkg.dev/skills/%40tank/bulletproof)) | MIT | 131 skills, each with a `tank.json` permission manifest (read at commit `cde3054`). `@tank/bulletproof` (registry v1.1.0) joins intent-driven development (`skills/idd`: `INTENT.md`, critique, section locking, drift checks) with real-system BDD end-to-end tests (`skills/bdd-e2e-testing`). The repository has no `bulletproof` folder; its bridge between the two is `skills/idd-bdd-pack`. | Reference only: study its intent and failing-scenario loop for features. Its "no mocking" rule conflicts with the kit's `go.uber.org/mock` pick, and its `name: "@tank/..."` frontmatter fails the `SKILL.md` validator. |
 
 ### TypeScript, Effect and web frameworks
 
@@ -150,7 +152,7 @@ Each was read at its latest commit on 2026-12-13. The reason is what a project w
 Before enabling any external skill or agent in a repository:
 
 1. **Prefer deterministic checks first.** If a skill rule can be enforced by a type, a lint rule, a test or a permission rule, enforce it there instead of loading prose into context.
-2. **Pin a full 40-character commit.** Install with `npx skills add` (set `DISABLE_TELEMETRY=1`) and commit its `skills-lock.json`, which records the commit and a content hash, or with `gh skill install --pin <sha>`, which records the pin in each `SKILL.md`. Never a branch or a tag.
+2. **Pin a full 40-character commit.** Resolve any 7-character commit prefix from the tables above to its full 40-character SHA before pinning (for example `gh api repos/<owner>/<repo>/commits/<prefix> --jq .sha` or `git rev-parse`). Install with `npx skills add` (set `DISABLE_TELEMETRY=1`) and commit its `skills-lock.json`, which records the full commit and a content hash, or with `gh skill install --pin <40-char-sha>`, which records the pin in each `SKILL.md`. Never pin a branch, a tag, or a short prefix.
 3. **Read every file at that commit.** Reject frontmatter `hooks`, `` !`command` `` lines (they run when the skill loads), `allowed-tools` that grant `Bash` or `Bash(*)`, `curl | sh` and other pipe-to-shell commands, archives and binaries, MCP servers at `@latest` or `:latest`, telemetry hooks, and instructions fetched from a URL at run time.
 4. **Scan, and treat a clean scan as reviewed, not safe.** In skill-scanner's own benchmark, its rules alone caught 7.7% of malicious skills. Run [NVIDIA/SkillSpector](https://github.com/NVIDIA/SkillSpector) with `--no-llm` offline, and [cisco-ai-defense/skill-scanner](https://github.com/cisco-ai-defense/skill-scanner) with a local model for any skill that ships scripts.
 5. **Check the license.** No LICENSE file means no right to reuse; a share-alike license (CC-BY-SA) binds edited copies.

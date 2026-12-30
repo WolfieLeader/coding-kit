@@ -26,6 +26,14 @@ outgoing() {
 	git log -p -c --merges --text --no-color --full-history "$local_sha" --not "$known" -- "$@" | LC_ALL=C grep -aE '^\+\+'
 }
 
+# What the outgoing commits add: their authors, messages, file names and lines. A commit that takes a private
+# term away has it in its diff too, and must get through.
+added() {
+	git log --no-color --full-history --format='%an <%ae>%n%B' "$local_sha" --not "$known"
+	git -c core.quotePath=false log -c --full-history --format= --name-only --diff-filter=ACR "$local_sha" --not "$known"
+	outgoing | LC_ALL=C grep -aE '^\+'
+}
+
 # Git writes zeros for a branch that one side does not have: 40, or 64 in a repository with SHA-256.
 is_none() {
 	case $1 in '' | *[!0]*) return 1 ;; esac
@@ -40,7 +48,7 @@ is_new_remote() {
 codeless=
 # A ref that the checks below read, since its commits are in HEAD.
 checked=
-# A ref with commits on top of HEAD, such as the next branch of a stack.
+# A ref with commits on top of HEAD, such as the next branch of a stack. It needs ALLOW_PUSH_AHEAD=1.
 ahead=
 while read -r local_ref local_sha remote_ref remote_sha; do
 	case "$remote_ref" in
@@ -67,7 +75,12 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 		checked=1
 	elif git merge-base --is-ancestor HEAD "$commit"; then
 		ahead=1
-		echo "pre-push: $local_ref is ahead of HEAD, so the checks here don't read its newest commits. Check it out to run them." >&2
+		notice="pre-push: $local_ref is ahead of HEAD, so the checks here don't read its newest commits. Check it out to run them"
+		if [ "${ALLOW_PUSH_AHEAD:-}" != 1 ]; then
+			echo "$notice, or set ALLOW_PUSH_AHEAD=1 to push it unchecked." >&2
+			exit 1
+		fi
+		echo "$notice." >&2
 	else
 		echo "pre-push: $local_ref is not in line with HEAD, so the checks here don't read it. Check it out before pushing." >&2
 		exit 1
@@ -87,7 +100,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 		fi
 		if [ -f "$terms" ]; then
 			status=0
-			outgoing | LC_ALL=C grep -aEif "$terms" >/dev/null 2>&1 || status=$?
+			added | LC_ALL=C grep -aEif "$terms" >/dev/null 2>&1 || status=$?
 			case "$status" in
 			0) echo "pre-push: outgoing commits matched a private term in .git/info/private-terms; $hint" >&2 ;;
 			1) continue ;;

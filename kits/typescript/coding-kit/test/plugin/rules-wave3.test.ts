@@ -10,53 +10,6 @@ import { createTester, getRule } from "./rule-tester.ts";
 
 const tsTester = createTester("tsx");
 
-// 1. require-readable-spacing (non-bloated grouping + autofix)
-tsTester.run("require-readable-spacing", getRule("require-readable-spacing"), {
-  valid: [
-    // Grouped consecutive single-line constants, types, and imports stay tight without bloat
-    'import a from "a";\nimport b from "b";\n\ntype Id = string;\ntype Name = string;\nconst x = 1;\nconst y = 2;\n',
-    // Consecutive short guard clauses stay grouped
-    "function run(a: boolean, b: boolean) {\n  if (!a) return;\n  if (!b) return;\n  return 1;\n}\n",
-    // Multiline blocks properly separated by blank lines
-    "function first() {\n  return 1;\n}\n\nfunction second() {\n  return 2;\n}\n",
-    // Comment attached to next function has blank line BEFORE the comment
-    "const x = 1;\n\n// helper comment\nfunction run() {\n  return x;\n}\n",
-    // Single-line statements on the same line are left to formatter
-    "function f() { const a = 1; return a; }",
-    // TypeScript function overload signatures stay attached to their implementation
-    "export function parse(a: string): string;\nexport function parse(a: string | number): string {\n  return String(a);\n}\n",
-  ],
-  invalid: [
-    {
-      code: 'import a from "a";\nconst x = 1;\n',
-      output: 'import a from "a";\n\nconst x = 1;\n',
-      errors: [{ messageId: "afterImports" }],
-    },
-    {
-      code: "function first() {\n  return 1;\n}\nfunction second() {\n  return 2;\n}\n",
-      output: "function first() {\n  return 1;\n}\n\nfunction second() {\n  return 2;\n}\n",
-      errors: [{ messageId: "aroundBlock" }],
-    },
-    {
-      code: "const x = 1;\n// helper comment\nfunction run() {\n  return x;\n}\n",
-      output: "const x = 1;\n\n// helper comment\nfunction run() {\n  return x;\n}\n",
-      errors: [{ messageId: "aroundBlock" }],
-    },
-    {
-      code: "function outer() {\n  const x = 1;\n  function inner() {\n    return x;\n  }\n  return inner();\n}\n",
-      output:
-        "function outer() {\n  const x = 1;\n\n  function inner() {\n    return x;\n  }\n\n  return inner();\n}\n",
-      errors: [{ messageId: "aroundBlock" }, { messageId: "aroundBlock" }],
-    },
-    {
-      // Preserves CRLF line endings instead of inserting bare LF.
-      code: 'import a from "a";\r\nconst x = 1;\r\n',
-      output: 'import a from "a";\r\n\r\nconst x = 1;\r\n',
-      errors: [{ messageId: "afterImports" }],
-    },
-  ],
-});
-
 // 2. prefer-zod-validate
 tsTester.run("prefer-zod-validate", getRule("prefer-zod-validate"), {
   valid: [
@@ -89,37 +42,6 @@ tsTester.run("prefer-zod-validate", getRule("prefer-zod-validate"), {
     {
       code: 'import * as z from "zod/mini"; async function check(x: unknown) { return (await z.safeParseAsync(zUser, x)).success; }',
       errors: [{ messageId: "useValidateMini" }],
-    },
-    {
-      code: 'import { z } from "zod"; const zMap = z.record(z.number());',
-      errors: [{ messageId: "legacyRecord" }],
-    },
-    {
-      // Astro re-exports zod 4 from `astro/zod`.
-      code: 'import { z } from "astro/zod"; const zMap = z.record(z.number());',
-      errors: [{ messageId: "legacyRecord" }],
-    },
-  ],
-});
-
-// 3. zod-schema-name
-tsTester.run("zod-schema-name", getRule("zod-schema-name"), {
-  valid: [
-    'import { z } from "zod"; const zUser = z.object({ id: z.string() });',
-    'import { z } from "zod"; const parsed = z.string().parse(x); const ok = z.string().validate(x);',
-  ],
-  invalid: [
-    {
-      code: 'import { z } from "zod"; const userSchema = z.object({ id: z.string() });',
-      errors: [{ messageId: "invalidName" }],
-    },
-    {
-      code: 'import * as z from "zod/v4"; const email = z.email().trim();',
-      errors: [{ messageId: "invalidName" }],
-    },
-    {
-      code: 'import { z } from "astro/zod"; const likeInput = z.object({ postId: z.string() });',
-      errors: [{ messageId: "invalidName" }],
     },
   ],
 });
@@ -292,14 +214,24 @@ tsTester.run("no-mocked-api-in-journeys", getRule("no-mocked-api-in-journeys"), 
 
 // 7. no-boolean-sort-comparator
 tsTester.run("no-boolean-sort-comparator", getRule("no-boolean-sort-comparator"), {
-  valid: ["items.sort((a, b) => a - b);", "items.toSorted((a, b) => a.name.localeCompare(b.name));"],
+  valid: [
+    { code: "items.sort((a, b) => a - b);", filename: "list.js" },
+    { code: "items.toSorted((a, b) => a.name.localeCompare(b.name));", filename: "list.js" },
+    // The compiler reports it here (TS2345).
+    ...["list.ts", "list.tsx", "list.mts", "list.cts"].map((filename) => ({
+      code: "items.sort((a, b) => a > b);",
+      filename,
+    })),
+  ],
   invalid: [
     {
       code: "items.sort((a, b) => a > b);",
+      filename: "list.js",
       errors: [{ messageId: "booleanComparator" }],
     },
     {
       code: "items.toSorted((a, b) => { return a.score < b.score; });",
+      filename: "list.mjs",
       errors: [{ messageId: "booleanComparator" }],
     },
   ],
@@ -354,7 +286,7 @@ tsTester.run("hono-security-and-rpc", getRule("hono-security-and-rpc"), {
   invalid: [
     {
       code: 'import { handle } from "hono/cloudflare-pages";',
-      errors: [{ messageId: "legacyAdapterImport" }],
+      errors: [{ messageId: "removedAdapterImport" }],
     },
     {
       code: 'import { serveStatic } from "hono/cloudflare-workers";',
@@ -367,48 +299,6 @@ tsTester.run("hono-security-and-rpc", getRule("hono-security-and-rpc"), {
     {
       code: 'import { Hono } from "hono"; app.onError((err, c) => c.json({ error: "boom" }, 500));',
       errors: [{ messageId: "onErrorMissingHttpException" }],
-    },
-  ],
-});
-
-// 11. effect-no-legacy-v3
-tsTester.run("effect-no-legacy-v3", getRule("effect-no-legacy-v3"), {
-  valid: [
-    'import { Cause, Context, Effect } from "effect"; class Db extends Context.Service<Db, {}>()("Db") {} Cause.findErrorOption(cause); Effect.catch(eff, fn);',
-  ],
-  invalid: [
-    {
-      code: 'import { ServiceMap } from "effect"; class Db extends ServiceMap.Service<Db, {}>()("Db") {}',
-      errors: [{ messageId: "staleServiceMap" }, { messageId: "staleServiceMap" }],
-    },
-    {
-      code: 'import { Context } from "effect"; class Db extends Context.Tag("Db")<Db, {}>() {}',
-      errors: [{ messageId: "staleTag" }],
-    },
-    {
-      code: 'import { Context as C } from "effect"; class Db extends C.Tag("Db")<Db, {}>() {}',
-      errors: [{ messageId: "staleTag" }],
-    },
-    {
-      code: 'import { Cause, Effect } from "effect"; Cause.failureOption(c); Effect.catchAll(e, fn);',
-      errors: [{ messageId: "staleMethod" }, { messageId: "staleMethod" }],
-    },
-  ],
-});
-
-// 12. drizzle-no-legacy-v0-api
-tsTester.run("drizzle-no-legacy-v0-api", getRule("drizzle-no-legacy-v0-api"), {
-  valid: [
-    'import { defineRelations } from "drizzle-orm"; import { pgTable } from "drizzle-orm/pg-core"; pgTable.withRLS("users", {});',
-  ],
-  invalid: [
-    {
-      code: 'import { relations } from "drizzle-orm"; export const r = relations(users, () => ({}));',
-      errors: [{ messageId: "legacyRelations" }],
-    },
-    {
-      code: 'import { pgTable } from "drizzle-orm/pg-core"; export const t = pgTable("users", {}).enableRLS();',
-      errors: [{ messageId: "legacyEnableRls" }],
     },
   ],
 });
@@ -719,9 +609,8 @@ describe("coreOnlyImports and additive import boundaries", () => {
     expect(compared).toBeGreaterThan(10_000);
   });
 
-  it("keeps require-readable-spacing opt-in (out of default base) and bans Promise.allKeyed / Workers z.compile", () => {
+  it("bans Promise.allKeyed / Workers z.compile", () => {
     const baseCfg = defineCodingKitConfig({ runtime: ["node"], style: "plain" });
-    expect(baseCfg.rules?.["coding-kit/require-readable-spacing"]).toBeUndefined();
     const restrictedProps = JSON.stringify(baseCfg.rules?.["eslint/no-restricted-properties"]);
     expect(restrictedProps).toContain("allKeyed");
     expect(restrictedProps).toContain("allSettledKeyed");

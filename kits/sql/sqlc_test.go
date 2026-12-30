@@ -36,7 +36,17 @@ func TestSqlcVetTemplate(t *testing.T) {
 
 	flagged := vet(t, dir)
 
-	want := []string{"BlockCommentDelete", "CommentWhere", "CommentedDelete", "DeactivateAll", "DeleteAll", "InlineCommentWhere", "StringWhere"}
+	want := []string{
+		"BlockCommentDelete", "CommentWhere", "CommentedDelete",
+		"CteCommentTooDeepDelete", "CteDataModifyingDelete", "CteDeleteAll",
+		"CteDeleteAllAfterDeepComment", "CteDeleteAllAfterDollarTag",
+		"CteDeleteAllAfterExponent", "CteUpdateAll",
+		"DeactivateAll", "DeepCommentWhere", "DeleteAll",
+		"DollarStringWhere", "DollarTagHoldsDollarWhere", "DollarTagWhere",
+		"EscapeStringDoubledQuoteWhere", "EscapeStringWhere", "IdentifierDollarWhere",
+		"InlineCommentWhere", "NestedBlockCommentWhere", "OperatorCommentWhere",
+		"StringWhere",
+	}
 	if !slices.Equal(flagged, want) {
 		t.Errorf("write-needs-where reported %v, want %v", flagged, want)
 	}

@@ -154,4 +154,42 @@ func TestParseXMLShapes(t *testing.T) {
 	if verr, ok := errors.AsType[*validate.Error](err); !ok || !slices.Equal(verr.Issues, []validate.Issue{{Path: "/meta", Code: "invalid_type"}}) {
 		t.Errorf("text beside an attribute inside an interface: got %v, want /meta invalid_type", err)
 	}
+
+	type WhitespaceTags struct {
+		Tags []string `json:"tags" validate:"dive,min=2"`
+	}
+	_, err = validate.ParseXML[WhitespaceTags](v, []byte(`<doc><tags> </tags></doc>`))
+	if verr, ok := errors.AsType[*validate.Error](err); !ok || !slices.Equal(verr.Issues, []validate.Issue{{Path: "/tags/0", Code: "min", Param: "2"}}) {
+		t.Errorf("whitespace-only list item: got %v, want /tags/0 min=2", err)
+	}
+	gotEmpty, err := validate.ParseXML[WhitespaceTags](v, []byte(`<doc><tags></tags></doc>`))
+	if err != nil || len(gotEmpty.Tags) != 0 {
+		t.Errorf("truly empty list item: got %+v, %v; want empty slice", gotEmpty, err)
+	}
+
+	type PrettyEmpty struct {
+		Nums  []int   `json:"i"`
+		Lines []Line  `json:"l"`
+		Grid  [][]int `json:"r"`
+		Notes []int   `json:"c"`
+	}
+	prettyDoc := "<doc><i>\n  </i><l>\n  </l><r>\n  </r><c> <!-- none --> </c></doc>"
+	gotPretty, err := validate.ParseXML[PrettyEmpty](v, []byte(prettyDoc))
+	if err != nil || len(gotPretty.Nums) != 0 || len(gotPretty.Lines) != 0 || len(gotPretty.Grid) != 0 || len(gotPretty.Notes) != 0 {
+		t.Errorf("pretty-printed empty non-string lists: got %+v, %v; want all empty slices", gotPretty, err)
+	}
+
+	type Stringified struct {
+		ID    int64   `json:"id,string" validate:"gt=0"`
+		Price float64 `json:"price,string"`
+		Opt   *int    `json:"opt,string"`
+	}
+	gotStr, err := validate.ParseXML[Stringified](v, []byte(`<doc id="42"><price>3.5</price><opt> 7 </opt></doc>`))
+	if err != nil || gotStr.ID != 42 || gotStr.Price != 3.5 || gotStr.Opt == nil || *gotStr.Opt != 7 {
+		t.Errorf("json ,string fields: got %+v, %v; want ID=42 Price=3.5 Opt=7", gotStr, err)
+	}
+	_, err = validate.ParseXML[Stringified](v, []byte(`<doc><id>seven</id><price>3.5</price></doc>`))
+	if verr, ok := errors.AsType[*validate.Error](err); !ok || !slices.Equal(verr.Issues, []validate.Issue{{Path: "/id", Code: "invalid_type"}}) {
+		t.Errorf("json ,string bad int: got %v, want /id invalid_type", err)
+	}
 }

@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { drizzleConfig } from "../setups/drizzle.config.ts";
+import { isCi } from "../ts/env.ts";
 import { e2eConfig } from "./e2e.config.ts";
 
 const MODULES = resolve(import.meta.dirname, "../../coding-kit/node_modules");
@@ -24,9 +25,13 @@ it("waits for the route that the kit's service answers on", () => {
 });
 
 describe("the Playwright config", () => {
-  const load = async (url: string | undefined): Promise<Readonly<Record<string, unknown>>> => {
+  const load = async (
+    url: string | undefined,
+    env: Readonly<Record<string, string | undefined>> = {},
+  ): Promise<Readonly<Record<string, unknown>>> => {
     vi.resetModules();
     vi.stubEnv("E2E_BASE_URL", url);
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
     return (await import("./playwright.config.ts")).playwrightConfig;
   };
   afterEach(() => {
@@ -43,6 +48,32 @@ describe("the Playwright config", () => {
   it.each([undefined, ""])("starts the app when E2E_BASE_URL is %j", async (url) => {
     const local = "http://127.0.0.1:3000";
     expect(await load(url)).toMatchObject({ use: { baseURL: local }, webServer: { url: local } });
+  });
+
+  it.each([
+    [undefined, false],
+    ["", false],
+    ["0", false],
+    ["FALSE", false],
+    [" false ", false],
+    ["1", true],
+    ["true", true],
+  ])("reads CI=%j as %s, as `isCi` does", async (value, expected) => {
+    expect(await load(undefined, { CI: value })).toMatchObject({ failOnFlakyTests: expected });
+    expect(isCi({ CI: value })).toBe(expected);
+  });
+
+  it.each([
+    ["https://localhost:3443", true],
+    ["https://127.0.0.1:3443", true],
+    ["https://[::1]:3443", true],
+    ["https://localhost.evil.example", false],
+    ["https://localhost@evil.example", false],
+    ["https://staging.example.com", false],
+    ["http://localhost:3000", false],
+  ])("takes a certificate that nobody signed only from this machine: %s", async (url, expected) => {
+    const { projects } = await load(undefined, { E2E_HTTPS_BASE_URL: url });
+    expect(projects).toMatchObject([{}, { use: { baseURL: url, ignoreHTTPSErrors: expected } }, {}]);
   });
 });
 
@@ -76,12 +107,12 @@ describe("the database posture test", () => {
     `return Promise.resolve({ query: async (sql: string) =>
       sql.includes("TimeZone") ? [{ tz: "${zone}" }]
       : sql.includes("pg_roles") ? [{ role: "app", rolsuper: false, rolbypassrls: false }]
-      : [{ can_truncate: false }] });`;
+      : [{ truncate: false, update: false, delete: false }] });`;
 
   it("fails until it is connected to a database, and says so", () => {
     const { status, said } = run();
     expect(said).toContain("This test has checked no database yet");
-    expect(said).toMatch(/Tests {2}1 failed \| 3 passed/);
+    expect(said).toMatch(/Tests {2}1 failed \| 6 passed/);
     expect(status).toBe(1);
   }, 30_000);
 
@@ -91,4 +122,39 @@ describe("the database posture test", () => {
     expect(paris.status).toBe(1);
     expect(run(answering("UTC"))).toMatchObject({ status: 0 });
   }, 60_000);
+});
+
+describe("the k6 script", () => {
+  /** Runs the burst once in Node, against a sign-in that answers `status`. k6 brings its modules itself. */
+  const burst = (status: number): string => {
+    const source = `
+      import { registerHooks } from "node:module";
+      const modules = {
+        k6: "export const check = () => true;",
+        "k6/http": "export default { post: () => ({ status: ${status}, headers: {} }), expectedStatuses() {} };",
+        "k6/metrics": "export class Counter { constructor(name) { this.name = name; } add(n) { console.log(this.name, n); } }",
+      };
+      registerHooks({
+        resolve: (name, context, next) =>
+          Object.hasOwn(modules, name)
+            ? { url: "data:text/javascript," + encodeURIComponent(modules[name]), shortCircuit: true }
+            : next(name, context),
+      });
+      globalThis.__ENV = {};
+      const { abuseBurst, options } = await import("./load.k6.js");
+      abuseBurst();
+      console.log(options.thresholds.rate_limited_responses);`;
+    const run = spawnSync(process.execPath, ["--input-type=module", "-e", source], {
+      cwd: import.meta.dirname,
+      encoding: "utf8",
+    });
+    expect(run.stderr).toBe("");
+    return run.stdout;
+  };
+
+  it("fails when the burst never meets a rate limit", () => {
+    const threshold = "[ 'count>0' ]\n";
+    expect(burst(401)).toBe(threshold);
+    expect(burst(429)).toBe(`rate_limited_responses 1\n${threshold}`);
+  });
 });

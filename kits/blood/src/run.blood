@@ -77,6 +77,8 @@ priv struct Quest {
     goal: str = ""
     /// The question that can fail: `can_edit`.
     question: str = ""
+    /// Simulates a cross-site browser WebSocket handshake (no Authorization header).
+    is_browser_ws: bool = false
 }
 
 /// Where a value got.
@@ -810,6 +812,10 @@ priv fn eval_struct(program: Program, code: [Token], i: u64, mut r: Run) -> Valu
         fields.push((code[from].text.clone(), value))
     }
     let made = case_value(last_part(name).clone(), fields)
+    if r.quest.aim == .Attack && last_part(name) == "Upgrade" && field_of(made, "head") is .Some(_) && has_request_value(program, r) {
+        let place = if r.stack.is_empty() { i } else { r.call.0 }
+        keep(Arrival { use: .WsUpgrade, at: place, from: place }, mut r)
+    }
     if list is .Some(at) && last_part(name) == "Command" { take_options(code, at.0, at.1, field_of(made, "args") ?? unit(), 0, shown(field_of(made, "program") ?? text_value("", .Ours)), mut r) }
     made
 }
@@ -1311,6 +1317,10 @@ priv fn is_case_match(program: Program, code: [Token], at: u64, name: str, value
         if is_at(code, from, ".") && is_at(code, from + 1, ".") { continue }
         let is_field = is_at(code, at + 1, "{")
         let part = if is_full || name == "Err" { inside.clone() } else { part_of(program, inside, if is_field { code[from].text.clone() } else { "$k" }, r) }
+        if is_field && !is_at(code, from + 1, ":") {
+            r.names.push((code[from].text.clone(), part))
+            continue
+        }
         let start = if is_field && is_at(code, from + 1, ":") { from + 2 } else { from }
         if !is_match(program, code, start, to, part, mut r) { return false }
     }

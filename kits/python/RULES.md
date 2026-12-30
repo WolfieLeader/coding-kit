@@ -64,7 +64,7 @@ def count(db: psycopg.Connection, table: str) -> None:
 
 **Severity:** 🔴 Critical
 
-A shell reads a value in its script as more script: the folder `x; rm -rf ~` then runs `rm`. Ruff reports `shell=True` and `os.system()`. This rule has the other ways to a shell: `sh -c`, `asyncio.create_subprocess_shell()` and a command sent over SSH.
+A shell reads a value in its script as more script: the folder `x; rm -rf ~` then runs `rm`. Ruff reports `shell=True` and `os.system()`. This rule has the other ways to a shell: `sh -c`, `asyncio.create_subprocess_shell()` and a command sent over SSH. AnyIO's `run_process()` starts a list as a program, which passes, and hands a text to the shell, which is reported.
 
 ❌ The folder is a part of the script:
 
@@ -118,7 +118,7 @@ def size(folder: str) -> None:
 
 **Severity:** 🟠 High
 
-A server that opens the address a stranger sent also opens the ones that only it can reach: a database's admin page, or the cloud's metadata service with its keys.
+A server that opens the address a stranger sent also opens the ones that only it can reach: a database's admin page, or the cloud's metadata service with its keys. A check of the end of a host needs the dot, `.endswith(".example.com")`, because `evil-example.com` ends with `example.com` too. A check that a setting turns off, `if host not in HOSTS and not ALLOW_ANY_HOST`, is none, and `url = other` after the check needs a new one.
 
 ❌ The caller chooses the address:
 
@@ -187,7 +187,7 @@ def call(url: str) -> int:
 
 **Severity:** 🟠 High
 
-`ROOT / name` leaves the folder when the name is `../../etc/passwd`, and forgets the folder when it is `/etc/passwd`. The name of an uploaded file comes from the caller too.
+`ROOT / name` leaves the folder when the name is `../../etc/passwd`, and forgets the folder when it is `/etc/passwd`. The name of an uploaded file comes from the caller too. The target of a `rename()`, a `move()` or a `copy()` counts when it is a path or is called on one, so `playlist.rename(title)` passes.
 
 ❌ A name from the query:
 
@@ -382,6 +382,45 @@ import httpx
 
 def stream() -> httpx.Client:
     return httpx.Client(timeout=httpx.Timeout(5, read=None))
+```
+
+## python-unsafe-deserialization
+
+**Severity:** 🟠 High
+
+Loaders that reconstruct arbitrary Python objects run code embedded in the input. Ruff reports `pickle` and `yaml.load()`. This rule covers `yaml.unsafe_load()`, `yaml.full_load()`, `yaml.load_all()` without a safe loader, `_pickle`, `cloudpickle`, `joblib.load()`, `numpy.load(..., allow_pickle=True)`, also as its third argument, and `torch.load(..., weights_only=False)`.
+
+❌ Unsafe YAML and pickle loaders:
+
+```python
+import yaml
+
+
+def read_config(raw: str) -> object:
+    return yaml.full_load(raw)
+```
+
+```python
+import torch
+
+
+def read_weights(path: str) -> object:
+    return torch.load(path, weights_only=False)
+```
+
+✅ Use safe loaders that only build plain data:
+
+```python
+import torch
+import yaml
+
+
+def read_config(raw: str) -> object:
+    return yaml.safe_load(raw)
+
+
+def read_weights(path: str) -> object:
+    return torch.load(path, weights_only=True)
 ```
 
 ## Rules of other tools

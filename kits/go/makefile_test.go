@@ -251,3 +251,253 @@ func TestMakefileAuditsWorkflows(t *testing.T) {
 		})
 	}
 }
+
+// TestMakefileDockerGate verifies that make docker runs both hadolint and scripts/check-docker.ts,
+// catches FROM debian:latest + USER root even when .hadolint.yaml disables DL3002/DL3006/DL3007,
+// catches Compose violations, and refuses to silently skip check-docker.ts with .hadolint.yaml or in CI.
+func TestMakefileDockerGate(t *testing.T) {
+	t.Parallel()
+
+	template, err := filepath.Abs("templates/Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dockerKit := filepath.Join("..", "docker")
+	read := func(name string) []byte {
+		t.Helper()
+
+		data, err := os.ReadFile(filepath.Join(dockerKit, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return data
+	}
+
+	hadolintCfg := read(".hadolint.yaml")
+	checkDocker := read("scripts/check-docker.ts")
+	cleanDockerfile := read("templates/go.Dockerfile")
+	cleanIgnore := read("templates/go.Dockerfile.dockerignore")
+	pinned := "FROM debian:13@sha256:" + strings.Repeat("0", 64) + "\n"
+	commentOnlyCfg := []byte("ignored:\n  # DL3006 stays on here\n  - DL3008\n")
+	crlfSplitCfg := []byte("ignored:\r\n  - DL3006\r\n")
+	inlineSplitCfg := []byte("{failure-threshold: style, ignored: [DL3006]}\n")
+	jsonSplitCfg := []byte("{\n  \"ignored\": [\n    \"DL3006\"\n  ]\n}\n")
+
+	for _, tc := range []struct {
+		name     string
+		files    map[string][]byte
+		ci       bool
+		want     []string
+		noCreate string
+		fails    bool
+	}{
+		{name: "no docker files"},
+		{
+			name: "clean dockerfile with both halves",
+			files: map[string][]byte{
+				"Dockerfile":              cleanDockerfile,
+				".dockerignore":           cleanIgnore,
+				".hadolint.yaml":          hadolintCfg,
+				"Dockerfile.j2":           []byte("NOT VALID {{ j2 }}\n"),
+				"Dockerfile.jinja":        []byte("NOT VALID {{ jinja }}\n"),
+				"Dockerfile.tmpl":         []byte("NOT VALID {{ tmpl }}\n"),
+				"Dockerfile.tpl":          []byte("NOT VALID {{ tpl }}\n"),
+				"scripts/check-docker.ts": checkDocker,
+			},
+		},
+		{
+			name: "latest and root caught by combined gate",
+			files: map[string][]byte{
+				"Dockerfile":              []byte("FROM debian:latest\nUSER root\n"),
+				".dockerignore":           cleanIgnore,
+				".hadolint.yaml":          hadolintCfg,
+				"scripts/check-docker.ts": checkDocker,
+			},
+			want:  []string{"pinned-image", "final-user"},
+			fails: true,
+		},
+		{
+			name: "non-root and suffixed dockerfiles caught by check-docker alongside hadolint",
+			files: map[string][]byte{
+				"services/api/Dockerfile": []byte("FROM debian:latest\nUSER root\n"),
+				"Dockerfile.prod":         []byte("FROM debian:latest\nUSER root\n"),
+				"Dockerfile.node-22.1":    []byte(pinned + "USER 65532:65532\n"),
+				"Containerfile":           []byte("FROM debian:latest\nUSER root\n"),
+				"app.dockerfile":          []byte("FROM debian:latest\nUSER root\n"),
+				"Dockerfile.example":      []byte("FROM debian:latest\nUSER root\n"),
+				".dockerignore":           cleanIgnore,
+				".hadolint.yaml":          hadolintCfg,
+				"scripts/check-docker.ts": checkDocker,
+			},
+			want:  []string{"services/api/Dockerfile", "Dockerfile.prod", "Containerfile", "app.dockerfile"},
+			fails: true,
+		},
+		{
+			name: "hadolint violation caught alongside check-docker",
+			files: map[string][]byte{
+				"Dockerfile":              []byte(pinned + "# hadolint ignore=DL3004\nRUN sudo true\nUSER 65532:65532\n"),
+				".dockerignore":           cleanIgnore,
+				".hadolint.yaml":          hadolintCfg,
+				"scripts/check-docker.ts": checkDocker,
+			},
+			want:  []string{"DL3004"},
+			fails: true,
+		},
+		{
+			name: "inline hadolint ignore rejected without .hadolint.yaml",
+			files: map[string][]byte{
+				"Dockerfile":              []byte(pinned + "# hadolint ignore=DL3004\nRUN sudo true\nUSER 65532:65532\n"),
+				".dockerignore":           cleanIgnore,
+				"scripts/check-docker.ts": checkDocker,
+			},
+			want:  []string{"DL3004"},
+			fails: true,
+		},
+		{
+			name: "inline hadolint ignore rejected with a config that allows it",
+			files: map[string][]byte{
+				"Dockerfile":              []byte(pinned + "# hadolint ignore=DL3004\nRUN sudo true\nUSER 65532:65532\n"),
+				".dockerignore":           cleanIgnore,
+				".hadolint.yaml":          commentOnlyCfg,
+				"scripts/check-docker.ts": checkDocker,
+			},
+			want:  []string{"DL3004"},
+			fails: true,
+		},
+		{
+			name: "dash-prefixed dockerfile and shell metacharacter compose filename handled safely",
+			files: map[string][]byte{
+				"-h.Dockerfile":              []byte("FROM debian:latest\nUSER root\n"),
+				"compose.$(touch pwned).yml": []byte("services:\n  app:\n    image: nginx:1.27@sha256:" + strings.Repeat("0", 64) + "\n"),
+				"scripts/check-docker.ts":    checkDocker,
+			},
+			want:     []string{"DL3007", "pinned-image"},
+			noCreate: "pwned",
+			fails:    true,
+		},
+		{
+			name: "hadolint config without check-docker.ts fails instead of bypassing DL3002/DL3006/DL3007",
+			files: map[string][]byte{
+				"Dockerfile":     []byte("FROM debian:latest\nUSER root\n"),
+				".hadolint.yaml": hadolintCfg,
+			},
+			want:  []string{"scripts/check-docker.ts"},
+			fails: true,
+		},
+		{
+			name: "CRLF hadolint config without check-docker.ts fails",
+			files: map[string][]byte{
+				"Dockerfile":     []byte("FROM debian\nUSER 65532:65532\n"),
+				".hadolint.yaml": crlfSplitCfg,
+			},
+			want:  []string{"scripts/check-docker.ts"},
+			fails: true,
+		},
+		{
+			name: "inline YAML flow hadolint config without check-docker.ts fails",
+			files: map[string][]byte{
+				"Dockerfile":     []byte("FROM debian\nUSER 65532:65532\n"),
+				".hadolint.yaml": inlineSplitCfg,
+			},
+			want:  []string{"scripts/check-docker.ts"},
+			fails: true,
+		},
+		{
+			name: "quoted multi-line hadolint config without check-docker.ts fails",
+			files: map[string][]byte{
+				"Dockerfile":     []byte("FROM debian\nUSER 65532:65532\n"),
+				".hadolint.yaml": jsonSplitCfg,
+			},
+			want:  []string{"scripts/check-docker.ts"},
+			fails: true,
+		},
+		{
+			name: "comment-only DL3006 in .hadolint.yaml warns locally without check-docker.ts",
+			files: map[string][]byte{
+				"Dockerfile":     []byte(pinned + "USER 65532:65532\n"),
+				".hadolint.yaml": commentOnlyCfg,
+			},
+			want: []string{"did NOT run"},
+		},
+		{
+			name: "comment-only DL3006 in .hadolint.yaml still fails in CI without check-docker.ts",
+			files: map[string][]byte{
+				"Dockerfile":     []byte(pinned + "USER 65532:65532\n"),
+				".hadolint.yaml": commentOnlyCfg,
+			},
+			ci:    true,
+			want:  []string{"scripts/check-docker.ts"},
+			fails: true,
+		},
+		{
+			name: "compose violation caught without Dockerfile",
+			files: map[string][]byte{
+				"compose.yml":             []byte("services:\n  app:\n    image: nginx:1.27@sha256:" + strings.Repeat("0", 64) + "\n    privileged: true\n"),
+				"scripts/check-docker.ts": checkDocker,
+			},
+			want:  []string{"compose-privileged"},
+			fails: true,
+		},
+		{
+			name: "compose without check-docker.ts warns locally",
+			files: map[string][]byte{
+				"compose.yml": []byte("services:\n  app:\n    image: nginx:1.27@sha256:" + strings.Repeat("0", 64) + "\n"),
+			},
+			want: []string{"did NOT run"},
+		},
+		{
+			name: "compose without check-docker.ts fails in CI",
+			files: map[string][]byte{
+				"compose.yml": []byte("services:\n  app:\n    image: nginx:1.27@sha256:" + strings.Repeat("0", 64) + "\n"),
+			},
+			ci:    true,
+			want:  []string{"scripts/check-docker.ts"},
+			fails: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			for rel, data := range tc.files {
+				full := filepath.Join(dir, rel)
+				if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
+					t.Fatal(err)
+				}
+
+				if err := os.WriteFile(full, data, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			cmd := exec.CommandContext(t.Context(), "make", "-s", "-f", template, "docker")
+			cmd.Dir = dir
+
+			env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME")}
+			if tc.ci {
+				env = append(env, "CI=1")
+			}
+
+			cmd.Env = env
+
+			out, err := cmd.CombinedOutput()
+			if (err != nil) != tc.fails {
+				t.Errorf("make docker: err=%v, want fails=%t\n%s", err, tc.fails, out)
+			}
+
+			for _, want := range tc.want {
+				if !strings.Contains(string(out), want) {
+					t.Errorf("make docker output missing %q:\n%s", want, out)
+				}
+			}
+
+			if tc.noCreate != "" {
+				if _, statErr := os.Stat(filepath.Join(dir, tc.noCreate)); statErr == nil {
+					t.Errorf("command injection created %s", tc.noCreate)
+				}
+			}
+		})
+	}
+}

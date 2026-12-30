@@ -10,6 +10,33 @@ export type ProcessScopeOptions = {
   readonly installSignalHandlers?: boolean;
 };
 
+/** The scopes that a signal ends. They share one listener for each signal, so that no scope ends the process early. */
+const signalScopes = new Set<ProcessScope>();
+const SIGNAL_LISTENERS = [
+  ["SIGINT", () => void endScopes("SIGINT")],
+  ["SIGTERM", () => void endScopes("SIGTERM")],
+] as const;
+
+function listen(): void {
+  for (const [signal, listener] of SIGNAL_LISTENERS) {
+    // First in the line, so that it sees the others before they take themselves off.
+    if (!process.listeners(signal).includes(listener)) process.prependOnceListener(signal, listener);
+  }
+}
+
+function stopListening(): void {
+  for (const [signal, listener] of SIGNAL_LISTENERS) process.off(signal, listener);
+}
+
+async function endScopes(signal: NodeJS.Signals): Promise<void> {
+  // A second Ctrl-C ends the process at once.
+  stopListening();
+  // Someone else shuts the process down too, such as `lifecycle.ts`: a second signal would cut that off.
+  const isAlone = process.listenerCount(signal) === 0;
+  await Promise.allSettled([...signalScopes].map((scope) => scope.dispose()));
+  if (isAlone) endWith(signal);
+}
+
 /**
  * Enrolled child-process scope ensuring every spawned subprocess — including any grandchildren
  * spawned inside its process group on POSIX — is terminated cleanly on scope disposal or parent
@@ -19,29 +46,13 @@ export class ProcessScope {
   readonly #children = new Set<ChildProcess>();
   readonly #detachedChildren = new WeakSet<ChildProcess>();
   readonly #graceMs: number;
-  readonly #onSigInt: () => void;
-  readonly #onSigTerm: () => void;
-  readonly #signalsInstalled: boolean;
-  #disposed = false;
+  #disposal: Promise<void> | undefined;
 
   constructor(options: ProcessScopeOptions = {}) {
     this.#graceMs = Math.max(50, options.graceMs ?? 3_000);
-    this.#signalsInstalled = options.installSignalHandlers ?? true;
-    const handleSignal = async (signal: NodeJS.Signals): Promise<void> => {
-      // Someone else shuts the process down too, such as `lifecycle.ts`: a second signal would cut that off.
-      const isAlone = process.listenerCount(signal) === 0;
-      try {
-        await this.dispose();
-      } finally {
-        if (isAlone) endWith(signal);
-      }
-    };
-    this.#onSigInt = () => void handleSignal("SIGINT");
-    this.#onSigTerm = () => void handleSignal("SIGTERM");
-    if (this.#signalsInstalled) {
-      // First in the line, so that it sees the others before they take themselves off.
-      process.prependOnceListener("SIGINT", this.#onSigInt);
-      process.prependOnceListener("SIGTERM", this.#onSigTerm);
+    if (options.installSignalHandlers ?? true) {
+      signalScopes.add(this);
+      listen();
     }
   }
 
@@ -55,7 +66,7 @@ export class ProcessScope {
    * process group (`detached: true` on non-Windows) and enroll it in this scope for teardown.
    */
   spawn(command: string, args: readonly string[] = [], options: Omit<SpawnOptions, "shell"> = {}): ChildProcess {
-    if (this.#disposed) {
+    if (this.#disposal !== undefined) {
       throw new Error("ProcessScope has already been disposed");
     }
 
@@ -82,21 +93,23 @@ export class ProcessScope {
 
   /**
    * Gracefully terminate every enrolled child and its process group (`SIGTERM`, then `SIGKILL`
-   * after `graceMs`). Safe to call multiple times.
+   * after `graceMs`). Safe to call multiple times: each call waits for the same end.
    */
-  async dispose(): Promise<void> {
-    if (this.#disposed) {
-      return;
-    }
-    this.#disposed = true;
-    if (this.#signalsInstalled) {
-      process.off("SIGINT", this.#onSigInt);
-      process.off("SIGTERM", this.#onSigTerm);
-    }
+  dispose(): Promise<void> {
+    this.#disposal ??= this.#terminateChildren();
+    return this.#disposal;
+  }
 
+  async #terminateChildren(): Promise<void> {
     const live = [...this.#children];
     this.#children.clear();
-    await Promise.all(live.map((child) => terminateChild(child, this.#graceMs, this.#detachedChildren.has(child))));
+    try {
+      await Promise.all(live.map((child) => terminateChild(child, this.#graceMs, this.#detachedChildren.has(child))));
+    } finally {
+      // Only now: a signal in between has to wait for the children too.
+      signalScopes.delete(this);
+      if (signalScopes.size === 0) stopListening();
+    }
   }
 
   async [Symbol.asyncDispose](): Promise<void> {

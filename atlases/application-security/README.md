@@ -40,6 +40,7 @@ Nothing in the bench reports these nine, because the code isn't wrong: a rule of
 | --- | --- |
 | [attacks.md](attacks.md) | Each name on the nine lists: OWASP Top 10:2025, API Security Top 10 2023 and Agentic Applications 2026, CWE Top 25 2026, PortSwigger, Fortinet, Trend, Cloudflare, and one article. For each: its samples, and how many of them the checks name. |
 | [bench.md](bench.md) | Each sample with the rule that names it in TypeScript, Go and Blood, and whether CodeQL does. |
+| [python-rust-bench.md](python-rust-bench.md) | The same attacks in Python and Rust, with the rule of each kit that names it. Run on 2026-12-30. |
 | [defences.md](defences.md) | For each attack one line of its OWASP cheat sheet, and the API that Node and its libraries, Go and Blood have for it. |
 | [scanners-and-skills.md](scanners-and-skills.md) | Studies of code that models write, scanner behavior seen in the runs, and eight repositories of security skills. |
 | [samples.md](samples.md) | The code of every sample. |

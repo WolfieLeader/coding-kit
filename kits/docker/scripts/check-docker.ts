@@ -21,17 +21,25 @@
 //                              Compose service that builds the Dockerfile, whose own user is not
 //                              root either.
 //   utc-timezone               No deployed stage sets ENV TZ to a timezone other than UTC.
-//   dockerignore               Every build reads an ignore file: <Dockerfile>.dockerignore beside
-//                              the Dockerfile, or a .dockerignore in its folder or one above (for
-//                              a Compose service, at the top of its build context).
+//   dockerignore               Every build reads an ignore file that excludes .git and .env:
+//                              <Dockerfile>.dockerignore beside the Dockerfile, or a .dockerignore
+//                              in its folder or one above up to the current folder (for a Compose
+//                              service, at the top of its build context).
+//   inline-suppression         No # check= comment or # hadolint pragma (ignore=, global ignore=,
+//                              stage ignore=, shell=) outside heredoc bodies.
+//   secret-arg-env             No ARG or ENV with a secret-like name (pass secrets via
+//                              RUN --mount=type=secret).
 //   compose-schema             `docker compose config` loads the file.
-//   compose-privileged         No privileged service or hook, or cap_add ALL, SYS_ADMIN or SYS_MODULE.
+//   compose-privileged         No privileged service or hook, or cap_add granting ALL or
+//                              host-escape capabilities (SYS_ADMIN, SYS_MODULE, SYS_PTRACE,
+//                              DAC_READ_SEARCH, DAC_OVERRIDE, SYS_RAWIO, BPF).
 //   compose-database-port      No database or broker port is published on all interfaces.
 //   compose-unconfined         No security_opt turns seccomp, AppArmor, SELinux labels or the
 //                              masked system paths off.
-//   compose-docker-socket      No service gets docker.sock or podman.sock: by a mount of it, of the
-//                              folder that holds it, or of / with write access, by a volume with one
-//                              of those as its device, or by use_api_socket.
+//   compose-docker-socket      No service gets docker.sock, podman.sock, containerd.sock or
+//                              crio.sock: by a mount of it (a config's or a secret's file too), of a
+//                              parent folder (/var, /run, /var/run) or of / with write access, by a
+//                              volume with one of those as its device, or by use_api_socket.
 //   compose-host-namespace     No network_mode, pid, ipc, uts, cgroup or userns_mode is host.
 //   compose-pinned-image       Every service that pulls an image names a tag and a digest.
 //   compose-inline-dockerfile  No build sets dockerfile_inline, which no Dockerfile check reads.
@@ -53,7 +61,7 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, normalize, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, normalize, posix, relative, resolve } from "node:path";
 import process from "node:process";
 import { json } from "node:stream/consumers";
 
@@ -70,6 +78,8 @@ const MESSAGES = {
   "final-user": "set a numeric user other than 0, e.g. 65532:65532",
   "utc-timezone": "set ENV TZ=UTC (or omit TZ to inherit the container UTC default)",
   dockerignore: "add a .dockerignore to the build context, or a <Dockerfile>.dockerignore beside the Dockerfile",
+  "inline-suppression": "remove the inline suppression comment and fix the finding or configure the tool centrally",
+  "secret-arg-env": "pass secrets with RUN --mount=type=secret instead of ARG or ENV",
   "compose-schema": "fix the file so that it loads",
   "compose-privileged": "remove privileged or the listed capability and grant only what the service needs",
   "compose-database-port": "remove the port mapping or bind it to 127.0.0.1 or ::1",
@@ -89,17 +99,28 @@ const DEFAULT_FILES = ["Dockerfile", "compose.yaml", "compose.yml", "docker-comp
 const PINNED_RE =
   /^(?:(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*|\[[0-9A-Fa-f:]+\])(?::\d+)?\/)?[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:\/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*:(\w[\w.-]{0,127})@(?:sha256:[a-f0-9]{64}|sha384:[a-f0-9]{96}|sha512:[a-f0-9]{128})$/;
 const DIRECTIVE_RE = /^#\s*([A-Za-z]+)\s*=(.*)$/;
+// hadolint's own pragmas (Pragma.hs): a comment that only names hadolint is prose.
+const INLINE_SUPPRESSION_RE = /^\s*#\s*(?:check\s*=|hadolint\s+(?:(?:global|stage)\s+)?(?:ignore|shell)\s*=)/i;
+// Matches BuildKit's SecretsUsedInArgOrEnv token list plus passphrase, but passes `public` anywhere and
+// a name that ends in what it holds about the secret: API_KEY_HEADER, and not EMAIL_HOST_PASSWORD.
+const SECRET_KEY_RE =
+  /(?:^|_)(?:apikey|auth|credentials?|key|passphrase|passwd|password|psw|pword|secret|token)(?:_|$)/i;
+const NON_SECRET_KEY_RE =
+  /(?:^|_)public(?:_|$)|(?:^|_)(?:age|alg|algorithm|audience|bits|bytes|days|dir|duration|enabled|endpoint|expires|expires_in|expiry|file|header|host|hours|interval|issuer|len|length|max|min|minutes|mode|ms|name|path|port|prefix|seconds|size|timeout|ttl|type|uri|url|version)$/i;
 // BuildKit's own, for one word of an instruction (parser.go, reHeredoc).
 const HEREDOC_RE = /^\d*<<(-?)([^<-][^<]*)$/;
 const NAME_RE = /^[A-Za-z_]\w*/;
 const KEY_RE = /^(\s*)["']?([^"'\s:#]+)["']?:(?:\s|$)/;
-const PRIVILEGED_CAP_RE = /^(?:ALL|(?:CAP_)?SYS_(?:ADMIN|MODULE))$/i;
+const PRIVILEGED_CAP_RE = /^(?:CAP_)?(?:ALL|BPF|DAC_(?:OVERRIDE|READ_SEARCH)|SYS_(?:ADMIN|MODULE|PTRACE|RAWIO))$/i;
 const DATABASE_PORTS = [3306, 4222, 5432, 6379, 9092, 9200, 11211, 27017];
 // A variable of a Compose file, also with one more in its default.
 const VARIABLE_RE = /\$\{(?:[^{}]|\$\{[^{}]*\})*\}/g;
 const UNCONFINED_RE = /^(?:(?:seccomp|apparmor)[:=]unconfined|label[:=]disable|systempaths[:=]unconfined)$/;
-// The engine's socket, also as the default of a variable, or the folder that holds it.
-const SOCKET_RE = /\/(?:docker|podman)\.sock\}?$|^(?:\/var)?\/run(?:\/podman)?\/?$/;
+// The engine's socket (also as the default of a variable) or a parent folder that holds it.
+const SOCKET_PATH_RE = /\/(?:docker|podman|containerd|crio)\.sock\}?$/;
+const SOCKET_DIR_RE =
+  /^(?:\$\{[^}]*[:-])?(?:\/var(?:\/run(?:\/(?:podman|containerd|crio))?)?|\/run(?:\/(?:podman|containerd|crio))?)\/?\}?$/;
+const SOCKET_TARGET_RE = /\/(?:docker|podman|containerd|crio)\.sock$/;
 const ROOT_USER_RE = /^(?:root|0+)(?::|$)/;
 const UTC_ZONES = new Set([
   "UTC",
@@ -134,12 +155,17 @@ type Command =
 
 type Stage = { readonly name: string; readonly base: string; readonly line: number; readonly commands: Command[] };
 
+type Suppression = { readonly line: number; readonly text: string };
+type GlobalArg = { readonly line: number; readonly key: string };
+
 type Dockerfile = {
   readonly file: string;
   readonly escape: string;
   readonly syntax: { readonly image: string; readonly line: number } | undefined;
   readonly stages: Stage[];
   readonly globals: Map<string, string>;
+  readonly globalArgs: GlobalArg[];
+  readonly suppressions: Suppression[];
 };
 
 type Instruction = { readonly line: number; readonly keyword: string; readonly args: string };
@@ -226,15 +252,35 @@ function pair(word: string): readonly [string, string | undefined] {
   return eq < 0 ? [word, undefined] : [word.slice(0, eq), word.slice(eq + 1)];
 }
 
+// unquoteFlag removes the quotes and escapes of a flag. Unlike expand it keeps variables, and an
+// escape also works between single quotes (BuildKit's split_command.go, extractBuilderFlags).
+function unquoteFlag(word: string, escape: string): string {
+  let out = "";
+  let quote = "";
+  for (let i = 0; i < word.length; i += 1) {
+    const c = word.charAt(i);
+    if (c === escape) {
+      i += 1;
+      out += word.charAt(i);
+    } else if (quote === "" ? c === '"' || c === "'" : c === quote) {
+      quote = quote === "" ? c : "";
+    } else {
+      out += c;
+    }
+  }
+  return out;
+}
+
 // flagValues returns the values of an instruction's leading --name=value flags.
-function flagValues(ws: readonly string[], name: string): string[] {
+function flagValues(ws: readonly string[], name: string, escape: string): string[] {
   const out: string[] = [];
   for (const w of ws) {
     if (!w.startsWith("--")) {
       break;
     }
-    if (w.startsWith(`--${name}=`)) {
-      out.push(w.slice(name.length + 3));
+    const flag = unquoteFlag(w, escape);
+    if (flag.startsWith(`--${name}=`)) {
+      out.push(flag.slice(name.length + 3));
     }
   }
   return out;
@@ -258,27 +304,89 @@ function continues(line: string, escape: string): boolean {
   return line.endsWith(escape) && !line.endsWith(escape + escape);
 }
 
-// instructions reads a Dockerfile's parser directives and its instructions: it joins continued
-// lines, skips comments and empty lines, and skips the body of each heredoc.
-// After a #! line, BuildKit reads a # syntax= line but no # escape= one.
-function instructions(text: string): { directives: Map<string, Instruction>; list: Instruction[]; escape: string } {
-  // BuildKit discards a leading UTF-8 BOM before reading the shebang and directives.
-  const source = text.replace(/^\uFEFF/, "");
-  const lines = source.split(/\r?\n/);
+// csvFields splits the value of a --mount flag at the commas outside double quotes, as CSV does.
+function csvFields(value: string): string[] {
+  const fields: string[] = [];
+  let current = "";
+  let quoted = false;
+  for (const c of value) {
+    if (c === '"') {
+      quoted = !quoted;
+    } else if (c === "," && !quoted) {
+      fields.push(current);
+      current = "";
+    } else {
+      current += c;
+    }
+  }
+  fields.push(current);
+  return fields;
+}
+
+const VALID_DIRECTIVES = new Set(["syntax", "escape", "check"]);
+
+function recordSuppression(suppressions: Suppression[], raw: string, line: number): void {
+  if (INLINE_SUPPRESSION_RE.test(raw)) {
+    suppressions.push({ line, text: raw.trim() });
+  }
+}
+
+// BuildKit stops reading directives on an unknown keyword or a duplicate keyword (directives.go).
+function parseDirectives(
+  lines: readonly string[],
+  start: number,
+  suppressions: Suppression[],
+): { directives: Map<string, Instruction>; next: number } {
   const directives = new Map<string, Instruction>();
-  const shebang = source.startsWith("#!");
-  let i = Number(shebang);
+  let i = start;
   for (let m = DIRECTIVE_RE.exec(lines[i] ?? ""); m; m = DIRECTIVE_RE.exec(lines[i] ?? "")) {
     const keyword = (m[1] ?? "").toLowerCase();
+    if (!VALID_DIRECTIVES.has(keyword) || directives.has(keyword)) {
+      break;
+    }
+    recordSuppression(suppressions, lines[i] ?? "", i + 1);
     directives.set(keyword, { line: i + 1, keyword, args: (m[2] ?? "").trim() });
     i += 1;
   }
+  return { directives, next: i };
+}
+
+function skipHeredocs(lines: readonly string[], start: number, args: string, escape: string): number {
+  let i = start;
+  for (const { strip, end } of heredocs(args, escape)) {
+    for (let body = lines[i]; body !== undefined; body = lines[i]) {
+      i += 1;
+      if ((strip ? body.replace(/^\t+/, "") : body) === end) {
+        break;
+      }
+    }
+  }
+  return i;
+}
+
+// instructions reads a Dockerfile's parser directives, inline suppression comments and
+// instructions: it joins continued lines, skips comments and empty lines, and skips the body of
+// each heredoc. After a #! line, BuildKit reads a # syntax= line but no # escape= one.
+function instructions(text: string): {
+  directives: Map<string, Instruction>;
+  list: Instruction[];
+  escape: string;
+  suppressions: Suppression[];
+} {
+  // BuildKit discards a leading UTF-8 BOM before reading the shebang and directives.
+  const source = text.replace(/^\uFEFF/, "");
+  const lines = source.split(/\r?\n/);
+  const suppressions: Suppression[] = [];
+  const shebang = source.startsWith("#!");
+  const { directives, next } = parseDirectives(lines, Number(shebang), suppressions);
   const escape = !shebang && directives.get("escape")?.args === "`" ? "`" : "\\";
 
   const list: Instruction[] = [];
+  let i = next;
   while (i < lines.length) {
     const line = i + 1;
     if (SKIPPED_RE.test(lines[i] ?? "")) {
+      recordSuppression(suppressions, lines[i] ?? "", line);
       i += 1;
       continue;
     }
@@ -291,6 +399,7 @@ function instructions(text: string): { directives: Map<string, Instruction>; lis
       }
       joined += current.slice(0, -1);
       while (i < lines.length && SKIPPED_RE.test(lines[i] ?? "")) {
+        recordSuppression(suppressions, lines[i] ?? "", i + 1);
         i += 1;
       }
     }
@@ -303,21 +412,14 @@ function instructions(text: string): { directives: Map<string, Instruction>; lis
     list.push({ line, keyword, args });
 
     if (keyword === "RUN" || keyword === "COPY" || keyword === "ADD") {
-      for (const { strip, end } of heredocs(args, escape)) {
-        for (let body = lines[i]; body !== undefined; body = lines[i]) {
-          i += 1;
-          if ((strip ? body.replace(/^\t+/, "") : body) === end) {
-            break;
-          }
-        }
-      }
+      i = skipHeredocs(lines, i, args, escape);
     }
   }
-  return { directives, list, escape };
+  return { directives, list, escape, suppressions };
 }
 
 // stageCommands reads an instruction of a stage into the commands the checks read.
-function stageCommands(ins: Instruction, ws: readonly string[]): Command[] {
+function stageCommands(ins: Instruction, ws: readonly string[], escape: string): Command[] {
   const { line, keyword, args } = ins;
   if (keyword === "ARG") {
     return [{ kind: "arg", line, pairs: ws.map(pair) }];
@@ -333,22 +435,21 @@ function stageCommands(ins: Instruction, ws: readonly string[]): Command[] {
     return [{ kind: "user", line, user: args }];
   }
   if (keyword === "COPY") {
-    return flagValues(ws, "from").map((from) => ({ kind: "from", line, from }));
+    return flagValues(ws, "from", escape).map((from) => ({ kind: "from", line, from }));
   }
   if (keyword === "RUN") {
-    return flagValues(ws, "mount").flatMap((mount) =>
-      mount
-        .split(",")
-        .filter((f) => f.startsWith("from="))
+    return flagValues(ws, "mount", escape).flatMap((mount) =>
+      csvFields(mount)
+        .filter((f) => f.toLowerCase().startsWith("from="))
         .map((f) => ({ kind: "from", line, from: f.slice("from=".length) }) as const),
     );
   }
   return [];
 }
 
-// parseDockerfile reads the stages, global ARGs and # syntax= image of a Dockerfile.
+// parseDockerfile reads the stages, global ARGs, inline suppressions and # syntax= image of a Dockerfile.
 function parseDockerfile(file: string, text: string): Dockerfile {
-  const { directives, list, escape } = instructions(text);
+  const { directives, list, escape, suppressions } = instructions(text);
   const syntax = directives.get("syntax");
   const df: Dockerfile = {
     file,
@@ -356,6 +457,8 @@ function parseDockerfile(file: string, text: string): Dockerfile {
     syntax: syntax && { image: syntax.args, line: syntax.line },
     stages: [],
     globals: new Map(),
+    globalArgs: [],
+    suppressions,
   };
 
   for (const ins of list) {
@@ -365,9 +468,12 @@ function parseDockerfile(file: string, text: string): Dockerfile {
       const [base = "", as = "", name = ""] = ws.filter((w) => !w.startsWith("--"));
       df.stages.push({ name: as.toLowerCase() === "as" ? name : "", base, line: ins.line, commands: [] });
     } else if (stage) {
-      stage.commands.push(...stageCommands(ins, ws));
+      stage.commands.push(...stageCommands(ins, ws, escape));
     } else if (ins.keyword === "ARG") {
       for (const [key, value] of ws.map(pair)) {
+        if (key !== "") {
+          df.globalArgs.push({ line: ins.line, key });
+        }
         if (value !== undefined) {
           df.globals.set(key, expand(value, df.globals, escape));
         }
@@ -377,11 +483,20 @@ function parseDockerfile(file: string, text: string): Dockerfile {
   return df;
 }
 
-// env returns the variables of stage i before its command n: the global ARGs it declares again,
-// its own ARGs and its ENV, in order.
-function env(df: Dockerfile, i: number, n: number): Map<string, string> {
-  const vars = new Map<string, string>();
-  for (const cmd of df.stages[i]?.commands.slice(0, n) ?? []) {
+// evalStage returns the variables of stage i before its command n, and those that an ENV set, which
+// the image keeps. As in BuildKit, the last one set in a stage wins, whether ARG or ENV, but each FROM
+// sets the ENVs of the stages it builds on again, over their ARGs. One ENV line expands against the
+// values from before it, and an ARG sees the ones before it on its line. An ARG's name is taken as
+// written, quotes included.
+function evalStage(df: Dockerfile, i: number, n?: number): { vars: Map<string, string>; envs: Map<string, string> } {
+  const p = parent(df, i);
+  const { vars, envs } =
+    p >= 0 ? evalStage(df, p) : { vars: new Map<string, string>(), envs: new Map<string, string>() };
+  for (const [key, value] of envs) {
+    vars.set(key, value);
+  }
+  const commands = df.stages[i]?.commands ?? [];
+  for (const cmd of n === undefined ? commands : commands.slice(0, n)) {
     if (cmd.kind === "arg") {
       for (const [key, value] of cmd.pairs) {
         const global = df.globals.get(key);
@@ -392,12 +507,19 @@ function env(df: Dockerfile, i: number, n: number): Map<string, string> {
         }
       }
     } else if (cmd.kind === "env") {
-      for (const [key, value] of cmd.pairs) {
-        vars.set(key, expand(value, vars, df.escape));
+      const before = new Map(vars);
+      for (const [rawKey, rawValue] of cmd.pairs) {
+        const [key, value] = [expand(rawKey, before, df.escape), expand(rawValue, before, df.escape)];
+        vars.set(key, value);
+        envs.set(key, value);
       }
     }
   }
-  return vars;
+  return { vars, envs };
+}
+
+function env(df: Dockerfile, i: number, n: number): Map<string, string> {
+  return evalStage(df, i, n).vars;
 }
 
 // stageIndex returns the stage a FROM or --from names among the first `before` stages, by its
@@ -419,13 +541,13 @@ function parent(df: Dockerfile, i: number): number {
 function lastOf<T>(
   df: Dockerfile,
   stage: number,
-  pick: (cmd: Command) => T | undefined,
+  pick: (cmd: Command, vars: () => ReadonlyMap<string, string>) => T | undefined,
 ): { found: T; line: number; vars: Map<string, string> } | undefined {
   for (let i = stage; i >= 0; i = parent(df, i)) {
     const commands = df.stages[i]?.commands ?? [];
     for (let n = commands.length - 1; n >= 0; n -= 1) {
       const cmd = commands[n];
-      const found = cmd && pick(cmd);
+      const found = cmd && pick(cmd, () => env(df, i, n));
       if (cmd && found !== undefined) {
         return { found, line: cmd.line, vars: env(df, i, n) };
       }
@@ -491,8 +613,8 @@ function deployedFindings(df: Dockerfile, targets: readonly string[]): Finding[]
       out.push(finding(df.file, user.line, "final-user", `${what} runs as USER ${user.found}`));
     }
 
-    const tz = lastOf(df, i, (cmd) =>
-      cmd.kind === "env" ? cmd.pairs.findLast(([key]) => key === "TZ")?.[1] : undefined,
+    const tz = lastOf(df, i, (cmd, vars) =>
+      cmd.kind === "env" ? cmd.pairs.findLast(([key]) => expand(key, vars(), df.escape) === "TZ")?.[1] : undefined,
     );
     const zone = tz && expand(tz.found, tz.vars, df.escape).trim();
     if (tz && zone !== undefined && !UTC_ZONES.has(zone.replace(/^:/, "").toUpperCase())) {
@@ -502,25 +624,171 @@ function deployedFindings(df: Dockerfile, targets: readonly string[]): Finding[]
   return out;
 }
 
+function isSecretKey(key: string): boolean {
+  return SECRET_KEY_RE.test(key) && !NON_SECRET_KEY_RE.test(key);
+}
+
+function secretFindings(df: Dockerfile): Finding[] {
+  const out: Finding[] = [];
+  const check = (kind: string, raw: string, line: number, vars: ReadonlyMap<string, string>): void => {
+    const key = expand(raw, vars, df.escape);
+    if (isSecretKey(key)) {
+      out.push(finding(df.file, line, "secret-arg-env", `${kind} ${key}`));
+    }
+  };
+  for (const { line, key } of df.globalArgs) {
+    check("ARG", key, line, df.globals);
+  }
+  df.stages.forEach((stage, i) => {
+    stage.commands.forEach((cmd, n) => {
+      if (cmd.kind === "arg" || cmd.kind === "env") {
+        const vars = env(df, i, n);
+        for (const [key] of cmd.pairs) {
+          check(cmd.kind.toUpperCase(), key, cmd.line, vars);
+        }
+      }
+    });
+  });
+  return out;
+}
+
+function suppressionFindings(df: Dockerfile): Finding[] {
+  return df.suppressions.map((s) => finding(df.file, s.line, "inline-suppression", s.text));
+}
+
+// matchSegment matches a single path segment against a glob segment with `*` and `?`.
+function matchSegment(pat: string, seg: string): boolean {
+  let pi = 0;
+  let si = 0;
+  let starPi = -1;
+  let starSi = 0;
+  while (si < seg.length) {
+    if (pi < pat.length && (pat.charAt(pi) === "?" || pat.charAt(pi) === seg.charAt(si))) {
+      pi += 1;
+      si += 1;
+    } else if (pi < pat.length && pat.charAt(pi) === "*") {
+      starPi = pi;
+      starSi = si;
+      pi += 1;
+    } else if (starPi >= 0) {
+      pi = starPi + 1;
+      starSi += 1;
+      si = starSi;
+    } else {
+      return false;
+    }
+  }
+  while (pi < pat.length && pat.charAt(pi) === "*") {
+    pi += 1;
+  }
+  return pi === pat.length;
+}
+
+// matchSegments reports whether a .dockerignore pattern matches target or a parent directory of it.
+function matchSegments(pat: readonly string[], target: readonly string[], pi = 0, ti = 0): boolean {
+  if (pi === pat.length) {
+    return true;
+  }
+  if (pat[pi] === "**") {
+    return matchSegments(pat, target, pi + 1, ti) || (ti < target.length && matchSegments(pat, target, pi, ti + 1));
+  }
+  if (ti === target.length) {
+    return false;
+  }
+  return matchSegment(pat[pi] ?? "", target[ti] ?? "") && matchSegments(pat, target, pi + 1, ti + 1);
+}
+
+// missingDockerignoreEntries checks that a .dockerignore excludes both .git and .env (including via `*` allowlist).
+function missingDockerignoreEntries(ignorePath: string): string[] {
+  const source = readFileSync(ignorePath, "utf8").replace(/^\uFEFF/, "");
+  const rules: { readonly negate: boolean; readonly segments: readonly string[] }[] = [];
+  for (const raw of source.split(/\r?\n/)) {
+    if (raw.startsWith("#")) {
+      continue;
+    }
+    const trimmed = raw.trim();
+    if (trimmed === "") {
+      continue;
+    }
+    const negate = trimmed.startsWith("!");
+    const body = (negate ? trimmed.slice(1) : trimmed).trim();
+    const segments = body
+      .split("/")
+      .filter((s) => s !== "" && s !== ".")
+      .filter((s, idx, arr) => s !== "**" || arr[idx - 1] !== "**");
+    if (segments.length > 0) {
+      rules.push({ negate, segments });
+    }
+  }
+  const excluded = (target: readonly string[]): boolean => {
+    let ignored = false;
+    for (const rule of rules) {
+      if (matchSegments(rule.segments, target)) {
+        ignored = !rule.negate;
+      }
+    }
+    return ignored;
+  };
+  const missing: string[] = [];
+  if (!excluded([".git", "HEAD"]) || !excluded([".git", "config"])) {
+    missing.push(".git");
+  }
+  if (!excluded([".env"])) {
+    missing.push(".env");
+  }
+  return missing;
+}
+
+function isInside(top: string, dir: string): boolean {
+  const rel = relative(top, dir);
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
+function displayPath(top: string, path: string): string {
+  return isInside(top, path) ? relative(top, path) || basename(path) : path;
+}
+
 // ignoreFileFindings reports a Dockerfile with no <Dockerfile>.dockerignore beside it and no
-// .dockerignore in its folder or one above, up to the current folder.
+// .dockerignore in its folder or one above (bounded at the current working directory), or one
+// that does not exclude .git and .env.
 function ignoreFileFindings(file: string): Finding[] {
+  const top = resolve(".");
+  let found: string | undefined;
   if (existsSync(`${file}.dockerignore`)) {
-    return [];
-  }
-  for (let dir = dirname(file); ; dir = dirname(dir)) {
-    if (existsSync(join(dir, ".dockerignore"))) {
-      return [];
+    found = resolve(`${file}.dockerignore`);
+  } else {
+    const start = resolve(dirname(file));
+    const bounded = isInside(top, start);
+    for (let dir = start; ; dir = dirname(dir)) {
+      const candidate = join(dir, ".dockerignore");
+      if (existsSync(candidate)) {
+        found = candidate;
+        break;
+      }
+      if (!bounded || dir === top || dir === dirname(dir)) {
+        break;
+      }
     }
-    if (dir === "." || dir === dirname(dir)) {
-      return [finding(file, 1, "dockerignore", "no .dockerignore for its build")];
-    }
   }
+  if (found === undefined) {
+    return [finding(file, 1, "dockerignore", "no .dockerignore for its build")];
+  }
+  const missing = missingDockerignoreEntries(found);
+  if (missing.length > 0) {
+    return [finding(file, 1, "dockerignore", `${displayPath(top, found)} does not exclude ${missing.join(" and ")}`)];
+  }
+  return [];
 }
 
 function checkDockerfile(file: string, targets: readonly string[]): Finding[] {
   const df = parseDockerfile(file, readFileSync(file, "utf8"));
-  return [...imageFindings(df), ...deployedFindings(df, targets), ...ignoreFileFindings(file)];
+  return [
+    ...suppressionFindings(df),
+    ...secretFindings(df),
+    ...imageFindings(df),
+    ...deployedFindings(df, targets),
+    ...ignoreFileFindings(file),
+  ];
 }
 
 // --- Compose files ---
@@ -589,11 +857,58 @@ function publicDatabasePort(port: unknown): number | undefined {
   return DATABASE_PORTS.find((p) => start !== undefined && end !== undefined && p >= start && p <= end);
 }
 
+// composePath cleans an absolute path of a Compose file, also as the default of a variable, so that
+// //var/run and /var/./run read as /var/run.
+function composePath(raw: string): string {
+  return raw.replace(
+    /^(\$\{\w+:?-)?(\/[^}]*)/,
+    (_, open: string | undefined, path: string) => `${open ?? ""}${posix.normalize(path)}`,
+  );
+}
+
+function isSocketMount(source: string, target: string): boolean {
+  const path = composePath(source);
+  return SOCKET_PATH_RE.test(path) || SOCKET_DIR_RE.test(path) || SOCKET_TARGET_RE.test(composePath(target));
+}
+
+// socketMountFindings reports what gives a service the container engine's socket.
+function socketMountFindings(
+  s: unknown,
+  config: unknown,
+  at: (key: string, rule: Rule, what: string) => Finding,
+): Finding[] {
+  const out: Finding[] = [];
+  const volumes = field(config, "volumes");
+  for (const v of list(field(s, "volumes"))) {
+    const [from, target] = [text(field(v, "source")), text(field(v, "target"))];
+    // Compose 2.38, which GitHub's runners have, cuts "${VAR:-/path}:/target" at the first colon.
+    const source = /\$\{[^}]*$/.test(from) ? `${from}:${target}` : from;
+    const path = text(field(field(field(volumes, source), "driver_opts"), "device")) || source;
+    // A monitor reads the host's disks through / mounted read-only.
+    const writableRoot = composePath(path) === "/" && field(v, "read_only") !== true;
+    if (isSocketMount(path, target) || writableRoot) {
+      out.push(at("volumes", "compose-docker-socket", `mounts ${path}`));
+    }
+  }
+  for (const kind of ["configs", "secrets"] as const) {
+    for (const entry of list(field(s, kind))) {
+      const file = text(field(field(field(config, kind), text(field(entry, "source"))), "file"));
+      if (isSocketMount(file, text(field(entry, "target")))) {
+        out.push(at(kind, "compose-docker-socket", `mounts ${file}`));
+      }
+    }
+  }
+  if (field(s, "use_api_socket") === true) {
+    out.push(at("use_api_socket", "compose-docker-socket", "use_api_socket: true"));
+  }
+  return out;
+}
+
 // serviceFindings checks what a service's settings give it of the host's powers and isolation,
 // where its image comes from, and the user it sets over the one of the Dockerfile it builds.
 function serviceFindings(
   s: unknown,
-  volumes: unknown,
+  config: unknown,
   at: (key: string, rule: Rule, what: string) => Finding,
 ): Finding[] {
   const out: Finding[] = [];
@@ -621,20 +936,7 @@ function serviceFindings(
       out.push(at("security_opt", "compose-unconfined", `security_opt: ${opt}`));
     }
   }
-  for (const v of list(field(s, "volumes"))) {
-    const [from, target] = [text(field(v, "source")), text(field(v, "target"))];
-    // Compose 2.38, which GitHub's runners have, cuts "${VAR:-/path}:/target" at the first colon.
-    const source = /\$\{[^}]*$/.test(from) ? `${from}:${target}` : from;
-    const path = text(field(field(field(volumes, source), "driver_opts"), "device")) || source;
-    // A monitor reads the host's disks through / mounted read-only.
-    const writableRoot = path === "/" && field(v, "read_only") !== true;
-    if (SOCKET_RE.test(path) || target.endsWith("/docker.sock") || writableRoot) {
-      out.push(at("volumes", "compose-docker-socket", `mounts ${path}`));
-    }
-  }
-  if (field(s, "use_api_socket") === true) {
-    out.push(at("use_api_socket", "compose-docker-socket", "use_api_socket: true"));
-  }
+  out.push(...socketMountFindings(s, config, at));
   for (const key of HOST_KEYS) {
     if (field(s, key) === "host") {
       out.push(at(key, "compose-host-namespace", `${key}: host`));
@@ -689,7 +991,7 @@ function checkCompose(file: string): { findings: Finding[]; builds: Map<string, 
     const s = field(services, name);
     const at = (key: string, rule: Rule, what: string): Finding =>
       finding(file, keyLine(lines, name, key), rule, `service ${name}: ${what}`);
-    findings.push(...serviceFindings(s, field(config, "volumes"), at));
+    findings.push(...serviceFindings(s, config, at));
 
     // A build from a Git URL or a folder outside the repository has nothing here to read.
     const build = field(s, "build");
@@ -702,10 +1004,22 @@ function checkCompose(file: string): { findings: Finding[]; builds: Map<string, 
     if (text(field(build, "dockerfile_inline")) === "") {
       builds.set(dockerfile, [...(builds.get(dockerfile) ?? []), text(field(build, "target"))]);
     }
-    if (!existsSync(`${dockerfile}.dockerignore`) && !existsSync(join(context, ".dockerignore"))) {
+    const ignoreFile = existsSync(`${dockerfile}.dockerignore`)
+      ? resolve(`${dockerfile}.dockerignore`)
+      : existsSync(join(context, ".dockerignore"))
+        ? join(context, ".dockerignore")
+        : undefined;
+    if (ignoreFile === undefined) {
       findings.push(
         at("build", "dockerignore", `no .dockerignore in its build context ${relative(top, context) || "."}`),
       );
+    } else {
+      const missing = missingDockerignoreEntries(ignoreFile);
+      if (missing.length > 0) {
+        findings.push(
+          at("build", "dockerignore", `${displayPath(top, ignoreFile)} does not exclude ${missing.join(" and ")}`),
+        );
+      }
     }
   }
   return { findings, builds };

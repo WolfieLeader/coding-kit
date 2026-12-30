@@ -33,67 +33,62 @@ function normalizeIp(raw: string): string | null {
     .join(".");
 }
 
-function parseIpv4ToUint32(ip: string): number | null {
-  if (isIP(ip) !== 4) {
-    return null;
-  }
-  const parts = ip.split(".");
-  if (parts.length !== 4) {
-    return null;
-  }
-  let acc = 0;
-  for (const part of parts) {
-    const octet = Number(part);
-    if (!Number.isInteger(octet) || octet < 0 || octet > 255) {
-      return null;
-    }
-    acc = acc * 256 + octet;
-  }
-  return acc >>> 0;
+/** One text for each address, however it is written: `2001:0db8::0001` is `2001:db8::1`. A zone stays. */
+function toKey(address: string): string {
+  return isIP(address) === 4 ? address : `${ipv6Groups(address).join(":")}${/%.*/.exec(address)?.[0] ?? ""}`;
+}
+
+/** The bits of a normalized address as one number: 32 for IPv4, and 128 for IPv6. */
+function toBits(address: string): bigint {
+  return isIP(address) === 4
+    ? address.split(".").reduce((bits, octet) => bits * 256n + BigInt(octet), 0n)
+    : ipv6Groups(address).reduce((bits, group) => bits * 65_536n + BigInt(`0x${group}`), 0n);
 }
 
 /**
- * Builds a matcher for exact IPv4/IPv6 addresses and IPv4 CIDR ranges (e.g. `10.0.0.0/8`).
+ * Builds a matcher for exact IPv4/IPv6 addresses and CIDR ranges, such as `10.0.0.0/8` and `2400:cb00::/32`. A range
+ * holds addresses of its own family alone, so `::/0` has no IPv4 address in it.
  */
 export function createTrustedProxyMatcher(entries: readonly string[]): TrustedProxyMatcher {
   const exact = new Set<string>();
-  const ipv4Cidrs: { readonly network: number; readonly mask: number }[] = [];
+  const ranges: { readonly family: number; readonly network: bigint; readonly hostBits: bigint }[] = [];
 
   for (const entry of entries) {
     const slash = entry.indexOf("/");
+    const base = slash === -1 ? entry : entry.slice(0, slash);
+    const address = normalizeIp(base);
+    if (address === null) {
+      throw new RangeError(`Invalid trusted proxy IP: ${JSON.stringify(entry)}`);
+    }
     if (slash === -1) {
-      const normalized = normalizeIp(entry);
-      if (normalized === null) {
-        throw new RangeError(`Invalid trusted proxy IP: ${JSON.stringify(entry)}`);
-      }
-      exact.add(normalized.toLowerCase());
+      exact.add(toKey(address));
       continue;
     }
 
-    const base = entry.slice(0, slash).trim();
-    const prefixStr = entry.slice(slash + 1).trim();
-    const ipInt = parseIpv4ToUint32(base);
-    const prefix = Number(prefixStr);
-    if (ipInt === null || !/^\d+$/.test(prefixStr) || prefix < 0 || prefix > 32) {
-      throw new RangeError(`Invalid trusted proxy IPv4 CIDR: ${JSON.stringify(entry)}`);
+    const family = isIP(address);
+    const size = family === 4 ? 32 : 128;
+    const length = entry.slice(slash + 1).trim();
+    // The first 96 bits of an IPv4-mapped range, such as `::ffff:10.0.0.0/104`, are the same in all of them.
+    const mappedBits = isIP(base.trim()) === 6 && family === 4 ? 96 : 0;
+    const prefix = Number(length) - mappedBits;
+    if (!/^\d+$/.test(length) || prefix < 0 || prefix > size) {
+      throw new RangeError(`Invalid trusted proxy CIDR: ${JSON.stringify(entry)}`);
     }
-    const mask = prefix === 0 ? 0 : (~0 << (32 - prefix)) >>> 0;
-    ipv4Cidrs.push({ network: (ipInt & mask) >>> 0, mask });
+    const hostBits = BigInt(size - prefix);
+    ranges.push({ family, network: toBits(address) >> hostBits, hostBits });
   }
 
   return (ip: string): boolean => {
-    const normalized = normalizeIp(ip);
-    if (normalized === null) {
+    const address = normalizeIp(ip);
+    if (address === null) {
       return false;
     }
-    if (exact.has(normalized.toLowerCase())) {
+    if (exact.has(toKey(address))) {
       return true;
     }
-    const ipInt = parseIpv4ToUint32(normalized);
-    if (ipInt === null) {
-      return false;
-    }
-    return ipv4Cidrs.some((cidr) => (ipInt & cidr.mask) >>> 0 === cidr.network);
+    const family = isIP(address);
+    const bits = toBits(address);
+    return ranges.some((range) => range.family === family && bits >> range.hostBits === range.network);
   };
 }
 

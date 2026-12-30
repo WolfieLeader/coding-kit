@@ -2,7 +2,7 @@
 
 `SELECT *` reads every column from disk and sends it over the network, and next month's `password_hash` with them.
 
-Checked by `require-select-columns` (TypeScript), `unqueryvet` (Go), `select-columns` (Python), nothing yet (Blood) and `select-columns` (Rust).
+Checked by `require-select-columns` (TypeScript), `unqueryvet` (Go), `select-columns` (Python), `sql-select-star` (Blood) and `select-columns` (Rust).
 
 ## Bad: every column
 

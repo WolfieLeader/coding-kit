@@ -86,3 +86,5 @@ A function returns its rows to other files when it is exported: by itself, in an
 `strict: true` reports each query that loads whole rows, also where the file doesn't show what becomes of them, as in `toView(rows)`, and where the code reads many columns. A query that gives no rows still passes: `exists(query)`, `.as("recent")` and `.toSQL()`.
 
 `literalColumns: true` asks for the columns in the call itself. It reports `select(columns)`, `select({ ...columns })` and `select({ user: userColumns })`, and the same in `returning()`: whoever adds a column there adds it to every query. One column under a name, `{ total }`, passes.
+
+A list with no `.where(…)` and no `.limit(…)` that goes to a client is reported too, also when it names its columns: it grows with the table. A count, a `groupBy()` and a `$dynamic()` query pass.

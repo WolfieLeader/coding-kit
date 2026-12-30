@@ -149,6 +149,92 @@ pub fn verify(body: &[u8], key: &[u8], header: &str) -> bool {
 }
 ```
 
+## Bad: a signature against the HMAC that a helper computed
+
+> **TypeScript differs:** `no-plain-secret-compare` follows an HMAC through one function, and not out of a helper.
+>
+> **Python differs:** `secret-compare` follows an HMAC through one function, and not out of a helper.
+>
+> **Blood differs:** `secret-type` knows a secret by its `std.Redacted`, and `hmac_sha256` gives plain bytes.
+>
+> **Rust differs:** `secret-compare` follows an HMAC through one function, and not out of a helper.
+
+```ts
+import { createHmac } from "node:crypto";
+
+function sign(body: string, key: string): string {
+  return createHmac("sha256", key).update(body).digest("hex");
+}
+
+export function verify(body: string, header: string, key: string): boolean {
+  return header === sign(body, key); // bad
+}
+```
+
+```go
+package auth
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+)
+
+func sign(body, key []byte) string {
+	mac := hmac.New(sha256.New, key)
+	mac.Write(body)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func verify(body, key []byte, header string) bool {
+	expected := sign(body, key)
+	return header == expected // bad
+}
+```
+
+```py
+import hashlib
+import hmac
+
+
+def sign(body: bytes, key: bytes) -> str:
+    return hmac.new(key, body, hashlib.sha256).hexdigest()
+
+
+def verify(body: bytes, header: str, key: bytes) -> bool:
+    return header == sign(body, key)  # bad
+```
+
+```blood
+namespace app
+
+fn sign(body: [u8], key: [u8]) -> str {
+    std.enc.hex_str(std.crypto.hmac_sha256(key, body))
+}
+
+pub fn is_signed(body: [u8], key: [u8], header: str) -> bool {
+    header == sign(body, key) // bad
+}
+```
+
+```rs
+use hmac::Hmac;
+use sha2::Sha256;
+
+fn sign(body: &[u8], key: &[u8]) -> Option<String> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key).ok()?;
+    mac.update(body);
+    Some(hex::encode(mac.finalize()))
+}
+
+pub fn verify(body: &[u8], key: &[u8], header: &str) -> bool {
+    let Some(expected) = sign(body, key) else {
+        return false;
+    };
+    header == expected // bad
+}
+```
+
 ## Bad: the bytes of a secret
 
 ```ts
@@ -610,6 +696,52 @@ pub fn is_key(api_key: &str, given: &str) -> bool {
     match api_key {
         value if value == given => true, // bad
         _ => false,
+    }
+}
+```
+
+## Bad: a secret compared in a production detector type
+
+```ts
+export class FakeDetector {
+  check(apiKey: string, stored: string): boolean {
+    return apiKey === stored; // bad
+  }
+}
+```
+
+```go
+package auth
+
+type FakeDetector struct{}
+
+func (FakeDetector) check(apiKey, stored string) bool {
+	return apiKey == stored // bad
+}
+```
+
+```blood
+namespace app
+
+pub struct FakeDetector {}
+
+pub fn check(_: FakeDetector, api_key: std.Redacted<str>, given: str) -> bool {
+    api_key.expose() == given // bad
+}
+```
+
+```py
+class FakeDetector:
+    def check(self, api_key: str, stored: str) -> bool:
+        return api_key == stored  # bad
+```
+
+```rs
+pub struct FakeDetector;
+
+impl FakeDetector {
+    pub fn check(&self, api_key: &str, stored: &str) -> bool {
+        api_key == stored // bad
     }
 }
 ```

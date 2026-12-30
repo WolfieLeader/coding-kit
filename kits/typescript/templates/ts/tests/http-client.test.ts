@@ -1,6 +1,6 @@
 import { Readable } from "node:stream";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   createHttpClient,
@@ -43,6 +43,17 @@ describe("createHttpClient", () => {
     expect(seenIds[0]).toBe(result.requestId);
     expect(seenRedirects).toStrictEqual(["manual", "manual", "manual"]);
     expect(delays).toStrictEqual([50, 100]);
+  });
+
+  it("makes the request ID with the `crypto` that browsers and Workers have too", async () => {
+    const id = "00000000-0000-4000-8000-000000000001";
+    const randomUUID = vi.spyOn(globalThis.crypto, "randomUUID").mockReturnValue(id);
+    try {
+      const client = createHttpClient({ fetchImpl: async () => new Response("") });
+      expect((await client.request("https://api.example.test/items")).requestId).toBe(id);
+    } finally {
+      randomUUID.mockRestore();
+    }
   });
 
   it("never auto-retries POST on 500 or network error, but honors explicit 429 Retry-After", async () => {

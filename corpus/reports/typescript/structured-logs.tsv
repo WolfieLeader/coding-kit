@@ -528,3 +528,26 @@ real	midday-ai/midday/packages/inbox/src/providers/outlook.ts:450:7	failed token
 -	midday-ai/midday/packages/trpc/src/internal.ts:27:5
 real	openauthjs/openauth/packages/openauth/src/issuer.ts:1140:5	auth server logs a bare error with no route or client
 -	openauthjs/openauth/packages/openauth/src/issuer.ts:604:9
+real	scosman/CMSaasStarter/src/hooks.server.ts:50:5	warns on each request of a deployed server, with nothing to filter by
+real	scosman/CMSaasStarter/src/lib/load_helpers.ts:28:5	warns on each request of a deployed server, with nothing to filter by
+real	scosman/CMSaasStarter/src/lib/mailer.ts:147:5	why an email was not sent, as text with a user id in it that no query can filter
+real	scosman/CMSaasStarter/src/lib/mailer.ts:171:7	why an email was not sent, as text with a user id in it that no query can filter
+real	scosman/CMSaasStarter/src/lib/mailer.ts:174:5	why an email was not sent, as text with a user id in it that no query can filter
+real	scosman/CMSaasStarter/src/lib/mailer.ts:33:7	why an email was not sent, as text with a user id in it that no query can filter
+real	scosman/CMSaasStarter/src/lib/mailer.ts:36:5	why an email was not sent, as text with a user id in it that no query can filter
+real	scosman/CMSaasStarter/src/lib/mailer.ts:55:5	why an email was not sent, as text with a user id in it that no query can filter
+real	scosman/CMSaasStarter/src/lib/mailer.ts:74:5	why an email was not sent, as text with a user id in it that no query can filter
+real	scosman/CMSaasStarter/src/lib/mailer.ts:86:5	why an email was not sent, as text with a user id in it that no query can filter
+real	scosman/CMSaasStarter/src/lib/mailer.ts:91:5	why an email was not sent, as text with a user id in it that no query can filter
+real	scosman/CMSaasStarter/src/routes/(admin)/account/(menu)/billing/+page.server.ts:21:5	the error of a failed request on a deployed server, with no level or request to filter by
+real	scosman/CMSaasStarter/src/routes/(admin)/account/(menu)/billing/+page.server.ts:35:5	the error of a failed request on a deployed server, with no level or request to filter by
+real	scosman/CMSaasStarter/src/routes/(admin)/account/(menu)/billing/manage/+page.server.ts:22:5	the error of a failed request on a deployed server, with no level or request to filter by
+real	scosman/CMSaasStarter/src/routes/(admin)/account/(menu)/billing/manage/+page.server.ts:36:5	the error of a failed request on a deployed server, with no level or request to filter by
+real	scosman/CMSaasStarter/src/routes/(admin)/account/api/+page.server.ts:166:7	the error of a failed request on a deployed server, with no level or request to filter by
+real	scosman/CMSaasStarter/src/routes/(admin)/account/api/+page.server.ts:217:7	the error of a failed request on a deployed server, with no level or request to filter by
+real	scosman/CMSaasStarter/src/routes/(admin)/account/api/+page.server.ts:27:7	the error of a failed request on a deployed server, with no level or request to filter by
+real	scosman/CMSaasStarter/src/routes/(admin)/account/api/+page.server.ts:294:7	the error of a failed request on a deployed server, with no level or request to filter by
+real	scosman/CMSaasStarter/src/routes/(admin)/account/api/+page.server.ts:67:7	the error of a failed request on a deployed server, with no level or request to filter by
+real	scosman/CMSaasStarter/src/routes/(admin)/account/subscribe/[slug]/+page.server.ts:31:5	the error of a failed request on a deployed server, with no level or request to filter by
+real	scosman/CMSaasStarter/src/routes/(admin)/account/subscribe/[slug]/+page.server.ts:61:5	the error of a failed request on a deployed server, with no level or request to filter by
+real	scosman/CMSaasStarter/src/routes/(marketing)/contact_us/+page.server.ts:68:7	the error of a failed request on a deployed server, with no level or request to filter by

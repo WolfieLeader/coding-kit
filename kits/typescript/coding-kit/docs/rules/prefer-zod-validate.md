@@ -19,9 +19,9 @@ if (zUser.safeParse(input).success) {
 ```
 
 ```ts
-import { z } from "zod";
+import { compile } from "zod";
 
-const zScores = z.record(z.number());
+const zFastUser = compile(zUser);
 ```
 
 ## ✅ Good
@@ -32,12 +32,6 @@ import { z } from "zod";
 if (zUser.validate(input)) {
   save(input);
 }
-```
-
-```ts
-import { z } from "zod";
-
-const zScores = z.record(z.string(), z.number());
 ```
 
 ## Options
@@ -54,4 +48,4 @@ The kit sets `disallowCompile` for `cloudflare-workers` and `bun-compile`, where
 
 ## Details
 
-Prefer Zod 4.6 `.validate()`/`.validateAsync()` over `.safeParse().success`, and `z.record(key, value)` with both arguments; with `disallowCompile` (on in `cloudflare-workers` and `bun-compile`), flag `z.compile()` and `import "zod/compile"`. `typescript/no-deprecated` reports `z.string().email()` and `z.nativeEnum()`.
+Prefer Zod 4.6 `.validate()`/`.validateAsync()` over `.safeParse().success`; with `disallowCompile` (on in `cloudflare-workers` and `bun-compile`), flag `z.compile()`, `compile` and `compileFn` from every entry point of zod, and `import "zod/compile"`. `typescript/no-deprecated` reports `z.string().email()` and `z.nativeEnum()`.

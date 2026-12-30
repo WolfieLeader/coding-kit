@@ -2,17 +2,24 @@
 /// print, their exit codes and what they change in their folder. Run it on every pull request until
 /// the old program is gone:
 ///
-///     coding-kit compare port.json
+///     coding-kit compare port.json [--self-check] [--record-passing]
 ///
 /// port.json names the two programs and the cases. $ROOT is the folder that port.json is in:
 ///
 ///     {
 ///       "old": ["node", "$ROOT/old/cli.js"],
 ///       "new": ["$ROOT/out/cli"],
+///       "cheat": ["$ROOT/out/cli-broken"],
+///       "passing": "passing.txt",
+///       "normalize": [
+///         { "part": "stdout", "pattern": "pid=[0-9]+", "replace": "pid=<PID>" }
+///       ],
 ///       "cases": [
 ///         { "name": "sorts by size", "args": ["--sort=size", "."], "files": "cases/photos" },
 ///         { "name": "refuses a bad flag", "args": ["--nope"], "differs": { "stderr": "Names the flag" } },
-///         { "name": "reads a zip", "args": ["a.zip"], "files": "cases/zip", "refused": "zip is not supported yet" }
+///         { "name": "reads a zip", "args": ["a.zip"], "files": "cases/zip", "refused": "zip is not supported yet" },
+///         { "name": "stateful cli", "steps": [{ "args": ["init"] }, { "args": ["list"] }] },
+///         { "name": "json-rpc", "args": ["mcp"], "turns": ["{\"id\":1,\"method\":\"ping\"}"] }
 ///       ]
 ///     }
 ///
@@ -24,6 +31,19 @@
 /// `refused` is what the new program doesn't do yet: words that its message on stderr has to hold. It
 /// also exits with a code other than 0, prints nothing on stdout and changes no file, so a wrong
 /// answer or a crash never passes.
+///
+/// `passing` names a ratchet file (relative to $ROOT) listing case names that already pass. Any listed
+/// case that fails or reverts to `refused` fails the run. `--record-passing` writes the sorted list of
+/// cleanly passing cases when the run passes.
+///
+/// `cheat` (or `--self-check`) runs a broken program against the suite and fails the run if the suite
+/// does not catch it on at least one case.
+///
+/// `normalize` redacts volatile tokens (timestamps, PIDs, temp paths) by `line_prefix` or bounded
+/// linear-time Thompson NFA `pattern` before comparing, refusing overly broad filters that mask everything.
+///
+/// `steps` runs an ordered sequence of commands in one shared workspace; `turns` runs one persistent
+/// interactive stdio process, sending each line and reading one reply line per turn.
 ///
 /// It exits 1 on a finding and 2 when port.json is wrong. A run that could not have failed is a
 /// finding too: an old program that answers differently each time, or the same to every case.
@@ -37,12 +57,38 @@ priv const WIDTH: u64 = 8
 /// The parts of an answer, in the order of `Answer.parts`.
 priv const PARTS: [str; 4] = ["exit", "stdout", "stderr", "files"]
 
+@derive(Copy)
+priv struct CompareOptions {
+    self_check: bool = false
+    record_passing: bool = false
+    timeout_s: u64 = TIME_LIMIT_S
+}
+
 @derive(std.Json)
 @std.Json(deny_unknown_fields: true)
 priv struct Port {
     old: Vec<str>
     new: Vec<str>
     cases: Vec<Case>
+    passing: Option<str> = .None
+    cheat: Option<Vec<str>> = .None
+    normalize: Vec<Filter> = []
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct Step {
+    args: Vec<str> = []
+    stdin: str = ""
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct Filter {
+    part: str = "all"
+    line_prefix: Option<str> = .None
+    pattern: Option<str> = .None
+    replace: str = "<REDACTED>"
 }
 
 @derive(std.Json)
@@ -54,6 +100,9 @@ priv struct Case {
     files: Option<str> = .None
     differs: Reasons = Reasons {}
     refused: Option<str> = .None
+    normalize: Vec<Filter> = []
+    steps: Vec<Step> = []
+    turns: Vec<str> = []
 }
 
 /// Why each part is different on purpose.
@@ -74,37 +123,152 @@ priv struct Answer {
     is_timed_out: bool
 }
 
+priv const MAX_QUANTIFIER: u64 = 256
+priv const MAX_NFA_STATES: u64 = 512
+
+/// 128-bit ASCII membership mask for O(1) Thompson NFA character matching.
+@derive(Copy)
+priv struct CharMask {
+    w0: u64 = 0
+    w1: u64 = 0
+}
+
+/// Non-ASCII codepoint matcher attached only to states that match non-ASCII literals/classes.
+priv struct ExtraClass {
+    negated: bool
+    ranges: Vec<(u32, u32)>
+}
+
+@derive(Copy)
+priv struct NfaState {
+    ascii: CharMask
+    match_non_ascii: bool
+    /// Index into `Pattern.extras`, or `-1` when non-ASCII matching uses `match_non_ascii` alone.
+    extra_index: i64
+    /// Target state on matching character (`-1` for the final accept state).
+    next: i64
+    /// Optional forward epsilon transition (`-1` when absent; always `> state index`).
+    eps: i64
+}
+
+priv struct Pattern {
+    anchor_start: bool
+    anchor_end: bool
+    states: Vec<NfaState>
+    extras: Vec<ExtraClass>
+    first_ascii: CharMask
+    first_non_ascii: bool
+}
+
+priv struct CompiledFilter {
+    part: u64
+    prefix: Option<str>
+    pattern: Option<Pattern>
+    replace: str
+}
+
 /// What the comparison says, and its exit code.
 priv fn compare_file(file: str) -> (str, u8) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    compare_file_with(file, CompareOptions {})
+}
+
+priv fn compare_file_with(file: str, options: CompareOptions) -> (str, u8) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     try {
         let root = std.sys.Fs.resolve(folder_or_here(file))?
-        let port = read_port(file, root)?
-        report(port, run_all(port, root)?)
+        let port = read_port(file, root, options)?
+        let passing_list = read_passing(port, root, options)?
+        let global_filters = compile_filters(port.normalize)?
+        let case_filters: Vec<Vec<CompiledFilter>> = []
+        case_filters.reserve(port.cases.len())
+        for c in port.cases {
+            let merged = global_filters.clone()
+            merged.append_move(compile_filters(c.normalize)?)
+            case_filters.push(move merged)
+        }
+        let has_cheat = port.cheat is .Some(_) || options.self_check
+        let answers = run_all(port, root, options)?
+        let (text, code, clean_passes) = report(port, answers, case_filters, passing_list, has_cheat, options.timeout_s)
+        if code == 0 && options.record_passing {
+            if port.passing is .Some(rel) {
+                let target = std.path.join(root, rel)
+                clean_passes.sort()
+                let content = if clean_passes.is_empty() { "" } else { "${std.text.join(clean_passes, "\n")}\n" }
+                std.sys.Fs.write(target, std.bytes.of_str(content))?
+            }
+        }
+        (text, code)
     } catch {
         Refused { why } => ("$file: $why", 2)
         std.sys.IoError { path, .. } => ("$file: can't use $path", 2)
     }
 }
 
-priv fn report(port: Port, answers: Vec<Answer>) -> (str, u8) {
+priv fn report(
+    port: Port,
+    answers: Vec<Answer>,
+    case_filters: Vec<Vec<CompiledFilter>>,
+    passing_list: Vec<str>,
+    has_cheat: bool,
+    timeout_s: u64,
+) -> (str, u8, Vec<str>) {
+    let stride: u64 = if has_cheat { 4 } else { 3 }
     let lines: Vec<str> = []
     let failed: u64 = 0
     let seen: Set<str> = Set.new()
+    let clean_passes: Vec<str> = []
+    let cheat_caught = false
+    let passing_name = port.passing.clone() ?? "passing"
     for i in 0..port.cases.len() {
-        let old = answers[i * 3]
+        let c = port.cases[i]
+        let filters = case_filters[i]
+        let raw_old = answers[i * stride]
+        let (old, masked_part) = apply_filters(raw_old, filters)
+        let (again, _) = apply_filters(answers[i * stride + 1], filters)
+        let (now, _) = apply_filters(answers[i * stride + 2], filters)
         let _ = seen.insert("${old.parts[0]}\0${old.parts[1]}\0${old.parts[3]}")
-        let problems = judge(port.cases[i], old, answers[i * 3 + 1], answers[i * 3 + 2])
-        if !problems.is_empty() { failed += 1 }
-        for problem in problems { lines.push("${port.cases[i].name}: $problem") }
+        let problems: Vec<str> = if masked_part is .Some(p) {
+            let masked: Vec<str> = ["normalize masked all of ${PARTS[p]}, so nothing is compared"]
+            masked
+        } else {
+            judge(c, old, again, now, timeout_s)
+        }
+        if passing_list.contains(c.name) && (!problems.is_empty() || c.refused is .Some(_)) {
+            problems.push("regressed (listed in $passing_name)")
+        }
+        if has_cheat {
+            let (cheat, _) = apply_filters(answers[i * stride + 3], filters)
+            if cheat_is_caught(c, old, cheat) { cheat_caught = true }
+        }
+        if !problems.is_empty() {
+            failed += 1
+        } else if c.refused is .None {
+            clean_passes.push(c.name.clone())
+        }
+        for problem in problems { lines.push("${c.name}: $problem") }
     }
     if port.cases.len() > 1 && seen.len() == 1 {
         failed += 1
         lines.push("the old program gives every case the same answer, so a wrong port would pass: check its command and the cases")
     }
+    if has_cheat && !cheat_caught {
+        failed += 1
+        lines.push("self-check failed: cheat command passed every case, so the suite can't catch a broken port")
+    }
     let refused = port.cases.count({ c => c.refused is .Some(_) })
     let differ = port.cases.count({ c => c.differs != Reasons {} })
     lines.push("${port.cases.len()} cases: $failed failed, $refused refused so far, $differ different on purpose")
-    (std.text.join(lines, "\n"), if failed > 0 { 1 } else { 0 })
+    (std.text.join(lines, "\n"), if failed > 0 { 1 } else { 0 }, clean_passes)
+}
+
+/// Whether `cheat` is caught as a genuine failure on case `c` (ignoring stale-`differs` complaints).
+priv fn cheat_is_caught(c: Case, old: Answer, cheat: Answer) -> bool {
+    if cheat.is_timed_out { return true }
+    if cheat.is_killed && cheat.parts[0] != old.parts[0] { return true }
+    if c.refused is .Some(words) { return !judge_refusal(words, old, cheat).is_empty() }
+    for part in 0..PARTS.len() {
+        if old.parts[part] != cheat.parts[part] && reason(c, part) is .None { return true }
+    }
+    false
 }
 
 priv fn folder_or_here(file: str) -> str {
@@ -112,16 +276,37 @@ priv fn folder_or_here(file: str) -> str {
     if folder.is_empty() { "." } else { folder }
 }
 
-priv fn read_port(file: str, root: str) -> Port needs { std.sys.Fs } fails { Refused } {
+priv fn read_port(file: str, root: str, options: CompareOptions) -> Port needs { std.sys.Fs } fails { Refused } {
     let text = try { std.sys.Fs.read_text(file)? } catch { _ => fail Refused { why: "can't read it" } }
     let port = try { std.json.decode<Port>(text)? } catch { e => fail Refused { why: "$e" } }
     if port.old.is_empty() || port.new.is_empty() { fail Refused { why: "old and new each need a command" } }
     if port.old == port.new { fail Refused { why: "old and new are the same command, so nothing is compared" } }
     if port.cases.is_empty() { fail Refused { why: "no case, so nothing is compared" } }
+    if port.cheat is .Some(cmd) {
+        if cmd.is_empty() { fail Refused { why: "cheat needs a command" } }
+        if cmd == port.old || cmd == port.new { fail Refused { why: "cheat must differ from old and new" } }
+    }
+    if port.passing is .Some(rel) {
+        if rel.trim().is_empty() { fail Refused { why: "passing needs a file path" } }
+        if rel.starts_with("/") || "/$rel/".contains("/../") { fail Refused { why: "passing path must stay inside the port folder" } }
+    } else if options.record_passing {
+        fail Refused { why: "--record-passing needs a \"passing\" path in port.json" }
+    }
+    let _ = compile_filters(port.normalize)?
     let names: Set<str> = Set.new()
     for c in port.cases {
         if c.name.trim().is_empty() { fail Refused { why: "a case has no name" } }
+        if c.name.trim() != c.name { fail Refused { why: "case name \"${c.name}\" cannot have leading or trailing whitespace" } }
+        if c.name.starts_with("#") { fail Refused { why: "case name \"${c.name}\" cannot start with #" } }
+        if c.name.contains("\n") || c.name.contains("\r") { fail Refused { why: "case name \"${c.name}\" cannot contain newlines" } }
         if !names.insert(c.name.clone()) { fail Refused { why: "two cases are called \"${c.name}\"" } }
+        if !c.steps.is_empty() && !c.turns.is_empty() { fail Refused { why: "${c.name}: choose either steps or turns, not both" } }
+        if !c.steps.is_empty() && (!c.args.is_empty() || !c.stdin.is_empty()) { fail Refused { why: "${c.name}: put args and stdin inside each step, not beside steps" } }
+        if !c.turns.is_empty() && !c.stdin.is_empty() { fail Refused { why: "${c.name}: stdin cannot be used with turns" } }
+        for turn in c.turns {
+            if turn.contains("\n") { fail Refused { why: "${c.name}: each turn is one line without newlines" } }
+        }
+        let _ = compile_filters(c.normalize)?
         for part in 0..PARTS.len() {
             if (reason(c, part) ?? "x").trim().is_empty() { fail Refused { why: "${c.name}: say why ${PARTS[part]} differs" } }
         }
@@ -131,6 +316,27 @@ priv fn read_port(file: str, root: str) -> Port needs { std.sys.Fs } fails { Ref
     port
 }
 
+priv fn read_passing(port: Port, root: str, options: CompareOptions) -> Vec<str> needs { std.sys.Fs } fails { Refused } {
+    let rel = port.passing ?? return []
+    let path = std.path.join(root, rel)
+    let exists = try { std.sys.Fs.exists(path)? } catch { _ => fail Refused { why: "can't check passing file $rel" } }
+    if !exists {
+        if options.record_passing { return [] }
+        fail Refused { why: "$rel: passing file not found (run with --record-passing to create it)" }
+    }
+    let text = try { std.sys.Fs.read_text(path)? } catch { _ => fail Refused { why: "can't read passing file $rel" } }
+    let known: Set<str> = Set.new()
+    for c in port.cases { let _ = known.insert(c.name.clone()) }
+    let list: Vec<str> = []
+    for raw in text.lines() {
+        let name = raw.trim()
+        if name.is_empty() || name.starts_with("#") { continue }
+        if !known.contains(name) { fail Refused { why: "$rel lists unknown case \"$name\"" } }
+        if !list.contains(name) { list.push(name.clone()) }
+    }
+    list
+}
+
 priv fn reason(c: Case, part: u64) -> Option<str> {
     match part {
         0 => c.differs.exit.clone()
@@ -138,6 +344,522 @@ priv fn reason(c: Case, part: u64) -> Option<str> {
         2 => c.differs.stderr.clone()
         _ => c.differs.files.clone()
     }
+}
+
+/// Compiles and validates volatile output filters, refusing overly broad patterns.
+priv fn compile_filters(filters: [Filter]) -> Vec<CompiledFilter> fails { Refused } {
+    let out: Vec<CompiledFilter> = []
+    out.reserve(filters.len())
+    for f in filters {
+        let part: u64 = match f.part {
+            "all" => 0
+            "stdout" => 1
+            "stderr" => 2
+            "files" => 3
+            other => fail Refused { why: "normalize part must be all, stdout, stderr or files (got \"$other\")" }
+        }
+        let has_prefix = f.line_prefix is .Some(_)
+        let has_pattern = f.pattern is .Some(_)
+        if has_prefix == has_pattern { fail Refused { why: "each normalize filter needs either line_prefix or pattern" } }
+        if f.line_prefix is .Some(prefix) {
+            if prefix.trim().is_empty() { fail Refused { why: "normalize line_prefix cannot be empty" } }
+            out.push(CompiledFilter { part, prefix: .Some(prefix.clone()), pattern: .None, replace: f.replace.clone() })
+        } else if f.pattern is .Some(raw) {
+            let compiled = compile_pattern(raw)?
+            check_pattern_specificity(raw, compiled)?
+            out.push(CompiledFilter { part, prefix: .None, pattern: .Some(compiled), replace: f.replace.clone() })
+        }
+    }
+    out
+}
+
+priv fn mask_set(mut m: CharMask, b: u8) {
+    if b >= 128u8 { return }
+    let bit = 1u64 << (b.to_u64() & 63u64)
+    if b < 64u8 { m.w0 = m.w0 | bit } else { m.w1 = m.w1 | bit }
+}
+
+priv fn mask_has(m: CharMask, b: u8) -> bool {
+    if b >= 128u8 { return false }
+    let bit = 1u64 << (b.to_u64() & 63u64)
+    let word = if b < 64u8 { m.w0 } else { m.w1 }
+    (word & bit) != 0u64
+}
+
+priv fn mask_or(a: CharMask, b: CharMask) -> CharMask {
+    CharMask { w0: a.w0 | b.w0, w1: a.w1 | b.w1 }
+}
+
+priv fn mask_negate(m: CharMask) -> CharMask {
+    let all: u64 = 0xffff_ffff_ffff_ffffu64
+    CharMask { w0: m.w0 ^ all, w1: m.w1 ^ all }
+}
+
+priv fn mask_range(mut m: CharMask, lo: u8, hi: u8) {
+    let count = (hi - lo).to_u64() + 1
+    for offset in 0..count { mask_set(mut m, lo + offset.to_u8()) }
+}
+
+priv fn mask_any_ascii() -> CharMask {
+    let m = CharMask {}
+    mask_set(mut m, '\n')
+    mask_negate(m)
+}
+
+priv fn mask_digit() -> CharMask {
+    let m = CharMask {}
+    mask_range(mut m, '0', '9')
+    m
+}
+
+priv fn mask_word() -> CharMask {
+    let m = CharMask {}
+    mask_range(mut m, 'a', 'z')
+    mask_range(mut m, 'A', 'Z')
+    mask_range(mut m, '0', '9')
+    mask_set(mut m, '_')
+    m
+}
+
+priv fn mask_space() -> CharMask {
+    let m = CharMask {}
+    mask_set(mut m, ' ')
+    mask_set(mut m, '\t')
+    m
+}
+
+priv fn mask_hex() -> CharMask {
+    let m = CharMask {}
+    mask_range(mut m, '0', '9')
+    mask_range(mut m, 'a', 'f')
+    mask_range(mut m, 'A', 'F')
+    m
+}
+
+priv fn mask_literal(b: u8) -> CharMask {
+    let m = CharMask {}
+    mask_set(mut m, b)
+    m
+}
+
+/// Decodes one UTF-8 codepoint at byte index `i`, returning `(codepoint, next_byte_index)`.
+priv fn decode_utf8(s: str, i: u64) -> (u32, u64) {
+    let b0 = s.byte(i)
+    if b0 < 0x80u8 { return (b0.to_u32(), i + 1) }
+    if b0 < 0xE0u8 && i + 1 < s.len() {
+        let b1 = s.byte(i + 1)
+        return (((b0 & 0x1Fu8).to_u32() << 6u32) | (b1 & 0x3Fu8).to_u32(), i + 2)
+    }
+    if b0 < 0xF0u8 && i + 2 < s.len() {
+        let b1 = s.byte(i + 1)
+        let b2 = s.byte(i + 2)
+        return (((b0 & 0x0Fu8).to_u32() << 12u32) | ((b1 & 0x3Fu8).to_u32() << 6u32) | (b2 & 0x3Fu8).to_u32(), i + 3)
+    }
+    if i + 3 < s.len() {
+        let b1 = s.byte(i + 1)
+        let b2 = s.byte(i + 2)
+        let b3 = s.byte(i + 3)
+        return (((b0 & 0x07u8).to_u32() << 18u32) | ((b1 & 0x3Fu8).to_u32() << 12u32) | ((b2 & 0x3Fu8).to_u32() << 6u32) | (b3 & 0x3Fu8).to_u32(), i + 4)
+    }
+    (b0.to_u32(), i + 1)
+}
+
+priv fn utf8_next(s: str, i: u64) -> u64 {
+    let b0 = s.byte(i)
+    let step: u64 = if b0 < 0x80u8 { 1 } else if b0 < 0xE0u8 { 2 } else if b0 < 0xF0u8 { 3 } else { 4 }
+    std.num.min(i + step, s.len())
+}
+
+priv fn state_matches_cp(pat: Pattern, s: u64, cp: u32) -> bool {
+    let st = pat.states[s]
+    if cp < 128u32 { return mask_has(st.ascii, cp.to_u8()) }
+    if st.extra_index < 0 { return st.match_non_ascii }
+    let extra = pat.extras[st.extra_index.to_u64()]
+    let hit = false
+    for (lo, hi) in extra.ranges {
+        if cp >= lo && cp <= hi {
+            hit = true
+            break
+        }
+    }
+    hit != extra.negated
+}
+
+/// Compiles a UTF-8 codepoint-safe bounded linear-time Thompson NFA supporting `^`, `$`, `.`,
+/// `\d`, `\w`, `\s`, `\x`, escapes, `[...]` / `[^...]` classes, and `*`, `+`, `?`, `{n}`, `{n,m}` quantifiers.
+priv fn compile_pattern(raw: str) -> Pattern fails { Refused } {
+    if raw.is_empty() { fail Refused { why: "normalize pattern cannot be empty" } }
+    let i: u64 = 0
+    let anchor_start = false
+    let anchor_end = false
+    if raw.byte(0) == '^' {
+        anchor_start = true
+        i = 1
+    }
+    let end = raw.len()
+    if end > i && raw.byte(end - 1) == '$' && !(end >= i + 2 && raw.byte(end - 2) == '\\') {
+        anchor_end = true
+        end -= 1
+    }
+    let states: Vec<NfaState> = []
+    let extras: Vec<ExtraClass> = []
+    let atom_count: u64 = 0
+    while i < end {
+        let (cp, cp_next) = decode_utf8(raw, i)
+        let ascii = CharMask {}
+        let match_non_ascii = false
+        let extra_index: i64 = -1
+        let next_i = cp_next
+        if cp == '.' {
+            ascii = mask_any_ascii()
+            match_non_ascii = true
+        } else if cp == '\\' {
+            if cp_next >= end { fail Refused { why: "normalize pattern ends with trailing backslash" } }
+            let (esc, after_esc) = decode_utf8(raw, cp_next)
+            next_i = after_esc
+            if esc < 128u32 {
+                ascii = match esc.to_u8() {
+                    'd' => mask_digit()
+                    'w' => mask_word()
+                    's' => mask_space()
+                    'x' => mask_hex()
+                    other => mask_literal(other)
+                }
+            } else {
+                extras.push(ExtraClass { negated: false, ranges: [(esc, esc)] })
+                extra_index = (extras.len() - 1).to_i64()
+            }
+        } else if cp == '[' {
+            let (cls_ascii, cls_non_ascii, cls_extra, after_cls) = parse_char_class(raw, i, end, mut extras)?
+            ascii = cls_ascii
+            match_non_ascii = cls_non_ascii
+            extra_index = cls_extra
+            next_i = after_cls
+        } else if cp < 128u32 {
+            ascii = mask_literal(cp.to_u8())
+        } else {
+            extras.push(ExtraClass { negated: false, ranges: [(cp, cp)] })
+            extra_index = (extras.len() - 1).to_i64()
+        }
+        i = next_i
+        let min: u64 = 1
+        let max: Option<u64> = .Some(1)
+        if i < end {
+            let q = raw.byte(i)
+            if q == '*' {
+                min = 0
+                max = .None
+                i += 1
+            } else if q == '+' {
+                min = 1
+                max = .None
+                i += 1
+            } else if q == '?' {
+                min = 0
+                max = .Some(1)
+                i += 1
+            } else if q == '{' {
+                let (qmin, qmax, after) = parse_quantifier(raw, i, end)?
+                min = qmin
+                max = qmax
+                i = after
+            }
+        }
+        let added = match max {
+            .None => min + 1
+            .Some(hi) => hi
+        }
+        if states.len() + added + 1 > MAX_NFA_STATES {
+            fail Refused { why: "normalize pattern \"$raw\" exceeds maximum complexity ($MAX_NFA_STATES states)" }
+        }
+        for _ in 0..min {
+            let idx = states.len().to_i64()
+            states.push(NfaState { ascii, match_non_ascii, extra_index, next: idx + 1, eps: -1 })
+        }
+        match max {
+            .None => {
+                let idx = states.len().to_i64()
+                states.push(NfaState { ascii, match_non_ascii, extra_index, next: idx, eps: idx + 1 })
+            }
+            .Some(hi) => {
+                let after_atom = (states.len() + (hi - min)).to_i64()
+                for _ in min..hi {
+                    let idx = states.len().to_i64()
+                    states.push(NfaState { ascii, match_non_ascii, extra_index, next: idx + 1, eps: after_atom })
+                }
+            }
+        }
+        atom_count += 1
+    }
+    if atom_count == 0 { fail Refused { why: "normalize pattern \"$raw\" matches nothing specific" } }
+    states.push(NfaState { ascii: CharMask {}, match_non_ascii: false, extra_index: -1, next: -1, eps: -1 })
+    let accept = states.len() - 1
+    let reach = Vec.filled(states.len(), false)
+    reach[0] = true
+    let first_ascii = CharMask {}
+    let first_non_ascii = false
+    for s in 0..accept {
+        if !reach[s] { continue }
+        first_ascii = mask_or(first_ascii, states[s].ascii)
+        if states[s].match_non_ascii || states[s].extra_index >= 0 { first_non_ascii = true }
+        let e = states[s].eps
+        if e >= 0 { reach[e.to_u64()] = true }
+    }
+    Pattern { anchor_start, anchor_end, states, extras, first_ascii, first_non_ascii }
+}
+
+priv fn parse_char_class(raw: str, start: u64, end: u64, mut extras: Vec<ExtraClass>) -> (CharMask, bool, i64, u64) fails { Refused } {
+    let i = start + 1
+    let negated = false
+    if i < end && raw.byte(i) == '^' {
+        negated = true
+        i += 1
+    }
+    let ascii = CharMask {}
+    let ranges: Vec<(u32, u32)> = []
+    let empty = true
+    while i < end && raw.byte(i) != ']' {
+        empty = false
+        if raw.byte(i) == '\\' && i + 1 < end {
+            let (esc, after_esc) = decode_utf8(raw, i + 1)
+            if esc < 128u32 {
+                match esc.to_u8() {
+                    'd' => mask_range(mut ascii, '0', '9')
+                    'w' => { ascii = mask_or(ascii, mask_word()) }
+                    's' => { ascii = mask_or(ascii, mask_space()) }
+                    'x' => { ascii = mask_or(ascii, mask_hex()) }
+                    other => mask_set(mut ascii, other)
+                }
+            } else {
+                ranges.push((esc, esc))
+            }
+            i = after_esc
+            continue
+        }
+        let (lo, after_lo) = decode_utf8(raw, i)
+        if after_lo + 1 < end && raw.byte(after_lo) == '-' && raw.byte(after_lo + 1) != ']' {
+            let (hi, after_hi) = decode_utf8(raw, after_lo + 1)
+            if lo > hi { fail Refused { why: "invalid range in normalize pattern \"$raw\"" } }
+            if hi < 128u32 {
+                mask_range(mut ascii, lo.to_u8(), hi.to_u8())
+            } else if lo < 128u32 {
+                mask_range(mut ascii, lo.to_u8(), 127u8)
+                ranges.push((128u32, hi))
+            } else {
+                ranges.push((lo, hi))
+            }
+            i = after_hi
+        } else {
+            if lo < 128u32 { mask_set(mut ascii, lo.to_u8()) } else { ranges.push((lo, lo)) }
+            i = after_lo
+        }
+    }
+    if i >= end || raw.byte(i) != ']' || empty { fail Refused { why: "unclosed or empty character class in normalize pattern \"$raw\"" } }
+    let final_ascii = if negated { mask_negate(ascii) } else { ascii }
+    if ranges.is_empty() {
+        return (final_ascii, negated, -1, i + 1)
+    }
+    extras.push(ExtraClass { negated, ranges })
+    (final_ascii, negated, (extras.len() - 1).to_i64(), i + 1)
+}
+
+priv fn parse_quantifier(raw: str, start: u64, end: u64) -> (u64, Option<u64>, u64) fails { Refused } {
+    let close = raw.find_from("}", start + 1) ?? fail Refused { why: "unclosed quantifier in normalize pattern \"$raw\"" }
+    if close >= end { fail Refused { why: "unclosed quantifier in normalize pattern \"$raw\"" } }
+    let body = raw[start + 1..close]
+    let maybe_comma: Option<u64> = try { .Some(body.find(",")?) } catch { std.NotFound { .. } => .None }
+    if maybe_comma is .Some(comma) {
+        let min_s = body[..comma]
+        let max_s = body[comma + 1..]
+        let min = min_s.parse_u64() catch { _ => fail Refused { why: "bad quantifier in normalize pattern \"$raw\"" } }
+        if min > MAX_QUANTIFIER { fail Refused { why: "quantifier in normalize pattern \"$raw\" exceeds $MAX_QUANTIFIER" } }
+        if max_s.is_empty() { return (min, .None, close + 1) }
+        let max = max_s.parse_u64() catch { _ => fail Refused { why: "bad quantifier in normalize pattern \"$raw\"" } }
+        if max < min || max > MAX_QUANTIFIER { fail Refused { why: "bad quantifier range in normalize pattern \"$raw\"" } }
+        (min, .Some(max), close + 1)
+    } else {
+        let exact = body.parse_u64() catch { _ => fail Refused { why: "bad quantifier in normalize pattern \"$raw\"" } }
+        if exact > MAX_QUANTIFIER { fail Refused { why: "quantifier in normalize pattern \"$raw\" exceeds $MAX_QUANTIFIER" } }
+        (exact, .Some(exact), close + 1)
+    }
+}
+
+/// Whether `pat` can match the empty string (epsilon path from state 0 to accept).
+priv fn nfa_matches_empty(pat: Pattern) -> bool {
+    let accept = pat.states.len() - 1
+    let reach = Vec.filled(pat.states.len(), false)
+    reach[0] = true
+    for s in 0..accept {
+        if !reach[s] { continue }
+        let e = pat.states[s].eps
+        if e >= 0 { reach[e.to_u64()] = true }
+    }
+    reach[accept]
+}
+
+/// Replaces all non-overlapping leftmost-longest matches of `pat` in `line` using a single-pass
+/// Thompson NFA with O(1) first-byte skipping when idle.
+priv fn replace_pattern_line(pat: Pattern, line: str, replacement: str) -> str {
+    let n = line.len()
+    let s_len = pat.states.len()
+    let accept = s_len - 1
+    let out = std.text.Builder.new()
+    let cur = Vec.filled(s_len, -1i64)
+    let nxt = Vec.filled(s_len, -1i64)
+    let emitted: u64 = 0
+    let pos: u64 = 0
+    let match_start: i64 = -1
+    let match_end: u64 = 0
+    let any_active = false
+
+    while pos <= n {
+        if !any_active && match_start < 0 {
+            if pat.anchor_start && pos > 0 { break }
+            if !pat.anchor_start {
+                while pos < n {
+                    let b = line.byte(pos)
+                    if b < 128u8 {
+                        if mask_has(pat.first_ascii, b) { break }
+                        pos += 1
+                    } else {
+                        if pat.first_non_ascii { break }
+                        pos = utf8_next(line, pos)
+                    }
+                }
+                if pos == n { break }
+            }
+        }
+        if match_start < 0 && (!pat.anchor_start || pos == 0) {
+            let p_i = pos.to_i64()
+            if cur[0] < 0 || p_i < cur[0] {
+                cur[0] = p_i
+                any_active = true
+            }
+        }
+        if any_active {
+            for s in 0..accept {
+                let st = cur[s]
+                if st < 0 { continue }
+                let e = pat.states[s].eps
+                if e >= 0 {
+                    let ei = e.to_u64()
+                    if cur[ei] < 0 || st < cur[ei] { cur[ei] = st }
+                }
+            }
+        }
+        let acc_start = cur[accept]
+        if acc_start >= 0 && (!pat.anchor_end || pos == n) && pos > acc_start.to_u64() {
+            if match_start < 0 || acc_start < match_start || (acc_start == match_start && pos > match_end) {
+                match_start = acc_start
+                match_end = pos
+            }
+        }
+        let can_extend = false
+        if pos < n && any_active {
+            for s in 0..accept {
+                let st = cur[s]
+                if st >= 0 && (match_start < 0 || st <= match_start) {
+                    can_extend = true
+                    break
+                }
+            }
+        }
+        if match_start >= 0 && !can_extend {
+            let ms = match_start.to_u64()
+            if ms > emitted { out.push_str(line[emitted..ms]) }
+            out.push_str(replacement)
+            emitted = match_end
+            match_start = -1
+            match_end = 0
+            for s in 0..s_len { cur[s] = -1 }
+            any_active = false
+            if pat.anchor_start { break }
+            pos = emitted
+            continue
+        }
+        if pos == n { break }
+        let (cp, next_pos) = decode_utf8(line, pos)
+        let next_any = false
+        for s in 0..accept {
+            let st = cur[s]
+            if st < 0 { continue }
+            if match_start >= 0 && st > match_start { continue }
+            if state_matches_cp(pat, s, cp) {
+                let target = pat.states[s].next.to_u64()
+                if nxt[target] < 0 || st < nxt[target] { nxt[target] = st }
+                next_any = true
+            }
+        }
+        for s in 0..s_len {
+            cur[s] = nxt[s]
+            nxt[s] = -1
+        }
+        any_active = next_any
+        pos = next_pos
+    }
+    if emitted < n { out.push_str(line[emitted..]) }
+    out.to_str()
+}
+
+/// Refuses patterns that match empty text or wipe out arbitrary plain text.
+priv fn check_pattern_specificity(raw: str, pat: Pattern) fails { Refused } {
+    if nfa_matches_empty(pat) {
+        fail Refused { why: "normalize pattern \"$raw\" is overly broad (matches empty text)" }
+    }
+    for probe in ["hello world", "alpha beta gamma", "status=ok id=abc"] {
+        let after = replace_pattern_line(pat, probe, "")
+        if !has_non_space(after) {
+            fail Refused { why: "normalize pattern \"$raw\" is overly broad (masks arbitrary text)" }
+        }
+    }
+}
+
+priv fn has_non_space(text: str) -> bool {
+    for i in 0..text.len() {
+        if !std.text.is_ascii_space(text.byte(i)) { return true }
+    }
+    false
+}
+
+/// Applies filters to an Answer and reports the first part (if any) whose non-empty content was
+/// completely masked away.
+priv fn apply_filters(ans: Answer, filters: [CompiledFilter]) -> (Answer, Option<u64>) {
+    if filters.is_empty() { return (ans.clone(), .None) }
+    let parts = ans.parts.clone()
+    let masked: Option<u64> = .None
+    for p in 1..PARTS.len() {
+        let raw = parts[p].clone()
+        let cur = raw.clone()
+        let tokens: Vec<str> = []
+        for f in filters {
+            if f.part != 0 && f.part != p { continue }
+            cur = apply_one_filter(cur, f)
+            if !f.replace.is_empty() && !tokens.contains(f.replace) { tokens.push(f.replace.clone()) }
+        }
+        if masked is .None && has_non_space(raw) && cur != raw {
+            let stripped = cur.clone()
+            for tok in tokens { stripped = stripped.replace(tok, "") }
+            if !has_non_space(stripped) { masked = .Some(p) }
+        }
+        parts[p] = cur
+    }
+    (Answer { parts, is_killed: ans.is_killed, is_timed_out: ans.is_timed_out }, masked)
+}
+
+priv fn apply_one_filter(text: str, f: CompiledFilter) -> str {
+    let lines = text.split("\n")
+    let out: Vec<str> = []
+    out.reserve(lines.len())
+    for line in lines {
+        if f.prefix is .Some(prefix) {
+            out.push(if line.starts_with(prefix) { f.replace.clone() } else { line.clone() })
+        } else if f.pattern is .Some(pat) {
+            out.push(replace_pattern_line(pat, line, f.replace))
+        } else {
+            out.push(line.clone())
+        }
+    }
+    std.text.join(out, "\n")
 }
 
 /// A case's files have to be a folder whose links stay in it: a program that writes through a link to
@@ -170,69 +892,278 @@ priv fn copy_folder(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoE
     }
 }
 
-/// Three answers for each case: the old program's, the old one's again and the new one's.
-priv fn run_all(port: Port, root: str) -> Vec<Answer> needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+/// Three answers for each case (old, old again, new), plus a fourth for `cheat` when self-check is on.
+priv fn run_all(port: Port, root: str, options: CompareOptions) -> Vec<Answer> needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
     let t = std.r#test.TempDir.with_prefix("compare-port")?
     defer t.close_quiet()
     // A program says where it is by the real path.
     let base = std.sys.Fs.resolve(t.path())?
-    let commands: Vec<std.sys.Command> = []
-    let before: Vec<Vec<str>> = []
+    let has_cheat = port.cheat is .Some(_) || options.self_check
+    let cheat_cmd: Vec<str> = port.cheat.clone() ?? ["sh", "-c", "exit 0"]
+    let stride: u64 = if has_cheat { 4 } else { 3 }
+    let total = port.cases.len() * stride
+
+    let answers: Vec<Answer> = []
+    answers.reserve(total)
+    for _ in 0..total { answers.push(Answer { parts: ["", "", "", ""], is_killed: false, is_timed_out: false }) }
+
+    // Batch single-command cases in parallel; run stateful `steps` and `turns` cases per slot.
+    let batch_cmds: Vec<std.sys.Command> = []
+    let batch_slots: Vec<u64> = []
+    let batch_places: Vec<str> = []
+    let batch_before: Vec<Vec<str>> = []
+    let slot_id: u64 = 0
+
     for c in port.cases {
-        for run in 0..3 {
-            let place = std.path.join(base, "${commands.len()}")
+        for run in 0..stride {
+            let words = if run < 2 { port.old } else if run == 2 { port.new } else { cheat_cmd }
+            let place = std.path.join(base, "$slot_id")
             let work = std.path.join(place, "work")
             std.sys.Fs.make_dir_all(work)?
             if c.files is .Some(files) { copy_folder(std.path.join(root, files), work)? }
-            before.push(snapshot(work, "")?)
-            commands.push(command_for(c, if run < 2 { port.old } else { port.new }, root, place)?)
+            let before = snapshot(work, "")?
+            if !c.steps.is_empty() {
+                answers[slot_id] = run_steps(c.steps, words, root, place, before, options.timeout_s)?
+            } else if !c.turns.is_empty() {
+                answers[slot_id] = run_turns(c, words, root, place, before, options.timeout_s)?
+            } else {
+                batch_cmds.push(command_for(c.args, c.stdin, words, root, place, options.timeout_s)?)
+                batch_slots.push(slot_id)
+                batch_places.push(place)
+                batch_before.push(before)
+            }
+            slot_id += 1
         }
     }
-    let ends = std.sys.run_batch(commands, WIDTH)?
-    let answers: Vec<Answer> = []
-    for i in 0..ends.len() { answers.push(answer(ends[i], std.path.join(base, "$i"), before[i])?) }
+    if !batch_cmds.is_empty() {
+        let ends = std.sys.run_batch(batch_cmds, WIDTH)?
+        for k in 0..ends.len() {
+            answers[batch_slots[k]] = answer(ends[k], batch_places[k], batch_before[k])?
+        }
+    }
     answers
 }
 
-/// The run of a case. What it prints goes to files, where each byte stays what it is.
-priv fn command_for(c: Case, words: [str], root: str, place: str) -> std.sys.Command needs { std.sys.Fs } fails { std.sys.IoError } {
+/// Runs a multi-step sequence of commands sequentially inside one shared workspace.
+priv fn run_steps(steps: [Step], words: [str], root: str, place: str, before: Vec<str>, timeout_s: u64) -> Answer needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let work = std.path.join(place, "work")
+    let exits: Vec<str> = []
+    let outs: Vec<str> = []
+    let errs: Vec<str> = []
+    let is_killed = false
+    let is_timed_out = false
+    for s in 0..steps.len() {
+        let step_place = std.path.join(place, "step_$s")
+        std.sys.Fs.make_dir_all(step_place)?
+        let cmd = command_for_work(steps[s].args, steps[s].stdin, words, root, step_place, work, timeout_s)?
+        let end = match (try std.sys.Process.run_status(cmd)) {
+            .Ok(out) => out
+            .Err(std.sys.IoError { kind: .TimedOut, .. }) => {
+                exits.push("[step ${s + 1}] timed out")
+                is_timed_out = true
+                break
+            }
+            .Err(err) => fail err
+        }
+        let code = exit_text(end.status)
+        let stdout = read_exact(std.path.join(step_place, "stdout"))?.replace(work, "$$PWD")
+        let stderr = read_exact(std.path.join(step_place, "stderr"))?.replace(work, "$$PWD")
+        exits.push("[step ${s + 1}] $code")
+        if !stdout.is_empty() { outs.push("[step ${s + 1}]\n$stdout") }
+        if !stderr.is_empty() { errs.push("[step ${s + 1}]\n$stderr") }
+        if end.timed_out {
+            is_timed_out = true
+            break
+        }
+        if !(end.status is .Code(_)) {
+            is_killed = true
+            break
+        }
+    }
+    let changes = workspace_changes(work, before)?
+    Answer {
+        parts: [std.text.join(exits, "\n"), std.text.join(outs, "\n"), std.text.join(errs, "\n"), changes],
+        is_killed,
+        is_timed_out,
+    }
+}
+
+/// Spawns one persistent process and exchanges line-delimited turns over stdin/stdout.
+priv fn run_turns(c: Case, words: [str], root: str, place: str, before: Vec<str>, timeout_s: u64) -> Answer needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let work = std.path.join(place, "work")
     let all = [word.replace("$$ROOT", root) for word in words]
     for arg in c.args { all.push(arg.replace("$$ROOT", root)) }
+    let cmd = std.sys.command(all[0])
+    cmd.args = all[1..].to_vec()
+    cmd.cwd = work.clone()
+    cmd.timeout_ns = timeout_s * 1_000_000_000
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions {
+        stdin: .Pipe, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true,
+    })?
+    let pending = std.bytes.Bytes.new()
+    let err_buf = std.bytes.Bytes.new()
+    let cursor: u64 = 0
+    let turn_lines: Vec<str> = []
+    let timed_out = false
+    let broken = false
+    let limit_ns = timeout_s * 1_000_000_000
+
+    for t in 0..c.turns.len() {
+        let send = "${c.turns[t]}\n"
+        match (try child.write_all(std.bytes.of_str(send))) {
+            .Ok(_) => {}
+            .Err(std.sys.IoError { kind: .TimedOut, .. }) => {
+                timed_out = true
+                break
+            }
+            .Err(_) => {
+                broken = true
+                break
+            }
+        }
+        let line_end: Option<u64> = .None
+        while true {
+            match (try child.read_stderr_within(mut err_buf, 0)) {
+                .Ok(_) => {}
+                .Err(std.sys.IoError { kind: .TimedOut, .. }) => {}
+                .Err(std.sys.IoError { kind: .WouldBlock, .. }) => {}
+                .Err(_) => {
+                    broken = true
+                    break
+                }
+            }
+            for pos in cursor..pending.len() {
+                if pending.byte(pos) == '\n' {
+                    line_end = .Some(pos)
+                    break
+                }
+            }
+            if line_end is .Some(_) { break }
+            match (try child.read_stdout_within(mut pending, limit_ns)) {
+                .Ok(0) => break
+                .Ok(_) => {}
+                .Err(std.sys.IoError { kind: .TimedOut, .. }) => {
+                    timed_out = true
+                    break
+                }
+                .Err(_) => {
+                    broken = true
+                    break
+                }
+            }
+        }
+        if timed_out || broken { break }
+        if line_end is .Some(pos) {
+            let stop = if pos > cursor && pending.byte(pos - 1) == '\r' { pos - 1 } else { pos }
+            let slice: Vec<u8> = []
+            slice.reserve(stop - cursor)
+            for k in cursor..stop { slice.push(pending.byte(k)) }
+            let reply = decode_exact(slice).replace(work, "$$PWD")
+            turn_lines.push("[turn ${t + 1}] $reply")
+            cursor = pos + 1
+        } else {
+            let slice: Vec<u8> = []
+            slice.reserve(pending.len() - cursor)
+            for k in cursor..pending.len() { slice.push(pending.byte(k)) }
+            let reply = decode_exact(slice).replace(work, "$$PWD")
+            turn_lines.push("[turn ${t + 1}] (eof) $reply")
+            cursor = pending.len()
+            break
+        }
+    }
+
+    let exit_str = ""
+    let is_killed = false
+    if timed_out {
+        std.sys.IoChild.abort(move child)
+        exit_str = "timed out"
+    } else {
+        child.close_stdin()
+        while (try child.read_stdout_within(mut pending, limit_ns)) is .Ok(n) && n > 0 {}
+        while (try child.read_stderr_within(mut err_buf, limit_ns)) is .Ok(n) && n > 0 {}
+        let exit_res = try std.sys.IoChild.close_exit(move child)
+        match exit_res {
+            .Ok(status) => {
+                exit_str = exit_text(status)
+                is_killed = !(status is .Code(_))
+            }
+            .Err(std.sys.IoError { kind: .TimedOut, .. }) => {
+                timed_out = true
+                exit_str = "timed out"
+            }
+            .Err(_) => { exit_str = "unknown" }
+        }
+    }
+    if cursor < pending.len() {
+        let rest: Vec<u8> = []
+        rest.reserve(pending.len() - cursor)
+        for k in cursor..pending.len() { rest.push(pending.byte(k)) }
+        turn_lines.push(decode_exact(rest).replace(work, "$$PWD"))
+    }
+    let err_vec: Vec<u8> = []
+    err_vec.reserve(err_buf.len())
+    for k in 0..err_buf.len() { err_vec.push(err_buf.byte(k)) }
+    let stderr = decode_exact(err_vec).replace(work, "$$PWD")
+    let changes = workspace_changes(work, before)?
+    Answer {
+        parts: [exit_str, std.text.join(turn_lines, "\n"), stderr, changes],
+        is_killed,
+        is_timed_out: timed_out,
+    }
+}
+
+/// The run of a single-command case. What it prints goes to files, where each byte stays what it is.
+priv fn command_for(args: [str], stdin: str, words: [str], root: str, place: str, timeout_s: u64) -> std.sys.Command needs { std.sys.Fs } fails { std.sys.IoError } {
+    command_for_work(args, stdin, words, root, place, std.path.join(place, "work"), timeout_s)?
+}
+
+priv fn command_for_work(args: [str], stdin: str, words: [str], root: str, io_dir: str, work: str, timeout_s: u64) -> std.sys.Command needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all = [word.replace("$$ROOT", root) for word in words]
+    for arg in args { all.push(arg.replace("$$ROOT", root)) }
     let command = std.sys.command(all[0])
     command.args = all[1..].to_vec()
-    if !c.stdin.is_empty() {
+    if !stdin.is_empty() {
         // A batch gives a program no input, so a shell opens it.
-        let input = std.path.join(place, "stdin")
-        std.sys.Fs.write(input, std.bytes.of_str(c.stdin))?
+        let input = std.path.join(io_dir, "stdin")
+        std.sys.Fs.write(input, std.bytes.of_str(stdin))?
         command = std.sys.command("sh")
         command.args = ["-c", "exec \"$$@\" <\"$$0\"", input]
         command.args.append_move(move all)
     }
-    command.cwd = std.path.join(place, "work")
-    command.stdout = .File { path: std.path.join(place, "stdout") }
-    command.stderr = .File { path: std.path.join(place, "stderr") }
-    command.timeout_ns = TIME_LIMIT_S * 1_000_000_000
+    command.cwd = work.clone()
+    command.stdout = .File { path: std.path.join(io_dir, "stdout") }
+    command.stderr = .File { path: std.path.join(io_dir, "stderr") }
+    command.timeout_ns = timeout_s * 1_000_000_000
     command
 }
 
-priv fn answer(end: std.sys.Output, place: str, before: Vec<str>) -> Answer needs { std.sys.Fs } fails { std.sys.IoError } {
-    let work = std.path.join(place, "work")
-    let exit = match end.status {
+priv fn exit_text(status: std.sys.Exit) -> str {
+    match status {
         .Code { code } => "$code"
         .Signal { number } => "killed by signal $number"
         .Unknown => "unknown"
     }
-    // Each run has its own folder, and a program that prints or saves it says the same.
-    let stdout = read_exact(std.path.join(place, "stdout"))?.replace(work, "$$PWD")
-    let stderr = read_exact(std.path.join(place, "stderr"))?.replace(work, "$$PWD")
+}
+
+priv fn workspace_changes(work: str, before: Vec<str>) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     let after = [line.replace(work, "$$PWD") for line in snapshot(work, "")?]
     let changes = [line.clone() for line in after if !before.contains(line)]
     for line in before {
         let name = entry_name(line)
         if !after.any({ a => entry_name(a) == name }) { changes.push("$name is gone") }
     }
+    std.text.join(changes, "\n")
+}
+
+priv fn answer(end: std.sys.Output, place: str, before: Vec<str>) -> Answer needs { std.sys.Fs } fails { std.sys.IoError } {
+    let work = std.path.join(place, "work")
+    let exit = exit_text(end.status)
+    // Each run has its own folder, and a program that prints or saves it says the same.
+    let stdout = read_exact(std.path.join(place, "stdout"))?.replace(work, "$$PWD")
+    let stderr = read_exact(std.path.join(place, "stderr"))?.replace(work, "$$PWD")
+    let changes = workspace_changes(work, before)?
     Answer {
-        parts: [exit, stdout, stderr, std.text.join(changes, "\n")],
+        parts: [exit, stdout, stderr, changes],
         is_killed: !(end.status is .Code(_)),
         is_timed_out: end.timed_out,
     }
@@ -242,6 +1173,13 @@ priv fn answer(end: std.sys.Output, place: str, before: Vec<str>) -> Answer need
 /// same as a text.
 priv fn read_exact(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     let bytes = std.sys.Fs.read(path)?
+    let vec: Vec<u8> = []
+    vec.reserve(bytes.len())
+    for b in bytes { vec.push(b) }
+    decode_exact(vec)
+}
+
+priv fn decode_exact(bytes: [u8]) -> str {
     let text = ""
     try { std.text.push_utf8(mut text, bytes)? } catch {
         Malformed { .. } => {
@@ -285,9 +1223,9 @@ priv fn snapshot(folder: str, prefix: str) -> Vec<str> needs { std.sys.Fs } fail
 priv fn entry_name(line: str) -> str { line.split("\0")[0].clone() }
 
 /// Everything that is wrong with a case.
-priv fn judge(c: Case, old: Answer, again: Answer, now: Answer) -> Vec<str> {
-    if old.is_timed_out || again.is_timed_out { return ["the old program ran for $TIME_LIMIT_S seconds and was stopped"] }
-    if now.is_timed_out { return ["the new program ran for $TIME_LIMIT_S seconds and was stopped"] }
+priv fn judge(c: Case, old: Answer, again: Answer, now: Answer, timeout_s: u64) -> Vec<str> {
+    if old.is_timed_out || again.is_timed_out { return ["the old program ran for $timeout_s seconds and was stopped"] }
+    if now.is_timed_out { return ["the new program ran for $timeout_s seconds and was stopped"] }
     // No reason covers a crash.
     if now.is_killed && now.parts[0] != old.parts[0] { return ["the new program was ${now.parts[0]}"] }
     for part in 0..PARTS.len() {
@@ -307,9 +1245,18 @@ priv fn judge(c: Case, old: Answer, again: Answer, now: Answer) -> Vec<str> {
     problems
 }
 
+priv fn exited_zero(exit: str) -> bool {
+    if exit == "0" { return true }
+    if !exit.starts_with("[step ") { return false }
+    for line in exit.lines() {
+        if !line.ends_with("] 0") { return false }
+    }
+    true
+}
+
 priv fn judge_refusal(words: str, old: Answer, now: Answer) -> Vec<str> {
     if old.parts == now.parts { return ["works now, so drop its refused"] }
-    let is_refused = now.parts[0] != "0" && now.parts[1].is_empty() && now.parts[2].contains(words) && now.parts[3].is_empty()
+    let is_refused = !exited_zero(now.parts[0]) && now.parts[1].is_empty() && now.parts[2].contains(words) && now.parts[3].is_empty()
     if is_refused { return [] }
     ["has to refuse this: an exit code that isn't 0, nothing on stdout, \"$words\" on stderr and no file changed. It exits ${now.parts[0]}, and stderr is ${quote(now.parts[2])}"]
 }

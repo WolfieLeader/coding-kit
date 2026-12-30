@@ -7,9 +7,14 @@ import {
   getObjectProperty,
   getPropertyName,
   getStringValue,
+  importedName,
+  invocationOf,
   isAstNode,
   isDrizzleSource,
+  nameOf,
   resolveConstExpr,
+  resolveStaticString,
+  splitWords,
   unwrapExpression,
   type AstNode,
   type RuleContext,
@@ -189,7 +194,99 @@ function letsInputIn(text: string): boolean {
   return !NEVER_BINDS.test(text) && (hasOpenPartInQuotes(text) || VALUE_POSITION.test(text));
 }
 
+/** The file or the folder of a schema: `./db/schema.ts`, `@acme/db`, `../tables/users.ts`. */
+const SCHEMA_SOURCE = /(?:^|[/@_.-])(?:database|db|drizzle|entities|models?|schemas?|tables?)(?:[/_.-]|$)/i;
+/** A name for what a visitor sent, or for the visitor. A schema has a `session` table too, and a query then takes it. */
+const REQUEST_NAME = /^(?:body|c|ctx|input|params|query|req|request|session|user)$/i;
+/** `pgTable("users", …)` and `pgTable.withRLS("users", …)` of Drizzle. */
+const MAKES_TABLE = /^(?:(?:cockroach|gel|mssql|mysql|pg|singlestore|sqlite)Table|table)(?:\.withRLS)?$/;
+const DATABASE_WORDS = new Set(["database", "db", "drizzle", "orm", "transaction", "trx", "tx"]);
+
+/** `db`, `this.db`, `getDb()`, `db.with(old)`, and `client` after `const client = drizzle(url)`. */
+function isDatabase(node: AstNode | null | undefined, context: RuleContext): boolean {
+  let part = unwrapExpression(node);
+  while (part !== undefined) {
+    const made = resolveConstExpr(part, context);
+    const names = [nameOf(part), nameOf(part.callee), nameOf(made?.callee)];
+    if (names.some((name) => splitWords(name ?? "").some((word) => DATABASE_WORDS.has(word)))) return true;
+    part = unwrapExpression(part.type === "CallExpression" ? part.callee : part.object);
+  }
+  return false;
+}
+
+/** Whether the code gives this table to a query: `db.insert(users)`, and `users` in `.from(users)` and `.leftJoin(users, …)`. */
+function isQueried(table: AstNode, context: RuleContext): boolean {
+  const { parent: call } = table;
+  if (call?.type !== "CallExpression" || call.arguments?.[0] !== table) return false;
+  const callee = unwrapExpression(call.callee);
+  const method = getMemberPropertyName(callee) ?? "";
+  // `Array.from(session)` and `path.join(session)` have no call before them.
+  if (/^from$|^\w*[jJ]oin$/.test(method)) return unwrapExpression(callee?.object)?.type === "CallExpression";
+  const next = getMemberPropertyName(call.parent);
+  // `cache.delete(session)` is no query, and `client.insert(users).values(…)` is one.
+  const isBuilder = (method === "insert" && next === "values") || (method === "update" && next === "set");
+  return isBuilder || (/^(?:delete|insert|into|update)$/.test(method) && isDatabase(callee?.object, context));
+}
+
+/** Whether a name comes from an import, and isn't what a visitor sent: `TABLES.users`. */
+function isImportedName(node: AstNode | null | undefined, context: RuleContext): boolean {
+  const target = unwrapExpression(node);
+  const root = target?.type === "MemberExpression" ? unwrapExpression(target.object) : target;
+  if (root?.type !== "Identifier" || REQUEST_NAME.test(getIdentifierName(root) ?? "")) return false;
+  return findVariable(root, context)?.defs?.[0]?.node?.type.startsWith("Import") === true;
+}
+
+/** Whether a call makes a table with a name that the code writes. `table(req.body)` can be a function that reads input. */
+function makesTable(call: AstNode, context: RuleContext): boolean {
+  const [given] = call.arguments ?? [];
+  if (resolveStaticString(given, context) === undefined && !isImportedName(given, context)) return false;
+  const callee = unwrapExpression(call.callee);
+  const { from = "", name = "" } = importedName(callee, context) ?? {};
+  if (isDrizzleSource(from)) return MAKES_TABLE.test(name);
+  // Another file hands the maker on: `pgTable`, `createTable` of `./schema/table.ts`, and `authSchema.table(…)`.
+  const isMaker = /^(?!table$)\w*[tT]able(?:\.withRLS)?$/.test(name);
+  if (isMaker && (MAKES_TABLE.test(name) || SCHEMA_SOURCE.test(from))) return true;
+  if (/[sS]chema\.table$/.test(name)) return true;
+  // `const createTable = pgTableCreator((name) => `app_${name}`)`, and `pgSchema("auth").table("users", …)`.
+  const maker = resolveConstExpr(callee?.type === "MemberExpression" ? callee.object : callee, context);
+  const wanted = callee?.type === "MemberExpression" ? /Schema$/ : /TableCreator$/;
+  const { from: source = "", name: made = "" } = importedName(maker?.callee, context) ?? {};
+  return isDrizzleSource(source) && wanted.test(made);
+}
+
+/** `users` and `schema.users`: a table of this file, or an import that is one by its path or by its use. */
+function isTable(table: AstNode | undefined, context: RuleContext): boolean {
+  const isMember = table?.type === "MemberExpression";
+  const root = isMember ? unwrapExpression(table.object) : table;
+  const variable = root?.type === "Identifier" ? findVariable(root, context) : undefined;
+  const declared = variable?.defs?.[0]?.node;
+  if (declared?.type === "VariableDeclarator") {
+    const made = isMember ? undefined : resolveConstExpr(root, context);
+    if (made?.type !== "CallExpression") return false;
+    if (makesTable(made, context)) return true;
+    // `const users = makeUsers()` is a table when a query writes to it.
+    const isMade = isImportedName(made.callee, context) && !made.arguments?.length;
+    return isMade && (variable?.references ?? []).some(({ identifier }) => isQueried(identifier, context));
+  }
+  if (declared?.type.startsWith("Import") !== true) return false;
+  const name = isMember ? getMemberPropertyName(table) : undefined;
+  const isVisitor = [getIdentifierName(root), name].some((part) => REQUEST_NAME.test(part ?? ""));
+  if (!isVisitor && SCHEMA_SOURCE.test(getStringValue(declared.parent?.source) ?? "")) return true;
+  return (variable?.references ?? []).some(({ identifier }) => {
+    const { parent } = identifier;
+    const used = isMember && getMemberPropertyName(parent) === name ? parent : isMember ? undefined : identifier;
+    return used != null && isQueried(used, context);
+  });
+}
+
+/** `users.lastLogin.name`: Drizzle's name of a column, which the schema writes. `req.body.user.name` is a visitor's. */
+function isColumnName(node: AstNode, context: RuleContext): boolean {
+  const column = getMemberPropertyName(node) === "name" ? unwrapExpression(node.object) : undefined;
+  return column?.type === "MemberExpression" && isTable(unwrapExpression(column.object), context);
+}
+
 function originMark(node: AstNode, context: RuleContext): string {
+  if (isColumnName(node, context)) return " fixed ";
   const origin = originOf(node, context, "sql");
   return origin === "fixed" ? " fixed " : origin === "unknown" ? OPEN : ANY_TEXT;
 }
@@ -221,6 +318,15 @@ function joinedText(
   const lines = method === "join" ? resolveConstExpr(callee?.object, context) : undefined;
   if (lines?.type !== "ArrayExpression") return undefined;
   return [...(lines.elements ?? []).map(part), mark(call, context)].join(" ");
+}
+
+/**
+ * True when any part of the text is open. `sql.raw(…)` and `sql.identifier(…)` bind nothing, so whatever gets into them
+ * is SQL, and the code has to show that it is one of its own.
+ */
+function isOpenText(node: AstNode, context: RuleContext): boolean {
+  const text = builtText(node, context);
+  return text.includes(OPEN) || text.includes(ANY_TEXT);
 }
 
 /**
@@ -415,20 +521,22 @@ export const noRawSqlSinks: RuleModule = {
     let usesDrizzle = false;
     let usesPgDriver = false;
 
-    const isRawSqlCall = (call: AstNode): boolean => {
-      const callee = unwrapExpression(call.callee);
+    /** `raw` and `identifier` for `sql.raw`, `d.sql.identifier` and an alias of either, and `unsafe` for any `x.unsafe`. */
+    const builderOf = (callee: AstNode | undefined): "raw" | "identifier" | "unsafe" | undefined => {
       if (callee?.type === "Identifier") {
-        const name = getIdentifierName(callee);
-        return name !== undefined && sqlRawAliases.has(name);
+        const name = getIdentifierName(callee) ?? "";
+        return sqlRawAliases.has(name) ? "raw" : sqlIdentifierAliases.has(name) ? "identifier" : undefined;
       }
-      if (callee?.type !== "MemberExpression") return false;
       const method = getMemberPropertyName(callee);
-      if (method === "raw") {
-        const obj = unwrapExpression(callee.object);
-        const receiver = obj?.type === "MemberExpression" ? getMemberPropertyName(obj) : getIdentifierName(obj);
-        return receiver !== undefined && sqlObjectAliases.has(receiver);
+      if (method === "raw" || method === "identifier") {
+        return sqlObjectAliases.has(nameOf(callee?.object) ?? "") ? method : undefined;
       }
-      return method === "unsafe";
+      return method === "unsafe" ? method : undefined;
+    };
+
+    const isRawCall = (call: AstNode): boolean => {
+      const builder = builderOf(unwrapExpression(call.callee));
+      return builder === "raw" || builder === "unsafe";
     };
 
     /** `db.query(…)`, and `run(…)` after `const run = db.query`. */
@@ -506,7 +614,10 @@ export const noRawSqlSinks: RuleModule = {
 
         // Track `const s = sql;`
         const initName = getIdentifierName(init);
-        if (initName !== undefined && sqlObjectAliases.has(initName)) {
+        // Track `const { raw } = d.sql;` as well.
+        const isSqlMember = node.id?.type === "ObjectPattern" && init.type === "MemberExpression";
+        const objectName = isSqlMember ? getMemberPropertyName(init) : initName;
+        if (objectName !== undefined && sqlObjectAliases.has(objectName)) {
           const local = getIdentifierName(node.id);
           if (local !== undefined) {
             sqlObjectAliases.add(local);
@@ -546,38 +657,26 @@ export const noRawSqlSinks: RuleModule = {
         const firstArg = node.arguments?.[0];
         if (firstArg === undefined) return;
 
-        if (isRawSqlCall(node)) {
-          if (letsInputIn(builtText(firstArg, context))) {
-            context.report({ node, messageId: "dynamicRawSql" });
-          }
+        // `sql.raw(text)`, `sql.raw.call(sql, text)` and `Reflect.apply(sql.raw, sql, [text])`.
+        const invoked = invocationOf(node, context);
+        const builder = builderOf(invoked.callee);
+        if (builder !== undefined) {
+          const [text] = invoked.args;
+          if (text === undefined) return;
+          const isOpen = builder === "unsafe" ? letsInputIn(builtText(text, context)) : isOpenText(text, context);
+          if (!isOpen) return;
+          reported.add(unwrapExpression(text) ?? text);
+          context.report({ node, messageId: builder === "identifier" ? "dynamicIdentifier" : "dynamicRawSql" });
           return;
         }
 
         const callee = unwrapExpression(node.callee);
         if (callee?.type === "Identifier") {
-          const calleeName = getIdentifierName(callee);
-          if (calleeName !== undefined && sqlIdentifierAliases.has(calleeName)) {
-            if (letsInputIn(builtText(firstArg, context))) {
-              context.report({ node, messageId: "dynamicIdentifier" });
-            }
-            return;
-          }
           if (isQuerySinkCall(node)) checkInterpolatedArg(firstArg);
           return;
         }
         if (callee?.type !== "MemberExpression") return;
         const method = getMemberPropertyName(callee);
-        const calleeObj = unwrapExpression(callee.object);
-        const objName =
-          calleeObj?.type === "MemberExpression" ? getMemberPropertyName(calleeObj) : getIdentifierName(calleeObj);
-
-        if (method === "identifier" && objName !== undefined && sqlObjectAliases.has(objName)) {
-          if (letsInputIn(builtText(firstArg, context))) {
-            context.report({ node, messageId: "dynamicIdentifier" });
-          }
-          return;
-        }
-
         const resolvedFirst = resolveConstExpr(firstArg, context) ?? firstArg;
         if (usesDrizzle && method === "execute" && isRawExecuteArgument(resolvedFirst, sqlTags)) {
           context.report({ node, messageId: "rawExecute" });
@@ -609,7 +708,7 @@ export const noRawSqlSinks: RuleModule = {
           return;
         }
 
-        if (parent?.type === "CallExpression" && parent.arguments?.[0] === node && isRawSqlCall(parent)) {
+        if (parent?.type === "CallExpression" && parent.arguments?.[0] === node && isRawCall(parent)) {
           return;
         }
 

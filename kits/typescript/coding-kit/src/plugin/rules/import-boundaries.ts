@@ -3,7 +3,9 @@ import { posix } from "node:path";
 import {
   boundaryPaths,
   getIdentifierName,
-  getStringValue,
+  isGlobalOrBareIdentifier,
+  isShadowedIdentifier,
+  onModuleNames,
   unwrapExpression,
   type AstNode,
   type RuleModule,
@@ -20,6 +22,8 @@ export interface ImportBoundaryPolicy {
   readonly scopeFiles?: readonly string[];
   readonly scopeExcludeFiles?: readonly string[];
   readonly patterns: readonly ImportBoundaryPattern[];
+  /** Report `new Date()`, which reads the clock. `new Date(iso)` reads what it is given. */
+  readonly banNow?: boolean;
 }
 
 interface ImportBoundariesOptions {
@@ -275,6 +279,15 @@ export function unsupportedPatternSyntax(source: string): string | undefined {
   return depth === 0 ? undefined : "an unclosed `(`";
 }
 
+const compiled = new Map<string, CompiledNfa>();
+
+/** Every file asks for the same few patterns. */
+function compiledPattern(source: string): CompiledNfa {
+  const nfa = compiled.get(source) ?? compileLinearPattern(source);
+  compiled.set(source, nfa);
+  return nfa;
+}
+
 export function testLinearPattern(pattern: string, input: string): boolean {
   return runCompiledNfa(compileLinearPattern(pattern), input);
 }
@@ -307,7 +320,7 @@ function runCompiledNfa(nfa: CompiledNfa, input: string): boolean {
 // ---------------------------------------------------------------------------
 
 function matchesAny(paths: readonly string[], globs: readonly string[] | undefined): boolean {
-  return globs?.some((glob) => paths.some((path) => posix.matchesGlob(path, glob))) === true;
+  return globs?.some((glob) => paths.some((path) => posix.matchesGlob(path, glob.replace(/^\.\//, "")))) === true;
 }
 
 function policyMatchesFile(policy: ImportBoundaryPolicy, paths: readonly string[]): boolean {
@@ -325,6 +338,7 @@ export const importBoundaries: RuleModule = {
         "Enforce additive architectural import boundaries across overlapping file sets (used by `domainPurity()`, `coreOnlyImports()`, and `boundaries()` without clobbering `eslint/no-restricted-imports`).",
     },
     messages: {
+      now: "`{{text}}` reads the clock, so the same input gives another answer later. Take the time as an argument.",
       restricted: "Import `{{specifier}}` is disallowed here: {{message}}",
     },
     schema: [
@@ -340,6 +354,7 @@ export const importBoundaries: RuleModule = {
                 excludeFiles: { type: "array", items: { type: "string" } },
                 scopeFiles: { type: "array", items: { type: "string" } },
                 scopeExcludeFiles: { type: "array", items: { type: "string" } },
+                banNow: { type: "boolean" },
                 patterns: {
                   type: "array",
                   items: {
@@ -368,15 +383,12 @@ export const importBoundaries: RuleModule = {
     if (allPolicies.length === 0) return {};
 
     const paths = boundaryPaths(context);
-    const activePatterns: { readonly nfa: CompiledNfa; readonly message: string }[] = [];
-    for (const policy of allPolicies) {
-      if (policyMatchesFile(policy, paths)) {
-        for (const p of policy.patterns) {
-          activePatterns.push({ nfa: compileLinearPattern(p.regex), message: p.message });
-        }
-      }
-    }
-    if (activePatterns.length === 0) return {};
+    const policies = allPolicies.filter((policy) => policyMatchesFile(policy, paths));
+    if (policies.length === 0) return {};
+    const activePatterns = policies.flatMap(({ patterns }) =>
+      patterns.map(({ regex, message }) => ({ nfa: compiledPattern(regex), message })),
+    );
+    const bansNow = policies.some(({ banNow }) => banNow === true);
 
     const checkSpecifier = (node: AstNode, specifier: string | undefined): void => {
       if (specifier === undefined) return;
@@ -392,27 +404,21 @@ export const importBoundaries: RuleModule = {
       }
     };
 
+    /** `new Date()`, and `Date()`, which gives the same as text. */
+    const checkNow = (node: AstNode): void => {
+      if (!bansNow || (node.arguments ?? []).length > 0 || !isGlobalOrBareIdentifier(node.callee, "Date")) return;
+      const isOwn = getIdentifierName(unwrapExpression(node.callee)) !== undefined;
+      if (isOwn && isShadowedIdentifier(context, node, "Date")) return;
+      context.report({ node, messageId: "now", data: { text: context.sourceCode.getText(node) } });
+    };
+
+    const visitor = onModuleNames(context, checkSpecifier);
     return {
-      ImportDeclaration(node) {
-        checkSpecifier(node, getStringValue(node.source));
-      },
-      ExportNamedDeclaration(node) {
-        if (node.source !== null && node.source !== undefined) {
-          checkSpecifier(node, getStringValue(node.source));
-        }
-      },
-      ExportAllDeclaration(node) {
-        checkSpecifier(node, getStringValue(node.source));
-      },
-      ImportExpression(node) {
-        checkSpecifier(node, getStringValue(node.source));
-      },
+      ...visitor,
+      NewExpression: checkNow,
       CallExpression(node) {
-        if (getIdentifierName(unwrapExpression(node.callee)) !== "require") return;
-        const firstArg = node.arguments?.[0];
-        if (firstArg !== undefined) {
-          checkSpecifier(node, getStringValue(firstArg));
-        }
+        visitor["CallExpression"]?.(node);
+        checkNow(node);
       },
     };
   },

@@ -1,7 +1,7 @@
 // Package rust holds the Rust kit's decisions: pinned Rust 1.101.0 and Cargo
 // companion tool versions, every rustc and Clippy lint decided with a reason,
 // one pick per job, and the kit's own Opengrep checks. It renders the copyable
-// profile configs under profiles/{service,library,cli}/.
+// profile configs under profiles/{service,library,cli,desktop}/.
 package rust
 
 import (
@@ -22,7 +22,7 @@ const (
 )
 
 // Profiles lists the rendered profile names in canonical order.
-var Profiles = []string{"service", "library", "cli"}
+var Profiles = []string{"service", "library", "cli", "desktop"}
 
 //go:embed decisions.yaml rustc-lints.yaml clippy.yaml picks.yaml checks.yaml
 var embedded embed.FS

@@ -159,3 +159,9 @@ func Number(r *http.Request) int { return len(r.FormValue("page")) }
 
 // Named returns a constant, and then a part of the request.
 func Named(r *http.Request) (string, string) { return "users", r.FormValue("name") } // want Named:"^&\\{0\\}$"
+
+// EscapeText doubles the quotes for a text that its caller puts between single quotes.
+func EscapeText(text string) string { return strings.ReplaceAll(text, "'", "''") } // want EscapeText:"0 false"
+
+// QuoteName returns a name between double quotes.
+func QuoteName(name string) string { return `"` + strings.ReplaceAll(name, `"`, `""`) + `"` } // want QuoteName:"0"

@@ -1,0 +1,1137 @@
+# Security and reliability rules for Swift services, apps, native modules, libraries, and CLIs
+# enforced via Opengrep 2.2.0.
+#
+#   opengrep scan --config kits/swift/opengrep/request-input.yaml --no-rewrite-rule-ids --error .
+rules:
+  - id: sql-text
+    languages: [swift]
+    severity: ERROR
+    message: >-
+      Dynamic SQL text built with string interpolation, concatenation, or String(format:) opens SQL injection.
+      Use parameterized PostgresQuery string-literal interpolation, GRDB SQLRequest with `arguments:` / `literal:`,
+      or Vapor SQLKit `bind:` / `ident:` parameters instead. `\(unsafeRaw:)` is reported even after an
+      allowlist check: write a checked column as `\(ident:)`.
+    metadata:
+      category: security
+      cwe: "CWE-89: SQL Injection"
+    mode: taint
+    pattern-sources:
+      # The value inside `"...\(value)..."`, so that an allowlist clears only the value it checked.
+      # `\(bind: value)` and `\(ident: value)` have a label, and don't match.
+      - patterns:
+          - pattern: |
+              "...\($X)..."
+          - focus-metavariable: $X
+      # Opengrep drops an interpolation with a label from its tree, so this one goes by the text, and no
+      # check of the value can clear it.
+      - patterns:
+          - pattern: $S
+          - metavariable-regex:
+              metavariable: $S
+              regex: '(?s)^".*\\\(\s*unsafeRaw:'
+      - patterns:
+          - pattern: $A + $X
+          - metavariable-regex:
+              metavariable: $X
+              regex: '^(?!").+'
+          - focus-metavariable: $X
+      - pattern: 'String(format: ...)'
+      - by-side-effect: true
+        patterns:
+          - pattern: $S.append($X)
+          - metavariable-regex:
+              metavariable: $X
+              regex: '^(?!")'
+          - focus-metavariable: $S
+    pattern-sanitizers:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  guard $ALLOWED.contains($X) else { ... }
+                  ...
+              - pattern-inside: |
+                  guard ..., $ALLOWED.contains($X), ... else { ... }
+                  ...
+              # Only a body that always leaves counts: `if !ok { if debug { return } }` goes on.
+              - patterns:
+                  - pattern-inside: |
+                      if !$ALLOWED.contains($X) {
+                        $...EXIT
+                      }
+                      ...
+                  - metavariable-regex:
+                      metavariable: $...EXIT
+                      regex: '(?s)^(?:.*[;\n])?\s*(?:return|throw)\b(?:[^{}]|\{[^{}]*\})*$'
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if $ALLOWED.contains($X) { ... }
+                      - pattern-inside: |
+                          if ..., $ALLOWED.contains($X) { ... }
+                  - pattern-not-inside: |
+                      if $ALLOWED.contains($X) { ... } else { ... }
+                  - pattern-not-inside: |
+                      if $ALLOWED.contains($X) { ... } else if $C { ... }
+                  - pattern-not-inside: |
+                      if ..., $ALLOWED.contains($X) { ... } else { ... }
+                  - pattern-not-inside: |
+                      if ..., $ALLOWED.contains($X) { ... } else if $C { ... }
+              # An `else` holds the values that the list refused, so no query may run in it.
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if $ALLOWED.contains($X) { ... } else { $...OTHER }
+                      - pattern-inside: |
+                          if $ALLOWED.contains($X) { ... } else if $C { $...OTHER }
+                      - pattern-inside: |
+                          if ..., $ALLOWED.contains($X) { ... } else { $...OTHER }
+                      - pattern-inside: |
+                          if ..., $ALLOWED.contains($X) { ... } else if $C { $...OTHER }
+                  - metavariable-regex:
+                      metavariable: $...OTHER
+                      regex: '(?s)^(?!.*(?:sql:|unsafeSQL:|\.raw\(|sqlite3_))'
+          # `!blocked` keeps some values out and lets the rest in.
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: '^[^!]'
+          # The body of the check itself holds what the list refused, and a condition before it has no answer yet.
+          - pattern-not-inside: |
+              if !$ALLOWED.contains($X) { ... }
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        guard $ALLOWED.contains($X) else { $...BODY }
+                    - pattern: |
+                        guard ..., $ALLOWED.contains($X), ... else { $...BODY }
+                - focus-metavariable: $...BODY
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    guard ..., $EARLIER, ..., $ALLOWED.contains($X), ... else { ... }
+                - focus-metavariable: $EARLIER
+          # A new value has passed no check, unless it is a fixed text.
+          - pattern-not-inside: &changed-order
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        guard $ALLOWED.contains($X) else { ... }
+                        ...
+                        $X = $NEW
+                        ...
+                    - pattern: |
+                        guard ..., $ALLOWED.contains($X), ... else { ... }
+                        ...
+                        $X = $NEW
+                        ...
+                    - pattern: |
+                        if !$ALLOWED.contains($X) { ... }
+                        ...
+                        $X = $NEW
+                        ...
+                    - pattern: |
+                        if $ALLOWED.contains($X) {
+                          ...
+                          $X = $NEW
+                          ...
+                        }
+                    - pattern: |
+                        if !$ALLOWED.contains($X) { ... } else {
+                          ...
+                          $X = $NEW
+                          ...
+                        }
+                        ...
+                    - pattern: |
+                        guard $ALLOWED.contains($X) else { ... }
+                        ...
+                        $X += $NEW
+                        ...
+                    - pattern: |
+                        guard ..., $ALLOWED.contains($X), ... else { ... }
+                        ...
+                        $X += $NEW
+                        ...
+                    - pattern: |
+                        if !$ALLOWED.contains($X) { ... }
+                        ...
+                        $X += $NEW
+                        ...
+                    - pattern: |
+                        if $ALLOWED.contains($X) {
+                          ...
+                          $X += $NEW
+                          ...
+                        }
+                    - pattern: |
+                        if !$ALLOWED.contains($X) { ... } else {
+                          ...
+                          $X += $NEW
+                          ...
+                        }
+                        ...
+                    - pattern: |
+                        guard $ALLOWED.contains($X) else { ... }
+                        ...
+                        $X.append($NEW)
+                        ...
+                    - pattern: |
+                        guard ..., $ALLOWED.contains($X), ... else { ... }
+                        ...
+                        $X.append($NEW)
+                        ...
+                    - pattern: |
+                        if !$ALLOWED.contains($X) { ... }
+                        ...
+                        $X.append($NEW)
+                        ...
+                    - pattern: |
+                        if $ALLOWED.contains($X) {
+                          ...
+                          $X.append($NEW)
+                          ...
+                        }
+                    - pattern: |
+                        if !$ALLOWED.contains($X) { ... } else {
+                          ...
+                          $X.append($NEW)
+                          ...
+                        }
+                        ...
+                    - pattern: |
+                        guard $ALLOWED.contains($X) else { ... }
+                        ...
+                        $X.append(contentsOf: $NEW)
+                        ...
+                    - pattern: |
+                        guard ..., $ALLOWED.contains($X), ... else { ... }
+                        ...
+                        $X.append(contentsOf: $NEW)
+                        ...
+                    - pattern: |
+                        if !$ALLOWED.contains($X) { ... }
+                        ...
+                        $X.append(contentsOf: $NEW)
+                        ...
+                    - pattern: |
+                        if $ALLOWED.contains($X) {
+                          ...
+                          $X.append(contentsOf: $NEW)
+                          ...
+                        }
+                    - pattern: |
+                        if !$ALLOWED.contains($X) { ... } else {
+                          ...
+                          $X.append(contentsOf: $NEW)
+                          ...
+                        }
+                        ...
+                    - pattern: |
+                        guard $ALLOWED.contains($X) else { ... }
+                        ...
+                        $X.insert(contentsOf: $NEW, at: $AT)
+                        ...
+                    - pattern: |
+                        guard ..., $ALLOWED.contains($X), ... else { ... }
+                        ...
+                        $X.insert(contentsOf: $NEW, at: $AT)
+                        ...
+                    - pattern: |
+                        if !$ALLOWED.contains($X) { ... }
+                        ...
+                        $X.insert(contentsOf: $NEW, at: $AT)
+                        ...
+                    - pattern: |
+                        if $ALLOWED.contains($X) {
+                          ...
+                          $X.insert(contentsOf: $NEW, at: $AT)
+                          ...
+                        }
+                    - pattern: |
+                        if !$ALLOWED.contains($X) { ... } else {
+                          ...
+                          $X.insert(contentsOf: $NEW, at: $AT)
+                          ...
+                        }
+                        ...
+                - metavariable-regex:
+                    metavariable: $NEW
+                    regex: '^(?!"(?:[^"\\]|\\[^(])*"$)'
+          - pattern: $X
+      - patterns:
+          - pattern-inside: |
+              if !$ALLOWED.contains($X) { $...OTHER } else { ... }
+          - metavariable-regex:
+              metavariable: $...OTHER
+              regex: '(?s)^(?!.*(?:sql:|unsafeSQL:|\.raw\(|sqlite3_))'
+          - pattern-not-inside: *changed-order
+          - pattern: $X
+    pattern-sinks:
+      # PostgresNIO explicit unsafe raw SQL initializer (regular PostgresQuery("...\(x)") binds safely).
+      - patterns:
+          - pattern-either:
+              - pattern: 'PostgresQuery(unsafeSQL: $Q, ...)'
+              - pattern: 'PostgresQuery(unsafeSQL: $Q)'
+          - focus-metavariable: $Q
+      # Vapor SQLKit raw SQL with unsafeRaw: or bare interpolation (bind: / ident: alone stay clean).
+      # `.raw(value)` is also a common enum case, so the receiver, an import, or the text has to say SQL.
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $DB.raw($Q)
+                  - metavariable-regex:
+                      metavariable: $DB
+                      regex: '(?s).*(?:(?:SQL|DB|Database|Connection|Transaction|Postgres|Fluent)|(?:^|[^A-Za-z])(?:sql|db|database|conn|connection|tx|transaction|pool|pg|postgres|mysql|sqlite|fluent)(?![a-z]))'
+              - patterns:
+                  - pattern: $DB.raw($Q)
+                  - pattern-inside: |
+                      import $MODULE
+                      ...
+                  - metavariable-regex:
+                      metavariable: $MODULE
+                      regex: '^\w*(?:SQL|Fluent|Postgres)'
+                  - metavariable-regex:
+                      metavariable: $DB
+                      regex: '^(?!\.$|(?:[A-Z]\w*\.)*[A-Z]\w*$)'
+              - patterns:
+                  - pattern: $DB.raw($Q)
+                  - metavariable-regex:
+                      metavariable: $Q
+                      regex: '(?s)^(?:SQLQueryString\(\s*)?#*"+(?:/\*.*?\*/|--[^\n]*\n|[\s(])*(?:SELECT|INSERT|REPLACE|UPDATE|DELETE|MERGE|TRUNCATE|CREATE|ALTER|DROP|WITH|CALL|EXEC|EXECUTE|EXPLAIN|GRANT|REVOKE|SET|PRAGMA|BEGIN|COMMIT|ROLLBACK|DECLARE|VACUUM|ATTACH|COPY|LISTEN|NOTIFY)\b'
+              # Lower case is prose too, so it counts only on a value: `.raw("select one")` keeps a line.
+              - patterns:
+                  - pattern: $DB.raw($Q)
+                  - &value-receiver
+                    metavariable-regex:
+                      metavariable: $DB
+                      regex: '^(?!\.$|(?:[A-Z]\w*\.)*[A-Z]\w*$)'
+                  - metavariable-regex:
+                      metavariable: $Q
+                      regex: '(?is)^(?:SQLQueryString\(\s*)?#*"+(?:/\*.*?\*/|--[^\n]*\n|[\s(])*(?:SELECT|INSERT|REPLACE|UPDATE|DELETE|MERGE|TRUNCATE|CREATE|ALTER|DROP|WITH|CALL|EXEC|EXECUTE|EXPLAIN|GRANT|REVOKE|SET|PRAGMA|BEGIN|COMMIT|ROLLBACK|DECLARE|VACUUM|ATTACH|COPY|LISTEN|NOTIFY)\b'
+              - patterns:
+                  - pattern-either:
+                      - pattern: $DB.raw($Q)
+                      - pattern: $DB.raw(SQLQueryString($Q))
+                  - pattern-either:
+                      - pattern-inside: |
+                          let $Q = $TEXT
+                          ...
+                      - pattern-inside: |
+                          var $Q = $TEXT
+                          ...
+                      - pattern-inside: |
+                          let $Q: $TYPE = $TEXT
+                          ...
+                      - pattern-inside: |
+                          var $Q: $TYPE = $TEXT
+                          ...
+                  - *value-receiver
+                  - metavariable-regex:
+                      metavariable: $TEXT
+                      regex: '(?is)^(?:SQLQueryString\(\s*)?#*"+(?:/\*.*?\*/|--[^\n]*\n|[\s(])*(?:SELECT|INSERT|REPLACE|UPDATE|DELETE|MERGE|TRUNCATE|CREATE|ALTER|DROP|WITH|CALL|EXEC|EXECUTE|EXPLAIN|GRANT|REVOKE|SET|PRAGMA|BEGIN|COMMIT|ROLLBACK|DECLARE|VACUUM|ATTACH|COPY|LISTEN|NOTIFY)\b'
+          - focus-metavariable: $Q
+      # GRDB / SQLite raw SQL sinks (GRDB execute(literal:) binds interpolations safely and is excluded).
+      - patterns:
+          - pattern-either:
+              - pattern: '$DB.execute(sql: $Q, ...)'
+              - pattern: '$DB.execute(sql: $Q)'
+              - pattern: '$DB.makeStatement(sql: $Q, ...)'
+              - pattern: '$DB.makeStatement(sql: $Q)'
+              - pattern: '$DB.cachedStatement(sql: $Q, ...)'
+              - pattern: '$DB.cachedStatement(sql: $Q)'
+              - pattern: 'SQLRequest(sql: $Q, ...)'
+              - pattern: 'SQLRequest(sql: $Q)'
+              - pattern: '$MODEL.fetchAll($DB, sql: $Q, ...)'
+              - pattern: '$MODEL.fetchAll($DB, sql: $Q)'
+              - pattern: '$MODEL.fetchOne($DB, sql: $Q, ...)'
+              - pattern: '$MODEL.fetchOne($DB, sql: $Q)'
+              - pattern: '$MODEL.fetchCursor($DB, sql: $Q, ...)'
+              - pattern: '$MODEL.fetchCursor($DB, sql: $Q)'
+              - pattern: sqlite3_exec($DB, $Q, ...)
+              - pattern: sqlite3_prepare_v2($DB, $Q, ...)
+          - focus-metavariable: $Q
+
+  - id: shell-text
+    languages: [swift]
+    severity: ERROR
+    message: >-
+      Dynamic script passed to a shell (`sh -c`, `/usr/bin/env sh -c`, `system`, `popen`) opens command injection.
+      Execute the target binary directly with `Process` or Swift `Subprocess` and pass values as separate arguments after `--`.
+    metadata:
+      category: security
+      cwe: "CWE-78: OS Command Injection"
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern: $S
+          - metavariable-regex:
+              metavariable: $S
+              regex: '(?s)^".*\\\('
+      - patterns:
+          - pattern: $A + $B
+          - metavariable-regex:
+              metavariable: $B
+              regex: '^(?!").+'
+      # A script that the caller of a function hands over.
+      - patterns:
+          - pattern-inside: |
+              func $F(..., $X: $T, ...) { ... }
+          - pattern: $X
+      - pattern: 'String(format: ...)'
+    pattern-sinks:
+      # Foundation.Process executing a shell directly (either executableURL/launchPath before or after arguments).
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  $P.executableURL = $SHELL
+                  ...
+                  $P.arguments = [..., $FLAG, $SCRIPT, ...]
+              - pattern: |
+                  $P.launchPath = $SHELL
+                  ...
+                  $P.arguments = [..., $FLAG, $SCRIPT, ...]
+              - pattern: |
+                  $P.arguments = [..., $FLAG, $SCRIPT, ...]
+                  ...
+                  $P.executableURL = $SHELL
+              - pattern: |
+                  $P.arguments = [..., $FLAG, $SCRIPT, ...]
+                  ...
+                  $P.launchPath = $SHELL
+          - metavariable-regex:
+              metavariable: $SHELL
+              regex: '(?s).*"(?:/bin/|/usr/bin/)?(?:sh|bash|dash|zsh|ash)"'
+          - metavariable-regex:
+              metavariable: $FLAG
+              regex: '^"-[A-Za-z]*c"$'
+          - focus-metavariable: $SCRIPT
+      # Foundation.Process executing a shell through `/usr/bin/env sh -c ...`.
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  $P.executableURL = $ENV
+                  ...
+                  $P.arguments = [$SHELL, $FLAG, $SCRIPT, ...]
+              - pattern: |
+                  $P.launchPath = $ENV
+                  ...
+                  $P.arguments = [$SHELL, $FLAG, $SCRIPT, ...]
+              - pattern: |
+                  $P.arguments = [$SHELL, $FLAG, $SCRIPT, ...]
+                  ...
+                  $P.executableURL = $ENV
+          - metavariable-regex:
+              metavariable: $ENV
+              regex: '(?s).*"/usr/bin/env"'
+          - metavariable-regex:
+              metavariable: $SHELL
+              regex: '^"(?:sh|bash|dash|zsh|ash)"$'
+          - metavariable-regex:
+              metavariable: $FLAG
+              regex: '^"-[A-Za-z]*c"$'
+          - focus-metavariable: $SCRIPT
+      # Foundation.Process.run(...) one-shot helper.
+      - patterns:
+          - pattern-either:
+              - pattern: 'Process.run($SHELL, arguments: [..., $FLAG, $SCRIPT, ...], ...)'
+              - pattern: 'Process.run($SHELL, arguments: [..., $FLAG, $SCRIPT, ...])'
+          - metavariable-regex:
+              metavariable: $SHELL
+              regex: '(?s).*"(?:/bin/|/usr/bin/)?(?:sh|bash|dash|zsh|ash)"'
+          - metavariable-regex:
+              metavariable: $FLAG
+              regex: '^"-[A-Za-z]*c"$'
+          - focus-metavariable: $SCRIPT
+      # POSIX system() and popen() shell sinks.
+      - patterns:
+          - pattern-either:
+              - pattern: system($SCRIPT)
+              - pattern: popen($SCRIPT, ...)
+          - focus-metavariable: $SCRIPT
+      # Swift Subprocess 1.0 executing a shell with -c.
+      - patterns:
+          - pattern-either:
+              - pattern: 'Subprocess.run(.name($SHELL), arguments: [..., $FLAG, $SCRIPT, ...], ...)'
+              - pattern: 'Subprocess.run(.name($SHELL), arguments: [..., $FLAG, $SCRIPT, ...])'
+              - pattern: 'Subprocess.run(.path($SHELL), arguments: [..., $FLAG, $SCRIPT, ...], ...)'
+              - pattern: 'Subprocess.run(.path($SHELL), arguments: [..., $FLAG, $SCRIPT, ...])'
+          - metavariable-regex:
+              metavariable: $SHELL
+              regex: '^"(?:/bin/|/usr/bin/)?(?:sh|bash|dash|zsh|ash)"$'
+          - metavariable-regex:
+              metavariable: $FLAG
+              regex: '^"-[A-Za-z]*c"$'
+          - focus-metavariable: $SCRIPT
+
+  - id: outbound-url
+    languages: [swift]
+    severity: ERROR
+    # A test calls the server that it started. A package keeps its tests in `Tests/`. Xcode takes any
+    # folder, so there the import of a test framework tells, and `Sources/ABTests` is still checked.
+    paths:
+      exclude: ["**/Tests/**"]
+    message: >-
+      Request input controls the outbound HTTP URL (SSRF), which can reach internal services
+      or cloud metadata endpoints. Keep the origin fixed (`"https://api.example.com/items/\(id)"`)
+      or parse `URLComponents` and verify `host` against an allowlist first.
+    metadata:
+      category: security
+      cwe: "CWE-918: Server-Side Request Forgery (SSRF)"
+    mode: taint
+    pattern-sources:
+      - pattern: $REQ.uri.queryParameters[$KEY]
+      - pattern: $REQ.uri.queryParameters.get($KEY)
+      - pattern: $REQ.query[$KEY]
+      - pattern: '$REQ.query[$TYPE, at: $KEY]'
+      - pattern: $REQ.query.get(...)
+      - pattern: $REQ.parameters.get(...)
+      - pattern: $REQ.parameters.require(...)
+      - pattern: $REQ.headers[$KEY]
+      - pattern: $REQ.content.decode(...)
+      - pattern: $CTX.parameters.get(...)
+      # Interpolating an arbitrary string into the URL host (ignore typed enum `.rawValue` segments).
+      - patterns:
+          - pattern: $S
+          - metavariable-regex:
+              metavariable: $S
+              regex: '^"https?://(?:[^"/:\\]|\\\([^()]*\.rawValue\))*\\\((?![^()]*\.rawValue\))'
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  guard let $X = $REQ.uri.queryParameters[$KEY], let $Y = URL(string: $X) else { ... }
+                  ...
+              - pattern-inside: |
+                  guard let $X = $REQ.uri.queryParameters[$KEY], let $Y = URL(string: $X), ... else { ... }
+                  ...
+              - pattern-inside: |
+                  guard let $X = $REQ.uri.queryParameters.get($KEY), let $Y = URL(string: $X) else { ... }
+                  ...
+              - pattern-inside: |
+                  guard let $X = $REQ.uri.queryParameters.get($KEY), let $Y = URL(string: $X), ... else { ... }
+                  ...
+              - pattern-inside: |
+                  guard let $X = $REQ.query[$KEY], let $Y = URL(string: $X) else { ... }
+                  ...
+              - pattern-inside: |
+                  guard let $X = $REQ.query[$KEY], let $Y = URL(string: $X), ... else { ... }
+                  ...
+              - pattern-inside: |
+                  guard let $X = $REQ.query[$TYPE, at: $KEY], let $Y = URL(string: $X) else { ... }
+                  ...
+              - pattern-inside: |
+                  guard let $X = $REQ.query[$TYPE, at: $KEY], let $Y = URL(string: $X), ... else { ... }
+                  ...
+              - pattern-inside: |
+                  guard let $X = $REQ.parameters.get(...), let $Y = URL(string: $X) else { ... }
+                  ...
+              - pattern-inside: |
+                  guard let $X = $REQ.parameters.get(...), let $Y = URL(string: $X), ... else { ... }
+                  ...
+              - pattern-inside: |
+                  guard let $Y = $REQ.uri.queryParameters[$KEY] else { ... }
+                  ...
+              - pattern-inside: |
+                  guard let $Y = $REQ.uri.queryParameters.get($KEY) else { ... }
+                  ...
+              - pattern-inside: |
+                  guard let $Y = $REQ.query[$KEY] else { ... }
+                  ...
+              - pattern-inside: |
+                  guard let $Y = $REQ.query[$TYPE, at: $KEY] else { ... }
+                  ...
+              - pattern-inside: |
+                  guard let $Y = $REQ.parameters.get(...) else { ... }
+                  ...
+              - pattern-inside: |
+                  if let $Y = $REQ.query[$TYPE, at: $KEY] { ... }
+              - pattern-inside: |
+                  if let $Y = $REQ.query[$KEY] { ... }
+              - pattern-inside: |
+                  if let $Y = $REQ.uri.queryParameters[$KEY] { ... }
+          - pattern: $Y
+    pattern-sanitizers:
+      - patterns:
+          - pattern: $S
+          - metavariable-regex:
+              metavariable: $S
+              regex: '^"https?://[^/\\"\s]+/'
+      # The check names `$U` itself or its host, so an unrelated `guard flags.contains(...)` clears nothing.
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  guard $ALLOWED.contains($U) else { ... }
+                  ...
+              - pattern-inside: |
+                  guard ..., $ALLOWED.contains($U), ... else { ... }
+                  ...
+              # Only a body that always leaves counts: `if !ok { if debug { return } }` goes on.
+              - patterns:
+                  - pattern-inside: |
+                      if !$ALLOWED.contains($U) {
+                        $...EXIT
+                      }
+                      ...
+                  - metavariable-regex:
+                      metavariable: $...EXIT
+                      regex: '(?s)^(?:.*[;\n])?\s*(?:return|throw)\b(?:[^{}]|\{[^{}]*\})*$'
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if $ALLOWED.contains($U) { ... }
+                      - pattern-inside: |
+                          if ..., $ALLOWED.contains($U) { ... }
+                  - pattern-not-inside: |
+                      if $ALLOWED.contains($U) { ... } else { ... }
+                  - pattern-not-inside: |
+                      if $ALLOWED.contains($U) { ... } else if $C { ... }
+                  - pattern-not-inside: |
+                      if ..., $ALLOWED.contains($U) { ... } else { ... }
+                  - pattern-not-inside: |
+                      if ..., $ALLOWED.contains($U) { ... } else if $C { ... }
+              # An `else` holds the values that the list refused, so no query may run in it.
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if $ALLOWED.contains($U) { ... } else { $...OTHER }
+                      - pattern-inside: |
+                          if $ALLOWED.contains($U) { ... } else if $C { $...OTHER }
+                      - pattern-inside: |
+                          if ..., $ALLOWED.contains($U) { ... } else { $...OTHER }
+                      - pattern-inside: |
+                          if ..., $ALLOWED.contains($U) { ... } else if $C { $...OTHER }
+                  - metavariable-regex:
+                      metavariable: $...OTHER
+                      regex: '(?s)^(?!.*(?:url:|from:|with:|client\.))'
+          # `!blocked` keeps some values out and lets the rest in.
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: '^[^!]'
+          # The body of the check itself holds what the list refused, and a condition before it has no answer yet.
+          - pattern-not-inside: |
+              if !$ALLOWED.contains($U) { ... }
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        guard $ALLOWED.contains($U) else { $...BODY }
+                    - pattern: |
+                        guard ..., $ALLOWED.contains($U), ... else { $...BODY }
+                - focus-metavariable: $...BODY
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    guard ..., $EARLIER, ..., $ALLOWED.contains($U), ... else { ... }
+                - focus-metavariable: $EARLIER
+          # A new value has passed no check, unless it is a fixed text.
+          - pattern-not-inside: &changed-url
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        guard $ALLOWED.contains($U) else { ... }
+                        ...
+                        $U = $NEW
+                        ...
+                    - pattern: |
+                        guard ..., $ALLOWED.contains($U), ... else { ... }
+                        ...
+                        $U = $NEW
+                        ...
+                    - pattern: |
+                        if !$ALLOWED.contains($U) { ... }
+                        ...
+                        $U = $NEW
+                        ...
+                    - pattern: |
+                        if $ALLOWED.contains($U) {
+                          ...
+                          $U = $NEW
+                          ...
+                        }
+                    - pattern: |
+                        if !$ALLOWED.contains($U) { ... } else {
+                          ...
+                          $U = $NEW
+                          ...
+                        }
+                        ...
+                    - pattern: |
+                        guard $ALLOWED.contains($U) else { ... }
+                        ...
+                        $U += $NEW
+                        ...
+                    - pattern: |
+                        guard ..., $ALLOWED.contains($U), ... else { ... }
+                        ...
+                        $U += $NEW
+                        ...
+                    - pattern: |
+                        if !$ALLOWED.contains($U) { ... }
+                        ...
+                        $U += $NEW
+                        ...
+                    - pattern: |
+                        if $ALLOWED.contains($U) {
+                          ...
+                          $U += $NEW
+                          ...
+                        }
+                    - pattern: |
+                        if !$ALLOWED.contains($U) { ... } else {
+                          ...
+                          $U += $NEW
+                          ...
+                        }
+                        ...
+                    - pattern: |
+                        guard $ALLOWED.contains($U) else { ... }
+                        ...
+                        $U.append($NEW)
+                        ...
+                    - pattern: |
+                        guard ..., $ALLOWED.contains($U), ... else { ... }
+                        ...
+                        $U.append($NEW)
+                        ...
+                    - pattern: |
+                        if !$ALLOWED.contains($U) { ... }
+                        ...
+                        $U.append($NEW)
+                        ...
+                    - pattern: |
+                        if $ALLOWED.contains($U) {
+                          ...
+                          $U.append($NEW)
+                          ...
+                        }
+                    - pattern: |
+                        if !$ALLOWED.contains($U) { ... } else {
+                          ...
+                          $U.append($NEW)
+                          ...
+                        }
+                        ...
+                    - pattern: |
+                        guard $ALLOWED.contains($U) else { ... }
+                        ...
+                        $U.append(contentsOf: $NEW)
+                        ...
+                    - pattern: |
+                        guard ..., $ALLOWED.contains($U), ... else { ... }
+                        ...
+                        $U.append(contentsOf: $NEW)
+                        ...
+                    - pattern: |
+                        if !$ALLOWED.contains($U) { ... }
+                        ...
+                        $U.append(contentsOf: $NEW)
+                        ...
+                    - pattern: |
+                        if $ALLOWED.contains($U) {
+                          ...
+                          $U.append(contentsOf: $NEW)
+                          ...
+                        }
+                    - pattern: |
+                        if !$ALLOWED.contains($U) { ... } else {
+                          ...
+                          $U.append(contentsOf: $NEW)
+                          ...
+                        }
+                        ...
+                    - pattern: |
+                        guard $ALLOWED.contains($U) else { ... }
+                        ...
+                        $U.insert(contentsOf: $NEW, at: $AT)
+                        ...
+                    - pattern: |
+                        guard ..., $ALLOWED.contains($U), ... else { ... }
+                        ...
+                        $U.insert(contentsOf: $NEW, at: $AT)
+                        ...
+                    - pattern: |
+                        if !$ALLOWED.contains($U) { ... }
+                        ...
+                        $U.insert(contentsOf: $NEW, at: $AT)
+                        ...
+                    - pattern: |
+                        if $ALLOWED.contains($U) {
+                          ...
+                          $U.insert(contentsOf: $NEW, at: $AT)
+                          ...
+                        }
+                    - pattern: |
+                        if !$ALLOWED.contains($U) { ... } else {
+                          ...
+                          $U.insert(contentsOf: $NEW, at: $AT)
+                          ...
+                        }
+                        ...
+                - metavariable-regex:
+                    metavariable: $NEW
+                    regex: '^(?!"(?:[^"\\]|\\[^(])*"$)'
+          - pattern-either: &checked-url
+              - pattern: $U
+              - patterns:
+                  - pattern: |
+                      "https://\($U)..."
+                  - pattern: $S
+                  - metavariable-regex:
+                      metavariable: $S
+                      regex: '^"https://\\\([^()]*\)[/"]'
+      - patterns:
+          - pattern-inside: |
+              if !$ALLOWED.contains($U) { $...OTHER } else { ... }
+          - metavariable-regex:
+              metavariable: $...OTHER
+              regex: '(?s)^(?!.*(?:url:|from:|with:|client\.))'
+          - pattern-not-inside: *changed-url
+          - pattern-either: *checked-url
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  guard ..., let $H = $U.host, ..., $ALLOWED.contains($H), ... else { ... }
+                  ...
+              - patterns:
+                  - pattern-inside: |
+                      if let $H = $U.host, $ALLOWED.contains($H) { ... }
+                  - pattern-not-inside: |
+                      if let $H = $U.host, $ALLOWED.contains($H) { ... } else { ... }
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: '^[^!]'
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    guard ..., let $H = $U.host, ..., $ALLOWED.contains($H), ... else { $...BODY }
+                - focus-metavariable: $...BODY
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    guard ..., $EARLIER, ..., $ALLOWED.contains($H), ... else { ... }
+                - focus-metavariable: $EARLIER
+          - pattern-not-inside: |
+              guard ..., let $H = $U.host, ..., $ALLOWED.contains($H), ... else { ... }
+              ...
+              $U = $NEW
+              ...
+          - pattern: $U
+      - patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: '^(?:safe|allowed|validate)(?:URL|Origin|Host)$'
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: 'HTTPClientRequest(url: $U)'
+              - pattern: '$CLIENT.get(url: $U, ...)'
+              - pattern: '$CLIENT.get(url: $U)'
+              - pattern: '$CLIENT.post(url: $U, ...)'
+              - pattern: '$CLIENT.post(url: $U)'
+              - pattern: '$REQ.client.get($U, ...)'
+              - pattern: '$REQ.client.get($U)'
+              - pattern: '$REQ.client.post($U, ...)'
+              - pattern: '$REQ.client.post($U)'
+              - pattern: '$REQ.client.send($U, ...)'
+              - pattern: '$SESSION.data(from: $U, ...)'
+              - pattern: '$SESSION.data(from: $U)'
+              - pattern: '$SESSION.download(from: $U, ...)'
+              - pattern: '$SESSION.download(from: $U)'
+              - pattern: '$SESSION.dataTask(with: $U, ...)'
+              - pattern: '$SESSION.dataTask(with: $U)'
+              - pattern: 'URLRequest(url: $U)'
+              - pattern: 'URLRequest(url: $U, ...)'
+          - pattern-not-inside: |
+              import XCTest
+              ...
+          - pattern-not-inside: |
+              import Testing
+              ...
+          - focus-metavariable: $U
+
+  - id: file-path
+    languages: [swift]
+    severity: ERROR
+    message: >-
+      Request input reaches a filesystem path (path traversal), so `../` can read or overwrite
+      files outside the intended directory. Use `URL(fileURLWithPath: input).lastPathComponent`
+      or canonicalize with `resolvingSymlinksInPath().standardizedFileURL` and verify `hasPrefix(root + "/")`.
+    metadata:
+      category: security
+      cwe: "CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"
+    mode: taint
+    pattern-sources:
+      - pattern: $REQ.uri.queryParameters[$KEY]
+      - pattern: $REQ.uri.queryParameters.get($KEY)
+      - pattern: $REQ.query[$KEY]
+      - pattern: '$REQ.query[$TYPE, at: $KEY]'
+      - pattern: $REQ.query.get(...)
+      - pattern: $REQ.parameters.get(...)
+      - pattern: $REQ.parameters.require(...)
+      - pattern: $CTX.parameters.get(...)
+    pattern-propagators:
+      - pattern: 'guard let $X = $SRC else { ... }'
+        from: $SRC
+        to: $X
+      - pattern: 'if let $X = $SRC { ... }'
+        from: $SRC
+        to: $X
+    pattern-sanitizers:
+      - pattern: $U.lastPathComponent
+      # Require trailing `/` on the prefix check so `/srv-secret` cannot bypass `hasPrefix("/srv")`.
+      - patterns:
+          - pattern-inside: |
+              let $P = $U.resolvingSymlinksInPath().standardizedFileURL
+              ...
+              guard $P.path.hasPrefix($ROOT) else { ... }
+              ...
+          - metavariable-regex:
+              metavariable: $ROOT
+              regex: '^".+/"$'
+          - pattern: $P
+      - patterns:
+          - pattern-inside: |
+              let $P = $U.standardizedFileURL
+              ...
+              guard $P.path.hasPrefix($ROOT) else { ... }
+              ...
+          - metavariable-regex:
+              metavariable: $ROOT
+              regex: '^".+/"$'
+          - pattern: $P
+      - patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: '^(?:safePath|resolveInside|resolveWithin)$'
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: 'Data(contentsOf: $P, ...)'
+              - pattern: 'Data(contentsOf: $P)'
+              - pattern: '$DATA.write(to: $P, ...)'
+              - pattern: '$DATA.write(to: $P)'
+              - pattern: 'String(contentsOfFile: $P, ...)'
+              - pattern: 'String(contentsOfFile: $P)'
+              - pattern: 'String(contentsOf: $P, ...)'
+              - pattern: 'String(contentsOf: $P)'
+              - pattern: 'FileHandle(forReadingAtPath: $P)'
+              - pattern: 'FileHandle(forWritingAtPath: $P)'
+              - pattern: 'FileHandle(forReadingFrom: $P)'
+              - pattern: 'FileHandle(forWritingTo: $P)'
+              - pattern: '$FM.contents(atPath: $P)'
+              - pattern: '$FM.removeItem(atPath: $P)'
+              - pattern: '$FM.removeItem(at: $P)'
+              - pattern: '$FM.moveItem(at: $P, ...)'
+              - pattern: '$FM.moveItem(atPath: $P, ...)'
+              - pattern: '$FM.moveItem(at: $SRC, to: $P)'
+              - pattern: '$FM.moveItem(atPath: $SRC, toPath: $P)'
+              - pattern: '$FM.copyItem(at: $P, ...)'
+              - pattern: '$FM.copyItem(atPath: $P, ...)'
+              - pattern: '$FM.copyItem(at: $SRC, to: $P)'
+              - pattern: '$FM.copyItem(atPath: $SRC, toPath: $P)'
+              - pattern: '$FM.createFile(atPath: $P, ...)'
+              - pattern: '$IO.streamFile(at: $P, ...)'
+              - pattern: '$IO.streamFile(at: $P)'
+          - focus-metavariable: $P
+
+  - id: tls-verify
+    languages: [swift]
+    severity: ERROR
+    message: >-
+      TLS certificate or hostname verification is disabled or bypassed.
+      Keep `certificateVerification = .fullVerification` on `TLSConfiguration` and evaluate
+      `SecTrustEvaluateWithError` before accepting a `URLCredential(trust:)`.
+    metadata:
+      category: security
+      cwe: "CWE-295: Improper Certificate Validation"
+    pattern-either:
+      - pattern: $CFG.certificateVerification = .none
+      - pattern: $CFG.certificateVerification = .noHostnameVerification
+      - pattern: 'TLSConfiguration.makeClientConfiguration(..., certificateVerification: .none, ...)'
+      - pattern: 'TLSConfiguration.makeClientConfiguration(certificateVerification: .none)'
+      - pattern: 'TLSConfiguration.makeClientConfiguration(..., certificateVerification: .noHostnameVerification, ...)'
+      - pattern: 'TLSConfiguration.makeClientConfiguration(certificateVerification: .noHostnameVerification)'
+      # The branch of a trust that failed.
+      - patterns:
+          - pattern: 'URLCredential(trust: $TRUST)'
+          - pattern-either:
+              - pattern-inside: |
+                  if SecTrustEvaluateWithError($TRUST, ...) { ... } else {
+                    ...
+                    <... URLCredential(trust: $TRUST) ...>
+                    ...
+                  }
+              - pattern-inside: |
+                  if ..., SecTrustEvaluateWithError($TRUST, ...) { ... } else {
+                    ...
+                    <... URLCredential(trust: $TRUST) ...>
+                    ...
+                  }
+              - pattern-inside: |
+                  if SecTrustEvaluateWithError($TRUST, ...), ... { ... } else {
+                    ...
+                    <... URLCredential(trust: $TRUST) ...>
+                    ...
+                  }
+              - pattern-inside: |
+                  if SecTrustEvaluateWithError($TRUST, ...) { ... } else if $C { ... } else {
+                    ...
+                    <... URLCredential(trust: $TRUST) ...>
+                    ...
+                  }
+              - pattern-inside: |
+                  if SecTrustEvaluateWithError($TRUST, ...) { ... } else if $C {
+                    ...
+                    <... URLCredential(trust: $TRUST) ...>
+                    ...
+                  }
+              - pattern-inside: |
+                  if ..., SecTrustEvaluateWithError($TRUST, ...) { ... } else if $C {
+                    ...
+                    <... URLCredential(trust: $TRUST) ...>
+                    ...
+                  }
+              - pattern-inside: |
+                  if !SecTrustEvaluateWithError($TRUST, ...) {
+                    ...
+                    <... URLCredential(trust: $TRUST) ...>
+                    ...
+                  }
+              - pattern-inside: |
+                  guard SecTrustEvaluateWithError($TRUST, ...) else {
+                    ...
+                    <... URLCredential(trust: $TRUST) ...>
+                    ...
+                  }
+              - pattern-inside: |
+                  guard ..., SecTrustEvaluateWithError($TRUST, ...) else {
+                    ...
+                    <... URLCredential(trust: $TRUST) ...>
+                    ...
+                  }
+              - pattern-inside: |
+                  guard SecTrustEvaluateWithError($TRUST, ...), ... else {
+                    ...
+                    <... URLCredential(trust: $TRUST) ...>
+                    ...
+                  }
+      - patterns:
+          - pattern: 'URLCredential(trust: $TRUST)'
+          - pattern-not-inside: |
+              guard SecTrustEvaluateWithError($TRUST, ...) else { ... }
+              ...
+          - pattern-not-inside: |
+              guard ..., SecTrustEvaluateWithError($TRUST, ...) else { ... }
+              ...
+          - pattern-not-inside: |
+              if SecTrustEvaluateWithError($TRUST, ...) { ... }
+          - pattern-not-inside: |
+              guard SecTrustEvaluateWithError($TRUST, ...), ... else { ... }
+              ...
+          - pattern-not-inside: |
+              if ..., SecTrustEvaluateWithError($TRUST, ...) { ... }
+          - pattern-not-inside: |
+              if SecTrustEvaluateWithError($TRUST, ...), ... { ... }
+          - pattern-not-inside: |
+              if !SecTrustEvaluateWithError($TRUST, ...) {
+                ...
+                return
+              }
+              ...
+          - pattern-not-inside: |
+              if !SecTrustEvaluateWithError($TRUST, ...) {
+                ...
+                return $R
+              }
+              ...
+          - pattern-not-inside: |
+              if !SecTrustEvaluateWithError($TRUST, ...) {
+                ...
+                throw $E
+              }
+              ...
+      # A failed check that only sometimes leaves.
+      - patterns:
+          - pattern: 'URLCredential(trust: $TRUST)'
+          - pattern-inside: |
+              if !SecTrustEvaluateWithError($TRUST, ...) {
+                $...EXIT
+              }
+              ...
+          - metavariable-regex:
+              metavariable: $...EXIT
+              regex: '(?s)^(?!(?:.*[;\n])?\s*(?:return|throw)\b(?:[^{}]|\{[^{}]*\})*$)'
+
+  - id: outbound-deadline
+    languages: [swift]
+    severity: ERROR
+    message: >-
+      Outbound HTTP call or client has no explicit timeout and can hang indefinitely on a stalled peer.
+      Configure `timeoutIntervalForRequest` and `timeoutIntervalForResource` on `URLSessionConfiguration`,
+      set `URLRequest.timeoutInterval`, or pass an explicit `timeout:` / `deadline:` to `HTTPClient`.
+    metadata:
+      category: reliability
+      cwe: "CWE-400: Uncontrolled Resource Consumption"
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: URLSession.shared.data(...)
+              - pattern: URLSession.shared.download(...)
+              - pattern: URLSession.shared.upload(...)
+              - pattern: URLSession.shared.bytes(...)
+              - pattern: URLSession.shared.dataTask(...)
+              - pattern: URLSession.shared.downloadTask(...)
+              - pattern: URLSession.shared.uploadTask(...)
+          - pattern-not: 'URLSession.shared.$CALL(for: $REQ, ...)'
+          - pattern-not: 'URLSession.shared.$CALL(for: $REQ)'
+          - pattern-not: 'URLSession.shared.$CALL(with: $REQ, ...)'
+          - pattern-not: 'URLSession.shared.$CALL(with: $REQ)'
+      # The timeout has to be on the request that the call sends.
+      - patterns:
+          - pattern-either:
+              - pattern: 'URLSession.shared.$CALL(for: $REQ, ...)'
+              - pattern: 'URLSession.shared.$CALL(for: $REQ)'
+              - pattern: 'URLSession.shared.$CALL(with: $REQ, ...)'
+              - pattern: 'URLSession.shared.$CALL(with: $REQ)'
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: '(?s)^(?!URLRequest\(.*timeoutInterval:)'
+          - pattern-not-inside: |
+              $REQ.timeoutInterval = $T
+              ...
+          - pattern-not-inside: |
+              let $REQ = URLRequest(..., timeoutInterval: $T, ...)
+              ...
+          - pattern-not-inside: |
+              let $REQ = URLRequest(..., timeoutInterval: $T)
+              ...
+          - pattern-not-inside: |
+              var $REQ = URLRequest(..., timeoutInterval: $T, ...)
+              ...
+          - pattern-not-inside: |
+              var $REQ = URLRequest(..., timeoutInterval: $T)
+              ...
+      - pattern: 'URLSession(configuration: .default)'
+      - pattern: 'URLSession(configuration: .ephemeral)'
+      - pattern: 'URLSession(configuration: URLSessionConfiguration.default)'
+      - pattern: 'URLSession(configuration: URLSessionConfiguration.ephemeral)'
+      - patterns:
+          - pattern-inside: |
+              let $CFG = URLSessionConfiguration.default
+              ...
+          - pattern: 'URLSession(configuration: $CFG)'
+          - pattern-not-inside: |
+              $CFG.timeoutIntervalForResource = $T
+              ...
+          - pattern-not-inside: |
+              $CFG.timeoutIntervalForRequest = $T
+              ...
+      - patterns:
+          - pattern-either:
+              - pattern: $CLIENT.execute($REQ)
+              - pattern: '$CLIENT.get(url: $U)'
+              - pattern: '$CLIENT.post(url: $U)'
+          - metavariable-regex:
+              metavariable: $CLIENT
+              regex: '(?i)^(?!.*(?:db|database|sql|pool|tx|conn|postgres|sqlite))(?:.*[^a-z0-9])?(?:http|httpClient|client)(?:[^a-z0-9].*)?$'

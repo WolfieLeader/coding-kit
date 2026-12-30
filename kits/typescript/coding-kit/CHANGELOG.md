@@ -2,6 +2,159 @@
 
 All notable changes to `coding-kit` are documented in this file.
 
+## 0.6.0
+
+### Highlights
+- **On Oxlint 1.100, update this package too.** There, 0.5.0 no longer reports a blanket `/* oxlint-disable */`, or a file-wide disable of `disable-needs-reason`, so one comment turns every kit rule off without a word.
+
+### Added
+- **React Native and Expo:** `runtime: "react-native"`, `framework: "expo"`, and `coding-kit/tsconfig/react-native.json`. A package without them gets the same config as before.
+- **`nativeModules: "expo" | "nitro" | "turbo"`** says how a package writes its own native modules, and bans the other two and the legacy bridge.
+- **`react-native-security`** reports a sign-in token in `AsyncStorage` or in MMKV with no key or one that ships with the app, a link from outside that `Linking.openURL` opens unchecked, a `WebView` that lets any page or file in, a value written into injected JavaScript, and plain HTTP that is switched on for the whole app.
+- **`react-native-footguns`** reports text outside `<Text>`, a long list inside a `ScrollView` of the same direction, and, with `nativeModules`, the legacy bridge.
+- **A template to copy, `templates/native-modules/check-native-modules.ts`,** reports a method or an event that TypeScript names and Swift or Kotlin doesn't have.
+- **Vue and Nuxt:** `frontend: "vue"` and `framework: "nuxt"`. All 46 of Oxlint's Vue rules are decided, 28 of them on. The new `nuxt-security` reports middleware that protects pages by their path, a cached route that answers with one user's data, and a `ref` through which all visitors share one user's data.
+- **Svelte 5 and SvelteKit:** `frontend: "svelte"` and `framework: "sveltekit"`. The new `sveltekit-security` reports a path check in `handle`, a login check that sits only in a layout, a secret that `load` returns, and a CSRF check that is off. The new `svelte-runes` reports Svelte 4 syntax, and an effect that should be `$derived`.
+- **`tsconfig/vue.json` and `tsconfig/svelte.json`.** Keep the second one out of `tsconfig.json`, where it stops `oxlint --type-aware`.
+- **5 zero-dependency `coding-kit/*` `html-validate` rules** enabled by default in `htmlValidateConfig()`: `coding-kit/no-zoom-lock`, `coding-kit/no-positive-tabindex`, `coding-kit/no-target-blank-opener`, `coding-kit/no-javascript-url`, and `coding-kit/no-unsafe-iframe-sandbox` (all decode HTML5 character references before checking attributes).
+- **`htmlValidateConfig()` options:** `mode: "document" | "fragment"` (disables `missing-doctype`, `heading-level`, and `no-missing-references` for partials), `htmx: true` (registers `hx-*` global attribute metadata), and optional file-scoped `exceptions` via `files`.
+- **`stylelintConfig()` `baselineIgnore` option** (exported type `StylelintBaselineIgnore`) forwarding `ignoreAtRules`, `ignoreProperties`, `ignoreFunctions`, `ignoreSelectors`, and `ignoreUnits` to `plugin/use-baseline`, plus exported `HtmlValidateMode` type from the package root.
+
+### Changed
+- **Built and tested on Oxlint 1.100.0,** Oxfmt 0.85.0, Knip 6.59.0, `@effect/tsgo` 0.81.1, `oxc-parser` 0.165.1, `oxc-resolver` 11.25.1 and `stylelint-plugin-use-baseline` 1.6.0. The peer ranges stay as they are. Only `@effect/tsgo` adds rules, `reexportBarrelImport` and `reexportNamespaceImport`. Both are off, because they need a list of packages.
+- **The GitHub Actions kit pins zizmor 1.34.0.** Its new `weak-keygen` is off, because it reports `ssh-keygen -t ed25519`. `unsafe-checkout` is now called `dangerous-checkout`. Copy `zizmor.yml` again.
+- **The Docker kit pins hadolint 2.19.0,** which reports every ShellCheck finding of a `RUN` and not only one, so a Dockerfile that passed can fail.
+- **`repo/tools` pins lychee 0.25.0 and rumdl 0.4.5.** lychee's Linux builds now need glibc 2.39, which Ubuntu 24.04 has and 22.04 doesn't.
+- **`repo/AGENTS.md` has a proof budget:** how much to check for each kind of change, and when to stop. It also says what the implementer runs and what the reviewer runs.
+- **`templates/testing/vitest.config.ts` leaves out `.worktrees/`.**
+- **`no-public-env-secret`** reports a secret in the `extra` of an Expo `app.config.ts`, which ships inside the app.
+- **`no-token-in-web-storage`** also finds a token in an object that has a name first: `const session = { accessToken }`, then `JSON.stringify(session)`.
+- **`no-plain-http`** reads `fetch` from `expo/fetch`, and Oxfmt leaves the generated `expo-env.d.ts` alone.
+- **`frontend: "react"` and `frontend: "effect-ui"`** ban `vue` and `svelte`, as `"vue"` and `"svelte"` ban React and Effect UI.
+- **`throw-route-answers`** reads Nuxt's `navigateTo()` and `createError()`, and SvelteKit's `fail()`, `redirect()` and `error()`.
+- **`require-server-input-validation`** reads `readBody<T>(event)` in Nuxt, and `"unchecked"` remote functions in SvelteKit.
+- **`no-raw-html-sinks`** reads Vue's `h()` and JSX, and Svelte's `createRawSnippet()`.
+- **`safe-redirect`** reads Nuxt's `navigateTo()`, h3's `sendRedirect()`, and SvelteKit's `redirect()` with `external: true`.
+- **`no-public-env-secret`** reads `NUXT_PUBLIC_*`, Nuxt's `runtimeConfig.public`, and SvelteKit's `defineEnvVars` and public env modules.
+- **`disable-needs-reason` locks 11 more rules** against inline comments: `no-code-from-input`, `no-raw-html-answer`, `no-proto-merge`, `no-dropped-check`, `no-host-header-link`, `no-plain-http`, `no-public-cache-with-cookie`, `no-public-env-secret`, `no-token-in-web-storage`, `require-origin-check` and `require-token-checks`. `LOCKED_KIT_RULES` has them too. Lift one with `override({ files, rules, reason })`.
+- **`checkEffectiveConfig()` refuses a `lockedRules` or `sensitiveWords` list that leaves out a built-in item,** and not only an empty one.
+- **`checkEffectiveConfig()` holds the boundaries too:**
+  - Turning off `no-restricted-imports`, `no-restricted-globals`, `no-restricted-properties`, `no-restricted-import-names` or `import-boundaries` needs a reason, and never holds for a whole source tree. An override that drops one of the root's `policies` or `paths` needs a reason too.
+  - Each ignore pattern needs a reason: `ignorePatterns: [{ files, reason }]`. Patterns that skip most of the code together are refused, and so is a whole package such as `apps/backend/**`, `libs/core/**` or `**/backend/**`, with a reason too. Name the folder in it that a tool writes: `packages/api-client/src/generated/**`.
+  - `backend/**` at the root, and `app/**` or `pages/**` in a package, count as a whole package.
+  - `paths.scripts` frees a whole package only when a folder in its path says what it is, such as `packages/scripts/**`. `docs`, `demo`, `dev`, `sandbox` and `playground` say no such thing: `apps/docs` is a site.
+  - An override that lifts or shortens the bans of `domainPurity()` for some of its files needs its own `override({ files, rules, reason })`. No reason holds for a glob of the whole source tree, such as `src/**`: put that override before `domainPurity()`.
+- **`domainPurity()`** also bans `bun:*`, `cloudflare:*`, `Bun`, `new Date()`, `performance.now()`, `Temporal.Now`, `crypto.randomUUID()`, `crypto.getRandomValues()`, and each of them through `globalThis`. `allowDate` and `allowMathRandom` allow the clock and the random values.
+- **`checkArchitecture()`** reports a file that it can't read, a `require()`, a path in backticks, in parts (`"../" + "b/index.ts"`), in a `const` or with a cast, a subpath that a package's `exports` doesn't offer, and a loose file in `src/routes` when `src/routes/*` is a root. It asks no `tsconfig.json` path for SvelteKit's `$app/*`, `$env/*` and `$service-worker`.
+- **Three rules leave to Oxlint and the compiler what those report already:**
+  - `require-catch-binding` reports a `catch { … }` that does something with no binding, and `void error`. An empty block is `no-empty`'s, and an unread binding is `no-unused-vars`'s. That one skips `.vue`, `.svelte` and `.astro` files, so the kit's rule still reports it there.
+  - `no-json-parse-cast` reports only `as unknown as T` in a TypeScript file. A plain `as T` is `typescript/no-unsafe-type-assertion`'s, which a comment with a reason can turn off. In a component it reports every cast, as before.
+  - `no-boolean-sort-comparator` reads only JavaScript and components. In a TypeScript file it is TS2345.
+- **`unicorn/no-abusive-eslint-disable` is off.** `disable-needs-reason` reports the same comments, and no comment can turn that one off.
+- **Rules skip more files.** 32 more of them look at the text of a file first, and leave it out when it has nothing for them: `no-plain-http` leaves out 84% of the files in two public repositories, and `require-token-checks` 99%.
+- **`no-dynamic-regexp`** reports the same `new RegExp(…)` on each round of a loop, a part of the request in `text.match(…)`, and `RegExp` under another name.
+- **`require-token-checks`** asks `verify` of `jsonwebtoken` for `algorithms`, and `verify` of `hono/jwt` for `iss` or `aud`. Reading `payload.iss` is no longer a check: compare it.
+- **`safe-redirect`** reads TanStack Router's `to`, an imported `NextResponse` under another name, Astro's destructured `redirect`, `location.host`, `hostname` and `protocol`, and `new Headers()` with any name. A helper in the same file whose name says "safe" no longer passes when nobody can tell what it does.
+- **`bounded-decompress`** reads Bun's own functions and the stream classes of `node:zlib` and `fflate`.
+- **`no-raw-html-answer`** reads SVG and XHTML answers, `NextResponse`, Hono's `c.body`, Fastify's `reply.type(…).send(…)`, and an Express `res.send(req.query.q)` with no tag in it.
+- **TanStack Start and Next.js keep the server rules** also where `runtime` names a browser only: `env-only-in-config`, `no-raw-sql-sinks`, `no-sensitive-output`, `require-secure-cookie-flags`, `require-select-columns` and the Drizzle rules.
+- **`no-public-env-secret` runs wherever code reaches a browser,** in an Astro project without a UI framework and in a browser library too. It also reads names such as `*_AUTH_TOKEN`, `*_SIGNING_KEY` and `*_DATABASE_URL`, the `env` of `next.config`, and a client `envField` of Astro.
+- **`tsconfig/nextjs.json` has `"types": ["node"]`,** so `process` and `Buffer` have a type.
+- **`nextjs-security`** reports `images.dangerouslyAllowLocalIP: true`, and a request API in a helper that a cached function calls.
+- **`react-effect-discipline`** asks for a cleanup also when the dependency array is missing. An effect that only sets state is left to React's own rules.
+- **`use-tanstack-query-stable-client`** reads your own hooks, and reports `useRef(new QueryClient())`, `useMemo` and `useState(new QueryClient())`. One in an event handler passes.
+- **`no-tanstack-query-void-query-fn`** reports a path that gives nothing, such as `if (!id) return;`, in every call that takes a `queryFn`.
+- **`react-no-leaked-render`** looks into `?:`, `??` and `rows.map(…)`.
+- **Stylelint `motion` layer:** moved `declaration-property-value-disallowed-list` onto `on: ["motion"]` in `stylelintDecisions` (keeping `docs/tools/stylelint.md` in sync) and extended it to catch implicit `all` in `transition` / `-webkit-transition` shorthands (including `calc(...)` and nested easing functions) while allowing `none`, CSS-wide keywords, explicit properties, and `var(...)`.
+- **`htmlValidateConfig()` exception validation:** unknown or empty rule names in `exceptions` now throw immediately.
+
+- **`defineVitePlusCodingKit()` turns `typeCheck` on,** because `vp check` checks types only with it. Set `typeCheck: false` when you run `tsrs` by itself.
+- **The Effect rules run only with `style: "effect"`.** `style: "plain"` bans `effect`, so they found nothing there and read every file with a `useEffect`.
+- **`ioredis`, `kafkajs`, `nats` and `winston` are banned on Bun too,** in a program that is no service.
+- **`coding-kit zod-prebuild` imports `zod/mini`** for a module with only `zod/mini` schemas, and `validate()` no longer parses twice where the answer is certainly no. Run it again: `--check` fails on the old file. `--assert-only` also writes a function for `validate()` that builds no output.
+- **`no-raw-sql-sinks`** reports a `string` parameter or an imported value in `sql.raw(…)` and `sql.identifier(…)`, where nothing in the file shows that it is safe. The name of a table's own column passes, as in Drizzle's upsert: ``sql.raw(`excluded.${users.lastLogin.name}`)``.
+- **`require-select-columns`** reports a list with no `where` and no `limit` that goes to a client.
+- **`effect-error-channel`** leaves four matters of taste alone, and reads callbacks in `Effect.fn`, more of Effect 4's combinators, and `findFirst` and `findMany` in a loop.
+- **`effect-server-security`** reports `MaxBodySize` through `Layer.provide`, which sets no limit, and an HTTP client without a deadline.
+- **`no-query-in-loop`** reads a function of the same file that the loop calls, and `Effect.fn` in `Effect.forEach`.
+- **`no-pooled-session-state`** reports `RESET`, temporary tables, `PREPARE` and `DEALLOCATE`.
+- **`no-module-state`** knows `pg`, `cloudflare:sockets` and `@valkey/valkey-glide` on Workers, reads `export default`, and reports a `ManagedRuntime` that keeps a Postgres client, Drizzle's or that of `@effect/sql-pg`.
+- **`jsx-a11y/no-redundant-roles` is on,** since Oxlint 1.100 takes exceptions for an element. `<button role="button">` is reported, and `<ul role="list">` passes: without it, VoiceOver in Safari drops a list with no bullets.
+- **`no-identical-branches`** lets two branches pass that differ only for the compiler: another `satisfies` type, or another overload after `typeof x === "string"`.
+- **`no-unfailable-test`** counts `execFileSync`, `execSync` and a `throw` of the test itself as a check.
+- **`prefer-zod-validate`** no longer reports `z.record(value)`, which TypeScript refuses.
+- **`design-system-footguns` reports two more things,** and has an option for each kind.
+  - `banFocusRingRemoval`: `outline-none` on a button or a link with no other focus style, which hides where the keyboard is (WCAG 2.4.7).
+  - `banDynamicClasses`: `` `w-[${width}px]` ``, a class that Tailwind never writes. `no-arbitrary-values` reported it before.
+  - `banViewportHeight` and `banWideTransition` split what `banFootgunClasses` turned off together.
+  - It also reads `h-[100vh]`, classes in a `const`, a list of several strings in `cn()`, and `outline-*` colors. `enforceLogical` reads `float-*`, `clear-*` and `scroll-m*`/`scroll-p*`.
+- **`no-zoom-lock` runs on every page,** in Vue, Svelte, Effect UI, Astro and plain browser code too. It also reports a `maximum-scale` below 2, `user-scalable=false`, and a `const` that `viewport` or `generateViewport` uses.
+- **`require-image-dimensions`** no longer takes `relative`, `dark:invert` and other Tailwind classes for names from a stylesheet, reads each branch of a condition on its own, and counts `h-full` and `max-h-full` only in a box with a height.
+- **`no-arbitrary-values` lets a list of names pass by default,** such as `transition-[width,height]`. Set `allowKeywordProperties: false` for the old way. `100%`, `minmax(0,1fr)` and `--alpha(…)` pass too.
+- **`no-raw-colors`** reads Tailwind 4's `inset-ring-*`, `inset-shadow-*`, `text-shadow-*`, `drop-shadow-*` and `scrollbar-*`, its four new grays, `[red]`, `hwb()`, `color-mix()` and `light-dark()`, and classes in a `const`. `allow` lets one file keep one class.
+- **`no-static-element-id`** reads loops, `Array.from()`, and functions inside a `.map()`.
+- **`hono-security-and-rpc`** says that `hono/cloudflare-pages` is gone. It named a package that doesn't replace it. An `origin` function of `cors()` that asks only `o.endsWith("example.com")`, `o.startsWith("https://")` or `o.includes(…)` is reported, also of `new URL(o).hostname`, and so is a predicate like that in Effect's `allowedOrigins`, and `c.req.header("Origin") ?? ""` with a list after it is not.
+
+### Removed
+- **Six rules, 109 → 103.** Take their names out of your own config and out of your disable comments.
+  - `effect-no-legacy-v3`: with Effect 4, each old name is a compile error.
+  - `drizzle-no-legacy-v0-api`: with Drizzle 1.0, `relations` is a compile error, and `typescript/no-deprecated` reports `.enableRLS()`.
+  - `effect-pipe`, `zod-schema-name`, `require-readable-spacing` and `no-style-assertions`: taste, with no bug behind a report.
+
+### Fixed
+- **`vp check` keeps its snapshot of the config,** so it reads `vite.config.ts` once. The overrides held a Symbol, which it can't write down.
+- **`disable-needs-reason` reports on the comment itself,** no longer at the end of the file, where Oxlint 1.100 lets a disable hide it. Two comments on one line that hide each other's report stop the run with an error.
+- **`disable-needs-reason` and `repo/verify/verify.ts` read spaces as Oxlint does.** A U+FEFF beside a dash hid the rest of the rule list from both, so a comment could turn off a locked rule. Copy `verify.ts` again.
+- **Attacks that got past a rule:**
+  - **`no-invisible-characters`:** a joiner beside a straight quote, a space or a dot, Mongolian's selectors with no Mongolian letter before them, and a raw U+2028 or U+2029.
+  - **`import-boundaries` and `deep-module-boundaries`:** `require()`, `import x = require()`, the type `import("pg").Pool`, and a module name in a `const`. The first reads `./src/**` as `src/**`, and the second follows `@/`, `~/` and `#/`.
+  - **`disable-needs-reason`:** a locked rule under its plugin's long name, `eslint-plugin-coding-kit/no-shell-exec`.
+  - **`no-code-from-input`:** `createRequire`, `new Worker(path)`, `node:vm` under another name or through `.call`, `import()` of a `data:` address, `v8.Deserializer`, and `Function` through `Reflect.construct` or `.constructor`.
+  - **`no-shell-exec`:** `sh -c -- cmd`, `bash -c -e cmd`, PowerShell's short flags and `cmd /k`.
+  - **`no-plain-secret-compare`:** PINs and codes for sign-in, constants in capitals, secrets behind a `const`, and `startsWith`.
+  - **`require-origin-check`:** `addEventListener("message", …)` with no `window` before it, and a secret that is sent through a variable.
+  - **`no-dropped-check`:** `void timingSafeEqual(a, b)`, and `safeParse` imported by name.
+  - **`no-weak-crypto`:** `new Uint8Array(12).fill(0)` as an IV, SHA-1 in the keys of Web Crypto, `des3` and `desx`.
+  - **`websocket-server-security`:** an `Origin` that the code only logs, and `new WebSocketServer()` with no options.
+  - **`no-plain-http`:** public IPv6 addresses and `node:http`. **`no-host-header-link`:** `new URL(path, req.url)` in a message, and `url.host = req.headers.host`.
+  - **`no-tls-verify-off`:** a longer `checkServerIdentity` that checks nothing, and `DrizzlePostgresClient` for Effect.
+  - **`no-raw-html-sinks`:** `srcdoc` and `allow-scripts` in capitals.
+  - **`nextjs-security`:** an inline SVG policy with `sandbox allow-scripts`, or with "sandbox" in an address, and a cached page that is exported by its name.
+  - **`astro-security`:** middleware by its name, in `sequence(…)`, and with the path in a variable; `security` in a const; an `allowedDomains` entry with no `hostname`.
+  - **`require-server-input-validation`:** `createServerFn` in a const, a factory or under another name, a `ctx` handed to a helper, `(d: Save) => ({ ...d })` as a validator, `export const save = doSave`, and `URL.parse(raw)` as a check.
+  - **`throw-route-answers`:** `redirect({ throw: false })`, and a `throw error` in a function inside the `catch`. Its fix no longer throws into the `catch` around it.
+  - **`no-token-in-web-storage`:** `token.trim()`, `btoa(token)` and `const { setItem } = localStorage`.
+  - **`no-raw-sql-sinks`:** `sql.raw.call(…)`, `Reflect.apply(sql.raw, …)` and `const { raw } = d.sql`.
+  - **`drizzle-write-needs-where`:** a check of the opposite, `if (!where)`, and a `.where(…)` that only one branch adds.
+  - **`drizzle-no-outer-db-in-tx`:** `getDb()`, a destructured `db` or `tx`, `tx` as the second parameter, a `withTx` that ignores its `tx`, and a helper of the same file.
+  - **`drizzle-sql-traps`:** `and(maybe, ...filters)`, and `decode: "jit"`.
+  - **`no-stale-write`:** destructured columns, `onConflictDoUpdate`, and "FOR UPDATE" in a query of another table.
+  - **`database-clock`:** `Date.now()`, `.toISOString()`, `Temporal.Now`, and columns without a name of their own.
+  - **`schema-table-exports`:** `export * from "./queries.ts"`.
+  - **`hono-security-and-rpc`:** `cors` under another name, an `origin` function with a name, a block or a `?:`, loose looks at the origin such as `startsWith("https://")`, and route handlers by their name.
+  - **`require-openapi-routes`:** handlers by their name, `app.on(…)`, and a path or options in a const.
+  - **`require-server-input-validation`:** `parseBody()`, a cast body, and one that is spread into a row.
+  - **`effect-server-security`:** imports from a subpath or under another name, and a named `fetch`, an exported `GET` and a route that build the app each time.
+  - **`effect-ui-security`:** a development flag the wrong way round, secrets in `TaggedStruct`, `Class` and `TaggedClass`, `srcdoc` in capitals, and `data:text/html`.
+  - **`prefer-zod-validate`:** `compile` and `compileFn` by name, from every entry point of zod.
+  - **`coding-kit/no-javascript-url` of html-validate:** a link inside an `<svg>`, also with `xlink:href`.
+  - **Stylelint `motion` layer:** a `transition` of `all` whose time is in `min()`, `max()`, `clamp()` or a deeper `calc()`.
+- **False reports that are gone:** `require-image-dimensions` on a size in `style`, a `data:` address, a CSS Module, a box that a stylesheet sizes, and an image that stands alone with a fixed height; `design-system-footguns` on `transition-all hover:text-nowrap`; `no-inline-styles` on `Object.keys(vars)`; `coding-kit/no-zoom-lock` of html-validate on `width=device-width;user-scalable=true`; `hono-security-and-rpc` on a validator whose own schema holds no secret, and on an `onError` that redirects; `effect-error-channel` on `Effect.catch(() => Effect.void)`, `timeoutOrElse` and clean-up; `require-openapi-routes` on a client's `post("/users", …)`; `require-server-input-validation` on SolidStart's `query()` that looks something up by a text or a number; `react-no-leaked-render` on `first + last` and `limit`; `create-route-property-order` on `createRoute` of `@hono/zod-openapi`; `react-effect-discipline` on a `fetch` in a listener that has a name; `no-plain-secret-compare` on DKIM records, resume and page tokens, lock files, and a caller's own cookie and token; `no-unguarded-throwing-builtin` on `sessionStorage`, and on a body that `validateEvent` or `constructEvent` verified.
+- **`no-raw-sql-sinks` lets the name of an imported table pass,** in ``sql.raw(`excluded.${users.name.name}`)``, also when the file only imports the table or the function that made it.
+- **`checkEffectiveConfig()` reads more overrides:** one for a part of the files that `domainPurity()` covers, and braces in an ignore pattern, such as `{apps,packages}/**`.
+- **The checks of a CORS origin follow it further.** `hono-security-and-rpc` and `effect-server-security` read a `const`, a destructured `hostname` and a check that returns early.
+- **`oxfmtConfig()` passes the path of your Tailwind stylesheet on as you wrote it.** Oxfmt reads it with and without `./`.
+- **`templates/testing/vitest.config.ts` finds `.test.tsx` files.**
+- **The files you copy from `kits/repo`.** Copy each again:
+  - **`verify.ts`** locks the 11 rules above, and reads a disable after a line that ends in a carriage return or U+2028, and after a function that is a value.
+  - **`check-mcp.ts`** reads a package behind `timeout`, `nice` and other wrappers, one that `docker run` starts, and quotes.
+  - **`check-unicode.ts`** reports only the letters that look like Latin ones, so `TGFβ.md` passes, and lets a word of Persian end in a joiner.
+  - **`check-deps.ts`** reads a `#` in quotes.
+  - **`betterleaks.toml`** knows Blood's test files.
+  - **The `verify.yml` workflow** compares a push to `main` with the commit before the push, and no longer with the one before its last commit.
+- **Stylelint `{ baseline: "widely", logical: true }` Catch-22:** ignores `overflow`, `overflow-x`, and `overflow-y` on `property-layout-mappings` when `baseline` is `"widely"` or `< 2025`, and ignores `resize` on `value-keyword-layout-mappings`.
+- **Stylelint Tailwind CSS 4 syntax (`tailwind: true`):** accepts `@import` modifiers (`source(...)`, `prefix(...)`, `theme(...)`, `important`), `--value(...)` / `--modifier(...)`, `@theme` / `@utility` / `@variant` / `@plugin` nested declarations, and `@plugin` option blocks.
+
 ## 0.5.0
 
 ### Highlights

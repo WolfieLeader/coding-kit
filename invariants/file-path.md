@@ -2,7 +2,7 @@
 
 The name `../../etc/passwd` walks out of the folder it is joined to. Open files through something that stays inside.
 
-Checked by `coding-kit.path-traversal` (TypeScript), `G703` (Go), `python-path-traversal` (Python), `file-path` (Blood) and `rust-path-traversal` (Rust).
+Checked by `coding-kit.path-traversal` (TypeScript), `G703` or `osroot` (Go), `python-path-traversal` (Python), `file-path` (Blood) and `rust-path-traversal` (Rust).
 
 ## Bad: the name is joined to the folder
 
@@ -142,6 +142,86 @@ pub fn download(Path(name): Path<String>) -> std::io::Result<Option<String>> {
         return Ok(None);
     }
     std::fs::read_to_string(path).map(Some) // bad
+}
+```
+
+## Bad: the name comes in the body
+
+```ts
+import { Hono } from "hono";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+export const app = new Hono().post("/file", async (c) => {
+  const body = await c.req.parseBody();
+  return c.text(await readFile(join("/srv/files", String(body["name"])), "utf8")); // bad
+});
+```
+
+```go
+package files
+
+import (
+	"encoding/json/v2"
+	"net/http"
+	"os"
+	"path/filepath"
+)
+
+func remove(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name string `json:"name"`
+	}
+	if err := json.UnmarshalRead(http.MaxBytesReader(w, r.Body, 1<<20), &in); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if err := os.Remove(filepath.Join("/srv/files", in.Name)); err != nil { // bad
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+```
+
+```py
+from pathlib import Path
+
+from fastapi import FastAPI
+from pydantic import BaseModel
+
+app = FastAPI()
+ROOT = Path("/srv/files")
+
+
+class Named(BaseModel):
+    name: str
+
+
+@app.post("/file")
+def download(named: Named) -> str:
+    return (ROOT / named.name).read_text(encoding="utf-8")  # bad
+```
+
+```blood
+namespace app
+
+@derive(std.Json)
+pub struct Named { name: str }
+
+pub fn download(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, http.Answered } {
+    let named = req.json<Named>()?
+    http.Response.ok(std.sys.Fs.read_text("/srv/files/${named.name}")?) // bad
+}
+```
+
+```rs
+use axum::Json;
+
+pub struct Named {
+    name: String,
+}
+
+pub fn download(Json(named): Json<Named>) -> std::io::Result<String> {
+    std::fs::read_to_string(format!("/srv/files/{}", named.name)) // bad
 }
 ```
 

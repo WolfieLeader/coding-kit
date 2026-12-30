@@ -4,6 +4,4 @@ false	documenso/documenso/packages/auth/server/routes/email-password.ts:323:26	f
 real	documenso/documenso/packages/auth/server/routes/email-password.ts:422:28	a too-weak new password and reset token come back in the 400
 real	documenso/documenso/packages/auth/server/routes/email-password.ts:68:23	a sign-in with a short password gets that password back
 false	documenso/documenso/packages/auth/server/routes/passkey.ts:25:23	the site's own client always sends both fields as text
-false	documenso/documenso/packages/auth/server/routes/sign-out.ts:86:29	fails only when the session ID is empty or not text
 false	documenso/documenso/packages/auth/server/routes/two-factor.ts:115:33	fails only when the token is empty or not text
-false	openauthjs/openauth/packages/openauth/src/issuer.ts:1139:15	sends every error back as an OAuth error; no HTTP exceptions are thrown

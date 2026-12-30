@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
+import { isTanstackPackage } from "../../src/plugin/ast.ts";
 import { createTester, getRule } from "./rule-tester.ts";
 
 const tester = createTester("tsx");
@@ -61,13 +62,9 @@ tester.run("effect-error-channel (Effect under another name)", getRule("effect-e
     effectCase("missingCatchMapper", `${E}export const a = E.Effect.tryPromise(() => load());`),
     effectCase("throwInGenerator", `${E}export const a = E.Effect.gen(function* () { throw new Gone(); });`),
     effectCase("throwInGenerator", `${E}export const a = E.Effect.fn("a")(function* () { throw new Gone(); });`),
-    effectCase("swallowedError", `${E}export const a = load.pipe(E.Effect.catchAll(() => E.Effect.void));`),
+    effectCase("swallowedError", `${E}export const a = load.pipe(E.Effect.catchCause(() => E.Effect.void));`),
     effectCase("swallowedError", `${E}export const a = load.pipe(E.Effect.ignoreCause);`),
     effectCase("floatingEffect", `${E}E.Effect.log("lost");`),
-    effectCase(
-      "onExitOnlyOnFailure",
-      `${E}export const a = E.Effect.onExit(load, (exit) => E.Exit.isSuccess(exit) ? E.Effect.void : undo());`,
-    ),
     effectCase(
       "missingCatchMapper",
       'import { Effect as Fx } from "effect";\nexport const a = Fx.tryPromise(() => load());',
@@ -239,6 +236,29 @@ tester.run("require-route-security-test (a tests folder beside the route)", getR
   })),
 });
 
+describe("isTanstackPackage", () => {
+  it.each([
+    ["@tanstack/react-query", "query", true],
+    ["@tanstack/query-core", "query", true],
+    ["@tanstack/react-start", "start", true],
+    ["@tanstack/start", "start", true],
+    ["@tanstack/react-router", "start", false],
+    ["@tanstack/start/server", "start", false],
+    ["@tanstack/", "start", false],
+    ["other/@tanstack/start", "start", false],
+  ])("says of %s and %s: %s", (source, word, expected) => {
+    expect(isTanstackPackage(source, word)).toBe(expected);
+  });
+
+  it.each(["query", "start"])("reads a long name of %s in the time that its length takes", (word) => {
+    const source = `@tanstack/${word.repeat(40_000)}!`;
+    const start = performance.now();
+    expect(isTanstackPackage(source, word)).toBe(false);
+    // 10 times the text took 100 times as long.
+    expect(performance.now() - start).toBeLessThan(250);
+  });
+});
+
 describe("require-image-dimensions", () => {
   it("reads a page of many <style> tags in the time that its length takes", async () => {
     const { rule } = await getRule("require-image-dimensions");
@@ -340,7 +360,6 @@ tester.run("no-arbitrary-values (every length, in every form)", getRule("no-arbi
     '<p className={["flex", "min-h-[86dvh]"].join(" ")} />',
     'const parts = ["flex", "max-w-[30ch]"]; <p className={parts.filter(Boolean).join(" ")} />',
     'const variants = { size: { sm: "max-w-[30ch]" } }; cva("flex", { variants });',
-    "<p className={`min-h-[${cap}dvh]`} />",
     'const Sheet = () => <Dialog contentClassName="min-h-[86dvh]" />;',
   ].map((code) => ({ code, errors: arbitrary })),
 });

@@ -10,7 +10,7 @@ import (
 func TestAnalyzer(t *testing.T) {
 	t.Parallel()
 
-	analysistest.Run(t, analysistest.TestData(), Analyzer, "a", "store")
+	analysistest.Run(t, analysistest.TestData(), Analyzer, "a", "clickhouse", "places", "store")
 }
 
 func TestLibrary(t *testing.T) {

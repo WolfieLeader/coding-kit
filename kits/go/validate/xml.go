@@ -35,7 +35,7 @@ func ParseXML[T any](v *validator.Validate, data []byte) (T, error) {
 	typ := reflect.TypeFor[T]()
 	var out bytes.Buffer
 	w := xmlWriter{enc: jsontext.NewEncoder(&out, jsontext.AllowDuplicateNames(true))}
-	if err := w.value(typ, root); err != nil {
+	if err := w.value(typ, root, false); err != nil {
 		if e, ok := errors.AsType[*Error](err); ok {
 			e.Issues = safeIssues(typ, e.Issues)
 
@@ -125,7 +125,7 @@ type xmlWriter struct {
 
 // value writes n as a t. A nil t is a member T does not have: n's own shape
 // decides what to write, and Parse reports the member as unknown_key.
-func (w *xmlWriter) value(t reflect.Type, n *xmlNode) error {
+func (w *xmlWriter) value(t reflect.Type, n *xmlNode, stringified bool) error {
 	t = derefAll(t)
 	switch {
 	case t != nil && n.structured() && n.hasText():
@@ -137,7 +137,7 @@ func (w *xmlWriter) value(t reflect.Type, n *xmlNode) error {
 	case xmlObject(t) && !n.hasText():
 		return errors.Join(w.enc.WriteToken(jsontext.BeginObject), w.enc.WriteToken(jsontext.EndObject))
 	default:
-		return w.scalar(t, n.text)
+		return w.scalar(t, n.text, stringified)
 	}
 }
 
@@ -147,7 +147,7 @@ func (w *xmlWriter) list(t reflect.Type, items []*xmlNode) error {
 	}
 	for i, item := range items {
 		w.at = append(w.at, strconv.Itoa(i))
-		if err := w.value(t, item); err != nil {
+		if err := w.value(t, item, false); err != nil {
 			return err
 		}
 		w.at = w.at[:len(w.at)-1]
@@ -187,14 +187,14 @@ func (w *xmlWriter) object(t reflect.Type, n *xmlNode) error {
 // member writes nodes as t's member name: as one list when the member is a
 // list, and otherwise each under the name, so Parse reports a repeat.
 func (w *xmlWriter) member(t reflect.Type, name string, nodes []*xmlNode) error {
-	mt := xmlMember(t, name)
+	mt, stringified := xmlMember(t, name)
 	w.at = append(w.at, name)
 	defer func() { w.at = w.at[:len(w.at)-1] }()
 	if lt := derefAll(mt); xmlList(lt) {
 		if err := w.enc.WriteToken(jsontext.String(name)); err != nil {
 			return err
 		}
-		if len(nodes) == 1 && !nodes[0].structured() && !nodes[0].hasText() {
+		if len(nodes) == 1 && !nodes[0].structured() && emptyListItem(lt.Elem(), nodes[0]) {
 			nodes = nil // a lone empty element is the empty list
 		}
 
@@ -204,7 +204,7 @@ func (w *xmlWriter) member(t reflect.Type, name string, nodes []*xmlNode) error 
 		if err := w.enc.WriteToken(jsontext.String(name)); err != nil {
 			return err
 		}
-		if err := w.value(mt, n); err != nil {
+		if err := w.value(mt, n, stringified); err != nil {
 			return err
 		}
 	}
@@ -213,19 +213,28 @@ func (w *xmlWriter) member(t reflect.Type, name string, nodes []*xmlNode) error 
 }
 
 // scalar writes text as a number or a bool when t is one and the text spells
-// one, and as a string otherwise.
-func (w *xmlWriter) scalar(t reflect.Type, text []byte) error {
+// one (unless the field carries the json ",string" option), and as a string
+// otherwise.
+func (w *xmlWriter) scalar(t reflect.Type, text []byte, stringified bool) error {
 	if t != nil && !opaque(t) {
 		trimmed := jsontext.Value(bytes.Trim(text, xmlSpace))
 		switch t.Kind() {
 		case reflect.Bool:
 			if string(trimmed) == "true" || string(trimmed) == "false" {
+				if stringified {
+					return w.enc.WriteToken(jsontext.String(string(trimmed)))
+				}
+
 				return w.enc.WriteValue(trimmed)
 			}
 		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 			reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
 			reflect.Float32, reflect.Float64:
 			if trimmed.IsValid() && trimmed.Kind() == '0' {
+				if stringified {
+					return w.enc.WriteToken(jsontext.String(string(trimmed)))
+				}
+
 				return w.enc.WriteValue(trimmed)
 			}
 		default:
@@ -235,23 +244,27 @@ func (w *xmlWriter) scalar(t reflect.Type, text []byte) error {
 	return w.enc.WriteToken(jsontext.String(string(text)))
 }
 
-// xmlMember is the type of t's member name: an interface's members are
-// interfaces too. It is nil when t has no such member or no members at all.
-func xmlMember(t reflect.Type, name string) reflect.Type {
+// xmlMember is the type of t's member name and whether its json tag carries the
+// string option. An interface's members are interfaces too. It is nil when t has
+// no such member or no members at all.
+func xmlMember(t reflect.Type, name string) (reflect.Type, bool) {
 	t = derefAll(t)
 	switch {
 	case t == nil || opaque(t):
-		return nil
+		return nil, false
 	case t.Kind() == reflect.Interface:
-		return t
+		return t, false
 	case t.Kind() == reflect.Map:
-		return t.Elem()
+		return t.Elem(), false
 	case t.Kind() == reflect.Struct:
-		member, _, _ := memberType(t, name)
+		f, ok := memberField(t, name)
+		if !ok {
+			return nil, false
+		}
 
-		return member
+		return f.typ, f.stringified
 	default:
-		return nil
+		return nil, false
 	}
 }
 
@@ -260,6 +273,18 @@ func xmlMember(t reflect.Type, name string) reflect.Type {
 func xmlList(t reflect.Type) bool {
 	return t != nil && !opaque(t) && (t.Kind() == reflect.Slice || t.Kind() == reflect.Array) &&
 		t.Elem().Kind() != reflect.Uint8
+}
+
+// emptyListItem reports whether a lone unstructured element stands for an empty
+// list. String lists preserve whitespace-only text ("   "); non-string lists
+// treat whitespace- and comment-only elements as empty so pretty-printed XML works.
+func emptyListItem(elem reflect.Type, n *xmlNode) bool {
+	elem = derefAll(elem)
+	if elem != nil && !opaque(elem) && elem.Kind() == reflect.String {
+		return len(n.text) == 0
+	}
+
+	return !n.hasText()
 }
 
 func xmlObject(t reflect.Type) bool {

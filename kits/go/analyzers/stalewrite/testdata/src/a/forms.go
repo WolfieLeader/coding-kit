@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 )
 
 func spendLater(ctx context.Context, db *sql.DB, id, amount int64) error {
@@ -191,6 +192,72 @@ func readByGet(ctx context.Context, db *sql.DB, all pages, id int64) error {
 	}
 
 	_, err := db.ExecContext(ctx, "UPDATE lists SET size = $1 WHERE id = $2", size+1, id) // want `size was read before this write`
+
+	return err
+}
+
+// Words about a lock are no lock.
+func logsLock(ctx context.Context, db *sql.DB, id, amount int64, log *slog.Logger) error {
+	var balance int64
+	if err := db.QueryRowContext(ctx, "SELECT balance FROM accounts WHERE id = $1", id).Scan(&balance); err != nil {
+		return err
+	}
+	slog.Info("TODO: consider SELECT * FROM x FOR UPDATE")
+	log.Info("SELECT * FROM x FOR UPDATE")
+
+	_, err := db.ExecContext(ctx, "UPDATE accounts SET balance = $1 WHERE id = $2", balance-amount, id) // want `balance was read before this write`
+
+	return err
+}
+
+func commentsLock(ctx context.Context, tx *sql.Tx, id, amount int64) error {
+	const why = "SELECT * FROM x FOR UPDATE"
+
+	var balance int64
+	if err := tx.QueryRowContext(ctx, "SELECT balance FROM accounts -- not FOR UPDATE\nWHERE id = $1 /* FOR UPDATE */", id).Scan(&balance); err != nil {
+		return err
+	}
+
+	_, err := tx.ExecContext(ctx, "UPDATE accounts SET balance = $1 WHERE id = $2", balance-amount, id) // want `balance was read before this write`
+
+	return err
+}
+
+func locksTooLate(ctx context.Context, tx *sql.Tx, id, amount int64) error {
+	var balance int64
+	if err := tx.QueryRowContext(ctx, "SELECT balance FROM accounts WHERE id = $1", id).Scan(&balance); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE accounts SET balance = $1 WHERE id = $2", balance-amount, id); err != nil { // want `balance was read before this write`
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE", id)
+
+	return err
+}
+
+const lockAccount = "SELECT balance FROM accounts WHERE id = $1 FOR UPDATE"
+
+func locksByName(ctx context.Context, tx *sql.Tx, table string, id, amount int64) error {
+	var balance int64
+	query := fmt.Sprintf("SELECT balance FROM %s WHERE id = $1 FOR UPDATE", table)
+	if err := tx.QueryRowContext(ctx, query, id).Scan(&balance); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE accounts SET balance = $1 WHERE id = $2", balance-amount, id); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func locksByConstant(ctx context.Context, tx *sql.Tx, id, amount int64) error {
+	var balance int64
+	if err := tx.QueryRowContext(ctx, lockAccount, id).Scan(&balance); err != nil {
+		return err
+	}
+
+	_, err := tx.ExecContext(ctx, "UPDATE accounts SET balance = $1 WHERE id = $2", balance-amount, id)
 
 	return err
 }

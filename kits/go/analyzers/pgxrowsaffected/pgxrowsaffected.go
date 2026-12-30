@@ -249,10 +249,10 @@ func empties(sql string) bool {
 // without it is as the UPDATE would leave it. SET status = 'accepted' WHERE
 // status = 'pending': one of two requests gets to do that.
 func setsTerm(sql, where string, term *regexp.Regexp) bool {
-	set := sql[:len(sql)-len(whereStart.FindString(sql))]
+	set := setColumn.FindAllStringSubmatch(sql[:len(sql)-len(whereStart.FindString(sql))], -1)
 
 	return slices.ContainsFunc(term.FindAllStringSubmatch(where, -1), func(m []string) bool {
-		return regexp.MustCompile(`(?i)[\s,]` + regexp.QuoteMeta(m[1]) + `\s*=`).MatchString(set)
+		return slices.ContainsFunc(set, func(column []string) bool { return strings.EqualFold(column[1], m[1]) })
 	})
 }
 
@@ -379,6 +379,7 @@ var (
 	database    = regexp.MustCompile(`(?i)(?:db|pool|conn)$`)
 	whereStart  = regexp.MustCompile(`(?is)\sWHERE\s.*$`)
 	emptied     = regexp.MustCompile(`(?is)^UPDATE\s.*?\sSET(?:\s+` + column + `\s*=\s*(?:NULL|'')\s*(?:,|$))+$`)
+	setColumn   = regexp.MustCompile(`[\s,]([^\s,=]+)\s*=`)
 	broughtBack = regexp.MustCompile(`(?i)(?:delet|remov|archiv)\w*"?\s*=`)
 	nullTerm    = regexp.MustCompile(`(?i)([\w"]+)\s+IS\s+(?:NOT\s+)?NULL`)
 	stateTerm   = regexp.MustCompile(`(?i)(status|state)\s*=\s*''`)

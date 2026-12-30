@@ -7,8 +7,11 @@
 // one file and marshaled in another; a file that imports encoding/json (v1)
 // and not v2 is left alone, since its structs are v1's. So is a struct that
 // only its own package can fill in or encode, and never does: it is decoded, and
-// a tag for encoding changes nothing. What a test does with the program's struct
-// doesn't count.
+// a tag for encoding changes nothing. An exported struct counts as such in
+// package main, and under internal/ when its name says that the program takes it
+// in: ResetRequest. So does one with a toml or yaml tag that its package never
+// encodes: it comes from a file of settings. What a test does
+// with the program's struct doesn't count.
 package jsonv2omitempty
 
 import (
@@ -16,6 +19,7 @@ import (
 	"go/token"
 	"go/types"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -37,13 +41,18 @@ var Analyzer = &analysis.Analyzer{
 
 const v2 = "encoding/json/v2"
 
+// takenIn names what the program gets from outside, as SearchInput.
+var takenIn = regexp.MustCompile(`(?:Args|Body|Filters?|Input|Params|Query|Request)$`)
+
+var settingsTag = regexp.MustCompile(`\b(?:toml|yaml):"`)
+
 func run(pass *analysis.Pass) (any, error) {
 	return typeutil.RunInspect(pass, func(insp *inspector.Inspector) {
 		if !slices.ContainsFunc(pass.Files, func(f *ast.File) bool { return typeutil.ImportsPath(f, v2) }) {
 			return
 		}
 
-		filled := filledStructs(pass, insp)
+		filled, encoded := filledStructs(pass, insp)
 
 		insp.WithStack([]ast.Node{(*ast.File)(nil), (*ast.TypeSpec)(nil), (*ast.StructType)(nil)}, func(n ast.Node, push bool, _ []ast.Node) bool {
 			if !push {
@@ -57,10 +66,16 @@ func run(pass *analysis.Pass) (any, error) {
 			}
 
 			if spec, isType := n.(*ast.TypeSpec); isType {
-				_, isStruct := spec.Type.(*ast.StructType)
-				private := !spec.Name.IsExported() || pass.Pkg.Name() == "main"
+				st, isStruct := spec.Type.(*ast.StructType)
+				if !isStruct {
+					return true
+				}
 
-				return !isStruct || !private || filled[pass.TypesInfo.TypeOf(spec.Name).Underlying()]
+				private := !spec.Name.IsExported() || pass.Pkg.Name() == "main" ||
+					takenIn.MatchString(spec.Name.Name) && slices.Contains(strings.Split(pass.Pkg.Path(), "/"), "internal")
+				is := pass.TypesInfo.TypeOf(spec.Name).Underlying()
+
+				return (!private || filled[is]) && (!isSettings(st) || encoded[is])
 			}
 
 			if st, isStruct := n.(*ast.StructType); isStruct && st.Fields != nil {
@@ -72,13 +87,21 @@ func run(pass *analysis.Pass) (any, error) {
 	})
 }
 
+// isSettings reports a struct that a file of settings fills in: Limit int `json:"limit,omitempty" toml:"limit"`.
+func isSettings(st *ast.StructType) bool {
+	return slices.ContainsFunc(st.Fields.List, func(field *ast.Field) bool {
+		return field.Tag != nil && settingsTag.MatchString(field.Tag.Value)
+	})
+}
+
 // filledStructs finds the types of the package's structs that its code fills
 // in, with a literal (T{A: 1}) or a field at a time (t.A = 1), or encodes as they
 // are, alone or inside another value (json.Marshal(list)). A test that does so
 // with a struct of the program says nothing about the program. What stands
-// behind a type is the key, and type plain event shares it with event.
-func filledStructs(pass *analysis.Pass, insp *inspector.Inspector) map[types.Type]bool {
-	f := filler{pass, map[types.Type]bool{}, map[encoding]bool{}}
+// behind a type is the key, and type plain event shares it with event. The second
+// result has only those that it encodes.
+func filledStructs(pass *analysis.Pass, insp *inspector.Inspector) (filled, encoded map[types.Type]bool) {
+	f := filler{pass, map[types.Type]bool{}, map[types.Type]bool{}, map[encoding]bool{}}
 
 	insp.Preorder([]ast.Node{(*ast.CompositeLit)(nil), (*ast.AssignStmt)(nil), (*ast.CallExpr)(nil)}, func(n ast.Node) {
 		switch n := n.(type) {
@@ -101,13 +124,14 @@ func filledStructs(pass *analysis.Pass, insp *inspector.Inspector) map[types.Typ
 		}
 	})
 
-	return f.filled
+	return f.filled, f.encoded
 }
 
 type filler struct {
 	pass    *analysis.Pass
 	filled  map[types.Type]bool
-	encoded map[encoding]bool // a type can hold itself
+	encoded map[types.Type]bool
+	seen    map[encoding]bool // a type can hold itself
 }
 
 type encoding struct {
@@ -115,11 +139,11 @@ type encoding struct {
 	inTest bool
 }
 
-// add marks t as filled at pos.
-func (f filler) add(t types.Type, pos token.Pos) {
+// add marks t, which the code at pos uses, in one of the two maps.
+func (f filler) add(to map[types.Type]bool, t types.Type, pos token.Pos) {
 	named, ok := types.Unalias(t).(*types.Named)
 	if ok && (!typeutil.IsTestPos(f.pass, pos) || typeutil.IsTestPos(f.pass, named.Obj().Pos())) {
-		f.filled[named.Origin().Underlying()] = true
+		to[named.Origin().Underlying()] = true
 	}
 }
 
@@ -130,7 +154,7 @@ func (f filler) fill(e ast.Expr) {
 		t = p.Elem()
 	}
 
-	f.add(t, e.Pos())
+	f.add(f.filled, t, e.Pos())
 }
 
 // encode marks t and what encoding it reaches: the items of a list or a map,
@@ -140,15 +164,16 @@ func (f filler) encode(t types.Type, pos token.Pos) {
 		return
 	}
 
-	f.add(t, pos)
+	f.add(f.filled, t, pos)
+	f.add(f.encoded, t, pos)
 
 	if named, ok := types.Unalias(t).(*types.Named); ok {
 		key := encoding{named.Obj(), typeutil.IsTestPos(f.pass, pos)}
-		if f.encoded[key] {
+		if f.seen[key] {
 			return
 		}
 
-		f.encoded[key] = true
+		f.seen[key] = true
 	}
 
 	switch t := t.Underlying().(type) {

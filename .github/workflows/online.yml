@@ -13,14 +13,17 @@ on:
       - "**/go.mod"
       - "**/go.sum"
       - atlases/go-lint/**
+      - kits/csharp/**
       - kits/docker/**
       - kits/github-actions/**
       - kits/go/**
+      - kits/kotlin/**
       - kits/kubernetes/**
       - kits/python/**
       - kits/repo/tools/**
       - kits/rust/**
       - kits/sql/**
+      - kits/swift/**
       - kits/terraform/**
   push:
     branches: [main]

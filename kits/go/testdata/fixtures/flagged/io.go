@@ -1,12 +1,14 @@
 package flagged
 
 import (
+	"compress/zlib"
 	"context"
 	"crypto/md5" // want gosec
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -192,4 +194,18 @@ func Log(logger *slog.Logger, name string) {
 // Endpoint joins an unescaped user segment into a URL path.
 func Endpoint(base, user string) (string, error) {
 	return url.JoinPath(base, user) // want gosec
+}
+
+// Unpack writes an archive to a file with no limit, so a few kilobytes can fill the disk.
+func Unpack(w io.Writer, packed io.Reader) error {
+	unpacked, err := zlib.NewReader(packed)
+	if err != nil {
+		return fmt.Errorf("open: %w", err)
+	}
+
+	if _, err := io.Copy(w, unpacked); err != nil { // want gosec
+		return fmt.Errorf("unpack: %w", err)
+	}
+
+	return nil
 }

@@ -18,12 +18,12 @@
 #             the check matches. actionlint.yaml ignores it, since actionlint has no switch per check.
 #   why       one sentence of fact.
 #
-# Sources: zizmor's audits are https://github.com/zizmorcore/zizmor/blob/v1.33.1/docs/audits.md and
+# Sources: zizmor's audits are https://github.com/zizmorcore/zizmor/blob/v1.34.0/docs/audits.md and
 # crates/zizmor/src/audit/ at that tag; actionlint's checks are
 # https://github.com/rhysd/actionlint/blob/v1.7.12/docs/checks.md and its rule_*.go files. Survey
 # figures are from atlases/github-actions/ (168 repositories, 3,204 workflows, 26 zizmor configs).
 actionlint: v1.7.12
-zizmor: v1.33.1
+zizmor: v1.34.0
 
 # The settings zizmor gets for the audits that take some. Every key is written out, so none is left
 # at zizmor's default.
@@ -72,6 +72,10 @@ zizmor-audits:
     state: on
     persona: pedantic
     why: "Without a concurrency group every push starts another run of the whole workflow next to the ones still running, and two deploys of one ref can race; 38.7% of surveyed workflows set one, and the audit only asks that cancel-in-progress is written down, not that it is true."
+  - name: dangerous-checkout
+    state: on
+    persona: regular
+    why: "allow-unsafe-pr-checkout turns off actions/checkout v7's refusal to fetch a fork's pull request code under pull_request_target and workflow_run, so that code runs with the base repository's token and secrets."
   - name: dangerous-triggers
     state: on
     persona: regular
@@ -191,10 +195,6 @@ zizmor-audits:
     state: on
     persona: regular
     why: "A field read out of a secret with fromJSON is a string the runner does not know is secret, so the log prints it in clear."
-  - name: unsafe-checkout
-    state: on
-    persona: regular
-    why: "allow-unsafe-pr-checkout turns off actions/checkout v7's refusal to fetch a fork's pull request code under pull_request_target and workflow_run, so that code runs with the base repository's token and secrets; zizmor documents this audit as dangerous-checkout and reports it as unsafe-checkout (dangerous_checkout.rs:33)."
   - name: unsound-condition
     state: on
     persona: regular
@@ -211,6 +211,9 @@ zizmor-audits:
     state: on
     persona: regular
     why: "A package published with a stored registry token exposes a long-lived token to every step of the job, while trusted publishing gets a short-lived one per run over OIDC."
+  - name: weak-keygen
+    state: off
+    why: "It reports ssh-keygen -t ed25519 as weak because CNSA 2.0 asks for P-384, and that sound default is about nine in ten of what it finds: a GitHub code search on 2026-12-30 had 1,200 workflow files with it, and 111 with RSA under 3072 bits, DSA or P-256."
 
 actionlint-checks:
   - name: action
@@ -318,3 +321,12 @@ kit-checks:
   - name: secret-variable
     state: on
     why: "Reading a secret as a variable can put its value into an unmasked log."
+  - name: job-secret
+    state: on
+    why: "A secret in the env of a job or a workflow is in the environment of every step, also of a third-party action and of the install scripts of the dependencies; zizmor's secrets-outside-env asks only for a deployment environment."
+  - name: agent-event-text
+    state: on
+    why: "A stranger's issue or comment can tell an agent what to do, and the agent then does it with the job's write permissions and secrets; zizmor's template-injection reads scripts and not prompts."
+  - name: unchecked-download
+    state: on
+    why: "A script that goes from curl straight into a shell runs whatever the server sends that day, and a download without a certificate check is whatever the network sends; zizmor, actionlint and ShellCheck pass both."

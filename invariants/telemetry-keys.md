@@ -129,6 +129,45 @@ import type { Span } from "@opentelemetry/api";
 
 export function tag(span: Span, url: URL): void {
   span.setAttribute("url.full", url.href); // bad
+}
+```
+
+```go
+package telemetry
+
+import (
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+)
+
+func tag(span trace.Span, url string) {
+	span.SetAttributes(attribute.String("url.full", url)) // bad
+}
+```
+
+```py
+from opentelemetry.trace import Span
+
+
+def tag(span: Span, url: str) -> None:
+    span.set_attribute("url.full", url)  # bad
+```
+
+```rs
+use opentelemetry::KeyValue;
+use opentelemetry::trace::Span;
+
+pub fn tag(span: &mut impl Span, url: String) {
+    span.set_attribute(KeyValue::new("url.full", url)); // bad
+}
+```
+
+## Bad: the query of a request on a span
+
+```ts
+import type { Span } from "@opentelemetry/api";
+
+export function tag(span: Span, url: URL): void {
   span.setAttribute("url.query", url.search); // bad
 }
 ```
@@ -141,8 +180,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-func tag(span trace.Span, url, query string) {
-	span.SetAttributes(attribute.String("url.full", url))    // bad
+func tag(span trace.Span, query string) {
 	span.SetAttributes(attribute.String("url.query", query)) // bad
 }
 ```
@@ -151,8 +189,7 @@ func tag(span trace.Span, url, query string) {
 from opentelemetry.trace import Span
 
 
-def tag(span: Span, url: str, query: str) -> None:
-    span.set_attribute("url.full", url)  # bad
+def tag(span: Span, query: str) -> None:
     span.set_attribute("url.query", query)  # bad
 ```
 
@@ -160,8 +197,7 @@ def tag(span: Span, url: str, query: str) -> None:
 use opentelemetry::KeyValue;
 use opentelemetry::trace::Span;
 
-pub fn tag(span: &mut impl Span, url: String, query: String) {
-    span.set_attribute(KeyValue::new("url.full", url)); // bad
+pub fn tag(span: &mut impl Span, query: String) {
     span.set_attribute(KeyValue::new("url.query", query)); // bad
 }
 ```

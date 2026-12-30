@@ -228,6 +228,18 @@ func CalleeFunc(info *types.Info, call *ast.CallExpr) *types.Func {
 	return fn
 }
 
+// Origin returns the function or the field as it is declared: debit of Store[T] for the one of Store[int].
+func Origin(obj types.Object) types.Object {
+	switch obj := obj.(type) {
+	case *types.Func:
+		return obj.Origin()
+	case *types.Var:
+		return obj.Origin()
+	}
+
+	return obj
+}
+
 // UsedIdent returns the name in f, pkg.f, x.f and f[T], or nil.
 func UsedIdent(fun ast.Expr) *ast.Ident {
 	switch e := ast.Unparen(fun).(type) {

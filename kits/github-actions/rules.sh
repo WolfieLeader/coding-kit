@@ -7,13 +7,11 @@
 #
 # zizmor has no command that lists its audits: the list is the name each audit reports its findings
 # under, the second argument of audit_meta! in crates/zizmor/src/audit/*.rs (mod.rs holds the macro
-# and an example). The docs and the settings schema name one audit differently: in v1.33.1 the
-# audit documented as dangerous-checkout reports as unsafe-checkout. actionlint lists its checks
-# itself through allKinds in a -format template; it registers pyflakes only when given a pyflakes
-# command, so it is given true.
+# and an example). actionlint lists its checks itself through allKinds in a -format template; it
+# registers pyflakes only when given a pyflakes command, so it is given true.
 set -eu
 
-zizmor=v1.33.1
+zizmor=v1.34.0
 actionlint=1.7.12
 
 kit=$(cd "$(dirname "$0")" && pwd)

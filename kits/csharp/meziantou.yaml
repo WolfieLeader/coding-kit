@@ -1,0 +1,1249 @@
+# Every individual rule of Meziantou.Analyzer 3.0.367, explicitly decided.
+# Matches testdata/rules/meziantou.txt (245 MA rules). Generated profiles enforce these severities in .editorconfig.
+meziantou: "3.0.367"
+rules:
+  - id: MA0001
+    category: Usage
+    default: suggestion
+    severity: none
+    why: "Disabled because CA1307 and CA1310 own explicit StringComparison checks."
+  - id: MA0002
+    category: Usage
+    default: warning
+    severity: none
+    why: "Disabled because CA1309 and explicit comparer conventions avoid duplicate diagnostics on internal dictionaries."
+  - id: MA0003
+    category: Style
+    default: suggestion
+    severity: none
+    why: "Disabled because requiring named arguments on every literal adds heavy syntactic noise."
+  - id: MA0004
+    category: Usage
+    default: warning
+    severity: error
+    layers: [library]
+    why: "Libraries must call ConfigureAwait(false) on awaited tasks to avoid deadlocking callers with a SynchronizationContext; CA2007 is disabled so MA0004 is the single owner."
+  - id: MA0005
+    category: Performance
+    default: warning
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use Array.Empty<T>()."
+  - id: MA0006
+    category: Usage
+    default: warning
+    severity: none
+    why: "Disabled because C# string equality operator == performs exact ordinal comparison and is idiomatic."
+  - id: MA0007
+    category: Style
+    default: suggestion
+    severity: none
+    why: "Disabled because trailing comma formatting is owned by dotnet format and .editorconfig."
+  - id: MA0008
+    category: Performance
+    default: warning
+    severity: none
+    why: "Disabled because adding explicit StructLayoutAttribute on every struct adds unnecessary boilerplate."
+  - id: MA0009
+    category: Security
+    default: warning
+    severity: error
+    why: "Critical security rule enforced as error: Add regex evaluation timeout."
+  - id: MA0010
+    category: Design
+    default: warning
+    severity: none
+    why: "Disabled because CA1018 already requires AttributeUsageAttribute on custom attributes."
+  - id: MA0011
+    category: Usage
+    default: warning
+    severity: none
+    why: "Disabled because CA1305 already requires IFormatProvider where culture affects formatting."
+  - id: MA0012
+    category: Design
+    default: warning
+    severity: none
+    why: "Disabled because CA2201 already forbids throwing reserved exception types."
+  - id: MA0013
+    category: Design
+    default: warning
+    severity: none
+    why: "Disabled because CA1058 already forbids inheriting from System.ApplicationException."
+  - id: MA0014
+    category: Design
+    default: warning
+    severity: none
+    why: "Disabled because CA2201 already forbids raising System.ApplicationException."
+  - id: MA0015
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: Specify the parameter name in ArgumentException."
+  - id: MA0016
+    category: Design
+    default: warning
+    severity: warning
+    layers: [library]
+    why: "Public library APIs should prefer collection abstractions over concrete List<T> or Dictionary<TKey, TValue> implementations."
+  - id: MA0017
+    category: Design
+    default: warning
+    severity: none
+    why: "Disabled because CA1012 already checks abstract type constructor accessibility."
+  - id: MA0018
+    category: Design
+    default: suggestion
+    severity: none
+    why: "Disabled because MA0018 is deprecated by Meziantou.Analyzer in favor of CA1000."
+  - id: MA0019
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: Use EventArgs.Empty."
+  - id: MA0020
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use direct methods instead of LINQ methods."
+  - id: MA0021
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: Use StringComparer.GetHashCode instead of string.GetHashCode."
+  - id: MA0022
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: Return Task.FromResult instead of returning null."
+  - id: MA0023
+    category: Performance
+    default: warning
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use RegexOptions.ExplicitCapture or named groups."
+  - id: MA0024
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: Use an explicit StringComparer when possible."
+  - id: MA0025
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: Implement the functionality instead of throwing NotImplementedException."
+  - id: MA0026
+    category: Design
+    default: warning
+    severity: none
+    why: "Disabled because TODO tracking should not break builds under TreatWarningsAsErrors."
+  - id: MA0027
+    category: Usage
+    default: warning
+    severity: none
+    why: "Disabled because CA2200 already checks preserving stack traces when rethrowing."
+  - id: MA0028
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Optimize StringBuilder usage."
+  - id: MA0029
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Combine LINQ methods."
+  - id: MA0030
+    category: Performance
+    default: warning
+    severity: warning
+    why: "High-signal performance check enforced as warning: Remove useless OrderBy call."
+  - id: MA0031
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Optimize Enumerable.Count() usage."
+  - id: MA0032
+    category: Usage
+    default: none
+    severity: none
+    why: "Disabled because requiring CancellationToken even when no token is in scope creates noisy false positives."
+  - id: MA0033
+    category: Design
+    default: warning
+    severity: none
+    why: "Disabled because CA2259 already checks ThreadStaticAttribute on instance fields."
+  - id: MA0035
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: Do not use dangerous threading methods."
+  - id: MA0036
+    category: Design
+    default: suggestion
+    severity: none
+    why: "Disabled because classes registered in DI containers or used as generic type arguments cannot be static."
+  - id: MA0037
+    category: Usage
+    default: error
+    severity: error
+    why: "Critical usage rule enforced as error: Remove empty statement."
+  - id: MA0038
+    category: Design
+    default: suggestion
+    severity: none
+    why: "Disabled because MA0038 is deprecated by Meziantou.Analyzer in favor of CA1822."
+  - id: MA0039
+    category: Security
+    default: error
+    severity: error
+    why: "Critical security rule enforced as error: Do not write your own certificate validation method."
+  - id: MA0040
+    category: Usage
+    default: suggestion
+    severity: none
+    why: "Disabled because CA2016 already owns forwarding CancellationToken parameters."
+  - id: MA0041
+    category: Design
+    default: suggestion
+    severity: none
+    why: "Disabled because MA0041 is deprecated by Meziantou.Analyzer in favor of CA1822."
+  - id: MA0042
+    category: Design
+    default: suggestion
+    severity: none
+    why: "Disabled because CA1849 already owns calling async methods inside async methods."
+  - id: MA0043
+    category: Usage
+    default: suggestion
+    severity: warning
+    why: "High-signal usage check enforced as warning: Use nameof operator in ArgumentException."
+  - id: MA0044
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Remove useless ToString call."
+  - id: MA0045
+    category: Design
+    default: none
+    severity: none
+    why: "Disabled because forcing sync call graphs to become async cascades noisy warnings through non-async code."
+  - id: MA0046
+    category: Design
+    default: warning
+    severity: warning
+    layers: [library]
+    why: "Public library events should use EventHandler<T> for consistent event signatures."
+  - id: MA0047
+    category: Design
+    default: warning
+    severity: none
+    why: "Disabled because CA1050 already owns declaring types inside namespaces."
+  - id: MA0048
+    category: Design
+    default: warning
+    severity: none
+    why: "Disabled because grouping small related records or DTOs in one file is idiomatic in modern C#."
+  - id: MA0049
+    category: Design
+    default: error
+    severity: none
+    why: "Disabled because CA1724 already owns type names matching containing namespaces."
+  - id: MA0050
+    category: Design
+    default: suggestion
+    severity: warning
+    why: "High-signal design check enforced as warning: Validate arguments correctly in iterator methods."
+  - id: MA0051
+    category: Design
+    default: warning
+    severity: none
+    why: "Disabled because arbitrary line-count caps cause artificial helper splitting."
+  - id: MA0052
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Replace constant Enum.ToString with nameof."
+  - id: MA0053
+    category: Design
+    default: suggestion
+    severity: none
+    why: "Disabled because CA1852 already owns sealing internal types."
+  - id: MA0054
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: Embed the caught exception as innerException."
+  - id: MA0055
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: Do not use finalizer."
+  - id: MA0056
+    category: Design
+    default: warning
+    severity: warning
+    layers: [library]
+    why: "Calling overridable members from a constructor exposes partially initialized subclasses in public libraries; CA2214 is disabled for one owner."
+  - id: MA0057
+    category: Naming
+    default: suggestion
+    severity: warning
+    why: "High-signal naming check enforced as warning: Class name should end with 'Attribute'."
+  - id: MA0058
+    category: Naming
+    default: suggestion
+    severity: warning
+    why: "High-signal naming check enforced as warning: Class name should end with 'Exception'."
+  - id: MA0059
+    category: Naming
+    default: suggestion
+    severity: warning
+    why: "High-signal naming check enforced as warning: Class name should end with 'EventArgs'."
+  - id: MA0060
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: The return value of the method should be used."
+  - id: MA0061
+    category: Design
+    default: warning
+    severity: warning
+    layers: [library]
+    why: "Overrides in public libraries must not change optional parameter default values."
+  - id: MA0062
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: Non-flags enums should not be marked with \"FlagsAttribute\"."
+  - id: MA0063
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use Where before OrderBy."
+  - id: MA0064
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: Avoid locking on publicly accessible instance."
+  - id: MA0065
+    category: Performance
+    default: warning
+    severity: warning
+    why: "High-signal performance check enforced as warning: Default ValueType.Equals or HashCode is used for struct equality."
+  - id: MA0066
+    category: Performance
+    default: warning
+    severity: warning
+    why: "High-signal performance check enforced as warning: Hash table unfriendly type is used in a hash table."
+  - id: MA0067
+    category: Design
+    default: suggestion
+    severity: warning
+    why: "High-signal design check enforced as warning: Use Guid.Empty."
+  - id: MA0068
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: Invalid parameter name for nullable attribute."
+  - id: MA0069
+    category: Design
+    default: warning
+    severity: none
+    why: "Disabled because CA2211 already owns visible non-constant static fields."
+  - id: MA0070
+    category: Design
+    default: warning
+    severity: none
+    why: "Disabled because CA1041 already requires an explanation on ObsoleteAttribute."
+  - id: MA0071
+    category: Style
+    default: suggestion
+    severity: none
+    why: "Disabled because style preference on else-after-return is left to code review."
+  - id: MA0072
+    category: Design
+    default: warning
+    severity: none
+    why: "Disabled because CA2219 already forbids throwing from finally blocks."
+  - id: MA0073
+    category: Style
+    default: suggestion
+    severity: none
+    why: "Disabled because style preference on explicit boolean comparisons is left to code review."
+  - id: MA0074
+    category: Usage
+    default: warning
+    severity: none
+    why: "Disabled because CA1304, CA1307, and CA1310 already own culture-sensitive string operations."
+  - id: MA0075
+    category: Design
+    default: suggestion
+    severity: none
+    why: "Disabled because CA1305 already owns specifying IFormatProvider on ToString."
+  - id: MA0076
+    category: Design
+    default: suggestion
+    severity: none
+    why: "Disabled because CA1305 already owns specifying IFormatProvider in interpolated strings."
+  - id: MA0077
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: A class that provides Equals(T) should implement IEquatable<T>."
+  - id: MA0078
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use 'Cast' instead of 'Select' to cast."
+  - id: MA0079
+    category: Usage
+    default: suggestion
+    severity: warning
+    why: "High-signal usage check enforced as warning: Forward the CancellationToken using .WithCancellation()."
+  - id: MA0080
+    category: Usage
+    default: none
+    severity: none
+    why: "Disabled because requiring WithCancellation even when no CancellationToken is in scope is noisy."
+  - id: MA0081
+    category: Design
+    default: warning
+    severity: warning
+    layers: [library]
+    why: "Overrides in public libraries must preserve the params modifier."
+  - id: MA0082
+    category: Design
+    default: warning
+    severity: none
+    why: "Disabled because CA2242 already owns NaN comparison bugs."
+  - id: MA0083
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: ConstructorArgument parameters should exist in constructors."
+  - id: MA0084
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: Local variables should not hide other symbols."
+  - id: MA0085
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: Anonymous delegates should not be used to unsubscribe from Events."
+  - id: MA0086
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: Do not throw from a finalizer."
+  - id: MA0087
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: Parameters with [DefaultParameterValue] attributes should also be marked [Optional]."
+  - id: MA0088
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: Use [DefaultParameterValue] instead of [DefaultValue]."
+  - id: MA0089
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Optimize string method usage."
+  - id: MA0090
+    category: Design
+    default: suggestion
+    severity: warning
+    why: "High-signal design check enforced as warning: Remove empty else/finally block."
+  - id: MA0091
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: Sender should be 'this' for instance events."
+  - id: MA0092
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: Sender should be 'null' for static events."
+  - id: MA0093
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: EventArgs should not be null when raising an event."
+  - id: MA0094
+    category: Design
+    default: warning
+    severity: warning
+    layers: [library]
+    why: "Library types providing CompareTo(T) should implement IComparable<T>."
+  - id: MA0095
+    category: Design
+    default: warning
+    severity: none
+    why: "Disabled because CA1067 already owns overriding Object.Equals for IEquatable<T>."
+  - id: MA0096
+    category: Design
+    default: warning
+    severity: warning
+    layers: [library]
+    why: "Library types implementing IComparable<T> should also implement IEquatable<T>."
+  - id: MA0097
+    category: Design
+    default: warning
+    severity: warning
+    layers: [library]
+    why: "Library types implementing IComparable<T> should define comparison operators."
+  - id: MA0098
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use indexer instead of LINQ methods."
+  - id: MA0099
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: Use Explicit enum value instead of 0."
+  - id: MA0100
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: Await task before disposing of resources."
+  - id: MA0101
+    category: Usage
+    default: silent
+    severity: none
+    why: "Disabled because multi-line string literals intentionally preserve newlines across source files."
+  - id: MA0102
+    category: Design
+    default: suggestion
+    severity: warning
+    why: "High-signal design check enforced as warning: Make member readonly."
+  - id: MA0103
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: Use SequenceEqual instead of equality operator."
+  - id: MA0104
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public library types should not shadow well-known BCL type names."
+  - id: MA0105
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use the lambda parameters instead of using a closure."
+  - id: MA0106
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Avoid closure by using an overload with the 'factoryArgument' parameter."
+  - id: MA0107
+    category: Design
+    default: none
+    severity: none
+    why: "Disabled because flagging every object.ToString call produces high false-positive rates in logging and diagnostics."
+  - id: MA0108
+    category: Usage
+    default: suggestion
+    severity: warning
+    why: "High-signal usage check enforced as warning: Remove redundant argument value."
+  - id: MA0109
+    category: Design
+    default: none
+    severity: none
+    why: "Disabled because requiring Span or Memory overloads on every method adds unneeded API surface."
+  - id: MA0110
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use the Regex source generator."
+  - id: MA0111
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use string.Create instead of FormattableString."
+  - id: MA0112
+    category: Performance
+    default: none
+    severity: none
+    why: "Disabled because CA1860 already covers Enumerable.Any() performance."
+  - id: MA0113
+    category: Design
+    default: suggestion
+    severity: warning
+    why: "High-signal design check enforced as warning: Use DateTime.UnixEpoch."
+  - id: MA0114
+    category: Design
+    default: suggestion
+    severity: warning
+    why: "High-signal design check enforced as warning: Use DateTimeOffset.UnixEpoch."
+  - id: MA0115
+    category: Usage
+    default: warning
+    severity: none
+    why: "Disabled because Blazor Razor component analysis is outside the scope of the backend/library/CLI C# kit."
+  - id: MA0116
+    category: Design
+    default: warning
+    severity: none
+    why: "Disabled because Blazor Razor component analysis is outside the scope of the backend/library/CLI C# kit."
+  - id: MA0117
+    category: Design
+    default: warning
+    severity: none
+    why: "Disabled because Blazor Razor component analysis is outside the scope of the backend/library/CLI C# kit."
+  - id: MA0118
+    category: Design
+    default: warning
+    severity: none
+    why: "Disabled because Blazor JSInterop analysis is outside the scope of the backend/library/CLI C# kit."
+  - id: MA0119
+    category: Design
+    default: warning
+    severity: none
+    why: "Disabled because Blazor JSRuntime analysis is outside the scope of the backend/library/CLI C# kit."
+  - id: MA0120
+    category: Performance
+    default: suggestion
+    severity: none
+    why: "Disabled because Blazor JSRuntime analysis is outside the scope of the backend/library/CLI C# kit."
+  - id: MA0121
+    category: Design
+    default: none
+    severity: none
+    why: "Disabled because reassigning normalized parameters at the top of a method is clear and idiomatic."
+  - id: MA0122
+    category: Design
+    default: suggestion
+    severity: none
+    why: "Disabled because Blazor Razor component analysis is outside the scope of the backend/library/CLI C# kit."
+  - id: MA0123
+    category: Design
+    default: warning
+    severity: none
+    why: "Disabled because Blazor RenderTreeBuilder analysis is outside the scope of the backend/library/CLI C# kit."
+  - id: MA0124
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: Microsoft.Extensions.Logging parameter type is not valid."
+  - id: MA0125
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: The list of log parameter types contains an invalid type."
+  - id: MA0126
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: The list of log parameter types contains a duplicate."
+  - id: MA0127
+    category: Usage
+    default: silent
+    severity: none
+    why: "Disabled because pattern matching constant strings with is is idiomatic C#."
+  - id: MA0128
+    category: Usage
+    default: suggestion
+    severity: warning
+    why: "High-signal usage check enforced as warning: Use 'is' operator instead of SequenceEqual."
+  - id: MA0129
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: Await task in using statement."
+  - id: MA0130
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: GetType() should not be used on System.Type instances."
+  - id: MA0131
+    category: Usage
+    default: warning
+    severity: none
+    why: "Disabled because CA2264 already owns ArgumentNullException.ThrowIfNull on non-nullable types."
+  - id: MA0132
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: Do not convert implicitly to DateTimeOffset."
+  - id: MA0133
+    category: Design
+    default: suggestion
+    severity: warning
+    why: "High-signal design check enforced as warning: Use DateTimeOffset instead of relying on the implicit conversion."
+  - id: MA0134
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: Observe result of async calls."
+  - id: MA0135
+    category: Design
+    default: none
+    severity: none
+    why: "Disabled because requiring an explicit log parameter type allowlist requires custom per-repo configuration."
+  - id: MA0136
+    category: Usage
+    default: silent
+    severity: none
+    why: "Disabled because raw string literals intentionally embed multi-line content."
+  - id: MA0137
+    category: Design
+    default: none
+    severity: none
+    why: "Disabled because Minimal API handlers and test methods often omit the Async suffix."
+  - id: MA0138
+    category: Design
+    default: none
+    severity: none
+    why: "Disabled because naming conventions for non-async methods are handled by review."
+  - id: MA0139
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: Serilog parameter type is not valid."
+  - id: MA0140
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: Both if and else branch have identical code."
+  - id: MA0141
+    category: Usage
+    default: none
+    severity: none
+    why: "Disabled because null-check syntax style is owned by IDE analyzers and dotnet format."
+  - id: MA0142
+    category: Usage
+    default: none
+    severity: none
+    why: "Disabled because null-check syntax style is owned by IDE analyzers and dotnet format."
+  - id: MA0143
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: Primary constructor parameters should be readonly."
+  - id: MA0144
+    category: Performance
+    default: warning
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use System.OperatingSystem to check the current OS."
+  - id: MA0145
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: Signature for [UnsafeAccessorAttribute] method is not valid."
+  - id: MA0146
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: Name must be set explicitly on local functions."
+  - id: MA0147
+    category: Usage
+    default: warning
+    severity: error
+    why: "Critical usage rule enforced as error: Avoid async void method for delegate."
+  - id: MA0148
+    category: Usage
+    default: none
+    severity: none
+    why: "Disabled because constant comparison syntax style is left to code formatting."
+  - id: MA0149
+    category: Usage
+    default: none
+    severity: none
+    why: "Disabled because constant comparison syntax style is left to code formatting."
+  - id: MA0150
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: Do not call ToString() when the type falls back to object.ToString()."
+  - id: MA0151
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: DebuggerDisplay must contain valid members."
+  - id: MA0152
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use Unwrap instead of using await twice."
+  - id: MA0153
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: Do not log symbols decorated with DataClassificationAttribute directly."
+  - id: MA0154
+    category: Design
+    default: suggestion
+    severity: warning
+    why: "High-signal design check enforced as warning: Use langword in XML comment."
+  - id: MA0155
+    category: Design
+    default: none
+    severity: error
+    why: "Critical design rule enforced as error: Do not use async void methods."
+  - id: MA0156
+    category: Design
+    default: none
+    severity: warning
+    why: "High-signal design check enforced as warning: Use 'Async' suffix when a method returns IAsyncEnumerable<T>."
+  - id: MA0157
+    category: Design
+    default: none
+    severity: warning
+    why: "High-signal design check enforced as warning: Do not use 'Async' suffix when a method returns IAsyncEnumerable<T>."
+  - id: MA0158
+    category: Performance
+    default: warning
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use System.Threading.Lock."
+  - id: MA0159
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use 'Order' instead of 'OrderBy'."
+  - id: MA0160
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use ContainsKey instead of TryGetValue."
+  - id: MA0161
+    category: Usage
+    default: none
+    severity: warning
+    why: "High-signal usage check enforced as warning: UseShellExecute must be explicitly set."
+  - id: MA0162
+    category: Usage
+    default: none
+    severity: warning
+    why: "High-signal usage check enforced as warning: Use Process.Start overload with ProcessStartInfo."
+  - id: MA0163
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: UseShellExecute must be false when redirecting standard input or output."
+  - id: MA0164
+    category: Style
+    default: warning
+    severity: none
+    why: "Disabled because pattern-parentheses style preference is left to formatting."
+  - id: MA0166
+    category: Usage
+    default: suggestion
+    severity: warning
+    layers: [service]
+    why: "Services must forward TimeProvider to methods that accept one so time stays deterministic in tests."
+  - id: MA0167
+    category: Usage
+    default: none
+    severity: warning
+    layers: [service]
+    why: "Services must use overloads accepting TimeProvider instead of reading wall-clock time."
+  - id: MA0168
+    category: Performance
+    default: none
+    severity: none
+    why: "Disabled because enforcing readonly structs on every in parameter is overly restrictive."
+  - id: MA0169
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: Use Equals method instead of operator."
+  - id: MA0170
+    category: Design
+    default: none
+    severity: warning
+    why: "High-signal design check enforced as warning: Type cannot be used as an attribute argument."
+  - id: MA0171
+    category: Usage
+    default: none
+    severity: none
+    why: "Disabled because Nullable<T>.HasValue vs pattern matching is a formatting preference."
+  - id: MA0172
+    category: Usage
+    default: none
+    severity: warning
+    why: "High-signal usage check enforced as warning: Both sides of the logical operation are identical."
+  - id: MA0173
+    category: Design
+    default: suggestion
+    severity: warning
+    why: "High-signal design check enforced as warning: Use LazyInitializer.EnsureInitialize."
+  - id: MA0174
+    category: Style
+    default: none
+    severity: none
+    why: "Disabled because record vs record class is a style preference."
+  - id: MA0175
+    category: Style
+    default: none
+    severity: none
+    why: "Disabled because record vs record class is a style preference."
+  - id: MA0176
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Optimize guid creation."
+  - id: MA0177
+    category: Style
+    default: none
+    severity: none
+    why: "Disabled because single-line vs multi-line XML doc comment style is left to formatting."
+  - id: MA0178
+    category: Design
+    default: suggestion
+    severity: warning
+    why: "High-signal design check enforced as warning: Use TimeSpan.Zero instead of TimeSpan.FromXXX(0)."
+  - id: MA0179
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use Attribute.IsDefined instead of GetCustomAttribute(s)."
+  - id: MA0180
+    category: Design
+    default: none
+    severity: warning
+    layers: [service]
+    why: "ILogger<T> type parameters in services should match the containing type for accurate log categories."
+  - id: MA0181
+    category: Style
+    default: none
+    severity: none
+    why: "Disabled because explicit casts are necessary in numeric and Roslyn AST code."
+  - id: MA0182
+    category: Design
+    default: suggestion
+    severity: none
+    why: "Disabled because compiler warnings and CA1812 cover dead internal types without false positives on DI registrations."
+  - id: MA0183
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: The format string should use placeholders."
+  - id: MA0184
+    category: Style
+    default: silent
+    severity: none
+    why: "Disabled because IDE analyzers already highlight unused interpolation syntax without failing builds."
+  - id: MA0185
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Simplify string.Create when all parameters are culture invariant."
+  - id: MA0186
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public Equals overrides should annotate the parameter with [NotNullWhen(true)]."
+  - id: MA0187
+    category: Design
+    default: none
+    severity: none
+    why: "Disabled because [Inject] is Blazor-specific and outside the scope of this kit."
+  - id: MA0188
+    category: Design
+    default: suggestion
+    severity: warning
+    layers: [service]
+    why: "Services should standardize on System.TimeProvider instead of custom clock interfaces."
+  - id: MA0189
+    category: Design
+    default: suggestion
+    severity: warning
+    why: "High-signal design check enforced as warning: Use InlineArray instead of fixed-size buffers."
+  - id: MA0190
+    category: Design
+    default: suggestion
+    severity: warning
+    why: "High-signal design check enforced as warning: Use partial property instead of partial method for GeneratedRegex."
+  - id: MA0191
+    category: Design
+    default: none
+    severity: none
+    why: "Disabled because targeted null-forgiving operators are occasionally needed for compiler flow limitations."
+  - id: MA0192
+    category: Usage
+    default: suggestion
+    severity: warning
+    why: "High-signal usage check enforced as warning: Use HasFlag instead of bitwise checks."
+  - id: MA0193
+    category: Usage
+    default: suggestion
+    severity: warning
+    why: "High-signal usage check enforced as warning: Use an overload with a MidpointRounding argument."
+  - id: MA0194
+    category: Usage
+    default: suggestion
+    severity: warning
+    why: "High-signal usage check enforced as warning: Merge is expressions on the same value."
+  - id: MA0195
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: Do not use static fields before they are initialized."
+  - id: MA0196
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: Do not use inheritdoc on non-inheriting members."
+  - id: MA0197
+    category: Design
+    default: suggestion
+    severity: none
+    why: "Disabled because CS1591 owns missing XML documentation in library profiles."
+  - id: MA0198
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: Specify cref for ambiguous inheritdoc on types."
+  - id: MA0199
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: Do not use inheritdoc on types without inheritance source."
+  - id: MA0200
+    category: Usage
+    default: suggestion
+    severity: warning
+    why: "High-signal usage check enforced as warning: Do not use empty property patterns with non-nullable value types."
+  - id: MA0201
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: Do not use zero-valued enum flags in flag checks."
+  - id: MA0202
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: Conditional compilation branches have identical code."
+  - id: MA0203
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: Do not use return tag for void method."
+  - id: MA0204
+    category: Design
+    default: suggestion
+    severity: none
+    why: "Disabled because partial classes are used by source generators and test splits."
+  - id: MA0205
+    category: Style
+    default: suggestion
+    severity: none
+    why: "Disabled because style preference for exclusive-or operator is noisy."
+  - id: MA0206
+    category: Style
+    default: suggestion
+    severity: none
+    why: "Disabled because empty type brace style is owned by dotnet format."
+  - id: MA0207
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: [FixedAddressValueType] fields must be static."
+  - id: MA0208
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: [FixedAddressValueType] fields must be value types."
+  - id: MA0209
+    category: Performance
+    default: none
+    severity: none
+    why: "Disabled because requiring in modifiers on struct parameters adds API friction."
+  - id: MA0210
+    category: Performance
+    default: none
+    severity: none
+    why: "Disabled because requiring in modifiers at call sites adds call-site noise."
+  - id: MA0211
+    category: Style
+    default: none
+    severity: none
+    why: "Disabled because XML comment line wrapping is a style preference."
+  - id: MA0213
+    category: Style
+    default: none
+    severity: none
+    why: "Disabled because boolean negation style is left to code review."
+  - id: MA0214
+    category: Design
+    default: none
+    severity: none
+    why: "Disabled because eliding vs awaiting tasks is an intentional performance tradeoff."
+  - id: MA0215
+    category: Performance
+    default: none
+    severity: none
+    why: "Disabled because awaiting tasks preserves async stack traces and using scopes."
+  - id: MA0216
+    category: Design
+    default: suggestion
+    severity: warning
+    why: "High-signal design check enforced as warning: Remove unnecessary closed modifier."
+  - id: MA0217
+    category: Design
+    default: none
+    severity: none
+    why: "Disabled because forcing static on every non-capturing lambda adds visual noise."
+  - id: MA0218
+    category: Design
+    default: suggestion
+    severity: warning
+    why: "High-signal design check enforced as warning: The language attribute is empty."
+  - id: MA0219
+    category: Design
+    default: silent
+    severity: none
+    why: "Disabled because setting language attributes in XML doc comments is optional."
+  - id: MA0220
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: The configured regular expression is not valid."
+  - id: MA0221
+    category: Design
+    default: none
+    severity: warning
+    layers: [library]
+    why: "Public TryGetValue methods should annotate the out parameter with [MaybeNullWhen(false)]."
+  - id: MA0222
+    category: Design
+    default: none
+    severity: warning
+    layers: [service, library]
+    why: "Strict System.Text.Json deserialization safety check: JsonSourceGenerationOptions should set RespectNullableAnnotations."
+  - id: MA0223
+    category: Design
+    default: none
+    severity: warning
+    layers: [service, library]
+    why: "Strict System.Text.Json deserialization safety check: JsonSourceGenerationOptions should set RespectRequiredConstructorParameters."
+  - id: MA0224
+    category: Design
+    default: none
+    severity: warning
+    layers: [service, library]
+    why: "Strict System.Text.Json deserialization safety check: JsonSerializerOptions should set RespectNullableAnnotations."
+  - id: MA0225
+    category: Design
+    default: none
+    severity: warning
+    layers: [service, library]
+    why: "Strict System.Text.Json deserialization safety check: JsonSerializerOptions should set RespectRequiredConstructorParameters."
+  - id: MA0226
+    category: Design
+    default: none
+    severity: warning
+    why: "High-signal design check enforced as warning: EventSource class should be sealed."
+  - id: MA0227
+    category: Performance
+    default: none
+    severity: warning
+    why: "High-signal performance check enforced as warning: Avoid using 'Enumerable.Contains' on a set."
+  - id: MA0228
+    category: Usage
+    default: none
+    severity: warning
+    why: "High-signal usage check enforced as warning: The event id of an EventSource must be greater than zero."
+  - id: MA0229
+    category: Usage
+    default: none
+    severity: warning
+    why: "High-signal usage check enforced as warning: The event id of an EventSource is already used by another event."
+  - id: MA0230
+    category: Usage
+    default: none
+    severity: warning
+    why: "High-signal usage check enforced as warning: The event name of an EventSource is already used by another event."
+  - id: MA0231
+    category: Usage
+    default: none
+    severity: warning
+    why: "High-signal usage check enforced as warning: An EventSource event method must not be static."
+  - id: MA0232
+    category: Usage
+    default: none
+    severity: warning
+    why: "High-signal usage check enforced as warning: An EventSource event method must not be an explicit interface implementation."
+  - id: MA0233
+    category: Usage
+    default: none
+    severity: warning
+    why: "High-signal usage check enforced as warning: An abstract EventSource must not declare event methods."
+  - id: MA0234
+    category: Usage
+    default: none
+    severity: warning
+    why: "High-signal usage check enforced as warning: The event id written by an EventSource event method must match its [Event] attribute."
+  - id: MA0235
+    category: Usage
+    default: none
+    severity: warning
+    why: "High-signal usage check enforced as warning: The payload written by an EventSource event method must match its parameters."
+  - id: MA0236
+    category: Usage
+    default: none
+    severity: warning
+    why: "High-signal usage check enforced as warning: The payload written by an EventSource event method must use the order of its parameters."
+  - id: MA0237
+    category: Usage
+    default: none
+    severity: warning
+    why: "High-signal usage check enforced as warning: An EventSource event method writing a related activity id must declare it as its first parameter."
+  - id: MA0238
+    category: Usage
+    default: none
+    severity: warning
+    why: "High-signal usage check enforced as warning: The parameter type of an EventSource event method is not supported."
+  - id: MA0239
+    category: Performance
+    default: none
+    severity: none
+    why: "Disabled because sealed GetType vs typeof is a micro-style preference."
+  - id: MA0240
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: Do not use banned syntax."
+  - id: MA0241
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: The banned syntax entry is not valid."
+  - id: MA0242
+    category: Performance
+    default: suggestion
+    severity: warning
+    why: "High-signal performance check enforced as warning: Use a value factory to compute the value only when the key is not in the ConcurrentDictionary."
+  - id: MA0243
+    category: Usage
+    default: none
+    severity: none
+    why: "Disabled because CK0000 owns full-source invisible Unicode character detection including comments, identifiers, and Unicode tags."
+  - id: MA0244
+    category: Usage
+    default: warning
+    severity: warning
+    why: "High-signal usage check enforced as warning: Use a decimal literal instead of converting a floating-point constant to decimal."
+  - id: MA0245
+    category: Usage
+    default: none
+    severity: none
+    why: "Disabled because reviewing every floating-point to decimal conversion is noisy without domain context."
+  - id: MA0246
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: Conditional nullable attribute requires a member that returns bool."
+  - id: MA0247
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: MemberNotNull attribute has no effect."
+  - id: MA0248
+    category: Design
+    default: warning
+    severity: warning
+    why: "High-signal design check enforced as warning: DoesNotReturnIf attribute requires a bool parameter."

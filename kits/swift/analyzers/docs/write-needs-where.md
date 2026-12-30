@@ -1,0 +1,23 @@
+# write-needs-where
+
+**Severity:** 🔴 Critical  
+**Profiles:** `service, mobile`  
+**Runs:** Outside tests and migrations
+
+An unguarded `DELETE FROM` or `UPDATE ... SET` modifies every row in the table. Use `WHERE ...` (or explicit `WHERE true` when intentional).
+
+## Bad
+
+```swift
+try db.execute(sql: "DELETE FROM users")
+```
+
+## Good
+
+```swift
+try db.execute(sql: "DELETE FROM users WHERE id = ?", arguments: [id])
+```
+
+## Details
+
+A `WHERE` in a subquery filters only the subquery.

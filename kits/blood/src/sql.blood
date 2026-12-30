@@ -392,6 +392,7 @@ priv fn check_words(s: Statement, mut found: Vec<Finding>) {
     let all = words(s.text)
     if all.is_empty() { return }
     check_conditions(s, all, mut found)
+    check_select_star(s, all, mut found)
     if s.is_piece { return }
     let has_piece = s.slots.contains(.Unknown) || s.slots.contains(.Either)
     let does = verb(all)
@@ -412,6 +413,58 @@ priv fn check_words(s: Statement, mut found: Vec<Finding>) {
         found.push(finding(s, all[limit].at, "sql-no-order", "with no ORDER BY the database picks which rows come before the LIMIT, so pages repeat rows and miss others: add an ORDER BY that ends in a unique column"))
     }
     if all[0].text == "ALTER" { check_new_columns(s, all, mut found) }
+}
+
+/// `SELECT *`, `SELECT u.*` and `RETURNING *`. `COUNT(*)` is inside brackets, `price * qty` has an
+/// expression before `*`, and `EXISTS (SELECT * ...)` reads no column.
+priv fn check_select_star(s: Statement, all: [Word], mut found: Vec<Finding>) {
+    if s.is_undo { return }
+    let in_list: Vec<bool> = [false]
+    for i in 0..all.len() {
+        let depth = all[i].depth
+        in_list.truncate(depth + 1)
+        if in_list.len() <= depth {
+            in_list.reserve(depth + 1 - in_list.len())
+            while in_list.len() <= depth { in_list.push(false) }
+        }
+        if all[i].is_quoted { continue }
+        match all[i].text {
+            "SELECT" => {
+                let is_exists = i >= 2 && is_word(all, i - 1, "(") && is_word(all, i - 2, "EXISTS")
+                in_list[depth] = !is_exists
+            }
+            "RETURNING" => { in_list[depth] = true }
+            "FROM" | "WHERE" | "INTO" | "GROUP" | "ORDER" | "HAVING" | "LIMIT" | "UNION" | "INTERSECT" | "EXCEPT" | "WINDOW" | ";" => {
+                in_list[depth] = false
+            }
+            "*" => {
+                if !in_list[depth] || i == 0 { continue }
+                let prev = all[i - 1]
+                let is_star = !prev.is_quoted && match prev.text {
+                    "SELECT" | "DISTINCT" | "ALL" | "RETURNING" | "," | "." => true
+                    ")" => is_distinct_on_close(all, i - 1)
+                    _ => false
+                }
+                if !is_star { continue }
+                let report = finding(s, all[i].at, "sql-select-star", "SELECT * and RETURNING * read every column, including any sensitive ones added later: name the columns you need")
+                if !found.any({ f => f.file == report.file && f.line == report.line && f.check == "sql-select-star" }) { found.push(report) }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Whether the `)` at `close` ends a `DISTINCT ON (...)` clause rather than a parenthesized expression.
+priv fn is_distinct_on_close(all: [Word], close: u64) -> bool {
+    let target_depth = all[close].depth
+    let open = close
+    while open > 0 {
+        open -= 1
+        if !all[open].is_quoted && all[open].depth == target_depth && all[open].text == "(" {
+            return open >= 2 && is_word(all, open - 1, "ON") && is_word(all, open - 2, "DISTINCT")
+        }
+    }
+    false
 }
 
 /// What to do about a migration that has already run. Blood refuses to go on when one of those changes.

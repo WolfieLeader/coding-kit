@@ -1,8 +1,10 @@
 import {
+  calledFunction,
   closest,
   configRelativePaths,
   findVariable,
   FUNCTION_TYPES,
+  functionOf,
   getIdentifierName,
   getMemberPropertyName,
   getPropertyName,
@@ -136,6 +138,16 @@ function runsForEach(call: AstNode, fn: AstNode): boolean {
   return EACH_ITEM.has(method) && !/^[A-Z][a-z]/.test(owner) && unwrapExpression(call.arguments?.[0]) === fn;
 }
 
+/** `Effect.fn("load")(fn)` and `Effect.fnUntraced(fn)` around a function, which run it each time that they are called. */
+function inEffectFn(fn: AstNode): AstNode {
+  const call = outermost(fn).parent;
+  if (call?.type !== "CallExpression" || call.arguments?.[0] !== outermost(fn)) return fn;
+  let maker = unwrapExpression(call.callee);
+  if (maker?.type === "CallExpression") maker = unwrapExpression(maker.callee);
+  const isEffect = getIdentifierName(unwrapExpression(maker?.object)) === "Effect";
+  return isEffect && /^fn(?:Untraced(?:Eager)?)?$/.test(getMemberPropertyName(maker) ?? "") ? call : fn;
+}
+
 /** The call that gets a function: `run(fn)`, and `Effect.tryPromise({ try: fn })`. */
 function callOf(fn: AstNode): AstNode | undefined {
   const { parent } = outermost(fn);
@@ -168,7 +180,7 @@ function passesOn(value: AstNode, parent: AstNode): boolean {
 }
 
 /** The loop that `fn` is the body of: `ids.map(fn)` and `Effect.forEach(ids, fn)`. */
-function loopOfCall(call: AstNode, fn: AstNode, isAwaited: boolean): Loop | undefined {
+function loopOfCall(call: AstNode, fn: AstNode, item: AstNode | undefined, isAwaited: boolean): Loop | undefined {
   const callee = unwrapExpression(call.callee);
   const isEffect = getIdentifierName(unwrapExpression(callee?.object)) === "Effect";
   const taker = outermost(call).parent;
@@ -176,7 +188,7 @@ function loopOfCall(call: AstNode, fn: AstNode, isAwaited: boolean): Loop | unde
   if (!isAwaited && !isEffect && !(taker?.type === "CallExpression" && runsAll(taker))) return undefined;
   const [first] = call.arguments ?? [];
   const list = !isEffect ? callee?.object : first === outermost(fn) ? undefined : first;
-  return { node: call, list: list ?? undefined, item: fn.params?.[0] };
+  return { node: call, list: list ?? undefined, item };
 }
 
 /** The loop whose body holds `node`, or undefined for the list of a `for…of`, which is read once. */
@@ -198,9 +210,10 @@ function loopAround(query: AstNode): Loop | undefined {
   for (let parent = node.parent; parent != null; parent = node.parent) {
     if (FUNCTION_TYPES.has(parent.type) || (!isAwaited && parent.type === "ReturnStatement")) {
       const fn = closest(parent, ({ type }) => FUNCTION_TYPES.has(type));
-      const call = fn === undefined ? undefined : callOf(fn);
-      if (fn === undefined || call === undefined) return undefined;
-      if (runsForEach(call, fn)) return loopOfCall(call, fn, isAwaited);
+      const given = fn === undefined ? undefined : inEffectFn(fn);
+      const call = given === undefined ? undefined : callOf(given);
+      if (given === undefined || call === undefined) return undefined;
+      if (runsForEach(call, given)) return loopOfCall(call, given, fn?.params?.[0], isAwaited);
       // `await db.transaction(async (tx) => …)`: the call runs the function, for whoever waits for the call.
       node = call;
       isAwaited = false;
@@ -318,14 +331,14 @@ function tableOf(call: AstNode, context: RuleContext): string | undefined {
 }
 
 /** `await db.delete(files)…` and then a count of `files`: read before the loop, the answer would be an old one. */
-function readsOwnWrite(query: AstNode, loop: AstNode, context: RuleContext): boolean {
+function readsOwnWrite(query: AstNode, at: AstNode, loop: AstNode, context: RuleContext): boolean {
   const read = new Set<string>();
   walkAst(query, (node) => {
     const table = node.type === "CallExpression" ? tableOf(node, context) : undefined;
     if (table !== undefined) read.add(table);
   });
   return has(loop, (node) => {
-    if (node.type !== "CallExpression" || node.range[0] >= query.range[0]) return false;
+    if (node.type !== "CallExpression" || node.range[0] >= at.range[0]) return false;
     return (
       WRITES.test(getMemberPropertyName(unwrapExpression(node.callee)) ?? "") && read.has(tableOf(node, context) ?? "")
     );
@@ -351,6 +364,8 @@ function isOnOwnDatabase(call: AstNode, loop: Loop, context: RuleContext): boole
     const isMade = defined?.node?.type === "VariableDeclarator" && isInside(defined.node, loop.node);
     return isMade || isInside(defined?.name ?? undefined, loop.item);
   };
+  // `loadUser(shard.db, id)`.
+  if (call.arguments?.some((given) => DATABASE.test(receiverName(given)) && has(given, isOfItem)) === true) return true;
   let root = unwrapExpression(call.callee);
   while (root?.type === "MemberExpression" || root?.type === "CallExpression") {
     if (root.arguments?.some((given) => has(given, isOfItem)) === true) return true;
@@ -365,6 +380,58 @@ function locksItsRow(query: AstNode, call: AstNode, loop: AstNode): boolean {
   const isTransaction = (node: AstNode): boolean =>
     node.type === "CallExpression" && has(node.callee, (part) => nameOf(part) === "transaction");
   return closest(query.parent, (node) => node === loop || isTransaction(node)) !== loop;
+}
+
+interface Asked {
+  /** The whole query. */
+  readonly query: AstNode;
+  readonly loop: Loop;
+}
+
+/**
+ * The query of a function that only loads: `const loadUser = (id) => db.select().from(users).where(eq(users.id, id))`.
+ * One that does more for each item, such as send a letter, is the work of the loop, and one that takes a list is no loop.
+ */
+function loadedBy(helper: AstNode, context: RuleContext): AstNode | undefined {
+  const found: { readonly query: AstNode; readonly call: AstNode }[] = [];
+  let waits = 0;
+  walkAst(isAstNode(helper.body) ? helper.body : undefined, (node) => {
+    if (FUNCTION_TYPES.has(node.type) || node.type === "IfStatement") waits += 2;
+    if (node.type === "AwaitExpression" || node.type === "YieldExpression") waits += 1;
+    const query = node.type === "CallExpression" ? readQuery(node) : undefined;
+    if (query !== undefined) found.push({ query, call: node });
+    return waits < 2;
+  });
+  const [only] = found;
+  if (only === undefined || waits > 1 || [...chainOf(only.call).steps].some((step) => LOCKS.has(step)))
+    return undefined;
+  const params = (helper.params ?? []).map((param) => getIdentifierName(param));
+  const isAskedByParam = has(only.query, (node) => {
+    const defined = node.type === "Identifier" ? findVariable(node, context)?.defs?.[0]?.name : undefined;
+    return (
+      defined != null &&
+      !DATABASE.test(nameOf(defined) ?? "") &&
+      (helper.params ?? []).some((param) => isInside(defined, param))
+    );
+  });
+  return isAskedByParam && !params.some((param) => takesWholeItem(only.query, param)) ? only.query : undefined;
+}
+
+/** The query that a call sends once for each item of a loop: in place, or in a function of this file. */
+function askedInLoop(call: AstNode, context: RuleContext): Asked | undefined {
+  const query = readQuery(call);
+  if (query !== undefined) {
+    const loop = loopAround(query);
+    return loop && { query, loop };
+  }
+  // `ids.map(loadUser)`.
+  const [given] = call.arguments ?? [];
+  const isMapped = given?.type === "Identifier" && runsForEach(call, given);
+  const helper = isMapped ? functionOf(given, context) : calledFunction(call, context);
+  const loop =
+    helper === undefined ? undefined : isMapped ? loopOfCall(call, given, helper.params?.[0], false) : loopAround(call);
+  const loaded = helper === undefined || loop === undefined ? undefined : loadedBy(helper, context);
+  return loaded && loop && { query: loaded, loop };
 }
 
 export const noQueryInLoop: RuleModule = {
@@ -384,9 +451,9 @@ export const noQueryInLoop: RuleModule = {
     if (isTestFile(context)) return {};
     return {
       CallExpression(node) {
-        const query = readQuery(node);
-        const loop = query === undefined ? undefined : loopAround(query);
-        if (query === undefined || loop === undefined) return;
+        const asked = askedInLoop(node, context);
+        if (asked === undefined) return;
+        const { query, loop } = asked;
         const { list, item } = loop;
         const isCounter = LOOPS.has(loop.node.type) && item === undefined;
         const isFixed = list !== undefined && (listsMany(list) || isFixedList(list, context));
@@ -396,8 +463,8 @@ export const noQueryInLoop: RuleModule = {
           loop.node.await === true ||
           locksItsRow(query, node, loop.node) ||
           takesWholeItem(query, itemName(item)) ||
-          loadsOnce(query, loop.node, context) ||
-          readsOwnWrite(query, loop.node, context) ||
+          loadsOnce(node, loop.node, context) ||
+          readsOwnWrite(query, node, loop.node, context) ||
           isOnOwnDatabase(node, loop, context);
         if (!isOnePerItem || hasReason || configRelativePaths(context).some((path) => RUN_ONCE.test(path))) return;
         context.report({

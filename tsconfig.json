@@ -10,12 +10,16 @@
     "./oxlint.config.ts",
     "./.github/scripts/*.ts",
     "./corpus/*.ts",
+    "./evals/*.ts",
+    "./evals/reviewers/*.ts",
     "./invariants/*.ts",
+    "./invariants/attacks/*.ts",
     "./kits/*/scripts/*.ts",
     "./kits/repo/*.ts",
     "./kits/repo/claude/**/*.ts",
     "./kits/repo/claude/**/*.mts",
     "./kits/repo/githooks/*.ts",
+    "./kits/repo/tools/*.ts",
     "./kits/repo/verify/**/*.ts",
     "./kits/typescript/templates/**/*.ts"
   ]

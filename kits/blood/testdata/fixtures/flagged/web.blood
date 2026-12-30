@@ -165,3 +165,24 @@ pub fn hello_typed(req: http.Request) -> http.Response {
 pub fn read_user(req: http.Request) -> User fails { std.json.Bad, std.Malformed } {
     std.json.decode<User>(std.bytes.to_str(req.body_bytes())?)?
 }
+
+pub fn ws_open(req: http.Request) -> http.Outcome fails { http.InvalidHeader } {
+    let accept = http.websocket_accept_key(req.header("sec-websocket-key") ?? "")
+    let head = http.ResponseHead.new(101)
+        .with_header("Upgrade", "websocket")?
+        .with_header("Connection", "Upgrade")?
+        .with_header("Sec-WebSocket-Accept", accept)?
+    http.Outcome.Upgrade { head: move head }
+}
+
+priv fn allow_any_origin(_origin: str) -> bool { true }
+
+pub fn ws_allow_all(req: http.Request) -> http.Outcome fails { http.InvalidHeader } {
+    if !allow_any_origin(req.header("origin") ?? "") { return http.Outcome.Reply(http.Response.status(403)) }
+    let accept = http.websocket_accept_key(req.header("sec-websocket-key") ?? "")
+    let head = http.ResponseHead.new(101)
+        .with_header("Upgrade", "websocket")?
+        .with_header("Connection", "Upgrade")?
+        .with_header("Sec-WebSocket-Accept", accept)?
+    http.Outcome.Upgrade { head: move head }
+}

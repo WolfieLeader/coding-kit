@@ -105,7 +105,7 @@ func TestFixtures(t *testing.T) {
 func TestOpengrepCases(t *testing.T) {
 	t.Parallel()
 
-	out := run(t, "opengrep", "opengrep", "test", "--config", "request-input.yaml", "request-input.py")
+	out := run(t, "opengrep", "opengrep", "test", "--timeout=30", "--config", "request-input.yaml", "request-input.py")
 	if !strings.Contains(string(out), "All tests passed") {
 		t.Errorf("opengrep test:\n%s", out)
 	}

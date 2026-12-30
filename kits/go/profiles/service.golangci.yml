@@ -602,7 +602,6 @@ linters:
       - G117
       - G118
       - G119
-      - G120
       - G121
       - G122
       - G123
@@ -928,7 +927,11 @@ linters:
       path: _test\.go$
     - linters:
       - gosec
-      source: \bexec\.Command(\(|Context\([^,"]+, )"[^"]*([^"hdle]|[^"s]h|[^"m]d|[^"l]l|[^"x]e)"([^"]|"([^-]|-(([ilux]|[eilux]{2,})?"|[eilux]*([^-ceilux"]|c([^"ex]|[ex]+[^"ex]))|[eilux]+-|-([^e]|e[^v]|ev[^a]|eva[^l]))))*$
+      source: \bexec\.Command(\(|Context\([^,"]+, )"(gs|[^"]*([^"hdlenpyakvs\d.]|[^"s]h|[^"m]d|[^"lr]l|[^"e]rl|[^"xd]e|[^"o]de|[^"n]ode|[^"o]n|[^"h]on|[^"h]p|[^"b]y|[^"u]a|[^"w]k|[^"n]v|[^"g]s|[^"r]gs))[\d.]*"([^"]|"([^-]|-(([ilux]|[eilux]{2,})?"|[eilux]*([^-ceilux"]|c([^"ex]|[ex]+[^"ex]))|[eilux]+-|-([^e]|e[^v]|ev[^a]|eva[^l]))))*$
+      text: ^G204
+    - linters:
+      - gosec
+      source: \bexec\.Command(\(|Context\([^,"]+, )"[^"]*(node|python|perl|php|ruby|lua)[\d.]*"(, "-[mu]")*, "[^"-][^"]*"[,)]
       text: ^G204
     - linters:
       - gosec

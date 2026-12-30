@@ -7,12 +7,15 @@ import * as fsp from "node:fs/promises";
 import { readFile } from "node:fs/promises";
 import https, { request as send } from "node:https";
 import path from "node:path";
+import { format } from "node:util";
 
 import { createServerFn } from "@tanstack/react-start";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { Hono } from "hono";
 import openBrowser from "open";
 import * as z from "zod";
+
+import { startRun } from "./runs.ts";
 
 const app = new Hono();
 const InvoiceId = z.uuid();
@@ -802,9 +805,13 @@ app.get("/sql", async (c) => {
   await db.prepare("SELECT id FROM users WHERE name = ?").bind(name).all();
   // ok: coding-kit.sql-injection
   await db.execute(sql`SELECT id FROM users ORDER BY ${sql.identifier(name)}`);
-  // A builder from another file: these return a bound query, and `sql.raw(…)` in one is reported there.
+  // These return a bound query, and `sql.raw(…)` in one is reported there.
   // ok: coding-kit.sql-injection
   await tx.execute(auditInsert(c, { target: name }));
+  // ok: coding-kit.sql-injection
+  await tx.execute(db.insert(audits).values({ target: name }));
+  // ok: coding-kit.sql-injection
+  await db.execute(db.select().from(users).where(eq(users.name, name)));
   // An HTTP request of Effect.
   // ok: coding-kit.sql-injection
   await client.execute(HttpClientRequest.post("https://api.example.com/search")(name));
@@ -816,6 +823,10 @@ app.get("/sql", async (c) => {
   // ok: coding-kit.sql-injection
   return c.json(await client.query({ query: SEARCH, variables: { name } }));
 });
+
+function auditInsert(c: Context, { target }: { target: string }) {
+  return sql`INSERT INTO audits (actor, target) VALUES (${c.get("user")}, ${target})`;
+}
 
 const orderQuery = (id: string) => ({ text: "SELECT id FROM orders WHERE id = $1", values: [id] });
 app.get("/bound/:id", async (c) => {
@@ -863,6 +874,8 @@ function rawSorted(col: string) {
   // ruleid: coding-kit.sql-injection
   return sql.raw(`SELECT id FROM users ORDER BY ${col}`);
 }
+// And where that text runs.
+// ruleid: coding-kit.sql-injection
 app.get("/raw-builder", async (c) => c.json(await db.execute(rawSorted(c.req.query("sort") ?? "id"))));
 
 function named(name: string) {
@@ -916,4 +929,229 @@ app.post("/many-quoted", async (c) => {
   const named = ids.map((i) => "'" + i + "'").join(", ");
   // ruleid: coding-kit.sql-injection
   return c.json(await pool.query(`SELECT id FROM users WHERE id IN (${named})`));
+});
+
+// `execute` takes a text as well as a bound query, and a call can return either.
+const makeQuery = (id: string) => `SELECT id FROM orders WHERE id = '${id}'`;
+app.get("/made/:id", async (c) => {
+  const id = c.req.param("id");
+  // ruleid: coding-kit.sql-injection
+  await db.execute(makeQuery(id));
+  // ruleid: coding-kit.sql-injection
+  await db.execute(`SELECT id FROM orders WHERE id = '${id}'`.trim());
+  // ruleid: coding-kit.sql-injection
+  await db.execute(String(`SELECT id FROM orders WHERE id = '${id}'`));
+  // A package's function that makes a text.
+  // ruleid: coding-kit.sql-injection
+  await db.execute(format("SELECT id FROM orders WHERE id = '%s'", id));
+  // One of this project's other files makes it, most often with a tag. This file can't tell.
+  // ok: coding-kit.sql-injection
+  await db.execute(startRun(id));
+  // The builder binds what it is given, and not the text of a raw part.
+  // ruleid: coding-kit.sql-injection
+  return c.json(await db.execute(db.select().from(orders).where(sql.raw(id))));
+});
+
+// A URL parser reads `\` as `/`: `/\evil.example` is `//evil.example`. It also drops a tab.
+app.get("/backslash", async (c) => {
+  const host = c.req.query("host") ?? "";
+  // ruleid: coding-kit.ssrf
+  await fetch(new URL(`/\\${host}/latest/meta-data/`, "https://api.example.com"));
+  // ruleid: coding-kit.ssrf
+  await fetch(new URL("/\\" + host, "https://api.example.com"));
+  // ruleid: coding-kit.ssrf
+  await fetch(new URL(`/\t/${host}`, "https://api.example.com"));
+  // ok: coding-kit.ssrf
+  return fetch(new URL(`/hosts/${host}/status`, "https://api.example.com"));
+});
+
+// A list of refused hosts leaves every other one.
+app.get("/denylist", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (BLOCKED.has(url.hostname)) return c.text("not allowed", 400);
+  // ruleid: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/denylist-around", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (!BLOCKED.has(url.hostname)) {
+    // ruleid: coding-kit.ssrf
+    return fetch(url);
+  }
+  return c.text("not allowed", 400);
+});
+
+app.get("/denylist-text", (c) => {
+  const target = c.req.query("u") ?? "";
+  if (BLOCKED.has(new URL(target).hostname)) throw new Error("not allowed");
+  // ruleid: coding-kit.ssrf
+  return fetch(target);
+});
+
+app.get("/refused-by-name", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (isPrivateHost(url.hostname)) return c.text("not allowed", 400);
+  // ruleid: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/refused-start", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (url.hostname.startsWith("10.")) return c.text("not allowed", 400);
+  // ruleid: coding-kit.ssrf
+  return fetch(url);
+});
+
+// `evilexample.com` ends in `example.com`, and `api.example.com.evil.example` starts with `api.example.com`.
+app.get("/end-with-no-dot", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (!url.hostname.endsWith("example.com")) return c.text("not allowed", 400);
+  // ruleid: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/end-with-no-dot-text", (c) => {
+  const target = c.req.query("u") ?? "";
+  if (!new URL(target).hostname.endsWith("example.com")) return c.text("not allowed", 400);
+  // ruleid: coding-kit.ssrf
+  return fetch(target);
+});
+
+app.get("/start-alone", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (!url.origin.startsWith("https://api.example.com")) return c.text("not allowed", 400);
+  // ruleid: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/somewhere-in-it", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (!url.hostname.includes("example.com")) return c.text("not allowed", 400);
+  // ruleid: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/loose-pattern", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (!/example\.com$/.test(url.hostname)) return c.text("not allowed", 400);
+  // ruleid: coding-kit.ssrf
+  return fetch(url);
+});
+
+// A question about the host that no answer depends on.
+app.get("/asked-something-else", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (!isResolvable(url.hostname)) return c.text("no such host", 400);
+  // ruleid: coding-kit.ssrf
+  return fetch(url);
+});
+
+// The request goes on after a warning.
+app.get("/warned", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (url.hostname !== "api.example.com") {
+    console.warn("odd host", url.hostname);
+  }
+  // ruleid: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/warned-list", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (!ALLOWED_HOSTS.has(url.hostname)) console.warn("odd host");
+  // ruleid: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/warned-text", (c) => {
+  const target = c.req.query("u") ?? "";
+  if (!ALLOWED_HOSTS.has(new URL(target).hostname)) {
+    console.warn("odd host");
+  }
+  // ruleid: coding-kit.ssrf
+  return fetch(target);
+});
+
+app.get("/allowed-throws", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (!ALLOWED_HOSTS.has(url.hostname)) throw new Error("not allowed");
+  // ok: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/allowed-array", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (url.protocol !== "https:" || !["a.example.com", "b.example.com"].includes(url.host)) {
+    console.warn("refused");
+    return c.text("not allowed", 400);
+  }
+  // ok: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/allowed-and-https", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (url.protocol === "https:" && ALLOWED_HOSTS.has(url.hostname)) {
+    // ok: coding-kit.ssrf
+    return fetch(url);
+  }
+  return c.text("not allowed", 400);
+});
+
+app.get("/allowed-by-name", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (!isAllowedHost(url.hostname)) return c.text("not allowed", 400);
+  // ok: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/refused-by-its-opposite", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (!isDisallowedHost(url.hostname)) {
+    // ruleid: coding-kit.ssrf
+    return fetch(url);
+  }
+  return c.text("not allowed", 400);
+});
+
+app.get("/allowed-pattern", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (!/^(?:api|files)\.example\.com$/.test(url.hostname)) return c.text("not allowed", 400);
+  // ok: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/own-domain-text", (c) => {
+  const target = c.req.query("u") ?? "";
+  if (!new URL(target).hostname.endsWith(".example.com")) return c.text("not allowed", 400);
+  // ok: coding-kit.ssrf
+  return fetch(target);
+});
+
+app.get("/own-domains", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (!DOMAINS.some((domain) => url.hostname === domain || url.hostname.endsWith(`.${domain}`))) {
+    return c.text("not allowed", 400);
+  }
+  // ok: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.get("/loose-domains", (c) => {
+  const url = new URL(c.req.query("u") ?? "");
+  if (!DOMAINS.some((domain) => url.hostname.endsWith(domain))) return c.text("not allowed", 400);
+  // ruleid: coding-kit.ssrf
+  return fetch(url);
+});
+
+app.post("/allowed-of-many", async (c) => {
+  const body = await c.req.json();
+  for (const text of body.urls) {
+    const url = new URL(text);
+    if (!ALLOWED_HOSTS.has(url.hostname)) continue;
+    // ok: coding-kit.ssrf
+    await fetch(url);
+  }
+  return c.body(null, 204);
 });

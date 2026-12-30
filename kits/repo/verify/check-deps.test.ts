@@ -204,6 +204,10 @@ describe("check-deps", () => {
       ["    resolution: {integrity: sha512-abc,", "      tarball: https://evil.example/a.tgz}"],
     ],
     [
+      "after a number sign in quotes",
+      ["    resolution: {note: 'x #', path: \"y #\", tarball: https://evil.example/a.tgz}"],
+    ],
+    [
       "above a comment that names the registry",
       [
         "    resolution: {tarball: https://evil.example/a.tgz} # tarball: https://registry.npmjs.org/a.tgz",
@@ -252,6 +256,70 @@ describe("check-deps", () => {
       "    resolution: {directory: ../other, type: directory}",
     ].join("\n");
     expect(checkLockfileSources(lock).map(({ pkg }) => pkg)).toStrictEqual(["@acme/other"]);
+  });
+
+  it.each([
+    [
+      "with no space after a key in quotes",
+      'resolution: {"integrity":"sha512-x","tarball":"https://evil.example/a.tgz"}',
+      "https://evil.example/a.tgz",
+    ],
+    [
+      "over plain http",
+      "resolution: {tarball: http://registry.npmjs.org/a/-/a-1.0.0.tgz}",
+      "http://registry.npmjs.org/a/-/a-1.0.0.tgz",
+    ],
+    [
+      "from a repository",
+      "resolution: {commit: 0123abc, repo: https://evil.example/a.git, type: git}",
+      "https://evil.example/a.git",
+    ],
+    ["from a folder", 'resolution: {"type":"directory","directory":"../a"}', "../a"],
+    ["from git, and doesn't say where", "resolution: {type: git}", "git"],
+  ])("rejects a version that came %s", (_, resolution, source) => {
+    const lock = ["packages:", "  a@1.0.0:", `    ${resolution}`].join("\n");
+    const found = checkLockfileSources(lock);
+    expect(found.map(({ pkg }) => pkg)).toStrictEqual(["a"]);
+    expect(found[0]?.detail).toContain(`"${source}"`);
+  });
+
+  it("reads what an importer asks for in braces", () => {
+    const lock = [
+      "importers:",
+      "  .:",
+      "    dependencies:",
+      "      lodash: {specifier: latest, version: 4.17.21}",
+      '      \'@acme/ui\': {"specifier":"next","version":"1.0.0"}',
+      "      zod: {specifier: '>=4.0.0 <5', version: 4.1.0}",
+      "    devDependencies: {vitest: {specifier: '*', version: 5.1.2}, vite: {specifier: ^9.0.0, version: 9.0.0}}",
+    ].join("\n");
+    expect(checkLockfileSpecifiers(lock).map(({ pkg }) => pkg)).toStrictEqual(["lodash", "@acme/ui", "vitest"]);
+  });
+
+  // An override decides the version of a package for everyone who asks for it.
+  it("rejects an override that takes any later version, in the lockfile and in package.json", () => {
+    const lock = [
+      "overrides:",
+      "  lodash: latest",
+      "  'a>b': github:acme/b",
+      "  react: ^19.2.0",
+      "  vite: 'catalog:'",
+      "",
+    ];
+    expect(checkLockfileSpecifiers(lock.join("\n")).map(({ pkg }) => pkg)).toStrictEqual(["lodash", "a>b"]);
+
+    const good = { react: "$react", "left-pad": "-", "a>b": "npm:@acme/b@1.2.3", c: "catalog:" };
+    expect(checkPackageJsonDeps({ pnpm: { overrides: good }, overrides: good, resolutions: good })).toStrictEqual([]);
+    const found = checkPackageJsonDeps({
+      pnpm: { overrides: { lodash: "latest" } },
+      overrides: { a: { ".": "1.0.0", b: "*" } },
+      resolutions: { c: "https://example.com/c.tgz" },
+    });
+    expect(found.map(({ detail }) => detail.split(" ")[0])).toStrictEqual([
+      "pnpm.overrides.lodash",
+      "overrides.a.b",
+      "resolutions.c",
+    ]);
   });
 
   it("detects duplicate singleton package versions in pnpm-lock.yaml", () => {

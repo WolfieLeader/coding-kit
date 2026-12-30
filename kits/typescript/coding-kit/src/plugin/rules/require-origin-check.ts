@@ -8,7 +8,9 @@ import {
   getPropertyName,
   getStringValue,
   isAstNode,
+  isPartName,
   isShadowedIdentifier,
+  mentionsInCode,
   nameOf,
   resolveConstExpr,
   resolveStaticString,
@@ -46,12 +48,22 @@ function isSite(node: AstNode | null | undefined, method: string, context: RuleC
   return made !== undefined && made !== target && made.type !== "Identifier" && isSite(made, method, context);
 }
 
-/** `window`, or nothing at all: `addEventListener("message", …)`. In a worker, `self` hears only its own program. */
-function isWindow(node: AstNode | null | undefined, context: RuleContext): boolean {
-  const target = unwrapExpression(node);
-  return (
-    getIdentifierName(target) === "window" && target !== undefined && !isShadowedIdentifier(context, target, "window")
-  );
+const WINDOWS = new Set(["globalThis", "self", "window"]);
+/** What only the code of a worker has, or calls with no window before it. In one, `self` hears only its own program. */
+const WORKER_CODE =
+  /\b(?:clients\.(?:claim|matchAll)|importScripts|registration\.|skipWaiting|\w*WorkerGlobalScope)\b|(?<!\.)\bpostMessage\(|\bself\.postMessage\(|\blib="webworker"/;
+const PAGE_CODE = /\b(?:document|window)\./;
+const WORKER_FILE = /(?:^|[\\/._-])(?:sw|[a-z\d]*worker)s?(?:[\\/._-]|$)/i;
+
+/** `window`, `globalThis`, `self`, or nothing at all: `addEventListener("message", …)`. */
+function isWindow(node: AstNode | null | undefined, callee: AstNode | undefined, context: RuleContext): boolean {
+  const target = unwrapExpression(node ?? callee);
+  const name = getIdentifierName(target) ?? "";
+  if (target === undefined || (node != null && !WINDOWS.has(name))) return false;
+  if (isShadowedIdentifier(context, target, name)) return false;
+  // `self` alone is what a worker calls itself, and in a page the rest of the file reads `window` or `document`.
+  if (name === "self" && !mentionsInCode(PAGE_CODE, context)) return false;
+  return name === "window" || !(WORKER_FILE.test(context.filename) || mentionsInCode(WORKER_CODE, context));
 }
 
 /** `typeof event.data` and `+event.data.height` leave a word or a number. `!event.data.off` is an answer, but for a test. */
@@ -121,12 +133,25 @@ function trustsAnyone(fn: AstNode, context: RuleContext): boolean {
   return found.has("use") && !found.has("check");
 }
 
-/** The name of a secret in what is sent: `{ accessToken }`, `{ token: session.token }`. */
-function secretIn(message: AstNode | undefined): string | undefined {
+/** What a const holds that is sent as it is. What `await load(token)` answers is something else. */
+const SENT_WHOLE = new Set(["ArrayExpression", "MemberExpression", "ObjectExpression", "TemplateLiteral"]);
+
+function isSentWhole(node: AstNode, context: RuleContext): boolean {
+  return SENT_WHOLE.has(node.type) || context.sourceCode.getText(node.callee ?? node) === "JSON.stringify";
+}
+
+/** The name of a secret in what is sent: `{ accessToken }`, `{ token: session.token }`, also in a const. */
+function secretIn(message: AstNode | undefined, context: RuleContext, seen = new Set<AstNode>()): string | undefined {
   let found: string | undefined;
   walkAst(message, (part) => {
     const name = part.type === "Property" ? getPropertyName(part.key, part.computed) : nameOf(part);
     if (found === undefined && name !== undefined && namesSecret(name)) found = name;
+    const held = part.type === "Identifier" && !isPartName(part) ? resolveConstExpr(part, context) : undefined;
+    // `const a = { ...a }` leads back to itself.
+    if (found === undefined && held !== undefined && held !== part && !seen.has(held) && isSentWhole(held, context)) {
+      seen.add(held);
+      found = secretIn(held, context, seen);
+    }
     return found === undefined;
   });
   return found;
@@ -175,17 +200,18 @@ export const requireOriginCheck: RuleModule = {
         const owner = callee?.type === "MemberExpression" ? callee.object : undefined;
         const [first, second] = node.arguments ?? [];
         if (owner != null && PART_METHODS.has(method)) checkPart(node, method, owner);
-        if (method === "addEventListener" && getStringValue(first) === "message" && isWindow(owner, context)) {
+        if (method === "addEventListener" && getStringValue(first) === "message" && isWindow(owner, callee, context)) {
           checkListener(node, second);
         }
         if (method === "postMessage" && isAnyone(second, context)) {
-          const name = secretIn(first);
+          const name = secretIn(first, context);
           if (name !== undefined) context.report({ node, messageId: "anyReader", data: { name } });
         }
       },
       AssignmentExpression(node) {
         const target = unwrapExpression(node.left);
-        if (getMemberPropertyName(target) !== "onmessage" || !isWindow(target?.object, context)) return;
+        if (getMemberPropertyName(target) !== "onmessage" || getIdentifierName(target?.object) === "self") return;
+        if (!isWindow(target?.object, undefined, context)) return;
         if (enclosingFunction(node) !== node.right) checkListener(node, node.right);
       },
     };

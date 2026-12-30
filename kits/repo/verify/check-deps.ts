@@ -3,10 +3,11 @@ import { resolve } from "node:path";
 
 /**
  * Copy-and-adapt dependency hygiene guard (cargo-deny equivalent for pnpm workspaces):
- * 1. Refuses a `package.json` spec that is not a version from a registry, or that takes any later one.
+ * 1. Refuses a `package.json` spec that is not a version from a registry, or that takes any later one, also in an override.
  * 2. Refuses a package in `pnpm-lock.yaml` that came from git, a web address or a folder outside the
  *    workspace, whoever asked for it: a catalog, an override, or another package.
- * 3. Refuses the same specs in `pnpm-lock.yaml`, which has what each catalog and each package of the workspace asks for.
+ * 3. Refuses the same specs in `pnpm-lock.yaml`, which has what each catalog, each override and each package of the
+ *    workspace asks for.
  * 4. Detects duplicate resolved versions of singleton packages (react, react-dom, effect, drizzle-orm)
  *    in pnpm-lock.yaml before runtime context or hook bugs appear.
  */
@@ -42,6 +43,16 @@ export const DEFAULT_REGISTRY_HOSTS: readonly string[] = ["registry.npmjs.org"];
 
 const SECTIONS: readonly string[] = ["dependencies", "devDependencies", "optionalDependencies"];
 
+/** The versions that `overrides` names, by the path to each: npm nests them, and pnpm writes `a>b`. */
+function overrideSpecs(value: unknown, path: string): readonly (readonly [path: string, spec: string])[] {
+  if (typeof value === "string") return [[path, value]];
+  if (typeof value !== "object" || value === null) return [];
+  return Object.entries<unknown>({ ...value }).flatMap(([name, inner]) => overrideSpecs(inner, `${path}.${name}`));
+}
+
+/** `$react` is the version that `dependencies` has, and `-` takes the package out. */
+const isBoundedOverride = (spec: string): boolean => /^(?:\$.+|-)$/.test(spec) || isBounded(spec);
+
 /** Reads a parsed `package.json`, whatever it holds. */
 export function checkPackageJsonDeps(pkgJson: unknown): readonly DepViolation[] {
   if (typeof pkgJson !== "object" || pkgJson === null) return [];
@@ -58,6 +69,20 @@ export function checkPackageJsonDeps(pkgJson: unknown): readonly DepViolation[] 
       }
     }
   }
+  const { pnpm, overrides, resolutions }: { pnpm?: unknown; overrides?: unknown; resolutions?: unknown } = pkgJson;
+  const ofPnpm = typeof pnpm === "object" && pnpm !== null && "overrides" in pnpm ? pnpm.overrides : undefined;
+  const named = [
+    ...overrideSpecs(ofPnpm, "pnpm.overrides"),
+    ...overrideSpecs(overrides, "overrides"),
+    ...overrideSpecs(resolutions, "resolutions"),
+  ];
+  for (const [path, spec] of named.filter(([, spec]) => !isBoundedOverride(spec.trim()))) {
+    violations.push({
+      kind: "exotic-spec",
+      pkg: path.slice(path.lastIndexOf(".") + 1),
+      detail: `${path} uses disallowed spec "${spec}". Use a registry version or a range that ends.`,
+    });
+  }
   return violations;
 }
 
@@ -65,12 +90,15 @@ type Locked = {
   readonly pkg: string;
   /** What follows the name: a version, or where the package came from. */
   readonly source: string;
-  /** The address in its `resolution`, when the lockfile names one. */
-  tarball?: string;
+  /** What its `resolution` says about where it came from: `tarball`, `repo`, `directory` and `type`. */
+  readonly resolution: Map<string, string>;
 };
 
-/** The key and the address, on a line of their own or between braces. */
-const TARBALL_RE = /(?:^\s+|[{,]\s*)(?:tarball|'tarball'|"tarball"):\s+["']?([^\s,}"']+)/;
+/** A key and its value, on a line of their own or between braces. After a key in quotes, YAML needs no space. */
+const RESOLUTION_RE =
+  /(?:^\s+|[{,]\s*)(?:(tarball|repo|directory|type):\s+|(?:'(tarball|repo|directory|type)'|"(tarball|repo|directory|type)"):\s*)["']?([^\s,}"']+)/g;
+
+const SECTION_RE = /^["']?(\w+)["']?:/;
 
 /** The `packages:` of pnpm-lock.yaml v9, keyed `pkg@1.2.3:` or `'@scope/pkg@https://…':`, and the workspace's folders. */
 function readLockfile(lockfileYaml: string): {
@@ -83,18 +111,22 @@ function readLockfile(lockfileYaml: string): {
   let isResolution = false;
   for (const line of lockfileYaml.split(/\r?\n/)) {
     if (/^\s*(?:#|$)/.test(line)) continue;
-    section = /^(\w+):/.exec(line)?.[1] ?? section;
+    section = SECTION_RE.exec(line)?.[1] ?? section;
     const [, single, double, plain] = /^  (?:'([^']+)'|"([^"]+)"|(\S+)):(?:\s|$)/.exec(line) ?? [];
     const key = single ?? double ?? plain;
     if (section === "importers" && key !== undefined) folders.add(key);
     if (section !== "packages") continue;
     const at = key?.indexOf("@", 1) ?? -1;
-    if (key !== undefined && at > 0) packages.push({ pkg: key.slice(0, at), source: key.slice(at + 1) });
+    if (key !== undefined && at > 0)
+      packages.push({ pkg: key.slice(0, at), source: key.slice(at + 1), resolution: new Map() });
     // What follows `resolution:` belongs to it until the next key of the package.
     if (/^ {0,4}\S/.test(line)) isResolution = /^ {4}(["']?)resolution\1:/.test(line);
-    const tarball = isResolution ? TARBALL_RE.exec(line)?.[1] : undefined;
-    const last = packages.at(-1);
-    if (tarball !== undefined && last !== undefined) last.tarball = tarball;
+    if (!isResolution) continue;
+    // A comment after the value can name another address, and a `#` between quotes starts none.
+    const code = line.replaceAll(/('[^']*'|"(?:\\.|[^"\\])*")|\s#.*$/g, "$1");
+    for (const [, bare, one, two, value = ""] of code.matchAll(RESOLUTION_RE)) {
+      packages.at(-1)?.resolution.set(bare ?? one ?? two ?? "", value);
+    }
   }
   return { packages, folders };
 }
@@ -102,28 +134,43 @@ function readLockfile(lockfileYaml: string): {
 /** The key of a line and its value: plain, or in quotes, and without a comment. */
 const LOCK_LINE_RE = /^\s+(?:'([^']+)'|"([^"]+)"|([^\s'"][^\s]*)):(?:\s+(?:'([^']*)'|"([^"]*)"|([^\s#'"][^#]*)))?/;
 
+/** `lodash: {specifier: latest, version: 4.17.21}`, which pnpm reads and never writes. */
+const BRACES_RE =
+  /(?:'([^']+)'|"([^"]+)"|([^\s'"{},:][^\s'"{},]*)):\s*\{[^{}]*?\bspecifier["']?:\s*(?:'([^']*)'|"([^"]*)"|([^,}]*))/g;
+
 /**
- * What the catalogs and the workspace's packages ask for. `package.json` only says `catalog:`, and pnpm copies the
+ * What the catalogs, the overrides and the workspace's packages ask for. `package.json` only says `catalog:`, and pnpm copies the
  * `specifier` behind it here.
  */
 export function checkLockfileSpecifiers(lockfileYaml: string): readonly DepViolation[] {
   const violations: DepViolation[] = [];
+  const check = (section: string, pkg: string, spec: string): void => {
+    if (section === "overrides" ? isBoundedOverride(spec) : isBounded(spec)) return;
+    violations.push({
+      kind: "exotic-spec",
+      pkg,
+      detail: `pnpm-lock.yaml: ${section} asks for "${spec}". Use a registry version or a range that ends.`,
+    });
+  };
   let section = "";
   let pkg = "";
   for (const line of lockfileYaml.split(/\r?\n/)) {
-    section = /^(\w+):/.exec(line)?.[1] ?? section;
-    if (section !== "catalogs" && section !== "importers") continue;
+    section = SECTION_RE.exec(line)?.[1] ?? section;
+    if (section !== "catalogs" && section !== "importers" && section !== "overrides") continue;
+    const inBraces = [...line.matchAll(BRACES_RE)];
+    for (const [, one, two, bare, ...specs] of inBraces) {
+      check(section, one ?? two ?? bare ?? "", specs.join("").trim());
+    }
+    if (inBraces.length > 0) continue;
     const [, single, double, plain, ...values]: (string | undefined)[] = LOCK_LINE_RE.exec(line) ?? [];
     const key = single ?? double ?? plain;
     const spec = values.find((value) => value !== undefined)?.trim();
-    if (key !== "specifier") {
+    if (section === "overrides") {
+      if (key !== undefined && spec !== undefined) check(section, key, spec);
+    } else if (key !== "specifier") {
       pkg = key === undefined || key === "version" ? pkg : key;
-    } else if (spec !== undefined && !isBounded(spec)) {
-      violations.push({
-        kind: "exotic-spec",
-        pkg,
-        detail: `pnpm-lock.yaml: ${section} asks for "${spec}". Use a registry version or a range that ends.`,
-      });
+    } else if (spec !== undefined) {
+      check(section, pkg, spec);
     }
   }
   return violations;
@@ -136,18 +183,23 @@ export function checkLockfileSources(
 ): readonly DepViolation[] {
   const { packages, folders } = readLockfile(lockfileYaml);
   return packages
-    .map(({ pkg, source, tarball }) => {
+    .map(({ pkg, source, resolution }) => {
       // The workspace's own package, which pnpm copies in with `injectWorkspacePackages`, or a Node release.
       if (folders.has(source.replace(/^file:/, "")) || source.startsWith("runtime:")) return { pkg, source: undefined };
       if (!/^\d/.test(source)) return { pkg, source };
-      const isForeign = tarball !== undefined && !registryHosts.includes(URL.parse(tarball)?.host ?? "");
+      const type = resolution.get("type");
+      const outside = resolution.get("repo") ?? resolution.get("directory");
+      if (outside !== undefined || type === "git" || type === "directory") return { pkg, source: outside ?? type };
+      const tarball = resolution.get("tarball");
+      const { protocol, host = "" } = URL.parse(tarball ?? "") ?? {};
+      const isForeign = tarball !== undefined && !(protocol === "https:" && registryHosts.includes(host));
       return { pkg, source: isForeign ? tarball : undefined };
     })
     .filter(({ source }) => source !== undefined)
     .map(({ pkg, source = "" }) => ({
       kind: "exotic-spec",
       pkg,
-      detail: `pnpm-lock.yaml takes it from "${source}", which is no registry. \`pnpm why ${pkg}\` says who asked for it.`,
+      detail: `pnpm-lock.yaml takes it from "${source}", which is no registry with https. \`pnpm why ${pkg}\` says who asked for it.`,
     }));
 }
 

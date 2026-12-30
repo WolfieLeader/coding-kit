@@ -19,8 +19,8 @@
 
 - **Zero runtime dependencies** — pure ESM presets and dependency-free AST rules
 - **One root import** — import every config helper directly from `"coding-kit"`; `"coding-kit/plugin"` and `"coding-kit/tsconfig/*"` exist for the tools that load them, `"coding-kit/architecture"` for a boundary test, and `"coding-kit/vite-plus"` for Vite+ repos
-- **100% explicit rule coverage** — completeness-tested against 843 decided Oxlint rules (889 total with deferred framework plugins), 160 `@effect/tsgo` diagnostics, 154 Stylelint rules, 101 `html-validate` rules, and 13 `eslint-plugin-regexp` rules
-- **104 custom Oxlint AST rules** — each stops a bug, a leak or a security hole that upstream rules miss, and [has a page](docs/rules/README.md) with a bad and a good example: security, Hono, Effect, React, TanStack, Next.js, Astro, Drizzle, Zod, tests and core TypeScript
+- **100% explicit rule coverage** — completeness-tested against 889 decided Oxlint rules, 162 `@effect/tsgo` diagnostics, 154 Stylelint rules, 101 `html-validate` rules, and 13 `eslint-plugin-regexp` rules
+- **103 custom Oxlint AST rules** — each stops a bug, a leak or a security hole that upstream rules miss, and [has a page](docs/rules/README.md) with a bad and a good example: security, Hono, Effect, React, TanStack, Next.js, Astro, Vue, Nuxt, Svelte, SvelteKit, React Native, Drizzle, Zod, tests and core TypeScript
 - **3 Opengrep taint rules** — follow request input across functions and files to an outbound request's host (SSRF), a `node:fs` path (path traversal) or the text of a query (SQL injection), which a rule that reads one file cannot see
 - **Reason-enforced exceptions** — `defineCodingKitConfig()` enforces `override({ files, rules, reason })` and `ignorePatterns: [{ files, reason }]`, records exceptions in `settings["coding-kit"].exceptions`, and ships `checkEffectiveConfig()` to verify `oxlint --print-config`
 - **One stack, named keys** — say where code runs (`runtime`), how it is written (`style: "plain" | "effect"`), and what it uses (`frontend`, `framework`, `server`, `schema`); the kit bans every second way. A monorepo lists its `packages` by folder in one root config
@@ -89,7 +89,7 @@ export default defineCodingKitConfig({
   style: "effect",
   packages: {
     "apps/api": { runtime: ["cloudflare-workers"], server: "hono" },
-    "apps/web": { runtime: ["browser"], framework: "tanstack-start" },
+    "apps/web": { runtime: ["node", "browser"], framework: "tanstack-start" },
   },
   paths: {
     config: ["apps/api/src/config.ts"],
@@ -167,7 +167,7 @@ import { checkArchitecture } from "coding-kit/architecture";
 import { defineVitePlusCodingKit } from "coding-kit/vite-plus";
 ```
 
-With Vite+, one `vite.config.ts` holds both the lint and the format settings:
+With Vite+, one `vite.config.ts` holds both the lint and the format settings. There `typeCheck` is on, because `vp check` reports the TypeScript compiler's errors only with it. Set `typeCheck: false` when you run `tsrs` by itself:
 
 ```typescript
 import { defineVitePlusCodingKit } from "coding-kit/vite-plus";
@@ -182,10 +182,11 @@ export default defineConfig(defineVitePlusCodingKit({ lint: { runtime: ["node"],
 
 | Key | Values | Default | What it does |
 | --- | --- | --- | --- |
-| `runtime` | `node`, `bun`, `bun-compile`, `cloudflare-workers`, `browser`, `universal` (one or more) | Required in every package | Runtime globals and rules. `bun-compile` includes `bun`. `universal` means standard JavaScript only and stands alone. `cloudflare-workers` and `bun-compile` ban `z.compile()`, Effect's `SchemaJITCompiler` and Drizzle `jit: true`, and Workers ignores `worker-configuration.d.ts` |
+| `runtime` | `node`, `bun`, `bun-compile`, `cloudflare-workers`, `browser`, `react-native`, `universal` (one or more) | Required in every package | Runtime globals and rules. `bun-compile` includes `bun`. `universal` means standard JavaScript only and stands alone. `cloudflare-workers` and `bun-compile` ban `z.compile()`, Effect's `SchemaJITCompiler` and Drizzle `jit: true`, and Workers ignores `worker-configuration.d.ts`. `react-native` is code on a phone: no DOM or Node, and the React Native rules |
 | `style` | `effect` (recommended), `plain` | Required at the root; packages inherit it | `effect`: Effect 4 for errors, dependencies, concurrency and resources, plus the Effect rules. `plain`: plain TypeScript, and `effect` is banned |
-| `frontend` | `react`, `effect-ui` | None | React 19 with the React Compiler and JSX a11y, or Effect UI (`effect/ui`, experimental), which bans React. Makes the package a web app unless `kind: "library"` |
-| `framework` | `tanstack-start`, `nextjs`, `astro` | None | `tanstack-start`: TanStack Start, Router and Query picks and route-tree ignores. `nextjs`: Next.js 16 with the App Router, Next's lint rules, and Server Action and route-answer checks. Both set `frontend: "react"`. `astro`: Astro 7 on `node` or `cloudflare-workers` (add `browser` for islands; `frontend` is optional), zod from `astro/zod`, Actions that declare `input`, env through `astro:env`, and `.astro/` ignored |
+| `frontend` | `react`, `effect-ui`, `vue`, `svelte` | None | React 19 with the React Compiler and JSX a11y, Effect UI (`effect/ui`, experimental), Vue 3 with Oxlint's Vue rules, or Svelte 5 with runes. Each bans the others. Makes the package a web app unless `kind: "library"` |
+| `framework` | `tanstack-start`, `nextjs`, `astro`, `nuxt`, `sveltekit`, `expo` | None | `tanstack-start`: TanStack Start, Router and Query picks and route-tree ignores. `nextjs`: Next.js 16 with the App Router, Next's lint rules, and Server Action and route-answer checks. Both set `frontend: "react"`. `astro`: Astro 7 on `node` or `cloudflare-workers` (add `browser` for islands; `frontend` is optional), zod from `astro/zod`, Actions that declare `input`, env through `astro:env`, and `.astro/` ignored. `nuxt`: Nuxt 4 with checks on route middleware, cached routes and server state; sets `frontend: "vue"`. `sveltekit`: SvelteKit 3 with checks on `handle`, `load`, remote functions and the CSRF setting; sets `frontend: "svelte"`. `expo`: Expo with Expo Router on `react-native` (add `browser` when the app also ships to the web, and a server runtime for API routes); it sets `frontend: "react"` and ignores `.expo/` |
+| `nativeModules` | `expo`, `nitro`, `turbo` | None | How the package writes its own native modules, on `react-native`: the Expo Modules API, Nitro Modules or Turbo Modules. Bans the other two and the legacy bridge. Leave it out when you only install native libraries |
 | `server` | `hono`, `effect-server` | None | Makes the package a service. Bans the other server and Express, Fastify, Koa, hapi, restify and NestJS |
 | `schema` | `zod`, `effect-schema`, `valibot`, `arktype`, `typebox`, `none` | `effect-schema` under `style: "effect"`, else `zod`; packages inherit it | Bans every other schema library |
 | `kind` | `service`, `library`, `cli` | Set by `server` (service) | Logging, shutdown, backend and library-stability rules |
@@ -196,9 +197,11 @@ Some keys imply others, and a key that contradicts them fails when the config lo
 
 - `server: "effect-server"`, `frontend: "effect-ui"` or `schema: "effect-schema"` mean `style: "effect"`.
 - `server: "effect-server"` and `frontend: "effect-ui"` mean `schema: "effect-schema"`.
-- `framework: "tanstack-start"` and `framework: "nextjs"` mean `frontend: "react"`.
+- `framework: "tanstack-start"`, `framework: "nextjs"` and `framework: "expo"` mean `frontend: "react"`, `"nuxt"` means `"vue"`, and `"sveltekit"` means `"svelte"`.
+- `framework: "expo"` and `nativeModules` need `runtime: "react-native"`, and no other framework runs on it.
 - `framework: "astro"` means `schema: "zod"`, imported from `astro/zod` (Actions and content collections take zod 4 only); `zod`, its subpaths, `astro:schema` and `z` from `astro:content` are banned. It refuses `frontend: "effect-ui"`, `server: "effect-server"`, and runtimes other than `node`, `cloudflare-workers` and `browser`.
 - Oxlint lints an `.astro` file's frontmatter and `<script>` blocks, kit rules included, but not its template: `{expressions}` and `set:html` go unchecked. Run `astro check` for types.
+- It reads `.vue` and `.svelte` files the same way: every `<script>` block, and no markup. `v-html` and `{@html}` go unchecked, and so do accessibility mistakes that `svelte-check` warns about.
 
 ### What each pick bans
 
@@ -215,14 +218,23 @@ Some keys imply others, and a key that contradicts them fails when the config lo
 | `server: "effect-server"` | `HttpApi` served by `HttpApiBuilder` | `hono`, `hono/*`, `@hono/*` |
 | `frontend: "react"` | React 19 | `effect/ui` |
 | `frontend: "effect-ui"` | `effect/ui` | `react`, `react-dom` |
+| `frontend: "vue"` | Vue 3, Pinia | `vuex`, and the other UI libraries |
+| `frontend: "svelte"` | Svelte 5 runes, callback props | `createEventDispatcher`, `beforeUpdate`, `afterUpdate`, `svelte/legacy`, and the other UI libraries |
+| `framework: "sveltekit"` | `$app/env`, `$app/state`, `Response.json()` | `$env/*`, `$app/stores`, `$app/environment`, `json` from `@sveltejs/kit` |
 | `framework: "nextjs"` | The App Router (`next/navigation`, `next/link`), the Metadata API, `next/image`, Turbopack | `next/router`, `next/head`, `next/document`, `next/app` (the Pages Router), `next/legacy/image`, `webpack`, `react-router`, `react-helmet` |
 | `framework: "astro"` | `z` from `astro/zod`, `astro:env` | `zod`, `zod/*`, `@zod/mini`, `astro:schema`, `z` from `astro:content`, and the other schema libraries |
 
 A Next.js app runs on the server and in the browser, so it takes both runtimes: `runtime: ["node", "browser"]` (`["bun", "browser"]` on Bun's verified adapter, `["cloudflare-workers", "browser"]` through `@opennextjs/cloudflare`), with `coding-kit/tsconfig/nextjs.json` beside `base.json` and `react.json`. `server: "hono"` or `"effect-server"` fits a Hono app or an Effect `HttpRouter.toWebHandler` mounted in a route handler. Go Route Handlers (`route.go`, `proxy.go`, Next 16.5 `experimental.goRoutes`) are linted by the [Go kit](https://github.com/WolfieLeader/coding-kit/blob/main/kits/go/README.md#nextjs-go-routes).
 
+A Nuxt or SvelteKit app runs in both places too: `runtime: ["node", "browser"]`.
+
+- **Nuxt** writes its own tsconfigs, so there is no preset for it. Run `nuxt typecheck`, which runs `vue-tsc` and so needs TypeScript 6 too ([`vue.json`](#typescript-bases-coding-kittsconfig)).
+- **SvelteKit** has `$app/tsconfig`. List it last: `"extends": ["coding-kit/tsconfig/base.json", "coding-kit/tsconfig/browser.json", "$app/tsconfig"]`. A `types` after it breaks `$app/env/private`.
+- **Types in `.svelte` files** need a second file, `tsconfig.svelte.json`: `{ "extends": ["./tsconfig.json", "coding-kit/tsconfig/svelte.json"] }`, with `@sveltejs/ts-content-mapper` installed. Run `tsrs --noEmit --runExternalCode -p tsconfig.svelte.json`, or `svelte-check --tsconfig tsconfig.svelte.json`, which also checks the markup's accessibility. In `tsconfig.json` itself, that preset stops `oxlint --type-aware` from checking anything.
+
 Deep imports count: `effect/Schema` is banned wherever `Schema` from `"effect"` is.
 
-Beyond the bans, each server and frontend brings its own security rule: `hono-security-and-rpc` for Hono, `effect-server-security` for Effect's HTTP server (CORS credentials, per-request web handlers, Bun idle timeout) and `effect-ui-security` for Effect UI (raw HTML, inline event attributes, unredacted secrets in server-rendered state). Every server runtime also gets `websocket-server-security` for WebSocket upgrades on `ws`, Bun, Hono and Workers. Every browser package, and every Astro page's `<script>`, gets `no-raw-html-sinks` for `innerHTML`, `insertAdjacentHTML`, `document.write` and the other DOM APIs that parse a dynamic string as HTML. A full Effect stack, `effect-ui` in the browser and `effect-server` behind it, gets both, as in the monorepo below.
+Beyond the bans, each server and frontend brings its own security rule: `hono-security-and-rpc` for Hono, `effect-server-security` for Effect's HTTP server (CORS credentials, per-request web handlers, Bun idle timeout) and `effect-ui-security` for Effect UI (raw HTML, inline event attributes, unredacted secrets in server-rendered state). Nuxt gets `nuxt-security`, SvelteKit `sveltekit-security`, and every Svelte package `svelte-runes`. Every server runtime also gets `websocket-server-security` for WebSocket upgrades on `ws`, Bun, Hono and Workers. Every browser package, and every Astro page's `<script>`, gets `no-raw-html-sinks` for `innerHTML`, `insertAdjacentHTML`, `document.write` and the other DOM APIs that parse a dynamic string as HTML. A full Effect stack, `effect-ui` in the browser and `effect-server` behind it, gets both, as in the monorepo below.
 
 Effect UI is a frontend library, in public preview, that also renders on the server: `HtmlServerVite.plugin` renders pages in `vite dev`, prerenders static routes and can emit a production web handler on `HttpRouter`. A package that serves those pages runs in both places, so it takes both keys:
 
@@ -263,14 +275,14 @@ const plugin = effectPluginConfig(stack);
 
 ## Custom Oxlint Rules 🛡️
 
-104 dependency-free AST rules registered under the `coding-kit` plugin (`coding-kit/plugin`), targeting real bug, security, cross-language (Rust/Clippy, Biome, Go, gosec), and coding-agent failure modes (84 default/scoped + 20 opt-in/helper-driven listed in `OPT_IN_KIT_RULES`).
+103 dependency-free AST rules registered under the `coding-kit` plugin (`coding-kit/plugin`), targeting real bug, security, cross-language (Rust/Clippy, Biome, Go, gosec), and coding-agent failure modes (86 default/scoped + 17 opt-in/helper-driven listed in `OPT_IN_KIT_RULES`).
 
 **[Every rule has a page](docs/rules/README.md): why it is there, a bad example and a good one.** The tests run each example. When a report says `coding-kit(no-shell-exec)`, open `docs/rules/no-shell-exec.md`, also in `node_modules/coding-kit`.
 
-- **By stack:** [core TypeScript](docs/rules/README.md#core-typescript), [security](docs/rules/README.md#security), [services](docs/rules/README.md#services), [Hono](docs/rules/README.md#hono), [Effect](docs/rules/README.md#effect), [Effect UI](docs/rules/README.md#effect-ui), [React](docs/rules/README.md#react), [TanStack](docs/rules/README.md#tanstack), [Next.js](docs/rules/README.md#nextjs), [Astro](docs/rules/README.md#astro), [Drizzle](docs/rules/README.md#drizzle), [Zod](docs/rules/README.md#zod), [design system](docs/rules/README.md#design-system), [tests](docs/rules/README.md#tests) and [architecture](docs/rules/README.md#architecture).
+- **By stack:** [core TypeScript](docs/rules/README.md#core-typescript), [security](docs/rules/README.md#security), [services](docs/rules/README.md#services), [Hono](docs/rules/README.md#hono), [Effect](docs/rules/README.md#effect), [Effect UI](docs/rules/README.md#effect-ui), [React](docs/rules/README.md#react), [TanStack](docs/rules/README.md#tanstack), [Next.js](docs/rules/README.md#nextjs), [Astro](docs/rules/README.md#astro), [Vue and Nuxt](docs/rules/README.md#vue--nuxt), [Svelte and SvelteKit](docs/rules/README.md#svelte--sveltekit), [React Native](docs/rules/README.md#react-native), [Drizzle](docs/rules/README.md#drizzle), [Zod](docs/rules/README.md#zod), [design system](docs/rules/README.md#design-system), [tests](docs/rules/README.md#tests) and [architecture](docs/rules/README.md#architecture).
 - **The rules of Oxlint, Effect, Stylelint and `html-validate`:** [one list per tool](docs/rules/README.md#rules-of-other-tools) says which are on, where and why. Each name opens that rule's own docs.
 - **Prod only:** off in test files. `paths.tests` names yours, when they aren't `*.test.*`, `*.spec.*` or in a `tests`, `__tests__`, `__mocks__`, `e2e`, `e2e-tests`, `playwright` or `test-utils` folder.
-- **Scripts:** `scripts`, `script`, `bench`, `benchmarks` and `examples` at the root and in a package, `apps/scripts`, and `.github/scripts` get no rule about code that serves people: logs, deadlines, state between requests, what a stranger can send, how a regex grows with a long text (`regexp/no-super-linear-move`), the config module. Neither does what stands in for a real service: `fake-server.ts`, `mail.mock.ts`, `__fixtures__`. The rules on secrets in the code, SQL, shells and TLS stay on. `paths.scripts` names more folders.
+- **Scripts:** `scripts`, `script`, `bench`, `benchmarks` and `examples` at the root and in a package, `apps/scripts`, and `.github/scripts` get no rule about code that serves people: logs, deadlines, state between requests, what a stranger can send, how a regex grows with a long text (`regexp/no-super-linear-move`), the config module. Neither does what stands in for a real service: `fake-server.ts`, `mail.mock.ts`, `__fixtures__`. The rules on secrets in the code, SQL, shells and TLS stay on. `paths.scripts` names more folders. `checkEffectiveConfig()` refuses a whole package there, such as `apps/backend/**`, unless a folder in its path says what it is: `packages/scripts/**`, `tools/**`. A site for people, such as `apps/docs/**` or `apps/playground/**`, is no such folder.
 - **A rule asks for proof.** It reports what this file shows, and stays silent when another file decides, so a report is worth reading. [What each rule reports on 7 public repositories](https://github.com/WolfieLeader/coding-kit/blob/main/corpus/SCORES.md) says how often it is right.
 
 ### Module boundaries
@@ -293,11 +305,11 @@ it("keeps the modules apart", () => {
 });
 ```
 
-- **It follows an import to its file:** a `tsconfig.json` path, a longer relative path, a type import, `import()` and a workspace package all count as what they reach. An alias that it can't follow is reported.
+- **It follows an import to its file:** a `tsconfig.json` path, a longer relative path, a type import, `import()`, `require()` and a workspace package all count as what they reach. An alias that it can't follow is reported, and so is a file that it can't read.
 - **Shared code** (neither a module nor a root) imports no module. Through it, every module would reach that one.
-- **A module is imported through its `index.ts`**, or through its package's `exports`. `entries` names other files, and `entries: []` opens them all.
+- **A module is imported through its `index.ts`**, or through a path that its package's `exports` offers. `entries` names other files, and `entries: []` opens them all.
 - **Nothing goes stale:** an edge that nothing uses and a folder that matches nothing are reported.
-- **Install** `oxc-parser` and `oxc-resolver` beside the kit: `pnpm add -D -E oxc-parser@0.162.0 oxc-resolver@11.25.0`. It reads 2,500 files in under a second.
+- **Install** `oxc-parser` and `oxc-resolver` beside the kit: `pnpm add -D -E oxc-parser@0.165.1 oxc-resolver@11.25.1`. It reads 2,500 files in under a second.
 
 The Go kit's [`architecture_test.go`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/go/templates/architecture/architecture_test.go.tmpl) holds the same policy with the same words.
 
@@ -319,9 +331,12 @@ export default defineCodingKitConfig({
 });
 ```
 
+- **`domainPurity()` keeps a folder the same on each run:** no `node:*`, `bun:*` or `cloudflare:*`, no `fetch`, `process` or timers, no clock (`new Date()`, `Date.now()`, `performance.now()`), and no random values (`Math.random()`, `crypto.randomUUID()`), also through `globalThis`. `allowDate` and `allowMathRandom` allow the last two.
+- **A ban stays on:** `checkEffectiveConfig()` refuses an override that turns these rules off, or drops one of the root's bans, without a `reason`.
+
 ## Opengrep Taint Rules 🔍
 
-The Oxlint rules read one file at a time. `opengrep/request-input.yaml` holds three [Opengrep](https://github.com/opengrep/opengrep) taint rules that follow request input through functions and files to the call that misuses it. Request input is Hono's `c.req`, what an Effect `HttpApi` handler receives, a TanStack Start server function's `data`, and a `req` or `request`: a web `Request` (Next.js, Astro, Workers, Bun) or `node:http`'s `req.url`. [Bad and good code for each](docs/opengrep.md).
+The Oxlint rules read one file at a time. `opengrep/request-input.yaml` holds three [Opengrep](https://github.com/opengrep/opengrep) taint rules that follow request input through functions and files to the call that misuses it. Request input is Hono's `c.req`, what an Effect `HttpApi` handler receives, a TanStack Start server function's `data`, the `input` of a tRPC procedure, the arguments of a Next.js Server Action, the context of an Astro endpoint, and a `req` or `request`: Express's and Fastify's `req.query`, `req.params` and `req.body`, a web `Request` (Next.js, Workers, Bun) or `node:http`'s `req.url`. [Bad and good code for each](docs/opengrep.md).
 
 | Rule | Reports | Passes |
 | --- | --- | --- |
@@ -355,8 +370,11 @@ Compose strict TypeScript 7 (`tsrs`) configs via array `extends`:
 | `cloudflare-workers.json` | Cloudflare Workers `esnext` runtime settings (declare your own generated types path in consumer `tsconfig.json`) |
 | `browser.json` | DOM + `esnext` + `isolatedModules` browser bundle settings, with Vite's client types. Without Vite, set `"types": []` in your own `compilerOptions` |
 | `react.json` | React 19 `react-jsx` |
+| `react-native.json` | The `react-native` export condition that Metro resolves with. Put it after `base.json` and `react.json` |
 | `tanstack-start.json` | TanStack Start bundler settings (`isolatedModules: true`, `verbatimModuleSyntax: false`) |
-| `nextjs.json` | Next.js DOM `lib` and the `next` editor plugin, with no Vite types; `base.json` and `react.json` already meet what `next build` requires (`module: preserve`, `jsx: react-jsx`), and Next leaves an extending tsconfig alone. Include `next-env.d.ts` and `.next/types/**/*.ts` |
+| `nextjs.json` | Next.js DOM `lib`, `@types/node` for `process` and `Buffer`, and the `next` editor plugin, with no Vite types; `base.json` and `react.json` already meet what `next build` requires (`module: preserve`, `jsx: react-jsx`), and Next leaves an extending tsconfig alone. Include `next-env.d.ts` and `.next/types/**/*.ts` |
+| `vue.json` | Vue's JSX, and `strictTemplates`: `vue-tsc` then reports a component, prop or event that a template misspells. `vue-tsc` 3.4 can't run on TypeScript 7.1: install `typescript` as `npm:@typescript/typescript6@^6` for it. Nuxt sets its own |
+| `svelte.json` | The content mapper that lets TypeScript 7.1 read `.svelte` files. Only for [a file of its own](#what-each-pick-bans), never in `tsconfig.json` |
 | `library.json` | `isolatedDeclarations`, declaration emit, strict public API checks |
 
 ### Stylelint, html-validate, Knip & Effect
@@ -367,6 +385,7 @@ import { stylelintConfig } from "coding-kit";
 
 export default stylelintConfig({
   baseline: "widely",
+  baselineIgnore: { ignoreAtRules: ["view-transition"] }, // optional per-feature Baseline opt-ins
   tailwind: true,
   logical: true,
   motion: true,
@@ -377,8 +396,17 @@ export default stylelintConfig({
 // .htmlvalidate.mjs
 import { htmlValidateConfig } from "coding-kit";
 
-export default htmlValidateConfig();
+export default htmlValidateConfig({
+  mode: "document", // or "fragment" for htmx/component partials
+  htmx: false, // true registers hx-* global attributes; validate server-rendered HTML too
+  exceptions: [
+    // optional `files` scopes an exception instead of disabling the rule globally
+    { rule: "wcag/h37", files: ["templates/email/**/*.html"], reason: "Decorative tracking pixel in transactional email." },
+  ],
+});
 ```
+
+`htmlValidateConfig()` bundles 5 zero-dependency `coding-kit/*` rules alongside the 64 enabled upstream rules (from 101 decided): `coding-kit/no-zoom-lock`, `coding-kit/no-positive-tabindex`, `coding-kit/no-target-blank-opener`, `coding-kit/no-javascript-url`, and `coding-kit/no-unsafe-iframe-sandbox`. For server-rendered or htmx apps, run `html-validate` both on fragment templates (`mode: "fragment", htmx: true`) and on rendered full-page HTML (`mode: "document"`) so cross-partial IDs, headings, and doctypes are checked end to end.
 
 ```typescript
 // knip.config.ts
@@ -426,6 +454,8 @@ const user = User.parse(body);
 - Kept on zod's parser, with the reason in the file and in the command's output: a schema that uses a function zod builds while compiling (`.default()`, `.prefault()`, `.transform()`, `z.preprocess()`, `.superRefine()`, `z.stringbool()`), an async `.refine()`, a top-level `z.coerce`, or that refers to itself. This applies to each exported schema as a whole: one such field keeps the whole object on zod's parser.
 - The schemas module must build the same schemas wherever it loads. The generated parser is the one for the schemas as the build saw them, so a schema that changes with an environment variable keeps the build's version.
 - The command loads the schemas module with Node 26, so its relative imports need their file extensions (`./user.ts`). It reads no getter, so it runs none of the module's callbacks.
+- With only `zod/mini` schemas, the file imports `zod/mini`, so `zod` doesn't end up in the bundle.
+- `validate()` answers no without a second parse where zod says that the parser is certain. `--assert-only` also writes a function for `validate()` that builds no output. The file gets about twice as long, so use it where `validate()` runs often on large input.
 - The default lint and format configs ignore `*.zod.gen.js` and `*.zod.gen.d.ts`.
 - Run it again after you change a schema or upgrade zod; the file records the zod version it was built with.
 

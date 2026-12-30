@@ -93,7 +93,7 @@ Bun's recommended `compilerOptions`, which `bun init` writes ([typescript.mdx:18
 | `no-eager-dynamic-import` | A top-level `import()` always loads the module | — |
 | `no-eager-native-addon` | Loading an addon at the top level fails every importer if it's missing | — |
 | `zod-prefer-lazy-schema` | Top-level Zod schemas are built at import, "With hundreds of schemas, that makes every start slower" | — |
-| `no-cwd-dependent-path` | `readFileSync("config.json")` resolves against the start directory, not the file | — |
+| `no-cwd-dependent-path` | `readFileSync("config.json")` resolves against the start directory, not the file | `no-cwd-relative-read` (a read by a path that hangs on the start directory) |
 | `prefer-url-for-sibling-files` | Bundlers follow `new URL("./file", import.meta.url)`, not joined strings | — |
 | `no-literal-temp-dir` | `/tmp` ignores `TMPDIR` and Windows | — |
 | `prefer-timeout-signal` | `AbortSignal.timeout()` aborts with `TimeoutError`, telling timeouts from cancellations | `require-fetch-deadline` (a `signal` on every `fetch`) |

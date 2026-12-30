@@ -1,9 +1,18 @@
-# blood 0.0.23
+# blood 0.0.28
 ambient_libc warning
 assertless_test warning
 banned_knob_name advice
+bare_interp_access warning
 blocking_sleep_in_task warning
 bool_param_flag advice
+cache_key_domain_literal advice
+cache_key_duplicate_domain advice
+cache_key_push_str_in_hash advice
+cache_key_raw_blake3 advice
+cache_key_silent_some_pack advice
+cache_key_sort_in_hash advice
+cache_key_truncated_digest advice
+cache_key_zero_hash_in_hash advice
 checked_arith_in_wrap_helper advice
 clone_in_loop warning
 clone_then_clear advice
@@ -11,6 +20,7 @@ conditional_assert warning
 dead_provide_arena advice
 derive_output_concat warning
 discarded_allocating_call advice
+diverging_binary_operand warning
 duplicate_match_arm warning
 eager_front_compact advice
 empty_catch_swallow warning

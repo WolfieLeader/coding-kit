@@ -51,5 +51,5 @@ These pass:
 - a digest that then goes into Argon2, scrypt, bcrypt or PBKDF2, or into `ct_eq` beside another digest
 - a random token, a file or a cache key
 - a password that belongs to the program, such as `db_password`
-- a lookup in Pwned Passwords, and a login protocol that sends a challenge (`nonce`, `scramble`)
+- a lookup in Pwned Passwords, in a function or type that has `pwned` in its name or that calls its address, and a login protocol that sends a challenge (`nonce`, `scramble`)
 - test code

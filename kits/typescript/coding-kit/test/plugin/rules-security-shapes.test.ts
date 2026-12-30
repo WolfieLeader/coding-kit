@@ -611,7 +611,7 @@ tester.run("no-public-env-secret (a secret that Vite writes into the page)", get
     {
       code: "export default { define: { __KEY__: JSON.stringify(process.env.API_SECRET) } };",
       filename: "vite.config.ts",
-      errors: [{ messageId: "inlinedSecret", data: { name: "API_SECRET" } }],
+      errors: [{ messageId: "inlinedSecret", data: { name: "API_SECRET", place: "Vite's `define`" } }],
     },
     // One report, for its prefix.
     { code: vite("{ __KEY__: JSON.stringify(process.env.VITE_API_SECRET) }"), errors: [{ messageId: "publicSecret" }] },

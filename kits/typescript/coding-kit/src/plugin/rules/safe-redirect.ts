@@ -8,10 +8,13 @@ import {
   getObjectProperty,
   getPropertyName,
   getStringValue,
+  importedName,
   isAstNode,
+  pickedFrom,
   resolveAllStaticStringValues,
   resolveConstExpr,
   resolveStaticString,
+  someNode,
   unwrapExpression,
   type AstNode,
   type RuleContext,
@@ -20,8 +23,9 @@ import {
   walkAst,
 } from "../ast.ts";
 import { letsSiteThrough } from "../attack.ts";
+import { goesAnywhere, nuxtName } from "../nuxt.ts";
 import { originOf, REQUEST_NAMES } from "../origin.ts";
-import { hostParts, isCheckedUrl, mayRunCode, readsHost } from "../url-host.ts";
+import { HANDED_TARGET, hostParts, isCheckedUrl, mayRunCode, readsHost } from "../url-host.ts";
 
 const TANSTACK_ROUTER_PACKAGES = new Set(["@tanstack/react-router", "@tanstack/router-core"]);
 /** Their `redirect(url)` takes any address, also of another site. */
@@ -34,6 +38,8 @@ const URL_FIRST_PACKAGES = new Set([
   "react-router",
   "react-router-dom",
 ]);
+/** SvelteKit's `redirect(status, url)` refuses another site, but with `external: true`. */
+const KIT_PACKAGES = new Set(["@sveltejs/kit"]);
 const URL_FIRST_REDIRECTS = new Set(["permanentRedirect", "redirect", "redirectDocument", "replace"]);
 const REDIRECT_RECEIVERS = new Set([
   "Response",
@@ -55,9 +61,6 @@ const SAFE_HELPER_PATTERN =
 const SAFE_NAME = /^(?:safe|sanitized|validated)(?:[A-Z_]|$)/;
 const SAFE_SAME_SITE_PATH = /^\/(?![/\\\t\r\n])/;
 const WHATWG_STRIPPED_WS = /[\t\r\n]/;
-
-/** What code calls a target that it stored or was handed: `redirectUrl`, `return_to`, `next`. */
-const HANDED_TARGET = /^(?:redirect|return|callback|continue|next)(?:_?(?:to|url|uri|path))?$/i;
 
 /** `(await checkout()).url`, and `data.url` after `const data = await response.json()`: the app's own server picked it. */
 function isAwaitedAnswer(node: AstNode, context: RuleContext, depth = 0): boolean {
@@ -106,6 +109,19 @@ function decides(call: AstNode, context: RuleContext): boolean {
   return found;
 }
 
+/** Whether a helper asks a list of the allowed ones, or compares a site: `PAGES.has(page)`, `url.host === HOST`. */
+function asksList(fn: AstNode): boolean {
+  return someNode([isAstNode(fn.body) ? fn.body : undefined], (part) => {
+    if (part.type === "CallExpression") {
+      const list = unwrapExpression(unwrapExpression(part.callee)?.object);
+      const isParameter = fn.params?.some((param) => nameOf(param) === nameOf(list)) === true;
+      return !isParameter && /^(?:every|find|has|includes|some)$/.test(nameOf(part.callee) ?? "");
+    }
+    const isEquality = part.type === "BinaryExpression" && /^[!=]==?$/.test(part.operator ?? "");
+    return isEquality && [part.left, part.right].some((side) => /^(?:host|hostname|origin)$/.test(nameOf(side) ?? ""));
+  });
+}
+
 function isHelperCall(node: AstNode, allowBuilders: ReadonlySet<string>, context: RuleContext): boolean {
   if (node.type !== "CallExpression") return false;
   const name = nameOf(node.callee) ?? "";
@@ -134,16 +150,19 @@ function isSafeStaticRelativePath(text: string): boolean {
   return SAFE_SAME_SITE_PATH.test(text) && !WHATWG_STRIPPED_WS.test(text);
 }
 
-/** `/teams`, `../authorize`, `?tab=1`, `mailto:…` and `https://docs.example.com:8443`: the code picked the page or the site. */
-const FIXED_TARGET = /^(?:\.{1,2}\/|[?#]|mailto:|tel:|https:\/\/[\w.-]+(?::\d+)?(?:[/?#]|$))/;
+/** `/teams`, `../authorize`, `..`, `?tab=1`, `mailto:…` and `https://docs.example.com:8443`: the code picked the page or the site. */
+const FIXED_TARGET = /^(?:\.{1,2}(?:\/|$)|[?#]|mailto:|tel:|https:\/\/[\w.-]+(?::\d+)?(?:[/?#]|$))/;
 
 function isFixedTarget(text: string): boolean {
   return isSafeStaticRelativePath(text) || FIXED_TARGET.test(text);
 }
 
-function isHeaderSetterReceiver(node: AstNode | null | undefined): boolean {
+function isHeaderSetterReceiver(node: AstNode | null | undefined, context: RuleContext): boolean {
   const target = unwrapExpression(node);
   if (target === undefined) return false;
+  // `const h = new Headers()`.
+  const made = resolveConstExpr(target, context);
+  if (made?.type === "NewExpression" && getIdentifierName(made.callee) === "Headers") return true;
   if (target.type === "Identifier") {
     const name = getIdentifierName(target);
     return name !== undefined && (HEADER_RECEIVER_NAME.test(name) || REDIRECT_RECEIVERS.has(name));
@@ -155,6 +174,17 @@ function isHeaderSetterReceiver(node: AstNode | null | undefined): boolean {
   return false;
 }
 
+/** Whether the helper is in this file, and nobody can tell what it does there. Its name is no proof then. */
+function isOwnRiddle(call: AstNode, context: RuleContext): boolean {
+  const helper = calledFunction(call, context);
+  return helper !== undefined && !asksList(helper);
+}
+
+/** A parameter, or a `let` that one branch sets. The value of a `const` can be read, so its name proves nothing. */
+function isCalledSafe(target: AstNode | undefined, context: RuleContext): boolean {
+  return SAFE_NAME.test(getIdentifierName(target) ?? "") && originOf(target, context, "site") !== "request";
+}
+
 function isSafeRedirectTarget(
   node: AstNode | undefined,
   allowBuilders: ReadonlySet<string>,
@@ -163,10 +193,7 @@ function isSafeRedirectTarget(
   seen = new Set<AstNode>(),
 ): boolean {
   const target = resolveConstExpr(node, context);
-  // A parameter, or a `let` that one branch sets. The value of a `const` can be read, so its name proves nothing.
-  if (target?.type === "Identifier" && SAFE_NAME.test(getIdentifierName(target) ?? "")) {
-    if (originOf(target, context, "site") !== "request") return true;
-  }
+  if (isCalledSafe(target, context)) return true;
   // `if (new URL(target, SITE).origin !== SITE) return` names the variable, and not what it was made from.
   if (node === undefined || target === undefined) return true;
   if (isCheckedUrl(node, context)) {
@@ -190,17 +217,16 @@ function isSafeRedirectTarget(
     );
   }
 
-  if (target.type === "CallExpression") {
-    const sent = sentPart(target, inBrowser, context);
-    // `safePath(next)` that lets another site through is as safe as `next` is.
-    if (letsSiteThrough(target, sent, context, inBrowser) && !seen.has(target)) {
-      seen.add(target);
-      return isSafeRedirectTarget(sent, allowBuilders, context, inBrowser, seen);
-    }
+  const sent = target.type === "CallExpression" ? sentPart(target, inBrowser, context) : undefined;
+  const isOpen = letsSiteThrough(target, sent, context, inBrowser);
+  // `safePath(next)` that lets another site through is as safe as `next` is.
+  if (isOpen === true && !seen.has(target)) {
+    seen.add(target);
+    return isSafeRedirectTarget(sent, allowBuilders, context, inBrowser, seen);
   }
 
   // Allow explicit redirect sanitization helpers or configured builders.
-  if (isHelperCall(target, allowBuilders, context)) {
+  if (isHelperCall(target, allowBuilders, context) && (isOpen !== undefined || !isOwnRiddle(target, context))) {
     // A helper in this file that returns `url.pathname` lets `https://example.com//evil.example` through.
     return !hostParts(target, context).some((part) => getMemberPropertyName(part) === "pathname");
   }
@@ -210,30 +236,35 @@ function isSafeRedirectTarget(
   return !hostParts(whole, context).some((part) => isHandedTarget(part, inBrowser, context));
 }
 
-function isLocationObject(node: AstNode | null | undefined): boolean {
-  const target = unwrapExpression(node);
+/** The windows of a page: `top.location` too. */
+const LOCATION_OWNERS = new Set(["document", "globalThis", "parent", "self", "top", "window"]);
+
+function isLocationObject(node: AstNode | null | undefined, context: RuleContext): boolean {
+  // `const page = window.location`.
+  const target = resolveConstExpr(node, context);
   if (target === undefined) return false;
   if (getIdentifierName(target) === "location") return true;
-  if (target.type === "MemberExpression" && getMemberPropertyName(target) === "location") {
-    const owner = getIdentifierName(unwrapExpression(target.object));
-    return (
-      owner === "window" ||
-      owner === "self" ||
-      owner === "globalThis" ||
-      owner === "document" ||
-      owner === "top" ||
-      owner === "parent"
-    );
-  }
-  return false;
+  if (getMemberPropertyName(target) !== "location") return false;
+  return LOCATION_OWNERS.has(getIdentifierName(unwrapExpression(target.object)) ?? "");
 }
 
-function isLocationHrefTarget(node: AstNode | null | undefined): boolean {
+/** `location.host = next` opens another site, and `location.protocol = next` runs a script. */
+const LOCATION_PARTS = new Set(["host", "hostname", "protocol"]);
+
+function isLocationPart(node: AstNode | null | undefined, context: RuleContext): boolean {
+  const target = unwrapExpression(node);
+  return LOCATION_PARTS.has(getMemberPropertyName(target) ?? "") && isLocationObject(target?.object, context);
+}
+
+function isLocationHrefTarget(node: AstNode | null | undefined, context: RuleContext): boolean {
   const target = unwrapExpression(node);
   if (target === undefined) return false;
-  if (isLocationObject(target)) return true;
+  // `page = next` writes the variable, and `location = next` leaves the page.
+  if (target.type !== "Identifier" || target.name === "location") {
+    if (isLocationObject(target, context)) return true;
+  }
   if (target.type === "MemberExpression" && getMemberPropertyName(target) === "href") {
-    return isLocationObject(target.object);
+    return isLocationObject(target.object, context);
   }
   return false;
 }
@@ -300,19 +331,54 @@ function isLocationHeaderCall(
   propName: string,
   calleeObject: AstNode | null | undefined,
   args: readonly AstNode[],
+  context: RuleContext,
 ): boolean {
   if (args.length < 2) return false;
   const isHeaderMethod =
     propName === "header" ||
     propName === "setHeader" ||
-    ((propName === "set" || propName === "append") && isHeaderSetterReceiver(calleeObject));
+    ((propName === "set" || propName === "append") && isHeaderSetterReceiver(calleeObject, context));
   return isHeaderMethod && getStringValue(args[0])?.toLowerCase() === "location";
 }
 
-function getRedirectUrlArg(calleeObject: AstNode | null | undefined, args: readonly AstNode[]): AstNode | undefined {
+/** The address that Nuxt's `navigateTo` and h3's `sendRedirect` go to, where they let any site through. */
+function getNuxtTarget(node: AstNode, context: RuleContext): AstNode | undefined {
+  const [first, second] = node.arguments ?? [];
+  const name = nuxtName(node.callee, context);
+  if (name === "sendRedirect") return second;
+  if (name !== "navigateTo" || first === undefined || !goesAnywhere(second, context)) return undefined;
+  // `const { redirectUrl } = await $fetch("/api/checkout")`: the app's own server picked it.
+  const isAnswered = isAwaitedAnswer(first, context) && originOf(first, context, "site") !== "request";
+  return isAnswered ? undefined : first;
+}
+
+/** What Astro gives a middleware and a route beside `redirect`: `({ redirect, url }) => redirect(…)`. */
+const ASTRO_PARTS = new Set(["cookies", "locals", "params", "request", "url"]);
+
+/** `redirect` from `const { redirect } = Astro` and from `({ redirect, url }) => …`. */
+function isAstroRedirect(callee: AstNode, context: RuleContext): boolean {
+  const { key, ownerName } = pickedFrom(callee, context) ?? {};
+  if (key !== "redirect") return false;
+  if (ownerName !== undefined) return ownerName === "Astro" || HONO_CONTEXTS.has(ownerName);
+  const pattern = findVariable(callee, context)?.defs?.[0]?.name?.parent?.parent;
+  const isParameter = pattern?.type === "ObjectPattern" && pattern.parent?.type !== "VariableDeclarator";
+  return (
+    isParameter &&
+    (pattern.properties ?? []).some(({ key: part, computed }) => ASTRO_PARTS.has(getPropertyName(part, computed) ?? ""))
+  );
+}
+
+function getRedirectUrlArg(
+  calleeObject: AstNode | null | undefined,
+  args: readonly AstNode[],
+  context: RuleContext,
+): AstNode | undefined {
   const receiver = unwrapExpression(calleeObject);
+  const { from, name } = importedName(receiver, context) ?? {};
+  const importedAs = from === "next/server" ? name : undefined;
   const receiverName =
-    receiver?.type === "MemberExpression" ? getMemberPropertyName(receiver) : getIdentifierName(receiver);
+    importedAs ??
+    (receiver?.type === "MemberExpression" ? getMemberPropertyName(receiver) : getIdentifierName(receiver));
   if (receiverName === undefined || !REDIRECT_RECEIVERS.has(receiverName)) return undefined;
   const first = unwrapExpression(args[0]);
   return args.length >= 2 && first?.type === "Literal" && typeof first.value === "number" ? args[1] : args[0];
@@ -347,19 +413,33 @@ export const safeRedirect: RuleModule = {
     const allowBuilders = new Set<string>(options.allow ?? []);
     const routerTracker = createModuleImportTracker(TANSTACK_ROUTER_PACKAGES);
     const urlTracker = createModuleImportTracker(URL_FIRST_PACKAGES);
+    const kitTracker = createModuleImportTracker(KIT_PACKAGES);
+
+    /** SvelteKit's `redirect(303, url, { external: true })`, Nuxt's `navigateTo` and h3's `sendRedirect`. */
+    const checkOwnCall = (node: AstNode): void => {
+      const [, url, options] = node.arguments ?? [];
+      const isKit = kitTracker.resolveCallName(node.callee, context) === "redirect";
+      const given = isKit && goesAnywhere(options, context) ? url : getNuxtTarget(node, context);
+      if (given !== undefined && !isSafeRedirectTarget(given, allowBuilders, context)) {
+        context.report({ node: given, messageId: "unsafeRedirect" });
+      }
+    };
 
     return {
       ImportDeclaration(node) {
         routerTracker.onImportDeclaration(node);
         urlTracker.onImportDeclaration(node);
+        kitTracker.onImportDeclaration(node);
       },
       TSImportEqualsDeclaration(node) {
         routerTracker.onImportEqualsDeclaration(node);
         urlTracker.onImportEqualsDeclaration(node);
+        kitTracker.onImportEqualsDeclaration(node);
       },
       VariableDeclarator(node) {
         routerTracker.onVariableDeclarator(node);
         urlTracker.onVariableDeclarator(node);
+        kitTracker.onVariableDeclarator(node);
       },
       ObjectExpression(node) {
         if (!isHeadersObjectContext(node)) return;
@@ -397,10 +477,11 @@ export const safeRedirect: RuleModule = {
         if (routerTracker.resolveCallName(node.callee, context) === "redirect") {
           const opts = resolveConstExpr(args[0], context);
           if (opts?.type === "ObjectExpression") {
-            const hrefProp = getObjectProperty(opts, "href");
-            const hrefVal = isAstNode(hrefProp?.value) ? hrefProp.value : undefined;
-            if (hrefVal !== undefined && !isSafeRedirectTarget(hrefVal, allowBuilders, context)) {
-              context.report({ node: hrefVal, messageId: "unsafeRedirect" });
+            for (const name of ["href", "to"]) {
+              const target = getObjectProperty(opts, name)?.value;
+              if (isAstNode(target) && !isSafeRedirectTarget(target, allowBuilders, context)) {
+                context.report({ node: target, messageId: "unsafeRedirect" });
+              }
             }
           }
           return;
@@ -415,20 +496,26 @@ export const safeRedirect: RuleModule = {
           return;
         }
 
+        checkOwnCall(node);
         const callee = unwrapExpression(node.callee);
-        if (callee?.type !== "MemberExpression") return;
         const propName = getMemberPropertyName(callee);
-        if (propName === undefined) return;
+        if (callee?.type === "Identifier" && isAstroRedirect(callee, context)) {
+          if (!isSafeRedirectTarget(args[0], allowBuilders, context)) {
+            context.report({ node: args[0] ?? node, messageId: "unsafeRedirect" });
+          }
+          return;
+        }
+        if (callee === undefined || propName === undefined) return;
 
         let target: AstNode | undefined;
         let inBrowser = false;
-        if (isLocationHeaderCall(propName, callee.object, args)) {
+        if (isLocationHeaderCall(propName, callee.object, args, context)) {
           target = args[1];
         } else if (propName === "redirect") {
-          target = getRedirectUrlArg(callee.object, args);
+          target = getRedirectUrlArg(callee.object, args, context);
         } else if (HONO_ANSWERS.has(propName)) {
           target = getAnswerLocation(callee, args, context);
-        } else if (LOCATION_METHODS.has(propName) && isLocationObject(callee.object)) {
+        } else if (LOCATION_METHODS.has(propName) && isLocationObject(callee.object, context)) {
           target = args[0];
           inBrowser = true;
         }
@@ -439,8 +526,12 @@ export const safeRedirect: RuleModule = {
       },
       AssignmentExpression(node) {
         if (node.operator !== "=") return;
-        if (!isLocationHrefTarget(node.left)) return;
         const rhs = node.right;
+        if (isLocationPart(node.left, context) && isAstNode(rhs) && !isCheckedUrl(rhs, context, "page")) {
+          if (isHandedTarget(rhs, true, context)) context.report({ node: rhs, messageId: "unsafeRedirect" });
+          return;
+        }
+        if (!isLocationHrefTarget(node.left, context)) return;
         if (rhs !== null && rhs !== undefined && !isSafeRedirectTarget(rhs, allowBuilders, context, true)) {
           context.report({ node: rhs, messageId: "unsafeRedirect" });
         }

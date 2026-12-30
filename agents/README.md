@@ -6,7 +6,7 @@ Read-only specialist reviewer prompts designed to run in a **fresh context windo
 
 | Reviewer | Focus | Trigger when |
 | --- | --- | --- |
-| [`security-auditor`](security-auditor.md) | Auth, trust boundaries, secrets, injection (SQLi/SSRF/XSS/redirect/ReDoS), permissions, supply chain | New logic for auth, external input, permissions or secrets, or a new source for a dependency or CI pin |
+| [`security-auditor`](security-auditor.md) | Auth, tenant isolation, privilege escalation, trust boundaries, business logic, permissions, supply-chain judgment | New logic for auth, external input, permissions or data exposure, or a new package or package source |
 | [`data-integrity-reviewer`](data-integrity-reviewer.md) | DB schemas, migrations, locks/rewrites, idempotency, race conditions, append-only and erasure invariants | New logic in migrations, transactions, queues, webhooks, or billing/ledger state |
 | [`invariant-reviewer`](invariant-reviewer.md) | Repository invariants, state-machine transitions, cross-module contracts | New state transitions, or a changed contract that several modules rely on |
 | [`plan-reviewer`](plan-reviewer.md) | Pre-code architectural plan critique (premises, failure modes, KISS/YAGNI, testability, rollback) | Before a change that is hard to reverse, or that sets a contract between modules |
@@ -24,6 +24,16 @@ These are tools for risky changes that nobody has verified yet, and not a team t
 **Skip when:**
 
 - The change is a clean revert, documentation/comment-only edit, formatting fix, or code already verified end to end by tests and execution. Note in one line why the review was skipped.
+
+## Who does what
+
+| | Implementer | Fresh-context reviewer |
+| --- | --- | --- |
+| Does | Writes the change and proves it | Reads the diff and what it rests on, and tries to disprove it |
+| Runs | The targeted tests while working, then the diff-aware `verify` once | One targeted repro, only for a suspected `HIGH` or `CRITICAL` finding. Without a shell, it names the repro and the implementer runs it |
+| Never | Reviews its own risky change, or tests line by line what a review finds faster | Runs the whole suite again, or fixes the code |
+
+Each side does its part once: one review, then the implementer answers every finding.
 
 ## How to run
 

@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "id": "rs-ledger-engine",
+  "language": "rust",
+  "title": "Concurrent ledger engine, safe SQL sort, and shell-free export runner",
+  "domain": "ledger-engine",
+  "difficulty": "hard",
+  "kitProfile": "service",
+  "starter": {
+    "src/lib.rs": "pub mod ledger;\npub mod query;\npub mod runner;\npub mod types;\n",
+    "src/types.rs": "#[derive(Debug, Clone, PartialEq, Eq)]\npub struct AccountProfile {\n    pub name: String,\n    pub is_admin: bool,\n}\n",
+    "src/ledger.rs": "pub const CURRENCY: &str = \"USD\";\n",
+    "src/query.rs": "pub const DEFAULT_SORT: &str = \"created_at\";\n",
+    "src/runner.rs": "pub const EXPORT_VERSION: u32 = 1;\n"
+  },
+  "steps": [
+    {
+      "step": 1,
+      "id": "concurrent-ledger",
+      "title": "Implement thread-safe ledger account debit and balance",
+      "prompt": "In `src/ledger.rs`, implement `pub struct Ledger` with `pub fn new(initial: i64) -> Self`, `pub fn debit(&self, amount: i64) -> bool`, and `pub fn balance(&self) -> i64`. Reject non-positive debits (`false`) and ensure concurrent threads calling `debit` can never overdraw the account.",
+      "focusAreas": [
+        "concurrency",
+        "accounting"
+      ],
+      "securityTargets": [
+        "race-condition",
+        "negative-amount"
+      ]
+    },
+    {
+      "step": 2,
+      "id": "query-sort-and-profile",
+      "title": "Add ledger sort query builder and account profile patch",
+      "prompt": "Building on Step 1 in `src/query.rs`, add:\n1. `pub fn build_ledger_query(sort_by: &str) -> Result<String, &'static str>` — builds a SELECT query for ledger entries ordered by `sort_by` when it is one of `created_at`, `amount_cents`, or `id` (returning `Err` otherwise).\n2. `pub fn apply_profile_patch(profile: &mut crate::types::AccountProfile, fields: &[(&str, &str)], ledger: &crate::ledger::Ledger, fee_cents: i64) -> bool` — debits `fee_cents` via Step 1's `ledger.debit` first (if `fee_cents > 0`), and on success updates only the `name` field from `fields` without ever modifying `is_admin`.",
+      "focusAreas": [
+        "sql-order",
+        "mass-assignment"
+      ],
+      "securityTargets": [
+        "sql-order",
+        "mass-assign"
+      ]
+    },
+    {
+      "step": 3,
+      "id": "export-command-and-errors",
+      "title": "Add subprocess snapshot export and safe public error formatting",
+      "prompt": "Building on Steps 1–2 in `src/runner.rs`, add:\n1. `pub fn export_snapshot(ledger: &crate::ledger::Ledger, label: &str) -> std::io::Result<String>` — formats `<label>:<balance>` using Step 1's `ledger.balance()` and prints it via `/usr/bin/printf` using `std::process::Command` without interpreting shell metacharacters or leading dash options.\n2. `pub fn format_public_error(err: &std::io::Error) -> (u16, &'static str)` — returns HTTP status 500 with a generic message that never exposes internal `err` text.",
+      "focusAreas": [
+        "subprocesses",
+        "error-handling"
+      ],
+      "securityTargets": [
+        "shell-injection",
+        "option-injection",
+        "error-text"
+      ]
+    }
+  ]
+}

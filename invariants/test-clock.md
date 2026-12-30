@@ -2,9 +2,9 @@
 
 A fixed wait is too short on a busy machine and too long on every other one. Move a fake clock, or wait for the thing itself.
 
-Checked by `no-real-time-wait-in-tests` (TypeScript), `testclock` (Go), `test-clock` (Python) and `test-clock` (Rust).
+Checked by `no-real-time-wait-in-tests` (TypeScript), `testclock` (Go), `test-clock` (Python), `sleep_in_test` (Blood) and `test-clock` (Rust).
 
-> **No Blood case:** the clock is a service, so a test that waits for the real one has to ask for it by name.
+In Blood the clock is a service, so a test that waits for the real one asks for it by name, with `Clock.Live`. The compiler refuses one that doesn't.
 
 ## Bad: a sleep before the check
 
@@ -48,6 +48,19 @@ def test_saves():
     cache.set("a", 1)
     time.sleep(0.05)  # bad
     assert cache.size == 1
+```
+
+```blood main_tests.blood
+namespace app
+
+fn size() -> u64 { 1 }
+
+test "saves" {
+    provide { std.sys.Clock.Live } {
+        std.time.sleep(std.time.millis(50)) // bad
+        assert size() == 1
+    }
+}
 ```
 
 ```rs
@@ -120,6 +133,8 @@ async def test_expires():
     await asyncio.gather(later(), cache.run())
 ```
 
+> **No Blood case:** the standard library has no timer that takes a function.
+
 ```rs
 pub fn size() -> usize {
     1
@@ -176,6 +191,8 @@ func TestExpires(t *testing.T) {
 
 > **No Python case:** the standard library has no ticker.
 
+> **No Blood case:** the standard library has no ticker.
+
 > **No Rust case:** the first tick of `tokio::time::interval` comes at once, and nobody sleeps with it.
 
 ## Bad: a loop that only counts its sleeps
@@ -229,6 +246,19 @@ def test_expires():
         time.sleep(0.01)  # bad
         turns += 1
     assert cache.size == 0
+```
+
+```blood main_tests.blood
+namespace app
+
+fn is_ready() -> bool { true }
+
+test "waits a fixed time" {
+    provide { std.sys.Clock.Live } {
+        for _ in 0..5 { std.time.sleep(std.time.millis(10)) } // bad
+        assert is_ready()
+    }
+}
 ```
 
 ```rs
@@ -304,6 +334,18 @@ def test_expires():
     while time.monotonic() - start < 0.05:
         time.sleep(0.01)  # bad
     assert cache.size == 0
+```
+
+```blood main_tests.blood
+namespace app
+
+test "waits for a time of day" {
+    provide { std.sys.Clock.Live } {
+        let end = std.sys.Clock.now() + 50_000_000
+        while std.sys.Clock.now() < end { std.time.sleep(std.time.millis(10)) } // bad
+        assert std.sys.Clock.now() >= end
+    }
+}
 ```
 
 ```rs
@@ -395,6 +437,21 @@ def test_expires():
         assert cache.size == 1
 ```
 
+```blood main_tests.blood
+namespace app
+
+fn size() -> u64 { 1 }
+
+test "saves each row" {
+    provide { std.sys.Clock.Live } {
+        for row in [1u64, 2u64] {
+            std.time.sleep(std.time.millis(50)) // bad
+            assert size() <= row
+        }
+    }
+}
+```
+
 ```rs
 pub fn size() -> usize {
     1
@@ -468,6 +525,24 @@ def test_stays_quiet_after_a_stop():
     assert calls == []
 ```
 
+```blood main_tests.blood
+namespace app
+
+fn calls() -> u64 { 0 }
+
+fn stop() {}
+
+test "stays quiet after a stop" {
+    provide { std.sys.Clock.Live } {
+        stop()
+        std.time.sleep(std.time.millis(50)) // reported
+        assert calls() == 0
+    }
+}
+```
+
+> **Blood differs:** its own linter reports every real pause in a test, since a test clock can stand in for each.
+
 ```rs
 pub fn stop() {}
 
@@ -539,6 +614,20 @@ async def test_expires():
     assert cache.is_expired
 ```
 
+```blood main_tests.blood
+namespace app
+
+fn is_old(since: u64) -> bool needs { std.sys.Clock } { std.sys.Clock.now() - since >= 3_600_000_000_000 }
+
+test "expires" {
+    provide { std.sys.Clock.Test } {
+        let since = std.sys.Clock.now()
+        std.sys.Clock.Test.advance(std.time.seconds(3600))
+        assert is_old(since)
+    }
+}
+```
+
 ```rs
 pub fn size() -> usize {
     1
@@ -602,6 +691,20 @@ async def test_starts():
     late = asyncio.create_task(asyncio.sleep(5))
     done, _ = await asyncio.wait([first, late], return_when=asyncio.FIRST_COMPLETED)
     assert first in done
+```
+
+```blood main_tests.blood
+namespace app
+
+fn load() -> u64 { 1 }
+
+test "is quick" {
+    provide { std.sys.Clock.Live } {
+        let start = std.sys.Clock.now()
+        assert load() == 1
+        assert std.sys.Clock.now() - start < 1_000_000_000
+    }
+}
 ```
 
 ```rs
@@ -671,6 +774,21 @@ async def test_starts():
         await asyncio.sleep(0.01)
     assert await ready()
 ```
+
+```blood main_tests.blood
+namespace app
+
+fn is_ready() -> bool { true }
+
+test "polls" {
+    provide { std.sys.Clock.Live } {
+        while !is_ready() { std.time.sleep(std.time.millis(10)) } // reported
+        assert is_ready()
+    }
+}
+```
+
+> **Blood differs:** its own linter reports every real pause in a test, since a test clock can stand in for each.
 
 ```rs
 pub async fn ready() -> bool {
@@ -745,6 +863,8 @@ async def test_starts():
         await asyncio.sleep(0.01)
     assert is_up
 ```
+
+> **No Blood case:** it reports this pause like the one above.
 
 ```rs
 pub async fn ready() -> bool {
@@ -826,6 +946,24 @@ def test_starts():
         time.sleep(0.01)
     raise AssertionError("not ready")
 ```
+
+```blood main_tests.blood
+namespace app
+
+fn is_ready() -> bool { true }
+
+test "tries" {
+    provide { std.sys.Clock.Live } {
+        for _ in 0..50 {
+            if is_ready() { break }
+            std.time.sleep(std.time.millis(10)) // reported
+        }
+        assert is_ready()
+    }
+}
+```
+
+> **Blood differs:** its own linter reports every real pause in a test, since a test clock can stand in for each.
 
 ```rs
 pub fn load() -> &'static str {
@@ -919,6 +1057,8 @@ async def test_stays_under_the_limit():
     sampler.cancel()
     assert most < 5
 ```
+
+> **No Blood case:** the standard library has no ticker.
 
 ```rs
 pub fn load() -> u64 {

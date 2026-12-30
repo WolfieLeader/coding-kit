@@ -8,13 +8,10 @@ import { deepModuleBoundaries } from "./rules/deep-module-boundaries.ts";
 import { designSystemFootguns } from "./rules/design-system-footguns.ts";
 import { disableNeedsReason } from "./rules/disable-needs-reason.ts";
 import { drizzleColumnTypes } from "./rules/drizzle-column-types.ts";
-import { drizzleNoLegacyV0Api } from "./rules/drizzle-no-legacy-v0-api.ts";
 import { drizzleNoOuterDbInTx } from "./rules/drizzle-no-outer-db-in-tx.ts";
 import { drizzleSqlTraps } from "./rules/drizzle-sql-traps.ts";
 import { drizzleWriteNeedsWhere } from "./rules/drizzle-write-needs-where.ts";
 import { effectErrorChannel } from "./rules/effect-error-channel.ts";
-import { effectNoLegacyV3 } from "./rules/effect-no-legacy-v3.ts";
-import { effectPipe } from "./rules/effect-pipe.ts";
 import { effectServerSecurity } from "./rules/effect-server-security.ts";
 import { effectUiSecurity } from "./rules/effect-ui-security.ts";
 import { envOnlyInConfig } from "./rules/env-only-in-config.ts";
@@ -65,7 +62,6 @@ import { noSensitiveOutput } from "./rules/no-sensitive-output.ts";
 import { noShellExec } from "./rules/no-shell-exec.ts";
 import { noStaleWrite } from "./rules/no-stale-write.ts";
 import { noStaticElementId } from "./rules/no-static-element-id.ts";
-import { noStyleAssertions } from "./rules/no-style-assertions.ts";
 import { noTanstackQueryVoidQueryFn } from "./rules/no-tanstack-query-void-query-fn.ts";
 import { noTlsVerifyOff } from "./rules/no-tls-verify-off.ts";
 import { noTokenInWebStorage } from "./rules/no-token-in-web-storage.ts";
@@ -76,16 +72,18 @@ import { noUnguardedThrowingBuiltin } from "./rules/no-unguarded-throwing-builti
 import { noWeakCrypto } from "./rules/no-weak-crypto.ts";
 import { noWriteOnlyCollection } from "./rules/no-write-only-collection.ts";
 import { noZoomLock } from "./rules/no-zoom-lock.ts";
+import { nuxtSecurity } from "./rules/nuxt-security.ts";
 import { preferLookupObject } from "./rules/prefer-lookup-object.ts";
 import { preferZodValidate } from "./rules/prefer-zod-validate.ts";
 import { reactEffectDiscipline } from "./rules/react-effect-discipline.ts";
+import { reactNativeFootguns } from "./rules/react-native-footguns.ts";
+import { reactNativeSecurity } from "./rules/react-native-security.ts";
 import { reactNoLeakedRender } from "./rules/react-no-leaked-render.ts";
 import { requireCatchBinding } from "./rules/require-catch-binding.ts";
 import { requireFetchDeadline } from "./rules/require-fetch-deadline.ts";
 import { requireImageDimensions } from "./rules/require-image-dimensions.ts";
 import { requireOpenapiRoutes } from "./rules/require-openapi-routes.ts";
 import { requireOriginCheck } from "./rules/require-origin-check.ts";
-import { requireReadableSpacing } from "./rules/require-readable-spacing.ts";
 import { requireRouteSecurityTest } from "./rules/require-route-security-test.ts";
 import { requireSecureCookieFlags } from "./rules/require-secure-cookie-flags.ts";
 import { requireSelectColumns } from "./rules/require-select-columns.ts";
@@ -99,11 +97,12 @@ import { schemaTableExports } from "./rules/schema-table-exports.ts";
 import { shutdownHandlesSigterm } from "./rules/shutdown-handles-sigterm.ts";
 import { slowTestReason } from "./rules/slow-test-reason.ts";
 import { structuredLogs } from "./rules/structured-logs.ts";
+import { svelteRunes } from "./rules/svelte-runes.ts";
+import { sveltekitSecurity } from "./rules/sveltekit-security.ts";
 import { throwRouteAnswers } from "./rules/throw-route-answers.ts";
 import { tryHoldsOnlyIo } from "./rules/try-holds-only-io.ts";
 import { useTanstackQueryStableClient } from "./rules/use-tanstack-query-stable-client.ts";
 import { websocketServerSecurity } from "./rules/websocket-server-security.ts";
-import { zodSchemaName } from "./rules/zod-schema-name.ts";
 
 export type {
   AstNode,
@@ -146,7 +145,6 @@ const rawCodingKitRules: Readonly<Record<string, RuleModule>> = {
   "drizzle-sql-traps": drizzleSqlTraps,
   "require-select-columns": requireSelectColumns,
   "no-raw-sql-sinks": noRawSqlSinks,
-  "effect-pipe": effectPipe,
   "effect-error-channel": effectErrorChannel,
   "try-holds-only-io": tryHoldsOnlyIo,
   "structured-logs": structuredLogs,
@@ -194,14 +192,11 @@ const rawCodingKitRules: Readonly<Record<string, RuleModule>> = {
   "no-query-in-loop": noQueryInLoop,
   "schema-table-exports": schemaTableExports,
   "deep-module-boundaries": deepModuleBoundaries,
-  "no-style-assertions": noStyleAssertions,
   "no-inline-styles": noInlineStyles,
   "no-raw-colors": noRawColors,
   "no-arbitrary-values": noArbitraryValues,
   "require-openapi-routes": requireOpenapiRoutes,
-  "require-readable-spacing": requireReadableSpacing,
   "prefer-zod-validate": preferZodValidate,
-  "zod-schema-name": zodSchemaName,
   "create-route-property-order": createRoutePropertyOrder,
   "require-server-input-validation": requireServerInputValidation,
   "nextjs-security": nextjsSecurity,
@@ -213,9 +208,12 @@ const rawCodingKitRules: Readonly<Record<string, RuleModule>> = {
   "effect-server-security": effectServerSecurity,
   "websocket-server-security": websocketServerSecurity,
   "astro-security": astroSecurity,
+  "nuxt-security": nuxtSecurity,
+  "sveltekit-security": sveltekitSecurity,
+  "svelte-runes": svelteRunes,
+  "react-native-footguns": reactNativeFootguns,
+  "react-native-security": reactNativeSecurity,
   "effect-ui-security": effectUiSecurity,
-  "effect-no-legacy-v3": effectNoLegacyV3,
-  "drizzle-no-legacy-v0-api": drizzleNoLegacyV0Api,
   "drizzle-column-types": drizzleColumnTypes,
   "require-image-dimensions": requireImageDimensions,
   "prefer-lookup-object": preferLookupObject,

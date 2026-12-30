@@ -10,7 +10,8 @@ import { AppError } from "./errors.ts";
 export function safeUrl(input: string | null | undefined, hosts: readonly string[]): URL {
   const url = URL.parse(input ?? "");
   // `host` has the port, unless it is the usual one. `https://api.example.com@evil.example` has the host `evil.example`.
-  if (url?.protocol === "https:" && hosts.includes(url.host) && url.username === "" && url.password === "") return url;
+  const isListed = hosts.some((host) => host.toLowerCase() === url?.host);
+  if (url?.protocol === "https:" && isListed && url.username === "" && url.password === "") return url;
   throw new AppError({ code: "BAD_REQUEST", message: "The host of an outbound URL is not on the list" });
 }
 

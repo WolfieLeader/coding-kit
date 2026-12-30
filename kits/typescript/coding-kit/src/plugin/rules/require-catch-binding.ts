@@ -161,25 +161,24 @@ function namesCause(tryBlock: AstNode | null | undefined, body: AstNode): boolea
   );
 }
 
-function isVoidDiscardOnly(statements: readonly AstNode[], names: ReadonlySet<string>): boolean {
-  if (statements.length !== 1) return false;
-  const only = statements[0];
-  if (only?.type !== "ExpressionStatement") return false;
-  const expr = unwrapExpression(only.expression);
-  if (expr?.type !== "UnaryExpression" || expr.operator !== "void") return false;
-  const argName = getIdentifierName(unwrapExpression(expr.argument));
-  return argName !== undefined && names.has(argName);
+/** `error` in `catch (error) { void error; }`, which silences `no-unused-vars` and does nothing else. */
+function voided(statements: readonly AstNode[]): string | undefined {
+  const only = statements.length === 1 ? unwrapExpression(statements[0]?.expression) : undefined;
+  const isVoid = only?.type === "UnaryExpression" && only.operator === "void";
+  return isVoid ? getIdentifierName(unwrapExpression(only.argument)) : undefined;
 }
+
+/** `no-unused-vars` skips these, since the template may use what the script declares. */
+const COMPONENT = /\.(?:astro|svelte|vue)$/;
 
 export const requireCatchBinding: RuleModule = {
   meta: {
     type: "problem",
     docs: {
-      description: "Disallow empty catch blocks and catch clauses that omit or ignore the caught error.",
+      description:
+        "Disallow a catch that does something and leaves the caught error out: with no binding, with only `void error`, or, in a component, with a binding that nothing reads.",
     },
     messages: {
-      emptyCatch:
-        "Empty catch block silently swallows errors; bind the error and rethrow, wrap with { cause }, log, or return it.",
       missingBinding:
         "Catch clause omits the error binding and drops the original error; bind the error (e.g., catch (error)) and rethrow, wrap with { cause: error }, log, or return it.",
       unusedBinding:
@@ -189,46 +188,39 @@ export const requireCatchBinding: RuleModule = {
   },
   create(context) {
     let comments: readonly AstComment[] | undefined;
+    /** A comment in the block says why the error is dropped. */
+    const isExplained = ({ range: [start, end] }: AstNode): boolean => {
+      comments ??= context.sourceCode.getAllComments();
+      return comments.some(({ range }) => range[0] > start && range[1] < end);
+    };
     return {
       CatchClause(node) {
+        // `no-empty` reports an empty block.
+        if (!isAstNode(node.body)) return;
         const body = node.body;
-        if (!isAstNode(body)) return;
-
-        // A comment in the block says why the error is dropped.
-        comments ??= context.sourceCode.getAllComments();
-        const isExplained = comments.some(({ range }) => range[0] > node.range[0] && range[1] < node.range[1]);
-        const dropsOnPurpose = isExplained || isProbe(node.parent?.block, context);
-
         const statements = getBlockStatements(body);
-        if (statements.length === 0) {
-          if (dropsOnPurpose) return;
-          context.report({ node, messageId: "emptyCatch" });
+        if (statements.length === 0) return;
+
+        if (node.param != null) {
+          const bound = context.sourceCode.getDeclaredVariables(node);
+          const [primary] = bound;
+          if (primary === undefined) return;
+          // The default in `catch ({ message = "unknown" })` and `error = 1` put something in, and read nothing.
+          const isUnread =
+            COMPONENT.test(context.filename) &&
+            bound.every(({ references }) =>
+              references.every((ref) => ref.identifier.range[0] < body.range[0] || ref.isRead?.() === false),
+            );
+          const dropped = voided(statements);
+          if (!isUnread && !bound.some(({ name }) => name === dropped)) return;
+          context.report({ node: node.param, messageId: "unusedBinding", data: { name: primary.name } });
           return;
         }
 
-        if (node.param === null || node.param === undefined) {
-          const tryBlock = node.parent?.block;
-          if (dropsOnPurpose || answersNo(statements) || hasOtherAnswer(tryBlock, statements)) return;
-          if (namesCause(tryBlock, body)) return;
-          context.report({ node, messageId: "missingBinding" });
-          return;
-        }
-
-        const bound = context.sourceCode.getDeclaredVariables(node);
-        const [primaryName] = bound.map(({ name }) => name);
-        if (primaryName === undefined) return;
-
-        // The default in `catch ({ message = "unknown" })` and `error = 1` put something in, and read nothing.
-        const isUnused = bound.every(({ references }) =>
-          references.every((ref) => ref.identifier.range[0] < body.range[0] || ref.isRead?.() === false),
-        );
-        if (isUnused || isVoidDiscardOnly(statements, new Set(bound.map(({ name }) => name)))) {
-          context.report({
-            node: node.param,
-            messageId: "unusedBinding",
-            data: { name: primaryName },
-          });
-        }
+        const tryBlock = node.parent?.block;
+        if (isExplained(node) || isProbe(tryBlock, context) || answersNo(statements)) return;
+        if (hasOtherAnswer(tryBlock, statements) || namesCause(tryBlock, body)) return;
+        context.report({ node, messageId: "missingBinding" });
       },
     };
   },

@@ -4,13 +4,19 @@ import argparse  # noqa: TID251 # Typer is a package, and this command needs non
 import os
 import sys
 import traceback
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Iterator, Sequence
+from concurrent.futures import InterpreterPoolExecutor
+from contextlib import closing
+from dataclasses import dataclass
+from functools import partial
 from importlib.metadata import version
-from pathlib import PurePath
+from pathlib import Path
 
 from coding_kit.rules import RULES
 from coding_kit.source import Report, Source, Unreadable, files, read
 
+# How many files make up for the start of one more interpreter, which takes about 0.1 s.
+_EACH = 16
 _NAMES = frozenset(rule.name for rule in RULES)
 _EPILOG = """\
 rules:
@@ -25,7 +31,14 @@ def _allowed(text: str) -> str:
     rule, colon, path = text.partition(":")
     if rule not in _NAMES:
         raise argparse.ArgumentTypeError(f"no rule is named {rule}")
-    return f"{rule}:{PurePath(path).as_posix()}" if colon else rule
+    if not colon:
+        return rule
+    if not path.strip():
+        raise argparse.ArgumentTypeError(f"name a file after {rule}:")
+    target = Path(path)
+    if target.is_relative_to(Path.cwd()):
+        target = target.relative_to(Path.cwd())
+    return f"{rule}:{target.as_posix()}"
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -110,8 +123,39 @@ def main(arguments: Sequence[str] | None = None) -> int:
     return code
 
 
+@dataclass(frozen=True, slots=True)
+class _Answer:
+    """What the rules say of one file, as text that another interpreter can send."""
+
+    findings: str = ""
+    unreadable: str | None = None
+
+
+def _check(allowed: frozenset[str], path: str) -> _Answer:
+    try:
+        source = read(path)
+    except Unreadable as error:
+        return _Answer(unreadable=str(error))
+    return _Answer(
+        "".join(
+            f"{path}:{report.line}:{report.column}: {rule}: {report.message}\n"
+            for report, rule in _findings(source, allowed)
+        )
+    )
+
+
+def _answers(paths: list[str], allowed: frozenset[str]) -> Generator[_Answer]:
+    """Checks each file, and gives the answers in the order of the paths."""
+    check = partial(_check, allowed)
+    workers = min(len(paths) // _EACH, os.process_cpu_count() or 1)
+    if workers < 2:
+        yield from map(check, paths)
+    else:
+        with InterpreterPoolExecutor(workers) as pool:
+            yield from pool.map(check, paths)
+
+
 def _run(options: argparse.Namespace) -> int:
-    allowed = frozenset(options.allow)
     unreadable: list[str] = []
     paths: set[str] = set()
     for target in options.paths:
@@ -120,24 +164,21 @@ def _run(options: argparse.Namespace) -> int:
         except Unreadable as error:
             unreadable.append(str(error))
     is_clean = True
-    for path in sorted(paths):
-        try:
-            source = read(path)
-        except Unreadable as error:
-            unreadable.append(str(error))
-            continue
-        try:
-            findings = _findings(source, allowed)
-        except Exception as error:
-            # Python itself would exit with 1, which says that the rules found something.
-            traceback.print_exc()
-            sys.stderr.write(f"coding-kit: {path}: a rule failed on this file\n")
-            raise SystemExit(2) from error
-        for report, rule in findings:
-            is_clean = False
-            sys.stdout.write(
-                f"{path}:{report.line}:{report.column}: {rule}: {report.message}\n"
-            )
+    ordered = sorted(paths)
+    with closing(_answers(ordered, frozenset(options.allow))) as answers:
+        for path in ordered:
+            try:
+                answer = next(answers)
+            except Exception as error:
+                # Python itself would exit with 1, which says that the rules found something.
+                traceback.print_exc()
+                sys.stderr.write(f"coding-kit: {path}: a rule failed on this file\n")
+                raise SystemExit(2) from error
+            if answer.unreadable is not None:
+                unreadable.append(answer.unreadable)
+            if answer.findings:
+                is_clean = False
+                sys.stdout.write(answer.findings)
     for why in unreadable:
         sys.stderr.write(f"coding-kit: {why}\n")
     if unreadable:

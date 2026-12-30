@@ -1,0 +1,18 @@
+# Only what evals/Dockerfile builds from. The hidden tests and the reference solutions stay out.
+*
+!package.json
+!pnpm-workspace.yaml
+!pnpm-lock.yaml
+!evals/kit-overlays.ts
+!kits/repo/tools/tools.tsv
+!kits/repo/tools/ubuntu.sh
+!kits/rust/scripts/install-rust.sh
+!kits/typescript/coding-kit/package.json
+!kits/typescript/coding-kit/src
+!kits/go/analyzers
+!kits/python/analyzers/pyproject.toml
+!kits/python/analyzers/src
+!kits/rust/analyzers/Cargo.toml
+!kits/rust/analyzers/Cargo.lock
+!kits/rust/analyzers/src
+**/__pycache__

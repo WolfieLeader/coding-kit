@@ -2,6 +2,25 @@
 
 All notable changes to the crate `coding-kit` are documented in this file.
 
+## 0.6.0
+
+### Added
+- **Four new Rust-native rules (34 total):** `blocking-in-async`, `unbounded-channel`, `query-in-loop`, and `detached-spawn`.
+- **`--enable RULE`** turns on a rule that is off by default. `blocking-in-async`, `detached-spawn` and `unbounded-channel` are, because few of their reports on public code were right.
+- **`cargo coding-kit compare <port.json>`:** cross-language rewrite verification harness compatible with Blood's `port.json`, with `--passing` / `--update-passing` ratchet, `--cheat` / `"cheat"` self-check, output normalizers (`iso-timestamp`, `uuid`, `temp-path`, `replace`, `prefix`/`suffix`), and process-group timeout cleanup.
+
+### Changed
+- Tightened false-positive handling in `write-needs-where`, `bounded-read`, `safe-logs`, `error-text`, and `test-clock`.
+- **`safe-logs`** also reports what `#[tracing::instrument]` writes, a request or URL known by its type, `tracing::field::debug(...)`, and a slice such as `&key[..]` that is the whole secret. Headers that lost `Authorization` and `Cookie` on every way to the log line pass.
+- **`bounded-read`** also reports `body.collect()`, `DefaultBodyLimit::disable()`, actix-web's `limit(usize::MAX)`, `flate2::write` decoders and `ZipArchive`. A limit counts for the function that has it, and no longer for the whole file.
+- **`error-text`** also reports `self.to_string()` of an error that passes on the text of another crate's error, a status in a variable, and `eyre` and `miette` reports.
+- **`write-needs-where`** also reports Diesel's `delete(users)` and `SET tags = ARRAY[$1]`. A table that one transaction empties and then fills again passes, unless the new rows are those of one parameter, such as `user.id`. `sqlx::query_as!(Row<i64>, "...")` is read by each SQL rule.
+- **`token-check`** also reports an `alg` that goes through a variable, or that is compared with one of yours and used all the same, and claims from `Claims::new(...)`, and says what a `validate_aud = false` lets in.
+- **`stop-signal`** also reads `ctrlc`, and leaves out command-line tools that print or ask. A worker that reads flags with `clap` is still reported. **`test-clock`** also reads `sleep_until`, and only a `start_paused = true` or a call of `pause()` stops its clock. Both follow `use tokio::time::*`.
+- **`known-origin`**, **`shared-cache`**, **`cipher-nonce`**, **`plain-http`** and **`password-hash`** also read a `CorsLayer` that is built in two steps, a header in a branch, `Aead::encrypt(...)`, `hyper-util`, and a hash beside a comment about Pwned Passwords.
+- **`shared-cache`** also reports a `public` answer that is made from `X-Forwarded-Host`, `X-Forwarded-Proto` or `X-Forwarded-Scheme`, unless `Vary` names the header, and **`own-address`** knows `X-Forwarded-Server`.
+- Folder walks skip root `vendor/` and any Cargo-configured `[source.*] directory` while still scanning first-party nested `src/vendor/` modules.
+
 ## 0.5.0
 
 **The first release.** It runs on stable Rust 1.101. The version is the one of the rest of `coding-kit`.

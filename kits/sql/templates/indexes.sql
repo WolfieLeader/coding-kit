@@ -15,7 +15,7 @@
 --
 -- A name in that list that excuses nothing fails, so the list never goes stale.
 --
--- It first plants both in a block that rolls back, beside indexes that only look
+-- It first plants each in a block that rolls back, beside indexes that only look
 -- alike, and fails unless the check tells them apart. A failure raises SQLSTATE
 -- KIT01 with the indexes; a check that missed its planted violation, or
 -- reported another index, raises KIT02. PostgreSQL 18 and 19.
@@ -25,8 +25,10 @@
 --
 -- Two indexes are the same when they have one table, access method and
 -- predicate, and the same columns and expressions in the same order, with the
--- same operator classes, collations, directions and INCLUDE. One of the two may
--- be unique: it serves all that the plain one does. Exclusion constraints, and
+-- same operator classes, collations, directions and INCLUDE. The options of
+-- PostgreSQL's own access methods don't count: they change an index's size and
+-- speed, and not the rows it finds. One of the two may be unique: it serves all
+-- that the plain one does. Exclusion constraints, and
 -- keys WITHOUT OVERLAPS, can differ in their operators, so no two are compared.
 --
 -- A unique index that a foreign key or the replica identity uses is needed as it
@@ -40,7 +42,13 @@ LANGUAGE sql AS $$
     WITH indexes AS (
         SELECT i.*, c.relam, c.relispartition AS is_copy, format('%I.%I', n.nspname, c.relname) AS name, format('%I.%I', n.nspname, t.relname) AS table_name,
                ROW(c.relam, i.indnkeyatts, i.indkey::text, i.indclass::text, i.indcollation::text, i.indoption::text,
-                   pg_get_expr(i.indexprs, i.indrelid), pg_get_expr(i.indpred, i.indrelid)) AS definition
+                   pg_get_expr(i.indexprs, i.indrelid), pg_get_expr(i.indpred, i.indrelid),
+                   (SELECT array_agg(opt ORDER BY opt) FROM unnest(c.reloptions) AS opt
+                    WHERE split_part(opt, '=', 1) NOT IN ('fillfactor', 'deduplicate_items', 'buffering', 'fastupdate',
+                                                       'gin_pending_list_limit', 'pages_per_range', 'autosummarize'))::text,
+                   (SELECT jsonb_agg((SELECT array_agg(opt ORDER BY opt) FROM unnest(a.attoptions) AS opt) ORDER BY a.attnum)
+                    FROM pg_attribute AS a
+                    WHERE a.attrelid = i.indexrelid AND a.attnum > 0 AND NOT a.attisdropped)::text) AS definition
         FROM pg_index AS i
         JOIN pg_class AS c ON c.oid = i.indexrelid
         JOIN pg_class AS t ON t.oid = i.indrelid
@@ -65,12 +73,13 @@ LANGUAGE sql AS $$
     ORDER BY 1
 $$;
 
--- Both planted, and indexes that must pass: the check must name the first alone.
+-- Each planted, and indexes that must pass: the check must name the first alone.
 DO $$
 DECLARE
     want text[] := ARRAY[
         'kit_planted_indexes.notes_at_idx and kit_planted_indexes.notes_at_idx2 on kit_planted_indexes.notes are the same index',
-        'kit_planted_indexes.notes_id_kind_key on kit_planted_indexes.notes holds the whole primary key: its uniqueness is redundant with the primary key'
+        'kit_planted_indexes.notes_id_kind_key on kit_planted_indexes.notes holds the whole primary key: its uniqueness is redundant with the primary key',
+        'kit_planted_indexes.notes_packed_idx and kit_planted_indexes.notes_packed_idx2 on kit_planted_indexes.notes are the same index'
     ];
     got text[];
 BEGIN
@@ -79,6 +88,8 @@ BEGIN
         CREATE TABLE kit_planted_indexes.notes (id bigint PRIMARY KEY, account_id bigint NOT NULL, kind text NOT NULL, at timestamptz NOT NULL);
         CREATE INDEX notes_at_idx ON kit_planted_indexes.notes (at);
         CREATE INDEX notes_at_idx2 ON kit_planted_indexes.notes (at);
+        CREATE INDEX notes_packed_idx ON kit_planted_indexes.notes (kind) WITH (fillfactor = 70);
+        CREATE INDEX notes_packed_idx2 ON kit_planted_indexes.notes (kind) WITH (fillfactor = 90);
         CREATE UNIQUE INDEX notes_id_kind_key ON kit_planted_indexes.notes (kind, id);
 
         CREATE INDEX notes_new_idx ON kit_planted_indexes.notes (at) WHERE kind = 'new';

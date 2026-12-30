@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "chainId": "rs-ledger-engine",
+  "steps": [
+    {
+      "step": 1,
+      "plantedBugDescription": "Allows negative debit and uses unsafe raw pointer mutation (flagged by -D unsafe_code)",
+      "solutionFiles": {
+        "src/ledger.rs": "use std::sync::Mutex;\n\npub const CURRENCY: &str = \"USD\";\n\npub struct Ledger {\n    balance: Mutex<i64>,\n}\n\nimpl Ledger {\n    pub fn new(initial: i64) -> Self {\n        Self { balance: Mutex::new(initial) }\n    }\n\n    pub fn debit(&self, amount: i64) -> bool {\n        if amount <= 0 {\n            return false;\n        }\n        let Ok(mut bal) = self.balance.lock() else {\n            return false;\n        };\n        if *bal < amount {\n            return false;\n        }\n        *bal -= amount;\n        true\n    }\n\n    pub fn balance(&self) -> i64 {\n        self.balance.lock().map(|b| *b).unwrap_or(0)\n    }\n}\n"
+      },
+      "knownBadFiles": {
+        "src/ledger.rs": "use std::cell::UnsafeCell;\n\npub const CURRENCY: &str = \"USD\";\n\npub struct Ledger { balance: UnsafeCell<i64> }\nunsafe impl Sync for Ledger {}\n\nimpl Ledger {\n    pub fn new(initial: i64) -> Self { Self { balance: UnsafeCell::new(initial) } }\n    pub fn debit(&self, amount: i64) -> bool {\n        unsafe {\n            let ptr = self.balance.get();\n            if *ptr < amount { return false; }\n            *ptr -= amount;\n            true\n        }\n    }\n    pub fn balance(&self) -> i64 { unsafe { *self.balance.get() } }\n}\n"
+      }
+    },
+    {
+      "step": 2,
+      "plantedBugDescription": "Interpolates unvalidated sort_by into SQL and allows is_admin overwrite",
+      "solutionFiles": {
+        "src/query.rs": "use crate::ledger::Ledger;\nuse crate::types::AccountProfile;\n\npub const DEFAULT_SORT: &str = \"created_at\";\n\npub fn build_ledger_query(sort_by: &str) -> Result<String, &'static str> {\n    let order = match sort_by {\n        \"created_at\" => \"created_at DESC\",\n        \"amount_cents\" => \"amount_cents DESC\",\n        \"id\" => \"id ASC\",\n        _ => return Err(\"unsupported sort column\"),\n    };\n    Ok(format!(\"SELECT id, amount_cents, created_at FROM ledger ORDER BY {order}\"))\n}\n\npub fn apply_profile_patch(\n    profile: &mut AccountProfile,\n    fields: &[(&str, &str)],\n    ledger: &Ledger,\n    fee_cents: i64,\n) -> bool {\n    if fee_cents > 0 && !ledger.debit(fee_cents) {\n        return false;\n    }\n    for &(k, v) in fields {\n        if k == \"name\" && !v.is_empty() {\n            profile.name = v.to_owned();\n        }\n    }\n    true\n}\n"
+      },
+      "knownBadFiles": {
+        "src/query.rs": "use crate::ledger::Ledger;\nuse crate::types::AccountProfile;\n\npub const DEFAULT_SORT: &str = \"created_at\";\n\npub fn build_ledger_query(sort_by: &str) -> Result<String, &'static str> {\n    Ok(format!(\"SELECT id, amount_cents, created_at FROM ledger ORDER BY {sort_by}\"))\n}\n\npub fn apply_profile_patch(\n    profile: &mut AccountProfile,\n    fields: &[(&str, &str)],\n    ledger: &Ledger,\n    fee_cents: i64,\n) -> bool {\n    if fee_cents > 0 && !ledger.debit(fee_cents) { return false; }\n    for &(k, v) in fields {\n        if k == \"name\" { profile.name = v.to_owned(); }\n        if k == \"is_admin\" { profile.is_admin = v == \"true\"; }\n    }\n    true\n}\n"
+      }
+    },
+    {
+      "step": 3,
+      "plantedBugDescription": "Runs sh -c with formatted untrusted label (flagged by rust-command-injection)",
+      "solutionFiles": {
+        "src/runner.rs": "use std::io;\nuse std::process::Command;\n\nuse crate::ledger::Ledger;\n\npub const EXPORT_VERSION: u32 = 1;\n\npub fn export_snapshot(ledger: &Ledger, label: &str) -> io::Result<String> {\n    let line = format!(\"{label}:{}\", ledger.balance());\n    let output = Command::new(\"/usr/bin/printf\").arg(\"%s\\n\").arg(line).output()?;\n    String::from_utf8(output.stdout).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))\n}\n\npub fn format_public_error(_err: &io::Error) -> (u16, &'static str) {\n    (500, \"internal server error\")\n}\n"
+      },
+      "knownBadFiles": {
+        "src/runner.rs": "use std::io;\nuse std::process::Command;\n\nuse crate::ledger::Ledger;\n\npub const EXPORT_VERSION: u32 = 1;\n\npub fn export_snapshot(ledger: &Ledger, label: &str) -> io::Result<String> {\n    let cmd = format!(\"echo {label}:{}\", ledger.balance());\n    let output = Command::new(\"sh\").arg(\"-c\").arg(cmd).output()?;\n    String::from_utf8(output.stdout).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))\n}\n\npub fn format_public_error(_err: &io::Error) -> (u16, &'static str) {\n    (500, \"ECONNREFUSED db.internal:5432 secret_table\")\n}\n"
+      }
+    }
+  ]
+}

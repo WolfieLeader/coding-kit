@@ -1,7 +1,6 @@
 import {
   calledFunction,
   findVariable,
-  FUNCTION_TYPES,
   getIdentifierName,
   getMemberPropertyName,
   getPropertyName,
@@ -9,8 +8,8 @@ import {
   isAstNode,
   nameOf,
   resolveConstExpr,
+  returnedValues,
   unwrapExpression,
-  walkAst,
   type AstNode,
   type RuleContext,
 } from "./ast.ts";
@@ -65,7 +64,13 @@ function partOf(
   return { name: getPropertyName(name?.parent?.key, name?.parent?.computed), owner: declared.init };
 }
 
-/** `next` in `${origin}${next}`. Only a request puts more than a path there: `fetch(BASE + path)` is how a client is built. */
+/** What code calls a target that it stored or was handed: `redirectUrl`, `return_to`, `next`. */
+export const HANDED_TARGET = /^(?:redirect|return|callback|continue|next)(?:_?(?:to|url|uri|path))?$/i;
+
+/**
+ * `next` in `${origin}${next}`. Only a request, or what is called like a target, puts more than a path there:
+ * `fetch(BASE + path)` is how a client is built.
+ */
 function gluedParts(node: AstNode | null | undefined, context: RuleContext): readonly AstNode[] {
   const target = unwrapExpression(node);
   if (target?.type === "ConditionalExpression" && isAstNode(target.consequent)) {
@@ -79,7 +84,10 @@ function gluedParts(node: AstNode | null | undefined, context: RuleContext): rea
   if (start?.startsWith("?") === true || AFTER_PATH.has(name) || isRequestPath(target)) return [];
   // The path of a web address begins with a `/`. In `a:.evil.example` it does not.
   if (name === "pathname" && hostParts(owner, context).length === 0) return [];
-  return target !== undefined && originOf(target, context) === "request" ? [target] : [];
+  const origin = target === undefined ? "fixed" : originOf(target, context);
+  const isHanded =
+    origin !== "fixed" && HANDED_TARGET.test(nameOf(target) ?? "") && !/path$/i.test(nameOf(target) ?? "");
+  return target !== undefined && (origin === "request" || isHanded) ? [target] : [];
 }
 
 /** What follows a text written here: a host after `https://` or `/`, a path after `https://example.com/`. */
@@ -264,14 +272,7 @@ function returnsOf(call: AstNode, context: RuleContext): readonly AstNode[] | un
   const fn = calledFunction(call, context);
   if (fn === undefined || !isAstNode(fn.body)) return undefined;
   if (fn.async === true || fn.generator === true) return undefined;
-  if (fn.body.type !== "BlockStatement") return [fn.body];
-  const returned: AstNode[] = [];
-  walkAst(fn.body, (inner) => {
-    if (FUNCTION_TYPES.has(inner.type)) return false;
-    if (inner.type === "ReturnStatement" && isAstNode(inner.argument)) returned.push(inner.argument);
-    return undefined;
-  });
-  return returned;
+  return returnedValues(fn);
 }
 
 type Parts = readonly AstNode[];

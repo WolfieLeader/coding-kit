@@ -308,7 +308,10 @@ kit:
     why: "Helm validates values only when values.schema.json exists (helm/helm@v4.3.3 pkg/chart/v2/lint/rules/values.go:70-75), and without additionalProperties false a misspelled key is dropped without a word."
   - name: chart-dependency-version
     state: on
-    why: "A version range in Chart.yaml dependencies resolves to another release whenever the lock is rebuilt; an exact version is a decision someone reviewed."
+    why: "A version range in Chart.yaml dependencies resolves to another release whenever the lock is rebuilt, and one in an Argo CD Application or ApplicationSet or a Flux HelmRelease or HelmChart whenever the chart has a new one; an exact version is a decision someone reviewed, and kube-linter reads none of them."
+  - name: outside-values
+    state: on
+    why: "helm lint, kubeconform and kube-linter see a values file only when someone names it, so an environment's file beside the chart reaches the cluster with no check of this kit; a file that has the chart's own keys is one."
   - name: duplicate-object
     state: on
     why: "Two objects of one kind, namespace and name in one file or one chart render overwrite each other at apply, and the schema checks each alone."

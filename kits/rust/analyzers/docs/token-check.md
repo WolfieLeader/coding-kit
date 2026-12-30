@@ -52,7 +52,7 @@ Reads `jsonwebtoken`, and reports:
 
 - `insecure_decode` under each of its names, and `insecure_disable_signature_validation()`
 - `validate_exp` or `validate_aud` set to `false`, and a `required_spec_claims` without `exp`
-- `Validation::new(header.alg)`, where the token itself names the algorithm
-- an `encode` whose claims have no `exp`
+- `Validation::new(header.alg)`, where the token itself names the algorithm, also through a variable, unless it runs only for one that you take: after `if !ALLOWED.contains(&header.alg) { return ... }`, or in the `match` arm of `Algorithm::RS256`. A comparison that only logs, and one that refuses a single algorithm, change nothing
+- an `encode` whose claims have no `exp`, also when they come from `Claims::new(...)`
 
 These pass: reading a token first to find its key, when the same function then verifies it; a function or file whose name says `unverified` or `insecure`; claims with a `#[serde(flatten)]` field; and test code.

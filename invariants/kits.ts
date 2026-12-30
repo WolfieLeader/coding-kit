@@ -14,8 +14,7 @@ const TYPESCRIPT_CONFIG = {
   style: "plain",
   schema: "zod",
   server: "hono",
-  database: "drizzle",
-  rules: { "coding-kit/no-pooled-session-state": "error" },
+  rules: { "coding-kit/no-pooled-session-state": "error", "coding-kit/no-query-in-loop": "error" },
 };
 
 type Output = { readonly stdout: string; readonly stderr: string; readonly code?: number | string };
@@ -76,7 +75,7 @@ function ownReports({ stdout, stderr, code }: Output): Found[] {
 /** Oxlint with the kit's whole config, and Opengrep with its taint rules. */
 export async function typeScript(dir: string): Promise<Found[]> {
   const found = await Promise.all([
-    lintTypeScript(dir, TYPESCRIPT_CONFIG, false),
+    lintTypeScript(dir, TYPESCRIPT_CONFIG, { isOwn: false }),
     opengrep(dir, "typescript/coding-kit/opengrep/request-input.yaml"),
   ]);
   return found.flat();
@@ -164,10 +163,31 @@ export async function go(path: string): Promise<Found[]> {
 }
 
 /**
+ * Each release of the pre-alpha changes the package file and the lints, so another one fails far from the reason. When
+ * `blood` is another one, its launcher runs the pinned one, if that is installed beside it.
+ */
+async function useBlood(): Promise<void> {
+  const installer = readFileSync(join(KITS, "blood/scripts/install-blood.sh"), "utf8");
+  const wanted = /^version=(.+)$/m.exec(installer)?.[1];
+  const versionOf = async (): Promise<string | undefined> =>
+    /^blood (\S+)/.exec((await exec("blood", ["--version"])).stdout)?.[1];
+  let version = await versionOf();
+  if (version !== wanted && process.env["BLOOD_TOOLCHAIN"] === undefined) {
+    process.env["BLOOD_TOOLCHAIN"] = wanted;
+    version = await versionOf().catch(() => version);
+  }
+  if (version !== wanted)
+    throw new Error(
+      `This is Blood ${String(version)}, and the kit needs ${String(wanted)}: run sh kits/blood/scripts/install-blood.sh`,
+    );
+}
+
+/**
  * Blood's compiler and linter, and the kit's checks. `dir` is the Blood package that holds the cases.
  * A refused case never reaches the linter, so what the compiler refuses is reported and then left out.
  */
 export async function blood(dir: string): Promise<Found[]> {
+  await useBlood();
   const kit = join(dir, "../blood-kit");
   // A copy, because two runs in one Blood package stop each other, and `blood test` may run in the kit.
   for (const part of ["package.blood", "package.lock", "src"])
@@ -175,11 +195,11 @@ export async function blood(dir: string): Promise<Found[]> {
   for (const part of ["package.blood", "package.lock"])
     cpSync(join(KITS, "blood/testdata/fixtures/flagged", part), join(dir, part));
   cpSync(join(KITS, "blood/blood-lint.json"), join(dir, "blood-lint.json"));
-  await Promise.all([
-    exec("blood", ["pkg", "fetch"], { cwd: kit }).then(
-      async () => await exec("blood", ["build", "coding_kit.main", "-o", "coding-kit"], { cwd: kit }),
+  const [, { stderr }] = await Promise.all([
+    exec("blood", ["pkg", "fetch"], { cwd: kit }).then(async () =>
+      exec("blood", ["build", "coding_kit.main", "-o", "coding-kit"], { cwd: kit }),
     ),
-    exec("blood", ["pkg", "fetch"], { cwd: dir }),
+    exec("blood", ["pkg", "fetch"], { cwd: dir }).then(async () => report("blood", ["check", "--all-errors"], dir)),
   ]);
   const found = (rule: string, file: string, line: string): Found => ({
     rule,
@@ -189,7 +209,6 @@ export async function blood(dir: string): Promise<Found[]> {
   });
 
   const refused: Found[] = [];
-  const { stderr } = await report("blood", ["check", "--all-errors"], dir);
   for (const [, file = "", line = ""] of stderr.matchAll(/^ --> (.+\.blood):(\d+):\d+$/gm))
     refused.push(found("blood check", file, line));
   for (const file of new Set(refused.map((one) => one.file))) rmSync(join(dir, file));

@@ -32,3 +32,6 @@ func Run(string, *sql.DB, string, ...string) error                              
 func RunContext(context.Context, string, *sql.DB, string, ...string) error      { return nil }
 func Status(*sql.DB, string) error                                              { return nil }
 func SetDialect(string) error                                                   { return nil }
+
+// OpenDBWithDriver sets a dialect that goose can't know (db.go:11). That is no choice of the package that imports goose.
+func OpenDBWithDriver(driver, _ string) (*sql.DB, error) { return nil, SetDialect(driver) }

@@ -29,15 +29,17 @@ Inspect every migration, query, transaction, background job, webhook handler, an
    - Soft-delete vs. hard-delete leaks (queries forgetting `deleted_at IS NULL`, unique indexes colliding with soft-deleted rows, or PII surviving user erasure/cascade paths).
    - Unchecked `rows.Err()` / `RowsAffected()`, timezone-naive timestamps, or floating-point arithmetic used for money/balances.
 
-## Output Format (Mandatory)
+## Output
 
 Lead with a one-line verdict: **`APPROVE`**, **`CHANGES_REQUESTED`**, or **`NEEDS_DECISION`**.
 
-For each finding (ordered highest severity first):
+Try to disprove each finding against callers, schema constraints, and existing guards first. Skip generated files, lockfile lines that only follow a manifest (still inspect any new package or new source), and anything deterministic checks (types, format, lint, migration linters) already report. Combine the same problem in multiple places into one finding that lists every site. Report `important` findings first, and cap `nit` findings at 5 per review.
 
-- **Severity:** `CRITICAL` | `HIGH` | `MEDIUM` | `LOW`
+For each finding:
+
+- **Severity:** `important` (can lose data, corrupt state, lock production traffic, or break a caller) | `nit` (style, naming, or minor polish; at most 5).
 - **Title:** Short, concrete hazard name.
-- **Evidence:** Exact `path/to/file.ext:line`.
+- **Evidence:** Exact `path/to/file.ext:line`. Without a `file:line`, phrase it as a question under **Not Checked**.
 - **Failure scenario:** Step-by-step concrete interleaving, deploy sequence, or input with real values showing how data is lost, locked, duplicated, or corrupted.
 - **One-line fix:** Exact schema, SQL, transaction, or lock change that prevents it.
 
@@ -45,5 +47,5 @@ If there are no findings, state `No data-integrity findings.` explicitly.
 
 End every review with both sections:
 
-- **Checked:** Exact migrations, queries, transactions, and invariants inspected.
-- **Not Checked:** Production table sizes, query plans (`EXPLAIN ANALYZE`), runtime DB settings, or uninspected callers.
+- **Checked:** Exact migrations, queries, transactions, and invariants inspected (separating what you read from any runs observed).
+- **Not Checked:** Production table sizes, query plans (`EXPLAIN ANALYZE`), runtime DB settings, uninspected callers, and any unproven questions without a `file:line`.

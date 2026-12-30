@@ -290,17 +290,17 @@ tester.run("no-real-time-wait-in-tests (waitForLoadState)", getRule("no-real-tim
 
 tester.run("require-catch-binding (which resolve asks a question)", getRule("require-catch-binding"), {
   valid: [
-    "try { require.resolve(name); } catch {}",
-    "try { import.meta.resolve(name); } catch {}",
-    "try { createRequire(import.meta.url).resolve(name); } catch {}",
-    "const req = createRequire(import.meta.url); try { req.resolve(name); } catch {}",
-    "const find = module.createRequire(import.meta.url); try { find.resolve(name); } catch {}",
-    "const ownRequire = make(); try { ownRequire.resolve(name); } catch {}",
+    "try { require.resolve(name); } catch { next(); }",
+    "try { import.meta.resolve(name); } catch { next(); }",
+    "try { createRequire(import.meta.url).resolve(name); } catch { next(); }",
+    "const req = createRequire(import.meta.url); try { req.resolve(name); } catch { next(); }",
+    "const find = module.createRequire(import.meta.url); try { find.resolve(name); } catch { next(); }",
+    "const ownRequire = make(); try { ownRequire.resolve(name); } catch { next(); }",
   ],
-  invalid: reported("emptyCatch", [
-    "new Promise((resolve) => { try { resolve(save(order)); } catch {} });",
-    "try { write(path.resolve(folder, name)); } catch {}",
-    "const req = open(url); try { req.resolve(name); } catch {}",
-    'try { createRequire(import.meta.url)("./orders").resolve(name); } catch {}',
+  invalid: reported("missingBinding", [
+    "new Promise((resolve) => { try { resolve(save(order)); } catch { next(); } });",
+    "try { write(path.resolve(folder, name)); } catch { next(); }",
+    "const req = open(url); try { req.resolve(name); } catch { next(); }",
+    'try { createRequire(import.meta.url)("./orders").resolve(name); } catch { next(); }',
   ]),
 });

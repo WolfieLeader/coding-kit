@@ -1,15 +1,17 @@
+import inspect
 import os
 import runpy
 import shutil
 import subprocess
 import sys
+from collections.abc import Generator
 from pathlib import Path
 from typing import NoReturn
 
 import pytest
 from conftest import Run
 
-from coding_kit.cli import main
+from coding_kit.cli import _answers, main
 from coding_kit.source import Rule, Source
 
 BAD = "import random\n\ntoken = str(random.random())\n"
@@ -83,6 +85,31 @@ def test_does_not_pass_off_a_failed_rule_as_a_finding(
     )
 
 
+def test_says_the_same_of_many_files(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    every = {f"app/{i:02}.py": BAD if i % 3 else "x = (" for i in range(40)}
+    together = run(every)
+    monkeypatch.setattr("coding_kit.cli._EACH", 1000)
+    alone = run(every)
+    assert (together[0], len(together[1]), len(together[2])) == (2, 26, 14)
+    assert together == alone
+
+
+@pytest.mark.parametrize("count", [1, 40])
+def test_ends_its_workers_before_it_answers(
+    run: Run, monkeypatch: pytest.MonkeyPatch, count: int
+) -> None:
+    kept: list[Generator[object]] = []
+
+    def keep(paths: list[str], allowed: frozenset[str]) -> Generator[object]:
+        kept.append(_answers(paths, allowed))
+        return kept[-1]
+
+    # Python closes a generator that nobody holds, and this test holds it.
+    monkeypatch.setattr("coding_kit.cli._answers", keep)
+    assert run({f"app/{i:02}.py": "x = 1\n" for i in range(count)}) == (0, [], [])
+    assert [inspect.getgeneratorstate(one) for one in kept] == [inspect.GEN_CLOSED]
+
+
 def test_reads_a_file_in_another_encoding(run: Run) -> None:
     text = f"# coding: latin-1\n# é\n{BAD}".encode("latin-1")
     code, out, _ = run({"main.py": text})
@@ -95,7 +122,14 @@ def test_keeps_what_the_parser_warns_of_to_itself(run: Run) -> None:
 
 @pytest.mark.parametrize(
     "arguments",
-    [["--allow", "nonsense"], ["--allow"], ["--nonsense"], ["--allow", "allow"]],
+    [
+        ["--allow", "nonsense"],
+        ["--allow"],
+        ["--nonsense"],
+        ["--allow", "allow"],
+        ["--allow", "guessable-token:"],
+        ["--allow", "guessable-token:   "],
+    ],
 )
 def test_refuses_a_wrong_argument(
     arguments: list[str], capsys: pytest.CaptureFixture[str]
@@ -239,10 +273,13 @@ def test_works_without_git(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
     assert run({"main.py": BAD})[0] == 1
 
 
-def test_turns_a_rule_off(run: Run) -> None:
+def test_turns_a_rule_off(run: Run, tmp_path: Path) -> None:
     files = {"main.py": BAD, "other.py": BAD}
     assert run(files, "--allow", "guessable-token") == (0, [], [])
     code, out, _ = run(files, "--allow", "guessable-token:./main.py")
+    assert (code, len(out)) == (1, 1)
+    assert out[0].startswith("other.py:")
+    code, out, _ = run(files, "--allow", f"guessable-token:{tmp_path / 'main.py'}")
     assert (code, len(out)) == (1, 1)
     assert out[0].startswith("other.py:")
     both = ["--allow=guessable-token:main.py", "--allow=guessable-token:other.py"]
@@ -319,6 +356,32 @@ def test_two_exceptions_can_stand_above_one_line(run: Run) -> None:
     hidden = "# coding-kit: allow[invisible-characters] -- a sample"
     code = f'import random\n{REASON}\n{hidden}\ntoken = f"\u200b{{random.random()}}"\n'
     assert run({"main.py": code}) == (0, [], [])
+
+
+def test_an_exception_above_decorators_covers_the_function(run: Run) -> None:
+    allow = "# coding-kit: allow[failable-tests] -- intentional smoke check"
+    single = f"import pytest\n{allow}\n@pytest.mark.slow\ndef test_one():\n    pass\n"
+    assert run({"test_one.py": single}) == (0, [], [])
+    multi = (
+        f"import pytest\n{allow}\n@pytest.mark.slow\n"
+        "@pytest.mark.parametrize(\n    'x',\n    [1, 2],\n)\n"
+        "def test_two(x):\n    pass\n"
+    )
+    assert run({"test_two.py": multi}) == (0, [], [])
+    blank = (
+        f"import pytest\n{allow}\n\n@pytest.mark.slow\ndef test_three():\n    pass\n"
+    )
+    code, out, _ = run({"test_three.py": blank})
+    assert code == 1
+    assert any("finds nothing here" in line for line in out)
+
+
+def test_production_e2e_module_is_not_treated_as_a_test(run: Run) -> None:
+    code, out, _ = run({"app/e2e/handlers.py": BAD}, "app/e2e/handlers.py")
+    assert code == 1
+    assert out[0].startswith("app/e2e/handlers.py:3:13: guessable-token: ")
+    assert run({"tests/e2e/helpers.py": BAD}, "tests/e2e/helpers.py") == (0, [], [])
+    assert run({"e2e/test_login.py": BAD}, "e2e/test_login.py") == (0, [], [])
 
 
 def test_does_not_pass_off_a_closed_pipe_as_a_finding(run: Run, tmp_path: Path) -> None:

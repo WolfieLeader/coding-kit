@@ -143,6 +143,18 @@ describe("withSuiteLock", () => {
     expect(readdirSync(dir)).toStrictEqual([]);
   });
 
+  it("removes what waiters left when they crashed, and nothing else", async () => {
+    const lockPath = join(dir, "swept.lock");
+    const alive = JSON.stringify({ ...JSON.parse(crashed), pid: process.pid });
+    writeFileSync(`${lockPath}.gone`, crashed);
+    writeFileSync(`${lockPath}.here`, alive);
+    writeFileSync(join(dir, "other.lock"), crashed);
+    await withSuiteLock({ lockPath }, () => {
+      expect(readdirSync(dir)).toStrictEqual(["other.lock", "swept.lock", "swept.lock.here"]);
+    });
+    for (const file of readdirSync(dir)) rmSync(join(dir, file));
+  });
+
   it.each([
     ["that its process is still writing", (path: string) => writeFileSync(path, "")],
     // A full suite can take longer than any limit on its age, and two at once is what the lock is there to stop.
@@ -281,16 +293,20 @@ describe("withSuiteLock", () => {
     ]);
   });
 
+  // On Linux all users have one temp folder, and none can remove the lock that another left there.
   it("keeps the lock in the folder that it is given, and otherwise in SUITE_LOCK_DIR", async () => {
     const [fromOption, fromEnv] = [join(dir, "option"), join(dir, "env")];
     for (const folder of [fromOption, fromEnv]) mkdirSync(folder);
     vi.stubEnv("SUITE_LOCK_DIR", fromEnv);
+    const uid = process.getuid === undefined ? "" : `-${String(process.getuid())}`;
     const pathOf = ({ path }: { readonly path: string }): string => path;
-    expect(await withSuiteLock({ name: "a" }, pathOf)).toBe(join(fromEnv, "suite-lock-a.lock"));
-    expect(await withSuiteLock({ name: "a", lockDir: fromOption }, pathOf)).toBe(join(fromOption, "suite-lock-a.lock"));
+    expect(await withSuiteLock({ name: "a" }, pathOf)).toBe(join(fromEnv, `suite-lock-a${uid}.lock`));
+    expect(await withSuiteLock({ name: "a", lockDir: fromOption }, pathOf)).toBe(
+      join(fromOption, `suite-lock-a${uid}.lock`),
+    );
     vi.stubEnv("SUITE_LOCK_DIR", "");
     const name = `coding-kit-test-${String(process.pid)}`;
-    expect(await withSuiteLock({ name }, pathOf)).toBe(join(tmpdir(), `suite-lock-${name}.lock`));
+    expect(await withSuiteLock({ name }, pathOf)).toBe(join(tmpdir(), `suite-lock-${name}${uid}.lock`));
     for (const folder of [fromOption, fromEnv]) rmSync(folder, { recursive: true });
   });
 

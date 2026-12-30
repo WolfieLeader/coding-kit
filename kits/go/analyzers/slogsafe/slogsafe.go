@@ -178,6 +178,9 @@ func secretIn(info *types.Info, field logField) string {
 // loginCode matches the words of a name that holds a code that signs someone in, or lets them pick a new password.
 var loginCode = regexp.MustCompile(`(?:^| )(?:[ht]?otp|passcode|(?:[ht]?otp|one time|recovery|reset|two factor|verification) code)$`)
 
+// validates matches the kit's own module, which reads and decodes a body in one call.
+var validates = regexp.MustCompile(`^github\.com/WolfieLeader/coding-kit/kits/go/validate(?:/|$)`)
+
 // openPEMs are words of a PEM that everyone may have.
 var openPEMs = []string{"ca", "cert", "certificate", "chain", "crt", "csr", "public", "root"}
 
@@ -257,11 +260,31 @@ func (from sources) source(e ast.Expr) ast.Expr {
 	return ast.Unparen(e)
 }
 
-// readsBody reports io.ReadAll(r.Body), also with a limit around the body.
+// readsBody reports io.ReadAll(r.Body), also with a limit around the body, dec.ReadValue() of a decoder that reads
+// one, and what the kit's validate returns for a request or its body.
 func (from sources) readsBody(e ast.Expr) bool {
 	call, ok := ast.Unparen(e).(*ast.CallExpr)
+	if !ok {
+		return false
+	}
 
-	return ok && typeutil.IsFunc(typeutil.CalleeFunc(from.info, call), "io", "ReadAll") && from.mentionsBody(call)
+	fn := typeutil.CalleeFunc(from.info, call)
+	isValidate := fn != nil && fn.Pkg() != nil && validates.MatchString(fn.Pkg().Path())
+
+	switch {
+	case typeutil.IsFunc(fn, "io", "ReadAll"):
+		return from.mentionsBody(call)
+	case typeutil.IsMethod(fn, "encoding/json/jsontext", "Decoder", "ReadValue"):
+		sel, isMethod := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+
+		return isMethod && from.mentionsBody(from.source(sel.X))
+	case isValidate && fn.Name() == "Decode":
+		return true
+	case isValidate && strings.HasPrefix(fn.Name(), "Parse"):
+		return slices.ContainsFunc(call.Args, from.isBody)
+	}
+
+	return false
 }
 
 // mentionsBody says whether n reads the Body of a request. The one of a response is another server's.
@@ -276,13 +299,18 @@ func (from sources) mentionsBody(n ast.Node) bool {
 	return false
 }
 
-// decoded returns order for json.Unmarshal(body, &order) and json.NewDecoder(r.Body).Decode(&order).
+// decoded returns order for json.Unmarshal(body, &order), json.NewDecoder(r.Body).Decode(&order), and their like in
+// encoding/json/v2, which take options after it.
 func (from sources) decoded(call *ast.CallExpr) types.Object {
 	fn := typeutil.CalleeFunc(from.info, call)
 
-	var isBody bool
+	isBody, into := false, len(call.Args)-1
 
 	switch {
+	case typeutil.IsFunc(fn, "encoding/json/v2", "Unmarshal"):
+		isBody, into = from.isBody(call.Args[0]), 1
+	case typeutil.IsFunc(fn, "encoding/json/v2", "UnmarshalRead"), typeutil.IsFunc(fn, "encoding/json/v2", "UnmarshalDecode"):
+		isBody, into = from.mentionsBody(from.source(call.Args[0])), 1
 	case typeutil.IsFunc(fn, "encoding/json", "Unmarshal"):
 		isBody = from.isBody(call.Args[0])
 	case typeutil.IsMethod(fn, "encoding/json", "Decoder", "Decode"):
@@ -290,11 +318,11 @@ func (from sources) decoded(call *ast.CallExpr) types.Object {
 		isBody = isMethod && from.mentionsBody(from.source(sel.X))
 	}
 
-	if !isBody {
+	if !isBody || into >= len(call.Args) {
 		return nil
 	}
 
-	address, _ := ast.Unparen(call.Args[len(call.Args)-1]).(*ast.UnaryExpr)
+	address, _ := ast.Unparen(call.Args[into]).(*ast.UnaryExpr)
 	if address == nil {
 		return nil
 	}

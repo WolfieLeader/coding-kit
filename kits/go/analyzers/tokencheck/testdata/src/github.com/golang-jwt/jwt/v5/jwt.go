@@ -31,7 +31,7 @@ type (
 	SigningMethodRSA  struct{}
 )
 
-var SigningMethodHS256 SigningMethod
+var SigningMethodHS256, SigningMethodNone SigningMethod
 
 func (MapClaims) GetSubject() (string, error) { return "", nil }
 

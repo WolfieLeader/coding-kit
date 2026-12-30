@@ -29,10 +29,18 @@ func TestNames(t *testing.T) {
 				strconv.Quote strconv.Unquote (*encoding/base64.Encoding).DecodeString encoding/hex.DecodeString html.UnescapeString regexp.QuoteMeta`,
 			"strconv.Itoa encoding/hex.EncodeToString html.EscapeString (*regexp.Regexp).FindString",
 		},
-		"plain":  {plain, "time strconv math/rand crypto/sha256 hash/fnv encoding/hex encoding/base64 embed os runtime/debug", "encoding/json text timeseries"},
-		"stops":  {stops, "os.Exit runtime.Goexit", "exited Exit cli.Exit"},
-		"fatal":  {fatal, "Fatal Fatalf Fatalln Fatalw FatalFn FatalContext Panic Panicf Panicln", "Print Fatalities fatal DPanic PanicMode"},
-		"driver": {drivers, "database/sql github.com/jmoiron/sqlx github.com/jackc/pgx/v5 github.com/jackc/pgx/v5/pgxpool", "database/sql/driver github.com/jackc/pgconn"},
+		"quoters": {
+			quoters, "(github.com/jackc/pgx/v5.Identifier).Sanitize github.com/lib/pq.QuoteIdentifier github.com/lib/pq.QuoteLiteral (*gorm.io/gorm.Statement).Quote",
+			"html.EscapeString net/url.QueryEscape strconv.Quote github.com/uptrace/bun.Safe example.com/db.QuoteIdentifier (*github.com/jackc/pgx/v5/pgconn.PgConn).EscapeString",
+		},
+		"escapers": {
+			escapers, "(*github.com/jackc/pgx/v5/pgconn.PgConn).EscapeString", "html.EscapeString github.com/lib/pq.QuoteLiteral",
+		},
+		"escapes": {escapes, "html.EscapeString net/url.QueryEscape net/url.PathEscape", "net/url.QueryUnescape encoding/json.HTMLEscape"},
+		"plain":   {plain, "time strconv math/rand crypto/sha256 hash/fnv encoding/hex encoding/base64 embed os runtime/debug", "encoding/json text timeseries"},
+		"stops":   {stops, "os.Exit runtime.Goexit", "exited Exit cli.Exit"},
+		"fatal":   {fatal, "Fatal Fatalf Fatalln Fatalw FatalFn FatalContext Panic Panicf Panicln", "Print Fatalities fatal DPanic PanicMode"},
+		"driver":  {drivers, "database/sql github.com/jmoiron/sqlx github.com/jackc/pgx/v5 github.com/jackc/pgx/v5/pgxpool", "database/sql/driver github.com/jackc/pgconn"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

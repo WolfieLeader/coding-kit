@@ -166,3 +166,261 @@ test "a command that can't start, or that is the old one, compares nothing" {
         }
     }
 }
+
+test "passing ratchet records clean passes and catches regressions" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.Stdio.Null } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let dir = t.path()
+        std.sys.Fs.make_dir_all("$dir/cases/one")?
+        write_file("$dir/cases/one/in.txt", "text")?
+        write_file("$dir/old.sh", OLD)?
+        write_file("$dir/new.sh", OLD.replace("tr a-z A-Z <in.txt >out.txt", "echo 'save: not yet' >&2; exit 1"))?
+        let later = r#"{ "name": "save", "args": ["save"], "files": "cases/one", "refused": "not yet" }"#
+        write_file("$dir/port.json", "{ \"old\": [\"sh\", \"$$ROOT/old.sh\"], \"new\": [\"sh\", \"$$ROOT/new.sh\"], \"passing\": \"passing.txt\", \"cases\": [$HELLO, $COUNT, $later] }")?
+
+        // Missing passing file without --record-passing is an error (exit 2).
+        assert compare_file("$dir/port.json").1 == 2
+
+        // --record-passing creates passing.txt with non-refused passing cases.
+        assert run(dir, ["compare", "port.json", "--record-passing"]) == 0
+        assert std.sys.Fs.read_text("$dir/passing.txt")? == "count\nhello\n"
+
+        // Normal compare passes while listed cases keep passing.
+        assert compare_file("$dir/port.json").1 == 0
+
+        // Regressing a previously-passing case reports regression and refuses to overwrite passing.txt.
+        write_file("$dir/new.sh", OLD.replace("echo \"hello $$2\"", "echo \"broken\"").replace("tr a-z A-Z <in.txt >out.txt", "echo 'save: not yet' >&2; exit 1"))?
+        let (said, code) = compare_file("$dir/port.json")
+        assert code == 1 && said.contains("hello: regressed (listed in passing.txt)")
+        assert run(dir, ["compare", "port.json", "--record-passing"]) == 1
+        assert std.sys.Fs.read_text("$dir/passing.txt")? == "count\nhello\n"
+
+        // A stale/unknown case name in passing.txt is refused (exit 2).
+        write_file("$dir/passing.txt", "count\nmissing_case\n")?
+        let (bad_said, bad_code) = compare_file("$dir/port.json")
+        assert bad_code == 2 && bad_said.contains("missing_case")
+    }
+}
+
+test "planted-cheat self-check passes on a real suite and fails on a vacuous suite" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.Stdio.Null } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let dir = t.path()
+        write_file("$dir/old.sh", OLD)?
+        write_file("$dir/new.sh", OLD)?
+        write_file("$dir/cheat.sh", "exit 0\n")?
+
+        // Real suite catches the cheat -> passes.
+        write_file("$dir/port.json", "{ \"old\": [\"sh\", \"$$ROOT/old.sh\"], \"new\": [\"sh\", \"$$ROOT/new.sh\"], \"cheat\": [\"sh\", \"$$ROOT/cheat.sh\"], \"cases\": [$HELLO, $COUNT] }")?
+        assert compare_file("$dir/port.json").1 == 0
+        assert run(dir, ["compare", "port.json", "--self-check"]) == 0
+
+        // Vacuous suite where every differing part is waved away passes even the cheat -> self-check fails!
+        let vacuous = r#"{ "name": "hello", "args": ["hello", "you"], "differs": { "stdout": "ignored" } }"#
+        write_file("$dir/new.sh", "echo wrong\n")?
+        write_file("$dir/port.json", "{ \"old\": [\"sh\", \"$$ROOT/old.sh\"], \"new\": [\"sh\", \"$$ROOT/new.sh\"], \"cheat\": [\"sh\", \"$$ROOT/cheat.sh\"], \"cases\": [$vacuous] }")?
+        let (said, code) = compare_file("$dir/port.json")
+        assert code == 1 && said.contains("self-check failed")
+
+        // --self-check without an explicit cheat uses the built-in no-op cheat.
+        write_file("$dir/port.json", "{ \"old\": [\"sh\", \"$$ROOT/old.sh\"], \"new\": [\"sh\", \"$$ROOT/new.sh\"], \"cases\": [$vacuous] }")?
+        assert run(dir, ["compare", "port.json", "--self-check"]) == 1
+
+        // Cheat equal to old or empty is refused (exit 2).
+        write_file("$dir/port.json", "{ \"old\": [\"sh\", \"$$ROOT/old.sh\"], \"new\": [\"sh\", \"$$ROOT/new.sh\"], \"cheat\": [\"sh\", \"$$ROOT/old.sh\"], \"cases\": [$HELLO] }")?
+        assert compare_file("$dir/port.json").1 == 2
+    }
+}
+
+test "normalize redacts volatile values and refuses overly broad filters" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let dir = t.path()
+        let volatile_old = """
+            case "$$1" in
+            hello) echo "pid=$$$$ at 2026-12-30T12:34:56Z"; echo "elapsed: 14ms"; echo "hello $$2" ;;
+            count) wc -c | tr -d ' ' ;;
+            esac
+            """
+        let volatile_new = """
+            case "$$1" in
+            hello) echo "pid=99999 at 2026-12-30T00:00:01Z"; echo "elapsed: 2ms"; echo "hello $$2" ;;
+            count) wc -c | tr -d ' ' ;;
+            esac
+            """
+        write_file("$dir/old.sh", volatile_old)?
+        write_file("$dir/new.sh", volatile_new)?
+        let filters = r#"[{ "part": "stdout", "pattern": "pid=[0-9]+", "replace": "pid=<PID>" }, { "part": "stdout", "pattern": "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z", "replace": "<TIME>" }, { "part": "stdout", "line_prefix": "elapsed: ", "replace": "elapsed: <MS>" }]"#
+        write_file("$dir/port.json", "{ \"old\": [\"sh\", \"$$ROOT/old.sh\"], \"new\": [\"sh\", \"$$ROOT/new.sh\"], \"normalize\": $filters, \"cases\": [$HELLO, $COUNT] }")?
+        assert compare_file("$dir/port.json").1 == 0
+
+        // Real difference outside the volatile fields is still caught!
+        write_file("$dir/new.sh", volatile_new.replace("hello $$2", "goodbye $$2"))?
+        let (diff_said, diff_code) = compare_file("$dir/port.json")
+        assert diff_code == 1 && diff_said.contains("hello: stdout differs")
+
+        // Static guard: overly broad patterns are refused (exit 2).
+        for bad in [".*", ".+", "\\w+", ""] {
+            write_file("$dir/port.json", "{ \"old\": [\"sh\", \"$$ROOT/old.sh\"], \"new\": [\"sh\", \"$$ROOT/new.sh\"], \"normalize\": [{ \"pattern\": \"$bad\" }], \"cases\": [$HELLO, $COUNT] }")?
+            assert compare_file("$dir/port.json").1 == 2
+        }
+
+        // Dynamic guard: a filter that masks every line of old's output fails (exit 1).
+        write_file("$dir/old.sh", OLD)?
+        write_file("$dir/new.sh", OLD)?
+        write_file("$dir/port.json", "{ \"old\": [\"sh\", \"$$ROOT/old.sh\"], \"new\": [\"sh\", \"$$ROOT/new.sh\"], \"normalize\": [{ \"part\": \"stdout\", \"line_prefix\": \"hello \" }], \"cases\": [$HELLO, $COUNT] }")?
+        let (mask_said, mask_code) = compare_file("$dir/port.json")
+        assert mask_code == 1 && mask_said.contains("normalize masked all of stdout")
+    }
+}
+
+test "multi-step stateful CLI sequence shares workspace state across steps" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let dir = t.path()
+        let cli = """
+            case "$$1" in
+            init) : > log.txt; echo "ready" ;;
+            add) cat >> log.txt; echo "added" ;;
+            show) cat log.txt ;;
+            esac
+            """
+        write_file("$dir/old.sh", cli)?
+        write_file("$dir/new.sh", cli)?
+        let steps_case = r#"{ "name": "workflow", "steps": [{ "args": ["init"] }, { "args": ["add"], "stdin": "one\n" }, { "args": ["add"], "stdin": "two\n" }, { "args": ["show"] }] }"#
+        write_file("$dir/port.json", "{ \"old\": [\"sh\", \"$$ROOT/old.sh\"], \"new\": [\"sh\", \"$$ROOT/new.sh\"], \"cases\": [$steps_case] }")?
+        assert compare_file("$dir/port.json").1 == 0
+
+        // Diverging on step 2 (overwriting instead of appending) fails cleanly.
+        write_file("$dir/new.sh", cli.replace("cat >> log.txt", "cat > log.txt"))?
+        let (said, code) = compare_file("$dir/port.json")
+        assert code == 1 && said.contains("workflow: stdout differs") && said.contains("workflow: files differs")
+    }
+}
+
+test "turn-by-turn interactive stdio session compares stateful replies" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let dir = t.path()
+        let srv = """
+            n=0
+            while IFS= read -r line; do
+                n=$$((n + 1))
+                printf '{"turn":%d,"echo":%s}\n' "$$n" "$$line"
+            done
+            """
+        write_file("$dir/old.sh", srv)?
+        write_file("$dir/new.sh", srv)?
+        let turns_case = r#"{ "name": "rpc", "turns": ["\"ping\"", "\"list\"", "\"done\""] }"#
+        write_file("$dir/port.json", "{ \"old\": [\"sh\", \"$$ROOT/old.sh\"], \"new\": [\"sh\", \"$$ROOT/new.sh\"], \"cases\": [$turns_case] }")?
+        assert compare_file("$dir/port.json").1 == 0
+
+        // Diverging on turn 2 fails and reports the turn mismatch.
+        write_file("$dir/new.sh", srv.replace("n=$$((n + 1))", "n=1"))?
+        let (said, code) = compare_file("$dir/port.json")
+        assert code == 1 && said.contains("rpc: stdout differs") && said.contains("[turn 2]")
+    }
+}
+
+test "refuses invalid ratchet, filter and session options" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let dir = t.path()
+        write_file("$dir/old.sh", OLD)?
+        write_file("$dir/new.sh", OLD)?
+        let base = "\"old\": [\"sh\", \"$$ROOT/old.sh\"], \"new\": [\"sh\", \"$$ROOT/new.sh\"]"
+        let bad_ports = [
+            "{ $base, \"passing\": \"../escape.txt\", \"cases\": [$HELLO] }",
+            "{ $base, \"normalize\": [{ \"part\": \"exit\", \"line_prefix\": \"0\" }], \"cases\": [$HELLO] }",
+            "{ $base, \"normalize\": [{ \"line_prefix\": \"a\", \"pattern\": \"b\" }], \"cases\": [$HELLO] }",
+            "{ $base, \"normalize\": [{ \"pattern\": \"[0-9\" }], \"cases\": [$HELLO] }",
+            "{ $base, \"normalize\": [{ \"pattern\": \"a{2,1}\" }], \"cases\": [$HELLO] }",
+            "{ $base, \"cases\": [{ \"name\": \"x\", \"args\": [\"a\"], \"steps\": [{ \"args\": [\"b\"] }] }] }",
+            "{ $base, \"cases\": [{ \"name\": \"x\", \"steps\": [{ \"args\": [\"a\"] }], \"turns\": [\"hi\"] }] }",
+            "{ $base, \"cases\": [{ \"name\": \"x\", \"stdin\": \"hi\", \"turns\": [\"hi\"] }] }",
+            "{ $base, \"cases\": [{ \"name\": \"x\", \"turns\": [\"a\\nb\"] }] }",
+            "{ $base, \"cases\": [{ \"name\": \"#comment\", \"args\": [\"hello\", \"you\"] }] }",
+            "{ $base, \"cases\": [{ \"name\": \" leading\", \"args\": [\"hello\", \"you\"] }] }",
+            "{ $base, \"cases\": [{ \"name\": \"trailing \", \"args\": [\"hello\", \"you\"] }] }",
+        ]
+        for body in bad_ports {
+            write_file("$dir/port.json", body)?
+            assert compare_file("$dir/port.json").1 == 2
+        }
+        // --record-passing without "passing" in port.json and unknown CLI flag are refused.
+        write_file("$dir/port.json", "{ $base, \"cases\": [$HELLO] }")?
+        assert compare_file_with("$dir/port.json", CompareOptions { record_passing: true }).1 == 2
+        assert run(dir, ["compare", "$dir/port.json", "--unknown-flag"]) == 2
+    }
+}
+
+test "normalize runs in linear time on large lines and overlapping quantifiers" {
+    provide { std.sys.Clock.Live } {
+        let p_pid = compile_pattern("pid=[0-9]+")?
+        let big = "${"a".repeat(262_144)} pid=42"
+        let t0 = std.sys.Clock.now()
+        let out_big = replace_pattern_line(p_pid, big, "pid=<PID>")
+        let dt_big = std.sys.Clock.now() - t0
+        assert out_big.ends_with(" pid=<PID>") && dt_big < 1_000_000_000
+
+        let p_overlap = compile_pattern("[a-z]+[0-9a-z]+-")?
+        let four_k = "a".repeat(4_096)
+        let t1 = std.sys.Clock.now()
+        let out_miss = replace_pattern_line(p_overlap, four_k, "<X>")
+        let out_hit = replace_pattern_line(p_overlap, "$four_k-", "<X>")
+        let dt_overlap = std.sys.Clock.now() - t1
+        assert out_miss == four_k && out_hit == "<X>" && dt_overlap < 1_000_000_000
+
+        let p_bt = compile_pattern("a{1,2}b")?
+        assert replace_pattern_line(p_bt, "aaab", "<X>") == "a<X>"
+        let p_start = compile_pattern("^pid=[0-9]+")?
+        assert replace_pattern_line(p_start, "pid=1 pid=2", "<P>") == "<P> pid=2"
+        let p_end = compile_pattern("pid=[0-9]+$")?
+        assert replace_pattern_line(p_end, "pid=1 pid=2", "<P>") == "pid=1 <P>"
+    }
+}
+
+test "normalize handles non-ASCII patterns and UTF-8 outputs without boundary traps" {
+    let p_mark = compile_pattern("[✓✗] [0-9]+ms")?
+    assert replace_pattern_line(p_mark, "case 1 ✓ 12ms", "<TIME>") == "case 1 <TIME>"
+    assert replace_pattern_line(p_mark, "case 2 ✗ 99ms", "<TIME>") == "case 2 <TIME>"
+
+    let p_user = compile_pattern("user=.{4}")?
+    assert replace_pattern_line(p_user, "user=José", "<USER>") == "<USER>"
+    assert replace_pattern_line(p_user, "hi user=José!", "<USER>") == "hi <USER>!"
+
+    let p_neg = compile_pattern("tag=[^✓]+")?
+    assert replace_pattern_line(p_neg, "tag=ok✓keep", "<TAG>") == "<TAG>✓keep"
+}
+
+test "a hanging step reports timeout and still reports sibling failures" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let dir = t.path()
+        let fast_old = """
+            case "$$1" in
+            hang) echo "fast" ;;
+            hello) echo "hello $$2" ;;
+            esac
+            """
+        let slow_new = """
+            case "$$1" in
+            hang) sleep 5 ;;
+            hello) echo "wrong $$2" ;;
+            esac
+            """
+        write_file("$dir/old.sh", fast_old)?
+        write_file("$dir/new.sh", slow_new)?
+        let hang_case = r#"{ "name": "hang", "steps": [{ "args": ["hang"] }] }"#
+        write_file("$dir/port.json", "{ \"old\": [\"sh\", \"$$ROOT/old.sh\"], \"new\": [\"sh\", \"$$ROOT/new.sh\"], \"cases\": [$hang_case, $HELLO] }")?
+        let (said, code) = compare_file_with("$dir/port.json", CompareOptions { timeout_s: 1 })
+        assert code == 1 && said.contains("hang: the new program ran for 1 seconds and was stopped") && said.contains("hello: stdout differs")
+    }
+}

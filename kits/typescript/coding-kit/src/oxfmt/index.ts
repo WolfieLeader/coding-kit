@@ -12,18 +12,12 @@ export const DEFAULT_IGNORE_PATTERNS: readonly string[] = [
   "**/*.zod.gen.d.ts",
   "**/*.effect.gen.js",
   "**/*.effect.gen.d.ts",
-  // TanStack Router, Wrangler and Next.js write these, each in its own format.
+  // TanStack Router, Wrangler, Next.js and Expo write these, each in its own format.
   "**/routeTree.gen.ts",
   "**/worker-configuration.d.ts",
   "**/next-env.d.ts",
+  "**/expo-env.d.ts",
 ];
-
-function normalizeStylesheetPath(stylesheet: string): string {
-  if (stylesheet.startsWith("/") || stylesheet.startsWith("./") || stylesheet.startsWith("../")) {
-    return stylesheet;
-  }
-  return `./${stylesheet}`;
-}
 
 export function oxfmtConfig(options: OxfmtConfigOptions = {}): OxfmtConfig {
   const ignorePatterns: string[] = [...DEFAULT_IGNORE_PATTERNS];
@@ -41,7 +35,7 @@ export function oxfmtConfig(options: OxfmtConfigOptions = {}): OxfmtConfig {
 
   if (options.tailwindStylesheet !== undefined && options.tailwindStylesheet.trim().length > 0) {
     config.sortTailwindcss = {
-      stylesheet: normalizeStylesheetPath(options.tailwindStylesheet.trim()),
+      stylesheet: options.tailwindStylesheet.trim(),
     };
   }
 

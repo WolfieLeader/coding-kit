@@ -234,7 +234,8 @@ pub fn is_test_path(path: &str) -> bool {
 
 /// The Rust files below a folder that git doesn't ignore, or the one file that is named.
 ///
-/// A folder named `testdata` holds mistakes on purpose, and is read only when it is the target.
+/// A folder named `testdata` holds mistakes on purpose, and a root `vendor` folder (or the vendor
+/// directory configured in `.cargo/config.toml`) holds third-party crates; both are read only when named.
 ///
 /// # Errors
 ///
@@ -249,13 +250,18 @@ pub fn files(target: &str) -> Result<Vec<String>, String> {
     if !given.is_dir() {
         return Err(format!("{target}: no such file or folder"));
     }
+    let vendor_prefixes = cargo_vendor_prefixes(given);
     let names = match git_files(given)? {
         Some(names) => names,
-        None => walk(given)?,
+        None => walk(given, &vendor_prefixes)?,
     };
     let found: BTreeSet<String> = names
         .iter()
-        .filter(|name| name.ends_with(".rs") && !format!("/{name}").contains("/testdata/"))
+        .filter(|name| {
+            name.ends_with(".rs")
+                && !format!("/{name}").contains("/testdata/")
+                && !is_vendored(name, &vendor_prefixes)
+        })
         .filter(|name| is_file(&given.join(name)))
         .map(|name| shown(&root.join(name)))
         .collect();
@@ -263,6 +269,81 @@ pub fn files(target: &str) -> Result<Vec<String>, String> {
         return Err(format!("{target}: no Rust file in it"));
     }
     Ok(found.into_iter().collect())
+}
+
+/// Vendor directory prefixes strictly inside `given`, resolved relative to the enclosing
+/// project/workspace root (a directory holding `Cargo.toml`, `.git`, or `.cargo/config(.toml)`).
+///
+/// Scanning `src` or `./src` directly never skips `src/vendor/onboarding.rs`, and scanning
+/// `vendor` directly still checks `vendor/`.
+fn cargo_vendor_prefixes(given: &Path) -> Vec<String> {
+    let Ok(given_canon) = fs::canonicalize(given) else {
+        return Vec::new();
+    };
+    let Some(project_root) = find_project_root(&given_canon) else {
+        return Vec::new();
+    };
+    let mut vendor_dirs = vec![project_root.join("vendor")];
+    for rel in [".cargo/config.toml", ".cargo/config"] {
+        let Ok(text) = fs::read_to_string(project_root.join(rel)) else {
+            continue;
+        };
+        let mut in_source = false;
+        for raw_line in text.lines() {
+            let line = raw_line.split('#').next().unwrap_or("").trim();
+            if line.starts_with('[') && line.ends_with(']') {
+                let header = line[1..line.len() - 1].trim();
+                in_source = header.starts_with("source.");
+                continue;
+            }
+            if !in_source {
+                continue;
+            }
+            if let Some((k, v)) = line.split_once('=')
+                && k.trim() == "directory"
+            {
+                let dir = v.trim().trim_matches('"').trim_matches('\'');
+                let clean = shown(Path::new(dir));
+                let trimmed = clean.trim_start_matches('/').trim_end_matches('/');
+                if !trimmed.is_empty() && !trimmed.starts_with("..") {
+                    vendor_dirs.push(project_root.join(trimmed));
+                }
+            }
+        }
+    }
+    let mut prefixes = Vec::new();
+    for dir in vendor_dirs {
+        if let Ok(rel) = dir.strip_prefix(&given_canon) {
+            let rel_str = shown(rel);
+            let trimmed = rel_str.trim_start_matches('/').trim_end_matches('/');
+            if !trimmed.is_empty() {
+                let prefix = format!("{trimmed}/");
+                if !prefixes.contains(&prefix) {
+                    prefixes.push(prefix);
+                }
+            }
+        }
+    }
+    prefixes
+}
+
+fn find_project_root(start: &Path) -> Option<PathBuf> {
+    let is_root = |dir: &Path| {
+        dir.join("Cargo.toml").is_file()
+            || dir.join(".git").exists()
+            || dir.join(".cargo/config.toml").is_file()
+            || dir.join(".cargo/config").is_file()
+    };
+    start
+        .ancestors()
+        .find(|dir| is_root(dir))
+        .map(Path::to_path_buf)
+}
+
+fn is_vendored(rel_path: &str, vendor_prefixes: &[String]) -> bool {
+    vendor_prefixes
+        .iter()
+        .any(|prefix| rel_path.starts_with(prefix))
 }
 
 /// Leaves out a file that git lists and that is gone. `Source::read` says why one can't be opened.
@@ -329,7 +410,7 @@ fn git_files(root: &Path) -> Result<Option<Vec<String>>, String> {
 }
 
 /// Every file below a folder but those of tools, which git would ignore.
-fn walk(root: &Path) -> Result<Vec<String>, String> {
+fn walk(root: &Path, vendor_prefixes: &[String]) -> Result<Vec<String>, String> {
     let mut found = Vec::new();
     let mut folders = vec![PathBuf::new()];
     while let Some(folder) = folders.pop() {
@@ -345,9 +426,14 @@ fn walk(root: &Path) -> Result<Vec<String>, String> {
                 .into_string()
                 .map_err(|name| format!("{}: not UTF-8 text", name.display()))?;
             let path = folder.join(&name);
+            let shown_path = shown(&path);
             if !is_folder {
-                found.push(shown(&path));
-            } else if !name.starts_with('.') && name != "target" && name != "node_modules" {
+                found.push(shown_path);
+            } else if !name.starts_with('.')
+                && name != "target"
+                && name != "node_modules"
+                && !is_vendored(&format!("{shown_path}/"), vendor_prefixes)
+            {
                 folders.push(path);
             }
         }

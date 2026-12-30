@@ -104,6 +104,54 @@ describe("ProcessScope", () => {
   });
 
   it.each([
+    ["two scopes", ""],
+    ["a scope that is being disposed", "void newer.dispose();"],
+  ])("on SIGTERM waits for the children of %s", async (_name, before) => {
+    if (process.platform === "win32") return;
+    const source = `
+      const { ProcessScope } = await import("./subprocess.ts");
+      const older = new ProcessScope({ graceMs: 300 });
+      const newer = new ProcessScope({ graceMs: 300 });
+      const quick = older.spawn("sleep", ["60"]);
+      const script = "trap '' TERM; echo; while :; do sleep 0.1; done";
+      const stubborn = newer.spawn("sh", ["-c", script], { stdio: ["ignore", "pipe", "ignore"] });
+      stubborn.stdout.once("data", () => {
+        ${before}
+        console.log(quick.pid, stubborn.pid);
+      });
+      setInterval(() => {}, 1000);`;
+    const parent = spawn(process.execPath, ["--input-type=module", "-e", source], {
+      cwd: join(import.meta.dirname, ".."),
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    const pids = await new Promise<number[]>((resolve) => {
+      parent.stdout.once("data", (chunk: Buffer) => resolve(chunk.toString("utf8").trim().split(" ").map(Number)));
+    });
+    try {
+      parent.kill("SIGTERM");
+      expect(await once(parent, "exit")).toStrictEqual([null, "SIGTERM"]);
+      for (const pid of pids) await vi.waitFor(() => expect(() => process.kill(-pid, 0)).toThrow("ESRCH"));
+    } finally {
+      for (const pid of pids) {
+        try {
+          process.kill(-pid, "SIGKILL");
+        } catch {
+          // Gone, as it should be.
+        }
+      }
+    }
+  });
+
+  it("leaves no signal handler behind", async () => {
+    const count = (): number => process.listenerCount("SIGINT") + process.listenerCount("SIGTERM");
+    const before = count();
+    const scopes = [new ProcessScope(), new ProcessScope()];
+    expect(count()).toBe(before + 2);
+    await Promise.all(scopes.map((scope) => scope.dispose()));
+    expect(count()).toBe(before);
+  });
+
+  it.each([
     ["ends the process when it is alone", "", null, "SIGTERM"],
     [
       "waits for lifecycle.ts to finish",

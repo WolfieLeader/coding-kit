@@ -65,11 +65,16 @@ fn the_examples_of_a_page_do_what_it_says() {
             list.lines().any(|line| line == row),
             "docs/README.md needs the row {row}"
         );
+        assert_eq!(
+            page.contains(&format!("cargo coding-kit --enable {name} .")),
+            rules::OPTIONAL.contains(&name),
+            "{name}: its page says how to turn it on when it is off by default"
+        );
         let (bad, good) = page.split_once("\n## ✅ Good\n").unwrap();
         for (text, reports) in [(bad, 1), (good, 0)] {
             assert!(!examples(text).is_empty(), "{name}");
             for example in examples(text) {
-                let (code, out, _) = Folder::new(&[("main.rs", &example)]).run(&[]);
+                let (code, out, _) = Folder::new(&[("main.rs", &example)]).run(&["--enable", name]);
                 assert_eq!((code, out.len()), (reports, reports as usize), "{example}");
                 assert!(out.iter().all(|line| line.contains(&format!(": {name}: "))));
             }

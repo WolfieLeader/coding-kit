@@ -21,8 +21,9 @@
 // for. One provider signs the tokens of all its customers with the same key, so
 // without WithIssuer and WithAudience a token that it made for another app works
 // here, and WithValidMethods keeps the token from choosing how it is checked. A
-// secret of the program's own needs only the last one, and so does code that reads
-// the issuer and the audience itself.
+// secret of the program's own needs only the last one, and so does code that compares
+// the issuer and the audience itself. A log line that shows them refuses nobody.
+// The method "none" is no signature at all.
 package tokencheck
 
 import (
@@ -44,8 +45,13 @@ var (
 	golangJWT  = regexp.MustCompile(`^github\.com/golang-jwt/jwt(?:/v\d+)?$`)
 	unverified = regexp.MustCompile(`(?i)insecure|unsafe|unverified|withoutverif`)
 	parses     = regexp.MustCompile(`^(?:Claims|Parse|ParseWithClaims)$`)
-	verifies   = regexp.MustCompile(`^(?:[Vv]erify|[Vv]alidate)`)
-	prints     = regexp.MustCompile(`^(?:fmt|log|log/slog)$`)
+	prints     = regexp.MustCompile(`^(?:errors|fmt|log|log/slog)$`)
+	// reads names a function that only looks at what it gets: logClaims, json.Marshal.
+	reads = regexp.MustCompile(`(?i)^(?:audit|debug|dump|encode|log|marshal|print|record|trace)`)
+	// ofToken and ofOther hold the words of a check that is, and isn't, one of the signature:
+	// verifyGoogleToken, verifyTokenNotRevoked.
+	ofToken = []string{"bearer", "jws", "jwt", "key", "signature", "signed", "token"}
+	ofOther = []string{"active", "age", "blacklisted", "blocked", "csrf", "expired", "expiration", "expiry", "not", "revoked", "revocation", "scope", "scopes", "unused"}
 )
 
 // Analyzer reports a token that nobody checks, and one that never ends.
@@ -66,21 +72,7 @@ func run(pass *analysis.Pass) (any, error) {
 				continue
 			}
 
-			switch fn.Name() {
-			case "ParseUnverified", "UnsafeClaimsWithoutVerification", "UnsafePayloadWithoutVerification":
-				if token := tokenOf(call, fn.Name()); !isVerifiedToo(s, call, token) && !isFromProvider(s, token) && !saysUnverified(s) {
-					pass.Reportf(call.Pos(), "%s reads the token and checks nothing, so anyone can write one that says they are an admin: "+
-						"use ParseWithClaims with the issuer's key", fn.Name())
-				}
-			case "NewWithClaims":
-				if len(call.Args) > 1 && hasNoEnd(s, call.Args[1], map[ast.Expr]bool{}) {
-					pass.Reportf(call.Args[1].Pos(), noEnd)
-				}
-			case "New":
-				if golangJWT.MatchString(fn.Pkg().Path()) && staysEndless(s, call) {
-					pass.Reportf(call.Pos(), noEnd)
-				}
-			}
+			checkCall(pass, s, call, fn)
 
 			if what, options := missingChecks(s, call, fn); len(what) > 0 && !slices.Contains(dropped, call) {
 				pass.Reportf(call.Pos(), "%s takes a token %s: pass it %s", fn.Name(), listed(what), strings.Join(options, ", "))
@@ -96,6 +88,32 @@ func run(pass *analysis.Pass) (any, error) {
 	return nil, nil
 }
 
+// checkCall reports a token that is read without its check, and one that is made without a signature or an end.
+func checkCall(pass *analysis.Pass, s *httpreq.Scope, call *ast.CallExpr, fn *types.Func) {
+	isGolangJWT := golangJWT.MatchString(fn.Pkg().Path())
+
+	switch fn.Name() {
+	case "ParseUnverified", "UnsafeClaimsWithoutVerification", "UnsafePayloadWithoutVerification":
+		if token := tokenOf(call, fn.Name()); !isVerifiedToo(s, call, token) && !isFromProvider(s, token) && !saysUnverified(s) {
+			pass.Reportf(call.Pos(), "%s reads the token and checks nothing, so anyone can write one that says they are an admin: "+
+				"use ParseWithClaims with the issuer's key", fn.Name())
+		}
+	case "NewWithClaims":
+		if len(call.Args) > 1 && hasNoEnd(s, call.Args[1], map[ast.Expr]bool{}) {
+			pass.Reportf(call.Args[1].Pos(), noEnd)
+		}
+	case "New":
+		if isGolangJWT && staysEndless(s, call) {
+			pass.Reportf(call.Pos(), noEnd)
+		}
+	}
+
+	does := map[string]string{"New": "makes", "NewWithClaims": "makes", "WithValidMethods": "takes"}[fn.Name()]
+	if does != "" && isGolangJWT && len(call.Args) > 0 && hasNoMethod(s, call.Args[0]) {
+		pass.Reportf(call.Pos(), "%s %s a token without a signature, so anyone can write one: leave out \"none\"", fn.Name(), does)
+	}
+}
+
 // listed returns "a, b and c".
 func listed(parts []string) string {
 	last := len(parts) - 1
@@ -106,10 +124,21 @@ func listed(parts []string) string {
 	return strings.Join(parts[:last], ", ") + " and " + parts[last]
 }
 
+// hasNoMethod reports the signing method "none" in e, or in one of the values it can have.
+func hasNoMethod(s *httpreq.Scope, e ast.Expr) bool {
+	return slices.ContainsFunc(s.Held(e), func(held ast.Expr) bool {
+		return slices.ContainsFunc(names(held), func(name string) bool { return name == `"none"` || name == "SigningMethodNone" })
+	})
+}
+
 // droppedErrors returns jwt.Parse(raw, key) of token, _ := jwt.Parse(raw, key), when
-// the declaration doesn't ask token.Valid either.
+// the declaration doesn't ask the Valid of that token either.
 func droppedErrors(s *httpreq.Scope) []*ast.CallExpr {
-	var dropped []*ast.CallExpr
+	var (
+		dropped []*ast.CallExpr
+		asked   []ast.Expr                     // the token of each token.Valid
+		tokens  = map[*ast.CallExpr]ast.Expr{} // what each call gives its token to
+	)
 
 	for n := range ast.Preorder(s.Decl) {
 		var (
@@ -122,7 +151,7 @@ func droppedErrors(s *httpreq.Scope) []*ast.CallExpr {
 			// oauth2.Token has a method of that name, which says nothing of a signature.
 			if field, ok := s.Info.Uses[n.Sel].(*types.Var); ok && field.Name() == "Valid" && field.Pkg() != nil &&
 				golangJWT.MatchString(field.Pkg().Path()) {
-				return nil
+				asked = append(asked, n.X)
 			}
 		case *ast.ExprStmt:
 			call, _ = ast.Unparen(n.X).(*ast.CallExpr)
@@ -142,10 +171,18 @@ func droppedErrors(s *httpreq.Scope) []*ast.CallExpr {
 		isUsed := fn.Name() == "Parse" && len(to) == 2 && !isBlank(to[0])
 		if isUsed || fn.Name() == "ParseWithClaims" || typeutil.TypeName(recvOf(fn)) == "JSONWebToken" && fn.Name() == "Claims" {
 			dropped = append(dropped, call)
+
+			if len(to) == 2 {
+				tokens[call] = to[0]
+			}
 		}
 	}
 
-	return dropped
+	return slices.DeleteFunc(dropped, func(call *ast.CallExpr) bool {
+		return slices.ContainsFunc(asked, func(token ast.Expr) bool {
+			return s.IsMadeOf(token, call) || tokens[call] != nil && types.ExprString(token) == types.ExprString(tokens[call])
+		})
+	})
 }
 
 func recvOf(fn *types.Func) types.Type {
@@ -212,7 +249,7 @@ func isVerifiedToo(s *httpreq.Scope, call *ast.CallExpr, token ast.Expr) bool {
 
 	for other, fn := range s.Calls {
 		isCheck := fn.Pkg() != nil && jwtPackage.MatchString(fn.Pkg().Path()) && parses.MatchString(fn.Name()) ||
-			verifies.MatchString(fn.Name()) && !httpreq.IsShape(fn)
+			verifiesToken(fn)
 
 		if isCheck && s.Together(call, other) && slices.ContainsFunc(append(slices.Clone(other.Args), receiver(other)), func(e ast.Expr) bool {
 			return e != nil && types.ExprString(e) == types.ExprString(token)
@@ -222,6 +259,17 @@ func isVerifiedToo(s *httpreq.Scope, call *ast.CallExpr, token ast.Expr) bool {
 	}
 
 	return false
+}
+
+// verifiesToken reports a function whose name says that it checks the signature: verify,
+// Validate, verifyIDToken. One such as verifyNotRevoked asks something else.
+func verifiesToken(fn *types.Func) bool {
+	words := typeutil.Words(fn.Name())
+	has := func(list []string) bool {
+		return slices.ContainsFunc(words[1:], func(word string) bool { return slices.Contains(list, word) })
+	}
+
+	return (words[0] == "verify" || words[0] == "validate") && !httpreq.IsShape(fn) && (len(words) == 1 || has(ofToken) && !has(ofOther))
 }
 
 func receiver(call *ast.CallExpr) ast.Expr {
@@ -305,8 +353,7 @@ func setsEnd(s *httpreq.Scope, claims ast.Expr) bool {
 	}
 
 	for call, fn := range s.Calls {
-		if fn.Name() != "NewWithClaims" && (fn.Pkg() == nil || !prints.MatchString(fn.Pkg().Path())) &&
-			slices.ContainsFunc(call.Args, func(e ast.Expr) bool { return uses(s, e, name) }) {
+		if fn.Name() != "NewWithClaims" && maySetEnd(s, call, fn, func(e ast.Expr) bool { return uses(s, e, name) }) {
 			return true
 		}
 
@@ -325,6 +372,74 @@ func setsEnd(s *httpreq.Scope, claims ast.Expr) bool {
 
 		return false
 	})
+}
+
+// maySetEnd reports a call that can give an end to what isIt knows, among its arguments. It gets a pointer or a
+// map, and its body, when the package has it, does more than read.
+func maySetEnd(s *httpreq.Scope, call *ast.CallExpr, fn *types.Func, isIt func(ast.Expr) bool) bool {
+	if fn.Pkg() != nil && prints.MatchString(fn.Pkg().Path()) {
+		return false
+	}
+
+	body := s.Body(fn)
+	if body == nil {
+		return !reads.MatchString(fn.Name()) && slices.ContainsFunc(call.Args, func(e ast.Expr) bool { return isIt(e) && isShared(s.Info.TypeOf(e)) })
+	}
+
+	params := fn.Signature().Params()
+
+	return slices.ContainsFunc(call.Args, func(e ast.Expr) bool {
+		at := min(slices.Index(call.Args, e), params.Len()-1)
+
+		return isIt(e) && isShared(s.Info.TypeOf(e)) && writes(s, body, params.At(at))
+	})
+}
+
+// isShared reports a type through which a function changes the caller's value.
+func isShared(t types.Type) bool {
+	_, isPointer := typeutil.Under[*types.Pointer](t)
+	_, isMap := typeutil.Under[*types.Map](t)
+
+	return isPointer || isMap || types.IsInterface(t)
+}
+
+// writes reports a function that writes into its parameter, or hands it to another one that may.
+func writes(s *httpreq.Scope, body *ast.FuncDecl, param *types.Var) bool {
+	isParam := func(e ast.Expr) bool { return e != nil && typeutil.Uses(s.Info, e, param) }
+
+	for n := range ast.Preorder(body) {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			if slices.ContainsFunc(n.Lhs, func(to ast.Expr) bool { return givesEnd(s, ast.Unparen(to), isParam) }) {
+				return true
+			}
+		case *ast.CallExpr:
+			fn := typeutil.CalleeFunc(s.Info, n)
+			if fn == nil || fn.Pkg() == nil || prints.MatchString(fn.Pkg().Path()) || reads.MatchString(fn.Name()) {
+				continue
+			}
+
+			if slices.ContainsFunc(n.Args, isParam) || changes(fn) && isParam(receiver(n)) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// givesEnd reports a place in what isIt knows that can hold its end: claims.ExpiresAt, token.Claims, claims["exp"], *claims.
+func givesEnd(s *httpreq.Scope, to ast.Expr, isIt func(ast.Expr) bool) bool {
+	switch to := to.(type) {
+	case *ast.SelectorExpr:
+		return (to.Sel.Name == "ExpiresAt" || to.Sel.Name == "Claims" || canEnd(s.Info.TypeOf(to))) && isIt(to.X)
+	case *ast.IndexExpr:
+		return maySetExp(s, to) && isIt(to.X)
+	case *ast.StarExpr:
+		return isIt(to.X)
+	}
+
+	return false
 }
 
 // changes reports a method of the program's own that can change the claims it is
@@ -373,8 +488,8 @@ func staysEndless(s *httpreq.Scope, made *ast.CallExpr) bool {
 		case call == made:
 		case fn.Name() == "SignedString" && isIt(receiver(call)):
 			isSigned = true
-		case slices.ContainsFunc(call.Args, isIt):
-			return false // it may set the end
+		case maySetEnd(s, call, fn, isIt):
+			return false
 		}
 	}
 

@@ -177,6 +177,41 @@ func lazyHolder(lines []string) {
 	}
 }
 
+type rule struct{ re *regexp.Regexp }
+
+// Each of them compiles it once.
+func lazyEach(ids []string, rules []rule, next func() *rule) {
+	cache := map[string]*regexp.Regexp{}
+	for i, id := range ids {
+		if cache[id] == nil {
+			cache[id] = regexp.MustCompile("^foo$") // want `this pattern is the same`
+		}
+		if rules[i].re == nil {
+			rules[i].re = regexp.MustCompile("^foo$") // want `this pattern is the same`
+		}
+	}
+	for _, r := range rules {
+		if r.re == nil {
+			r.re = regexp.MustCompile("^foo$") // want `this pattern is the same`
+		}
+	}
+	var at *rule
+	for range ids {
+		at = next()
+		if at.re == nil {
+			at.re = regexp.MustCompile("^foo$") // want `this pattern is the same`
+		}
+	}
+	var one rule
+	for range ids {
+		func() {
+			if one.re == nil {
+				one.re = regexp.MustCompile("^foo$")
+			}
+		}()
+	}
+}
+
 func predeclaredRange(patterns []string) {
 	var p string
 	for _, p = range patterns {
@@ -218,4 +253,19 @@ outer:
 			return
 		}
 	}
+}
+
+// It runs where it stands, on each round, and its return doesn't end the loop.
+func calledHere(lines []string) (n int) {
+	for _, line := range lines {
+		n += func() int {
+			return len(regexp.MustCompile(`\d`).FindString(line)) // want `this pattern is the same`
+		}()
+		func() {
+			defer func() { _ = regexp.MustCompile("a") }()
+			go func() { _ = regexp.MustCompile("a") }()
+		}()
+	}
+
+	return n
 }

@@ -3,6 +3,8 @@
 import collections.abc
 import enum
 
+from ty_extensions import Top
+
 
 class State(enum.Enum):
     OPEN = 1
@@ -46,3 +48,7 @@ def ignored(value: int) -> str:
 
 def hidden(value: int) -> str:
     return value  # type: ignore  # want PGH003
+
+
+def invoke(fn: Top[collections.abc.Callable[..., object]]) -> None:
+    fn()  # want call-to-function-with-unknown-signature

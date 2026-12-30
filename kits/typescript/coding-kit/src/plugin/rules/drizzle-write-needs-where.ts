@@ -7,8 +7,10 @@ import {
   getBlockStatements,
   getIdentifierName,
   getMemberPropertyName,
+  getStringValue,
   isAstNode,
   isConstantLiteral,
+  isDrizzleSource,
   isUndefinedNode,
   nameOf,
   resolveConstExpr,
@@ -19,7 +21,7 @@ import {
   type RuleModule,
 } from "../ast.ts";
 import { canBeEmpty } from "../empty-list.ts";
-import { implies, leaves } from "../origin.ts";
+import { implies, isGuarded, isInside, leaves } from "../origin.ts";
 
 const DRIZZLE_RECEIVER_PATTERN = /^(?:db|tx|trx|conn|database|drizzle)$|(?:Db|Tx|Trx|Database|Drizzle)$/;
 
@@ -85,11 +87,9 @@ function isDeclaredOptional(context: RuleContext, target: AstNode): boolean {
 const ASSERTS =
   /^(?:(?:tiny_?)?invariant|assert(?:\.ok)?|assert_?(?:is_?)?(?:defined|exists|ok|present|truthy|(?:non|not)_?(?:null|undefined)(?:able|ish)?))$/i;
 
-function isAssert(call: AstNode, name: string): boolean {
-  const callee = unwrapExpression(call.callee);
-  const owner = callee?.type === "MemberExpression" ? `${getIdentifierName(callee.object) ?? ""}.` : "";
-  if (!ASSERTS.test(`${owner}${nameOf(callee) ?? ""}`)) return false;
-  return implies(call.arguments?.[0], (part, negated) => {
+/** Whether this part of a test says that `name` holds something: `where`, `Boolean(where)`, `where != null`. */
+function saysItIsThere(name: string): (part: AstNode, negated: boolean) => boolean {
+  return (part, negated) => {
     // `where` itself, `Boolean(where)` and `where instanceof SQL`.
     const isBoolean = part.type === "CallExpression" && getIdentifierName(part.callee) === "Boolean";
     const whole = isBoolean ? part.arguments?.[0] : part.operator === "instanceof" ? part.left : part;
@@ -103,7 +103,13 @@ function isAssert(call: AstNode, name: string): boolean {
     if (part.operator === loose && isName && has(null)) return true;
     if (part.operator !== loose && part.operator !== strict) return false;
     return (isTypeof && has("undefined")) || (isName && sides.some(isUndefinedNode));
-  });
+  };
+}
+
+function isAssert(call: AstNode, name: string): boolean {
+  const callee = unwrapExpression(call.callee);
+  const owner = callee?.type === "MemberExpression" ? `${getIdentifierName(callee.object) ?? ""}.` : "";
+  return ASSERTS.test(`${owner}${nameOf(callee) ?? ""}`) && implies(call.arguments?.[0], saysItIsThere(name));
 }
 
 /** For a variable that is being asked about: whether it holds a condition. */
@@ -156,7 +162,7 @@ function sets(name: string, statement: AstNode, context: RuleContext, known: Kno
 }
 
 /** `if (a) { where = eq(…); } else { where = eq(…); }` above the use, with nothing after it that takes the value away. */
-function isSetBefore(use: AstNode, context: RuleContext, known: Known): boolean {
+export function isSetBefore(use: AstNode, context: RuleContext, known: Known = new Map()): boolean {
   const name = getIdentifierName(use) ?? "";
   // The `where` of `({ where: other } = filters)` is a key, and no variable.
   const isName = (node: AstNode): boolean =>
@@ -197,7 +203,7 @@ function isSetBefore(use: AstNode, context: RuleContext, known: Known): boolean 
 }
 
 /** Drizzle drops an undefined condition, and `and()`/`or()` of only undefined ones, and then writes every row. */
-function canVanish(
+export function canVanish(
   context: RuleContext,
   arg: AstNode | null | undefined,
   known: Known = new Map(),
@@ -240,42 +246,91 @@ function contains(root: AstNode | null | undefined, test: (node: AstNode) => boo
   return found;
 }
 
-/** The write sits behind a test of its own condition: `if (!where) return;` above it, or `if (where) { ... }` around it. */
-function isGuarded(arg: AstNode | undefined, write: AstNode): boolean {
-  const name = getIdentifierName(unwrapExpression(arg));
-  if (name === undefined) return false;
-  const testsName = (node: AstNode | null | undefined): boolean =>
-    contains(node, (child) => getIdentifierName(child) === name);
-  let child = write;
-  for (let cur = write.parent; cur !== null && cur !== undefined; child = cur, cur = cur.parent) {
-    const guard = cur.type === "LogicalExpression" ? cur.left : cur.test;
-    if (guard !== child && testsName(guard)) return true;
-    const statements = getBlockStatements(cur);
-    const earlier = statements.slice(0, Math.max(0, statements.indexOf(child)));
-    if (earlier.some((s) => s.type === "IfStatement" && testsName(s.test) && contains(s, leavesBlock))) return true;
-  }
-  return false;
-}
-
-function leavesBlock(node: AstNode): boolean {
-  return node.type === "ReturnStatement" || node.type === "ThrowStatement" || node.type === "ContinueStatement";
-}
-
 function hasValidWhere(context: RuleContext, steps: readonly ChainStep[]): boolean {
-  return steps.some((step) => {
-    if (step.method !== "where") return false;
-    const args = step.call.arguments ?? [];
-    if (args.length === 0) return false;
-    return !canVanish(context, args[0]) || isGuarded(args[0], step.call);
+  return steps.some(({ method, call }) => {
+    const [where] = method === "where" ? (call.arguments ?? []) : [];
+    if (where === undefined) return false;
+    if (!canVanish(context, where)) return true;
+    // `if (!where) return;` above it, or `if (where) { … }` around it.
+    const name = getIdentifierName(unwrapExpression(where));
+    return name !== undefined && isGuarded(where, context, saysItIsThere(name));
   });
 }
 
-/** `const query = db.delete(t)`, given its condition later: `query.where(eq(...))`. */
+const RUNS = new Set(["all", "execute", "get", "run", "then", "values"]);
+
+/** Whether every way through a statement gives the query of this name a condition, or leaves the function. */
+function alwaysNarrows(
+  context: RuleContext,
+  statement: AstNode | readonly AstNode[] | null | undefined,
+  narrows: ReadonlySet<AstNode>,
+): boolean {
+  if (!isAstNode(statement)) return false;
+  if (statement.type === "BlockStatement") {
+    return getBlockStatements(statement).some((inner) => alwaysNarrows(context, inner, narrows));
+  }
+  if (statement.type === "IfStatement") {
+    return [statement.consequent, statement.alternate].every(
+      (branch) => leaves(branch, context) || alwaysNarrows(context, branch, narrows),
+    );
+  }
+  if (statement.type !== "ExpressionStatement") return false;
+  // `query.where(…)`, and `query = query.where(…)`.
+  const expression = unwrapExpression(statement.expression);
+  const call = expression?.type === "AssignmentExpression" ? unwrapExpression(expression.right) : expression;
+  return call !== undefined && [...narrows].some((name) => isInside(name, call) && !isBehindTest(name, call));
+}
+
+/** `id && query.where(…)`: the call may not run. */
+function isBehindTest(node: AstNode, within: AstNode): boolean {
+  const isTest = ({ type }: AstNode): boolean => type === "ConditionalExpression" || type === "LogicalExpression";
+  return closest(node, (at) => at === within || isTest(at) || FUNCTION_TYPES.has(at.type)) !== within || isTest(within);
+}
+
+/**
+ * `const query = db.delete(t)`, which gets its condition later: `query.where(eq(…))`. Each place that runs the query
+ * needs one, there or in a statement before it that always runs.
+ */
 function getsWhereLater(context: RuleContext, write: AstNode, steps: readonly ChainStep[]): boolean {
   const declarator = (steps.at(-1)?.call ?? write).parent;
   if (declarator?.type !== "VariableDeclarator") return false;
-  const references = context.sourceCode.getDeclaredVariables(declarator).flatMap((variable) => variable.references);
-  return references.some((reference) => hasValidWhere(context, walkFluentChainSteps(reference.identifier)));
+  const uses = context.sourceCode
+    .getDeclaredVariables(declarator)
+    .flatMap(({ references }) => references)
+    .filter((use) => use.init !== true && use.isWrite?.() !== true)
+    .map(({ identifier }) => identifier);
+  const narrows = new Set(uses.filter((use) => hasValidWhere(context, walkFluentChainSteps(use))));
+  if (narrows.size === 0) return false;
+  return uses.every((use) => {
+    if (narrows.has(use)) return true;
+    for (let child = use, parent = use.parent; parent != null; child = parent, parent = parent.parent) {
+      const statements = getBlockStatements(parent);
+      const before = statements.slice(0, Math.max(0, statements.indexOf(child)));
+      if (before.some((statement) => alwaysNarrows(context, statement, narrows))) return true;
+    }
+    // `query.where(maybe);` by itself runs nothing.
+    const later = walkFluentChainSteps(use);
+    const whole = later.at(-1)?.call ?? use;
+    return whole.parent?.type === "ExpressionStatement" && !later.some(({ method }) => RUNS.has(method));
+  });
+}
+
+/**
+ * Whether `apiKey` in `db.delete(apiKey)` is a table and no key: the file uses Drizzle, and the name is one of a module.
+ * A key comes in as a parameter, or from a call in the function.
+ */
+function isNamedTable(target: AstNode | undefined, usesDrizzle: boolean, context: RuleContext): boolean {
+  if (!usesDrizzle) return false;
+  let root = unwrapExpression(target);
+  while (root?.type === "MemberExpression") root = unwrapExpression(root.object);
+  const defined = root === undefined ? undefined : findVariable(root, context)?.defs?.[0]?.node;
+  if (defined?.type.startsWith("Import") === true) return true;
+  const made = defined?.type === "VariableDeclarator" ? unwrapExpression(defined.init) : undefined;
+  return (
+    root === unwrapExpression(target) &&
+    made?.type === "CallExpression" &&
+    /Table$|^table$/.test(nameOf(made.callee) ?? "")
+  );
 }
 
 export const drizzleWriteNeedsWhere: RuleModule = {
@@ -294,7 +349,11 @@ export const drizzleWriteNeedsWhere: RuleModule = {
     schema: [],
   },
   create(context) {
+    let usesDrizzle = false;
     return {
+      ImportDeclaration(node) {
+        usesDrizzle ||= isDrizzleSource(getStringValue(node.source) ?? "");
+      },
       CallExpression(node) {
         const callee = unwrapExpression(node.callee);
         if (callee?.type !== "MemberExpression") return;
@@ -320,15 +379,16 @@ export const drizzleWriteNeedsWhere: RuleModule = {
         if (method === "delete") {
           const deleteArgs = node.arguments ?? [];
           if (deleteArgs.length !== 1 || isConstantLiteral(deleteArgs[0])) return;
-          // A key-value store's `kvDb.delete(id)` takes a key; Drizzle's takes a table.
-          if (RECORD_KEY_NAME.test(extractReceiverName(deleteArgs[0]) ?? "")) return;
-
           const steps = walkFluentChainSteps(node);
+          const hasDrizzleHint = steps.some((step) => DRIZZLE_CHAIN_HINTS.has(step.method));
+          // A key-value store's `kvDb.delete(id)` takes a key; Drizzle's takes a table.
+          const isKey = RECORD_KEY_NAME.test(extractReceiverName(deleteArgs[0]) ?? "");
+          if (isKey && !hasDrizzleHint && !isNamedTable(deleteArgs[0], usesDrizzle, context)) return;
+
           if (hasValidWhere(context, steps) || getsWhereLater(context, node, steps)) return;
 
           const receiverName = extractReceiverName(callee.object);
           const isDbReceiver = receiverName !== undefined && DRIZZLE_RECEIVER_PATTERN.test(receiverName);
-          const hasDrizzleHint = steps.some((step) => DRIZZLE_CHAIN_HINTS.has(step.method));
 
           if (isDbReceiver || hasDrizzleHint) {
             context.report({ node, messageId: "deleteMissingWhere" });

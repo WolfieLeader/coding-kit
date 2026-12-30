@@ -2,6 +2,22 @@
 
 All notable changes to the Python package `coding-kit` are documented in this file.
 
+## 0.6.0
+
+### Changed
+- Tightened `secret-compare` precision to skip caller-supplied request-vs-request comparisons and tokens unconditionally verified in-scope by real cryptographic signers (`jwt.decode`, `itsdangerous`, `django.core.signing`, `cryptography.fernet`), while continuing to report swallowed/conditional checks and production modules.
+- **`cipher-nonce`** reads a cipher from its type, `box: AESGCM`, and passes a `CTR(...)` that is no cipher mode.
+- **`password-hash`** reads `hashlib.sha256(string=...)`, and passes a digest that goes into `PasswordHasher().hash(...)`, `pwdlib` or `passlib`.
+- **`safe-logs`** reads `bind_contextvars` of structlog and t-strings.
+- **`secret-answer`** reads the object that a route returns, `UserOut(password_hash=...)`, unless its `response_model` or return type leaves the field out.
+- **`token-check`** follows the algorithm of a token through any number of variables, and reads options and algorithms that stand in the module. An algorithm that the code first compares with the ones it takes passes, and one that it only compares with `"none"` doesn't.
+- **`fail-open`** reads `except*`, `await logger.aerror(...)`, and a middleware that hands the request to `self.app(scope, receive, send)`.
+- **`secret-compare`** passes the content of a token whose signature was checked, a cookie such as `theme`, and the `client_secret` of a payment that both sides hold.
+- **`redirect-target`** refuses patterns that let `evil.com` in, and no longer stalls on a slow pattern of the code, `(?:[a-z:/.]?){26}!`. A slug such as `/(?:[a-z]+(?:-[a-z]+)*/)*` passes.
+- **`stop-signal`** reports a file that only logs or sends `SIGTERM`, also with more arguments after it.
+- **`shared-cache`** reports a `public` answer that is made from `X-Forwarded-Host`, `X-Forwarded-Proto` or `X-Forwarded-Scheme`, unless `Vary` names the header. **`own-address`** knows `X-Forwarded-Server`.
+- **`pooled-session`** reports a `SET` in autocommit, and **`write-needs-where`** a write on `session.connection()`.
+
 ## 0.5.0
 
 **The first release.** It needs Python 3.15 and no other package. The version is the one of the rest of `coding-kit`.

@@ -9,11 +9,17 @@ const go = (file: string) => read(`go/analyzers/${file}.go`);
 const python = read("python/analyzers/src/coding_kit/names.py");
 const rust = read("rust/analyzers/src/names.rs");
 const blood = read("blood/src/attack.blood");
+const bloodCalls = read("blood/src/calls.blood");
+const swift = read("swift/analyzers/Sources/CodingKitSwift/Names.swift");
+const kotlin = read("kotlin/analyzers/src/main/kotlin/dev/codingkit/kotlin/Names.kt");
+const csharp = read("csharp/analyzers/src/CodingKit.Analyzers/Helpers/SensitiveNames.cs");
+const pythonWeb = read("python/analyzers/src/coding_kit/rules/web.py");
+const rustWeb = read("rust/analyzers/src/rules/web.rs");
 
-/** Read the named literal list in a Set, a Go slice, a Python frozenset, or a Rust or Blood array, with or without a type after its name. */
+/** Read the named literal list in the syntax of any kit, with or without a type after its name. */
 function words(code: string, name: string): string[] {
   const list = new RegExp(
-    `\\b${name}(?::[^=]+)?\\s*= (?:new Set\\(|\\[\\]string|frozenset\\(|&)?[\\[{]([^\\]}]+)`,
+    `\\b${name}(?::[^=]+)?\\s*=\\s*(?:new Set\\(\\[|\\[\\]string\\{|frozenset\\(\\s*\\{|setOf\\(|&?\\[)([^\\]})]+)`,
   ).exec(code)?.[1];
   if (!list) throw new Error(`No list named ${name}`);
   const items = [...list.matchAll(/"([^"]+)"/g)].map(([, word = ""]) => word.toLowerCase());
@@ -28,7 +34,11 @@ it.each([
   ['priv const NAMES: [str; 2] = ["b", "A"]'],
   ['\tNAMES = []string{"b", "A"}'],
   ['NAMES = frozenset({"b", "A"})'],
+  ['NAMES = frozenset(\n    {"b", "A"}\n)'],
   ['pub const NAMES: &[&str] = &[\n    "b",\n    "A",\n];'],
+  ['val NAMES = setOf("b", "A")'],
+  ['public static let NAMES: Set<String> = ["b", "A"]'],
+  ['public static readonly string[] NAMES =\n[\n    "b", "A",\n];'],
 ])("reads the list in %j", (code) => {
   expect(words(code, "NAMES")).toEqual(["a", "b"]);
 });
@@ -38,10 +48,34 @@ it("recognizes the same host headers in links", () => {
   // Go exposes Host as its own request field.
   expect(["host", ...words(go("hostlink/hostlink"), "forwarded")].sort()).toEqual(headers);
   expect(words(blood, "HOST_HEADERS")).toEqual(headers);
+  expect(words(pythonWeb, "_HOST_HEADERS")).toEqual(headers);
+  expect(words(rustWeb, "HOST_HEADERS")).toEqual(headers);
+  expect(words(swift, "hostHeaders")).toEqual(headers);
+  expect(words(kotlin, "HOST_HEADERS")).toEqual(headers);
+  expect(words(csharp, "HOST_HEADERS")).toEqual(headers);
 });
 
 it("recognizes the same headers for shared caches", () => {
-  expect(words(blood, "CACHE_HEADERS")).toEqual(words(go("sharedcache/sharedcache"), "forCaches"));
+  const headers = words(plugin("rules/no-public-cache-with-cookie"), "SHARED_CACHE_HEADERS");
+  expect(words(go("sharedcache/sharedcache"), "forCaches")).toEqual(headers);
+  expect(words(blood, "CACHE_HEADERS")).toEqual(headers);
+  expect(words(pythonWeb, "_CDN_HEADERS")).toEqual(headers);
+  expect(words(rustWeb, "CDN_HEADERS")).toEqual(headers);
+  expect(words(swift, "cacheHeaders")).toEqual(headers);
+  expect(words(kotlin, "CACHE_HEADERS")).toEqual(headers);
+  expect(words(csharp, "CACHE_HEADERS")).toEqual(headers);
+});
+
+it("recognizes the same headers that make one answer differ from the next", () => {
+  const headers = words(plugin("rules/no-public-cache-with-cookie"), "VARYING_HEADERS");
+  // Go reads a cookie and a token in other ways too, so it lists only what a proxy adds.
+  expect(["authorization", "cookie", ...words(go("sharedcache/sharedcache"), "proxied")].sort()).toEqual(headers);
+  expect(words(bloodCalls, "VARYING_HEADERS")).toEqual(headers);
+  expect(words(pythonWeb, "_VARYING_HEADERS")).toEqual(headers);
+  expect(words(rustWeb, "VARYING_HEADERS")).toEqual(headers);
+  expect(words(swift, "varyingHeaders")).toEqual(headers);
+  expect(words(kotlin, "VARYING_HEADERS")).toEqual(headers);
+  expect(words(csharp, "VARYING_HEADERS")).toEqual(headers);
 });
 
 it.each([

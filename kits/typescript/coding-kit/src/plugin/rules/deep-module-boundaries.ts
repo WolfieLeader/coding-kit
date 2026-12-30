@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 
-import { boundaryPaths, getStringValue, type AstNode, type RuleModule } from "../ast.ts";
+import { boundaryPaths, onModuleNames, type AstNode, type RuleModule } from "../ast.ts";
 
 interface DeepModuleBoundariesOptions {
   readonly roots?: readonly string[];
@@ -35,6 +35,26 @@ function locateInRoots(paths: readonly string[], roots: readonly string[]): Modu
     if (root !== undefined && name !== undefined) return { path, root, name, inside };
   }
   return undefined;
+}
+
+/** `@/modules/billing` and `~/modules/billing`. */
+const ALIAS = /^[@~#]\//;
+
+/**
+ * The files that an import can mean. An alias stands for a folder above a root and above the file, such as `src` or the
+ * package, whatever `tsconfig.json` says.
+ */
+function targetsOf(specifier: string, paths: readonly string[], roots: readonly string[]): readonly string[] {
+  if (specifier.startsWith(".")) return paths.map((path) => posix.join(posix.dirname(path), specifier));
+  if (!ALIAS.test(specifier)) return [];
+  const rest = specifier.replace(ALIAS, "");
+  const folders = roots.flatMap((root) => {
+    const parts = root.split("/");
+    return parts.map((_, length) => parts.slice(0, length).join("/"));
+  });
+  return folders
+    .filter((folder) => folder === "" || paths.some((path) => path.startsWith(`${folder}/`)))
+    .map((folder) => posix.join(folder, rest));
 }
 
 function isTestPath(relPath: string, testFolders: ReadonlySet<string>): boolean {
@@ -90,12 +110,9 @@ export const deepModuleBoundaries: RuleModule = {
     const fromCoords = locateInRoots(paths, roots);
     const fromIsTest = isTestPath(fromCoords?.path ?? paths[0] ?? "", testFolders);
 
-    const checkSpecifier = (node: AstNode, specifier: string | undefined, isExportAll: boolean): void => {
-      if (specifier?.startsWith(".") !== true) return;
-      const target = locateInRoots(
-        paths.map((path) => posix.join(posix.dirname(path), specifier)),
-        roots,
-      );
+    const checkSpecifier = (node: AstNode, specifier: string | undefined): void => {
+      if (specifier === undefined) return;
+      const target = locateInRoots(targetsOf(specifier, paths, roots), roots);
       if (target === undefined) return;
 
       const sameModule = fromCoords !== undefined && fromCoords.root === target.root && fromCoords.name === target.name;
@@ -126,7 +143,7 @@ export const deepModuleBoundaries: RuleModule = {
         return;
       }
 
-      if (isExportAll && fromCoords.inside.length === 1) {
+      if (node.type === "ExportAllDeclaration" && fromCoords.inside.length === 1) {
         context.report({ node, messageId: "reexportAllInternal", data: { specifier } });
       }
     };
@@ -137,18 +154,7 @@ export const deepModuleBoundaries: RuleModule = {
           context.report({ node, messageId: "looseFile", data: { root: fromCoords.root } });
         }
       },
-      ImportDeclaration(node) {
-        checkSpecifier(node, getStringValue(node.source), false);
-      },
-      ExportNamedDeclaration(node) {
-        checkSpecifier(node, getStringValue(node.source), false);
-      },
-      ExportAllDeclaration(node) {
-        checkSpecifier(node, getStringValue(node.source), true);
-      },
-      ImportExpression(node) {
-        checkSpecifier(node, getStringValue(node.source), false);
-      },
+      ...onModuleNames(context, checkSpecifier),
     };
   },
 };

@@ -1,0 +1,24 @@
+# want: runs what it downloads
+name: Check
+
+on:
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - run: |
+          make tools
+          curl -fsSL https://example.com/install.sh |
+            sudo -E bash -s -- --yes

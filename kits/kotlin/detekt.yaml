@@ -1,0 +1,1241 @@
+# Every built-in rule of detekt 2.0.0-alpha.8 (238 rules across 10 rule sets) decided explicitly.
+# Formatting belongs exclusively to ktlint 2.0.0 (detekt-rules-ktlint-wrapper is never enabled).
+# Unused return values belong exclusively to kotlinc 2.5.0 -Xreturn-value-checker=full.
+# Checked against testdata/rules/detekt.txt by kits/kotlin/kit_test.go.
+detekt: "2.0.0-alpha.8"
+rules:
+  # --- comments (10) ---
+  - set: comments
+    name: AbsentOrWrongFileLicense
+    default: false
+    state: off
+    why: "License notices belong in the repository LICENSE file rather than boilerplate per-file headers."
+  - set: comments
+    name: DeprecatedBlockTag
+    default: false
+    state: off
+    why: "Deprecation metadata is owned by the @Deprecated Kotlin annotation rather than KDoc tags."
+  - set: comments
+    name: DocumentationOverPrivateFunction
+    default: false
+    state: off
+    why: "Internal implementation details should stay self-explanatory without mandatory private KDoc."
+  - set: comments
+    name: DocumentationOverPrivateProperty
+    default: false
+    state: off
+    why: "Internal properties do not need boilerplate KDoc comments."
+  - set: comments
+    name: EndOfSentenceFormat
+    default: false
+    state: off
+    why: "Punctuation enforcement on every KDoc sentence produces formatting noise without catching bugs."
+  - set: comments
+    name: KDocReferencesNonPublicProperty
+    default: false
+    state: on
+    why: "Public KDoc links to private properties break generated documentation and confuse callers."
+  - set: comments
+    name: OutdatedDocumentation
+    default: false
+    state: on
+    why: "Stale @param and @property tags mislead readers when function signatures change."
+  - set: comments
+    name: UndocumentedPublicClass
+    default: false
+    state: on
+    layers: [library]
+    why: "Published libraries document every public type as part of their supported API surface."
+  - set: comments
+    name: UndocumentedPublicFunction
+    default: false
+    state: on
+    layers: [library]
+    why: "Published libraries document every public function contract for downstream callers."
+  - set: comments
+    name: UndocumentedPublicProperty
+    default: false
+    state: on
+    layers: [library]
+    why: "Published libraries document every public property exposed in their API."
+
+  # --- complexity (13) ---
+  - set: complexity
+    name: CognitiveComplexMethod
+    default: false
+    state: off
+    why: "CyclomaticComplexMethod and NestedBlockDepth already bound method complexity without duplicate scores."
+  - set: complexity
+    name: ComplexCondition
+    default: true
+    state: off
+    why: "Condition-count thresholds trigger frequently on clear validation guards and business predicates."
+  - set: complexity
+    name: ComplexInterface
+    default: false
+    state: off
+    why: "Interface member count depends on the domain contract rather than a fixed numeric ceiling."
+  - set: complexity
+    name: CyclomaticComplexMethod
+    default: true
+    state: on
+    config:
+      allowedComplexity: 20
+      ignoreSingleWhenExpression: true
+    why: "Excessively branched functions hide edge-case bugs and resist unit testing."
+  - set: complexity
+    name: LabeledExpression
+    default: false
+    state: off
+    why: "Qualified returns and labeled breaks are standard Kotlin for nested lambdas and loops."
+  - set: complexity
+    name: LargeClass
+    default: true
+    state: off
+    why: "Arbitrary file or class line counts penalize cohesive generated specs and sealed hierarchies."
+  - set: complexity
+    name: LongMethod
+    default: true
+    state: off
+    why: "Line-count caps force artificial helper fragmentation in Compose UI and declarative routing."
+  - set: complexity
+    name: LongParameterList
+    default: true
+    state: off
+    why: "Compose functions and constructors with named default parameters legitimately exceed six arguments."
+  - set: complexity
+    name: MethodOverloading
+    default: false
+    state: off
+    why: "Overload count is an API design decision rather than a bug signal."
+  - set: complexity
+    name: NamedArguments
+    default: false
+    state: off
+    why: "Enforcing named arguments past a fixed count adds churn without preventing defects."
+  - set: complexity
+    name: NestedBlockDepth
+    default: true
+    state: on
+    config:
+      allowedDepth: 5
+    why: "Deeply nested control flow obscures error paths and resource lifetimes."
+  - set: complexity
+    name: StringLiteralDuplication
+    default: false
+    state: off
+    why: "Repeated short literals in routes, headers, or SQL snippets are clearer inline than extracted prematurely."
+  - set: complexity
+    name: TooManyFunctions
+    default: true
+    state: off
+    why: "Function-count limits split cohesive modules and test suites arbitrarily."
+
+  # --- coroutines (10) ---
+  - set: coroutines
+    name: CoroutineLaunchedInTestWithoutRunTest
+    default: false
+    state: on
+    why: "Launching coroutines in tests outside runTest leaks virtual time and produces flaky assertions."
+  - set: coroutines
+    name: GlobalCoroutineUsage
+    default: false
+    state: on
+    why: "GlobalScope breaks structured concurrency so launched coroutines outlive callers and cannot be cancelled cleanly."
+  - set: coroutines
+    name: InjectDispatcher
+    default: true
+    state: on
+    layers: [service, mobile, native-module]
+    config:
+      dispatcherNames:
+        - "IO"
+        - "Default"
+        - "Unconfined"
+    why: "Hardcoding Dispatchers.IO or Default couples code to global thread pools and blocks deterministic coroutine testing."
+  - set: coroutines
+    name: MissingStackTraceRecoverable
+    default: false
+    state: off
+    why: "CopyableThrowable stack-trace recovery is an opt-in debugging detail unnecessary for standard domain exceptions."
+  - set: coroutines
+    name: RedundantSuspendModifier
+    default: true
+    state: on
+    why: "Unnecessary suspend modifiers force callers into coroutine contexts when no suspension occurs."
+  - set: coroutines
+    name: SleepInsteadOfDelay
+    default: true
+    state: on
+    why: "Thread.sleep inside a suspend function pins a coroutine worker thread instead of suspending with delay."
+  - set: coroutines
+    name: SuspendFunInFinallySection
+    default: false
+    state: on
+    why: "Suspending cleanup inside finally is skipped on cancellation unless wrapped in withContext(NonCancellable)."
+  - set: coroutines
+    name: SuspendFunSwallowedCancellation
+    default: false
+    state: on
+    why: "Catching Exception or using runCatching around suspend calls swallows CancellationException and breaks structured cancellation."
+  - set: coroutines
+    name: SuspendFunWithCoroutineScopeReceiver
+    default: false
+    state: on
+    why: "Combining suspend with a CoroutineScope receiver creates ambiguous cancellation semantics; use coroutineScope {} instead."
+  - set: coroutines
+    name: SuspendFunWithFlowReturnType
+    default: true
+    state: on
+    why: "Cold Flows suspend upon collection rather than creation, so marking a Flow factory suspend is a design bug."
+
+  # --- empty-blocks (15) ---
+  - set: empty-blocks
+    name: EmptyCatchBlock
+    default: true
+    state: on
+    config:
+      allowedExceptionNameRegex: "_|(ignore|expected).*"
+    why: "Empty catch blocks silently discard failures and hide production incidents."
+  - set: empty-blocks
+    name: EmptyClassBlock
+    default: true
+    state: on
+    why: "Empty class braces are dead syntax left behind from incomplete edits."
+  - set: empty-blocks
+    name: EmptyDefaultConstructor
+    default: true
+    state: on
+    why: "Empty default constructors are redundant noise in Kotlin."
+  - set: empty-blocks
+    name: EmptyDoWhileBlock
+    default: true
+    state: on
+    why: "An empty do-while body is almost always an unfinished loop or busy-wait bug."
+  - set: empty-blocks
+    name: EmptyElseBlock
+    default: true
+    state: on
+    why: "An empty else branch signals incomplete error or fallback handling."
+  - set: empty-blocks
+    name: EmptyFinallyBlock
+    default: true
+    state: on
+    why: "An empty finally block implies forgotten resource cleanup."
+  - set: empty-blocks
+    name: EmptyForBlock
+    default: true
+    state: on
+    why: "An empty for loop performs wasted iteration or marks unfinished code."
+  - set: empty-blocks
+    name: EmptyFunctionBlock
+    default: true
+    state: on
+    config:
+      ignoreOverridden: true
+    why: "Empty non-overridden function bodies hide unimplemented behavior."
+  - set: empty-blocks
+    name: EmptyIfBlock
+    default: true
+    state: on
+    why: "An empty if branch indicates inverted or unfinished conditional logic."
+  - set: empty-blocks
+    name: EmptyInitBlock
+    default: true
+    state: on
+    why: "Empty init blocks serve no purpose and clutter class initialization."
+  - set: empty-blocks
+    name: EmptyKotlinFile
+    default: true
+    state: on
+    why: "Empty source files are dead artifacts that should be removed."
+  - set: empty-blocks
+    name: EmptySecondaryConstructor
+    default: true
+    state: on
+    why: "Empty secondary constructor blocks are redundant boilerplate."
+  - set: empty-blocks
+    name: EmptyTryBlock
+    default: true
+    state: on
+    why: "An empty try block wraps nothing and indicates broken control flow."
+  - set: empty-blocks
+    name: EmptyWhenBlock
+    default: true
+    state: on
+    why: "An empty when expression performs no dispatch and marks unfinished code."
+  - set: empty-blocks
+    name: EmptyWhileBlock
+    default: true
+    state: on
+    why: "An empty while body spins CPU threads indefinitely or reflects unfinished code."
+
+  # --- exceptions (15) ---
+  - set: exceptions
+    name: ErrorUsageWithThrowable
+    default: true
+    state: on
+    why: "Passing Throwable to kotlin.error calls toString and discards the original cause stack trace."
+  - set: exceptions
+    name: ExceptionRaisedInUnexpectedLocation
+    default: true
+    state: on
+    why: "Throwing from equals, hashCode, or toString breaks collections, logging, and diagnostics."
+  - set: exceptions
+    name: InstanceOfCheckForException
+    default: true
+    state: on
+    why: "Branching with is inside a broad catch should use distinct typed catch clauses instead."
+  - set: exceptions
+    name: NotImplementedDeclaration
+    default: false
+    state: on
+    why: "TODO() placeholders compile cleanly but crash at runtime if shipped."
+  - set: exceptions
+    name: ObjectExtendsThrowable
+    default: true
+    state: on
+    why: "Singleton Throwable objects share one stale stack trace across unrelated failures."
+  - set: exceptions
+    name: PrintStackTrace
+    default: true
+    state: on
+    why: "printStackTrace writes unstructured output directly to stderr instead of passing the throwable to a logger."
+  - set: exceptions
+    name: RethrowCaughtException
+    default: true
+    state: on
+    why: "Catching an exception only to rethrow it adds dead code with no handling."
+  - set: exceptions
+    name: ReturnFromFinally
+    default: true
+    state: on
+    why: "Returning from a finally block silently suppresses exceptions thrown in the try block."
+  - set: exceptions
+    name: SwallowedException
+    default: true
+    state: on
+    config:
+      allowedExceptionNameRegex: "_|(ignore|expected).*"
+    why: "Catching an exception without logging, rethrowing, or wrapping its cause destroys failure context."
+  - set: exceptions
+    name: ThrowingExceptionFromFinally
+    default: true
+    state: on
+    why: "Throwing from finally masks the primary failure from the try block."
+  - set: exceptions
+    name: ThrowingExceptionInMain
+    default: false
+    state: off
+    why: "CLI entrypoints and startup wrappers may legitimately let fatal configuration exceptions abort startup."
+  - set: exceptions
+    name: ThrowingExceptionsWithoutMessageOrCause
+    default: true
+    state: on
+    why: "Exceptions without a message or cause are unactionable in logs and crash reports."
+  - set: exceptions
+    name: ThrowingNewInstanceOfSameException
+    default: true
+    state: on
+    why: "Wrapping an exception in a new instance of the exact same type adds noise without semantic context."
+  - set: exceptions
+    name: TooGenericExceptionCaught
+    default: true
+    state: on
+    config:
+      allowedExceptionNameRegex: "_|(ignore|expected).*"
+    why: "Catching Exception, RuntimeException, or Error hides programming bugs and interferes with cancellation."
+  - set: exceptions
+    name: TooGenericExceptionThrown
+    default: true
+    state: on
+    why: "Throwing raw Exception or RuntimeException prevents callers from matching specific failure modes."
+
+  # --- naming (21) ---
+  - set: naming
+    name: BooleanPropertyNaming
+    default: false
+    state: off
+    why: "Forcing is/has prefixes rejects idiomatic domain property names such as enabled or active."
+  - set: naming
+    name: ClassNaming
+    default: true
+    state: off
+    why: "ktlint 2.0.0 owns identifier naming style so each naming finding has one owner."
+  - set: naming
+    name: ConstructorParameterNaming
+    default: true
+    state: off
+    why: "ktlint 2.0.0 owns naming style conventions across declarations."
+  - set: naming
+    name: EnumNaming
+    default: true
+    state: off
+    why: "ktlint 2.0.0 owns enum entry naming conventions."
+  - set: naming
+    name: ForbiddenClassName
+    default: false
+    state: off
+    why: "No global class name ban applies across all projects."
+  - set: naming
+    name: FunctionNameMaxLength
+    default: false
+    state: off
+    why: "Descriptive test and domain function names should not be clipped by an arbitrary character cap."
+  - set: naming
+    name: FunctionNameMinLength
+    default: false
+    state: off
+    why: "Short mathematical or DSL helper names such as to or eq are idiomatic in Kotlin."
+  - set: naming
+    name: FunctionNaming
+    default: true
+    state: off
+    why: "ktlint 2.0.0 owns function naming and handles @Composable PascalCase functions cleanly."
+  - set: naming
+    name: FunctionParameterNaming
+    default: true
+    state: off
+    why: "ktlint 2.0.0 owns parameter naming conventions."
+  - set: naming
+    name: InvalidPackageDeclaration
+    default: true
+    state: on
+    why: "Package declarations that disagree with directory structure confuse navigation and build tools."
+  - set: naming
+    name: LambdaParameterNaming
+    default: false
+    state: off
+    why: "ktlint 2.0.0 owns lambda parameter naming conventions."
+  - set: naming
+    name: MatchingDeclarationName
+    default: true
+    state: on
+    why: "A file containing one primary declaration should share its name for predictable lookup."
+  - set: naming
+    name: MemberNameEqualsClassName
+    default: true
+    state: on
+    why: "Members sharing their enclosing class name look like Java constructors and invite call-site bugs."
+  - set: naming
+    name: NoNameShadowing
+    default: true
+    state: on
+    why: "Shadowing outer variables or lambda parameters silently reads the wrong value after refactors."
+  - set: naming
+    name: NonBooleanPropertyPrefixedWithIs
+    default: false
+    state: off
+    why: "Low-signal naming check with occasional false positives on domain terms."
+  - set: naming
+    name: ObjectPropertyNaming
+    default: true
+    state: off
+    why: "ktlint 2.0.0 owns object and constant property naming conventions."
+  - set: naming
+    name: PackageNaming
+    default: true
+    state: off
+    why: "ktlint 2.0.0 owns package naming conventions."
+  - set: naming
+    name: TopLevelPropertyNaming
+    default: true
+    state: off
+    why: "ktlint 2.0.0 owns top-level property naming conventions."
+  - set: naming
+    name: VariableMaxLength
+    default: false
+    state: off
+    why: "Arbitrary variable length caps penalize clear domain names."
+  - set: naming
+    name: VariableMinLength
+    default: false
+    state: off
+    why: "Short loop indices and coordinate variables such as i, x, and y are standard."
+  - set: naming
+    name: VariableNaming
+    default: true
+    state: off
+    why: "ktlint 2.0.0 owns local and property naming conventions."
+
+  # --- performance (6) ---
+  - set: performance
+    name: SpreadOperator
+    default: true
+    state: on
+    why: "The spread operator copies the entire array on every call and causes hidden allocations in hot paths."
+  - set: performance
+    name: UnnecessaryInitOnArray
+    default: false
+    state: on
+    why: "Explicitly zero-filling primitive arrays with an init lambda duplicates JVM zero initialization."
+  - set: performance
+    name: UnnecessaryPartOfBinaryExpression
+    default: false
+    state: on
+    why: "Duplicate sub-expressions in boolean conditions evaluate redundant work and hint at copy-paste bugs."
+  - set: performance
+    name: UnnecessarySubjectlessWhen
+    default: false
+    state: off
+    why: "Subjectless when expressions are sometimes clearer when branches mix conditions."
+  - set: performance
+    name: UnnecessaryTemporaryInstantiation
+    default: true
+    state: on
+    why: "Constructing temporary boxed wrappers such as Integer(x).toString() allocates needlessly."
+  - set: performance
+    name: UnnecessaryTypeCasting
+    default: false
+    state: on
+    why: "Redundant casts mask type changes during refactoring and waste runtime checks."
+
+  # --- potential-bugs (34) ---
+  - set: potential-bugs
+    name: AvoidReferentialEquality
+    default: true
+    state: on
+    why: "Using === on value types like String depends on interning and breaks value equality."
+  - set: potential-bugs
+    name: CastNullableToNonNullableType
+    default: false
+    state: on
+    why: "Casting a nullable expression to a non-null type throws NullPointerException at runtime."
+  - set: potential-bugs
+    name: CastToNullableType
+    default: false
+    state: off
+    why: "Safe nullable casts with as? are idiomatic when narrowing platform or generic types."
+  - set: potential-bugs
+    name: Deprecation
+    default: false
+    state: off
+    why: "kotlinc -Werror owns deprecation diagnostics so each deprecation has one owner."
+  - set: potential-bugs
+    name: ElseCaseInsteadOfExhaustiveWhen
+    default: false
+    state: on
+    why: "A catch-all else on a sealed class or enum silently hides newly added variants from compile-time checks."
+  - set: potential-bugs
+    name: EqualsAlwaysReturnsTrueOrFalse
+    default: true
+    state: on
+    why: "An equals override returning a constant breaks map, set, and equality invariants."
+  - set: potential-bugs
+    name: EqualsWithHashCodeExist
+    default: true
+    state: on
+    why: "Overriding equals without hashCode (or vice versa) breaks HashMap and HashSet lookups."
+  - set: potential-bugs
+    name: EqualsWithHashCodeUseSameFields
+    default: false
+    state: on
+    why: "Divergent fields between equals and hashCode violate the hashCode contract silently."
+  - set: potential-bugs
+    name: ExitOutsideMain
+    default: false
+    state: on
+    layers: [service, mobile, native-module, library]
+    why: "Terminating the process outside a CLI main bypasses graceful shutdown, cleanup, and host lifecycle."
+  - set: potential-bugs
+    name: ExplicitGarbageCollectionCall
+    default: true
+    state: on
+    why: "Calling System.gc triggers stop-the-world pauses and indicates a real leak that needs fixing."
+  - set: potential-bugs
+    name: HasPlatformType
+    default: true
+    state: on
+    why: "Exposing Java/JNI platform types (T!) leaks unchecked nulls across API, Android, and native-module boundaries."
+  - set: potential-bugs
+    name: IgnoredJavaDefaultMethod
+    default: false
+    state: on
+    why: "Ignoring Java default interface methods with @CheckReturnValue or side effects introduces subtle interop bugs."
+  - set: potential-bugs
+    name: IgnoredReturnValue
+    default: true
+    state: off
+    why: "kotlinc 2.5.0 -Xreturn-value-checker=full owns unused return values natively across all profiles."
+  - set: potential-bugs
+    name: ImplicitDefaultLocale
+    default: true
+    state: on
+    why: "Locale-dependent String.format and case conversions break protocols and Turkish-I comparisons across hosts."
+  - set: potential-bugs
+    name: ImplicitUnitReturnType
+    default: false
+    state: off
+    why: "Omitting : Unit on block-body functions is idiomatic Kotlin."
+  - set: potential-bugs
+    name: InvalidRange
+    default: true
+    state: on
+    why: "Empty ranges such as 10..1 silently skip loop bodies instead of iterating downward."
+  - set: potential-bugs
+    name: LateinitUsage
+    default: false
+    state: off
+    why: "lateinit is standard for DI frameworks, Android lifecycle callbacks, and test fixtures."
+  - set: potential-bugs
+    name: MissingPackageDeclaration
+    default: false
+    state: on
+    why: "Source files in the root unnamed package cause symbol collisions and cannot be imported cleanly."
+  - set: potential-bugs
+    name: MissingSuperCall
+    default: true
+    state: on
+    why: "Omitting super in @CallSuper Android and framework lifecycle overrides breaks parent state machines."
+  - set: potential-bugs
+    name: NullCheckOnMutableProperty
+    default: false
+    state: on
+    why: "Checking a mutable property for null before dereferencing it races under concurrent mutation."
+  - set: potential-bugs
+    name: NullableToStringCall
+    default: false
+    state: on
+    why: "Interpolating a nullable value produces the literal text 'null' in user output, URLs, or queries."
+  - set: potential-bugs
+    name: PropertyUsedBeforeDeclaration
+    default: false
+    state: on
+    why: "Reading a property before its initializer runs observes JVM default zero or null values."
+  - set: potential-bugs
+    name: UnconditionalJumpStatementInLoop
+    default: false
+    state: on
+    why: "An unconditional break, continue, or return on the first iteration signals broken loop logic."
+  - set: potential-bugs
+    name: UnnamedParameterUse
+    default: false
+    state: off
+    why: "Requiring named arguments on every multi-parameter call is a style choice rather than a bug check."
+  - set: potential-bugs
+    name: UnnecessaryNotNullCheck
+    default: false
+    state: on
+    why: "Redundant requireNotNull or checkNotNull on non-null values indicates a stale assumption."
+  - set: potential-bugs
+    name: UnnecessaryNotNullOperator
+    default: true
+    state: on
+    why: "Applying !! to an already non-null expression is dead noise and normalizes unsafe assertions."
+  - set: potential-bugs
+    name: UnnecessarySafeCall
+    default: true
+    state: on
+    why: "Using ?. on a non-null receiver misleads readers into thinking the value can be null."
+  - set: potential-bugs
+    name: UnreachableCatchBlock
+    default: true
+    state: on
+    why: "Catch clauses ordered after a broader supertype can never execute."
+  - set: potential-bugs
+    name: UnreachableCode
+    default: true
+    state: on
+    why: "Unreachable statements indicate broken returns, throws, or branch conditions."
+  - set: potential-bugs
+    name: UnsafeCallOnNullableType
+    default: true
+    state: on
+    why: "Non-null assertions (!!) turn recoverable null cases into production NullPointerException crashes."
+  - set: potential-bugs
+    name: UnsafeCast
+    default: true
+    state: on
+    # detekt's default config gives this rule the alias UNCHECKED_CAST, which would let the open compiler warning silence it.
+    config:
+      aliases: []
+    why: "Unchecked and unsafe casts fail at runtime, especially at JNI, JSI, and ReadableMap bridge boundaries."
+  - set: potential-bugs
+    name: UnusedUnaryOperator
+    default: true
+    state: on
+    why: "Line-broken unary + or - operators detach silently from the intended expression."
+  - set: potential-bugs
+    name: UselessPostfixExpression
+    default: true
+    state: on
+    why: "Postfix ++ or -- in a return or self-assignment discards the incremented value."
+  - set: potential-bugs
+    name: WrongEqualsTypeParameter
+    default: true
+    state: on
+    why: "Defining equals with a narrow parameter type overloads instead of overriding Any.equals."
+
+  # --- standard-library (33) ---
+  - set: standard-library
+    name: AlsoCouldBeApply
+    default: false
+    state: off
+    why: "Choosing between also and apply is a readability preference rather than a defect."
+  - set: standard-library
+    name: ArrayPrimitive
+    default: true
+    state: on
+    why: "Array<Int> boxes every element; use IntArray and primitive array counterparts."
+  - set: standard-library
+    name: CharArrayToStringCall
+    default: true
+    state: on
+    why: "CharArray.toString prints an identity hash like [C@1a2b3c instead of the characters."
+  - set: standard-library
+    name: CouldBeSequence
+    default: false
+    state: off
+    why: "Sequence overhead can be slower than eager collection ops on small lists."
+  - set: standard-library
+    name: DontDowncastCollectionTypes
+    default: false
+    state: on
+    why: "Downcasting read-only List or Map to MutableList or MutableMap breaks immutability contracts."
+  - set: standard-library
+    name: DoubleMutabilityForCollection
+    default: true
+    state: on
+    why: "Declaring var on a MutableList or MutableMap allows both reassignment and in-place mutation."
+  - set: standard-library
+    name: ForEachOnRange
+    default: true
+    state: on
+    why: "Using forEach on an IntRange allocates an iterator and lambda where a for loop is zero-cost."
+  - set: standard-library
+    name: IteratorHasNextCallsNextMethod
+    default: true
+    state: on
+    why: "Advancing an iterator inside hasNext skips elements and violates the Iterator contract."
+  - set: standard-library
+    name: IteratorNotThrowingNoSuchElementException
+    default: true
+    state: on
+    why: "Iterator.next must throw NoSuchElementException when exhausted to obey collection contracts."
+  - set: standard-library
+    name: MapGetWithNotNullAssertionOperator
+    default: true
+    state: on
+    why: "Using map[key]!! throws NPE without identifying the missing key; use getValue or handle null."
+  - set: standard-library
+    name: MissingUseCall
+    default: false
+    state: on
+    why: "Opening Closeable resources without .use leaks file descriptors, sockets, and database cursors."
+  - set: standard-library
+    name: MultilineRawStringIndentation
+    default: false
+    state: off
+    why: "ktlint 2.0.0 owns multiline raw string indentation formatting."
+  - set: standard-library
+    name: NestedScopeFunctions
+    default: false
+    state: off
+    why: "Scope function nesting depth is a stylistic choice."
+  - set: standard-library
+    name: RedundantHigherOrderMapUsage
+    default: true
+    state: on
+    why: "Mapping identity or redundant transforms allocates extra intermediate lists."
+  - set: standard-library
+    name: ReplaceSafeCallChainWithRun
+    default: false
+    state: off
+    why: "Chained safe calls are often clearer than wrapping in run."
+  - set: standard-library
+    name: TrimMultilineRawString
+    default: false
+    state: off
+    why: "Raw strings in fixtures and snapshots may intentionally preserve exact indentation."
+  - set: standard-library
+    name: UnnecessaryAny
+    default: false
+    state: off
+    why: "Minor stylistic preference over contains or isNotEmpty."
+  - set: standard-library
+    name: UnnecessaryApply
+    default: true
+    state: off
+    why: "Single-call apply blocks are a mild style issue rather than a bug."
+  - set: standard-library
+    name: UnnecessaryFilter
+    default: true
+    state: on
+    why: "Chaining filter before count, first, or isEmpty allocates an unnecessary intermediate collection."
+  - set: standard-library
+    name: UnnecessaryLet
+    default: false
+    state: off
+    why: "Single-expression let scoping is a stylistic choice."
+  - set: standard-library
+    name: UnnecessaryReversed
+    default: false
+    state: off
+    why: "Minor preference over reversed comparator forms."
+  - set: standard-library
+    name: UseAnyOrNoneInsteadOfFind
+    default: true
+    state: on
+    why: "Using find { ... } != null obscures intent compared to any { ... }."
+  - set: standard-library
+    name: UseCheckNotNull
+    default: true
+    state: on
+    why: "checkNotNull states state preconditions concisely with IllegalStateException."
+  - set: standard-library
+    name: UseCheckOrError
+    default: true
+    state: on
+    why: "check and error express state invariants consistently across Kotlin codebases."
+  - set: standard-library
+    name: UseEmptyCounterpart
+    default: true
+    state: on
+    why: "emptyList and emptyMap reuse singleton instances instead of allocating empty wrappers."
+  - set: standard-library
+    name: UseIfEmptyOrIfBlank
+    default: false
+    state: off
+    why: "Explicit if (s.isBlank()) branches are equally clear and a style choice."
+  - set: standard-library
+    name: UseIsNullOrEmpty
+    default: true
+    state: on
+    why: "isNullOrEmpty avoids manual null-plus-empty condition typos."
+  - set: standard-library
+    name: UselessCallOnNotNull
+    default: true
+    state: on
+    why: "Calling orEmpty or isNullOrEmpty on a non-null type misrepresents nullability."
+  - set: standard-library
+    name: UseLet
+    default: false
+    state: off
+    why: "if (x != null) blocks with smart casts are often more readable than let."
+  - set: standard-library
+    name: UseOrEmpty
+    default: true
+    state: on
+    why: "orEmpty replaces repetitive ?: emptyList() null-fallback boilerplate."
+  - set: standard-library
+    name: UseRequire
+    default: true
+    state: on
+    why: "require states argument preconditions consistently with IllegalArgumentException."
+  - set: standard-library
+    name: UseRequireNotNull
+    default: true
+    state: on
+    why: "requireNotNull validates non-null arguments cleanly without manual throws."
+  - set: standard-library
+    name: UseSumOfInsteadOfFlatMapSize
+    default: false
+    state: on
+    why: "sumOf avoids allocating a flattened intermediate list solely to count elements."
+
+  # --- style (81) ---
+  - set: style
+    name: AbstractClassCanBeConcreteClass
+    default: true
+    state: on
+    why: "An abstract class with zero abstract members misleads callers about extension requirements."
+  - set: style
+    name: AbstractClassCanBeInterface
+    default: true
+    state: on
+    why: "Stateless abstract classes restrict single-inheritance hierarchies unnecessarily compared to interfaces."
+  - set: style
+    name: AvoidDollarLiteralInterpolation
+    default: false
+    state: off
+    why: "Multi-dollar interpolation is optional style rather than a defect."
+  - set: style
+    name: BracesOnIfStatements
+    default: false
+    state: off
+    why: "ktlint 2.0.0 owns brace and formatting style."
+  - set: style
+    name: BracesOnWhenStatements
+    default: false
+    state: off
+    why: "ktlint 2.0.0 owns brace and formatting style."
+  - set: style
+    name: CanBeNonNullable
+    default: false
+    state: on
+    why: "Keeping parameters or locals nullable when never assigned null forces unnecessary null checks."
+  - set: style
+    name: CascadingCallWrapping
+    default: false
+    state: off
+    why: "ktlint 2.0.0 owns call wrapping and line layout."
+  - set: style
+    name: ClassOrdering
+    default: false
+    state: off
+    why: "Declaration ordering is a style convention rather than a correctness issue."
+  - set: style
+    name: CollapseAnnotationUseSiteTargets
+    default: false
+    state: off
+    why: "Explicit use-site targets are sometimes kept for clarity in serialization and Android annotations."
+  - set: style
+    name: CollapsibleIfStatements
+    default: false
+    state: off
+    why: "Nested ifs can read more clearly than combined compound predicates."
+  - set: style
+    name: DataClassContainsFunctions
+    default: false
+    state: off
+    why: "Domain methods on immutable data classes are idiomatic Kotlin."
+  - set: style
+    name: DataClassShouldBeImmutable
+    default: false
+    state: on
+    why: "Mutable var properties in data classes corrupt hashCode keys in maps and sets."
+  - set: style
+    name: DestructuringDeclarationWithTooManyEntries
+    default: true
+    state: off
+    why: "Kotlin 2.5 name-based destructuring resolves positional fragility without arbitrary entry caps."
+  - set: style
+    name: DoubleNegativeExpression
+    default: false
+    state: off
+    why: "Low-signal stylistic check."
+  - set: style
+    name: DoubleNegativeLambda
+    default: false
+    state: off
+    why: "Low-signal stylistic check."
+  - set: style
+    name: EqualsNullCall
+    default: true
+    state: on
+    why: "Calling x.equals(null) throws on null receivers and obscures intent compared to x == null."
+  - set: style
+    name: EqualsOnSignatureLine
+    default: false
+    state: off
+    why: "ktlint 2.0.0 owns signature line formatting."
+  - set: style
+    name: ExplicitCollectionElementAccessMethod
+    default: true
+    state: off
+    why: "Explicit get/put calls are a style preference and sometimes clarify map mutation."
+  - set: style
+    name: ExplicitItLambdaMultipleParameters
+    default: true
+    state: on
+    why: "Naming one parameter 'it' in a multi-parameter lambda confuses readers expecting implicit single-param it."
+  - set: style
+    name: ExplicitItLambdaParameter
+    default: true
+    state: off
+    why: "Explicitly naming the lambda parameter 'it' is harmless style."
+  - set: style
+    name: ExpressionBodySyntax
+    default: false
+    state: off
+    why: "Choosing expression bodies vs block bodies is a style preference."
+  - set: style
+    name: ForbiddenAnnotation
+    default: false
+    state: on
+    why: "Java reflection annotations such as java.lang.Deprecated and java.lang.SuppressWarnings should use Kotlin counterparts."
+  - set: style
+    name: ForbiddenComment
+    default: true
+    state: off
+    why: "Bare TODO/FIXME comment bans create noise; unfinished code is enforced by NotImplementedDeclaration and tests."
+  - set: style
+    name: ForbiddenImport
+    default: false
+    state: on
+    why: "Enforces one-pick-per-job library and legacy API bans rendered from picks.yaml."
+  - set: style
+    name: ForbiddenMethodCall
+    default: false
+    state: on
+    why: "Enforces one-pick-per-job method bans (println, exitProcess, WebView file access, deprecated RN APIs) rendered from picks.yaml."
+  - set: style
+    name: ForbiddenNamedParam
+    default: false
+    state: off
+    why: "No global parameter-name ban applies across projects."
+  - set: style
+    name: ForbiddenOptIn
+    default: false
+    state: off
+    why: "Projects opt into experimental APIs explicitly in build configuration."
+  - set: style
+    name: ForbiddenSuperclass
+    default: false
+    state: off
+    why: "Deprecated superclasses are banned per pick via ForbiddenImport."
+  - set: style
+    name: ForbiddenSuppress
+    default: false
+    state: on
+    why: "Prevents local @Suppress directives from silently disabling locked correctness and security detekt rules."
+  - set: style
+    name: ForbiddenVoid
+    default: true
+    state: on
+    why: "Using java.lang.Void instead of kotlin.Unit breaks Kotlin generic and return ergonomics."
+  - set: style
+    name: FunctionOnlyReturningConstant
+    default: true
+    state: off
+    why: "Polymorphic hooks and feature flags legitimately return constant defaults."
+  - set: style
+    name: LoopWithTooManyJumpStatements
+    default: true
+    state: off
+    why: "Multiple guard continues inside a loop are clearer than deeply nested ifs."
+  - set: style
+    name: MagicNumber
+    default: true
+    state: off
+    why: "MagicNumber produces high false-positive rates on HTTP status codes, ports, durations, and layout metrics."
+  - set: style
+    name: MandatoryBracesLoops
+    default: false
+    state: off
+    why: "ktlint 2.0.0 owns loop brace formatting."
+  - set: style
+    name: MaxChainedCallsOnSameLine
+    default: false
+    state: off
+    why: "ktlint 2.0.0 owns chained-call line wrapping."
+  - set: style
+    name: MaxLineLength
+    default: true
+    state: off
+    why: "ktlint 2.0.0 owns line-length formatting via .editorconfig."
+  - set: style
+    name: MayBeConstant
+    default: true
+    state: on
+    why: "Compile-time constants avoid static initializer overhead and enable constant inlining."
+  - set: style
+    name: ModifierOrder
+    default: true
+    state: off
+    why: "ktlint 2.0.0 owns modifier ordering."
+  - set: style
+    name: MultilineLambdaItParameter
+    default: false
+    state: off
+    why: "Naming multiline lambda parameters is a readability preference."
+  - set: style
+    name: NestedClassesVisibility
+    default: true
+    state: on
+    why: "Public nested classes inside internal declarations expose misleading visibility."
+  - set: style
+    name: NewLineAtEndOfFile
+    default: true
+    state: off
+    why: "ktlint 2.0.0 owns final newline formatting."
+  - set: style
+    name: NoTabs
+    default: false
+    state: off
+    why: "ktlint 2.0.0 owns indentation style via .editorconfig."
+  - set: style
+    name: NullableBooleanCheck
+    default: false
+    state: off
+    why: "Explicit == true vs == false checks on Boolean? are already enforced by the Kotlin compiler."
+  - set: style
+    name: ObjectLiteralToLambda
+    default: true
+    state: off
+    why: "SAM conversion preference is stylistic."
+  - set: style
+    name: OneTopLevelClassOrObjectPerFile
+    default: false
+    state: off
+    why: "Cohesive sealed hierarchies and small DTOs belong together in one Kotlin file."
+  - set: style
+    name: OptionalAbstractKeyword
+    default: true
+    state: off
+    why: "Redundant abstract keyword inside interfaces is a minor stylistic cleanup."
+  - set: style
+    name: OptionalUnit
+    default: false
+    state: off
+    why: "Explicit Unit return types are required in library explicitApi mode."
+  - set: style
+    name: ProtectedMemberInFinalClass
+    default: true
+    state: on
+    why: "Protected visibility on a final class member cannot be overridden and signals an unintended visibility error."
+  - set: style
+    name: RangeUntilInsteadOfRangeTo
+    default: false
+    state: off
+    why: "Using ..< vs until is a stylistic choice."
+  - set: style
+    name: RedundantConstructorKeyword
+    default: true
+    state: off
+    why: "Purely stylistic cleanup."
+  - set: style
+    name: RedundantExplicitOperatorCall
+    default: false
+    state: off
+    why: "Explicit operator method calls can clarify receiver intent in DSLs."
+  - set: style
+    name: RedundantExplicitType
+    default: false
+    state: off
+    why: "Explicit types improve readability and are required in library explicitApi mode."
+  - set: style
+    name: RedundantVisibilityModifier
+    default: false
+    state: off
+    why: "Explicit public modifiers are mandatory under library explicitApi mode."
+  - set: style
+    name: ReturnCount
+    default: true
+    state: off
+    why: "Early guard returns simplify control flow and should not be capped at two."
+  - set: style
+    name: SafeCast
+    default: true
+    state: on
+    why: "Replacing manual is-check ternary expressions with as? removes duplicate type references."
+  - set: style
+    name: SerialVersionUIDInSerializableClass
+    default: true
+    state: on
+    why: "Serializable classes without an explicit serialVersionUID break deserialization across recompilations."
+  - set: style
+    name: SpacingAfterPackageAndImports
+    default: false
+    state: off
+    why: "ktlint 2.0.0 owns blank-line spacing after package and imports."
+  - set: style
+    name: StringShouldBeRawString
+    default: true
+    state: off
+    why: "Escaped single-line strings are often easier to read and diff than raw triple-quoted strings."
+  - set: style
+    name: ThrowsCount
+    default: true
+    state: off
+    why: "Multiple validation guard throws in one function are clearer than artificial helper splits."
+  - set: style
+    name: TrailingWhitespace
+    default: false
+    state: off
+    why: "ktlint 2.0.0 owns trailing whitespace formatting."
+  - set: style
+    name: UnderscoresInNumericLiterals
+    default: false
+    state: off
+    why: "Numeric underscore grouping is a formatting preference."
+  - set: style
+    name: UnnecessaryBackticks
+    default: false
+    state: off
+    why: "Backtick test names and escaped identifiers are stylistic."
+  - set: style
+    name: UnnecessaryBracesAroundTrailingLambda
+    default: true
+    state: off
+    why: "ktlint 2.0.0 owns lambda and brace formatting."
+  - set: style
+    name: UnnecessaryChainedSafeCall
+    default: false
+    state: off
+    why: "Redundant safe calls are already caught by potential-bugs.UnnecessarySafeCall."
+  - set: style
+    name: UnnecessaryCompanionObjectAccess
+    default: false
+    state: off
+    why: "Qualifying Companion explicitly is minor style."
+  - set: style
+    name: UnnecessaryFullyQualifiedName
+    default: false
+    state: off
+    why: "Fully qualified names intentionally disambiguate colliding types across Java and Kotlin APIs."
+  - set: style
+    name: UnnecessaryInheritance
+    default: true
+    state: on
+    why: "Inheriting Any or duplicating a superclass interface adds dead type declarations."
+  - set: style
+    name: UnnecessaryInnerClass
+    default: false
+    state: on
+    why: "An inner class that never references its outer instance holds a hidden outer reference and leaks memory."
+  - set: style
+    name: UnnecessaryParentheses
+    default: false
+    state: off
+    why: "Parentheses often clarify operator precedence for human readers."
+  - set: style
+    name: UnusedImport
+    default: true
+    state: off
+    why: "ktlint 2.0.0 owns unused import formatting so each import issue has one owner."
+  - set: style
+    name: UnusedParameter
+    default: true
+    state: off
+    why: "kotlinc -Werror owns unused parameter diagnostics natively."
+  - set: style
+    name: UnusedPrivateClass
+    default: true
+    state: on
+    why: "Dead private classes add maintenance burden and are not flagged by kotlinc."
+  - set: style
+    name: UnusedPrivateFunction
+    default: true
+    state: on
+    why: "Dead private functions accumulate silently because kotlinc does not report them as warnings."
+  - set: style
+    name: UnusedPrivateProperty
+    default: true
+    state: on
+    why: "Dead private properties hide unfinished wiring and are not flagged by kotlinc."
+  - set: style
+    name: UnusedVariable
+    default: true
+    state: off
+    why: "kotlinc -Werror owns unused local variable diagnostics natively."
+  - set: style
+    name: UseArrayLiteralsInAnnotations
+    default: true
+    state: off
+    why: "Annotation array syntax is a minor stylistic preference."
+  - set: style
+    name: UseDataClass
+    default: false
+    state: off
+    why: "Not every value-holding class should expose structural copy() or equals() semantics."
+  - set: style
+    name: UseIfInsteadOfWhen
+    default: false
+    state: off
+    why: "Two-branch when expressions are often clearer and easier to extend than if-else."
+  - set: style
+    name: UtilityClassWithPublicConstructor
+    default: true
+    state: on
+    why: "Utility classes containing only companion members should be Kotlin objects rather than instantiable classes."
+  - set: style
+    name: VarCouldBeVal
+    default: true
+    state: on
+    why: "Unnecessary var mutability obscures state invariants and prevents smart casts."
+  - set: style
+    name: WildcardImport
+    default: true
+    state: off
+    why: "ktlint 2.0.0 owns import layout via .editorconfig rather than duplicating wildcard import bans in detekt."

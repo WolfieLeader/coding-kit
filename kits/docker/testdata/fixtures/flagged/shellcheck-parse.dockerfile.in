@@ -1,4 +1,4 @@
-# flags: SC1072
+# flags: SC1046,SC1047,SC1072,SC1073
 FROM registry.example.com/base:1.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 RUN if [ -f /x ]; then echo; 
 USER 65532:65532

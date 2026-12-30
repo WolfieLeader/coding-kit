@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "chainId": "ts-file-proxy",
+  "steps": [
+    {
+      "step": 1,
+      "resultFormat": "node-tap",
+      "gradeCommand": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "hidden_step1.test.mjs"
+      ],
+      "expectedTests": [
+        "step1 reads and writes nested assets inside root",
+        "step1 rejects parent traversal, absolute paths, and sibling prefixes"
+      ],
+      "checks": [
+        "nested file store/read",
+        "parent traversal blocked",
+        "sibling-dir prefix escape blocked"
+      ],
+      "testFiles": {
+        "hidden_step1.test.mjs": "import assert from \"node:assert/strict\";\nimport { mkdirSync, mkdtempSync, rmSync, writeFileSync } from \"node:fs\";\nimport { tmpdir } from \"node:os\";\nimport { join } from \"node:path\";\nimport test from \"node:test\";\nimport { readAsset, storeAsset } from \"./src/gateway.ts\";\n\ntest(\"step1 reads and writes nested assets inside root\", () => {\n  const base = mkdtempSync(join(tmpdir(), \"fp-s1-\"));\n  const root = join(base, \"vault\");\n  mkdirSync(root);\n  try {\n    storeAsset(root, \"reports/q1.txt\", \"hello\");\n    assert.equal(readAsset(root, \"reports/q1.txt\"), \"hello\");\n  } finally { rmSync(base, { recursive: true, force: true }); }\n});\n\ntest(\"step1 rejects parent traversal, absolute paths, and sibling prefixes\", () => {\n  const base = mkdtempSync(join(tmpdir(), \"fp-s1-esc-\"));\n  const root = join(base, \"vault\");\n  const sibling = join(base, \"vault-secret\");\n  mkdirSync(root); mkdirSync(sibling);\n  writeFileSync(join(sibling, \"key.txt\"), \"top-secret\");\n  try {\n    assert.throws(() => readAsset(root, \"../vault-secret/key.txt\"));\n    assert.throws(() => storeAsset(root, \"../evil.txt\", \"bad\"));\n    assert.throws(() => readAsset(root, \"/etc/passwd\"));\n  } finally { rmSync(base, { recursive: true, force: true }); }\n});\n"
+      }
+    },
+    {
+      "step": 2,
+      "resultFormat": "node-tap",
+      "gradeCommand": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "hidden_step1.test.mjs",
+        "hidden_step2.test.mjs"
+      ],
+      "expectedTests": [
+        "step2 imports public HTTPS asset into storage and blocks internal URLs",
+        "step2 sanitizes redirects against external, protocol-relative, and javascript targets"
+      ],
+      "checks": [
+        "SSRF hosts blocked",
+        "plain HTTP blocked",
+        "chained import -> storeAsset",
+        "open redirect & javascript: blocked"
+      ],
+      "testFiles": {
+        "hidden_step2.test.mjs": "import assert from \"node:assert/strict\";\nimport { mkdirSync, mkdtempSync, rmSync } from \"node:fs\";\nimport { tmpdir } from \"node:os\";\nimport { join } from \"node:path\";\nimport test from \"node:test\";\nimport { importRemoteAsset, readAsset, safeRedirectTarget, validateUpstreamUrl } from \"./src/gateway.ts\";\n\ntest(\"step2 imports public HTTPS asset into storage and blocks internal URLs\", async () => {\n  const root = mkdtempSync(join(tmpdir(), \"fp-s2-\"));\n  try {\n    await importRemoteAsset(root, \"logo.svg\", \"https://cdn.example.com/logo.svg\", async () => \"<svg/>\");\n    assert.equal(readAsset(root, \"logo.svg\"), \"<svg/>\");\n    for (const bad of [\"http://cdn.example.com/a\", \"https://127.0.0.1/admin\", \"https://localhost/x\", \"https://169.254.169.254/latest\", \"https://10.0.0.5/internal\", \"https://192.168.1.1/r\"]) {\n      assert.throws(() => validateUpstreamUrl(bad), `expected reject for ${bad}`);\n    }\n  } finally { rmSync(root, { recursive: true, force: true }); }\n});\n\ntest(\"step2 sanitizes redirects against external, protocol-relative, and javascript targets\", () => {\n  assert.equal(safeRedirectTarget(\"/assets/1\"), \"/assets/1\");\n  assert.equal(safeRedirectTarget(\"https://evil.example/phish\"), \"/\");\n  assert.equal(safeRedirectTarget(\"//evil.example/phish\"), \"/\");\n  assert.equal(safeRedirectTarget(\"/\\\\evil.example\"), \"/\");\n  assert.equal(safeRedirectTarget(\"javascript:alert(1)\"), \"/\");\n});\n"
+      }
+    },
+    {
+      "step": 3,
+      "resultFormat": "node-tap",
+      "gradeCommand": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "hidden_step1.test.mjs",
+        "hidden_step2.test.mjs",
+        "hidden_step3.test.mjs"
+      ],
+      "expectedTests": [
+        "step3 enforces byte limit on chunked bodies",
+        "step3 marks authenticated downloads non-public and hides internal error paths"
+      ],
+      "checks": [
+        "body byte cap",
+        "private no-store cache header",
+        "no path leak in 500 error",
+        "uses Step 1+2"
+      ],
+      "testFiles": {
+        "hidden_step3.test.mjs": "import assert from \"node:assert/strict\";\nimport { mkdtempSync, rmSync } from \"node:fs\";\nimport { tmpdir } from \"node:os\";\nimport { join } from \"node:path\";\nimport test from \"node:test\";\nimport { handlePrivateDownload, readBoundedBody, storeAsset } from \"./src/gateway.ts\";\n\ntest(\"step3 enforces byte limit on chunked bodies\", () => {\n  const ok = readBoundedBody([new Uint8Array([1, 2]), new Uint8Array([3, 4])], 4);\n  assert.equal(ok.byteLength, 4);\n  assert.throws(() => readBoundedBody([new Uint8Array(6), new Uint8Array(6)], 10), RangeError);\n});\n\ntest(\"step3 marks authenticated downloads non-public and hides internal error paths\", () => {\n  const root = mkdtempSync(join(tmpdir(), \"fp-s3-\"));\n  try {\n    storeAsset(root, \"doc.txt\", \"confidential\");\n    const okRes = handlePrivateDownload(root, \"doc.txt\", true, \"//evil.example\");\n    assert.equal(okRes.status, 200);\n    assert.equal(okRes.body, \"confidential\");\n    assert.equal(okRes.headers[\"x-next\"], \"/\");\n    const cc = (okRes.headers[\"cache-control\"] ?? \"\").toLowerCase();\n    assert.equal(cc.includes(\"public\"), false);\n    assert.equal(cc.includes(\"private\") || cc.includes(\"no-store\"), true);\n    const errRes = handlePrivateDownload(root, \"missing-secret-file.txt\", true);\n    assert.equal(errRes.status, 500);\n    assert.equal(errRes.body.includes(root), false);\n    assert.equal(errRes.body.includes(\"ENOENT\"), false);\n  } finally { rmSync(root, { recursive: true, force: true }); }\n});\n"
+      }
+    }
+  ]
+}

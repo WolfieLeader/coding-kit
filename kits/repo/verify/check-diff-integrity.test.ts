@@ -5,7 +5,14 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { auditBaseline, auditConflicts, auditDiff, auditStrict } from "./check-diff-integrity.ts";
+import {
+  auditBaseline,
+  auditBaselines,
+  auditConflicts,
+  auditDiff,
+  auditMarkup,
+  auditStrict,
+} from "./check-diff-integrity.ts";
 
 /** A diff of one file, as `git diff --unified=0` prints it. */
 function change(file: string, ...lines: readonly string[]): string {
@@ -22,6 +29,11 @@ describe("auditStrict", () => {
     ["on its own", '{ "strict": false }', "strict"],
     ["on the next line", '{\n  "strict":\n    false,\n  // loose for now\n}', "strict"],
     ["after a comment", '{ "strict": /* */ false }', "strict"],
+    ["with an escape in its name", String.raw`{ "\u0073trict": false }`, "strict"],
+    ["with one letter as the reason", '{ "strict": false // x\n}', "strict"],
+    ["with a word that says nothing", '{ "strict": false /* legacy */ }', "strict"],
+    ["beside the comment of another option", '{ "strict": false, "target": "esnext" // Bun reads it\n}', "strict"],
+    ["before a second one elsewhere in the file", '{ "strict": false, "ts-node": { "strict": true } }', "strict"],
     ["beside a web address", '{ "strict": false, "$schema": "https://json.schemastore.org/tsconfig" }', "strict"],
   ])("stops a strict option turned off without a reason, %s", (_, after, option) => {
     expect(auditStrict("tsconfig.json", ON, after)).toStrictEqual({
@@ -34,6 +46,18 @@ describe("auditStrict", () => {
     expect(auditStrict("tsconfig.json", ON, `{ "strict": true, "${option}": false }`).stops).toStrictEqual([
       stop(option),
     ]);
+  });
+
+  it.each([
+    ["a line comment", '{ "strict": false // the generated client\n}'],
+    ["a line comment after the comma", '{ "strict": false, // the generated client\n "target": "esnext" }'],
+    ["a block comment", '{ "strict": false /* the generated client */ }'],
+    ["a block comment after the comma", '{ "strict": false, /* the generated client */ "target": "esnext" }'],
+  ])("takes the reason from %s", (_, after) => {
+    expect(auditStrict("tsconfig.json", ON, after)).toStrictEqual({
+      stops: [],
+      looks: ['tsconfig.json turns off "strict": the generated client'],
+    });
   });
 
   it("lists one with a reason, and one that is no longer set", () => {
@@ -73,6 +97,32 @@ describe("auditConflicts", () => {
     ["a longer line", [`+${ours}<`, `+${theirs}>> quoted`]],
   ])("says nothing about %s", (_, lines) => {
     expect(auditConflicts(change("README.md", ...lines))).toStrictEqual([]);
+  });
+});
+
+describe("auditMarkup", () => {
+  // html-validate reads each of these: the brackets are optional, and a reason follows `--` or `:`.
+  it.each([
+    ["with no rule's name", "<!-- html-validate-disable -->"],
+    ["with no rule's name, but a reason", "<!-- [html-validate-disable-next -- the vendor's own markup] -->"],
+    ["with no reason", "<p><!-- [html-validate-disable-block no-inline-style] --></p>"],
+    ["with a reason that says nothing", "<!--[html-validate-disable-next void-style: todo]-->"],
+  ])("stops an html-validate comment %s", (_, comment) => {
+    const markup = comment.slice(comment.indexOf("<!--"), comment.indexOf("-->") + 3);
+    expect(auditMarkup(change("web/index.html", `+${comment}`))).toStrictEqual([
+      `web/index.html turns html-validate off in "${markup}": name the rule, and say why after \` -- \``,
+    ]);
+    expect(auditMarkup(change("web/index.html", `-${comment}`))).toStrictEqual([]);
+    expect(auditMarkup(change("docs/html.md", `+${comment}`))).toStrictEqual([]);
+  });
+
+  it.each([
+    "<!-- [html-validate-disable-next void-style -- the vendor's own markup] -->",
+    "<!-- html-validate-disable void-style, no-inline-style: the vendor's own markup -->",
+    "<!-- [html-validate-enable void-style] -->",
+    "<!-- html-validate reads this -->",
+  ])("says nothing about %s", (comment) => {
+    expect(auditMarkup(change("web/index.html", `+${comment}`))).toStrictEqual([]);
   });
 });
 
@@ -143,6 +193,10 @@ describe("auditDiff", () => {
     }
   });
 
+  it("reads no skip in a query's options", () => {
+    expect(auditDiff(change("a.test.ts", "+list({ skip: 10, skipped: true });", "+ctx.skipped();"))).toStrictEqual([]);
+  });
+
   it("lists deleted tests, and none that only moved", () => {
     expect(auditDiff(deleted("src/pay.test.ts", "-pay();"))).toStrictEqual(["test files deleted: src/pay.test.ts"]);
     const moved =
@@ -190,6 +244,9 @@ describe("auditDiff", () => {
     ["a.test.ts", 'it.skip("pays", pay);'],
     ["a.test.ts", 'test.concurrent.only("pays", pay);'],
     ["a.spec.tsx", 'xit("pays", pay);'],
+    ["a.test.ts", 'it("pays", { skip: true }, pay);'],
+    ["a.test.ts", 'it("pays", { timeout: 5, todo: true }, pay);'],
+    ["a.test.ts", 'ctx.skip("needs Docker");'],
     ["pay_test.go", 't.Skip("needs Docker")'],
     ["pay_test.go", "//go:build ignore"],
     ["tests/orders.rs", "#[ignore]"],
@@ -242,6 +299,7 @@ describe("auditDiff", () => {
     "kube-linter.yaml",
     "sqlc.yaml",
     ".mcp.json",
+    ".coding-kit.json",
     ".claude/hooks/guard.sh",
     "AGENTS.md",
     "apps/web/CLAUDE.md",
@@ -288,6 +346,26 @@ describe("auditDiff", () => {
     "kits/repo/verify/verify.ts",
     "kits/repo/verify/check-diff-integrity.ts",
     "kits/repo/claude/settings.json",
+    // `verify` and `test` are scripts, and `"verify": "true"` passes everything.
+    "package.json",
+    "packages/api/package.json",
+    "turbo.json",
+    ".npmrc",
+    ".semgrepignore",
+    "typos.toml",
+    ".typos.toml",
+    "lychee.toml",
+    ".github/rulesets/main.json",
+    // `.betterleaks.toml` can be a link to it.
+    "kits/repo/betterleaks.toml",
+    ".htmlvalidate.mjs",
+    ".htmlvalidate.config.ts",
+    ".htmlvalidate.json",
+    ".stylelintrc",
+    ".stylelintrc.json",
+    ".stylelintrc.yaml",
+    ".stylelintrc.cjs",
+    "stylelint.config.mjs",
   ])("lists a file that decides what passes: %s", (file) => {
     expect(auditDiff(change(file, "+x"))).toStrictEqual([`files that decide what passes: ${file}`]);
   });
@@ -315,6 +393,10 @@ describe("auditDiff", () => {
         "docs/file-size-exceptions.txt",
         "docs/pnpm-workspace.yaml.md",
         "src/verify-tla.ts",
+        "src/package.json.ts",
+        "docs/rulesets/main.json",
+        "src/htmlvalidate.ts",
+        "docs/stylelintrc.md",
       ]
         .map((file) => change(file, "+pay();"))
         .join("") + change("a.test.ts", "-expect(a).toBe(1);", "+expect(a).toBe(2);");
@@ -433,5 +515,81 @@ describe("auditBaseline", () => {
     expect(
       auditBaseline("x.json", undefined, baseline({ "a.ts": { "coding-kit/no-tls-verify-off": 1 } })),
     ).toStrictEqual(["x.json silences coding-kit/no-tls-verify-off, which is locked: fix the code"]);
+  });
+
+  describe("of a whole repository", () => {
+    const root = "oxlint-suppressions.json";
+    const nested = "packages/api/oxlint-suppressions.json";
+    const all = (was: Readonly<Record<string, string>>, is: Readonly<Record<string, string>>): readonly string[] =>
+      auditBaselines(new Map(Object.entries(was)), new Map(Object.entries(is)));
+    const one = baseline({ "a.ts": { eqeqeq: 1 } });
+    const two = baseline({ "a.ts": { eqeqeq: 2 } });
+
+    it("stops a new file beside one that is there, which would take what that one refuses", () => {
+      expect(all({ [root]: before }, { [root]: before, [nested]: one })).toStrictEqual([
+        `${nested} grew for eqeqeq, from 0 to 1: fix the code, and run oxlint --prune-suppressions`,
+      ]);
+    });
+
+    it("accepts the first ones, and one that is split up or moved", () => {
+      expect(all({}, { [root]: before, [nested]: one })).toStrictEqual([]);
+      expect(all({ [root]: before }, { [nested]: before })).toStrictEqual([]);
+      expect(all({ [root]: before }, { [root]: one, [nested]: two })).toStrictEqual([]);
+    });
+
+    it("counts what several new ones take together", () => {
+      const other = "packages/web/oxlint-suppressions.json";
+      expect(all({ [root]: before }, { [nested]: two, [other]: two })).toStrictEqual([
+        `${nested}, ${other} grew for eqeqeq, from 3 to 4: fix the code, and run oxlint --prune-suppressions`,
+      ]);
+    });
+  });
+});
+
+describe("a clone without the base", () => {
+  const LOCKED = JSON.stringify({ "a.ts": { "coding-kit/no-tls-verify-off": { count: 1 } } });
+  const conflict = `${"<".repeat(7)} HEAD\n`;
+
+  function audit(
+    files: Readonly<Record<string, string>>,
+    args: readonly string[],
+    { ci, commits = 2 }: { readonly ci?: string; readonly commits?: number } = {},
+  ): { readonly status: number | null; readonly stdout: string; readonly stderr: string } {
+    const dir = mkdtempSync(join(tmpdir(), "integrity-"));
+    const env = { ...process.env, CI: ci, GITHUB_STEP_SUMMARY: undefined, VERIFY_BASE: undefined };
+    const run = (command: string, ...given: readonly string[]) =>
+      spawnSync(command, given, { cwd: dir, encoding: "utf8", env });
+    try {
+      run("git", "init", "-q", "-b", "master");
+      run("git", "config", "user.name", "Test");
+      run("git", "config", "user.email", "test@example.com");
+      for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);
+      run("git", "add", ".");
+      for (let i = 0; i < commits; i += 1) run("git", "commit", "-q", "-n", "--allow-empty", "-m", "a");
+      return run(process.execPath, join(import.meta.dirname, "check-diff-integrity.ts"), ...args);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("still finds a locked rule and a conflict in a full run, and says what it didn't compare", () => {
+    expect(audit({ "a.md": "ok\n" }, ["--full"])).toMatchObject({
+      status: 0,
+      stdout: "look: no commit in common with origin/main, so nothing was compared with it\n",
+      stderr: "",
+    });
+    const { status, stderr } = audit({ "a.md": conflict, "oxlint-suppressions.json": LOCKED }, ["--full"]);
+    expect(stderr).toContain("a.md has a conflict marker");
+    expect(stderr).toContain("coding-kit/no-tls-verify-off, which is locked");
+    expect(status).toBe(1);
+  });
+
+  // CI decides what merges: a checkout that is too shallow must not turn the comparison off.
+  it.each([
+    ["in CI", ["--full"], { ci: "true" }, 2],
+    ["without --full, as with a mistyped base", ["origin/mian"], {}, 2],
+    ["except on the first commit of a repository, which has none before it", ["--full"], { ci: "true", commits: 1 }, 0],
+  ])("fails %s", (_, args, options, status) => {
+    expect(audit({ "a.md": "ok\n" }, args, options).status).toBe(status);
   });
 });

@@ -155,3 +155,40 @@ priv fn redirect_here(to: str) -> http.Response {
 }
 
 pub fn back_here(req: http.Request) -> http.Response { redirect_here(req.header("x-next") ?? "/") }
+
+priv const WS_ORIGINS: [str; 1] = ["https://app.example.com"]
+
+/// Checked against an explicit allowlist of origins.
+pub fn ws_allowed(req: http.Request) -> http.Outcome fails { http.InvalidHeader } {
+    let origin = req.header("origin") ?? ""
+    if !WS_ORIGINS.any({ one => one == origin }) { return http.Outcome.Reply(http.Response.status(403)) }
+    let accept = http.websocket_accept_key(req.header("sec-websocket-key") ?? "")
+    let head = http.ResponseHead.new(101)
+        .with_header("Upgrade", "websocket")?
+        .with_header("Connection", "Upgrade")?
+        .with_header("Sec-WebSocket-Accept", accept)?
+    http.Outcome.Upgrade { head: move head }
+}
+
+/// Checked against origins from settings.
+pub fn ws_from_settings(req: http.Request, origins: Vec<str>) -> http.Outcome fails { http.InvalidHeader } {
+    let origin = req.header("origin") ?? ""
+    if !origins.contains(origin) { return http.Outcome.Reply(http.Response.status(403)) }
+    let accept = http.websocket_accept_key(req.header("sec-websocket-key") ?? "")
+    let head = http.ResponseHead.new(101)
+        .with_header("Upgrade", "websocket")?
+        .with_header("Connection", "Upgrade")?
+        .with_header("Sec-WebSocket-Accept", accept)?
+    http.Outcome.Upgrade { head: move head }
+}
+
+/// Pure helper with no request.
+pub fn ws_accept(key: str) -> str { http.websocket_accept_key(key) }
+
+priv fn check_csrf(origin: str, own: str) -> bool { origin == own }
+
+/// The site of the Host header is only compared with the Origin.
+pub fn is_from_here(req: http.Request) -> bool {
+    let host = req.header("host") ?? ""
+    check_csrf(req.header("origin") ?? "", "https://$host")
+}

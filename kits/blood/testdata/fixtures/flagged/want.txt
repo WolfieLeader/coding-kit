@@ -3,6 +3,9 @@ answers.blood:9: fail-open
 answers.blood:14: dropped-check
 answers.blood:26: dropped-check
 answers.blood:36: dropped-check
+answers.blood:55: pattern-binding
+answers.blood:60: pattern-binding
+answers.blood:65: pattern-binding
 commands.blood:5: shell-text
 commands.blood:12: shell-text
 commands.blood:17: shell-text
@@ -119,6 +122,9 @@ tables.blood:118: sql-invalid
 tables.blood:122: sql-all-rows
 tables.blood:126: sql-all-rows
 tables.blood:129: sql-all-rows
+tables.blood:132: sql-select-star
+tables.blood:135: sql-select-star
+tables.blood:138: sql-select-star
 transactions.blood:6: sql-tx
 transactions.blood:15: sql-tx
 transactions.blood:16: sql-tx
@@ -169,3 +175,5 @@ web.blood:152: origin-check
 web.blood:156: origin-check
 web.blood:162: raw-html
 web.blood:166: body-struct
+web.blood:175: websocket-origin
+web.blood:187: websocket-origin
