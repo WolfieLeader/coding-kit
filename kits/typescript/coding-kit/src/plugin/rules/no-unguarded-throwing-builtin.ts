@@ -105,8 +105,11 @@ function isFromMessage(text: AstNode | null | undefined, context: RuleContext, d
   return isSent;
 }
 
-/** `localStorage.getItem("cart")`, `localStorage?.getItem("cart")` and `localStorage["cart"]`. */
-const READS_STORE = /\b(?:local|session)Storage!?(?:\?\.|[.[])/;
+/**
+ * `localStorage.getItem("cart")`, `localStorage?.getItem("cart")` and `localStorage["cart"]`. What is in
+ * `sessionStorage` the same tab wrote, with this very release.
+ */
+const READS_STORE = /\blocalStorage!?(?:\?\.|[.[])/;
 
 /** Text the program didn't write: from a request or a message, or kept by an older release in the browser. */
 function isOutsideText(node: AstNode | undefined, context: RuleContext): boolean {

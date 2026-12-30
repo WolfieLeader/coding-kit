@@ -1,6 +1,7 @@
 import {
   enclosingFunction,
   FUNCTION_TYPES,
+  functionOf,
   getBlockStatements,
   getIdentifierName,
   getMemberPropertyName,
@@ -153,12 +154,18 @@ function findFetchOrResourceStart(
 } {
   let fetchNode: AstNode | undefined;
   let started: { readonly node: AstNode; readonly name: string } | undefined;
+  const body = isAstNode(callback.body) ? callback.body : undefined;
+  // A listener runs on its event, not when the effect does. Its function can stand before the call that adds it.
   const listeners = new Set<AstNode>();
+  walkAst(body, (current) => {
+    if (current.type !== "CallExpression" || nameOf(current.callee) !== "addEventListener") return;
+    const listener = functionOf(current.arguments?.[1], context);
+    if (listener !== undefined) listeners.add(listener);
+  });
   const needsCleanup = (call: AstNode): boolean =>
     !onlyMovesView(unwrapExpression(call.arguments?.[0])) && !isStoppedByAnotherEffect(call, callback, context);
 
-  walkAst(isAstNode(callback.body) ? callback.body : undefined, (current) => {
-    // A listener runs on its event, not when the effect does.
+  walkAst(body, (current) => {
     if (listeners.has(current)) return false;
     if (current.type !== "CallExpression" && current.type !== "NewExpression") return undefined;
     const callee = unwrapExpression(current.callee);
@@ -172,11 +179,7 @@ function findFetchOrResourceStart(
       return undefined;
     }
     if (loadsData(current, name, context)) fetchNode ??= current;
-    if (name === "addEventListener") {
-      const listener = unwrapExpression(current.arguments?.[1]);
-      if (listener !== undefined) listeners.add(listener);
-      if (removesItself(current, context)) return undefined;
-    }
+    if (name === "addEventListener" && removesItself(current, context)) return undefined;
     if (RUN_ONCE.has(name) && !needsCleanup(current)) return undefined;
     if (RESOURCE_STARTERS.has(name)) started ??= { node: current, name };
     return undefined;
@@ -186,16 +189,12 @@ function findFetchOrResourceStart(
 }
 
 /**
- * True when an effect with no dependency array starts something or sets state on every render. One that only measures,
- * or keeps the newest callback in a ref, leaves the array out on purpose.
+ * Whether an effect with no dependency array starts something anew on every render. One that only measures, or keeps the
+ * newest callback in a ref, leaves the array out on purpose, and so does one that swaps a listener for its newest version.
+ * A timer that runs once is over by itself. React's own rules have the effect that sets state.
  */
-function costsEveryRender(callback: AstNode, context: RuleContext): boolean {
-  const { fetchNode, started } = findFetchOrResourceStart(callback, context);
-  if (fetchNode !== undefined || (started !== undefined && RESOURCE_CONSTRUCTORS.has(started.name))) return true;
-  return getBlockStatements(isAstNode(callback.body) ? callback.body : undefined).some((statement) => {
-    const call = statement.type === "ExpressionStatement" ? unwrapExpression(statement.expression) : undefined;
-    return call?.type === "CallExpression" && /^set[A-Z]/.test(getIdentifierName(unwrapExpression(call.callee)) ?? "");
-  });
+function startsAnew(name: string | undefined, isCleaned: boolean): boolean {
+  return name !== undefined && !RUN_ONCE.has(name) && !(name === "addEventListener" && isCleaned);
 }
 
 export const reactEffectDiscipline: RuleModule = {
@@ -207,7 +206,7 @@ export const reactEffectDiscipline: RuleModule = {
     },
     messages: {
       missingDeps:
-        "This effect has no dependency array, so it runs after every render, and what it starts or sets runs again each time. Pass one, such as `[]` or `[dep]`.",
+        "This effect has no dependency array, so it runs after every render, and what it starts runs again each time. Pass one, such as `[]` or `[dep]`.",
       fetchInEffect:
         "Do not fetch data inside useEffect; load data in a route loader or TanStack Query so caching, cancellation, and error states are handled consistently.",
       missingCleanup:
@@ -222,29 +221,21 @@ export const reactEffectDiscipline: RuleModule = {
         const args = node.arguments ?? [];
         if (args.length === 0) return;
 
-        const callback = unwrapExpression(args[0]);
-        if (args.length < 2 || isUndefinedNode(args[1])) {
-          if (callback !== undefined && costsEveryRender(callback, context)) {
-            context.report({ node, messageId: "missingDeps" });
-          }
-          return;
-        }
-
-        if (
-          callback === undefined ||
-          (callback.type !== "ArrowFunctionExpression" && callback.type !== "FunctionExpression")
-        ) {
-          return;
-        }
-
+        const callback = functionOf(args[0], context);
+        if (callback === undefined) return;
         const { fetchNode, started } = findFetchOrResourceStart(callback, context);
 
+        const isCleaned = hasDirectCleanupReturn(callback);
+        const runsEveryTime = args.length < 2 || isUndefinedNode(args[1]);
+        if (runsEveryTime && (fetchNode !== undefined || startsAnew(started?.name, isCleaned))) {
+          context.report({ node, messageId: "missingDeps" });
+        }
         if (fetchNode !== undefined) {
-          context.report({ node: fetchNode, messageId: "fetchInEffect" });
+          if (!runsEveryTime) context.report({ node: fetchNode, messageId: "fetchInEffect" });
           return;
         }
 
-        if (started !== undefined && !hasDirectCleanupReturn(callback)) {
+        if (started !== undefined && !isCleaned) {
           context.report({ node: started.node, messageId: "missingCleanup", data: { name: started.name } });
         }
       },

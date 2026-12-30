@@ -57,21 +57,10 @@ run(
     `const safePath = (target: Target) => (target.next.startsWith("/") ? target.next : target.home); app.get("/", (c) => c.redirect(safePath({ next: c.req.query("next"), home: HOME })));`,
     `const isSafePath = ({ path }: Target) => path.startsWith("/"); app.get("/", (c) => { const next = c.req.query("next"); if (!isSafePath({ path: next })) return; return c.redirect(next); });`,
     `const isSafePath = (target: Target) => target.path.startsWith("/"); app.get("/", (c) => { const next = c.req.query("next"); if (!isSafePath({ path: next, base: BASE })) return; return c.redirect(next); });`,
-  ],
-  [
-    // The `finally` has the last word.
-    goesTo(`try { if (next.length > 1) return next; return "/"; } finally { return "/home"; }`),
-    `const safePath = (home: string, next: string) => (/^\\/[a-z]/.test(next) ? next : home); export const go = (returnTo: string) => { window.location.href = safePath("/home", returnTo); };`,
-    `const safePath = ({ next, home = "/" }: Target) => (/^\\/[a-z]/.test(next) ? next : home); app.get("/", (c) => c.redirect(safePath({ next: c.req.query("next") })));`,
-    `const isSafePath = ({ path }: Target) => /^\\/[a-z]/.test(path); app.get("/", (c) => { const next = c.req.query("next"); if (!isSafePath({ path: next })) return; return c.redirect(next); });`,
     // More than a file shows: a part that is spread in, and a name that is worked out.
     `const safePath = ({ next }: Target) => (next.startsWith("/") ? next : "/"); app.get("/", (c) => c.redirect(safePath({ ...defaults, next: c.req.query("next") })));`,
     `const safePath = ({ [KEY]: next }: Target) => (next.startsWith("/") ? next : "/"); app.get("/", (c) => c.redirect(safePath({ next: c.req.query("next") })));`,
-    // A pattern that never ends for the text `https://my-shop-checkout-preview.example.com.evil.example`.
-    goesTo(
-      String.raw`return /^https:\/\/([\w-]+\.?)+\/$/.test(next) && next.startsWith("https://my-shop-checkout-preview.example.com") ? next : "/";`,
-    ),
-    // Long texts and lists would fill the memory, so the rule stops, and the name counts.
+    // Long texts and lists would fill the memory, so the rule stops, and a name alone is no proof.
     goesTo(
       `${Array.from({ length: 9 }, (_, i) => `const t${i + 1} = ${i === 0 ? "next + next" : `t${i} + t${i}`};`).join(" ")} return t9.length > 5000 ? next : "/";`,
     ),
@@ -85,6 +74,17 @@ run(
     // `String([next])` says nothing about a page, and lists in lists double as texts do.
     goesTo("const list = [next, next]; return `${list}`.length > 0 ? next : '/';"),
     goesTo(`const list = [next, next]; return "".concat(list).length > 0 ? next : "/";`),
+    // The `finally` has the last word, and the rule doesn't read one.
+    goesTo(`try { if (next.length > 1) return next; return "/"; } finally { return next; }`),
+  ],
+  [
+    // A pattern that never ends for the text `https://my-shop-checkout-preview.example.com.evil.example`.
+    goesTo(
+      String.raw`return /^https:\/\/([\w-]+\.?)+\/$/.test(next) && next.startsWith("https://my-shop-checkout-preview.example.com") ? next : "/";`,
+    ),
+    `const safePath = (home: string, next: string) => (/^\\/[a-z]/.test(next) ? next : home); export const go = (returnTo: string) => { window.location.href = safePath("/home", returnTo); };`,
+    `const safePath = ({ next, home = "/" }: Target) => (/^\\/[a-z]/.test(next) ? next : home); app.get("/", (c) => c.redirect(safePath({ next: c.req.query("next") })));`,
+    `const isSafePath = ({ path }: Target) => /^\\/[a-z]/.test(path); app.get("/", (c) => { const next = c.req.query("next"); if (!isSafePath({ path: next })) return; return c.redirect(next); });`,
   ],
 );
 

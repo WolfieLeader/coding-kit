@@ -10,6 +10,7 @@ import {
   LOCKED_KIT_RULES,
   SCRIPT_FILES,
   SCRIPT_LIFTED_RULES,
+  droppedEntries,
 } from "./effective-config.ts";
 import { layerSpecs } from "./layers.ts";
 import { picks } from "./picks.ts";
@@ -23,7 +24,7 @@ import {
 } from "./reason.ts";
 import { canonicalizeOxlintRuleName } from "./rule-names.ts";
 import { assertNoLegacyKeys, packageFolder, resolveStack } from "./stack.ts";
-import type { ResolvedStack, StackChoices } from "./stack.ts";
+import type { CodingKitNativeModules, ResolvedStack, StackChoices } from "./stack.ts";
 import type {
   BanSpec,
   BuiltinOxlintPlugin,
@@ -57,6 +58,7 @@ export type {
   CodingKitFramework,
   CodingKitFrontend,
   CodingKitKind,
+  CodingKitNativeModules,
   CodingKitRuntime,
   CodingKitSchema,
   CodingKitServer,
@@ -155,6 +157,8 @@ const SERVER_LAYERS: ReadonlySet<DecisionLayerName> = new Set<DecisionLayerName>
   "tanstack-start",
   "nextjs",
   "astro",
+  "nuxt",
+  "sveltekit",
 ]);
 
 const KIT_BASE_ALWAYS_RULES: readonly string[] = [
@@ -210,11 +214,7 @@ const KIT_BASE_TEST_ONLY_RULES: readonly string[] = [
   "coding-kit/no-mocked-api-in-journeys",
 ];
 
-const KIT_BACKEND_RULES: readonly string[] = [
-  "coding-kit/drizzle-sql-traps",
-  "coding-kit/drizzle-no-legacy-v0-api",
-  "coding-kit/drizzle-column-types",
-];
+const KIT_BACKEND_RULES: readonly string[] = ["coding-kit/drizzle-sql-traps", "coding-kit/drizzle-column-types"];
 
 const KIT_BACKEND_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/drizzle-write-needs-where",
@@ -239,11 +239,15 @@ const KIT_SERVICE_PROCESS_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/no-cwd-relative-read",
 ];
 
-const KIT_EFFECT_RULES: readonly string[] = ["coding-kit/try-holds-only-io", "coding-kit/effect-no-legacy-v3"];
+const KIT_EFFECT_RULES: readonly string[] = ["coding-kit/try-holds-only-io"];
 
-const KIT_EFFECT_PROD_ONLY_RULES: readonly string[] = ["coding-kit/effect-pipe", "coding-kit/effect-error-channel"];
+const KIT_EFFECT_PROD_ONLY_RULES: readonly string[] = ["coding-kit/effect-error-channel"];
 
-const KIT_REACT_RULES: readonly string[] = ["coding-kit/react-effect-discipline", "coding-kit/no-zoom-lock"];
+const KIT_REACT_RULES: readonly string[] = [
+  "coding-kit/react-effect-discipline",
+  // An Expo app has a web page too, whose `+html.tsx` sets the viewport.
+  "coding-kit/no-zoom-lock",
+];
 
 const KIT_REACT_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/no-static-element-id",
@@ -263,14 +267,31 @@ const KIT_NEXTJS_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/require-server-input-validation",
   "coding-kit/nextjs-security",
 ];
+const KIT_NUXT_PROD_ONLY_RULES: readonly string[] = [
+  "coding-kit/throw-route-answers",
+  "coding-kit/require-server-input-validation",
+  "coding-kit/nuxt-security",
+];
+const KIT_SVELTE_RULES: readonly string[] = ["coding-kit/svelte-runes"];
+const KIT_SVELTEKIT_PROD_ONLY_RULES: readonly string[] = [
+  "coding-kit/throw-route-answers",
+  "coding-kit/require-server-input-validation",
+  "coding-kit/sveltekit-security",
+];
 const KIT_WEBAPP_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/design-system-footguns",
   "coding-kit/require-image-dimensions",
-  "coding-kit/no-public-env-secret",
 ];
 const KIT_BROWSER_PROD_ONLY_RULES: readonly string[] = [
   "coding-kit/no-dynamic-member-write",
   "coding-kit/no-raw-html-sinks",
+  "coding-kit/no-public-env-secret",
+];
+const KIT_REACT_NATIVE_PROD_ONLY_RULES: readonly string[] = [
+  "coding-kit/react-native-security",
+  "coding-kit/react-native-footguns",
+  // Expo writes each `EXPO_PUBLIC_*` value into the app.
+  "coding-kit/no-public-env-secret",
 ];
 const KIT_EFFECT_UI_PROD_ONLY_RULES: readonly string[] = ["coding-kit/effect-ui-security"];
 
@@ -284,15 +305,12 @@ export const OPT_IN_KIT_RULES: readonly string[] = [
   "coding-kit/no-query-in-loop",
   "coding-kit/schema-table-exports",
   "coding-kit/deep-module-boundaries",
-  "coding-kit/no-style-assertions",
   "coding-kit/no-inline-styles",
   "coding-kit/no-raw-colors",
   "coding-kit/no-arbitrary-values",
   "coding-kit/require-openapi-routes",
-  "coding-kit/zod-schema-name",
   "coding-kit/prefer-lookup-object",
   "coding-kit/require-route-security-test",
-  "coding-kit/require-readable-spacing",
   "coding-kit/import-boundaries",
   "coding-kit/reuse-intl",
   "coding-kit/isolate-names",
@@ -332,6 +350,7 @@ const PLUGIN_KEY_TO_NAME: Readonly<Record<OxlintPluginKey, BuiltinOxlintPlugin>>
   typescript: "typescript",
   unicorn: "unicorn",
   vitest: "vitest",
+  vue: "vue",
 };
 
 const BUILTIN_PLUGINS: ReadonlyMap<string, BuiltinOxlintPlugin> = new Map(
@@ -357,6 +376,7 @@ const OXLINT_PLUGIN_KEYS: readonly OxlintPluginKey[] = [
   "typescript",
   "unicorn",
   "vitest",
+  "vue",
 ];
 
 function configPluginName(plugin: OxlintPluginKey): BuiltinOxlintPlugin {
@@ -380,7 +400,8 @@ function collectBans(
   const layerSet = new Set<DecisionLayerName>(layers);
 
   for (const layerName of layers) {
-    result.push(...(layerSpecs[layerName].bans ?? []));
+    const own = layerSpecs[layerName].bans ?? [];
+    result.push(...own.filter((ban) => ban.exceptLayers?.some((l) => layerSet.has(l)) !== true));
   }
 
   for (const pick of picks) {
@@ -389,7 +410,7 @@ function collectBans(
       pickLayers === undefined || pickLayers.length === 0
         ? includeGlobalPicks
         : pickLayers.some((l) => layerSet.has(l));
-    if (!matches) continue;
+    if (!matches || pick.exceptLayers?.some((l) => layerSet.has(l)) === true) continue;
 
     const picked = pick.choose === undefined ? undefined : choices[pick.choose];
     const choiceEntries: [string, ChoiceSpec][] = Object.entries(pick.choices ?? {});
@@ -461,20 +482,19 @@ function buildImportNameBanRuleValue(bans: readonly BanSpec[]): DummyRuleMap[str
   return paths.length === 0 ? undefined : ["error", { paths }];
 }
 
+/** A layer after `base` says better what to use on its runtime, so the last ban of a property wins. */
 function buildPropertyBanRuleValue(bans: readonly BanSpec[]): DummyRuleMap[string] {
-  const entries: Record<string, unknown>[] = [];
-  const seen = new Set<string>();
+  const entries = new Map<string, Record<string, unknown>>();
 
   for (const ban of bans) {
-    if (ban.property === undefined || seen.has(ban.property)) continue;
-    seen.add(ban.property);
+    if (ban.property === undefined) continue;
     const dot = ban.property.indexOf(".");
     const object = dot >= 0 ? ban.property.slice(0, dot) : ban.property;
     const property = dot >= 0 ? ban.property.slice(dot + 1) : "";
-    entries.push({ object, property, message: banMessage(ban) });
+    entries.set(ban.property, { object, property, message: banMessage(ban) });
   }
 
-  return ["error", ...entries];
+  return ["error", ...entries.values()];
 }
 
 function decisionRuleValue(decision: RuleDecision): DummyRuleMap[string] {
@@ -505,6 +525,7 @@ function decisionRuleValue(decision: RuleDecision): DummyRuleMap[string] {
 
 function addKitRulesForLayers(
   layers: ReadonlySet<DecisionLayerName>,
+  nativeModules: CodingKitNativeModules | undefined,
   rules: DummyRuleMap,
   prodOnlyRules: Set<string>,
   testOnlyRules: Set<string>,
@@ -546,7 +567,10 @@ function addKitRulesForLayers(
     }
   }
 
-  if (layers.has("service") || layers.has("node") || layers.has("bun") || layers.has("cloudflare-workers")) {
+  // TanStack Start and Next.js have server functions, so they render on a server also where `runtime` names a browser only.
+  if (
+    (["service", "node", "bun", "cloudflare-workers", "tanstack-start", "nextjs"] as const).some((l) => layers.has(l))
+  ) {
     usesKit = true;
     for (const name of KIT_BACKEND_RULES) {
       rules[name] = "error";
@@ -559,14 +583,14 @@ function addKitRulesForLayers(
     prodOnlyRules.add("coding-kit/require-fetch-deadline");
   }
 
-  // One page load has one user, so state at module scope is shared with nobody. A framework renders on a server,
+  // One page load or app on a phone has one user, so state at module scope is shared with nobody. A framework renders on a server,
   // and a server-rendered app may import a library.
   const runsOnServer = [...SERVER_LAYERS].some((layer) => layers.has(layer));
   if (runsOnServer) {
     // Said again for a package, whose root may be browser-only.
     rules[RULE_MODULE_STATE] ??= "error";
     prodOnlyRules.add(RULE_MODULE_STATE);
-  } else if (layers.has("browser") && !layers.has("library")) {
+  } else if ((layers.has("browser") || layers.has("react-native")) && !layers.has("library")) {
     if (layers.has("base")) delete rules[RULE_MODULE_STATE];
     else rules[RULE_MODULE_STATE] = "off";
     prodOnlyRules.delete(RULE_MODULE_STATE);
@@ -594,7 +618,8 @@ function addKitRulesForLayers(
     }
   }
 
-  if (layers.has("base") || layers.has("effect")) {
+  // `style: "plain"` bans `effect`, so its rules would find nothing there.
+  if (layers.has("effect")) {
     usesKit = true;
     for (const name of KIT_EFFECT_RULES) {
       rules[name] = "error";
@@ -656,6 +681,32 @@ function addKitRulesForLayers(
     // A page's `<script>` runs in the browser even when no island does, and Oxlint lints it.
     rules["coding-kit/no-raw-html-sinks"] = "error";
     prodOnlyRules.add("coding-kit/no-raw-html-sinks");
+    // Astro writes each `PUBLIC_*` value into the page.
+    rules["coding-kit/no-public-env-secret"] = "error";
+    prodOnlyRules.add("coding-kit/no-public-env-secret");
+  }
+
+  if (layers.has("nuxt")) {
+    usesKit = true;
+    for (const name of KIT_NUXT_PROD_ONLY_RULES) {
+      rules[name] = "error";
+      prodOnlyRules.add(name);
+    }
+  }
+
+  if (layers.has("svelte")) {
+    usesKit = true;
+    for (const name of KIT_SVELTE_RULES) {
+      rules[name] = "error";
+    }
+  }
+
+  if (layers.has("sveltekit")) {
+    usesKit = true;
+    for (const name of KIT_SVELTEKIT_PROD_ONLY_RULES) {
+      rules[name] = "error";
+      prodOnlyRules.add(name);
+    }
   }
 
   if (layers.has("effect-ui")) {
@@ -674,7 +725,35 @@ function addKitRulesForLayers(
     }
   }
 
-  if (layers.has("browser") || layers.has("react") || layers.has("effect-ui") || layers.has("web-app")) {
+  if (layers.has("react-native")) {
+    usesKit = true;
+    for (const name of KIT_REACT_NATIVE_PROD_ONLY_RULES) {
+      rules[name] = "error";
+      prodOnlyRules.add(name);
+    }
+    if (nativeModules !== undefined) rules["coding-kit/react-native-footguns"] = ["error", { nativeModules }];
+    // React Native's test preset is for Jest, whose `jest.mock` takes a name and no `import()`.
+    rules["vitest/prefer-import-in-mock"] = "off";
+    // Metro finds an image by `require("./logo.png")`.
+    rules["unicorn/prefer-module"] = "off";
+    // Global from React Native 0.89 on. Before that only Expo adds one, and elsewhere the call throws.
+    rules["unicorn/prefer-structured-clone"] = "off";
+    if (layers.has("react")) {
+      // On a phone, a text field that has the focus opens the keyboard, and says so to a screen reader.
+      rules["jsx-a11y/no-autofocus"] = ["error", { ignoreNonDOM: true }];
+      // `View` has roles of its own, such as `summary`.
+      rules["jsx-a11y/aria-role"] = ["error", { ignoreNonDOM: true }];
+      // `<Text role="heading">` can't have the `aria-level` that it asks for, and a state can be in `accessibilityState`.
+      rules["jsx-a11y/role-has-required-aria-props"] = "off";
+    }
+  }
+
+  // React on a phone alone has no DOM to write to.
+  const hasReactDom = layers.has("react") && !layers.has("react-native");
+  const rendersInBrowser = ["browser", "effect-ui", "vue", "svelte", "web-app"] as const;
+  const isPage = hasReactDom || rendersInBrowser.some((layer) => layers.has(layer));
+  if (isPage || layers.has("astro")) rules["coding-kit/no-zoom-lock"] = "error";
+  if (isPage) {
     usesKit = true;
     for (const name of KIT_BROWSER_PROD_ONLY_RULES) {
       rules[name] = "error";
@@ -865,7 +944,7 @@ function buildConfigForLayers(
     jsPlugins.push(entry);
   };
 
-  const usesKit = addKitRulesForLayers(layerSet, rules, prodOnlyRules, testOnlyRules);
+  const usesKit = addKitRulesForLayers(layerSet, options.choices.nativeModules, rules, prodOnlyRules, testOnlyRules);
   if (usesKit || importNameBans !== undefined) {
     addJsPlugin(codingKitPlugin(options.pluginSpecifier));
   }
@@ -937,13 +1016,14 @@ function buildConfigForLayers(
     for (const pattern of ignore.files) addIgnore(pattern);
     declaredExceptions.push({ files: [...ignore.files], rules: ["*"], reason: ignore.reason });
   }
-  const recordException = (entry: OxlintOverride, reason: string): void => {
+  const recordException = (entry: OxlintOverride, reason: string, isBan = false): void => {
     const ruleNames = Object.keys(entry.rules ?? {});
     if (entry.files.length > 0 && ruleNames.length > 0) {
       declaredExceptions.push({
         files: [...entry.files],
         rules: ruleNames,
         reason,
+        ...(isBan ? { isBan } : {}),
       });
     }
   };
@@ -1018,10 +1098,10 @@ function buildConfigForLayers(
     const unitRules: DummyRuleMap = { ...unitCfg.rules };
     const mergedUnitBans = collectBans(["base", ...unitLayers], options.isBaseIncluded, unit.choices);
     unitRules[RULE_IMPORTS] = buildImportBanRuleValue(mergedUnitBans);
+    if (RULE_PROPERTIES in unitRules) unitRules[RULE_PROPERTIES] = buildPropertyBanRuleValue(mergedUnitBans);
     const unitBanNames = new Set(importBanNames(unitRules[RULE_IMPORTS]));
     const lifts = importBanNames(rules[RULE_IMPORTS]).filter((name) => !unitBanNames.has(name));
     if (unitRules[RULE_MODULE_STATE] === "off") lifts.push(RULE_MODULE_STATE);
-    if (lifts.length > 0) packageLifts.push({ files: [...unit.files], lifts });
     const unitImportNameBans = buildImportNameBanRuleValue(mergedUnitBans);
     if (unitImportNameBans !== undefined) {
       unitRules[RULE_IMPORT_NAMES] = unitImportNameBans;
@@ -1030,6 +1110,9 @@ function buildConfigForLayers(
       // No bans of its own: replace the root's, as "off" would read as a weakened kit rule.
       unitRules[RULE_IMPORT_NAMES] = ["error", { paths: [] }];
     }
+    if (droppedEntries(rules[RULE_IMPORT_NAMES], unitRules[RULE_IMPORT_NAMES], "paths") > 0)
+      lifts.push(RULE_IMPORT_NAMES);
+    if (lifts.length > 0) packageLifts.push({ files: [...unit.files], lifts });
 
     const unitEntry: OxlintOverride = {
       files: [...unit.files],
@@ -1065,7 +1148,7 @@ function buildConfigForLayers(
         if (remainder !== undefined) {
           const mergedRemainder = mergeExtraOverrideBans(remainder, { ...rules, ...unitRules });
           unitUserOverrides.push(mergedRemainder);
-          recordException(mergedRemainder, reason);
+          recordException(mergedRemainder, reason, true);
         }
         continue;
       }
@@ -1178,7 +1261,7 @@ function buildConfigForLayers(
       const remainder = stripImportRule(extra);
       if (remainder !== undefined) {
         const mergedRemainder = mergeExtraOverrideBans(remainder, rules);
-        recordException(mergedRemainder, reason);
+        recordException(mergedRemainder, reason, true);
         overrides.push(mergedRemainder);
       }
       continue;
@@ -1230,7 +1313,7 @@ function buildConfigForLayers(
     config.ignorePatterns = ignorePatterns;
   }
   if (overrides.length > 0) {
-    config.overrides = overrides;
+    config.overrides = overrides.map(withoutMarks);
   }
 
   const mergedSettings: Record<string, unknown> = { ...options.extraSettings };
@@ -1248,6 +1331,12 @@ function buildConfigForLayers(
   }
 
   return config;
+}
+
+/** `settings` holds the reasons by now. `vp check` keeps no snapshot of a config that has a Symbol in it. */
+function withoutMarks(entry: OxlintOverride & Partial<ReasonedOverride>): OxlintOverride {
+  const { [overrideReason]: _reason, [boundaryPolicySymbol]: _policy, ...plain } = entry;
+  return plain;
 }
 
 export function codingKitPlugin(specifier: string = DEFAULT_PLUGIN_SPECIFIER): ExternalPluginEntry {

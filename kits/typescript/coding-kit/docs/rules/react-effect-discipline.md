@@ -18,7 +18,8 @@ useEffect(() => {
 
 ```tsx
 useEffect(() => {
-  setTotal(items.length);
+  const timer = setInterval(refresh, 1000);
+  return () => clearInterval(timer);
 });
 ```
 
@@ -38,7 +39,10 @@ useEffect(() => {
 ```
 
 ```tsx
-const total = items.length;
+useEffect(() => {
+  const timer = setInterval(refresh, 1000);
+  return () => clearInterval(timer);
+}, [refresh]);
 ```
 
 ```tsx
@@ -47,4 +51,4 @@ const { data: user } = useQuery(userOptions(id));
 
 ## Details
 
-Require a cleanup for what `useEffect` starts, refuse loading data in it, and require a dependency array where it starts something or sets state. A single late scroll or focus passes when it does nothing on a missing element (`list.current?.scrollTo()`), and so does a timer in a ref that another effect's cleanup stops.
+Require a cleanup for what `useEffect` starts, refuse loading data in it, and require a dependency array where it starts something. It reads a function that `useEffect` gets by its name too: `useEffect(attach, [])`. An effect that sets state on every render belongs to React's own `set-state-in-effect` and `exhaustive-deps`. A single late scroll or focus passes when it does nothing on a missing element (`list.current?.scrollTo()`), and so does a timer in a ref that another effect's cleanup stops.

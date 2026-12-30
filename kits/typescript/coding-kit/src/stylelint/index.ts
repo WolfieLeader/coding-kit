@@ -24,8 +24,17 @@ export interface StylelintException {
   readonly reason: string;
 }
 
+export interface StylelintBaselineIgnore {
+  readonly ignoreAtRules?: readonly (string | RegExp)[];
+  readonly ignoreProperties?: Readonly<Record<string, readonly (string | RegExp)[]>>;
+  readonly ignoreFunctions?: readonly (string | RegExp)[];
+  readonly ignoreSelectors?: readonly (string | RegExp)[];
+  readonly ignoreUnits?: readonly (string | RegExp)[];
+}
+
 export interface StylelintConfigOptions {
   readonly baseline?: "widely" | "newly" | number;
+  readonly baselineIgnore?: StylelintBaselineIgnore;
   readonly tailwind?: boolean;
   readonly logical?: boolean;
   readonly motion?: boolean;
@@ -35,6 +44,8 @@ export interface StylelintConfigOptions {
 
 const BASELINE_PLUGIN = "stylelint-plugin-use-baseline";
 const BASELINE_RULE = "plugin/use-baseline";
+const OVERFLOW_LOGICAL_BASELINE_YEAR = 2025;
+const OVERFLOW_PHYSICAL_PROPERTIES = ["overflow", "overflow-x", "overflow-y"] as const;
 
 const TAILWIND_OPTIONS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
   "at-rule-no-unknown": {
@@ -42,15 +53,25 @@ const TAILWIND_OPTIONS: Readonly<Record<string, Readonly<Record<string, unknown>
   },
   // Tailwind puts what stands in these into a rule of its own, so an `&` there has a parent.
   "nesting-selector-no-missing-scoping-root": {
-    ignoreAtRules: ["utility", "custom-variant"],
+    ignoreAtRules: ["utility", "variant", "custom-variant"],
   },
+  // Stylelint's `ignoreAtRules` option is global across all `@import` statements, so malformed
+  // non-Tailwind `@import` preludes cannot be scoped tighter by this rule option alone.
   "at-rule-prelude-no-invalid": {
-    ignoreAtRules: ["apply"],
+    ignoreAtRules: ["apply", "import"],
   },
+  // Stylelint's `ignoreProperties` value regex is global across declarations, so Tailwind v4's
+  // `--value(...)` / `--modifier(...)` helpers cannot be restricted to `@utility` blocks by option alone.
   "declaration-property-value-no-unknown": {
     ignoreProperties: {
-      "/.+/": ["/--(alpha|spacing)\\(/"],
+      "/.+/": ["/--(alpha|spacing|value|modifier)\\(/"],
     },
+  },
+  "no-invalid-position-declaration": {
+    ignoreAtRules: ["theme", "utility", "variant", "plugin"],
+  },
+  "property-no-unknown": {
+    ignoreAtRules: ["plugin"],
   },
 };
 
@@ -64,7 +85,13 @@ const CSS_MODULE_OVERRIDE_OPTIONS: Readonly<Record<string, Readonly<Record<strin
 };
 
 function cloneOptionValue(value: unknown): unknown {
-  return Array.isArray(value) ? Array.from<unknown>(value) : value;
+  if (Array.isArray(value)) {
+    return value.map(cloneOptionValue);
+  }
+  if (value !== null && typeof value === "object" && !(value instanceof RegExp)) {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, cloneOptionValue(v)]));
+  }
+  return value;
 }
 
 function mergeOptionValue(existing: unknown, addition: unknown): unknown {
@@ -105,11 +132,31 @@ function buildRuleOptions(
 }
 
 function formatRuleSetting(decision: EnabledStylelintRule, opts: Record<string, unknown>): unknown {
-  const primary = decision.primary !== undefined ? decision.primary.value : true;
+  const primary = decision.primary !== undefined ? cloneOptionValue(decision.primary.value) : true;
   if (Object.keys(opts).length === 0) {
     return primary;
   }
   return [primary, opts];
+}
+
+function applyBaselineIgnore(opts: Record<string, unknown>, ignore: StylelintBaselineIgnore): void {
+  if (ignore.ignoreAtRules !== undefined && ignore.ignoreAtRules.length > 0) {
+    opts["ignoreAtRules"] = [...ignore.ignoreAtRules];
+  }
+  if (ignore.ignoreProperties !== undefined && Object.keys(ignore.ignoreProperties).length > 0) {
+    opts["ignoreProperties"] = Object.fromEntries(
+      Object.entries(ignore.ignoreProperties).map(([prop, values]) => [prop, [...values]]),
+    );
+  }
+  if (ignore.ignoreFunctions !== undefined && ignore.ignoreFunctions.length > 0) {
+    opts["ignoreFunctions"] = [...ignore.ignoreFunctions];
+  }
+  if (ignore.ignoreSelectors !== undefined && ignore.ignoreSelectors.length > 0) {
+    opts["ignoreSelectors"] = [...ignore.ignoreSelectors];
+  }
+  if (ignore.ignoreUnits !== undefined && ignore.ignoreUnits.length > 0) {
+    opts["ignoreUnits"] = [...ignore.ignoreUnits];
+  }
 }
 
 export function stylelintConfig(options: StylelintConfigOptions = {}): StylelintConfig {
@@ -136,25 +183,22 @@ export function stylelintConfig(options: StylelintConfigOptions = {}): Stylelint
     }
   }
 
+  const skipLogicalOverflow =
+    baseline === "widely" || (typeof baseline === "number" && baseline < OVERFLOW_LOGICAL_BASELINE_YEAR);
+
   const rules: Record<string, unknown> = {};
   for (const [name, decision] of enabled) {
     const opts = buildRuleOptions(name, decision, tailwind);
+    if (name === "property-layout-mappings" && skipLogicalOverflow) {
+      opts["ignoreProperties"] = mergeOptionValue(opts["ignoreProperties"], OVERFLOW_PHYSICAL_PROPERTIES);
+    }
     if (name === BASELINE_RULE) {
       opts["available"] = baseline;
+      if (options.baselineIgnore !== undefined) {
+        applyBaselineIgnore(opts, options.baselineIgnore);
+      }
     }
     rules[name] = formatRuleSetting(decision, opts);
-  }
-
-  if (motion) {
-    rules["declaration-property-value-disallowed-list"] = [
-      {
-        transition: ["/\\ball\\b/"],
-        "transition-property": ["/\\ball\\b/"],
-      },
-      {
-        message: "Avoid transitioning `all` — name explicit composited properties such as `transform` and `opacity`.",
-      },
-    ];
   }
 
   const overrides: NonNullable<StylelintConfig["overrides"]> = [];

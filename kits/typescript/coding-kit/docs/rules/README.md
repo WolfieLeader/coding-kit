@@ -2,7 +2,7 @@
 
 # Rules
 
-The kit's own 104 rules, by stack. Each page says why, with a bad and a good example. The tests run every example, so a page can't be wrong about its rule.
+The kit's own 103 rules, by stack. Each page says why, with a bad and a good example. The tests run every example, so a page can't be wrong about its rule.
 
 - **Severity:** how bad one mistake is, [in four steps](https://github.com/WolfieLeader/coding-kit/blob/main/kits/README.md#severity).
 - **Always:** in every file.
@@ -29,10 +29,9 @@ The kit's own 104 rules, by stack. Each page says why, with a bad and a good exa
 | [`no-write-only-collection`](no-write-only-collection.md) | ⚪ Low | Refuses a local list, set or map that is filled and never read. | Always |
 | [`prefer-lookup-object`](prefer-lookup-object.md) | ⚪ Low | Use a table for a long `switch` that only turns one value into another. | Opt-in (Style) |
 | [`require-catch-binding`](require-catch-binding.md) | 🟡 Medium | Do something with an error that you catch. | Always |
-| [`require-readable-spacing`](require-readable-spacing.md) | ⚪ Low | Leave a blank line after the imports and around large declarations. | Opt-in (autofix) |
 | [`reuse-intl`](reuse-intl.md) | ⚪ Low | Make an `Intl` formatter once, and use it for every value. | Opt-in (prod) |
 
-**From other tools:** [Oxlint: JavaScript](../tools/eslint.md) (68 on), [Oxlint: TypeScript](../tools/typescript.md) (61 on), [Oxlint: Oxc's own](../tools/oxc.md) (19 on), [Oxlint: Unicorn](../tools/unicorn.md) (29 on), [Oxlint: imports](../tools/import.md) (8 on), [Oxlint: promises](../tools/promise.md) (5 on), [Oxlint: JSDoc](../tools/jsdoc.md) (0 on), [eslint-plugin-regexp](../tools/regexp.md) (13 on)
+**From other tools:** [Oxlint: JavaScript](../tools/eslint.md) (68 on), [Oxlint: TypeScript](../tools/typescript.md) (61 on), [Oxlint: Oxc's own](../tools/oxc.md) (19 on), [Oxlint: Unicorn](../tools/unicorn.md) (28 on), [Oxlint: imports](../tools/import.md) (8 on), [Oxlint: promises](../tools/promise.md) (5 on), [Oxlint: JSDoc](../tools/jsdoc.md) (0 on), [eslint-plugin-regexp](../tools/regexp.md) (13 on)
 
 ## Security
 
@@ -49,9 +48,9 @@ The kit's own 104 rules, by stack. Each page says why, with a bad and a good exa
 | [`no-pooled-session-state`](no-pooled-session-state.md) | 🟠 High | Keep nothing on a Postgres connection that a pooler shares. | Opt-in (Backend) |
 | [`no-proto-merge`](no-proto-merge.md) | 🟠 High | Don't copy the key `__proto__` in a deep merge. | Prod only |
 | [`no-public-cache-with-cookie`](no-public-cache-with-cookie.md) | 🟠 High | Don't let a shared cache keep an answer that was made for one visitor. | Prod only |
-| [`no-public-env-secret`](no-public-env-secret.md) | 🔴 Critical | Don't give a secret a public prefix. | Web App (prod) |
+| [`no-public-env-secret`](no-public-env-secret.md) | 🔴 Critical | Don't give a secret a public prefix. | Browser, React, Effect UI, Astro, Vue, Nuxt, Svelte, SvelteKit, React Native (prod) |
 | [`no-raw-html-answer`](no-raw-html-answer.md) | 🟠 High | Escape what a request says before you show it on a page. | Prod only |
-| [`no-raw-html-sinks`](no-raw-html-sinks.md) | 🟠 High | Put text into the page as text, not as HTML. | Browser / React / Effect UI / Astro (prod) |
+| [`no-raw-html-sinks`](no-raw-html-sinks.md) | 🟠 High | Put text into the page as text, not as HTML. | Browser, React, Effect UI, Astro, Vue, Nuxt, Svelte, SvelteKit (prod) |
 | [`no-raw-sql-sinks`](no-raw-sql-sinks.md) | 🔴 Critical | Bind values into SQL. Never write them into its text. | Backend (prod) |
 | [`no-sensitive-output`](no-sensitive-output.md) | 🟠 High | Keep secrets, whole requests and error details out of logs and responses. | Backend (prod) |
 | [`no-shell-exec`](no-shell-exec.md) | 🔴 Critical | Run a program directly, with its arguments in a list. Don't go through a shell. | Always |
@@ -61,11 +60,13 @@ The kit's own 104 rules, by stack. Each page says why, with a bad and a good exa
 | [`require-origin-check`](require-origin-check.md) | 🟠 High | Compare the whole origin, and ask every message where it comes from. | Prod only |
 | [`require-route-security-test`](require-route-security-test.md) | 🟡 Medium | Every route file needs a security test beside it. | Opt-in (Security) |
 | [`require-secure-cookie-flags`](require-secure-cookie-flags.md) | 🟠 High | Set `HttpOnly`, `Secure` and `SameSite` on every cookie the server sends. | Backend (prod) |
-| [`require-server-input-validation`](require-server-input-validation.md) | 🟠 High | Check what a client sends to a server function or a route before you use it. | Backend, TanStack Start, Next.js, Astro (prod) |
+| [`require-server-input-validation`](require-server-input-validation.md) | 🟠 High | Check what a client sends to a server function or a route before you use it. | Backend, TanStack Start, Next.js, Astro, Nuxt, SvelteKit (prod) |
 | [`require-token-checks`](require-token-checks.md) | 🔴 Critical | Check a token before you believe it, and give it an end when you sign it. | Prod only |
 | [`safe-file-mode`](safe-file-mode.md) | 🟠 High | Write file permissions in octal, and let nobody else write. | Prod only |
 | [`safe-redirect`](safe-redirect.md) | 🟠 High | Redirect only to a path you wrote, or to a target you checked against a list. | Prod only |
 | [`websocket-server-security`](websocket-server-security.md) | 🟠 High | Check who opens a WebSocket, how much they send and whether they are still there. | Backend (prod) |
+
+**Also for Security:** [`react-native-security`](react-native-security.md)
 
 ## Services
 
@@ -98,9 +99,7 @@ The kit's own 104 rules, by stack. Each page says why, with a bad and a good exa
 | Rule | Severity | In one line | Runs |
 | --- | --- | --- | --- |
 | [`effect-error-channel`](effect-error-channel.md) | 🟡 Medium | Give each failure a type, and never lose one. | Prod only (Effect files) |
-| [`effect-no-legacy-v3`](effect-no-legacy-v3.md) | ⚪ Low | Use the Effect 4 names. | Always (Effect files) |
-| [`effect-pipe`](effect-pipe.md) | ⚪ Low | Write Effect steps in the order they run. | Prod only (Effect files) |
-| [`effect-server-security`](effect-server-security.md) | 🟠 High | Catches three Effect server mistakes: open CORS, an app rebuilt on every request, and connections that never close. | Backend (prod) |
+| [`effect-server-security`](effect-server-security.md) | 🟠 High | Catches five Effect server mistakes: open CORS, an app rebuilt on every request, connections that never close, a body limit that does nothing, and requests without a deadline. | Backend (prod) |
 | [`no-redacted-value`](no-redacted-value.md) | 🟡 Medium | Open a `Redacted` secret only in the file that sends it. | Opt-in (Effect) |
 | [`try-holds-only-io`](try-holds-only-io.md) | ⚪ Low | Keep only the call that can fail inside `Effect.tryPromise`. | Always (Effect files) |
 
@@ -124,13 +123,13 @@ The kit's own 104 rules, by stack. Each page says why, with a bad and a good exa
 | [`no-dynamic-member-write`](no-dynamic-member-write.md) | 🟠 High | Don't write to a property that the caller names. | Browser / React (prod) |
 | [`no-pending-disabled`](no-pending-disabled.md) | 🟡 Medium | Don't disable the button that was just pressed. | React (prod) |
 | [`no-static-element-id`](no-static-element-id.md) | 🟡 Medium | Make an `id` with `useId()` where the page can hold the element twice. | React (prod) |
-| [`no-zoom-lock`](no-zoom-lock.md) | 🟡 Medium | Let people zoom. | React |
+| [`no-zoom-lock`](no-zoom-lock.md) | 🟡 Medium | Let people zoom. | React, Browser, Web App, Astro, Effect UI |
 | [`react-effect-discipline`](react-effect-discipline.md) | 🟡 Medium | Clean up what `useEffect` starts, list what it depends on, and don't load data in it. | React |
 | [`react-no-leaked-render`](react-no-leaked-render.md) | 🟡 Medium | Compare a number before `&&` in JSX. | React (prod) |
 
 **Also for React:** [`design-system-footguns`](design-system-footguns.md), [`no-arbitrary-values`](no-arbitrary-values.md), [`no-inline-styles`](no-inline-styles.md), [`no-raw-colors`](no-raw-colors.md), [`no-raw-html-sinks`](no-raw-html-sinks.md), [`no-restricted-import-names`](no-restricted-import-names.md), [`no-token-in-web-storage`](no-token-in-web-storage.md), [`require-image-dimensions`](require-image-dimensions.md), [`require-origin-check`](require-origin-check.md)
 
-**From other tools:** [Oxlint: React](../tools/react.md) (33 on), [Oxlint: React performance](../tools/react-perf.md) (0 on), [Oxlint: accessibility](../tools/jsx-a11y.md) (29 on)
+**From other tools:** [Oxlint: React](../tools/react.md) (33 on), [Oxlint: React performance](../tools/react-perf.md) (0 on), [Oxlint: accessibility](../tools/jsx-a11y.md) (30 on)
 
 ## TanStack
 
@@ -138,7 +137,7 @@ The kit's own 104 rules, by stack. Each page says why, with a bad and a good exa
 | --- | --- | --- | --- |
 | [`create-route-property-order`](create-route-property-order.md) | ⚪ Low | Write the options of a TanStack route in the order they run. | TanStack Start (prod) |
 | [`no-tanstack-query-void-query-fn`](no-tanstack-query-void-query-fn.md) | 🟡 Medium | Return something from `queryFn`. | React (prod) |
-| [`throw-route-answers`](throw-route-answers.md) | 🟠 High | Throw or return what `redirect()` and `notFound()` give you. | TanStack Start, Next.js (prod) |
+| [`throw-route-answers`](throw-route-answers.md) | 🟠 High | Throw or return what `redirect()`, `notFound()`, `navigateTo()` and `createError()` give you. | TanStack Start, Next.js, Nuxt, SvelteKit (prod) |
 | [`use-tanstack-query-stable-client`](use-tanstack-query-stable-client.md) | 🟡 Medium | Make the `QueryClient` once, not on every render. | React (prod) |
 
 **Also for TanStack:** [`no-module-state`](no-module-state.md), [`no-public-env-secret`](no-public-env-secret.md), [`require-server-input-validation`](require-server-input-validation.md)
@@ -161,13 +160,40 @@ The kit's own 104 rules, by stack. Each page says why, with a bad and a good exa
 
 **Also for Astro:** [`no-public-env-secret`](no-public-env-secret.md), [`no-raw-html-sinks`](no-raw-html-sinks.md), [`require-secure-cookie-flags`](require-secure-cookie-flags.md), [`require-server-input-validation`](require-server-input-validation.md), [`safe-redirect`](safe-redirect.md)
 
+## Vue & Nuxt
+
+| Rule | Severity | In one line | Runs |
+| --- | --- | --- | --- |
+| [`nuxt-security`](nuxt-security.md) | 🟠 High | Check the user in the route, cache nothing that belongs to one user, and keep state in `useState`. | Nuxt (prod) |
+
+**Also for Vue & Nuxt:** [`no-module-state`](no-module-state.md), [`no-public-env-secret`](no-public-env-secret.md), [`no-raw-html-sinks`](no-raw-html-sinks.md), [`require-server-input-validation`](require-server-input-validation.md), [`safe-redirect`](safe-redirect.md), [`throw-route-answers`](throw-route-answers.md)
+
+**From other tools:** [Oxlint: Vue](../tools/vue.md) (28 on)
+
+## Svelte & SvelteKit
+
+| Rule | Severity | In one line | Runs |
+| --- | --- | --- | --- |
+| [`svelte-runes`](svelte-runes.md) | 🟡 Medium | Write Svelte 5: props from `$props()`, and a computed value as `$derived`. | Svelte |
+| [`sveltekit-security`](sveltekit-security.md) | 🟠 High | Check the user where the data is loaded, and send no secret to the page. | SvelteKit (prod) |
+
+**Also for Svelte & SvelteKit:** [`no-module-state`](no-module-state.md), [`no-public-env-secret`](no-public-env-secret.md), [`no-raw-html-sinks`](no-raw-html-sinks.md), [`require-server-input-validation`](require-server-input-validation.md), [`safe-redirect`](safe-redirect.md), [`throw-route-answers`](throw-route-answers.md)
+
+## React Native
+
+| Rule | Severity | In one line | Runs |
+| --- | --- | --- | --- |
+| [`react-native-footguns`](react-native-footguns.md) | 🟡 Medium | Refuses text that no one sees, lists that draw every row, and the legacy bridge. | React Native (prod) |
+| [`react-native-security`](react-native-security.md) | 🟠 High | Keeps tokens encrypted, checks what opens, and holds a WebView to your own pages. | React Native (prod) |
+
+**Also for React Native:** [`no-public-env-secret`](no-public-env-secret.md)
+
 ## Drizzle
 
 | Rule | Severity | In one line | Runs |
 | --- | --- | --- | --- |
 | [`database-clock`](database-clock.md) | 🟡 Medium | Take the time from the database, not from the server. | Opt-in (Drizzle) |
 | [`drizzle-column-types`](drizzle-column-types.md) | 🟡 Medium | Store a time with its zone, and a key in 64 bits. | Backend |
-| [`drizzle-no-legacy-v0-api`](drizzle-no-legacy-v0-api.md) | ⚪ Low | Use the Drizzle 1.0 names. | Backend |
 | [`drizzle-no-outer-db-in-tx`](drizzle-no-outer-db-in-tx.md) | 🟠 High | Inside a transaction, use `tx` and not `db`. | Backend (prod) |
 | [`drizzle-sql-traps`](drizzle-sql-traps.md) | 🟠 High | Don't spread a list into `and(...)` or `or(...)`. | Backend |
 | [`drizzle-write-needs-where`](drizzle-write-needs-where.md) | 🔴 Critical | Give every Drizzle `update` and `delete` a `.where(...)` that is always set. | Backend (prod) |
@@ -184,13 +210,12 @@ The kit's own 104 rules, by stack. Each page says why, with a bad and a good exa
 | Rule | Severity | In one line | Runs |
 | --- | --- | --- | --- |
 | [`prefer-zod-validate`](prefer-zod-validate.md) | ⚪ Low | Use `.validate()` when you only need yes or no. | Prod only |
-| [`zod-schema-name`](zod-schema-name.md) | ⚪ Low | Start the name of a Zod schema with `z`. | Opt-in (Zod) |
 
 ## Design system
 
 | Rule | Severity | In one line | Runs |
 | --- | --- | --- | --- |
-| [`design-system-footguns`](design-system-footguns.md) | 🟡 Medium | Refuses two Tailwind classes that go wrong on a phone or stutter. | Web App (prod) |
+| [`design-system-footguns`](design-system-footguns.md) | 🟡 Medium | Refuses Tailwind classes that go wrong on a phone, stutter, never exist, or hide where the keyboard is. | Web App (prod) |
 | [`no-arbitrary-values`](no-arbitrary-values.md) | ⚪ Low | Use the theme's sizes, not numbers in square brackets. | Opt-in (Design System) |
 | [`no-inline-styles`](no-inline-styles.md) | ⚪ Low | Style with classes, not with a `style` prop. | Opt-in (Design System) |
 | [`no-raw-colors`](no-raw-colors.md) | ⚪ Low | Use the theme's color names, not colors. | Opt-in (Design System) |
@@ -198,7 +223,7 @@ The kit's own 104 rules, by stack. Each page says why, with a bad and a good exa
 
 **Also for Design system:** [`isolate-names`](isolate-names.md)
 
-**From other tools:** [Stylelint (CSS)](../tools/stylelint.md) (50 on), [html-validate (HTML)](../tools/html-validate.md) (64 on)
+**From other tools:** [Stylelint (CSS)](../tools/stylelint.md) (51 on), [html-validate (HTML)](../tools/html-validate.md) (64 on)
 
 ## Tests
 
@@ -207,7 +232,6 @@ The kit's own 104 rules, by stack. Each page says why, with a bad and a good exa
 | [`no-leaky-test-globals`](no-leaky-test-globals.md) | ⚪ Low | Change a global with `vi.stubEnv` or `vi.stubGlobal`. | Tests only |
 | [`no-mocked-api-in-journeys`](no-mocked-api-in-journeys.md) | 🟡 Medium | Don't fake your own API in an end-to-end test. | Tests only (E2E) |
 | [`no-real-time-wait-in-tests`](no-real-time-wait-in-tests.md) | ⚪ Low | Wait for something to happen, not for time to pass. | Tests only |
-| [`no-style-assertions`](no-style-assertions.md) | ⚪ Low | Test what people see, not which classes it has. | Opt-in (UI Tests) |
 | [`no-unfailable-test`](no-unfailable-test.md) | 🟡 Medium | Write a test that can fail. | Tests only |
 | [`slow-test-reason`](slow-test-reason.md) | ⚪ Low | Say why a test is slow. | Tests only |
 
@@ -231,7 +255,7 @@ The kit decides every rule of these tools, and each list says why. The one excep
 | [Oxlint: JavaScript](../tools/eslint.md) | 68 | 119 |
 | [Oxlint: TypeScript](../tools/typescript.md) | 61 | 52 |
 | [Oxlint: Oxc's own](../tools/oxc.md) | 19 | 8 |
-| [Oxlint: Unicorn](../tools/unicorn.md) | 29 | 109 |
+| [Oxlint: Unicorn](../tools/unicorn.md) | 28 | 110 |
 | [Oxlint: imports](../tools/import.md) | 8 | 25 |
 | [Oxlint: promises](../tools/promise.md) | 5 | 11 |
 | [Oxlint: JSDoc](../tools/jsdoc.md) | 0 | 27 |
@@ -240,9 +264,10 @@ The kit decides every rule of these tools, and each list says why. The one excep
 | [Effect (@effect/tsgo)](../tools/effect.md) | 48 | 112 |
 | [Oxlint: React](../tools/react.md) | 33 | 52 |
 | [Oxlint: React performance](../tools/react-perf.md) | 0 | 4 |
-| [Oxlint: accessibility](../tools/jsx-a11y.md) | 29 | 7 |
+| [Oxlint: accessibility](../tools/jsx-a11y.md) | 30 | 6 |
 | [Oxlint: Next.js](../tools/nextjs.md) | 3 | 18 |
+| [Oxlint: Vue](../tools/vue.md) | 28 | 18 |
 | [Oxlint: Vitest](../tools/vitest.md) | 25 | 54 |
 | [Oxlint: Jest](../tools/jest.md) | 0 | 66 |
-| [Stylelint (CSS)](../tools/stylelint.md) | 50 | 104 |
+| [Stylelint (CSS)](../tools/stylelint.md) | 51 | 103 |
 | [html-validate (HTML)](../tools/html-validate.md) | 64 | 37 |

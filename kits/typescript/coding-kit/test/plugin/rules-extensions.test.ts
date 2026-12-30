@@ -61,13 +61,9 @@ tester.run("effect-error-channel (Effect under another name)", getRule("effect-e
     effectCase("missingCatchMapper", `${E}export const a = E.Effect.tryPromise(() => load());`),
     effectCase("throwInGenerator", `${E}export const a = E.Effect.gen(function* () { throw new Gone(); });`),
     effectCase("throwInGenerator", `${E}export const a = E.Effect.fn("a")(function* () { throw new Gone(); });`),
-    effectCase("swallowedError", `${E}export const a = load.pipe(E.Effect.catchAll(() => E.Effect.void));`),
+    effectCase("swallowedError", `${E}export const a = load.pipe(E.Effect.catchCause(() => E.Effect.void));`),
     effectCase("swallowedError", `${E}export const a = load.pipe(E.Effect.ignoreCause);`),
     effectCase("floatingEffect", `${E}E.Effect.log("lost");`),
-    effectCase(
-      "onExitOnlyOnFailure",
-      `${E}export const a = E.Effect.onExit(load, (exit) => E.Exit.isSuccess(exit) ? E.Effect.void : undo());`,
-    ),
     effectCase(
       "missingCatchMapper",
       'import { Effect as Fx } from "effect";\nexport const a = Fx.tryPromise(() => load());',
@@ -340,7 +336,6 @@ tester.run("no-arbitrary-values (every length, in every form)", getRule("no-arbi
     '<p className={["flex", "min-h-[86dvh]"].join(" ")} />',
     'const parts = ["flex", "max-w-[30ch]"]; <p className={parts.filter(Boolean).join(" ")} />',
     'const variants = { size: { sm: "max-w-[30ch]" } }; cva("flex", { variants });',
-    "<p className={`min-h-[${cap}dvh]`} />",
     'const Sheet = () => <Dialog contentClassName="min-h-[86dvh]" />;',
   ].map((code) => ({ code, errors: arbitrary })),
 });

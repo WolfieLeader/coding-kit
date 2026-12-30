@@ -134,14 +134,6 @@ tester.run(
         `${FX}class OutOfStock extends Data.TaggedError("OutOfStock")<{ id: string }> {} export const a = Effect.gen(function* () { yield* new OutOfStock({ id }); });`,
         `${FX}export const a = Effect.gen(function* () { yield* new errors.LoadError({ id }); });`,
       ],
-      onExitOnlyOnFailure: [
-        `${FX}export const a = Effect.onExit(work, (exit) => Exit.isFailure(exit) ? undo : Effect.void);`,
-        `${FX}export const a = Effect.onExit(work, (exit) => Exit.isSuccess(exit) ? Effect.void : undo);`,
-      ],
-      allOfMap: [
-        `${FX}export const a = Effect.all(ids.map(load));`,
-        `${FX}export const a = Effect.all(ids.map(load), { mode: "default" });`,
-      ],
     },
   ),
 );
@@ -790,18 +782,6 @@ ts.run(
       ],
     },
   ),
-);
-
-ts.run(
-  "no-style-assertions (a class with an attribute)",
-  getRule("no-style-assertions"),
-  byDefault(['expect(code).toContain("orders.items[index]");', "expect(html).toContain('data-state=\"open\"');"], {
-    styleAssertion: [
-      'expect(css).toContain(".sheet[data-closing]");',
-      "expect(css).toMatch(/\\.panel\\[data-open\\]/);",
-      'expect(css).toContain(".menu[aria-expanded=true]");',
-    ],
-  }),
 );
 
 ts.run(

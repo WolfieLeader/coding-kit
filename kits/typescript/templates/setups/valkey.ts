@@ -77,8 +77,9 @@ export function createKeyedCache(client: ValkeyClientLike, options: CacheReadThr
       return value;
     },
 
+    /** Throws when the cache fails or hangs: the old value may still be there, until its `ttlSeconds` end. */
     async invalidate(key: string): Promise<void> {
-      await client.del(qualify(key));
+      await within(timeoutMs, client.del(qualify(key)));
     },
 
     async close(): Promise<void> {

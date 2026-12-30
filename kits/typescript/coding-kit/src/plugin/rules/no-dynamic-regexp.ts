@@ -1,14 +1,18 @@
 import {
+  FUNCTION_TYPES,
   findVariable,
   getMemberPropertyName,
+  invocationOf,
+  isAstNode,
   isGlobalOrBareIdentifier,
   resolveConstExpr,
+  resolveStaticString,
   unwrapExpression,
   type AstNode,
   type RuleContext,
   type RuleModule,
 } from "../ast.ts";
-import { letsAnyTextIn } from "../origin.ts";
+import { letsAnyTextIn, originOf } from "../origin.ts";
 
 /** String methods that compile a non-RegExp argument with `new RegExp(argument)`. */
 const STRING_PATTERN_METHODS: ReadonlySet<string> = new Set(["match", "matchAll", "search"]);
@@ -53,16 +57,40 @@ function isStringValued(node: AstNode | null | undefined, context: RuleContext):
   return method !== undefined && STRING_RESULT_METHODS.has(method);
 }
 
+/** Whether `match(value)` gets a text: one that is typed so, or a part of the request, which holds no regex. */
+function isTextPattern(node: AstNode | undefined, context: RuleContext): boolean {
+  const target = resolveConstExpr(node, context);
+  if (target?.type === "LogicalExpression" || target?.type === "ConditionalExpression") {
+    const { left, right, consequent, alternate } = target;
+    return [left, right, consequent, alternate].some((part) => isAstNode(part) && isTextPattern(part, context));
+  }
+  if (isStringValued(target, context)) return true;
+  return /^(?:CallExpression|MemberExpression)$/.test(target?.type ?? "") && originOf(target, context) === "request";
+}
+
+const LOOPS = new Set(["DoWhileStatement", "ForInStatement", "ForOfStatement", "ForStatement", "WhileStatement"]);
+
+/** Whether the body of a loop makes this again on each round. A function in it runs when something calls it. */
+function isInLoop(node: AstNode): boolean {
+  for (let at = node, { parent } = node; parent != null; at = parent, { parent } = parent) {
+    if (FUNCTION_TYPES.has(parent.type)) return false;
+    if (LOOPS.has(parent.type) && (parent.body === at || parent.test === at)) return true;
+  }
+  return false;
+}
+
 export const noDynamicRegexp: RuleModule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        "Disallow a RegExp, or a string pattern for `match`, `matchAll` or `search`, that any text can get into, to prevent ReDoS and regex injection.",
+        "Disallow a RegExp, or a string pattern for `match`, `matchAll` or `search`, that any text can get into, to prevent ReDoS and regex injection, and one that a loop compiles again on each round.",
     },
     messages: {
       dynamicStringPattern:
         "`{{method}}()` compiles a string argument as a regex, and any text can get into this one, which allows ReDoS and regex injection; pass a static regex or `new RegExp(RegExp.escape(...))`, or use `includes()` for a plain substring.",
+      inLoop:
+        "The loop compiles this same pattern on each round, which takes longer than most matches. Make it once, above the loop.",
       dynamic:
         "Any text can get into this RegExp, which allows ReDoS and regex injection; wrap the part in `RegExp.escape(...)`, type it as the texts you allow, first check it against a list of them, or compare strings instead.",
     },
@@ -76,15 +104,22 @@ export const noDynamicRegexp: RuleModule = {
       const arg = node.arguments[0];
       if (method === undefined || !STRING_PATTERN_METHODS.has(method) || arg === undefined) return;
       if (!isStringValued(callee.object, context)) return;
-      if (isStringValued(arg, context) && letsAnyTextIn(arg, context)) {
+      if (isTextPattern(arg, context) && letsAnyTextIn(arg, context)) {
         context.report({ node, messageId: "dynamicStringPattern", data: { method } });
       }
     };
 
     const check = (node: AstNode): void => {
       if (node.type === "CallExpression") checkStringPattern(node);
-      if (!isGlobalOrBareIdentifier(node.callee, "RegExp")) return;
-      if (letsAnyTextIn(node.arguments?.[0], context)) context.report({ node, messageId: "dynamic" });
+      const { callee, args } = invocationOf(node, context);
+      if (!isGlobalOrBareIdentifier(resolveConstExpr(callee, context), "RegExp")) return;
+      const [pattern, flags] = args;
+      if (letsAnyTextIn(pattern, context)) context.report({ node, messageId: "dynamic" });
+      // One with `g` or `y` remembers where it stopped, so a round may need its own.
+      const isStateless = flags === undefined || /^[^gy]*$/.test(resolveStaticString(flags, context) ?? "g");
+      if (isStateless && isInLoop(node) && resolveStaticString(pattern, context) !== undefined) {
+        context.report({ node, messageId: "inLoop" });
+      }
     };
 
     return {

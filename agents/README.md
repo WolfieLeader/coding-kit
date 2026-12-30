@@ -25,6 +25,16 @@ These are tools for risky changes that nobody has verified yet, and not a team t
 
 - The change is a clean revert, documentation/comment-only edit, formatting fix, or code already verified end to end by tests and execution. Note in one line why the review was skipped.
 
+## Who does what
+
+| | Implementer | Fresh-context reviewer |
+| --- | --- | --- |
+| Does | Writes the change and proves it | Reads the diff and what it rests on, and tries to disprove it |
+| Runs | The targeted tests while working, then the diff-aware `verify` once | One targeted repro, only for a suspected `HIGH` or `CRITICAL` finding. Without a shell, it names the repro and the implementer runs it |
+| Never | Reviews its own risky change, or tests line by line what a review finds faster | Runs the whole suite again, or fixes the code |
+
+Each side does its part once: one review, then the implementer answers every finding.
+
 ## How to run
 
 Invoke the reviewer in a fresh subagent or separate session with read-only tools (`Read`, `Grep`, `Glob`) and pass:

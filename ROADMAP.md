@@ -17,7 +17,7 @@ Everything in v1 is built to completion, tested by fixtures, and used directly i
 
 | Area | v1 Targets | Layers / Contents | Atlas |
 | --- | --- | --- | --- |
-| **TypeScript (`coding-kit` npm package)** | Node 26, Bun 1.5, Cloudflare Workers, TypeScript 7 (`tsrs`), Oxlint, Oxfmt, Vitest 5, Knip, React 19 (+ React Compiler), TanStack Start / Router / Query, Next.js 16, Astro 7, Effect 4, Zod 4, Hono, Drizzle ORM | `runtime`: `node`, `bun`, `bun-compile`, `cloudflare-workers`, `browser`, `universal`. `style`: `effect` (recommended), `plain`. `frontend`: `react`, `effect-ui`. `framework`: `tanstack-start`, `nextjs`, `astro`. `server`: `hono`, `effect-server`. `schema`: `zod`, `effect-schema`, `valibot`, `arktype`, `typebox`, `none`. `kind`: `service`, `library` (`tsdown` + `publint` + `attw`), `cli`. 104 custom Oxlint rules (`coding-kit/plugin`) + `eslint-plugin-regexp`. | [typescript](atlases/typescript/README.md), [picks](atlases/picks/README.md) |
+| **TypeScript (`coding-kit` npm package)** | Node 26, Bun 1.5, Cloudflare Workers, TypeScript 7 (`tsrs`), Oxlint, Oxfmt, Vitest 5, Knip, React 19 (+ React Compiler), TanStack Start / Router / Query, Next.js 16, Astro 7, Expo 58 / React Native 0.88, Vue 3 + Nuxt 4, Svelte 5 + SvelteKit 3, Effect 4, Zod 4, Hono, Drizzle ORM | `runtime`: `node`, `bun`, `bun-compile`, `cloudflare-workers`, `browser`, `react-native`, `universal`. `style`: `effect` (recommended), `plain`. `frontend`: `react`, `effect-ui`, `vue`, `svelte`. `framework`: `tanstack-start`, `nextjs`, `astro`, `nuxt`, `sveltekit`, `expo`. `nativeModules`: `expo`, `nitro`, `turbo`. `server`: `hono`, `effect-server`. `schema`: `zod`, `effect-schema`, `valibot`, `arktype`, `typebox`, `none`. `kind`: `service`, `library` (`tsdown` + `publint` + `attw`), `cli`. 109 custom Oxlint rules (`coding-kit/plugin`) + `eslint-plugin-regexp`. | [typescript](atlases/typescript/README.md), [picks](atlases/picks/README.md) |
 | **HTML & CSS (`coding-kit` npm package)** | Stylelint 18, `stylelint-plugin-use-baseline`, `html-validate`, Oxfmt, Tailwind CSS 4 | `base` (Baseline target), `tailwind`, `logical` (RTL/flow-relative), motion/UI static checks. | [html-css](atlases/html-css/README.md), [ui-ux](atlases/ui-ux/README.md) |
 | **Go** | Go 1.27, `golangci-lint` 2.16, Go analyzers | Roles: `service`, `library`, `cli`. 43 `go/analysis` passes, parallel `Makefile`, architecture & route test templates. | [go-lint](atlases/go-lint/README.md) |
 | **Python** *(experimental)* | Python 3.15, uv 0.14, Ruff 0.17, ty 1.5, Opengrep 2.2 | Roles: `service`, `library`, `cli`. Every Ruff and ty rule decided, 7 Opengrep rules, Python analyzers (`coding-kit` on PyPI, 30 rules), parallel `Makefile`, module-boundary test, FastAPI starter, distroless Dockerfile. | [python](atlases/python/README.md) |
@@ -71,7 +71,7 @@ Until 1.0 the kits get better, not wider: a new rule, framework or atlas enters 
 
 ### After 1.0
 
-- More values for `framework` (Vue, Nuxt, Svelte, SvelteKit, SolidJS, Expo, NitroUI) and `runtime` (`convex`), then Swift and Kotlin.
+- More values for `framework` (SolidJS, NitroUI) and `runtime` (`convex`), then Swift and Kotlin.
 
 ## Open work
 

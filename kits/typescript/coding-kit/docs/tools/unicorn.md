@@ -2,14 +2,13 @@
 
 # Oxlint: Unicorn
 
-The kit has **29** of these rules on and **109** off. A rule's name opens its own docs, with examples.
+The kit has **28** of these rules on and **110** off. A rule's name opens its own docs, with examples.
 
 ## ✅ On
 
 | Rule | Runs in | Why it is on |
 | --- | --- | --- |
 | [error-message](https://oxc.rs/docs/guide/usage/linter/rules/unicorn/error-message) | Everywhere | An error with no message reaches the log as a bare type name, and nobody can tell which failure it was. |
-| [no-abusive-eslint-disable](https://oxc.rs/docs/guide/usage/linter/rules/unicorn/no-abusive-eslint-disable) | Everywhere | A blanket `oxlint-disable` or `eslint-disable` comment without a specific rule name hides unrelated bugs introduced later on the same line or file. |
 | [no-accessor-recursion](https://oxc.rs/docs/guide/usage/linter/rules/unicorn/no-accessor-recursion) | Everywhere | A getter or setter that reads or writes its own property calls itself until the stack overflows. |
 | [no-array-fill-with-reference-type](https://oxc.rs/docs/guide/usage/linter/rules/unicorn/no-array-fill-with-reference-type) | Everywhere | `new Array(3).fill({})` puts the same object in every slot, so writing one writes all. |
 | [no-array-reverse](https://oxc.rs/docs/guide/usage/linter/rules/unicorn/no-array-reverse) | Everywhere | `reverse` reorders the array in place, including one the caller still holds; `toReversed` returns a copy. |
@@ -58,6 +57,7 @@ The kit has **29** of these rules on and **109** off. A rule's name opens its ow
 | [import-style](https://oxc.rs/docs/guide/usage/linter/rules/unicorn/import-style) | It wants a default import of `node:path`; a named import such as `import { join }` says what a file uses. |
 | [max-nested-calls](https://oxc.rs/docs/guide/usage/linter/rules/unicorn/max-nested-calls) | The kit keeps one size limit, `complexity`; Effect's pipelines nest calls by design (17,819 findings in effect). |
 | [new-for-builtins](https://oxc.rs/docs/guide/usage/linter/rules/unicorn/new-for-builtins) | TypeScript types `Date()` as a string and refuses `Map()` without `new` (TS2348); the rest is taste. |
+| [no-abusive-eslint-disable](https://oxc.rs/docs/guide/usage/linter/rules/unicorn/no-abusive-eslint-disable) | `coding-kit/disable-needs-reason` reports a disable without a rule name, and no comment can turn that rule off. |
 | [no-anonymous-default-export](https://oxc.rs/docs/guide/usage/linter/rules/unicorn/no-anonymous-default-export) | A Workers entry point (`export default { fetch }`) is an anonymous default export by contract. |
 | [no-array-callback-reference](https://oxc.rs/docs/guide/usage/linter/rules/unicorn/no-array-callback-reference) | Point-free callbacks are Effect's style (1,338 findings in effect). The cost: TypeScript accepts a callback whose optional parameter takes the index, so `["1", "2"].map(parseInt)` gives `[1, NaN]` with no error. |
 | [no-array-for-each](https://oxc.rs/docs/guide/usage/linter/rules/unicorn/no-array-for-each) | Taste: both forms run the same, so a finding is a rewrite with no bug behind it. |

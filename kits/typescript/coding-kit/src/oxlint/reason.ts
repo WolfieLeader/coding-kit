@@ -13,6 +13,7 @@ export interface AttachedBoundaryPolicy {
   readonly files: readonly string[];
   readonly excludeFiles?: readonly string[];
   readonly patterns: readonly { readonly regex: string; readonly message: string }[];
+  readonly banNow?: boolean;
 }
 
 function extractStrings(items: readonly unknown[]): string[] {
@@ -47,6 +48,7 @@ export function getBoundaryPolicy(entry: object): AttachedBoundaryPolicy | undef
     files,
     ...(excludeFiles !== undefined && excludeFiles.length > 0 ? { excludeFiles } : {}),
     patterns,
+    ...(Reflect.get(raw, "banNow") === true ? { banNow: true } : {}),
   };
 }
 

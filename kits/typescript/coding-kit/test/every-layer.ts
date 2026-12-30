@@ -8,7 +8,10 @@ export const EVERY_LAYER: readonly CodingKitConfigOptions[] = [
   { runtime: ["browser"], style: "plain", framework: "tanstack-start" },
   { runtime: ["node", "browser"], style: "plain", framework: "nextjs" },
   { runtime: ["node", "browser"], style: "plain", framework: "astro" },
+  { runtime: ["node", "browser"], style: "plain", framework: "nuxt" },
+  { runtime: ["node", "browser"], style: "plain", framework: "sveltekit" },
   { runtime: ["browser"], style: "effect", frontend: "effect-ui" },
+  { runtime: ["react-native"], style: "plain", framework: "expo", nativeModules: "expo" },
   { runtime: ["node"], style: "plain", kind: "library" },
   { runtime: ["node"], style: "plain", kind: "cli" },
 ];

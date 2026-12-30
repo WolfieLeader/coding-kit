@@ -46,7 +46,13 @@ export function applySecurityHeaders(response: Response, options: { readonly sen
 function isHttpException(
   err: unknown,
 ): err is Error & { readonly status: number; readonly getResponse: () => Response } {
-  return err instanceof Error && "getResponse" in err && "status" in err;
+  return (
+    err instanceof Error &&
+    "status" in err &&
+    Number.isInteger(err.status) &&
+    "getResponse" in err &&
+    typeof err.getResponse === "function"
+  );
 }
 
 const REFUSAL_CODES: ReadonlyMap<number, ErrorCode> = new Map([
@@ -77,7 +83,9 @@ export function createErrorHandler(logger: Logger): (err: unknown, requestId?: s
       return errorResponse(err, opts);
     }
 
-    if (isHttpException(err) && err.status < 500) {
+    // Middleware can also throw an answer that refuses nothing, such as a redirect.
+    if (isHttpException(err) && err.status >= 200 && err.status < 400) return err.getResponse();
+    if (isHttpException(err) && err.status >= 400 && err.status < 500) {
       logger.info("request_refused", { status: err.status, reason: err.message, requestId });
       return refusal(err, requestId);
     }
@@ -93,17 +101,15 @@ export function createErrorHandler(logger: Logger): (err: unknown, requestId?: s
 export async function handleReadiness(deps: ServiceHealthDeps, timeoutMs = 2_000): Promise<Response> {
   const signal = AbortSignal.timeout(timeoutMs);
   // Raced, because a check may ignore the signal: `pg` takes none.
-  const timedOut = new Promise<never>((_resolve, reject) => {
-    signal.addEventListener("abort", () => reject(new DOMException("Readiness timed out", "TimeoutError")), {
-      once: true,
-    });
-  });
+  const timedOut = Promise.withResolvers<never>();
+  const onAbort = (): void => timedOut.reject(new DOMException("Readiness timed out", "TimeoutError"));
+  signal.addEventListener("abort", onAbort, { once: true });
   const check = async (): Promise<void> => {
-    await deps.checkDatabase(signal);
-    await deps.checkCache?.(signal);
+    // Each in an async function: one that throws at once would leave the other's failure to end the process.
+    await Promise.all([deps.checkDatabase, deps.checkCache].map(async (ask) => ask?.(signal)));
   };
   try {
-    await Promise.race([check(), timedOut]);
+    await Promise.race([check(), timedOut.promise]);
     return jsonResponse({ status: "ready" });
   } catch (err: unknown) {
     deps.logger.warn("readiness_failed", { errorName: err instanceof Error ? err.name : "UnknownError" });
@@ -111,6 +117,8 @@ export async function handleReadiness(deps: ServiceHealthDeps, timeoutMs = 2_000
       { error: { code: "UNAVAILABLE", message: "Dependency readiness check failed." } },
       { status: 503, sensitive: true },
     );
+  } finally {
+    signal.removeEventListener("abort", onAbort);
   }
 }
 

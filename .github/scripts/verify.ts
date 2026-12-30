@@ -53,6 +53,9 @@ function changedFiles(): { readonly fallbackFull: boolean; readonly files: strin
   };
 }
 
+// Folders that can hold another checkout of this repository, whose tests Vitest would run as well.
+const NESTED_CHECKOUTS = [".claude/**", ".local/**", ".worktrees/**"].flatMap((glob) => ["--exclude", glob]);
+
 // The directories of the repository's Go modules, leaving out test fixtures.
 const goModules = gitLines(["ls-files", "go.mod", "*/go.mod"])
   .lines.filter((file) => !file.includes("testdata/"))
@@ -314,15 +317,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
         name: "skills & agents unit tests",
         program: "./kits/typescript/coding-kit/node_modules/.bin/vitest",
         suite: true,
-        args: [
-          "run",
-          ...vitestCap,
-          "--exclude",
-          ".claude/**",
-          "--exclude",
-          ".local/**",
-          ".github/scripts/check-skills.test.ts",
-        ],
+        args: ["run", ...vitestCap, ...NESTED_CHECKOUTS, ".github/scripts/check-skills.test.ts"],
       },
     );
   }
@@ -341,10 +336,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
       args: [
         "run",
         ...vitestCap,
-        "--exclude",
-        ".claude/**",
-        "--exclude",
-        ".local/**",
+        ...NESTED_CHECKOUTS,
         ".github/scripts/verify.test.ts",
         ".github/scripts/locked-rules.test.ts",
       ],
@@ -363,8 +355,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
       args: [
         "run",
         ...vitestCap,
-        "--exclude",
-        ".claude/**",
+        ...NESTED_CHECKOUTS,
         "corpus/reports.test.ts",
         "invariants/cases.test.ts",
         "invariants/words.test.ts",
@@ -394,10 +385,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
       args: [
         "run",
         ...vitestCap,
-        "--exclude",
-        ".claude/**",
-        "--exclude",
-        ".local/**",
+        ...NESTED_CHECKOUTS,
         ".github/scripts/release-notes.test.ts",
         ".github/scripts/release-workflows.test.ts",
         ".github/scripts/smoke-tarball.test.ts",
@@ -452,10 +440,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
         args: [
           "run",
           ...vitestCap,
-          "--exclude",
-          ".claude/**",
-          "--exclude",
-          ".local/**",
+          ...NESTED_CHECKOUTS,
           // It fails until a project connects its database. scaffolds.test.ts runs it, as it is and connected.
           "--exclude",
           "**/db-posture.test.ts",
@@ -478,6 +463,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
           "kits/repo/verify/check-diff-integrity.test.ts",
           "kits/typescript/templates/evals/decoy-harness.test.ts",
           "kits/typescript/templates/dev/local.test.ts",
+          "kits/typescript/templates/native-modules",
           "kits/repo/claude/settings.test.ts",
           "kits/repo/githooks/hooks.test.ts",
         ],

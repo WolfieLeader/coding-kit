@@ -26,6 +26,7 @@ import {
 } from "../src/oxlint/index.ts";
 import { overrideReason } from "../src/oxlint/reason.ts";
 import type { ReasonedOverride } from "../src/oxlint/types.ts";
+import { testLinearPattern } from "../src/plugin/rules/import-boundaries.ts";
 import { stylelintConfig } from "../src/stylelint/index.ts";
 
 const NODE = { runtime: ["node"], style: "plain" } as const;
@@ -78,10 +79,9 @@ describe("what counts as a reason", () => {
     // Korean has spaces, and people leave them out.
     "타입오류입니다",
   ])("takes one in any language: %s", (reason) => {
-    const exceptions = [{ rule: "block-no-empty", files: ["a.css"], reason }];
     expect(override({ files: ["a.ts"], rules: { "no-eval": "off" }, reason })[overrideReason]).toBe(reason);
-    expect(() => stylelintConfig({ exceptions })).not.toThrow();
-    expect(() => htmlValidateConfig({ exceptions })).not.toThrow();
+    expect(() => stylelintConfig({ exceptions: [{ rule: "block-no-empty", files: ["a.css"], reason }] })).not.toThrow();
+    expect(() => htmlValidateConfig({ exceptions: [{ rule: "wcag/h37", files: ["a.html"], reason }] })).not.toThrow();
   });
 });
 
@@ -205,7 +205,10 @@ describe("oxlint override()", () => {
       rules: { "eslint/no-debugger": "off" },
       reason: "Scratch files are run manually under a debugger.",
     });
-    expect(defineCodingKitConfig({ ...NODE, overrides: [debuggerOff] }).overrides).toContainEqual(debuggerOff);
+    expect(defineCodingKitConfig({ ...NODE, overrides: [debuggerOff] }).overrides).toContainEqual({
+      files: ["scratch/**"],
+      rules: { "eslint/no-debugger": "off" },
+    });
   });
 });
 
@@ -265,7 +268,6 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
     expect(rules["coding-kit/env-only-in-config"]).toBe("error");
     expect(rules["coding-kit/drizzle-write-needs-where"]).toBe("error");
     expect(rules["coding-kit/no-raw-sql-sinks"]).toBe("error");
-    expect(rules["coding-kit/effect-pipe"]).toBe("error");
     expect(rules["coding-kit/effect-error-channel"]).toBe("error");
 
     const importsJson = JSON.stringify(rules["eslint/no-restricted-imports"]);
@@ -658,6 +660,77 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
     expect(start).not.toContain('"name":"next/router"');
   });
 
+  it("keeps the server rules of a framework that renders on a server, whatever runtime it names", () => {
+    for (const framework of ["tanstack-start", "nextjs"] as const) {
+      const config = defineCodingKitConfig({ runtime: ["browser"], style: "plain", framework });
+      for (const name of [
+        "env-only-in-config",
+        "no-raw-sql-sinks",
+        "no-sensitive-output",
+        "require-secure-cookie-flags",
+        "require-select-columns",
+        "drizzle-write-needs-where",
+      ]) {
+        expect(config.rules?.[`coding-kit/${name}`], `${framework} ${name}`).toBe("error");
+      }
+      expect(config.rules?.["coding-kit/require-fetch-deadline"]).toEqual(["error", { requireManualRedirect: true }]);
+      expect(config.overrides?.[0]?.rules?.["coding-kit/env-only-in-config"]).toBe("off");
+    }
+    const page = defineCodingKitConfig({ runtime: ["browser"], style: "plain", frontend: "react" });
+    expect(page.rules).not.toHaveProperty("coding-kit/env-only-in-config");
+  });
+
+  it("looks for a secret with a public prefix wherever code reaches a browser", () => {
+    const rule = "coding-kit/no-public-env-secret";
+    for (const options of [
+      { runtime: ["node", "browser"], framework: "astro" },
+      { runtime: ["node"], framework: "astro" },
+      { runtime: ["browser"] },
+      { runtime: ["browser"], kind: "library" },
+      { runtime: ["browser"], frontend: "react" },
+    ] as const) {
+      const config = defineCodingKitConfig({ style: "plain", ...options });
+      expect(config.rules?.[rule], JSON.stringify(options)).toBe("error");
+      expect(config.overrides?.[0]?.rules?.[rule], JSON.stringify(options)).toBe("off");
+    }
+    expect(defineCodingKitConfig({ runtime: ["node"], style: "plain" }).rules).not.toHaveProperty(rule);
+  });
+
+  it("keeps on what a kit rule leaves to Oxlint", () => {
+    for (const style of ["effect", "plain"] as const) {
+      const { rules = {} } = defineCodingKitConfig({ runtime: ["node"], style });
+      // `require-catch-binding` leaves an empty and an unread catch, and `no-json-parse-cast` a plain cast.
+      expect(rules["eslint/no-empty"]).toBe("error");
+      expect(rules["eslint/no-unused-vars"]).toEqual(["error", expect.objectContaining({ caughtErrors: "all" })]);
+      expect(rules["typescript/no-unsafe-assignment"]).toBe("error");
+      expect(rules["typescript/no-unsafe-return"]).toBe("error");
+      expect(rules["typescript/no-unsafe-type-assertion"]).toBe("error");
+    }
+  });
+
+  it("leaves a blanket disable to disable-needs-reason alone", () => {
+    const { rules = {} } = defineCodingKitConfig({ runtime: ["node"], style: "plain" });
+    expect(rules["coding-kit/disable-needs-reason"]).toBeDefined();
+    expect(rules["unicorn/no-abusive-eslint-disable"] ?? "off").toBe("off");
+  });
+
+  it("runs the Effect rules only where the project uses Effect", () => {
+    const names = ["effect-error-channel", "try-holds-only-io"];
+    const on = (style: "effect" | "plain"): string[] => {
+      const { rules = {} } = defineCodingKitConfig({ runtime: ["node"], style });
+      return names.filter((name) => rules[`coding-kit/${name}`] !== undefined);
+    };
+    expect(on("plain")).toEqual([]);
+    expect(on("effect")).toEqual(names);
+  });
+
+  it.each(["ioredis", "kafkajs", "nats", "winston"])("bans %s for a program on Bun as on Node", (name) => {
+    for (const runtime of ["node", "bun", "bun-compile"] as const) {
+      const { rules = {} } = defineCodingKitConfig({ runtime: [runtime], style: "plain" });
+      expect(JSON.stringify(rules["eslint/no-restricted-imports"]), runtime).toContain(`"name":"${name}"`);
+    }
+  });
+
   it("skips the files coding-kit zod-prebuild and effect-prebuild write in lint and format", () => {
     for (const pattern of ["**/*.zod.gen.js", "**/*.zod.gen.d.ts", "**/*.effect.gen.js", "**/*.effect.gen.d.ts"]) {
       expect(base.ignorePatterns).toContain(pattern);
@@ -800,6 +873,20 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
       expect(config.rules?.[rule]).toBe("error");
       const testOv = config.overrides?.find((ov) => JSON.stringify(ov.files) === JSON.stringify(TEST_FILES));
       expect(testOv?.rules?.[rule]).toBe("off");
+    }
+    expect(defineCodingKitConfig({ runtime: ["node"], style: "plain", kind: "service" }).rules?.[rule]).toBeUndefined();
+  });
+
+  it("turns on no-zoom-lock wherever a page can set its viewport, and not on a server", () => {
+    const rule = "coding-kit/no-zoom-lock";
+    for (const config of [
+      defineCodingKitConfig({ runtime: ["browser"], style: "plain" }),
+      defineCodingKitConfig({ runtime: ["browser"], style: "plain", frontend: "vue" }),
+      defineCodingKitConfig({ runtime: ["browser"], style: "effect", frontend: "effect-ui" }),
+      defineCodingKitConfig({ runtime: ["node"], style: "plain", framework: "astro" }),
+      defineCodingKitConfig({ runtime: ["node"], style: "plain", framework: "nextjs" }),
+    ]) {
+      expect(config.rules?.[rule]).toBe("error");
     }
     expect(defineCodingKitConfig({ runtime: ["node"], style: "plain", kind: "service" }).rules?.[rule]).toBeUndefined();
   });
@@ -950,7 +1037,32 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
     expect(purity.files).toEqual(["src/domain/**/*.ts"]);
     expect(purity.rules?.["eslint/no-restricted-imports"]).toBeDefined();
     expect(purity.rules?.["eslint/no-restricted-globals"]).toBeDefined();
-    expect(purity.rules?.["eslint/no-restricted-properties"]).toBeDefined();
+    const properties = JSON.stringify(purity.rules?.["eslint/no-restricted-properties"]);
+    for (const [object, property] of [
+      ["performance", "now"],
+      ["crypto", "randomUUID"],
+      ["crypto", "getRandomValues"],
+      ["Temporal", "Now"],
+      ["globalThis", "fetch"],
+      ["globalThis", "process"],
+      ["globalThis", "setTimeout"],
+      ["globalThis", "crypto"],
+      ["window", "fetch"],
+    ]) {
+      expect(properties, `${object}.${property}`).toContain(`"object":"${object}","property":"${property}"`);
+    }
+    expect(JSON.stringify(purity.rules?.["eslint/no-restricted-globals"])).toContain('"name":"Bun"');
+    const imports = purity.rules?.["eslint/no-restricted-imports"] as [string, { patterns: { regex: string }[] }];
+    const isBanned = (name: string): boolean => imports[1].patterns.some(({ regex }) => testLinearPattern(regex, name));
+    expect(["bun", "bun:sqlite", "cloudflare:workers", "node:fs", "bundle"].map(isBanned)).toEqual([
+      true,
+      true,
+      true,
+      true,
+      false,
+    ]);
+    const loose = domainPurity({ files: ["src/domain/**"], allowDate: true, allowMathRandom: true });
+    expect(JSON.stringify(loose.rules)).not.toMatch(/"now"|Temporal|crypto|"random"/);
 
     const boundaryOverrides = boundaries([
       {
@@ -970,6 +1082,17 @@ describe("oxlint stacks and defineCodingKitConfig()", () => {
   });
 });
 
+describe("domainPurity() in a config", () => {
+  it("bans the time of day through import-boundaries, unless allowDate is on", () => {
+    const written = (allowDate: boolean): string => {
+      const overrides = [domainPurity({ files: ["src/domain/**"], allowDate })];
+      return JSON.stringify(defineCodingKitConfig({ ...NODE, overrides }).rules?.["coding-kit/import-boundaries"]);
+    };
+    expect(written(false)).toContain('"banNow":true');
+    expect(written(true)).not.toContain("banNow");
+  });
+});
+
 describe("oxfmtConfig()", () => {
   it("provides strict default formatting settings", () => {
     expect(defaultOxfmtConfig).toEqual({
@@ -985,6 +1108,7 @@ describe("oxfmtConfig()", () => {
         "**/routeTree.gen.ts",
         "**/worker-configuration.d.ts",
         "**/next-env.d.ts",
+        "**/expo-env.d.ts",
       ],
     });
   });
@@ -1008,6 +1132,7 @@ describe("oxfmtConfig()", () => {
         "**/routeTree.gen.ts",
         "**/worker-configuration.d.ts",
         "**/next-env.d.ts",
+        "**/expo-env.d.ts",
         "dist/**",
         "src/routeTree.gen.ts",
       ],
@@ -1040,14 +1165,20 @@ describe("stylelintConfig()", () => {
     expect(config.rules?.["plugin/use-baseline"]).toEqual([true, { available: "newly" }]);
     expect(config.rules?.["property-layout-mappings"]).toBe("flow-relative");
     expect(config.rules?.["unit-layout-mappings"]).toBe("flow-relative");
-    expect(config.rules?.["value-keyword-layout-mappings"]).toBe("flow-relative");
+    expect(config.rules?.["value-keyword-layout-mappings"]).toEqual([
+      "flow-relative",
+      { ignoreProperties: ["resize"] },
+    ]);
     expect(config.rules?.["at-rule-no-unknown"]).toEqual([
       true,
       {
         ignoreAtRules: ["theme", "source", "utility", "variant", "custom-variant", "reference", "plugin", "config"],
       },
     ]);
-    expect(config.rules?.["at-rule-prelude-no-invalid"]).toEqual([true, { ignoreAtRules: ["media", "apply"] }]);
+    expect(config.rules?.["at-rule-prelude-no-invalid"]).toEqual([
+      true,
+      { ignoreAtRules: ["media", "apply", "import"] },
+    ]);
 
     const badMotion = await stylelint.lint({
       code: ".card { transition: all 200ms ease-out; }",
@@ -1185,6 +1316,8 @@ describe("src/tsconfig presets", () => {
     "react.json",
     "tanstack-start.json",
     "nextjs.json",
+    "vue.json",
+    "react-native.json",
     "library.json",
   ];
 
@@ -1204,11 +1337,23 @@ describe("src/tsconfig presets", () => {
       if (file === "bun.json") {
         expect(parsed.compilerOptions?.["types"]).toEqual(["bun"]);
       }
+      // `base.json` has no types, and a server component reads `process.env`.
+      if (file === "nextjs.json") {
+        expect(parsed.compilerOptions?.["types"]).toEqual(["node"]);
+      }
       if (file === "base.json") {
         expect(parsed.files).toBeUndefined();
         expect(parsed.compilerOptions?.["allowImportingTsExtensions"]).toBe(true);
       }
     }
+  });
+
+  it("keeps the settings of vue-tsc and of the Svelte content mapper through extends", () => {
+    const read = (file: string): unknown => JSON.parse(fs.readFileSync(path.join(tsconfigDir, file), "utf8"));
+    // Without it, vue-tsc lets a misspelled component, prop or event in a template pass.
+    expect(read("vue.json")).toMatchObject({ vueCompilerOptions: { strictTemplates: true } });
+    // With it, `tsrs --runExternalCode` checks .svelte files too.
+    expect(read("svelte.json")).toMatchObject({ contentMappers: [{ package: "@sveltejs/ts-content-mapper" }] });
   });
 
   it("typechecks consumer files even without explicit include and supports opt-in local-time.json under tsrs", () => {

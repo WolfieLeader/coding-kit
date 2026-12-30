@@ -33,4 +33,4 @@ app.get(
 
 ## Details
 
-Block WebSocket upgrades (`ws`, Bun `server.upgrade`, Hono `upgradeWebSocket`, Workers `WebSocketPair`) in a file that never checks `Origin`, `ws` servers without `maxPayload` (100 MiB default) or a ping heartbeat, a `verifyClient` that accepts everyone, and Durable Object sockets kept in `this.*` collections that hibernation empties.
+Block WebSocket upgrades (`ws`, Bun `server.upgrade`, Hono `upgradeWebSocket`, Workers `WebSocketPair`) in a file that never compares `Origin` with anything (a log line is no check), `ws` servers without `maxPayload` (100 MiB default) or a ping heartbeat, a `verifyClient` that accepts everyone, and Durable Object sockets kept in `this.*` collections that hibernation empties.

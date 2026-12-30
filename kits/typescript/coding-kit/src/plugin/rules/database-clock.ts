@@ -1,4 +1,5 @@
 import {
+  closest,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
@@ -16,16 +17,28 @@ const TX_START_CLOCK_SQL =
   /\b(?:now\s*\(\s*\)|transaction_timestamp\s*\(\s*\)|statement_timestamp\s*\(\s*\)|current_timestamp\b|localtimestamp\b)/i;
 const PREDICATE_SQL = /(?:<>|!=|<=|>=|[<>]|(?<!=)=(?!=)|\b(?:SELECT|BETWEEN|IS|IN|LIKE|AND|OR|NOT)\b)/i;
 
-/** `updated_at` for `timestamp("updated_at", { withTimezone: true }).notNull()`, the column that a chain builds. */
-function builtColumn(node: AstNode | null | undefined): string | undefined {
+/** The name that a chain gives its column: `updated_at` for `timestamp("updated_at", { withTimezone: true }).notNull()`. */
+function givenName(node: AstNode | null | undefined): string | undefined {
   const call = unwrapExpression(node);
   if (call?.type !== "CallExpression") return undefined;
   const callee = unwrapExpression(call.callee);
   return (
-    (callee?.type === "MemberExpression" ? builtColumn(callee.object) : undefined) ??
-    getStringValue(call.arguments?.[0])
+    (callee?.type === "MemberExpression" ? givenName(callee.object) : undefined) ?? getStringValue(call.arguments?.[0])
   );
 }
+
+/** The column that a chain builds, by the name in it, or by its key: `updatedAt: timestamp().notNull()`. */
+function builtColumn(call: AstNode): string | undefined {
+  const given = givenName(call);
+  if (given !== undefined) return given;
+  const holder = closest(call, ({ type }) => type !== "CallExpression" && type !== "MemberExpression");
+  return holder?.type === "Property" ? getPropertyName(holder.key, Boolean(holder.computed)) : undefined;
+}
+
+/** The same moment, written another way. */
+const KEEPS_TIME = /^(?:getTime|to(?:ISOString|Instant|JSON|PlainDateTime|String|ZonedDateTimeISO)|valueOf)$/;
+/** `updatedAt` and `updated_at`. */
+const TIME_COLUMN = /(?:At|_at)$/;
 
 interface DatabaseClockOptions {
   readonly columnSuffix?: string;
@@ -34,13 +47,19 @@ interface DatabaseClockOptions {
   readonly sqlTags?: readonly string[];
 }
 
-function isNewDateZeroArgs(rawNode: AstNode | null | undefined): boolean {
+/** `new Date()`, `Date.now()` and `Temporal.Now.instant()`, also as text or a number: `new Date().toISOString()`. */
+function isAppClock(rawNode: AstNode | null | undefined): boolean {
   const node = unwrapExpression(rawNode);
-  return (
-    node?.type === "NewExpression" &&
-    getIdentifierName(unwrapExpression(node.callee)) === "Date" &&
-    (node.arguments?.length ?? 0) === 0
-  );
+  const callee = unwrapExpression(node?.callee);
+  if (node?.type === "NewExpression") {
+    const [given] = node.arguments ?? [];
+    return getIdentifierName(callee) === "Date" && (given === undefined || isAppClock(given));
+  }
+  if (node?.type !== "CallExpression" || callee?.type !== "MemberExpression") return false;
+  const owner = unwrapExpression(callee.object);
+  if (getMemberPropertyName(callee) === "now") return getIdentifierName(owner) === "Date";
+  const isTemporal = getMemberPropertyName(owner) === "Now" && getIdentifierName(owner?.object) === "Temporal";
+  return isTemporal || (KEEPS_TIME.test(getMemberPropertyName(callee) ?? "") && isAppClock(owner));
 }
 
 function isTxStartClockTemplate(rawNode: AstNode | null | undefined, sqlTags: ReadonlySet<string>): boolean {
@@ -118,11 +137,11 @@ export const databaseClock: RuleModule = {
     },
     messages: {
       appClock:
-        "Column `{{column}}` uses app-server `new Date()`, which can skew against database lock order. Read time from {{clock}} instead.",
+        "Column `{{column}}` gets the time of the app server, which can skew against database lock order. Read time from {{clock}} instead.",
       txStartClock:
         "Transaction-start SQL clocks (`now()`, `CURRENT_TIMESTAMP`, `transaction_timestamp()`) freeze before row locks are acquired. Read `clock_timestamp()` once after locks.",
       nonCreationDefaultNow:
-        "`.defaultNow()` on `{{column}}` uses transaction-start time; restrict `.defaultNow()` to creation columns ({{allowed}}) or set timestamps explicitly from the DB clock.",
+        "The default of `{{column}}` is transaction-start time; restrict `.defaultNow()` to creation columns ({{allowed}}) or set timestamps explicitly from the DB clock.",
     },
     schema: [
       {
@@ -139,7 +158,9 @@ export const databaseClock: RuleModule = {
   },
   create(context) {
     const options = (context.options?.[0] ?? {}) as DatabaseClockOptions;
-    const suffix = options.columnSuffix ?? "At";
+    const { columnSuffix } = options;
+    const isTimeColumn = (key: string): boolean =>
+      columnSuffix === undefined ? TIME_COLUMN.test(key) : key.endsWith(columnSuffix);
     const clock = options.clockIdentifier ?? "the database clock";
     const allowedDefaults = new Set<string>(options.allowDefaultNowColumns ?? ["created_at", "createdAt"]);
     const sqlTags = new Set<string>(options.sqlTags ?? ["sql"]);
@@ -150,11 +171,11 @@ export const databaseClock: RuleModule = {
       for (const prop of row.properties ?? []) {
         if (prop.type !== "Property") continue;
         const key = getPropertyName(prop.key, Boolean(prop.computed));
-        if (key === undefined || !key.endsWith(suffix)) continue;
+        if (key === undefined || !isTimeColumn(key)) continue;
         const val = isAstNode(prop.value) ? resolveConstExpr(prop.value, context) : undefined;
         for (const branch of unwrapBranchValues(val).map((part) => resolveConstExpr(part, context) ?? part)) {
           if (reported.has(branch)) continue;
-          if (isNewDateZeroArgs(branch)) {
+          if (isAppClock(branch)) {
             reported.add(branch);
             context.report({ node: branch, messageId: "appClock", data: { column: key, clock } });
           } else if (isTxStartClockTemplate(branch, sqlTags)) {
@@ -169,8 +190,11 @@ export const databaseClock: RuleModule = {
       CallExpression(node) {
         for (const row of writtenRows(node, context)) checkRow(row);
         const callee = unwrapExpression(node.callee);
-        if (callee?.type !== "MemberExpression" || getMemberPropertyName(callee) !== "defaultNow") return;
-        const colName = builtColumn(callee.object);
+        const method = getMemberPropertyName(callee);
+        // `.defaultNow()`, and `.default(sql`now()`)`, which is the same.
+        const isNow = method === "default" && isTxStartClockTemplate(node.arguments?.[0], sqlTags);
+        if (method !== "defaultNow" && !isNow) return;
+        const colName = builtColumn(node);
         if (colName !== undefined && !allowedDefaults.has(colName)) {
           context.report({
             node,

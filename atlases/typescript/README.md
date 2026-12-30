@@ -40,6 +40,9 @@ How open-source TypeScript projects and companies type-check, lint, format and t
 | [schema-libraries.md](schema-libraries.md) | Valibot, ArkType and TypeBox beyond the trial in data-and-validation.md: cadence, package names, unknown keys, coercion, error contents, eval and precompile, extra speed and bundle rows, framework adapters, maintainer quotes. Dated 2026-12-20. |
 | [nextjs.md](nextjs.md) | Next.js 16.5: versions and support, what changed in 16, runtimes, the server and client boundary in Next's words, 73 advisories from 2025 and 2026, and the ESLint and Oxlint Next rules. Dated 2026-12-20. |
 | [astro.md](astro.md) | Astro 7.5: versions and support, what changed in 6 and 7, islands, zod-only Actions and collections, `astro:env`, runtimes, Oxlint on `.astro` files (run), TypeScript 7 support, and 43 advisories from 2025 and 2026. Dated 2026-12-20. |
+| [vue-nuxt.md](vue-nuxt.md) | Vue 3.5 and Nuxt 4.7: versions, state shared on the server, runtime config, what `navigateTo` needs, cached and validated server routes, `vue-tsc` with TypeScript 7, Oxlint on `.vue` files (run), and the advisories. Dated 2026-12-30. |
+| [svelte-sveltekit.md](svelte-sveltekit.md) | Svelte 5.63 and SvelteKit 3.7: versions, runes and what they replace, configuration and environment variables in 3, server-only code, redirects, CSRF, type checking through content mappers, Oxlint on `.svelte` files (run), and the advisories. Dated 2026-12-30. |
+| [expo-react-native.md](expo-react-native.md) | Expo SDK 58 and React Native 0.89: versions, runtime globals, the Expo Modules API, Nitro and Turbo Modules side by side, and the documented security, crash and performance footguns. Dated 2026-12-30. |
 
 ## Method
 

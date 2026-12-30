@@ -13,14 +13,16 @@ A dropped error is a failure that nobody hears about. A comment that says why pa
 ```ts
 try {
   save(order);
-} catch {}
+} catch {
+  showSaved();
+}
 ```
 
 ```ts
 try {
   save(order);
 } catch (error) {
-  return null;
+  void error;
 }
 ```
 
@@ -46,4 +48,6 @@ function parseUrl(text: string) {
 
 ## Details
 
-Refuse a `catch` that drops the error without a word. A comment that says why passes, and so does a `try` around one question (is this JSON, a URL, a file?) that answers no, or a `catch` that gives another answer than the `try`. `return next()` is not one: it lets everyone in when the check breaks. In an app, telling the visitor is an answer only when the text names the cause: "Invalid JSON", and not "Something went wrong".
+Refuse a `catch` that does something and leaves the error out: one with no binding, or with only `void error`. Oxlint reports the rest, an empty block with `no-empty` and a binding that nothing reads with `no-unused-vars`. That one skips `.vue`, `.svelte` and `.astro` files, so there this rule reports it.
+
+A comment that says why passes, and so does a `try` around one question (is this JSON, a URL, a file?) that answers no, or a `catch` that gives another answer than the `try`. `return next()` is not one: it lets everyone in when the check breaks. In an app, telling the visitor is an answer only when the text names the cause: "Invalid JSON", and not "Something went wrong".

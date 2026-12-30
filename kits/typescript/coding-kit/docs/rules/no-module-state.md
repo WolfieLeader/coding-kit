@@ -2,7 +2,7 @@
 
 Don't keep one request's data where the next request finds it.
 
-**Severity:** 🟠 High · **Stack:** Core TypeScript, TanStack, Drizzle · **Runs:** Prod only
+**Severity:** 🟠 High · **Stack:** Core TypeScript, TanStack, Drizzle, Vue & Nuxt, Svelte & SvelteKit · **Runs:** Prod only
 
 ## Why
 
@@ -61,7 +61,9 @@ The kit sets `socketClients` for `cloudflare-workers`, where a socket belongs to
 
 ## Details
 
-Refuse server state at module scope that one request leaves for the next: a variable, an object, a map or a `globalThis` property that keeps a caller's data, a collection that gains an entry per caller and loses none, and a shared TanStack `QueryClient`. On `cloudflare-workers`, also Postgres, MySQL and Redis clients made there.
+Refuse server state at module scope that one request leaves for the next: a variable, an object, a map or a `globalThis` property that keeps a caller's data, a collection that gains an entry per caller and loses none, and a shared TanStack `QueryClient`. On `cloudflare-workers`, also Postgres, MySQL, Redis and Valkey clients and a `connect()` of `cloudflare:sockets` made there, `export default createPool(url)` too.
+
+A `DrizzlePostgresClient.layer(…)`, or a `PgClient.layer(…)` of `@effect/sql-pg`, at module scope opens nothing, and passes. `ManagedRuntime.make(…)` with it there keeps the client that the first request made, and is reported.
 
 An entry belongs to a caller when its key or its value is named for one (`userId`, `member`, `order.user`). The name of a field or a type says nothing: `{ handler, auth: true }` is a route. Code that only reads the collection, such as `return seen`, `[...seen]` or `c.json(seen)`, doesn't bound it. An empty object is a collection too: `seen[userId] = true` adds to `const seen = {}`. A ring buffer (`ring[slot % 8] = user`) never grows, and passes. The rule says nothing when the file looks at its size, takes entries out (`seen.delete(id)`, `delete seen[id]`), or hands the collection to another function, which may.
 
@@ -74,3 +76,5 @@ An entry belongs to a caller when its key or its value is named for one (`userId
   "allowedGlobalWrites": ["__registry"]
 }
 ```
+
+The script of a `.vue` or `.svelte` file passes: it runs for each component. State in a `.svelte.ts` file is checked. For a `ref` at the top of a Nuxt file, see [`nuxt-security`](nuxt-security.md).

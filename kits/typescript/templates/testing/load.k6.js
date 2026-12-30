@@ -2,10 +2,13 @@ import { check } from "k6";
 // Copy-and-adapt k6 load, latency-SLO, and rate-limit smoke script.
 // Run: BASE_URL=http://127.0.0.1:8787 READ_PATH=/api/items k6 run kits/typescript/templates/testing/load.k6.js
 import http from "k6/http";
+import { Counter } from "k6/metrics";
 
 const BASE_URL = __ENV.BASE_URL || "http://127.0.0.1:8787";
 // A route that reads the database. /healthz asks nothing, so it stays fast while requests queue for a connection.
 const READ_PATH = __ENV.READ_PATH || "/api/items";
+
+const rateLimited = new Counter("rate_limited_responses");
 
 export const options = {
   scenarios: {
@@ -32,6 +35,8 @@ export const options = {
     "dropped_iterations{scenario:steady_read}": ["count==0"],
     "http_req_failed{scenario:steady_read}": ["rate<0.01"],
     "http_req_failed{scenario:abuse_burst}": ["rate<0.01"],
+    // The burst is there to meet the rate limit. With 401 alone, nothing limits the guesses at a password.
+    rate_limited_responses: ["count>0"],
     "http_req_duration{scenario:steady_read}": ["p(95)<200", "p(99)<500"],
   },
 };
@@ -55,6 +60,7 @@ export function abuseBurst() {
       timeout: "5s",
     },
   );
+  if (res.status === 429) rateLimited.add(1);
   // Expect either clean 401 rejection or 429 rate-limit — never a 5xx server crash.
   check(res, {
     "auth endpoint rejects cleanly (401 or 429)": (r) => r.status === 401 || r.status === 429,

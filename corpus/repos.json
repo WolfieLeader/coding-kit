@@ -116,6 +116,34 @@
       }
     },
     {
+      "repo": "directus-labs/agency-os",
+      "sha": "9201dd07dd61b4e79a58c42865af2db94a8e45f2",
+      "files": 235,
+      "config": {
+        "runtime": ["node"],
+        "style": "plain",
+        "packages": {
+          "nuxt": {
+            "runtime": ["node", "browser"],
+            "framework": "nuxt"
+          }
+        },
+        "rules": {
+          "coding-kit/no-query-in-loop": "error"
+        },
+        "paths": {
+          "tests": [
+            "**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+            "**/__tests__/**",
+            "**/tests/**",
+            "**/test/**"
+          ],
+          "scripts": ["directus/run-scripts/**", "nuxt/modules/**/index.ts"],
+          "config": ["**/nuxt.config.ts"]
+        }
+      }
+    },
+    {
       "repo": "documenso/documenso",
       "sha": "9ffe6f6dddc080e511b3dfac22e9de7f7d1f28b5",
       "files": 2513,
@@ -251,6 +279,28 @@
             "**/test/**"
           ],
           "scripts": ["www/generate.ts"]
+        }
+      }
+    },
+    {
+      "repo": "scosman/CMSaasStarter",
+      "sha": "2e61406c0764585031b40e657ebebf50187c8429",
+      "files": 76,
+      "config": {
+        "runtime": ["node", "browser"],
+        "style": "plain",
+        "framework": "sveltekit",
+        "rules": {
+          "coding-kit/no-query-in-loop": "error"
+        },
+        "paths": {
+          "tests": [
+            "**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+            "**/__tests__/**",
+            "**/tests/**",
+            "**/test/**"
+          ],
+          "scripts": ["src/lib/build_index.ts", "vite.config.ts"]
         }
       }
     }

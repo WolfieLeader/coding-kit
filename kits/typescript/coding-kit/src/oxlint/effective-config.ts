@@ -1,5 +1,8 @@
 import { posix } from "node:path";
 
+import { DEFAULT_LOCKED_RULES } from "../plugin/rules/disable-needs-reason.ts";
+import { DEFAULT_SENSITIVE_WORDS } from "../plugin/rules/no-sensitive-output.ts";
+import { layerSpecs } from "./layers.ts";
 import { normalizeMeaningfulReason } from "./reason.ts";
 import { canonicalizeOxlintRuleName } from "./rule-names.ts";
 import type { CodingKitExceptionRecord } from "./types.ts";
@@ -29,9 +32,38 @@ export const LOCKED_KIT_RULES: readonly string[] = [
   "coding-kit/require-select-columns",
   "coding-kit/no-json-parse-cast",
   "coding-kit/no-dynamic-regexp",
+  "coding-kit/no-code-from-input",
+  "coding-kit/no-raw-html-answer",
+  "coding-kit/no-proto-merge",
+  "coding-kit/no-dropped-check",
+  "coding-kit/no-host-header-link",
+  "coding-kit/no-plain-http",
+  "coding-kit/no-public-cache-with-cookie",
+  "coding-kit/no-public-env-secret",
+  "coding-kit/no-token-in-web-storage",
+  "coding-kit/require-origin-check",
+  "coding-kit/require-token-checks",
 ];
 
 const LOCKED_SET = new Set<string>(LOCKED_KIT_RULES);
+
+/**
+ * The rules that carry `boundaries()`, `domainPurity()` and the kit's bans on imports, globals and properties. A config
+ * can turn one off for named files and with a reason, and never for a whole source tree.
+ */
+const BOUNDARY_RULES: ReadonlySet<string> = new Set([
+  "eslint/no-restricted-imports",
+  "eslint/no-restricted-globals",
+  "eslint/no-restricted-properties",
+  "coding-kit/no-restricted-import-names",
+  "coding-kit/import-boundaries",
+]);
+
+/** An override replaces a rule's options, so each of these lists has to hold what the root's holds. */
+const BOUNDARY_LISTS: readonly (readonly [rule: string, key: string])[] = [
+  ["coding-kit/import-boundaries", "policies"],
+  ["coding-kit/no-restricted-import-names", "paths"],
+];
 
 /** Subset of `LOCKED_KIT_RULES` that is always enabled at root level by the `base` layer. */
 export const BASE_LOCKED_KIT_RULES: readonly string[] = [
@@ -94,6 +126,10 @@ const BUILTIN_TEST_LIFTED_RULES = new Set<string>([
   "coding-kit/require-server-input-validation",
   "coding-kit/nextjs-security",
   "coding-kit/astro-security",
+  "coding-kit/nuxt-security",
+  "coding-kit/sveltekit-security",
+  "coding-kit/react-native-security",
+  "coding-kit/react-native-footguns",
   "coding-kit/design-system-footguns",
   "coding-kit/require-image-dimensions",
   "coding-kit/no-public-env-secret",
@@ -101,7 +137,6 @@ const BUILTIN_TEST_LIFTED_RULES = new Set<string>([
   "coding-kit/no-raw-html-sinks",
   "coding-kit/no-json-parse-cast",
   "coding-kit/safe-redirect",
-  "coding-kit/effect-pipe",
   "coding-kit/effect-error-channel",
   "coding-kit/no-code-from-input",
   "coding-kit/no-dropped-check",
@@ -253,7 +288,7 @@ export function isCatchAllSourceGlob(glob: string): boolean {
   return false;
 }
 
-/** https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/loader/partial_loader/mod.rs#L20-L25 */
+/** https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/loader/partial_loader/mod.rs#L20-L25 */
 const LINTED_EXTENSIONS = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "vue", "astro", "svelte"];
 
 /** Whether an ignore pattern can match a file that Oxlint lints: `**\/*.md` can't. */
@@ -264,19 +299,69 @@ function matchesLintedFile(glob: string): boolean {
   });
 }
 
+/** Folders of what a person or CI runs, tests, and generated or copied code: none of it serves people. */
+const TOOL_FOLDER =
+  /^(?:\..+|scripts?|bench(?:marks?)?|examples?|tools?|tooling|dev|demos?|sandbox|playground|codegen|seeds?|migrations?|docs?|tests?|__\w+__|e2e(?:[-_]tests?)?|playwright|tear|test-utils|fixtures|mocks|generated|gen|dist|build|out|coverage|vendor|third_party|drizzle|prisma|supabase)$/;
+
+/** Files of a package: a glob that holds two of a row holds most of the package's code. */
+const PACKAGE_SAMPLES = [
+  ["src/index", "src/routes/auth", "src/core/db/client"],
+  ["app/nav", "app/orders/table"],
+  ["pages/nav", "pages/orders/table"],
+];
+
 /**
- * Whether a glob holds most of the code of a package, whatever its name: `apps/backend/**` or `services/*\/src/**`. The
- * package can stand at any depth, so `apps/**\/backend/**` is one too.
+ * Whether a glob holds most of the code of a package, whatever its name: `apps/backend/**`, `services/*\/src/**`, or
+ * `backend/**` at the root. The package can stand at any depth, so `apps/**\/backend/**` is one too.
  */
 function isWholePackageGlob(glob: string): boolean {
   return expandSimpleBraces(glob.trim().replace(/^\.\//, "")).some((variant) => {
-    const inside = /^(?:apps|packages|services|\*)\/(?:\*\*\/)?[^/]+\/(.+)$/.exec(variant)?.[1];
-    if (inside === undefined) return false;
-    return LINTED_EXTENSIONS.some((extension) => {
-      const files = ["src/index", "src/routes/auth", "src/core/db/client"].map((file) => `${file}.${extension}`);
-      return files.filter((file) => posix.matchesGlob(file, inside)).length >= 2;
-    });
+    const [folder = "", ...rest] = variant.split("/");
+    const isPackage = !/^(?:src|app|lib)$/.test(folder) && !TOOL_FOLDER.test(folder);
+    const insides = [
+      /^(?:apps|packages|services|\*)\/(?:\*\*\/)?[^/]+\/(.+)$/.exec(variant)?.[1],
+      isPackage ? rest.join("/") : undefined,
+    ];
+    return LINTED_EXTENSIONS.some((extension) =>
+      PACKAGE_SAMPLES.some((files) =>
+        insides.some(
+          (inside) =>
+            inside !== undefined &&
+            files.filter((file) => posix.matchesGlob(`${file}.${extension}`, inside)).length >= 2,
+        ),
+      ),
+    );
   });
+}
+
+/** They have a `TOOL_FOLDER`'s name, and `apps/docs` is still a site that serves people. */
+const SERVED_FOLDER = /^(?:docs?|demos?|dev|sandbox|playground)$/;
+
+/** Whether `packages/scripts/**` names its scripts. `apps/backend/**` in `paths.scripts` only frees a program of rules. */
+function isScriptPackageGlob(glob: string): boolean {
+  return expandSimpleBraces(glob.trim().replace(/^\.\//, "")).every((variant) =>
+    variant.split("/").some((folder) => TOOL_FOLDER.test(folder) && !SERVED_FOLDER.test(folder)),
+  );
+}
+
+/** A package of the workspace, or a program at the root. `legacy/**` and `public/**` can be anything. */
+const PROGRAM_PATH = /^(?:apps|packages|services|\*|api|backend|client|frontend|server|web|workers?)\//;
+/** Other names of the folder that holds the packages. */
+const PACKAGES_FOLDER = /^(?:libs|modules)\//;
+
+/** Whether an ignore pattern leaves out a program or a library, and not what a tool wrote or a test. */
+function ignoresWholePackage(pattern: string): boolean {
+  // In a `.gitignore`, `apps/backend` is the folder and all that is in it.
+  // `**/backend/**` leaves it out at the root and in each folder.
+  const path = pattern
+    .replace(/^\.?\//, "")
+    .replace(/^\*\*\//, "")
+    .replace(PACKAGES_FOLDER, "packages/");
+  const folder = `${path.replace(/\/\*\*$/, "").replace(/(?<!\/)\/+$/, "")}/`;
+  return [path, `${folder}**`].some(
+    (glob) =>
+      PROGRAM_PATH.test(folder) && isWholePackageGlob(glob) && !isScriptPackageGlob(glob) && !isSafeTestFileGlob(glob),
+  );
 }
 
 // Explicit test-only globs: `*.test.*` files and `__mocks__/**`, `__tests__/**`, `tests/**` or `test/**` folders under any
@@ -335,7 +420,7 @@ function extractKitSettings(printedConfig: Record<string, unknown>): {
       invalidReasonCount += 1;
       continue;
     }
-    result.push({ files, rules, reason: normalizedReason });
+    result.push({ files, rules, reason: normalizedReason, isBan: rec["isBan"] === true });
   }
   return { managed, exceptions: result, invalidReasonCount, packageLifts, scripts };
 }
@@ -346,6 +431,23 @@ function sameStringList(a: readonly string[], b: readonly string[]): boolean {
     if (a[i] !== b[i]) return false;
   }
   return true;
+}
+
+/** `lockedRules: ["my/rule"]` replaces the built-in list, so whatever it leaves out is off. */
+function checkReplacedList(
+  location: string,
+  ruleName: string,
+  option: string,
+  options: Record<string, unknown>,
+  builtIn: Iterable<string>,
+  violations: string[],
+): void {
+  if (!Array.isArray(options[option])) return;
+  const given = new Set(asStringArray(options[option]));
+  const missing = [...builtIn].filter((item) => !given.has(item));
+  if (missing.length === 0) return;
+  const what = given.size === 0 ? "[]" : `[…]\` without ${missing.join(", ")}`;
+  violations.push(`${location} weakens '${ruleName}' by setting \`${option}: ${what}${given.size === 0 ? "`" : ""}.`);
 }
 
 function checkSecurityRuleOptions(
@@ -370,19 +472,9 @@ function checkSecurityRuleOptions(
   }
 
   if (ruleName === "coding-kit/no-sensitive-output") {
-    const words = opt["sensitiveWords"];
-    if (Array.isArray(words) && words.length === 0) {
-      violations.push(`${location} weakens '${ruleName}' by setting \`sensitiveWords: []\`.`);
-    }
+    checkReplacedList(location, ruleName, "sensitiveWords", opt, DEFAULT_SENSITIVE_WORDS, violations);
   } else if (ruleName === "coding-kit/disable-needs-reason") {
-    const minLen = opt["minReasonLength"];
-    if (typeof minLen === "number" && minLen < 10) {
-      violations.push(`${location} weakens '${ruleName}' by setting \`minReasonLength\` below 10 (${String(minLen)}).`);
-    }
-    const locked = opt["lockedRules"];
-    if (Array.isArray(locked) && locked.length === 0) {
-      violations.push(`${location} weakens '${ruleName}' by setting \`lockedRules: []\`.`);
-    }
+    checkReplacedList(location, ruleName, "lockedRules", opt, DEFAULT_LOCKED_RULES, violations);
   } else if (ruleName === "coding-kit/no-plain-secret-compare") {
     const allowLiterals = asStringArray(opt["allowLiterals"]);
     if (allowLiterals.length > 0 && isRoot) {
@@ -439,11 +531,49 @@ function checkEffectiveJsPlugins(
   }
 }
 
-function checkEffectiveIgnorePatterns(root: Record<string, unknown>, violations: string[]): void {
-  const rawIgnores = root["ignorePatterns"];
-  if (!Array.isArray(rawIgnores)) return;
-  for (const pattern of rawIgnores) {
-    if (typeof pattern === "string" && isCatchAllSourceGlob(pattern) && matchesLintedFile(pattern)) {
+/** How the reason of an ignore pattern names its rules. */
+const EVERY_RULE = canonicalizeOxlintRuleName("*");
+
+/** The files that the kit leaves out itself: `apps/web/next-env.d.ts` for Next.js in `apps/web`. */
+const KIT_IGNORES = ["**/node_modules/**", ...Object.values(layerSpecs).flatMap(({ generated }) => generated ?? [])];
+
+/** An ignore pattern reads as a line of a `.gitignore`: `src/core` leaves out the folder, and `core` each one by that name. */
+function isIgnoredBy(path: string, pattern: string): boolean {
+  const glob = pattern.replace(/^\.?\//, "").replace(/(?<!\/)\/+$/, "");
+  const anywhere = pattern.includes("/") ? glob : `**/${glob}`;
+  return posix.matchesGlob(path, anywhere) || posix.matchesGlob(path, `${anywhere}/**`);
+}
+
+function checkEffectiveIgnorePatterns(
+  root: Record<string, unknown>,
+  exceptions: readonly CodingKitExceptionRecord[],
+  violations: string[],
+): void {
+  // `!src/routes/**` leaves nothing out.
+  const patterns = asStringArray(root["ignorePatterns"]).filter((pattern) => !pattern.startsWith("!"));
+  const linted = patterns.filter((pattern) => matchesLintedFile(pattern));
+  const reasoned = new Set(exceptions.filter(({ rules }) => rules.includes(EVERY_RULE)).flatMap(({ files }) => files));
+  const narrow = linted.filter((pattern) => !isCatchAllSourceGlob(pattern));
+  const skipped = SAMPLE_PROD_PATHS.filter((path) => narrow.some((pattern) => isIgnoredBy(path, pattern)));
+  if (skipped.length >= 2) {
+    violations.push(
+      `Effective Oxlint \`ignorePatterns\` together skip production code, such as ${skipped.join(" and ")}. Leave out only what a tool generates.`,
+    );
+  }
+  for (const pattern of narrow) {
+    if (ignoresWholePackage(pattern)) {
+      violations.push(
+        `Effective Oxlint \`ignorePatterns\` contains '${pattern}', which leaves out a whole package. Name the folder in it that a tool generates, such as \`packages/api/src/generated/**\`.`,
+      );
+      continue;
+    }
+    if (reasoned.has(pattern) || KIT_IGNORES.some((own) => pattern === own || pattern.endsWith(`/${own}`))) continue;
+    violations.push(
+      `Effective Oxlint \`ignorePatterns\` contains '${pattern}' without a declared reason. Use \`ignorePatterns: [{ files, reason }]\` of defineCodingKitConfig().`,
+    );
+  }
+  for (const pattern of linted) {
+    if (isCatchAllSourceGlob(pattern)) {
       violations.push(
         `Effective Oxlint \`ignorePatterns\` contains broad source-excluding pattern '${pattern}', which silently skips linting production code.`,
       );
@@ -470,6 +600,16 @@ function extractRestrictedImportPathNames(ruleValue: unknown): Set<string> {
   return names;
 }
 
+/** How many entries of the root's `paths` or `policies` an override of the same rule leaves out. */
+export function droppedEntries(root: unknown, override: unknown, key: string): number {
+  const entries = (value: unknown): readonly string[] => {
+    const list = Array.isArray(value) ? asRecord(value[1])?.[key] : undefined;
+    return Array.isArray(list) ? list.map((entry) => JSON.stringify(entry)) : [];
+  };
+  const kept = new Set(entries(override));
+  return entries(root).filter((entry) => !kept.has(entry)).length;
+}
+
 /** `allowLiterals` lets one text of a secret pass, so it needs a reason, and never holds for a whole source tree. */
 function checkAllowLiterals(where: string, value: unknown, hasReason: boolean, files: readonly string[]): string[] {
   const rule = "coding-kit/no-plain-secret-compare";
@@ -486,6 +626,117 @@ function checkAllowLiterals(where: string, value: unknown, hasReason: boolean, f
   return violations;
 }
 
+/** An override replaces a rule's options, so a shorter list of bans opens what the root closes. */
+function checkReplacedBans(
+  where: string,
+  rules: Record<string, unknown>,
+  rootRules: Record<string, unknown> | undefined,
+  lifted: ReadonlySet<string> | undefined,
+  hasException: (rule: string) => boolean,
+): string[] {
+  const violations: string[] = [];
+  const rootPaths = extractRestrictedImportPathNames(rootRules?.["eslint/no-restricted-imports"]);
+  if (rootPaths.size > 0 && "eslint/no-restricted-imports" in rules) {
+    const ovImportRule = rules["eslint/no-restricted-imports"];
+    if (isRuleEnabledError(ovImportRule)) {
+      const ovPaths = extractRestrictedImportPathNames(ovImportRule);
+      const missingPaths = [...rootPaths].filter((p) => !ovPaths.has(p) && lifted?.has(p) !== true);
+      if (missingPaths.length > 0 && !hasException("eslint/no-restricted-imports")) {
+        violations.push(
+          `${where} replaces 'eslint/no-restricted-imports' without preserving ${String(missingPaths.length)} root restricted import path(s) (e.g. '${missingPaths[0] ?? ""}'). Use boundaries(), coreOnlyImports(), or domainPurity() for additive restrictions.`,
+        );
+      }
+    }
+  }
+
+  for (const [rule, key] of BOUNDARY_LISTS) {
+    if (!isRuleEnabledError(rules[rule]) || lifted?.has(rule) === true || hasException(rule)) continue;
+    const dropped = droppedEntries(rootRules?.[rule], rules[rule], key);
+    if (dropped === 0) continue;
+    violations.push(
+      `${where} replaces '${rule}' without ${String(dropped)} of the root's \`${key}\`. Use boundaries() or domainPurity(), which add to them.`,
+    );
+  }
+  return violations;
+}
+
+/** How many entries of a list such as `["error", { name: "fetch" }]` another one leaves out. */
+function droppedBans(own: unknown, override: unknown): number {
+  const entries = (value: unknown): readonly string[] =>
+    Array.isArray(value) ? value.slice(1).map((entry) => JSON.stringify(entry)) : [];
+  const kept = new Set(entries(override));
+  return entries(own).filter((entry) => !kept.has(entry)).length;
+}
+
+/** Files that `glob` holds, one at each depth: `src/domain/a.ts` and `src/domain/a/a.ts` for `src/domain/**`. */
+function samplesOf(glob: string): readonly string[] {
+  return expandSimpleBraces(glob.replace(/^\.\//, "")).flatMap((variant) =>
+    ["", "a/"].flatMap((folders) => {
+      const path = variant.replace(/\*\*$/, "**/*").replaceAll("**/", folders).replaceAll(/[*?]/g, "a");
+      return /\.\w+$/.test(path) ? [path] : ["ts", "tsx"].map((extension) => `${path}.${extension}`);
+    }),
+  );
+}
+
+/** Whether one of an override's globs matches a file. Oxlint reads `*.ts` in every folder, and `!src/a/**` as all but that. */
+function holdsFile(globs: readonly string[], path: string): boolean {
+  return globs.some((glob) => {
+    if (glob.startsWith("!")) return !holdsFile([glob.slice(1)], path);
+    return expandSimpleBraces(glob.replace(/^\.\//, "")).some((variant) =>
+      posix.matchesGlob(path, variant.includes("/") ? variant : `**/${variant}`),
+    );
+  });
+}
+
+/** Finds the later overrides that set the bans of `domainPurity()` again, for some of its files, with fewer entries. */
+function checkOwnBans(
+  overrides: readonly unknown[],
+  exceptions: readonly CodingKitExceptionRecord[],
+  violations: string[],
+): void {
+  const parsed = overrides.map((item) => {
+    const entry = asRecord(item);
+    return {
+      files: asStringArray(entry?.["files"]),
+      excludeFiles: asStringArray(entry?.["excludeFiles"]),
+      rules: asCanonicalRules(entry?.["rules"]) ?? {},
+    };
+  });
+  const own = new Map<number, CodingKitExceptionRecord>();
+  for (const record of exceptions.filter(({ isBan }) => isBan === true)) {
+    const at = parsed.findIndex(
+      ({ files, rules }, i) =>
+        !own.has(i) &&
+        sameStringList(files, record.files) &&
+        record.rules.every((rule) => isRuleEnabledError(rules[rule])),
+    );
+    if (at >= 0) own.set(at, record);
+  }
+  for (const [at, record] of own) {
+    const samples = record.files.flatMap(samplesOf);
+    for (const [i, { files, excludeFiles, rules }] of parsed.entries()) {
+      const isInside = files.some((file) =>
+        record.files.some((glob) => file === glob || posix.matchesGlob(file, glob)),
+      );
+      // `src/**` holds the files of `src/domain/**` too, and its list replaces theirs.
+      const isAround = samples.some((path) => holdsFile(files, path) && !holdsFile(excludeFiles, path));
+      if (i <= at || own.has(i) || !(isInside || isAround)) continue;
+      // A reason for a whole source tree says nothing about the domain in it.
+      const isTree = files.some((glob) => isCatchAllSourceGlob(glob));
+      for (const rule of record.rules) {
+        const isDeclared =
+          !isTree &&
+          exceptions.some((ex) => ex.isBan !== true && sameStringList(ex.files, files) && ex.rules.includes(rule));
+        const dropped = isRuleEnabledError(rules[rule]) ? droppedBans(parsed[at]?.rules[rule], rules[rule]) : 0;
+        if (dropped === 0 || isDeclared) continue;
+        violations.push(
+          `overrides[${String(i)}] (${files.join(", ")}) replaces '${rule}' without ${String(dropped)} of the bans of domainPurity() for ${record.files.join(", ")}. Put it before domainPurity(), keep the bans, or say why for the files that need it in override({ files, rules, reason }).`,
+        );
+      }
+    }
+  }
+}
+
 function checkEffectiveOverrides(
   overrides: readonly unknown[],
   exceptions: readonly CodingKitExceptionRecord[],
@@ -495,7 +746,6 @@ function checkEffectiveOverrides(
   scripts: readonly string[],
   violations: string[],
 ): void {
-  const rootImportPaths = extractRestrictedImportPathNames(rootRules?.["eslint/no-restricted-imports"]);
   for (let idx = 0; idx < overrides.length; idx += 1) {
     const entry = asRecord(overrides[idx]);
     if (entry === undefined) continue;
@@ -505,20 +755,9 @@ function checkEffectiveOverrides(
     const lifted = packageLifts.get(JSON.stringify(files));
     const where = `overrides[${String(idx)}] (${files.join(", ")})`;
     const hasException = (rule: string): boolean =>
-      exceptions.some((ex) => sameStringList(ex.files, files) && ex.rules.includes(rule));
+      exceptions.some((ex) => ex.isBan !== true && sameStringList(ex.files, files) && ex.rules.includes(rule));
 
-    if (rootImportPaths.size > 0 && "eslint/no-restricted-imports" in rules) {
-      const ovImportRule = rules["eslint/no-restricted-imports"];
-      if (isRuleEnabledError(ovImportRule)) {
-        const ovPaths = extractRestrictedImportPathNames(ovImportRule);
-        const missingPaths = [...rootImportPaths].filter((p) => !ovPaths.has(p) && lifted?.has(p) !== true);
-        if (missingPaths.length > 0 && !hasException("eslint/no-restricted-imports")) {
-          violations.push(
-            `${where} replaces 'eslint/no-restricted-imports' without preserving ${String(missingPaths.length)} root restricted import path(s) (e.g. '${missingPaths[0] ?? ""}'). Use boundaries(), coreOnlyImports(), or domainPurity() for additive restrictions.`,
-          );
-        }
-      }
-    }
+    violations.push(...checkReplacedBans(where, rules, rootRules, lifted, hasException));
 
     const isTestOverride = files.length > 0 && files.every((glob) => isSafeTestFileGlob(glob));
     const isScriptOverride = sameStringList(files, SCRIPT_FILES);
@@ -526,10 +765,15 @@ function checkEffectiveOverrides(
     // `!apps/web/**` holds every file but those.
     const hasWholePackage = files.some(
       (glob) =>
-        glob.startsWith("!") || (isWholePackageGlob(glob) && !isSafeTestFileGlob(glob) && !scripts.includes(glob)),
+        glob.startsWith("!") ||
+        (isWholePackageGlob(glob) &&
+          !isSafeTestFileGlob(glob) &&
+          !(scripts.includes(glob) && isScriptPackageGlob(glob))),
     );
     const isTooBroadFor = (rule: string): boolean =>
-      LOCKED_SET.has(rule) ? hasCatchAllGlob || hasWholePackage : hasCatchAllGlob && rule.startsWith("coding-kit/");
+      LOCKED_SET.has(rule)
+        ? hasCatchAllGlob || hasWholePackage
+        : hasCatchAllGlob && (rule.startsWith("coding-kit/") || BOUNDARY_RULES.has(rule));
 
     for (const [ruleName, value] of Object.entries(rules)) {
       checkSecurityRuleOptions(where, ruleName, value, violations, false);
@@ -543,7 +787,7 @@ function checkEffectiveOverrides(
 
       if (isTooBroadFor(ruleName)) {
         violations.push(
-          `${where} weakens '${ruleName}' over a catch-all source glob; narrow the override to specific boundary files, or name a package of scripts in \`paths.scripts\`.`,
+          `${where} weakens '${ruleName}' over a catch-all source glob; narrow the override to specific boundary files, or name a package of scripts, such as \`packages/scripts/**\`, in \`paths.scripts\`.`,
         );
         continue;
       }
@@ -554,7 +798,7 @@ function checkEffectiveOverrides(
         violations.push(
           `${where} disables or downgrades locked rule '${ruleName}' without a declared override() reason.`,
         );
-      } else if (ruleName.startsWith("coding-kit/") || required.has(ruleName)) {
+      } else if (ruleName.startsWith("coding-kit/") || BOUNDARY_RULES.has(ruleName) || required.has(ruleName)) {
         violations.push(
           `${where} weakens '${ruleName}' without a declared override({ files, rules, reason }) in settings["coding-kit"].exceptions.`,
         );
@@ -598,7 +842,7 @@ export function checkEffectiveConfig(
   }
 
   checkEffectiveJsPlugins(root, expectedPluginSpecifier, violations);
-  checkEffectiveIgnorePatterns(root, violations);
+  checkEffectiveIgnorePatterns(root, exceptions, violations);
 
   const cfgOptions = asRecord(root["options"]);
   if (cfgOptions === undefined) {
@@ -637,7 +881,7 @@ export function checkEffectiveConfig(
       if (!isRuleDisabledOrWarned(value)) continue;
       if (LOCKED_SET.has(ruleName)) {
         violations.push(`Root config disables or downgrades locked security rule '${ruleName}'.`);
-      } else if (ruleName.startsWith("coding-kit/") || required.has(ruleName)) {
+      } else if (ruleName.startsWith("coding-kit/") || BOUNDARY_RULES.has(ruleName) || required.has(ruleName)) {
         violations.push(
           `Root config disables or downgrades '${ruleName}'. Use defineCodingKitConfig() with a scoped override({ files, rules, reason }) instead.`,
         );
@@ -648,6 +892,7 @@ export function checkEffectiveConfig(
   const overrides = root["overrides"];
   if (Array.isArray(overrides)) {
     checkEffectiveOverrides(overrides, exceptions, required, rootRules, packageLifts, scripts, violations);
+    checkOwnBans(overrides, exceptions, violations);
   }
 
   return {

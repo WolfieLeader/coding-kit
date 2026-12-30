@@ -39,7 +39,7 @@ sudo sh kits/repo/tools/ubuntu.sh                 # into /usr/local
 PREFIX="$HOME/.local" sh kits/repo/tools/ubuntu.sh
 ```
 
-`ubuntu.sh` needs `curl`, `tar`, `unzip` and `sha256sum`, and installs nothing else. It downloads each tool's release from its publisher, at the version in `tools.tsv`, and installs a file only after its sha256 matches the pinned one.
+lychee needs glibc 2.39, so Ubuntu 24.04 or newer. `ubuntu.sh` needs `curl`, `tar`, `unzip` and `sha256sum`, and installs nothing else. It downloads each tool's release from its publisher, at the version in `tools.tsv`, and installs a file only after its sha256 matches the pinned one.
 
 Homebrew installs its current version of each formula, so macOS can be ahead of `tools.tsv`. The tests of the Go, Python, Docker, GitHub Actions, Kubernetes and Terraform kits fail when a tool they run is not the pinned release, and `kits/repo/tools/check.sh` fails when `.node-version` or the `packageManager` in `package.json` is not the node or pnpm that `tools.tsv` pins.
 

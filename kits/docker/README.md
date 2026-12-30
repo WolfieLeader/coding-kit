@@ -9,7 +9,7 @@ The one rule: pin every image by tag and digest, run deployed stages as a numeri
 Copy [.hadolint.yaml](.hadolint.yaml) to the top of your repository and [scripts/check-docker.ts](scripts/check-docker.ts) into its `scripts/`, then run, from the top:
 
 ```sh
-# 1. hadolint v2.17.0 with the kit's settings
+# 1. hadolint v2.19.0 with the kit's settings
 hadolint --config .hadolint.yaml Dockerfile
 
 # 2. BuildKit's checks, less those the kit turns off, without running a build step
@@ -49,7 +49,7 @@ Every rule across all four sources is decided with a factual reason and verified
 
 | Part | What it covers | Decided in |
 | --- | --- | --- |
-| `hadolint` v2.17.0 | Dockerfile instructions and embedded `RUN` shell scripts via ShellCheck 0.12.0 | [hadolint.yaml](hadolint.yaml) (75 rules), [shellcheck.yaml](shellcheck.yaml) (515 codes) |
+| `hadolint` v2.19.0 | Dockerfile instructions and embedded `RUN` shell scripts via ShellCheck 0.12.0 | [hadolint.yaml](hadolint.yaml) (75 rules), [shellcheck.yaml](shellcheck.yaml) (515 codes) |
 | BuildKit v0.35.2 checks | Dockerfile frontend static checks (`SecretsUsedInArgOrEnv`, `UndefinedArgInFrom`, etc.) | [buildkit.yaml](buildkit.yaml) (22 checks) |
 | Kit checks | Pinning, non-root deployed stages, UTC, `.dockerignore`, and Compose security, run by [scripts/check-docker.ts](scripts/check-docker.ts) | [checks.yaml](checks.yaml) (12 checks) |
 
@@ -82,7 +82,7 @@ A Dockerfile BuildKit cannot parse or turn into a build fails step 2 with an err
 
 | Job | Pick | Refused, and why |
 | --- | --- | --- |
-| Dockerfile lint | `hadolint` v2.17.0 | `trivy` v0.77.0: inline `#trivy:ignore` cannot be disabled and its release pipeline was compromised in March 2026 (GHSA-69fq-xp46-6x23). `dockle` v0.4.15: stale since 2025-01-06. Checkov: pip-only, 11 Dockerfile checks. |
+| Dockerfile lint | `hadolint` v2.19.0 | `trivy` v0.77.0: inline `#trivy:ignore` cannot be disabled and its release pipeline was compromised in March 2026 (GHSA-69fq-xp46-6x23). `dockle` v0.4.15: stale since 2025-01-06. Checkov: pip-only, 11 Dockerfile checks. |
 | Build checks | BuildKit v0.35.2 (`docker buildx build --check`) | Ad-hoc regex checks miss BuildKit frontend evaluation. |
 | Compose validation | `docker compose config` | `dclint`: stale, inline disables cannot be turned off. KICS: no release binaries. |
 | Image vulnerabilities | `osv-scanner` v2.8.1 | `trivy` (GHSA-69fq-xp46-6x23); `grype` (duplicate scanner). |

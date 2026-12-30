@@ -13,6 +13,7 @@ import {
   nameOf,
   onlyReturnedValue,
   resolveConstExpr,
+  someNode,
   unwrapExpression,
   type AstNode,
   type RuleContext,
@@ -122,8 +123,40 @@ function keyName(key: AstNode | null | undefined, isComputed: boolean): string |
   return text?.startsWith("--") === true ? text : undefined;
 }
 
-/** What writes to an object after it is made: `vars.width = 1` and `Object.assign(vars, position)`. */
-const WRITING_PARENTS = new Set(["CallExpression", "MemberExpression"]);
+/** Functions that write to their first argument: `Object.assign(vars, position)` and `Reflect.set(vars, "width", 1)`. */
+const WRITES_TO_FIRST = /^(?:assign|defineProperty|defineProperties|set)$/;
+
+/** Whether `vars` in this member access gets a value: `vars.width = 1`, `vars.width++` and `({ width: vars.width } = size)`. */
+function isWriteTarget(member: AstNode): boolean {
+  const { parent } = member;
+  switch (parent?.type) {
+    case "AssignmentExpression":
+    case "ForInStatement":
+    case "ForOfStatement":
+      return parent.left === member;
+    case "UpdateExpression":
+    case "ArrayPattern":
+    case "RestElement":
+      return true;
+    case "AssignmentPattern":
+      return parent.left === member;
+    case "Property":
+      return parent.parent?.type === "ObjectPattern";
+    default:
+      return false;
+  }
+}
+
+/** Whether a call writes to `value`: one of `Object` or `Reflect` that takes it first. */
+function writesTo(call: AstNode, value: AstNode): boolean {
+  const callee = unwrapExpression(call.callee);
+  const isBuiltIn = /^(?:Object|Reflect)$/.test(getIdentifierName(callee?.object) ?? "");
+  return (
+    isBuiltIn &&
+    WRITES_TO_FIRST.test(getMemberPropertyName(callee) ?? "") &&
+    someNode([call.arguments?.[0]], (node) => node === value)
+  );
+}
 
 /** `isOn ? vars : other` and `fallback ?? vars` may be `vars`. What a choice only asks for goes no further. */
 function mayBe(choice: AstNode, value: AstNode): boolean {
@@ -161,8 +194,13 @@ function isWritten(
   seen.add(variable);
   return variable.references.some(({ identifier }) => {
     const user = givenTo(identifier);
-    if (user?.type === "MemberExpression" && allows(keyName(user.property, user.computed === true) ?? "")) return false;
-    return WRITING_PARENTS.has(user?.type ?? "") || isWritten(nameGiven(identifier), allows, context, seen);
+    if (user?.type === "MemberExpression" && isWriteTarget(user)) {
+      return !allows(keyName(user.property, user.computed === true) ?? "");
+    }
+    return (
+      (user?.type === "CallExpression" && writesTo(user, identifier)) ||
+      isWritten(nameGiven(identifier), allows, context, seen)
+    );
   });
 }
 

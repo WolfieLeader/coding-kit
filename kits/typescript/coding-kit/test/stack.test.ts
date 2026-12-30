@@ -57,8 +57,8 @@ describe("stack keys", () => {
   it("bans every choice but the picked one, and never the picked one, in every valid combination", () => {
     const runtimes = [["node"], ["cloudflare-workers"], ["browser"], ["universal"], ["bun-compile"]] as const;
     const styles = ["plain", "effect"] as const;
-    const frontends = [undefined, "react", "effect-ui"] as const;
-    const frameworks = [undefined, "tanstack-start", "nextjs", "astro"] as const;
+    const frontends = [undefined, "react", "effect-ui", "vue", "svelte"] as const;
+    const frameworks = [undefined, "tanstack-start", "nextjs", "astro", "nuxt", "sveltekit"] as const;
     const servers = [undefined, "hono", "effect-server"] as const;
     const schemas = [undefined, "zod", "effect-schema", "valibot", "arktype", "typebox", "none"] as const;
     const kinds = [undefined, "service", "library", "cli"] as const;
@@ -73,6 +73,8 @@ describe("stack keys", () => {
       "effect-server": ["effect/http", "HttpRouter"],
       react: ["react", "useState"],
       "effect-ui": ["effect/ui", "Component"],
+      vue: ["vue", "ref"],
+      svelte: ["svelte", "onMount"],
     } as const;
 
     let valid = 0;
@@ -112,7 +114,15 @@ describe("stack keys", () => {
                     (server === "effect-server" || frontend === "effect-ui" || style === "effect")
                       ? "effect-schema"
                       : "zod");
-                  const effectiveFrontend = frontend ?? (framework === "tanstack-start" ? "react" : undefined);
+                  const effectiveFrontend =
+                    frontend ??
+                    (framework === "tanstack-start"
+                      ? "react"
+                      : framework === "nuxt"
+                        ? "vue"
+                        : framework === "sveltekit"
+                          ? "svelte"
+                          : undefined);
 
                   // Under Astro, zod comes from `astro/zod`, and every other zod path is banned.
                   if (framework === "astro") expect(banned(rule, "zod/mini"), `${label} zod/mini`).toBe(true);
@@ -130,7 +140,9 @@ describe("stack keys", () => {
                     }
                   }
                   if (effectiveFrontend !== undefined) {
-                    for (const choice of ["react", "effect-ui"] as const) {
+                    const others =
+                      effectiveFrontend === "vue" || effectiveFrontend === "svelte" ? (["vue", "svelte"] as const) : [];
+                    for (const choice of ["react", "effect-ui", ...others] as const) {
                       const [specifier, name] = probes[choice];
                       expect(banned(rule, specifier, name), `${label} ${choice}`).toBe(choice !== effectiveFrontend);
                     }
@@ -254,6 +266,19 @@ describe("stack keys", () => {
       { runtime: ["node", "browser"], style: "plain", framework: "nextjs", frontend: "effect-ui" },
       /framework "nextjs" renders React/,
     );
+    for (const [framework, frontend, renders] of [
+      ["nextjs", "vue", "React"],
+      ["tanstack-start", "svelte", "React"],
+      ["nuxt", "react", "Vue"],
+      ["nuxt", "effect-ui", "Vue"],
+      ["sveltekit", "react", "Svelte"],
+      ["sveltekit", "vue", "Svelte"],
+    ] as const) {
+      refuse(
+        { runtime: ["node", "browser"], style: "plain", framework, frontend },
+        new RegExp(`framework "${framework}" renders ${renders}, so it cannot take frontend "${frontend}"`),
+      );
+    }
     refuse({ runtime: ["node"], style: "plain", framework: "astro", frontend: "effect-ui" }, /astro.*effect-ui/);
     refuse({ runtime: ["node"], style: "effect", framework: "astro", server: "effect-server" }, /astro.*effect-server/);
     refuse({ runtime: ["browser"], style: "plain", framework: "astro" }, /astro.*"node" or "cloudflare-workers"/);
@@ -443,7 +468,10 @@ describe("packages", () => {
     expect(checkEffectiveConfig(printed).violations).toEqual([]);
     // The package lifts only the root bans its style allows; an undeclared lift is still caught.
     expect(printed.settings["coding-kit"]["packageLifts"]).toEqual([
-      { files: ["apps/effect/**"], lifts: ["effect", "effect/schema"] },
+      {
+        files: ["apps/effect/**"],
+        lifts: ["effect", "effect/schema", "coding-kit/no-restricted-import-names"],
+      },
     ]);
     delete printed.settings["coding-kit"]["packageLifts"];
     expect(checkEffectiveConfig(printed).violations.join("\n")).toContain("replaces 'eslint/no-restricted-imports'");
@@ -636,6 +664,267 @@ describe('framework: "astro"', () => {
     expect(banned(api, "valibot")).toBe(false);
     expect(banOf(api, "zod")).not.toContain("astro/zod");
     expect(mono.ignorePatterns).toContain("apps/site/.astro/**");
+  });
+});
+
+describe('frontend: "vue" and "svelte"', () => {
+  const compose = (options: CodingKitConfigOptions): NonNullable<OxlintConfig["rules"]> =>
+    defineCodingKitConfig(options).rules ?? {};
+  const vueRulesOf = (rules: Record<string, unknown>): string[] =>
+    Object.keys(rules).filter((name) => name.startsWith("vue/"));
+
+  it("turns Oxlint's Vue rules on for Vue and Nuxt, and for nothing else", () => {
+    const vue = defineCodingKitConfig({ runtime: ["browser"], style: "plain", frontend: "vue" });
+    expect(vue.plugins).toContain("vue");
+    expect(vue.plugins).not.toContain("react");
+    expect(vueRulesOf(vue.rules ?? {})).toContain("vue/no-side-effects-in-computed-properties");
+    expect(vueRulesOf(compose({ runtime: ["node", "browser"], style: "plain", framework: "nuxt" }))).toEqual(
+      vueRulesOf(vue.rules ?? {}),
+    );
+    for (const other of [
+      { frontend: "react" },
+      { frontend: "svelte" },
+      { framework: "nextjs" },
+      { framework: "sveltekit" },
+      { framework: "astro" },
+    ] as const) {
+      const config = defineCodingKitConfig({ runtime: ["node", "browser"], style: "plain", ...other });
+      expect(config.plugins, JSON.stringify(other)).not.toContain("vue");
+      expect(vueRulesOf(config.rules ?? {}), JSON.stringify(other)).toEqual([]);
+    }
+  });
+
+  it("gives a Vue or Svelte app the browser rules and leaves React's out", () => {
+    for (const frontend of ["vue", "svelte"] as const) {
+      const rules = compose({ runtime: ["browser"], style: "plain", frontend });
+      for (const name of ["no-raw-html-sinks", "no-public-env-secret", "design-system-footguns"]) {
+        expect(rules[`coding-kit/${name}`], `${frontend} ${name}`).toBe("error");
+      }
+      expect(rules["coding-kit/react-effect-discipline"], frontend).toBeUndefined();
+      // One page load has one user, so state at module scope is shared with nobody.
+      expect(rules["coding-kit/no-module-state"], frontend).toBeUndefined();
+      expect(banOf(importRule(rules), "zod"), frontend).toContain("zod/mini");
+      expect(banOf(importRule(rules), "webpack"), frontend).toContain("Vite 8");
+      expect(rules["coding-kit/svelte-runes"], frontend).toBe(frontend === "svelte" ? "error" : undefined);
+    }
+    const library = compose({ runtime: ["browser"], style: "plain", frontend: "vue", kind: "library" });
+    expect(library["coding-kit/no-public-env-secret"]).toBe("error");
+    expect(library["coding-kit/design-system-footguns"]).toBeUndefined();
+    expect(library["coding-kit/no-raw-html-sinks"]).toBe("error");
+  });
+
+  it("composes Nuxt and SvelteKit with their server checks, and lifts those in tests", () => {
+    for (const [framework, own] of [
+      ["nuxt", "nuxt-security"],
+      ["sveltekit", "sveltekit-security"],
+    ] as const) {
+      // Also when only the browser is listed: the framework renders on a server.
+      for (const runtime of [["node", "browser"], ["browser"]] as const) {
+        const config = defineCodingKitConfig({ runtime, style: "plain", framework });
+        const lifted = config.overrides?.[0]?.rules as Record<string, unknown>;
+        for (const name of [own, "throw-route-answers", "require-server-input-validation", "no-module-state"]) {
+          expect((config.rules as Record<string, unknown>)[`coding-kit/${name}`], `${framework} ${name}`).toBe("error");
+          expect(lifted[`coding-kit/${name}`], `${framework} ${name} in tests`).toBe("off");
+        }
+      }
+    }
+    const nuxt = compose({ runtime: ["node", "browser"], style: "plain", framework: "nuxt" });
+    expect(nuxt["coding-kit/sveltekit-security"]).toBeUndefined();
+    expect(nuxt["coding-kit/create-route-property-order"]).toBeUndefined();
+  });
+
+  it("skips what Nuxt and SvelteKit generate", () => {
+    const nuxt = defineCodingKitConfig({ runtime: ["node", "browser"], style: "plain", framework: "nuxt" });
+    expect(nuxt.ignorePatterns).toEqual(expect.arrayContaining([".nuxt/**", ".output/**"]));
+    const kit = defineCodingKitConfig({
+      runtime: ["node"],
+      style: "plain",
+      packages: { "apps/web": { runtime: ["node", "browser"], framework: "sveltekit" } },
+    });
+    expect(kit.ignorePatterns).toContain("apps/web/.svelte-kit/**");
+  });
+
+  it("bans every other library that renders a page", () => {
+    const own = {
+      react: ["react", "react-dom", "react-dom/client"],
+      "effect-ui": ["effect/ui"],
+      vue: ["vue", "vue/server-renderer"],
+      svelte: ["svelte", "svelte/store"],
+    };
+    for (const frontend of ["react", "effect-ui", "vue", "svelte"] as const) {
+      const style = frontend === "effect-ui" ? "effect" : "plain";
+      const rule = importRule(compose({ runtime: ["browser"], style, frontend }));
+      for (const [other, specifiers] of Object.entries(own)) {
+        for (const specifier of specifiers) {
+          expect(banned(rule, specifier), `${frontend} and ${specifier}`).toBe(other !== frontend);
+        }
+      }
+    }
+  });
+
+  it("bans what Vue, Svelte 5 and SvelteKit 3 replaced", () => {
+    const vue = importRule(compose({ runtime: ["browser"], style: "plain", frontend: "vue" }));
+    expect(banOf(vue, "vuex")).toContain("Pinia");
+    expect(banned(vue, "pinia")).toBe(false);
+
+    const svelte = importRule(compose({ runtime: ["browser"], style: "plain", frontend: "svelte" }));
+    expect(banOf(svelte, "svelte", "createEventDispatcher")).toContain("callback prop");
+    expect(banOf(svelte, "svelte", "beforeUpdate")).toContain("$effect.pre");
+    expect(banOf(svelte, "svelte", "afterUpdate")).toContain("$effect");
+    expect(banned(svelte, "svelte/legacy")).toBe(true);
+    expect(banned(svelte, "svelte", "onMount")).toBe(false);
+    expect(banned(svelte, "$app/stores")).toBe(false);
+
+    const kit = importRule(compose({ runtime: ["node", "browser"], style: "plain", framework: "sveltekit" }));
+    for (const access of ["private", "public"]) {
+      expect(banOf(kit, `$env/static/${access}`), access).toContain("$app/env");
+      expect(banOf(kit, `$env/dynamic/${access}`), access).toContain("$app/env");
+      expect(banned(kit, `$app/env/${access}`), access).toBe(false);
+    }
+    expect(banOf(kit, "$app/stores")).toContain("$app/state");
+    expect(banOf(kit, "$app/environment")).toContain("$app/env");
+    expect(banOf(kit, "@sveltejs/kit", "json")).toContain("Response.json");
+    expect(banned(kit, "@sveltejs/kit", "redirect")).toBe(false);
+  });
+});
+
+describe('runtime: "react-native"', () => {
+  const RULE_PROPERTIES = "eslint/no-restricted-properties";
+  const rulesOf = (options: Partial<CodingKitConfigOptions>): NonNullable<OxlintConfig["rules"]> =>
+    defineCodingKitConfig({ runtime: ["react-native"], style: "plain", ...options }).rules ?? {};
+
+  it("turns on the React Native rules, and none that need a page or a server", () => {
+    for (const options of [{ framework: "expo" }, { frontend: "react" }] as const) {
+      const rules = rulesOf(options);
+      const label = JSON.stringify(options);
+      for (const name of [
+        "coding-kit/react-native-security",
+        "coding-kit/react-native-footguns",
+        "coding-kit/no-public-env-secret",
+        "coding-kit/react-no-leaked-render",
+      ]) {
+        expect(rules[name], `${label} ${name}`).toBe("error");
+      }
+      for (const name of [
+        "coding-kit/no-raw-html-sinks",
+        "coding-kit/no-dynamic-member-write",
+        "coding-kit/require-image-dimensions",
+        "coding-kit/env-only-in-config",
+        // One app instance has one user.
+        "coding-kit/no-module-state",
+      ]) {
+        expect(rules[name], `${label} ${name}`).toBeUndefined();
+      }
+    }
+    expect(rulesOf({ kind: "library" })["coding-kit/no-module-state"]).toBe("error");
+    // Jest, and text fields that open the keyboard.
+    expect(rulesOf({})["vitest/prefer-import-in-mock"]).toBe("off");
+    const expo = rulesOf({ framework: "expo" });
+    expect(expo["jsx-a11y/no-autofocus"]).toEqual(["error", { ignoreNonDOM: true }]);
+    // `<View role="summary">` is React Native's own role, and Metro reads `require("./logo.png")`.
+    expect(expo["jsx-a11y/aria-role"]).toEqual(["error", { ignoreNonDOM: true }]);
+    expect(expo["unicorn/prefer-module"]).toBe("off");
+    // `<Text role="heading">` has no `aria-level`.
+    expect(expo["jsx-a11y/role-has-required-aria-props"]).toBe("off");
+    // Global from React Native 0.89 on, and before that only with Expo.
+    expect(expo["unicorn/prefer-structured-clone"]).toBe("off");
+  });
+
+  it("adds the web rules for Expo web, and the server rules for API routes", () => {
+    const rules = rulesOf({ runtime: ["react-native", "browser", "node"], framework: "expo" });
+    for (const name of [
+      "coding-kit/react-native-footguns",
+      "coding-kit/no-raw-html-sinks",
+      "coding-kit/require-image-dimensions",
+      "coding-kit/env-only-in-config",
+      "coding-kit/no-module-state",
+    ]) {
+      expect(rules[name], name).toBe("error");
+    }
+  });
+
+  it("lifts the rules in tests, and stays off without the runtime", () => {
+    const config = defineCodingKitConfig({ runtime: ["react-native"], style: "plain", framework: "expo" });
+    const lifted = config.overrides?.[0]?.rules as Record<string, unknown>;
+    expect(lifted["coding-kit/react-native-security"]).toBe("off");
+    expect(lifted["coding-kit/react-native-footguns"]).toBe("off");
+    const web = defineCodingKitConfig({ runtime: ["browser"], style: "plain", frontend: "react" });
+    expect(web.rules).not.toHaveProperty("coding-kit/react-native-security");
+    expect(web.rules).not.toHaveProperty("coding-kit/react-native-footguns");
+    expect(checkEffectiveConfig(config).violations).toEqual([]);
+  });
+
+  it("gives answers that React Native can run", () => {
+    const rule = importRule(rulesOf({ framework: "expo" }));
+    // It has no `Temporal` and no `<form>`, and its test preset is for Jest.
+    expect(banOf(rule, "moment")).toContain("Intl.DateTimeFormat");
+    expect(banned(rule, "react-hook-form")).toBe(false);
+    expect(banned(rule, "@jest/globals")).toBe(false);
+    expect(banOf(rule, "react-native", "SafeAreaView")).toContain("react-native-safe-area-context");
+    expect(banOf(rule, "react-router")).toContain("Expo Router");
+    expect(banned(rule, "react-native", "View")).toBe(false);
+    expect(JSON.stringify(rulesOf({ framework: "expo" })[RULE_PROPERTIES])).toContain("expo-crypto");
+    // Effect has its own dates, and bans `date-fns`.
+    const effect = importRule(rulesOf({ framework: "expo", style: "effect" }));
+    expect(banOf(effect, "moment")).toContain('DateTime from "effect"');
+    // The web keeps its own.
+    const web = defineCodingKitConfig({ runtime: ["browser"], style: "plain", frontend: "react" }).rules;
+    expect(banOf(importRule(web), "moment")).toContain("Use native `Temporal`");
+    expect(banned(importRule(web), "react-hook-form")).toBe(true);
+    expect(JSON.stringify((web as Record<string, unknown>)[RULE_PROPERTIES])).not.toContain("expo-crypto");
+  });
+
+  it("keeps an app to its native module system", () => {
+    const probes = {
+      expo: ["expo", "requireNativeModule"],
+      nitro: ["react-native-nitro-modules", "NitroModules"],
+      turbo: ["react-native", "TurboModuleRegistry"],
+    } as const;
+    for (const nativeModules of ["expo", "nitro", "turbo"] as const) {
+      const rules = rulesOf({ nativeModules });
+      expect(rules["coding-kit/react-native-footguns"]).toEqual(["error", { nativeModules }]);
+      for (const [name, [specifier, imported]] of Object.entries(probes)) {
+        expect(banned(importRule(rules), specifier, imported), `${nativeModules} ${name}`).toBe(name !== nativeModules);
+      }
+    }
+    const open = importRule(rulesOf({}));
+    for (const [specifier, imported] of Object.values(probes)) expect(banned(open, specifier, imported)).toBe(false);
+  });
+
+  it("keeps the base bans in a package beside a Node one", () => {
+    const mono = defineCodingKitConfig({
+      runtime: ["node"],
+      style: "plain",
+      packages: {
+        "apps/api": { runtime: ["node"], server: "hono" },
+        "apps/mobile": { runtime: ["react-native"], framework: "expo", nativeModules: "expo" },
+      },
+    });
+    const mobile = unit(mono, "apps/mobile").rules ?? {};
+    expect(JSON.stringify(mobile[RULE_PROPERTIES])).toContain("allSettledKeyed");
+    expect(JSON.stringify(mobile[RULE_PROPERTIES])).toContain("expo-crypto");
+    expect(banned(importRule(mobile), "axios")).toBe(true);
+    expect(banned(importRule(mobile), "@jest/globals")).toBe(false);
+    expect(mobile["coding-kit/no-module-state"]).toBe("off");
+    const api = unit(mono, "apps/api").rules ?? {};
+    expect(api).not.toHaveProperty("coding-kit/react-native-security");
+    expect(banned(importRule(api), "@jest/globals")).toBe(true);
+    expect(checkEffectiveConfig(mono).violations).toEqual([]);
+  });
+
+  it("refuses contradictions", () => {
+    const refused: [Partial<CodingKitConfigOptions>, RegExp][] = [
+      [{ runtime: ["browser"], framework: "expo" }, /framework "expo" .* runtime "react-native"/],
+      [{ framework: "expo", frontend: "effect-ui" }, /framework "expo" renders React/],
+      [{ framework: "nextjs" }, /framework "nextjs" .* "react-native"/],
+      [{ framework: "tanstack-start" }, /framework "tanstack-start" .* "react-native"/],
+      [{ runtime: ["node"], nativeModules: "expo" }, /nativeModules "expo" .* runtime "react-native"/],
+      [{ nativeModules: "bridge" as "expo" }, /nativeModules "bridge" is not one of "expo", "nitro", "turbo"/],
+      [{ runtime: ["react-native", "universal"] }, /universal/],
+    ];
+    for (const [options, message] of refused) {
+      expect(() => rulesOf(options), JSON.stringify(options)).toThrow(message);
+    }
   });
 });
 

@@ -2,20 +2,23 @@ import {
   type AstNode,
   closest,
   createModuleImportTracker,
-  getBlockStatements,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
   getPropertyName,
   getStringValue,
   hasSpreadElement,
+  importedName,
   isAstNode,
   isUndefinedNode,
+  nameOf,
   resolveConstExpr,
   resolveStaticBoolean,
   resolveStaticStringValues,
+  returnedValues,
   type RuleContext,
   type RuleModule,
+  someNode,
   unwrapExpression,
 } from "../ast.ts";
 
@@ -42,6 +45,8 @@ function isUnverifiedDrizzleSsl(node: AstNode | null | undefined, context: RuleC
 // The calls that open a connection, each taking a URL or options; with no `ssl`, the URL's `sslmode` decides
 // (postgres/client/dist/url.js), and with none at all the connection is plaintext (connection.js:411).
 const DRIZZLE_CONNECTORS = new Set(["drizzle", "connect", "createPool"]);
+// `DrizzlePostgresClient.make({ url })` for Effect, also with the whole module under a name of its own.
+const DRIZZLE_EFFECT_CONNECTORS = /(?:^|\.)(?:layer|layerConfig|make)$/;
 const ENV_HOLDERS = new Set(["process", "Bun"]);
 
 /** A connection string: a string literal, a template, or a `process.env` / `Bun.env` / `import.meta.env` read. */
@@ -128,28 +133,20 @@ function isFalsyLiteralOrUndefined(node: AstNode | null | undefined): boolean {
   return false;
 }
 
+const CHECKS = /^(?:assert|check|ensure|match|pin|validate|verify)/i;
+
+/** Whether it neither throws nor returns an error, whatever the certificate says: `(host) => { void host; }`. */
 function isNoopServerIdentityCheck(node: AstNode | null | undefined): boolean {
   const fn = unwrapExpression(node);
   if (fn === undefined) return false;
   if (fn.type !== "ArrowFunctionExpression" && fn.type !== "FunctionExpression") return false;
-  const body = fn.body;
-  if (body === null || body === undefined) return false;
-
-  if ("type" in body && body.type !== "BlockStatement") {
-    return isFalsyLiteralOrUndefined(body);
-  }
-
-  if ("type" in body && body.type === "BlockStatement") {
-    const stmts = getBlockStatements(body);
-    if (stmts.length === 0) return true;
-    if (stmts.length === 1 && stmts[0]?.type === "ReturnStatement") {
-      const arg = stmts[0].argument;
-      if (arg === null || arg === undefined) return true;
-      return isFalsyLiteralOrUndefined(arg);
-    }
-  }
-
-  return false;
+  if (!isAstNode(fn.body)) return false;
+  // `assertPinned(cert)` may throw by itself.
+  const canRefuse = someNode([fn.body], (part) => {
+    const isCheck = part.type === "CallExpression" && CHECKS.test(nameOf(part.callee) ?? "");
+    return isCheck || part.type === "ThrowStatement";
+  });
+  return !canRefuse && returnedValues(fn).every((value) => isFalsyLiteralOrUndefined(value));
 }
 
 function isProcessEnvObject(
@@ -257,8 +254,11 @@ export const noTlsVerifyOff: RuleModule = {
       },
       CallExpression(node) {
         if (!drizzleExplicitSsl || !importsDrizzlePostgres) return;
-        const name = drizzleTracker.resolveCallName(node.callee, context);
-        if (name === undefined || !DRIZZLE_CONNECTORS.has(name)) return;
+        const { from = "", name: effectName = "" } = importedName(node.callee, context) ?? {};
+        const isEffect = /\/effect(?:\/node)?$/.test(from) && DRIZZLE_NODE_POSTGRES.has(from);
+        const isEffectClient = isEffect && DRIZZLE_EFFECT_CONNECTORS.test(effectName);
+        const name = isEffectClient ? effectName : drizzleTracker.resolveCallName(node.callee, context);
+        if (name === undefined || (!isEffectClient && !DRIZZLE_CONNECTORS.has(name))) return;
         if (isDrizzleSslFromUrl(name, node.arguments?.[0], context)) {
           context.report({ node, messageId: "drizzleSslFromUrl" });
         }

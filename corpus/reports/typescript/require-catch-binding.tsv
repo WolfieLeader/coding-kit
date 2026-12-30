@@ -382,6 +382,10 @@ false	anomalyco/opencode/packages/tui/src/prompt/history.tsx:186:5	unwritable fi
 -	anomalyco/opencode/services/site/src/component/site/preload-settings.ts:271:7
 -	anomalyco/opencode/services/site/src/component/site/search-reveal.ts:26:5
 -	anomalyco/opencode/services/site/src/component/site/voice/voice-mode.tsx:553:7
+real	directus-labs/agency-os/nuxt/components/base/VUpload.vue:124:12	every failed upload says the same, and the cause is lost
+real	directus-labs/agency-os/nuxt/layers/portal/components/FilesView.vue:42:11	a failed load looks like an empty folder
+real	directus-labs/agency-os/nuxt/layers/portal/components/Task.vue:32:11	a server that is down reads as a task that does not exist
+real	directus-labs/agency-os/nuxt/layers/portal/components/Task.vue:44:11	the cause of a failed save is lost
 real	documenso/documenso/apps/openpage-api/lib/transform-data.ts:93:12	chart silently becomes empty, while the inner catches log their errors
 -	documenso/documenso/apps/remix/app/components/dialogs/account-delete-dialog.tsx:50:14
 -	documenso/documenso/apps/remix/app/components/dialogs/admin-document-delete-dialog.tsx:50:14

@@ -346,7 +346,7 @@ describe("findDisallowedDisables", () => {
     },
   );
 
-  // https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/loader/partial_loader/astro.rs
+  // https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/loader/partial_loader/astro.rs
   it.each<[string, readonly string[]]>([
     ["text that looks like a comment", ["<p>accepts image/* files</p>", "<script>"]],
     ["a template's backtick", ["<p>Press ` to open</p>", "<script>"]],
@@ -416,6 +416,19 @@ describe("findDisallowedDisables", () => {
     expect(findings[3]).toContain("coding-kit/no-shell-exec");
     expect(findings[4]).toContain("blanket lint disable");
     expect(findings[5]).toContain("coding-kit/no-shell-exec");
+  });
+
+  it("reads a dash before a last space as the end of an empty rule list, as Oxlint does", () => {
+    expect(findDisallowedDisables("a.ts", "// oxlint-disable-next-line - \neval(code);\n")).toStrictEqual([
+      "a.ts:1: blanket lint disable without explicit rule names",
+    ]);
+  });
+
+  it.each(["-\uFEFF ", "\uFEFF- "])("reads on after %j, which ends no rule list in Oxlint", (dash) => {
+    const line = `// oxlint-disable-next-line no-console ${dash}coding-kit/no-shell-exec -- a valid reason here`;
+    expect(findDisallowedDisables("a.ts", `${line}\nexecSync("id");\n`)).toStrictEqual([
+      "a.ts:1: inline disable of locked rule coding-kit/no-shell-exec",
+    ]);
   });
 });
 

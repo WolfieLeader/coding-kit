@@ -1,3 +1,6 @@
+import { getEventListeners } from "node:events";
+import process from "node:process";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -11,12 +14,16 @@ import { createLogger } from "../logger.ts";
 /** The shape of Hono's `HTTPException`. */
 class HTTPException extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  readonly #answer: Response | undefined;
+  constructor(status: number, message: string, answer?: Response) {
     super(message);
     this.status = status;
+    this.#answer = answer;
   }
   getResponse(): Response {
-    return new Response(this.message, { status: this.status, headers: { "www-authenticate": "Bearer" } });
+    return (
+      this.#answer ?? new Response(this.message, { status: this.status, headers: { "www-authenticate": "Bearer" } })
+    );
   }
 }
 
@@ -41,6 +48,30 @@ describe("createErrorHandler", () => {
     expect(response.status).toBe(418);
     expect(await response.text()).not.toContain("teapot");
     lines.pop();
+  });
+
+  it.each([
+    [302, { location: "/sign-in" }],
+    [304, { etag: '"v1"' }],
+    [204, {}],
+  ])("sends an answer of %i that middleware threw as it is", async (status, headers) => {
+    const response = onError(new HTTPException(status, "", new Response(null, { status, headers })));
+    expect(response.status).toBe(status);
+    expect(Object.fromEntries(response.headers)).toStrictEqual(headers);
+    expect(await response.text()).toBe("");
+    expect(lines).toStrictEqual([]);
+  });
+
+  it.each([
+    { status: null, getResponse: undefined },
+    { status: 404, getResponse: undefined },
+    { status: "404", getResponse: () => new Response("10.0.0.12") },
+    { status: 0, getResponse: () => new Response("10.0.0.12") },
+  ])("answers 500 to an error that only looks like Hono's: %j", async (fields) => {
+    const response = onError(Object.assign(new Error("connect to 10.0.0.12 failed"), fields));
+    expect(response.status).toBe(500);
+    expect(await response.text()).not.toContain("10.0.0.12");
+    expect(lines.pop()).toContain("unhandled_request_error");
   });
 
   it.each([new HTTPException(500, "connect to 10.0.0.12 failed"), new Error("connect to 10.0.0.12 failed")])(
@@ -84,6 +115,45 @@ describe("handleReadiness", () => {
       throw new Error("connection refused");
     };
     expect((await handleReadiness({ logger, checkDatabase: fails })).status).toBe(503);
+  });
+
+  it("answers 503, and leaves no failure behind, when one check rejects and the other throws at once", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): number => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const rejects = async (): Promise<void> => {
+        throw new Error("connection refused");
+      };
+      const throws = (): Promise<void> => {
+        throw new TypeError("cache is undefined");
+      };
+      const checks = [
+        { checkDatabase: rejects, checkCache: throws },
+        { checkDatabase: throws, checkCache: rejects },
+        { checkDatabase: rejects, checkCache: rejects },
+      ];
+      for (const check of checks) expect((await handleReadiness({ logger, ...check })).status).toBe(503);
+      // Node reports one after the promises of this turn.
+      await new Promise((resolve) => {
+        setImmediate(resolve);
+      });
+      expect(unhandled).toStrictEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  it("runs the checks at the same time, and stops listening after them", async () => {
+    const both = Promise.withResolvers<void>();
+    const signals: AbortSignal[] = [];
+    // Each check ends only when the other has started.
+    const check = async (signal: AbortSignal): Promise<void> => {
+      if (signals.push(signal) === 2) both.resolve();
+      await both.promise;
+    };
+    expect((await handleReadiness({ logger, checkDatabase: check, checkCache: check }, 500)).status).toBe(200);
+    expect(signals.flatMap((signal) => getEventListeners(signal, "abort"))).toStrictEqual([]);
   });
 });
 

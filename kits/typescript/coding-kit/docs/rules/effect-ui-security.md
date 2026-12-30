@@ -46,4 +46,6 @@ const Model = Schema.Struct({ email: Schema.String, password: Schema.Redacted(Sc
 
 ## Details
 
-Block `innerHTML`/`outerHTML`/`srcdoc` through `.prop`/`.props`/`.attr`/`.attrs`, inline `on*` attributes, `h.el("script" \| "style")`, password, token and key fields in `Schema.Struct` that are not `Schema.Redacted`, and `@effect/ui-devtools` Layers outside a development flag or a `*.dev.*` entry.
+Block `innerHTML`/`outerHTML`/`srcdoc` through `.prop`/`.props`/`.attr`/`.attrs`, inline `on*` attributes, `h.el("script" \| "style")`, a `data:text/html` address in `href` or `src`, password, token and key fields in `Schema.Struct`, `TaggedStruct`, `Class` and `TaggedClass` that are not `Schema.Redacted`, and `@effect/ui-devtools` Layers outside a development flag or a `*.dev.*` entry.
+
+The flag has to choose the DevTools: `isDev ? DevTools.layer() : Layer.empty`, `NODE_ENV !== "production"` or `if (!import.meta.env.PROD)`. The other way round is reported.

@@ -10,7 +10,7 @@ The kit has **5** of these rules on and **11** off. A rule's name opens its own 
 | --- | --- | --- |
 | [no-callback-in-promise](https://oxc.rs/docs/guide/usage/linter/rules/promise/no-callback-in-promise) | Everywhere | A callback called inside `.then` runs again from `.catch` when the callback itself throws. |
 | [no-multiple-resolved](https://oxc.rs/docs/guide/usage/linter/rules/promise/no-multiple-resolved) | Everywhere | A promise resolved twice keeps only the first value, so the second path's result is silently lost. |
-| [no-return-in-finally](https://oxc.rs/docs/guide/usage/linter/rules/promise/no-return-in-finally) | Everywhere | A value returned from `.finally` is ignored, so the code reads as changing the result and does not. Nursery in oxlint 1.99.0; each upgrade rechecks its findings. |
+| [no-return-in-finally](https://oxc.rs/docs/guide/usage/linter/rules/promise/no-return-in-finally) | Everywhere | A value returned from `.finally` is ignored, so the code reads as changing the result and does not. Nursery in oxlint 1.100.0; each upgrade rechecks its findings. |
 | [prefer-await-to-then](https://oxc.rs/docs/guide/usage/linter/rules/promise/prefer-await-to-then) | Everywhere | With `await` an error lands in `try` and steps run in reading order; a `.then` callback that forgets to `return` breaks the chain silently. |
 | [valid-params](https://oxc.rs/docs/guide/usage/linter/rules/promise/valid-params) | Everywhere | `Promise.resolve(a, b)` drops `b`, and `Promise.all()` with no array throws. |
 

@@ -1,5 +1,6 @@
 import {
   allowsAnyOrigin,
+  asksOriginLoosely,
   asNodeList,
   closest,
   collectPatternIdentifiers,
@@ -15,13 +16,16 @@ import {
   hasSpreadElement,
   importedName,
   isAstNode,
+  isConstantLiteral,
   isPartName,
   nameOf,
   onlyReturnedValue,
+  originBehind,
   pickedFrom,
   resolveConstExpr,
   resolveStaticBoolean,
   resolveStaticString,
+  someNode,
   unwrapExpression,
   walkAst,
   type AstNode,
@@ -33,12 +37,14 @@ import { namesSecret } from "../sensitive-names.ts";
 import { isOlderThan } from "../versions.ts";
 
 const LEGACY_HONO_ADAPTERS: Readonly<Record<string, string>> = {
-  "hono/cloudflare-pages": "@hono/cloudflare-workers",
   "hono/cloudflare-workers": "@hono/cloudflare-workers",
   "hono/bun": "@hono/bun",
   "hono/deno": "@hono/deno",
   "hono/vercel": "@hono/vercel",
 };
+
+/** Hono 5 dropped it, and no package has it. */
+const REMOVED_ADAPTER = "hono/cloudflare-pages";
 
 /**
  * Validators that answer a failed check, when no hook is passed, with a 400 carrying the request input back
@@ -55,30 +61,37 @@ const ECHOING_VALIDATORS: ReadonlyMap<string, string> = new Map([
 /** They change text that passed, and refuse none. */
 const REFUSES_NO_TEXT = new Set(["default", "describe", "nullable", "nullish", "optional", "toLowerCase", "trim"]);
 
-/** `z.string().trim().optional()`: only a value that is no text at all fails. */
+/** `z.string().trim().min(1).optional()`: only a value that is no text at all, or an empty one, fails. */
 function takesEveryText(schema: AstNode | null | undefined): boolean {
   const call = unwrapExpression(schema);
   const callee = call?.type === "CallExpression" ? unwrapExpression(call.callee) : undefined;
   const name = getMemberPropertyName(callee) ?? "";
   if (getIdentifierName(unwrapExpression(callee?.object)) === "z") return name === "string";
-  return REFUSES_NO_TEXT.has(name) && takesEveryText(callee?.object);
+  const isFilled = name === "nonempty" || (name === "min" && unwrapExpression(call?.arguments?.[0])?.value === 1);
+  return (isFilled || REFUSES_NO_TEXT.has(name)) && takesEveryText(callee?.object);
 }
 
 /**
  * `z.object({ code: z.string() })`: a password that is text always passes, so no failed check can hold it. One field
  * that can refuse text, such as an email, fails with the whole body.
  */
-function refusesNoText(schema: AstNode | undefined, context: RuleContext): boolean {
+function refusesNoText(shape: AstNode): boolean {
+  return (shape.properties ?? []).every(({ value }) => isAstNode(value) && takesEveryText(value));
+}
+
+/** The fields of a `z.object({ … })` in this file, when it writes all of them there. */
+function shapeOf(schema: AstNode | undefined, context: RuleContext): AstNode | undefined {
   const call = resolveConstExpr(schema, context);
   const callee = call?.type === "CallExpression" ? unwrapExpression(call.callee) : undefined;
   if (getMemberPropertyName(callee) !== "object" || getIdentifierName(unwrapExpression(callee?.object)) !== "z") {
-    return false;
+    return undefined;
   }
   const shape = resolveConstExpr(call?.arguments?.[0], context);
-  return (
-    shape?.type === "ObjectExpression" &&
-    (shape.properties ?? []).every(({ value }) => isAstNode(value) && takesEveryText(value))
-  );
+  return shape?.type === "ObjectExpression" && !hasSpreadElement(shape) ? shape : undefined;
+}
+
+function namesAnySecret(parts: readonly (AstNode | undefined)[]): boolean {
+  return someNode(parts, (node) => namesSecret(getIdentifierName(node) ?? ""));
 }
 
 /** The fields in `const { email } = c.req.valid("json")`; undefined stands for a way of reading that names none. */
@@ -105,20 +118,18 @@ function checksSecret(call: AstNode, context: RuleContext): boolean {
   if (kind === "header") return true;
   // A URL is in every access log already.
   if (kind === "param" || kind === "query") return false;
-  if (refusesNoText(schema, context)) return false;
+  const shape = shapeOf(schema, context);
+  // The handler may read a `sessionToken` from elsewhere, which no answer of the validator holds.
+  if (shape !== undefined) return !refusesNoText(shape) && namesAnySecret([shape]);
   // Not the callee: in `app.post("/in", …).post("/forgot", …)` it holds every route before this one.
-  const route = call.parent?.type === "CallExpression" ? (call.parent.arguments ?? []) : [call];
+  const given = call.parent?.type === "CallExpression" ? (call.parent.arguments ?? []) : [call];
+  // `app.post("/login", validate, loginHandler)`.
+  const route = given.map((part) => functionOf(part, context) ?? part);
   const isElsewhere = resolveConstExpr(schema, context)?.type === "Identifier";
   // The schema is in another file, and the handler says which fields it has.
   const fields = isElsewhere ? readFields(route, kind) : [];
   if (fields.length > 0 && !fields.includes(undefined)) return fields.some((field = "") => namesSecret(field));
-  let found = false;
-  const visit = (node: AstNode): void => {
-    found ||= namesSecret(getIdentifierName(node) ?? "");
-  };
-  for (const part of route) walkAst(part, visit);
-  walkAst(resolveConstExpr(schema, context), visit);
-  return found;
+  return namesAnySecret([...route, resolveConstExpr(schema, context)]);
 }
 
 /**
@@ -128,6 +139,10 @@ function checksSecret(call: AstNode, context: RuleContext): boolean {
 function answersEveryErrorItself(handler: AstNode, context: RuleContext): boolean {
   const text = context.sourceCode.getText(handler);
   if (/\b(?:HTTPException|getResponse)\b/.test(text) || takesStatusFromError(handler)) return false;
+  const answers = returnedValues(handler).map((value) => unwrapExpression(value));
+  // `return c.redirect(url)`: an OAuth server sends the visitor back with the error, and no status is lost.
+  const isSentOn = answers.every((answer) => /^(?:forward|redirect)$/.test(nameOf(answer?.callee) ?? ""));
+  if (answers.length > 0 && isSentOn) return false;
   const params = (handler.params ?? []).map((param) => getIdentifierName(param));
   // With no `c`, only a handler that makes a Response is Hono's: `stream.onError((err) => report(err))` is not.
   if (params.length < 2) return /\bnew Response\(|\bResponse\.json\(/.test(text);
@@ -193,12 +208,20 @@ function headerValue(node: AstNode, header: string): AstNode | undefined {
 /** `req.get("origin")`, `c.req.raw.headers.get("origin")` and Next.js's `(await headers()).get("origin")`. */
 const HOLDS_HEADERS = /^(?:headers|req|request)$/;
 
+/** `c.req.header("Origin") ?? ""` is the header, or a text that the code writes. */
+function withoutDefault(value: AstNode | undefined, context: RuleContext): AstNode | undefined {
+  const isFilled = value?.type === "LogicalExpression" && value.operator !== "&&" && isConstantLiteral(value.right);
+  return isFilled ? resolveConstExpr(value.left, context) : value;
+}
+
 /** `c.req.header("Origin")`, `req.headers.origin`, and `origin` after `const { origin } = req.headers`. */
 function isOwnOrigin(node: AstNode | null | undefined, context: RuleContext): boolean {
-  const value = resolveConstExpr(node, context);
+  const value = withoutDefault(resolveConstExpr(node, context), context);
   if (value?.type === "Identifier") {
-    const { key, ownerName } = pickedFrom(value, context) ?? {};
-    return key?.toLowerCase() === "origin" && ownerName === "headers";
+    const { key, ownerName, owner } = pickedFrom(value, context) ?? {};
+    // `const { origin } = c.req.header()` reads all of them.
+    const isAll = owner?.type === "CallExpression" && nameOf(owner.callee) === "header" && !owner.arguments?.length;
+    return key?.toLowerCase() === "origin" && (ownerName === "headers" || isAll);
   }
   if (getMemberPropertyName(value)?.toLowerCase() === "origin")
     return nameOf(resolveConstExpr(value?.object, context)) === "headers";
@@ -222,6 +245,25 @@ function looksAtOrigin(node: AstNode, context: RuleContext): boolean {
   return found;
 }
 
+/** They give back the origin itself, or a part that every site can have. */
+const SAYS_NOTHING = /^(?:at|charAt|protocol|slice|toLowerCase|toString|toUpperCase|trim|valueOf)$/;
+
+/**
+ * Whether a question about the origin also has a yes for a site of someone else: `origin.includes("example.com")`,
+ * `origin.startsWith("https://")` and a pattern with an open end.
+ */
+function asksLoosely(part: AstNode, context: RuleContext): boolean {
+  // `new URL(origin).protocol === "https:"`.
+  const sides = part.type === "BinaryExpression" ? [part.left, part.right] : [part];
+  const asked = sides
+    .map((side) => unwrapExpression(side))
+    .find((side) => side != null && looksAtOrigin(side, context));
+  const callee = asked?.type === "CallExpression" ? unwrapExpression(asked.callee) : asked;
+  const method = getMemberPropertyName(callee) ?? "";
+  if (SAYS_NOTHING.test(method)) return true;
+  return asked !== undefined && asksOriginLoosely(asked, (node) => isOwnOrigin(originBehind(node), context), context);
+}
+
 /**
  * Whether a part of a test says that this origin is one of the project's own. That there is one says nothing about whose
  * it is, and to refuse one site leaves every other one.
@@ -235,7 +277,8 @@ function listsOrigin(part: AstNode, negated: boolean, context: RuleContext): boo
     return negated === (part.operator?.startsWith("!") === true);
   }
   // `implies` asks about each side, and about what a const holds.
-  return !/^(?:Identifier|LogicalExpression)$/.test(part.type) && looksAtOrigin(part, context);
+  if (/^(?:Identifier|LogicalExpression)$/.test(part.type) || !looksAtOrigin(part, context)) return false;
+  return !asksLoosely(part, context);
 }
 
 /** `switch (origin) { case "https://app.example.com": … }` around the code, or before it with a `default` that leaves. */
@@ -327,6 +370,15 @@ function servesProject(call: AstNode, context: RuleContext): boolean {
   });
 }
 
+/** `cors({ credentials: true })` with an `origin` that names no site, or with none. */
+function letsEverySiteIn(options: AstNode, context: RuleContext): boolean {
+  const credentials = getObjectProperty(options, "credentials")?.value;
+  if (!isAstNode(credentials) || resolveStaticBoolean(credentials, context) !== true) return false;
+  const origin = getObjectProperty(options, "origin")?.value;
+  if (!isAstNode(origin)) return !hasSpreadElement(options);
+  return allowsAnyOrigin(origin, context) || resolveStaticBoolean(origin, context) === true;
+}
+
 export const honoSecurityAndRpc: RuleModule = {
   meta: {
     type: "problem",
@@ -336,7 +388,7 @@ export const honoSecurityAndRpc: RuleModule = {
     },
     messages: {
       wildcardCorsCredentials:
-        "This `cors()` sends credentials but names no site. An `origin` function that returns its argument, and Express's `origin: true`, let any site read a signed-in user's responses. With `*` (the default), `[\"*\"]` or a function that returns `true` browsers refuse every response. List the allowed origins.",
+        'This `cors()` sends credentials but names no site. An `origin` function that returns its argument, and Express\'s `origin: true`, let any site read a signed-in user\'s responses. So does one that asks `endsWith("example.com")`, which `evil-example.com` passes: ask for `.example.com`. With `*` (the default), `["*"]` or a function that returns `true` browsers refuse every response. List the allowed origins.',
       echoedCorsOrigin:
         "This answers each site with its own `Origin`, and with credentials, so any site can read a signed-in user's responses. Send the header only to a site on your list: `if (ALLOWED.has(origin))`.",
       servesProject:
@@ -345,6 +397,8 @@ export const honoSecurityAndRpc: RuleModule = {
         "Hono `onError` handler must check `err instanceof HTTPException` and return `err.getResponse()` so framework HTTP errors are not overwritten with 500s.",
       legacyAdapterImport:
         "Hono v5 moved `{{old}}` to `{{replacement}}`. Update the import to the standalone v5 adapter package.",
+      removedAdapterImport:
+        "Hono v5 removed `hono/cloudflare-pages`, and no package replaces it. Deploy the app as a Worker with static assets, and export the `app` itself.",
       validatorEchoesInput:
         "Without a hook, `{{name}}` answers a failed check with a 400 that carries the request back: the body as sent, or every header but `cookie`, `authorization` included. Pass a hook as the third argument that returns your own error, or wrap the validator once with one.",
     },
@@ -380,6 +434,9 @@ export const honoSecurityAndRpc: RuleModule = {
             }
           }
         }
+        if (src === REMOVED_ADAPTER && !isOlderThan(context.filename, "hono", [5, 0])) {
+          context.report({ node: node.source ?? node, messageId: "removedAdapterImport" });
+        }
         const replacement = LEGACY_HONO_ADAPTERS[src];
         if (replacement !== undefined && !isOlderThan(context.filename, "hono", [5, 0])) {
           context.report({
@@ -409,18 +466,11 @@ export const honoSecurityAndRpc: RuleModule = {
         }
 
         // 2. cors({ origin: "*", credentials: true })
-        if (directName === "cors") {
+        const { from, name: importedAs } = importedName(callee, context) ?? {};
+        if (directName === "cors" || (from === "hono/cors" && importedAs === "cors")) {
           const opt = resolveConstExpr(node.arguments?.[0], context);
-          if (opt?.type === "ObjectExpression") {
-            const originProp = getObjectProperty(opt, "origin");
-            const credsProp = getObjectProperty(opt, "credentials");
-            const credsVal = isAstNode(credsProp?.value) && resolveStaticBoolean(credsProp.value, context) === true;
-            const namesNoSite = isAstNode(originProp?.value)
-              ? allowsAnyOrigin(originProp.value, context) || resolveStaticBoolean(originProp.value, context) === true
-              : !hasSpreadElement(opt);
-            if (namesNoSite && credsVal) {
-              context.report({ node: opt, messageId: "wildcardCorsCredentials" });
-            }
+          if (opt?.type === "ObjectExpression" && letsEverySiteIn(opt, context)) {
+            context.report({ node: opt, messageId: "wildcardCorsCredentials" });
           }
           return;
         }

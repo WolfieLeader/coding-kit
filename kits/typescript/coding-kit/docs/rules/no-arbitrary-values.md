@@ -40,11 +40,11 @@ const panel = <div className="w-[var(--sidebar-width)]" />;
 
 ## Details
 
-Refuse arbitrary Tailwind bracket values (`w-[347px]`) while permitting `var(--*)`/`--spacing()`. Classes in a `const` of the same file are read where a `className` or `cn()` uses them, and reported once, at the `const`. So are `"p-2 " + extra`, `["p-2", extra].join(" ")`, `sizes.lg` and `sizes[size]` of an object in the file, the settings of `cva()`, and a prop such as `contentClassName`. A hole in the brackets is a number that nobody can check, and Tailwind makes no class for it: `` `min-h-[${height}px]` ``.
+Refuse arbitrary Tailwind bracket values (`w-[347px]`) while permitting `var(--*)`/`--spacing()`. Classes in a `const` of the same file are read where a `className` or `cn()` uses them, and reported once, at the `const`. So are `"p-2 " + extra`, `["p-2", extra].join(" ")`, `sizes.lg` and `sizes[size]` of an object in the file, the settings of `cva()`, and a prop such as `contentClassName`. A value from code between the brackets, `` `min-h-[${height}px]` ``, is `design-system-footguns`' to report: Tailwind makes no class for it.
 
 A custom property is reported for a size in any unit of length: `[--gap:13px]`, `[--cap:86dvh]` and `[--measure:30ch]`. Zero passes, and so does the whole screen or box (`100dvh`, `100cqw`). Any other value passes too, such as `[--columns:3]`, `[--angle:45deg]` and `[--gap:--spacing(3)]`.
 
-`transition-[width,height]` lists names, and no scale has those. With `allowKeywordProperties: true` a value of names alone passes, `grid-cols-[auto_1fr]` included. Don't write `transition-all` instead: it animates every property that changes.
+`transition-[width,height]` lists names, and no scale has those, so a value of names alone passes: `grid-cols-[auto_1fr]` and `[scrollbar-width:none]` too, unless you set `allowKeywordProperties: false`. The whole box (`100%`) and the zero of `minmax(0,1fr)` are no numbers that someone picked. Don't write `transition-all` instead: it animates every property that changes.
 
 A size in the fallback of a variable is one too: `w-[var(--x,13px)]`. `checkCustomProperties: true` holds a custom property to the same rule as any other class, so it also reports `[--turn:200ms]` and `[--columns:3]`. `0px` and values from the theme pass.
 

@@ -9,6 +9,7 @@ import {
   getStringValue,
   isAstNode,
   isGlobalOrBareIdentifier,
+  isTypeChecked,
   resolveConstExpr,
   unwrapExpression,
   type AstNode,
@@ -105,7 +106,7 @@ export const noJsonParseCast: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Disallow casting `JSON.parse()` to a concrete type when the text comes from outside the program (a request, a file, browser storage, a caller) and nothing checks it, and declaring one for what a request sent.",
+        "Disallow casting `JSON.parse()` to a concrete type when the text comes from outside the program (a request, a file, browser storage, a caller) and nothing checks it. In TypeScript files that is the double cast, `as unknown as T`; elsewhere every cast, and a type declared for what a request sent.",
     },
     messages: {
       unsafeCast:
@@ -114,7 +115,10 @@ export const noJsonParseCast: RuleModule = {
     schema: [],
   },
   create(context) {
+    // There, `typescript/no-unsafe-type-assertion` and `no-unsafe-assignment` report a plain cast and a declared type.
+    const onlyDoubleCasts = isTypeChecked(context.filename);
     const checkAssertion = (node: AstNode): void => {
+      if (onlyDoubleCasts && !(isAstNode(node.expression) && isCast(node.expression))) return;
       const text = parsedText(node.expression);
       if (text === undefined || !comesFromOutside(text, context)) return;
       if (isCheckedNext(node) || isSigned(text, context) || isQuotedText(text, node.typeAnnotation)) return;
@@ -141,6 +145,7 @@ export const noJsonParseCast: RuleModule = {
      * reads a cast under the declared type.
      */
     const checkDeclared = (value: AstNode | null | undefined, type: AstNode | null | undefined): void => {
+      if (onlyDoubleCasts) return;
       const node = unwrapExpression(value);
       const text = parsedText(node);
       if (node === undefined || text === undefined || type == null || type.type === "TSAnyKeyword") return;

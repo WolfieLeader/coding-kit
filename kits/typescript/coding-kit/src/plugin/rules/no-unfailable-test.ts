@@ -304,6 +304,15 @@ function isPause(node: AstNode | null | undefined): boolean {
   return PAUSES.has(getMemberPropertyName(callee) ?? getIdentifierName(callee) ?? "");
 }
 
+/** They throw when the program ends with an error. `spawnSync` gives back a status, and throws nothing. */
+const THROWS_ON_FAILURE = new Set(["execFileSync", "execSync"]);
+
+/** Whether an error here is caught by the test itself, before it can fail it. */
+function isCaught(node: AstNode, test: AstNode): boolean {
+  const caught = closest(node, (at) => at === test || (at.parent?.handler != null && at.parent.block === at));
+  return caught !== undefined && caught !== test;
+}
+
 /** Looks inside the functions of this file that the test calls too; `seen` ends a recursion. */
 function hasAnyAssertionOrHelper(
   callback: AstNode,
@@ -319,6 +328,9 @@ function hasAnyAssertionOrHelper(
     if (found) return false;
     // What it waits for can reject or run out of time, and that fails the test. A pause can't.
     if (current.type === "AwaitExpression" || current.type === "YieldExpression") found = !isPause(current.argument);
+    // `if (status !== 0) throw new Error(stderr)`. A fake that throws is a function of its own.
+    if (current.type === "ThrowStatement" && enclosingFunction(current) === callback)
+      found = !isCaught(current, callback);
     if (current.type === "CallExpression") {
       const callee = unwrapExpression(current.callee);
       const root = getRootIdentifierName(callee);
@@ -326,7 +338,8 @@ function hasAnyAssertionOrHelper(
       if (
         namesCheck(root, extraAssertNames) ||
         namesCheck(method, extraAssertNames) ||
-        ((method ?? root) === "waitUntil" && current.parent?.type === "AwaitExpression")
+        ((method ?? root) === "waitUntil" && current.parent?.type === "AwaitExpression") ||
+        (THROWS_ON_FAILURE.has(method ?? root ?? "") && !isCaught(current, callback))
       ) {
         found = true;
         return false;

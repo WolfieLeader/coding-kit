@@ -247,9 +247,11 @@ export const LOCKED_DISABLE_RULES: readonly string[] = [
   "coding-kit/no-dynamic-regexp",
 ];
 
-const DISABLE_DIRECTIVE_RE = /^(?:oxlint|eslint)-disable(?:-next-line|-line)?(?:\s([\s\S]*))?$/;
+// Oxlint reads a directive with Rust's `char::is_whitespace`, which is `\p{White_Space}` and not `\s`.
+const DISABLE_DIRECTIVE_RE =
+  /^\p{White_Space}*(?:oxlint|eslint)-disable(?:-next-line|-line)?(?:\p{White_Space}([\s\S]*))?$/u;
 // Oxlint ends the rule list at the first `--` (even glued to a rule name) or spaced single `-`.
-const REASON_SEPARATOR_RE = /--|(?:^|\s)-(?:\s|$)/;
+const REASON_SEPARATOR_RE = /--|(?<!\P{White_Space})-(?=\p{White_Space})/u;
 
 type ExtractedComment = {
   readonly line: number;
@@ -309,7 +311,7 @@ function endOfTag(content: string, at: number): number {
 /**
  * Where the code of an Astro file starts and ends: its frontmatter and its scripts, the parts that Oxlint lints. The
  * text around them is no code, and an `image/*` in it would open a comment that hides the scripts below:
- * https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/loader/partial_loader/astro.rs
+ * https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/loader/partial_loader/astro.rs
  */
 function astroCode(content: string): readonly (readonly [start: number, end: number])[] {
   const parts: [number, number][] = [];
@@ -368,7 +370,7 @@ function extractComments(content: string, firstLine = 1): readonly ExtractedComm
     const startLine = line;
     const comment = take(COMMENT_RE);
     if (comment !== null) {
-      comments.push({ line: startLine, text: (comment[1] ?? comment[2] ?? "").trim() });
+      comments.push({ line: startLine, text: comment[1] ?? comment[2] ?? "" });
       continue;
     }
 
@@ -409,14 +411,10 @@ export function findDisallowedDisables(filePath: string, content: string): reado
       )
     : extractComments(content);
   for (const comment of comments) {
-    // Oxlint uses Rust's `char::is_whitespace`, which includes U+0085 (NEL) unlike JS `\s`.
-    const text = comment.text.replaceAll("\u0085", " ").trim();
-    const match = DISABLE_DIRECTIVE_RE.exec(text);
+    const match = DISABLE_DIRECTIVE_RE.exec(comment.text);
     if (match === null) continue;
-    const rest = (match[1] ?? "").trim();
-    const separator = REASON_SEPARATOR_RE.exec(rest);
-    const rulePart = (separator === null ? rest : rest.slice(0, separator.index)).trim();
-    const names = rulePart.split(/[\s,]+/).filter((part) => part.length > 0);
+    const [rulePart = ""] = (match[1] ?? "").split(REASON_SEPARATOR_RE, 1);
+    const names = rulePart.split(/[\p{White_Space},]+/u).filter((part) => part.length > 0);
     if (names.length === 0) {
       findings.push(`${filePath}:${String(comment.line)}: blanket lint disable without explicit rule names`);
     } else {

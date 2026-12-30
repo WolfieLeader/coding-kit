@@ -49,6 +49,8 @@ export interface AstNode {
   readonly expression?: AstNode | null;
   readonly expressions?: readonly AstNode[];
   readonly quasis?: readonly AstTemplateElement[];
+  /** Of a literal such as `/^a$/i`. */
+  readonly regex?: { readonly pattern: string; readonly flags: string };
   readonly members?: readonly AstNode[];
   readonly left?: AstNode | null;
   readonly right?: AstNode | null;
@@ -81,6 +83,8 @@ export interface AstNode {
   readonly returnType?: AstNode | null;
   readonly types?: readonly AstNode[];
   readonly elementType?: AstNode | null;
+  /** The `"small"` of a `TSLiteralType`. */
+  readonly literal?: AstNode | null;
   readonly attributes?: readonly AstNode[];
   readonly openingElement?: AstNode | null;
   readonly children?: readonly AstNode[];
@@ -703,6 +707,21 @@ export function pickedFrom(
   return { key, ownerName: nameOf(owner), owner };
 }
 
+/** Whether a node in one of these trees is what `predicate` asks for. */
+export function someNode(
+  roots: readonly (AstNode | null | undefined)[],
+  predicate: (node: AstNode) => boolean,
+): boolean {
+  let found = false;
+  for (const root of roots) {
+    walkAst(root, (child) => {
+      if (!found && predicate(child)) found = true;
+      return !found;
+    });
+  }
+  return found;
+}
+
 /** `b` in `a.b` and in `{ b: 1 }`: the name of a part, and not the variable `b`. */
 export function isPartName(node: AstNode): boolean {
   const { parent } = node;
@@ -962,7 +981,7 @@ export interface ModuleImportTracker {
   readonly isPromisifiedCall: (callee: AstNode | null | undefined) => boolean;
 }
 
-function getDynamicImportOrRequireSource(
+export function getDynamicImportOrRequireSource(
   node: AstNode | null | undefined,
   customRequireNames?: ReadonlySet<string>,
   context?: RuleContext,
@@ -1058,6 +1077,19 @@ function isShadowedByUntrackedBinding(
   return false;
 }
 
+/** What `const { runInNewContext } = vm` and `const run = vm.runInNewContext` read, when nothing writes the name again. */
+function sourceBehind(
+  variable: ScopeVariable | undefined,
+  context: RuleContext,
+  depth: number,
+): { readonly from: string; readonly name: string } | undefined {
+  const { node: declared, name } = variable?.defs?.[0] ?? {};
+  if (declared?.type !== "VariableDeclarator") return undefined;
+  const isNamed = declared.id?.type === "Identifier" || name?.parent?.parent === declared.id;
+  const isWritten = variable?.references.some((ref) => ref.init !== true && ref.isWrite?.() === true) === true;
+  return isNamed && !isWritten ? importedName(declared.init, context, depth + 1) : undefined;
+}
+
 /**
  * Where a name comes from, and what it is called there: `jose` and `decodeJwt` for `decodeJwt`, `import * as jose` with
  * `jose.decodeJwt`, and `const { decodeJwt } = require("jose")`. A member of a named import keeps both names:
@@ -1066,22 +1098,114 @@ function isShadowedByUntrackedBinding(
 export function importedName(
   node: AstNode | null | undefined,
   context: RuleContext,
+  depth = 0,
 ): { readonly from: string; readonly name: string } | undefined {
   const target = unwrapExpression(node);
   const member = target?.type === "MemberExpression" ? getMemberPropertyName(target) : undefined;
   const root = member === undefined ? target : unwrapExpression(target?.object);
-  const defined = root?.type === "Identifier" ? findVariable(root, context)?.defs?.[0] : undefined;
+  const variable = root?.type === "Identifier" ? findVariable(root, context) : undefined;
+  const defined = variable?.defs?.[0];
   const declared = defined?.node;
   const isImport = declared?.type.startsWith("Import") === true;
   // `const vm = require("node:vm")`, or `require("node:vm").runInNewContext` in place.
   const made = declared === undefined ? root : declared.init;
   const from = isImport ? getStringValue(declared.parent?.source) : getDynamicImportOrRequireSource(made);
-  if (from === undefined) return undefined;
   const key = declared?.id?.type === "ObjectPattern" ? (defined?.name?.parent?.key ?? undefined) : undefined;
+  if (from === undefined) {
+    const behind = depth > 3 ? undefined : sourceBehind(variable, context, depth);
+    if (behind === undefined) return undefined;
+    const parts = [behind.name === "default" ? undefined : behind.name, getPropertyName(key), member];
+    return { from: behind.from, name: parts.filter((part) => part !== undefined).join(".") || "default" };
+  }
   const imported = isImport ? declared.imported : key;
   const own = getIdentifierName(imported) ?? getStringValue(imported);
   const name = [own, member].filter((part) => part !== undefined).join(".");
   return { from, name: name === "" ? "default" : name };
+}
+
+/**
+ * What a call or a `new` runs, and with which arguments, also through `run.call(null, text)`, `run.apply(null, [text])`,
+ * `Reflect.apply(run, null, [text])` and `Reflect.construct(Run, [text])`.
+ */
+export function invocationOf(
+  node: AstNode,
+  context: RuleContext,
+): { readonly callee: AstNode | undefined; readonly args: readonly AstNode[] } {
+  const callee = unwrapExpression(node.callee);
+  const args = node.arguments ?? [];
+  const listed = (list: AstNode | undefined): readonly AstNode[] =>
+    (resolveConstExpr(list, context)?.elements ?? []).filter((item) => item !== null);
+  if (node.type !== "CallExpression" || callee?.type !== "MemberExpression") return { callee, args };
+  const method = getMemberPropertyName(callee);
+  if (isGlobalOrBareIdentifier(callee.object, "Reflect")) {
+    if (method === "apply") return { callee: unwrapExpression(args[0]), args: listed(args[2]) };
+    if (method === "construct") return { callee: unwrapExpression(args[0]), args: listed(args[1]) };
+  }
+  if (method === "call") return { callee: unwrapExpression(callee.object), args: args.slice(1) };
+  if (method === "apply") return { callee: unwrapExpression(callee.object), args: listed(args[1]) };
+  return { callee, args };
+}
+
+/** They write a value down or pass it on, and decide nothing: `console.log(origin)`. */
+const WRITES_DOWN = /^(?:append|debug|error|header|info|json|log|print|push|send|set|setHeader|trace|warn|write)$/;
+const ASKS_TEXT = /^(?:endsWith|equals|includes|indexOf|match|startsWith|test)$/;
+const EQUALITY = new Set(["!=", "!==", "==", "==="]);
+
+/**
+ * Whether the code compares this value, or asks something about it: `origin === SITE`, `ORIGINS.has(origin)` and
+ * `isAllowed(origin)`, also through a variable, but for a question that `isLoose` finds. Whether it is there (`if (!origin)`) is no such question.
+ */
+export function isDecidedOn(
+  value: AstNode,
+  context: RuleContext,
+  seen = new Set<AstNode>(),
+  isLoose: (call: AstNode, value: AstNode) => boolean = () => false,
+): boolean {
+  if (seen.has(value)) return false;
+  seen.add(value);
+  const nameIn = (target: AstNode | null | undefined): AstNode | null | undefined =>
+    target?.type === "AssignmentPattern" ? target.left : target;
+  const isUsed = (name: AstNode | null | undefined): boolean => {
+    // `const { hostname } = new URL(origin)`.
+    if (name?.type === "ObjectPattern") {
+      return (name.properties ?? []).some(({ value: part }) => isAstNode(part) && isUsed(nameIn(part)));
+    }
+    const variable = name?.type === "Identifier" ? findVariable(name, context) : undefined;
+    const uses = (variable?.references ?? []).filter(({ init, identifier }) => init !== true && identifier !== name);
+    return uses.some(({ identifier }) => isDecidedOn(identifier, context, seen, isLoose));
+  };
+  for (let at = value, { parent } = value; parent != null; at = parent, { parent } = parent) {
+    switch (parent.type) {
+      case "BinaryExpression":
+        if (EQUALITY.has(parent.operator ?? "") || parent.operator === "in") return true;
+        break;
+      case "CallExpression": {
+        if (parent.callee === at) {
+          if (ASKS_TEXT.test(getMemberPropertyName(at) ?? "")) return !isLoose(parent, value);
+          break;
+        }
+        const name = nameOf(parent.callee) ?? "";
+        // `String(origin)` is the same text.
+        if (name === "String") break;
+        return !WRITES_DOWN.test(name) && !isLoose(parent, value);
+      }
+      case "Property":
+        // `const { origin } = req.headers`.
+        if (parent.parent?.type === "ObjectPattern") return isAstNode(parent.value) && isUsed(nameIn(parent.value));
+        break;
+      case "VariableDeclarator":
+        return at === parent.init && isUsed(parent.id);
+      case "AssignmentExpression":
+        return at === parent.right && isUsed(unwrapExpression(parent.left));
+      case "ReturnStatement":
+      case "SwitchStatement":
+      case "ArrowFunctionExpression":
+        return true;
+      default:
+        if (/Statement$|^Program$|Function/.test(parent.type)) return false;
+    }
+  }
+  return false;
 }
 
 /** Track ESM imports, dynamic `await import()`, CJS `require()`, and `promisify()` bindings. */
@@ -1387,6 +1511,62 @@ export function createModuleImportTracker(
   };
 }
 
+/** `https://app.example.com/` and `http://localhost:` end the name of the host. Without that, `….com.evil.com` starts so too. */
+const WHOLE_START = /^https?:\/\/[^/:]+[/:]/;
+/** `.example.com` and `://example.com`. `evil-example.com` ends in `example.com`. */
+const WHOLE_END = /^(?:\.|.*:\/\/).+/;
+
+/** `o.toLowerCase()` and `new URL(o).hostname` say as much about a site as `o`. */
+const SAME_TEXT = /^(?:normalize|toLowerCase|toString|toUpperCase|trim|valueOf)$/;
+const URL_PART = /^(?:host|hostname|href|origin)$/;
+
+/** The origin that a text is made of: `o` for `new URL(o).hostname` and `o.trim().toLowerCase()`. */
+export function originBehind(node: AstNode | null | undefined): AstNode | undefined {
+  const text = unwrapExpression(node);
+  const callee = text?.type === "CallExpression" ? unwrapExpression(text.callee) : undefined;
+  if (SAME_TEXT.test(getMemberPropertyName(callee) ?? "")) return originBehind(callee?.object);
+  const url = URL_PART.test(getMemberPropertyName(text) ?? "") ? unwrapExpression(text?.object) : undefined;
+  const isUrl = url?.type === "NewExpression" && getIdentifierName(url.callee) === "URL";
+  return isUrl ? originBehind(url.arguments?.[0]) : text;
+}
+
+/** Whether each way through a pattern starts at `^` and ends at `$`: the first one of `^https://a\.com|b\.com$` doesn't. */
+function isWholePattern(pattern: string): boolean {
+  const ways = [""];
+  let depth = 0;
+  let isInClass = false;
+  for (const [part] of pattern.matchAll(/\\.|[^]/g)) {
+    if (part === "[" || part === "]") isInClass = part === "[";
+    if (!isInClass && (part === "(" || part === ")")) depth += part === "(" ? 1 : -1;
+    if (part === "|" && depth === 0 && !isInClass) ways.push("");
+    else ways.push(`${ways.pop() ?? ""}${part}`);
+  }
+  return ways.every((way) => /^\^[^]*(?<!\\)\$$/.test(way));
+}
+
+/**
+ * Whether a question about an origin also has a yes for a site of someone else: `origin.includes("example.com")`,
+ * `origin.startsWith("https://")` and a pattern with an open end. `ALLOWED.includes(origin)` asks a list.
+ */
+export function asksOriginLoosely(
+  call: AstNode,
+  isOrigin: (node: AstNode | null | undefined) => boolean,
+  context: RuleContext,
+): boolean {
+  const callee = unwrapExpression(call.callee);
+  const method = getMemberPropertyName(callee) ?? "";
+  const [given] = call.arguments ?? [];
+  if (given === undefined) return false;
+  const pattern = method === "test" ? callee?.object : method === "match" ? given : undefined;
+  const regex = resolveConstExpr(pattern, context)?.regex;
+  if (regex !== undefined) return !isWholePattern(regex.pattern);
+  if (!isOrigin(callee?.object)) return false;
+  if (method === "includes" || method === "indexOf") return true;
+  const text = resolveStaticString(given, context);
+  if (text === undefined) return false;
+  return (method === "startsWith" && !WHOLE_START.test(text)) || (method === "endsWith" && !WHOLE_END.test(text));
+}
+
 /** The value a one-expression function returns: `(o) => o`, or a body that is a single `return`. */
 export function onlyReturnedValue(fn: AstNode): AstNode | undefined {
   const body = isAstNode(fn.body) ? unwrapExpression(fn.body) : undefined;
@@ -1396,22 +1576,109 @@ export function onlyReturnedValue(fn: AstNode): AstNode | undefined {
   return only?.type === "ReturnStatement" ? unwrapExpression(only.argument) : undefined;
 }
 
+/** Each value that a function returns, and not what a function inside it returns. */
+export function returnedValues(fn: AstNode): readonly AstNode[] {
+  if (!isAstNode(fn.body)) return [];
+  if (fn.body.type !== "BlockStatement") return [fn.body];
+  const returned: AstNode[] = [];
+  walkAst(fn.body, (inner) => {
+    if (inner.type === "ReturnStatement" && isAstNode(inner.argument)) returned.push(inner.argument);
+    return !FUNCTION_TYPES.has(inner.type);
+  });
+  return returned;
+}
+
 /**
  * True for a CORS origin option that names no site: `"*"`, a list with `"*"`, a function that returns `true` or `"*"`,
  * or one that returns the origin it was given (`(o) => o`, `(o) => o || "*"`).
  */
 export function allowsAnyOrigin(node: AstNode | null | undefined, context: RuleContext): boolean {
   const value = resolveConstExpr(node, context);
-  if (value === undefined) return false;
-  if (value.type === "ArrayExpression") return (value.elements ?? []).some((el) => getStringValue(el) === "*");
-  if (value.type !== "ArrowFunctionExpression" && value.type !== "FunctionExpression") {
-    return getStringValue(value) === "*";
+  if (value?.type === "ArrayExpression") return (value.elements ?? []).some((el) => getStringValue(el) === "*");
+  const fn = functionOf(node, context);
+  if (fn === undefined) return getStringValue(value) === "*";
+  const returned = returnedValues(fn).flatMap(eitherValue);
+  const isOpen = (part: AstNode): boolean => part.type === "Literal" && (part.value === true || part.value === "*");
+  if (returned.length > 0 && returned.every(isOpen)) return true;
+  const [given] = fn.params ?? [];
+  const uses = given === undefined ? [] : (findVariable(given, context)?.references ?? []);
+  // Effect's `allowedOrigins: (o) => o.endsWith("example.com")` answers yes or no.
+  const returnedLoosely = returnedValues(fn).flatMap(looseParts);
+  if (returnedLoosely.length > 0 && !uses.some(({ identifier }) => isAskedBeside(identifier, returnedLoosely)))
+    return true;
+  const name = getIdentifierName(given);
+  const isEchoed = name !== undefined && returned.some((part) => getIdentifierName(part) === name);
+  // `(o) => { log(o); return o; }` sends back whatever comes in, and `ALLOWED.has(o) ? o : null` doesn't.
+  return isEchoed && !uses.some(({ identifier }) => isAsked(identifier));
+
+  /** Whether a call asks about `value` in a way that another site passes too. */
+  function isLoose(call: AstNode, value: AstNode): boolean {
+    return asksOriginLoosely(call, (part) => originBehind(part) === value, context);
   }
-  let returned = onlyReturnedValue(value);
-  if (returned?.type === "LogicalExpression" && returned.operator !== "&&") returned = unwrapExpression(returned.left);
-  if (returned?.type === "Literal") return returned.value === true || returned.value === "*";
-  const given = getIdentifierName(unwrapExpression(value.params?.[0]));
-  return given !== undefined && getIdentifierName(returned) === given;
+
+  function isAskedBeside(use: AstNode, parts: readonly AstNode[]): boolean {
+    return !parts.some((part) => isInside(use, part)) && isAsked(use);
+  }
+
+  /**
+   * The loose questions of an answer. With `a || b` one loose side opens it all, and with `a && b` a strict side beside
+   * it closes it again.
+   */
+  function looseParts(node: AstNode | null | undefined): readonly AstNode[] {
+    const part = unwrapExpression(node);
+    if (part?.type === "LogicalExpression") {
+      const sides = [part.left, part.right].map((side) => ({ side, loose: looseParts(side) }));
+      if (part.operator === "&&") return sides.flatMap(({ loose }) => loose);
+      const isOpen = sides.some(
+        ({ side, loose }) =>
+          loose.length > 0 &&
+          !uses.some(({ identifier }) => isInside(identifier, side) && isAskedBeside(identifier, loose)),
+      );
+      return isOpen ? [part] : [];
+    }
+    // `o.indexOf("example.com") !== -1`.
+    const call = part?.type === "BinaryExpression" ? unwrapExpression(part.left) : part;
+    const isAsking = call?.type === "CallExpression" && uses.some(({ identifier }) => isLoose(call, identifier));
+    return part !== undefined && isAsking ? [part] : [];
+  }
+
+  /** `o ? o : "*"` and `if (!o)` say only that there is one, and `o.endsWith("example.com")` lets `evil-example.com` in. */
+  function isAsked(use: AstNode): boolean {
+    let place = use;
+    while (place.parent != null && /^(?:Conditional|Logical|Unary)Expression$/.test(place.parent.type)) {
+      place = place.parent;
+    }
+    const isPlain = /^(?:ArrowFunctionExpression|IfStatement|ReturnStatement)$/.test(place.parent?.type ?? "");
+    return !isPlain && isDecidedOn(use, context, new Set(), isLoose);
+  }
+}
+
+function isInside({ range: [at] }: AstNode, part: AstNode | null | undefined): boolean {
+  return part != null && at >= part.range[0] && at < part.range[1];
+}
+
+/** What `a ? b : c`, `a || b` and `a ?? b` can be, each by itself. */
+function eitherValue(node: AstNode | null | undefined): readonly AstNode[] {
+  const value = unwrapExpression(node);
+  if (value?.type === "ConditionalExpression") {
+    return [isAstNode(value.consequent) ? value.consequent : undefined, value.alternate].flatMap(eitherValue);
+  }
+  if (value?.type === "LogicalExpression" && value.operator !== "&&") return eitherValue(value.left);
+  return value === undefined ? [] : [value];
+}
+
+/** The call of Hono 5's `defineHandler` that a handler is given to, and the schemas in it: `defineHandler({ json })(run)`. */
+export function definedHandler(
+  fn: AstNode | null | undefined,
+  context: RuleContext,
+): { readonly options: AstNode | undefined } | undefined {
+  const call = fn?.parent;
+  if (fn == null || call?.type !== "CallExpression" || call.arguments?.includes(fn) !== true) return undefined;
+  const callee = unwrapExpression(call.callee);
+  const maker = callee?.type === "CallExpression" ? callee : call;
+  const { from, name } = importedName(maker.callee, context) ?? {};
+  if (from !== "hono/handler" || name !== "defineHandler") return undefined;
+  return { options: maker === call ? undefined : resolveConstExpr(maker.arguments?.[0], context) };
 }
 
 export const FUNCTION_TYPES: ReadonlySet<string> = new Set([
@@ -1474,4 +1741,34 @@ export function claimsNothing(type: AstNode | null | undefined, isSent: boolean)
     default:
       return false;
   }
+}
+
+/** A file that `tsc` and the type-aware rules read. They read no JavaScript and no script in a component or a page. */
+export function isTypeChecked(filename: string): boolean {
+  return /\.[cm]?tsx?$/.test(filename);
+}
+
+/**
+ * Handlers that hand each module name of a file to `check`, in every way to write an import: `import`, `export … from`,
+ * `import()`, `require()`, `import x = require()` and the type `import("pg").Pool`.
+ */
+export function onModuleNames(
+  context: RuleContext,
+  check: (node: AstNode, specifier: string | undefined) => void,
+): RuleVisitor {
+  const fromSource = (node: AstNode): void => check(node, resolveStaticString(node.source, context));
+  return {
+    ImportDeclaration: fromSource,
+    ExportNamedDeclaration: fromSource,
+    ExportAllDeclaration: fromSource,
+    ImportExpression: fromSource,
+    TSImportType: fromSource,
+    TSExternalModuleReference(node) {
+      check(node, getStringValue(node.expression));
+    },
+    CallExpression(node) {
+      if (getIdentifierName(unwrapExpression(node.callee)) !== "require") return;
+      check(node, resolveStaticString(node.arguments?.[0], context));
+    },
+  };
 }

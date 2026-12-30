@@ -15,7 +15,7 @@ Path A suits most repositories. Take path B when one keeps its own linter config
    - Dead code: `knip`
    - Effect: `effect`, `@effect/tsgo`
 
-2. Create `oxlint.config.ts` with `defineCodingKitConfig()`. Name where the code runs (`runtime`, required) and how it is written (`style`: `"effect"`, recommended, or `"plain"`, required at the root), then what it uses: `server` (`"hono"` | `"effect-server"`), `frontend` (`"react"` | `"effect-ui"`), `framework` (`"tanstack-start"` | `"nextjs"` | `"astro"`), `schema` (`"zod"` | `"effect-schema"` | `"none"`), and `kind` (`"service"` | `"library"` | `"cli"`) when nothing else implies it:
+2. Create `oxlint.config.ts` with `defineCodingKitConfig()`. Name where the code runs (`runtime`, required) and how it is written (`style`: `"effect"`, recommended, or `"plain"`, required at the root), then what it uses: `server` (`"hono"` | `"effect-server"`), `frontend` (`"react"` | `"effect-ui"` | `"vue"` | `"svelte"`), `framework` (`"tanstack-start"` | `"nextjs"` | `"astro"` | `"nuxt"` | `"sveltekit"` | `"expo"`), `nativeModules` (`"expo"` | `"nitro"` | `"turbo"`, when the package writes its own native modules), `schema` (`"zod"` | `"effect-schema"` | `"none"`), and `kind` (`"service"` | `"library"` | `"cli"`) when nothing else implies it:
 
    ```ts
    import { defineCodingKitConfig } from "coding-kit";
@@ -34,9 +34,12 @@ Path A suits most repositories. Take path B when one keeps its own linter config
 
 3. Wire the companion configs only for tools installed in step 1:
    - `oxfmt.config.ts`: `import { oxfmtConfig } from "coding-kit"; export default oxfmtConfig();`
-   - `tsconfig.json`: `"extends": ["coding-kit/tsconfig/base.json", "coding-kit/tsconfig/node.json", "coding-kit/tsconfig/effect.json"]` with an explicit `"include": ["src/**/*.ts", "src/**/*.tsx"]` (swap `node.json` for `cloudflare-workers.json`, `bun.json`, `browser.json`, `react.json`, `tanstack-start.json` or `library.json`). Run `pnpm exec effect-tsgo tsrs --noEmit` for the Effect 4 diagnostics.
+   - `tsconfig.json`: `"extends": ["coding-kit/tsconfig/base.json", "coding-kit/tsconfig/node.json", "coding-kit/tsconfig/effect.json"]` with an explicit `"include": ["src/**/*.ts", "src/**/*.tsx"]` (swap `node.json` for `cloudflare-workers.json`, `bun.json`, `browser.json`, `react.json`, `react-native.json`, `tanstack-start.json` or `library.json`). Run `pnpm exec effect-tsgo tsrs --noEmit` for the Effect 4 diagnostics.
    - Astro packages: make the `typecheck` script `astro check`. `tsc` skips `.astro` files, so only `astro check` type-checks their frontmatter and templates.
    - Next.js packages: make the `typecheck` script `next typegen && tsc --noEmit`. Route types and `next-env.d.ts` come only from `next dev`, `next build` or [`next typegen`](https://nextjs.org/docs/app/api-reference/cli/next#next-typegen-options), so a bare `tsc` in CI checks no route types.
+   - Nuxt packages: make the `typecheck` script `nuxt typecheck`. Nuxt writes its own tsconfigs. Vue packages without Nuxt extend `vue.json` and run `vue-tsc --noEmit`, on TypeScript 6.
+   - Svelte packages: keep `svelte.json` out of `tsconfig.json`, where it stops `oxlint --type-aware`. Put `{ "extends": ["./tsconfig.json", "coding-kit/tsconfig/svelte.json"] }` in `tsconfig.svelte.json`, and make the `typecheck` script `svelte-check --tsconfig tsconfig.svelte.json`.
+   - Expo and React Native packages: use `runtime: ["react-native"]`, and extend `base.json`, `react.json` and `react-native.json`. With their own native modules, copy [`check-native-modules.ts`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/typescript/templates/native-modules/README.md): no compiler compares the TypeScript side with Swift and Kotlin.
    - Optional: `stylelint.config.mjs` (`stylelintConfig`), `.htmlvalidate.mjs` (`htmlValidateConfig`), `knip.config.ts` (`knipConfig`), all imported from `"coding-kit"`.
 
 4. When the repository has feature folders or packages that should stay apart, write `test/architecture.test.ts` with `checkArchitecture()` from `"coding-kit/architecture"` ([Module boundaries](https://github.com/WolfieLeader/coding-kit/blob/main/kits/typescript/coding-kit/README.md#module-boundaries)). Give each import between modules that exists today an edge with its real reason, or tell the user which ones have none.

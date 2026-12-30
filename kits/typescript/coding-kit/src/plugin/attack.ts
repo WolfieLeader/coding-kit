@@ -67,7 +67,10 @@ const TEXT_METHODS = new Set([
   "substring",
   "toLowerCase",
   "toString",
+  "toUpperCase",
   "trim",
+  "trimEnd",
+  "trimStart",
 ]);
 const URL_PARTS = new Set(["hash", "host", "hostname", "href", "origin", "pathname", "protocol", "search"]);
 const TEXT_FUNCTIONS: ReadonlyMap<string, (text: string) => unknown> = new Map<string, (text: string) => unknown>([
@@ -97,7 +100,10 @@ function bounded(value: unknown): unknown {
 
 /** Patterns that took too long for a text. Each of them costs that time once. */
 const slowPatterns = new Set<string>();
-/** Node.js stops code after a time only when a script in a context runs it. */
+/**
+ * Node.js stops code after a time only when a script in a context runs it. `createContext()` returns the same context
+ * for the same object, so there is one. It holds `work` alone, and no code of the file runs in it, only its patterns.
+ */
 const patternRun: { work: () => unknown } = { work: () => undefined };
 const runWork = new Script("work()");
 
@@ -150,6 +156,14 @@ function memberOf(owner: unknown, name: string | undefined): unknown {
   throw new UnknownAnswer();
 }
 
+/** The class itself, for `URL.canParse(next)`. */
+const URL_CLASS = Symbol("URL");
+
+function globalOf(name: unknown): unknown {
+  if (name === "URL") return URL_CLASS;
+  throw new UnknownAnswer();
+}
+
 function callMethod(owner: unknown, name: string | undefined, given: readonly unknown[]): unknown {
   const [first] = given;
   if (typeof owner === "string" && name !== undefined && TEXT_METHODS.has(name)) {
@@ -161,6 +175,9 @@ function callMethod(owner: unknown, name: string | undefined, given: readonly un
   if (Array.isArray(owner) && name === "includes") return owner.includes(first);
   if (owner instanceof Set && name === "has") return owner.has(first);
   if (owner instanceof URL && name === "toString") return owner.href;
+  const [, base] = given;
+  const isAddress = typeof first === "string" && (base === undefined || typeof base === "string");
+  if (owner === URL_CLASS && name === "canParse" && isAddress) return URL.canParse(first, base);
   throw new UnknownAnswer();
 }
 
@@ -195,7 +212,7 @@ function answerOf(call: AstNode, sent: AstNode, text: string, context: RuleConte
         const kept = variable === undefined ? undefined : names.get(variable);
         if (kept !== undefined) return kept();
         const own = resolveConstExpr(target, context);
-        if (own === target) throw new UnknownAnswer();
+        if (own === target) return globalOf(variable === undefined ? target.name : undefined);
         return valueOf(own, names);
       }
       case "TemplateLiteral": {
@@ -344,8 +361,11 @@ function answerOf(call: AstNode, sent: AstNode, text: string, context: RuleConte
   return run(fn, call.arguments ?? [], new Map());
 }
 
-/** A browser opens evil.example for each: it drops a tab and a line break, and reads `\\` as `/`. */
+/** A browser opens evil.example for each: it drops a tab, a line break and a space before it, and reads `\\` as `/`. */
 const OTHER_SITES = [
+  " //evil.example",
+  "\\\\evil.example",
+  "HTTPS://evil.example",
   "/\t/evil.example",
   "/\n/evil.example",
   "/\r/evil.example",
@@ -356,7 +376,15 @@ const OTHER_SITES = [
 ];
 const scriptAfter = (start: string): string => `javascript:${start}alert(1)`;
 /** A page that goes to one of them runs it. A server's redirect doesn't. */
-const SCRIPTS = [scriptAfter(""), "data:text/html,<script>alert(1)</script>"];
+const SCRIPTS = [
+  scriptAfter(""),
+  ` ${scriptAfter("")}`,
+  scriptAfter("").replace("java", "java\t"),
+  scriptAfter("").replace("javascript", "JaVaScRiPt"),
+  "data:text/html,<script>alert(1)</script>",
+  // No header holds this character, but a page can.
+  "\u{1}//evil.example",
+];
 
 const OWN_ADDRESS = /^https?:\/\/([^/]+)\/?$/;
 const OWN_HOST = /^(?:[\w-]+\.)+[a-z]{2,}(?::\d+)?$/i;
@@ -375,15 +403,16 @@ function textsAround(own: string, inBrowser: boolean): readonly string[] {
 
 /**
  * Whether `safePath(sent)` returns the address of another site, or `isSafePath(sent)` says yes to one. In a browser, a
- * script is as bad.
+ * script is as bad. `undefined` when this file doesn't show it.
  */
 export function letsSiteThrough(
   call: AstNode,
   sent: AstNode | undefined,
   context: RuleContext,
   inBrowser = false,
-): boolean {
+): boolean | undefined {
   if (sent === undefined) return false;
+  const failures: unknown[] = [];
   const texts = new Set([...OTHER_SITES, ...(inBrowser ? SCRIPTS : []), ...textsAround(OWN_PAGE, inBrowser)]);
   const addAround = (node: AstNode): void => {
     const own = getStringValue(resolveConstExpr(node, context));
@@ -392,16 +421,18 @@ export function letsSiteThrough(
   walkAst(call, addAround);
   walkAst(calledFunction(call, context), addAround);
   const place = unwrapExpression(sent) ?? sent;
-  return [...texts].some((text) => {
+  const letsThrough = [...texts].some((text) => {
     try {
       const answer = answerOf(call, place, text, context);
       const target = answer === true ? text : answer;
       if (typeof target !== "string") return false;
       const { hostname, protocol } = new URL(target, OWN_PAGE);
       return /(?:^|\.)evil\.example$/.test(hostname) || (inBrowser && /^(?:data|javascript):$/.test(protocol));
-    } catch {
+    } catch (error) {
       // The function refuses the text, or nobody can tell from this file what it does.
+      failures.push(error);
       return false;
     }
   });
+  return !letsThrough && failures.some((error) => error instanceof UnknownAnswer) ? undefined : letsThrough;
 }

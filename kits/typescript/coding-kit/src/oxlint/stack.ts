@@ -1,12 +1,21 @@
 import type { DecisionLayerName } from "./types.ts";
 
-export const RUNTIMES = ["node", "bun", "bun-compile", "cloudflare-workers", "browser", "universal"] as const;
+export const RUNTIMES = [
+  "node",
+  "bun",
+  "bun-compile",
+  "cloudflare-workers",
+  "browser",
+  "react-native",
+  "universal",
+] as const;
 export const STYLES = ["plain", "effect"] as const;
-export const FRONTENDS = ["react", "effect-ui"] as const;
-export const FRAMEWORKS = ["tanstack-start", "nextjs", "astro"] as const;
+export const FRONTENDS = ["react", "effect-ui", "vue", "svelte"] as const;
+export const FRAMEWORKS = ["tanstack-start", "nextjs", "astro", "nuxt", "sveltekit", "expo"] as const;
 export const SERVERS = ["hono", "effect-server"] as const;
 export const SCHEMAS = ["zod", "effect-schema", "valibot", "arktype", "typebox", "none"] as const;
 export const KINDS = ["service", "library", "cli"] as const;
+export const NATIVE_MODULES = ["expo", "nitro", "turbo"] as const;
 
 export type CodingKitRuntime = (typeof RUNTIMES)[number];
 export type CodingKitStyle = (typeof STYLES)[number];
@@ -15,12 +24,14 @@ export type CodingKitFramework = (typeof FRAMEWORKS)[number];
 export type CodingKitServer = (typeof SERVERS)[number];
 export type CodingKitSchema = (typeof SCHEMAS)[number];
 export type CodingKitKind = (typeof KINDS)[number];
+export type CodingKitNativeModules = (typeof NATIVE_MODULES)[number];
 
 /** What one piece of code is: where it runs and which library does each job. */
 export interface CodingKitStack {
   /**
    * Where this code runs. Required everywhere and never inherited: a package states its own.
    * `universal` is code that uses only standard JavaScript (no Node, Bun, browser or Workers APIs).
+   * An Expo app adds `"browser"` when it also ships to the web, and a server runtime for its API routes.
    */
   readonly runtime: readonly CodingKitRuntime[];
   /**
@@ -32,8 +43,9 @@ export interface CodingKitStack {
   /** What renders the UI. Turns on the web-app rules unless `kind` is `"library"`. */
   readonly frontend?: CodingKitFrontend;
   /**
-   * A full-stack framework. `"tanstack-start"` and `"nextjs"` set `frontend: "react"`. `"astro"` runs on `"node"` or
-   * `"cloudflare-workers"`, takes `frontend` only for islands, and validates with zod from `astro/zod`.
+   * A full-stack framework. `"tanstack-start"` and `"nextjs"` set `frontend: "react"`, `"nuxt"` sets `"vue"` and
+   * `"sveltekit"` sets `"svelte"`. `"astro"` runs on `"node"` or `"cloudflare-workers"`, takes `frontend` only for
+   * islands, and validates with zod from `astro/zod`. `"expo"` runs on `"react-native"` and sets `frontend: "react"`.
    */
   readonly framework?: CodingKitFramework;
   /** What serves HTTP. Makes the package a service. `"effect-server"` needs Effect Schema. */
@@ -45,6 +57,12 @@ export interface CodingKitStack {
   readonly schema?: CodingKitSchema;
   /** Only when no other key says it: a library, a command-line tool, or a service with no HTTP server. */
   readonly kind?: CodingKitKind;
+  /**
+   * How this package writes its own native modules, on runtime `"react-native"`: the Expo Modules API, Nitro Modules or
+   * React Native's Turbo Modules. Refuses the other two and the legacy bridge. A package that only installs native
+   * libraries leaves it out.
+   */
+  readonly nativeModules?: CodingKitNativeModules;
 }
 
 /** The choices that select import bans. */
@@ -52,6 +70,7 @@ export interface StackChoices {
   readonly style: CodingKitStyle;
   readonly schema: CodingKitSchema;
   readonly server: CodingKitServer | undefined;
+  readonly nativeModules: CodingKitNativeModules | undefined;
 }
 
 export interface ResolvedStack extends StackChoices {
@@ -67,8 +86,14 @@ export interface InheritedStack {
 const SERVER_RUNTIMES: ReadonlySet<CodingKitRuntime> = new Set(["node", "bun", "bun-compile", "cloudflare-workers"]);
 const ASTRO_RUNTIMES: ReadonlySet<CodingKitRuntime> = new Set(["node", "cloudflare-workers", "browser"]);
 
-/** Frameworks that render React, so they set `frontend: "react"`. */
-const REACT_FRAMEWORKS: ReadonlySet<CodingKitFramework> = new Set(["tanstack-start", "nextjs"]);
+/** What a framework renders, so it sets `frontend`. Astro renders any of them. */
+const RENDERS: Readonly<Partial<Record<CodingKitFramework, { frontend: CodingKitFrontend; name: string }>>> = {
+  "tanstack-start": { frontend: "react", name: "React" },
+  nextjs: { frontend: "react", name: "React" },
+  expo: { frontend: "react", name: "React" },
+  nuxt: { frontend: "vue", name: "Vue" },
+  sveltekit: { frontend: "svelte", name: "Svelte" },
+};
 
 const RENAMED_RUNTIMES: Readonly<Record<string, CodingKitRuntime>> = {
   workers: "cloudflare-workers",
@@ -99,14 +124,19 @@ function checkKeys(stack: CodingKitStack, where: string, problem: Problem): void
   checkValue(where, "server", stack.server, SERVERS);
   checkValue(where, "schema", stack.schema, SCHEMAS);
   checkValue(where, "kind", stack.kind, KINDS);
+  checkValue(where, "nativeModules", stack.nativeModules, NATIVE_MODULES);
 
   if (stack.runtime.includes("universal") && stack.runtime.length > 1) {
     throw problem('runtime "universal" means standard JavaScript only, so it cannot be listed with other runtimes.');
   }
-  if (stack.framework !== undefined && REACT_FRAMEWORKS.has(stack.framework) && stack.frontend === "effect-ui") {
-    throw problem(`framework "${stack.framework}" renders React, so it cannot take frontend "effect-ui".`);
+  const renders = stack.framework === undefined ? undefined : RENDERS[stack.framework];
+  if (renders !== undefined && stack.frontend !== undefined && stack.frontend !== renders.frontend) {
+    throw problem(
+      `framework "${String(stack.framework)}" renders ${renders.name}, so it cannot take frontend "${stack.frontend}".`,
+    );
   }
   if (stack.framework === "astro") checkAstro(stack, problem);
+  checkReactNative(stack, problem);
   if (stack.server === undefined) return;
   if (stack.kind === "library" || stack.kind === "cli") {
     throw problem(`server "${stack.server}" makes this a service, so it cannot also be kind "${stack.kind}".`);
@@ -134,6 +164,26 @@ function checkAstro(stack: CodingKitStack, problem: Problem): void {
     throw problem(
       `framework "astro" renders on the server or at build time, so runtime needs "node" or "cloudflare-workers", plus "browser" for islands.${why}`,
     );
+  }
+}
+
+/** Expo is the one framework here that runs on phones, and only code there has native modules. */
+function checkReactNative(stack: CodingKitStack, problem: Problem): void {
+  if (stack.runtime.includes("react-native")) {
+    if (stack.framework !== undefined && stack.framework !== "expo") {
+      throw problem(
+        `framework "${stack.framework}" renders web pages, so it cannot run on "react-native". Give the mobile app a package of its own.`,
+      );
+    }
+    return;
+  }
+  if (stack.framework === "expo") {
+    throw problem(
+      'framework "expo" builds mobile apps, so it needs runtime "react-native", plus "browser" for the web.',
+    );
+  }
+  if (stack.nativeModules !== undefined) {
+    throw problem(`nativeModules "${stack.nativeModules}" is code for phones, so it needs runtime "react-native".`);
   }
 }
 
@@ -183,8 +233,7 @@ function resolveChoices(
 }
 
 function stackLayers(stack: CodingKitStack, style: CodingKitStyle): DecisionLayerName[] {
-  const frontend =
-    stack.frontend ?? (stack.framework !== undefined && REACT_FRAMEWORKS.has(stack.framework) ? "react" : undefined);
+  const frontend = stack.frontend ?? (stack.framework === undefined ? undefined : RENDERS[stack.framework]?.frontend);
   const layers = new Set<DecisionLayerName>(["base"]);
   for (const runtime of stack.runtime) {
     if (runtime === "universal") continue;
@@ -196,7 +245,9 @@ function stackLayers(stack: CodingKitStack, style: CodingKitStyle): DecisionLaye
   if (stack.framework !== undefined) layers.add(stack.framework);
   if (stack.kind !== undefined) layers.add(stack.kind);
   if (stack.server !== undefined) layers.add("service");
-  if (frontend !== undefined && stack.kind !== "library") layers.add("web-app");
+  // React on a phone ships no page: no DOM, no HTML, and Metro keeps the bundle on the device.
+  const isWeb = !stack.runtime.includes("react-native") || stack.runtime.includes("browser");
+  if (frontend !== undefined && isWeb && stack.kind !== "library") layers.add("web-app");
   return [...layers];
 }
 
@@ -208,7 +259,13 @@ export function resolveStack(stack: CodingKitStack, inherited: InheritedStack, w
   const problem: Problem = (message) => new Error(`coding-kit: ${where}: ${message}`);
   checkKeys(stack, where, problem);
   const { style, schema } = resolveChoices(stack, inherited, problem);
-  return { layers: stackLayers(stack, style), style, schema, server: stack.server };
+  return {
+    layers: stackLayers(stack, style),
+    style,
+    schema,
+    server: stack.server,
+    nativeModules: stack.nativeModules,
+  };
 }
 
 const LEGACY_RUNTIMES: Readonly<Record<string, CodingKitRuntime>> = {

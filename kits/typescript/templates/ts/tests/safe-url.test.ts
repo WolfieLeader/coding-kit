@@ -53,6 +53,11 @@ describe("safeUrl", () => {
     expect(String(error)).not.toContain("evil.example");
   });
 
+  it("reads the list in any case, as it reads the address", () => {
+    expect(safeUrl("https://api.example.com/", ["API.Example.com"]).host).toBe("api.example.com");
+    expect(() => safeUrl("https://evil.example/", ["API.Example.com"])).toThrow("not on the list");
+  });
+
   it("allows nothing with an empty list", () => {
     expect(() => safeUrl("https://api.example.com/", [])).toThrow("not on the list");
   });

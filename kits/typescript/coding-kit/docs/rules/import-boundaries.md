@@ -15,6 +15,13 @@ When only `core/` may talk to the database, you know where to look, and you can 
 import { Pool } from "pg";
 ```
 
+A type reaches the module too.
+
+```ts
+// src/web/page.tsx
+type Database = import("pg").Pool;
+```
+
 ## ✅ Good
 
 ```ts
@@ -51,4 +58,6 @@ The examples use:
 
 ## Details
 
-Enforce additive import restrictions from `domainPurity()`, `coreOnlyImports()`, and `boundaries()` without clobbering `eslint/no-restricted-imports`.
+Enforce additive import restrictions from `domainPurity()`, `coreOnlyImports()`, and `boundaries()` without clobbering `eslint/no-restricted-imports`. It reads `import`, `export … from`, `import()`, `require()`, `import x = require()` and the type `import("pg").Pool`, also with the name in a `const`.
+
+`banNow: true` in a policy reports `new Date()` and `Date()`, which read the clock. `new Date(iso)` passes. `domainPurity()` sets it, unless you give it `allowDate: true`.

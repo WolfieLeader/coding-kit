@@ -20,12 +20,17 @@ if (process.argv.includes("--")) {
   );
 }
 
-const isCi = Boolean(process.env["CI"]);
+// As `isCi` in `ts/env.ts` reads it: `CI=false` is no CI job.
+const isCi = !["", "0", "false"].includes((process.env["CI"] ?? "").trim().toLowerCase());
 // An app that already runs, such as a preview deployment. Without one, Playwright starts the app here.
 const deployedURL = process.env["E2E_BASE_URL"] ?? "";
 const baseURL = deployedURL === "" ? "http://127.0.0.1:3000" : deployedURL;
 // Optional local HTTPS proxy origin for WebKit secure-context APIs (WebAuthn, Clipboard, SW):
 const secureBaseURL = process.env["E2E_HTTPS_BASE_URL"] ?? baseURL;
+// Only a proxy on this machine may have a certificate that nobody signed.
+const secureURL = URL.parse(secureBaseURL);
+const isLocalProxy =
+  secureURL?.protocol === "https:" && ["localhost", "127.0.0.1", "[::1]"].includes(secureURL.hostname);
 
 export const playwrightConfig = {
   testDir: "./e2e",
@@ -61,7 +66,7 @@ export const playwrightConfig = {
       use: {
         browserName: "webkit",
         baseURL: secureBaseURL,
-        ignoreHTTPSErrors: secureBaseURL.startsWith("https://localhost"),
+        ignoreHTTPSErrors: isLocalProxy,
         viewport: { width: 390, height: 844 },
         isMobile: true,
         hasTouch: true,

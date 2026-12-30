@@ -154,6 +154,27 @@ describe("walkRoutes", () => {
       add: (app) =>
         app.get("/api/me", () => new Response("{}", { headers: { "cache-control": "private, max-age=60" } })),
     },
+    ...[
+      "max-age=0, must-revalidate",
+      "max-age=60, no-store",
+      "Private, max-age=60",
+      "no-cache, max-age=60",
+      "max-age=60, s-maxage=0",
+      "public, s-maxage=0",
+    ].map((value) => ({
+      name: `a cache-control of ${value}`,
+      add: (app: Hono) => app.get("/api/me", () => new Response("{}", { headers: { "cache-control": value } })),
+    })),
+    ...[
+      "default-src 'self'; frame-ancestors",
+      "default-src 'self'; frame-ancestors 'self' https://*.example.com",
+      "default-src 'self'; frame-ancestors 'none'; frame-ancestors *",
+      // The browser holds the page to both, and the second lets nobody frame it.
+      "default-src 'self'; frame-ancestors *, frame-ancestors 'none'",
+    ].map((policy) => ({
+      name: `a policy that says who may frame the page: ${policy}`,
+      add: (app: Hono) => app.get("/api/me", page({ "content-security-policy": policy })),
+    })),
     {
       name: "X-Frame-Options in place of frame-ancestors",
       add: (app) =>
@@ -199,6 +220,15 @@ describe("walkRoutes", () => {
     },
   ])("is silent on $name", async ({ add, publicRoutes }) => {
     expect(await walk(add, publicRoutes)).toStrictEqual([]);
+  });
+
+  it("is silent on a max-age with a bearer token, which a shared cache leaves alone", async () => {
+    const answer: Handler = ({ req }) =>
+      req.raw.headers.has("authorization")
+        ? new Response("{}", { headers: { "cache-control": "max-age=60" } })
+        : new Response(null, { status: 401 });
+    const app = new Hono().get("/me", answer);
+    expect(await walkRoutes(app, () => ({ authorization: "Bearer test" }), {})).toStrictEqual([]);
   });
 
   it("is silent on writes with a bearer token, which a browser never adds by itself", async () => {
@@ -339,9 +369,41 @@ describe("walkRoutes", () => {
         app.get("/api/me", () => new Response("{}", { headers: { "cache-control": "public, max-age=60" } })),
       problem: "GET /api/me: lets a shared cache keep",
     },
+    ...[
+      "max-age=60",
+      'must-revalidate, max-age="60"',
+      's-maxage="60"',
+      "s-maxage=060",
+      "max-age=0, s-maxage=60",
+      // Only that header is private, and not the answer.
+      'private="Set-Cookie", max-age=60',
+    ].map((value) => ({
+      name: `an answer that a cookie got, with ${value}`,
+      add: (app: Hono) => app.get("/api/me", () => new Response("{}", { headers: { "cache-control": value } })),
+      problem: "GET /api/me: lets a shared cache keep",
+    })),
+    ...[
+      "default-src 'self'",
+      "default-src 'self'; frame-ancestors *",
+      "default-src 'self'; frame-ancestors  *",
+      "default-src 'self'; frame-ancestors\t*",
+      "default-src 'self'; frame-ancestors 'self' *",
+      "default-src 'self'; frame-ancestors https:",
+      "default-src 'self'; frame-ancestors http://*:*",
+      "default-src 'self'; frame-ancestors *; frame-ancestors 'none'",
+      "default-src 'self'; report-uri /frame-ancestors",
+    ].map((policy) => ({
+      name: `a page that any site can frame: ${policy}`,
+      add: (app: Hono) => app.get("/api/me", page({ "content-security-policy": policy })),
+      problem: "GET /api/me: a page that any site can frame",
+    })),
     {
-      name: "a page that any site can frame",
-      add: (app) => app.get("/api/me", page({ "content-security-policy": "default-src 'self'" })),
+      name: "a frame-ancestors for every site, which makes a browser ignore X-Frame-Options",
+      add: (app) =>
+        app.get(
+          "/api/me",
+          page({ "content-security-policy": "default-src 'self'; frame-ancestors *", "x-frame-options": "DENY" }),
+        ),
       problem: "GET /api/me: a page that any site can frame",
     },
     {

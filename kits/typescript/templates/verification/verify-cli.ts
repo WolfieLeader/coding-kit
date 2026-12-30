@@ -61,14 +61,22 @@ const SAFE_SEGMENT_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
  * are `\\"`, or a quoted value that was cut before its end.
  */
 function secretAfter(names: string, unquoted: string): RegExp {
-  const quoted = String.raw`(\\*)(["'])[\s\S]*?(?:(?<!\\)\2\3|$)`;
+  // The value may end in backslashes of its own. Each one is written as two, at every level of JSON.
+  const quoted = String.raw`(\\*)(["'])[\s\S]*?(?:(?<!\\)(?:(?:\2\\){2})*\2\3|$)`;
   return new RegExp(String.raw`((?:${names})\\*["']?\s*[:=]\s*)(?:${quoted}|${unquoted})`, "gi");
 }
 const SECRET_RES: readonly RegExp[] = [
   // `Authorization: Bearer x`, or any other scheme.
   secretAfter("authorization", String.raw`(?:[\w-]+[ \t]+)?[^\s",;}]+`),
-  secretAfter("token|api[_-]?key|secret|password|bearer", String.raw`[^\s",;}]+`),
+  // A cookie header holds many, so all of its line goes.
+  secretAfter("cookie", String.raw`[^\r\n]+`),
+  secretAfter(
+    "token|(?:api|private|access|secret)[_-]?key(?:[_-]?base)?|secret|password|passwd|passphrase|bearer|credentials?|jwt|session(?:[_-]?id)?",
+    String.raw`[^\s",;}]+`,
+  ),
   /\b(bearer\s+)[\w.~+/-]+=*/gi,
+  // A JWT, with no name beside it.
+  /(^|[^\w-])eyJ[\w-]+\.eyJ[\w-]+\.[\w-]+/g,
 ];
 
 function assertSafeSegment(value: string, label: string): string {
@@ -163,6 +171,8 @@ async function runHttpProbe(
       method: probe.method,
       ...(probe.headers !== undefined ? { headers: probe.headers } : {}),
       ...(probe.body !== undefined ? { body: probe.body } : {}),
+      // So a 302 counts as a 302, and another site never gets the headers.
+      redirect: "manual",
       signal: AbortSignal.timeout(probe.timeoutMs ?? DEFAULT_TIMEOUT_MS),
     });
 

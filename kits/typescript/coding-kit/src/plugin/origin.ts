@@ -1,8 +1,9 @@
 import {
-  enclosingFunction,
-  FUNCTION_TYPES,
   asNodeList,
+  definedHandler,
+  enclosingFunction,
   findVariable,
+  FUNCTION_TYPES,
   getIdentifierName,
   getMemberPropertyName,
   getObjectProperty,
@@ -14,6 +15,7 @@ import {
   onlyReturnedValue,
   resolveConstExpr,
   resolveStaticString,
+  someNode,
   splitWords,
   unwrapExpression,
   walkAst,
@@ -22,6 +24,7 @@ import {
   type ScopeVariable,
 } from "./ast.ts";
 import { letsSiteThrough } from "./attack.ts";
+import { nuxtName } from "./nuxt.ts";
 import { isLibraryName, isNamespace, takesAnyText, type Path } from "./schema.ts";
 
 /**
@@ -76,6 +79,21 @@ const OWN_SITE = new Set(["host", "hostname", "origin", "port", "protocol"]);
 const ADDRESS_READS = new Set(["useLocation", "useSearchParams"]);
 /** Next.js's and Hono's read of a request. */
 const REQUEST_READS = new Set(["cookies", "headers"]);
+/** h3's, which Nuxt runs its server routes with. */
+const H3_READS = new Set([
+  "getHeader",
+  "getHeaders",
+  "getQuery",
+  "getRequestHeader",
+  "getRequestHeaders",
+  "getRouterParam",
+  "getRouterParams",
+  "readBody",
+  "readFormData",
+  "readRawBody",
+]);
+/** What a link decides about a Vue Router route. Its path and parameters are ones that the app has. */
+const ROUTE_ADDRESS = new Set(["fullPath", "hash", "query"]);
 /** `getCookie(c, "sort")`, or a helper around it: `getCsrfCookie(c)`. A `getUserFromCookie` returns a user. */
 const COOKIE_READ = /^(?:get|read)(?!\w*From)\w*Cookies?$/;
 /** Callbacks that get what a request sent: Hono's `bearerAuth` and `basicAuth`, and its WebSocket messages. */
@@ -107,6 +125,8 @@ const PARSED = new Set(["data", "output", "value"]);
 
 /** What they return can't carry syntax: a number, a yes or no, a date, a random ID. */
 const PLAIN_FUNCTIONS = new Set(["BigInt", "Boolean", "Number", "parseFloat", "parseInt"]);
+/** Drizzle reads these names from the schema of the code: `getTableColumns(users)`. */
+const SCHEMA_FUNCTIONS = new Set(["getColumns", "getTableColumns", "getTableName"]);
 const PLAIN_OBJECTS = new Set(["Date", "Math", "Number", "crypto"]);
 /** `z.NEVER` is what a transform returns after it refused the value. */
 const PLAIN_MEMBERS = new Set(["NEVER", "byteLength", "length"]);
@@ -227,7 +247,7 @@ function worst(origins: Iterable<Origin>): Origin {
 }
 
 /** The type behind an alias or an interface of this file. */
-function resolveType(type: AstNode | null | undefined, context: RuleContext): AstNode | undefined {
+export function resolveType(type: AstNode | null | undefined, context: RuleContext): AstNode | undefined {
   const name = type?.type === "TSTypeReference" ? unwrapExpression(type.typeName) : undefined;
   const declared = name === undefined ? undefined : findVariable(name, context)?.defs?.[0]?.node;
   if (declared?.type === "TSTypeAliasDeclaration") return declared.typeAnnotation ?? undefined;
@@ -246,7 +266,7 @@ function typeOfMember(owner: AstNode | undefined, name: string | undefined, cont
 }
 
 /** The type someone wrote for `sort`, `{ sort }` or `input.sort`. */
-function declaredType(node: AstNode, context: RuleContext, depth = 0): AstNode | undefined {
+export function declaredType(node: AstNode, context: RuleContext, depth = 0): AstNode | undefined {
   // Half-typed code can name itself: `const { user } = user`.
   if (depth > 8) return undefined;
   if (node.type === "MemberExpression") {
@@ -296,6 +316,22 @@ function isTextType(type: AstNode | null | undefined): boolean {
   return TEXT_TYPES.has(type?.type ?? "");
 }
 
+/** `{ handler: async (input) => … }`. */
+function isRequestCallback({ parent }: AstNode): boolean {
+  return parent?.type === "Property" && REQUEST_CALLBACKS.has(getPropertyName(parent.key, parent.computed) ?? "");
+}
+
+/** `(...parts) => parts[1]`: the argument after the first one that `parts` holds. */
+function pathInRest(index: number, [position = "", ...rest]: Path): Path {
+  return INDEX.test(position) ? [String(index + Number(position)), ...rest] : ["", ...rest];
+}
+
+/** TypeScript makes `(hours = 24) => …` a number. */
+function isCountedByDefault(param: AstNode | undefined): boolean {
+  const given = param?.type === "AssignmentPattern" ? unwrapExpression(param.right) : undefined;
+  return given?.type === "Literal" && /^(?:boolean|number)$/.test(typeof given.value);
+}
+
 /** `Query` in `{ input: Query }`, where `options` is written in place or is a constant of this file. */
 function getOption(options: AstNode | null | undefined, name: string, context: RuleContext): AstNode | undefined {
   const found = resolveConstExpr(options, context);
@@ -342,7 +378,11 @@ function isPagesOwn(
     case "NewExpression":
       return name === "FormData" || (/^URL(?:SearchParams)?$/.test(name) && reads(target.arguments?.[0]));
     case "CallExpression":
-      return ADDRESS_READS.has(name) || (callee?.type === "MemberExpression" && reads(callee.object));
+      return (
+        ADDRESS_READS.has(name) ||
+        nuxtName(callee, context) === "useRoute" ||
+        (callee?.type === "MemberExpression" && reads(callee.object))
+      );
     default:
       return false;
   }
@@ -417,6 +457,16 @@ function hasWays(source: string): boolean {
   return false;
 }
 
+/** The same few parts of patterns come back in every file. */
+const readsDash = new Map<string, boolean>();
+
+/** Whether `-` is one of the characters that a part of a pattern takes: `[\\w-]`. */
+function takesDash(one: string): boolean {
+  const known = readsDash.get(one) ?? new RegExp(one).test("-");
+  readsDash.set(one, known);
+  return known;
+}
+
 /** Whether no text that the pattern lets through begins with a `-`: `^[a-z0-9][a-z0-9-]*$`, `^(main|develop)$`. */
 export function refusesDash({ source, multiline }: RegExp): boolean {
   if (multiline || !source.startsWith("^") || hasWays(source)) return false;
@@ -424,7 +474,7 @@ export function refusesDash({ source, multiline }: RegExp): boolean {
   const [, group] = /^\^\((?:\?:)?([^()]*)\)\$$/.exec(source) ?? [];
   return (group?.split("|") ?? [source.slice(1)]).every((way) => {
     const [, optional, first = "-"] = FIRST.exec(way) ?? [];
-    return ![optional ?? first, first].some((one) => new RegExp(one).test("-"));
+    return ![optional ?? first, first].some(takesDash);
   });
 }
 
@@ -456,12 +506,19 @@ function takesEveryTag(source: string): boolean {
   return [whole, ...whole.split("|")].some((part) => /^(?:<|\[(?!\^)[^\]<]*<[^\]]*\]\+?)$/.test(part));
 }
 
+const takesSyntax = new Map<string, boolean>();
+
 /** `[^\w\s]` takes everything that HTML reads as more than text. */
 function keepsNoSyntax({ source, flags }: RegExp): boolean {
   if (!/^\[\^(?:\\.|[^\]\\])+\]\+?$/.test(source)) return false;
   // Without `u`, `\p{L}` is a list of five characters. With `g`, a test begins where the last one ended.
+  const key = `${flags}/${source}`;
+  const known = takesSyntax.get(key);
+  if (known !== undefined) return known;
   const taken = new RegExp(source, flags.replaceAll(/[gy]/g, ""));
-  return ["<", ">", "&", '"', "'"].every((character) => taken.test(character));
+  const isEvery = ["<", ">", "&", '"', "'"].every((character) => taken.test(character));
+  takesSyntax.set(key, isEvery);
+  return isEvery;
 }
 
 /** `.replace(/[^\w]/g, "")`, `.replaceAll("'", "''")` and, but not for SQL, `.replace(/[.*+?^${}()|[\]\\]/g, …)`. */
@@ -600,7 +657,7 @@ function allows(
       if (list == null) {
         const sent = (node.arguments ?? []).flatMap(askedValues).find(isValue);
         const isPage = trust === "page";
-        const isWeak = (isPage || trust === "site") && letsSiteThrough(node, sent, context, isPage);
+        const isWeak = (isPage || trust === "site") && letsSiteThrough(node, sent, context, isPage) === true;
         return ALLOWS.test(method ?? getIdentifierName(callee) ?? "") && !isWeak;
       }
       // A list that the caller sends allows what the caller likes.
@@ -824,13 +881,58 @@ function someSource(
 }
 
 /** `req.body` for the `req` in `req.body.slice(1)`: what is read of a variable, without the methods. */
-function readOf(identifier: AstNode, context: RuleContext): string {
+function wholeRead(identifier: AstNode): AstNode {
   let whole = identifier;
   while (whole.parent?.type === "MemberExpression" && whole.parent.object === whole) {
     if (whole.parent.parent?.type === "CallExpression" && whole.parent.parent.callee === whole.parent) break;
     whole = whole.parent;
   }
-  return context.sourceCode.getText(whole);
+  return whole;
+}
+
+const readOf = (identifier: AstNode, context: RuleContext): string => context.sourceCode.getText(wholeRead(identifier));
+
+/** `validateEvent(body, headers, secret)` and `stripe.webhooks.constructEvent(body, signature, secret)`, which throw. */
+const VERIFIES_OR_THROWS = /^(?:constructEvent(?:Async)?|validateEvent)$/;
+
+/**
+ * Whether a call that throws for a wrong signature ran before this code, or whether this is the `catch` around it, past
+ * `if (error instanceof WebhookVerificationError) throw`.
+ */
+function isPastVerifier(use: AstNode, covers: (part: AstNode) => boolean, context: RuleContext): boolean {
+  const verifies = (part: AstNode): boolean =>
+    part.type === "CallExpression" &&
+    VERIFIES_OR_THROWS.test(nameOf(part.callee) ?? "") &&
+    (part.arguments?.length ?? 0) > 2 &&
+    covers(part.arguments?.[0] ?? part);
+  const runs = (statement: AstNode): boolean => {
+    if (statement.type === "TryStatement") {
+      const { block, handler } = statement;
+      return (
+        isAstNode(block) && asNodeList(block.body).some(runs) && (handler == null || leaves(handler.body, context))
+      );
+    }
+    return (
+      /^(?:ExpressionStatement|ReturnStatement|VariableDeclaration)$/.test(statement.type) &&
+      someNode([statement], verifies)
+    );
+  };
+  const refuses = ({ type, test, consequent }: AstNode): boolean =>
+    type === "IfStatement" &&
+    test?.type === "BinaryExpression" &&
+    test.operator === "instanceof" &&
+    /signature|verif/i.test(nameOf(test.right) ?? "") &&
+    leaves(consequent, context);
+  for (let child = use, { parent } = use; parent != null; child = parent, { parent } = parent) {
+    if (FUNCTION_TYPES.has(parent.type)) return false;
+    if (parent.type !== "BlockStatement") continue;
+    const before = asNodeList(parent.body).slice(0, asNodeList(parent.body).indexOf(child));
+    if (before.some(runs)) return true;
+    const around = parent.parent?.type === "CatchClause" ? parent.parent.parent : undefined;
+    const isTried = isAstNode(around?.block) && someNode([around.block], verifies);
+    if (isTried && before.some(refuses)) return true;
+  }
+  return false;
 }
 
 /**
@@ -841,7 +943,7 @@ export function isSigned(text: AstNode, context: RuleContext): boolean {
   const sent: { readonly variable: ScopeVariable; readonly name: unknown; readonly read: string }[] = [];
   walkAst(text, (part) => {
     const variable = part.type === "Identifier" ? findVariable(part, context) : undefined;
-    if (variable !== undefined && letsAnyTextIn(part, context)) {
+    if (variable !== undefined && [part, wholeRead(part)].some((read) => letsAnyTextIn(read, context))) {
       sent.push({ variable, name: part.name, read: readOf(part, context) });
     }
   });
@@ -853,6 +955,7 @@ export function isSigned(text: AstNode, context: RuleContext): boolean {
         return other === variable && [name, read].includes(readOf(identifier, context));
       }),
     );
+  if (isPastVerifier(text, covers, context)) return true;
   return isGuarded(text, context, (part, negated) => {
     if (negated) return false;
     // `const isValid = await verifySignature(body, header); if (!isValid) return`.
@@ -1074,7 +1177,7 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
     const { node: defined, name: definedAs } = findVariable(fn, context)?.defs?.[0] ?? {};
     const source = defined?.parent?.type === "ImportDeclaration" ? getStringValue(defined.parent.source) : undefined;
     const isForSql = trust !== "sql" || !NO_SQL_PACKAGE.test(source ?? "");
-    if (PLAIN_FUNCTIONS.has(name) || (isEscape(name) && isForSql)) return "fixed";
+    if (PLAIN_FUNCTIONS.has(name) || SCHEMA_FUNCTIONS.has(name) || (isEscape(name) && isForSql)) return "fixed";
     const isNamed = definedAs !== undefined && definedAs === defined?.id;
     const body = FUNCTION_TYPES.has(fn.type) ? fn : isNamed ? functionIn(defined) : undefined;
     if (body === undefined) return "unknown";
@@ -1102,26 +1205,30 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
   const callsOf = (fn: AstNode): readonly AstNode[] =>
     usesOf(fn).filter((use) => use.parent?.type === "CallExpression" && use.parent.callee === use);
 
+  /** What `defineHandler({ query: Page })(async (c, { query }) => …)` lets through as its second argument. */
+  const ofDefinedHandler = (fn: AstNode, [kind = "", ...inKind]: Path): Origin | undefined => {
+    const schemas = definedHandler(fn, context)?.options;
+    return schemas === undefined ? undefined : ofSent([getOption(schemas, kind, context)], inKind);
+  };
+
   /** A parameter: what its type allows, what the list holds that calls back, or what the callers in this file pass. */
   const ofParameter = (fn: AstNode, name: AstNode, path: Path): Origin => {
     const index = (fn.params ?? []).findIndex((param) => isInside(name, param));
     const param = fn.params?.[index];
     const at = [...pathInPattern(name, param), ...path];
     const [reading] = readingsOf(fn);
-    const [position = "", ...rest] = at;
-    // `(...parts) => parts[1]`.
-    const inRest = INDEX.test(position) ? [String(index + Number(position)), ...rest] : ["", ...rest];
-    const way = param?.type === "RestElement" ? inRest : [String(index), ...at];
+    const way = param?.type === "RestElement" ? pathInRest(index, at) : [String(index), ...at];
     if (reading?.isGiven === true) return reading.gets?.(way) ?? "request";
+    const validated = index === 1 ? ofDefinedHandler(fn, at) : undefined;
+    if (validated !== undefined) return validated;
     const byDefault = param?.type === "AssignmentPattern" ? of(param.right, at) : "fixed";
     const places = index === 0 && reading === undefined ? handlerPlaces(fn) : [];
     const sent = places.map((place) => ofHandlerInput(place, at)).filter((origin) => origin !== undefined);
     if (sent.length > 0) return worst([byDefault, ...sent, ...callsOf(fn).map((call) => ofPassed(call, way))]);
     const type = declaredType(name, context);
-    if (isPlainType(type, context)) return "fixed";
-    const property = fn.parent?.type === "Property" ? getPropertyName(fn.parent.key, fn.parent.computed) : undefined;
+    if (isPlainType(type, context) || (type === undefined && isCountedByDefault(param))) return "fixed";
     const isForm = FORMS.has(getIdentifierName(name) ?? "") || getIdentifierName(type?.typeName) === "FormData";
-    if (REQUEST_CALLBACKS.has(property ?? "") || isForm || readsRequest(undefined, at)) return "request";
+    if (isRequestCallback(fn) || isForm || readsRequest(undefined, at)) return "request";
     return worst([byDefault, reading?.gets?.(way) ?? ofCallers(fn, name, way)]);
   };
 
@@ -1278,6 +1385,10 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
       return search === undefined ? undefined : ofSent([search], rest);
     }
     const callee = owner?.type === "CallExpression" ? unwrapExpression(owner.callee) : undefined;
+    // `defineNuxtRouteMiddleware((to) => … to.query.next)`.
+    if (ROUTE_ADDRESS.has(first ?? "") && nuxtName(callee, context) === "defineNuxtRouteMiddleware") {
+      return trust === "caller" ? "unknown" : "request";
+    }
     if (callee?.type !== "MemberExpression") return undefined;
     const method = getMemberPropertyName(callee);
     if (method === "registerTool" || method === "tool") {
@@ -1397,7 +1508,10 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
     const name = getIdentifierName(callee);
     if (parsed !== undefined || name === undefined) return parsed ?? "unknown";
     if (REQUEST_READS.has(name) || COOKIE_READ.test(name)) return "request";
-    if (ADDRESS_READS.has(name)) return trust === "caller" ? "unknown" : "request";
+    const known = nuxtName(callee, context) ?? "";
+    if (H3_READS.has(known)) return "request";
+    const isRouteAddress = known === "useRoute" && ROUTE_ADDRESS.has(path[0] ?? "");
+    if (ADDRESS_READS.has(name) || isRouteAddress) return trust === "caller" ? "unknown" : "request";
     if (name === "structuredClone") return ofEach(call.arguments, path);
     if (name === "String") return of(call.arguments?.[0]);
     return DECODERS.has(name) ? changed(() => of(call.arguments?.[0])) : ofResult(callee, path, call);

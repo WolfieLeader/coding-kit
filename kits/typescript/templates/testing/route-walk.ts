@@ -72,14 +72,20 @@ function realPath(pattern: string): string {
 /** With one of these in its list, a browser ignores 'unsafe-inline': https://www.w3.org/TR/CSP3/#allow-all-inline */
 const HOLDS_INLINE = /^'(?:nonce-[^']+|sha(?:256|384|512)-[^']+|strict-dynamic)'$/;
 
+/** The policies of a page, which a header joins with commas, as lists of directives: a name, and then its sources. */
+function parsePolicies(header: string): string[][][] {
+  return header
+    .split(",")
+    .map((policy) => policy.split(";").map((directive) => directive.trim().toLowerCase().split(/\s+/)));
+}
+
 /**
  * The ways to run any script that a page's policies leave open. A browser holds the page to each policy it gets, and
  * a header joins them with commas, so all of them have to allow one. With no script-src and no default-src, a policy
  * allows both.
  */
 function openScripts(header: string): string[] {
-  const policies = header.split(",").map((policy) => {
-    const directives = policy.split(";").map((directive) => directive.trim().toLowerCase().split(/\s+/));
+  const policies = parsePolicies(header).map((directives) => {
     const sources = (name: string): readonly string[] | undefined => {
       const list = directives.find(([first]) => first === name);
       return list?.some((source) => HOLDS_INLINE.test(source))
@@ -90,6 +96,39 @@ function openScripts(header: string): string[] {
     return [...scripts, ...(sources("script-src-elem") ?? []), ...(sources("script-src-attr") ?? [])];
   });
   return ["'unsafe-inline'", "'unsafe-eval'"].filter((source) => policies.every((policy) => policy.includes(source)));
+}
+
+/** `*`, or a scheme for every host, such as `https:` and `https://*`. */
+const EVERY_SITE = /^(?:\*|https?:|https?:\/\/\*)(?::(?:\d+|\*))?$/;
+
+/**
+ * A browser holds the page to each policy it gets, so one that names who may frame it is enough. It reads
+ * X-Frame-Options only when no policy has frame-ancestors: https://www.w3.org/TR/CSP3/#frame-ancestors-and-frame-options
+ */
+function canEverySiteFrame(headers: Headers): boolean {
+  const lists = parsePolicies(headers.get("content-security-policy") ?? "")
+    .map((directives) => directives.find(([name]) => name === "frame-ancestors"))
+    .filter((list) => list !== undefined);
+  return lists.length === 0
+    ? !/^(?:deny|sameorigin)$/i.test(headers.get("x-frame-options") ?? "")
+    : lists.every((list) => list.some((source) => EVERY_SITE.test(source)));
+}
+
+/** Whether a shared cache, such as a CDN, may give this answer to someone else too. */
+function isKeptForOthers(cacheControl: string, hasCookie: boolean): boolean {
+  const directives = new Map(
+    [...cacheControl.toLowerCase().matchAll(/([\w-]+)(?:=("[^"]*"|[^\s,]*))?/g)].map(
+      ([, name = "", value = ""]) => [name, value.replaceAll('"', "")] as const,
+    ),
+  );
+  // In a shared cache it has the last word over max-age (RFC 9111, 5.2.2.10).
+  const sharedAge = directives.get("s-maxage");
+  if (sharedAge !== undefined) return Number(sharedAge) > 0;
+  if (directives.has("public")) return true;
+  // With a bearer token a shared cache keeps nothing by itself (RFC 9111, 3.5). A cookie means nothing to it.
+  if (!hasCookie || !(Number(directives.get("max-age")) > 0)) return false;
+  // `private="Set-Cookie"` holds for that header alone.
+  return !["private", "no-store", "no-cache"].some((name) => directives.get(name) === "");
 }
 
 /** Has no content-length, so a limit that trusts that header alone doesn't stop it. */
@@ -205,14 +244,16 @@ export async function walkRoutes(
   };
 
   const checkGet = async (name: string, path: string, isPublic: boolean): Promise<void> => {
-    const { status, headers } = await sendSignedIn("GET", path);
+    const session = new Headers(await signIn());
+    const { status, headers } = await send("GET", path, Object.fromEntries(session));
     if (!isPublic && status === 401) {
       problems.add(
         `${name}: answers 401 to a signed-in caller too. Fix signIn, or list the route if it has its own check`,
       );
     }
-    if (!isPublic && /\bpublic\b|\bs-maxage=[1-9]/i.test(headers.get("cache-control") ?? "")) {
-      problems.add(`${name}: lets a shared cache keep a signed-in answer (${headers.get("cache-control")})`);
+    const cacheControl = headers.get("cache-control") ?? "";
+    if (!isPublic && isKeptForOthers(cacheControl, session.has("cookie"))) {
+      problems.add(`${name}: lets a shared cache keep a signed-in answer (${cacheControl}). Send private or no-store`);
     }
 
     const isRedirect = status >= 300 && status < 400;
@@ -225,10 +266,7 @@ export async function walkRoutes(
         `${name}: a page whose Content-Security-Policy allows ${open} scripts, so injected text can run. Allow each script by a nonce or a hash`,
       );
     }
-    if (
-      !/frame-ancestors(?! +\*)/i.test(policy) &&
-      !/^(?:deny|sameorigin)$/i.test(headers.get("x-frame-options") ?? "")
-    ) {
+    if (canEverySiteFrame(headers)) {
       problems.add(`${name}: a page that any site can frame. Send frame-ancestors or X-Frame-Options`);
     }
     if (headers.get("x-content-type-options") !== "nosniff") {

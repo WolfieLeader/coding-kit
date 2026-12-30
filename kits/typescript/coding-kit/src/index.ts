@@ -24,6 +24,7 @@ export type {
   CodingKitFramework,
   CodingKitFrontend,
   CodingKitKind,
+  CodingKitNativeModules,
   CodingKitPackage,
   CodingKitExceptionRecord,
   CodingKitPaths,
@@ -51,6 +52,7 @@ export { defaultOxfmtConfig, oxfmtConfig } from "./oxfmt/index.ts";
 export type { OxfmtConfigOptions } from "./oxfmt/index.ts";
 export { defaultStylelintConfig, stylelintConfig, stylelintDecisions } from "./stylelint/index.ts";
 export type {
+  StylelintBaselineIgnore,
   StylelintConfigOptions,
   StylelintException,
   StylelintLayerName,
@@ -60,6 +62,7 @@ export { defaultHtmlValidateConfig, htmlValidateConfig, htmlValidateDecisions } 
 export type {
   HtmlValidateConfigOptions,
   HtmlValidateException,
+  HtmlValidateMode,
   HtmlValidateRuleDecision,
 } from "./html-validate/index.ts";
 export { defaultKnipConfig, knipConfig } from "./knip/index.ts";

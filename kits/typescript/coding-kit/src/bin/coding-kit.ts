@@ -16,15 +16,18 @@ interface Command {
   /** The output name the kit's lint and format configs ignore. */
   readonly suffix: string;
   /** Imports the generator on use, so each command needs only its own peer installed. */
-  readonly generate: (schemas: object, schemasImport: string) => Promise<Generated>;
+  readonly generate: (schemas: object, schemasImport: string, assertOnly: boolean) => Promise<Generated>;
+  /** Whether it takes `--assert-only`. */
+  readonly canAssertOnly?: true;
 }
 
 const COMMANDS: Readonly<Record<string, Command>> = {
   "zod-prebuild": {
     suffix: ".zod.gen.js",
-    async generate(schemas, schemasImport) {
+    canAssertOnly: true,
+    async generate(schemas, schemasImport, assertOnly) {
       const { prebuildZodParsers } = await import("../zod/prebuild.ts");
-      const result = prebuildZodParsers(schemas, { schemasImport });
+      const result = prebuildZodParsers(schemas, { schemasImport, assertOnly });
       const kept = result.skipped.map((s) => `\n  ${s.name}: ${s.reason}`).join("");
       return {
         js: result.js,
@@ -49,7 +52,10 @@ const COMMANDS: Readonly<Record<string, Command>> = {
 };
 
 const USAGE = Object.entries(COMMANDS)
-  .map(([name, { suffix }]) => `usage: coding-kit ${name} <schemas-module> --out <file>${suffix} [--check]`)
+  .map(([name, { suffix, canAssertOnly }]) => {
+    const flags = canAssertOnly === true ? "[--assert-only] [--check]" : "[--check]";
+    return `usage: coding-kit ${name} <schemas-module> --out <file>${suffix} ${flags}`;
+  })
   .join("\n");
 
 function fail(message: string, code: number): never {
@@ -107,6 +113,7 @@ function readArgs(args: readonly string[]) {
       allowPositionals: true,
       options: {
         out: { type: "string" },
+        "assert-only": { type: "boolean", default: false },
         check: { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
       },
@@ -121,6 +128,8 @@ async function prebuild(name: string, command: Command, args: readonly string[])
   if (values.help) help();
   const [schemasArg, ...extra] = positionals;
   if (schemasArg === undefined || extra.length > 0 || values.out === undefined) fail(USAGE, 2);
+  const isAssertOnly = values["assert-only"];
+  if (isAssertOnly && command.canAssertOnly !== true) fail(`${name} has no --assert-only.\n${USAGE}`, 2);
   if (!values.out.endsWith(command.suffix)) {
     fail(
       `--out must end with ${command.suffix}, so the kit's lint and format configs skip the generated file.\n${USAGE}`,
@@ -143,7 +152,7 @@ async function prebuild(name: string, command: Command, args: readonly string[])
 
   let result: Generated;
   try {
-    result = await command.generate(schemas, importPath(jsFile, schemasFile));
+    result = await command.generate(schemas, importPath(jsFile, schemasFile), isAssertOnly);
   } catch (err: unknown) {
     return failToLoad(name, schemasArg, err);
   }

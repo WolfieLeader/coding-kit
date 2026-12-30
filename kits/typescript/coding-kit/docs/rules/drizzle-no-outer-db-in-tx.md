@@ -33,3 +33,5 @@ Refuse calling outer `db` inside `db.transaction((tx) => ...)` callbacks instead
 `disallowOuterHandleArg: true` also reports a helper that gets both handles, `audit(tx, db)`. It is off by default, because such a helper usually runs on `tx`.
 
 `effectTransactions: true` checks transactions that are an Effect too, also with a callback from `Effect.fn` or `Effect.fnUntraced`. Turn it on when your own runner hands `tx` to its callback and doesn't keep the connection in the fiber, so that `db` runs outside.
+
+The handle can also come from a call (`getDb().insert(…)`), from an object (`const { db } = ctx`), or sit in a function of this file that the callback calls without `tx`. The transaction can be the second parameter, and a helper called `withTx` or `runInTransaction` opens one even when its callback never uses it.

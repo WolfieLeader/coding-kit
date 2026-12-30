@@ -320,6 +320,14 @@ describe("selectSteps", () => {
     expect(analyzersOnly).toContain("go test (kits/go/analyzers)");
     expect(analyzersOnly).not.toContain("go test (kits/go/validate)");
 
+    // A test path is a filter on part of a path, so it also finds the same test in a checkout inside this one.
+    const vitestSteps = fullSteps.filter((step) => step.program.endsWith("/vitest"));
+    expect(vitestSteps).not.toStrictEqual([]);
+    for (const { name, args } of vitestSteps) {
+      const excluded = args.filter((_arg, index) => args[index - 1] === "--exclude");
+      expect(excluded, name).toStrictEqual(expect.arrayContaining([".claude/**", ".local/**", ".worktrees/**"]));
+    }
+
     if (process.env["CI"] === undefined) {
       const goStep = fullSteps.find((step) => step.name === "go test (root)");
       expect(goStep?.args).toContain("-p");

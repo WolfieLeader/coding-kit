@@ -2,7 +2,7 @@
 
 # Stylelint (CSS)
 
-The kit has **50** of these rules on and **104** off. A rule's name opens its own docs, with examples.
+The kit has **51** of these rules on and **103** off. A rule's name opens its own docs, with examples.
 
 ## ✅ On
 
@@ -21,6 +21,7 @@ The kit has **50** of these rules on and **104** off. A rule's name opens its ow
 | [declaration-block-no-duplicate-custom-properties](https://stylelint.io/user-guide/rules/declaration-block-no-duplicate-custom-properties/) | Everywhere | The second custom property of the same name overrides the first, so the first is dead code or a mistake. |
 | [declaration-block-no-duplicate-properties](https://stylelint.io/user-guide/rules/declaration-block-no-duplicate-properties/) | Everywhere | A later property of the same name overrides the earlier one, so the earlier one is dead code or a mistake. |
 | [declaration-block-no-shorthand-property-overrides](https://stylelint.io/user-guide/rules/declaration-block-no-shorthand-property-overrides/) | Everywhere | A shorthand after its longhand resets the longhand, so the longhand is dead code or a mistake. |
+| [declaration-property-value-disallowed-list](https://stylelint.io/user-guide/rules/declaration-property-value-disallowed-list/) | `motion` | Transitioning `all` (explicitly or by omitting the property name in `transition`) animates layout properties on every state change and causes jank; name explicit properties such as `transform` and `opacity`. |
 | [declaration-property-value-keyword-no-deprecated](https://stylelint.io/user-guide/rules/declaration-property-value-keyword-no-deprecated/) | Everywhere | A removed keyword, such as a deprecated system color like `ThreeDDarkShadow`, invalidates its declaration. |
 | [declaration-property-value-no-unknown](https://stylelint.io/user-guide/rules/declaration-property-value-no-unknown/) | Everywhere | The browser ignores a declaration whose value its property does not accept, such as `width: 10` without a unit. |
 | [font-family-no-duplicate-names](https://stylelint.io/user-guide/rules/font-family-no-duplicate-names/) | Everywhere | A font family named twice is a copy mistake, and the second name never applies. |
@@ -93,7 +94,6 @@ The kit has **50** of these rules on and **104** off. A rule's name opens its ow
 | [declaration-property-unit-allowed-list](https://stylelint.io/user-guide/rules/declaration-property-unit-allowed-list/) | An allowed list is a project's own choice, and no list is right for every project. |
 | [declaration-property-unit-disallowed-list](https://stylelint.io/user-guide/rules/declaration-property-unit-disallowed-list/) | A disallowed list is a project's own choice, and no list is right for every project. |
 | [declaration-property-value-allowed-list](https://stylelint.io/user-guide/rules/declaration-property-value-allowed-list/) | An allowed list is a project's own choice, and no list is right for every project. |
-| [declaration-property-value-disallowed-list](https://stylelint.io/user-guide/rules/declaration-property-value-disallowed-list/) | A disallowed list is a project's own choice, and no list is right for every project. |
 | [display-notation](https://stylelint.io/user-guide/rules/display-notation/) | Short and full `display` values render the same, so the notation is taste. |
 | [font-family-name-quotes](https://stylelint.io/user-guide/rules/font-family-name-quotes/) | Quoting font family names is taste, and oxfmt keeps what is written. |
 | [font-weight-notation](https://stylelint.io/user-guide/rules/font-weight-notation/) | Numeric and named font weights render the same, so the notation is taste. |

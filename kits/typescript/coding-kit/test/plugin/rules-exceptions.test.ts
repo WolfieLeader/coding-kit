@@ -86,6 +86,8 @@ run(
       `return next.length <= 200 ? next : "/";`,
       `if (next == "") { return "/"; } else { return next; }`,
       `if (next != "") return next; return "/";`,
+      // Nobody can tell what this does, and a name alone is no proof.
+      `return next.length * 2 === 0 ? next : "/";`,
       `if (typeof next !== "string") throw new Error("no text"); return next;`,
       `let text = next; text = text.trim(); return text;`,
       `return next.split("?")[0] || "/";`,
@@ -132,7 +134,7 @@ run(
       'return next.startsWith("/") ? `https://app.example.com${next}` : "/";',
       `return -next.length === 0 ? next : "/";`,
       `return next === "" ? "/" : safePath(next);`,
-      // More than this file, or this reader, can tell. The name says that the function checks.
+      // More than this file, or this reader, can tell. The function asks a list, and its name says that it checks.
       `const url = new URL(next, "https://app.example.com"); return url.port === "" && url.host === "app.example.com" ? url.href : "/";`,
       `const url = new URL(next, BASE); return url.origin === BASE ? url.href : "/";`,
       `const [page] = next.split("?"); return PAGES.has(page) ? next : "/";`,
@@ -141,7 +143,6 @@ run(
       `return PAGES[Number(next)] ?? "/";`,
       `return new Map([["home", "/home"]]).get(next) ?? "/";`,
       `try { return PAGES.get(next); } catch { return "/"; }`,
-      `return next.length * 2 === 0 ? next : "/";`,
       `return next === "" ? "/" : { next };`,
     ].map(goesTo),
   ],

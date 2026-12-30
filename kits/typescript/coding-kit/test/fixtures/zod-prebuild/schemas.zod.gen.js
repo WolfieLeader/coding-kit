@@ -14,7 +14,7 @@ return input;
     throw new $ZodAsyncError();
 })(core.$ZodAsyncError)));
 
-const $Event = withParser(schemas.Event, (function (INVALID, c0) {
+const $Event = withParser(schemas.Event, Object.assign((function (INVALID, c0) {
 return (input) => {
 const v0 = input?.["kind"];
 let v1;
@@ -43,7 +43,7 @@ else if (v0 === "key") {
 else { return INVALID; }
 return v1;
 }
-})(INVALID, util.codePointLength));
+})(INVALID, util.codePointLength), { definite: true }));
 
 const $Named = withParser(schemas.Named, (function (INVALID, c0) {
 return (input) => {
@@ -61,14 +61,14 @@ return v4.data;
 }
 })(INVALID, core.mergeValues));
 
-const $Ok = withParser(schemas.Ok, (function (INVALID, c0) {
+const $Ok = withParser(schemas.Ok, Object.assign((function (INVALID, c0) {
 return (input) => {
 if (typeof input !== "string") return INVALID;
 c0.lastIndex = 0;
 if (!c0.test(input)) return INVALID;
 return input;
 }
-})(INVALID, schemas.Ok._zod.def.checks["0"]._zod.def.pattern));
+})(INVALID, schemas.Ok._zod.def.checks["0"]._zod.def.pattern), { definite: true }));
 
 // Keeps zod's parser: its parser calls a function the schemas module does not hold in a data property, such as one zod builds while compiling a .default(), .transform() or .superRefine(), which cannot be written to a file.
 const $Paged = schemas.Paged;
@@ -324,7 +324,7 @@ return v15;
 // Keeps zod's parser: zod cannot compile it: z.compile does not support a schema whose subtree contains a reference cycle; this schema must use the runtime parser.
 const $Tree = schemas.Tree;
 
-const $User = withParser(schemas.User, (function (INVALID, c0, c1, c2, c3, c4, c5, c6, c7) {
+const $User = withParser(schemas.User, Object.assign((function (INVALID, c0, c1, c2, c3, c4, c5, c6, c7) {
 return (input) => {
 if (typeof input !== "object" || input === null || Array.isArray(input)) return INVALID;
 const v0 = input["name"];
@@ -419,9 +419,9 @@ v29["tags"] = v17;
 v29["address"] = v24;
 return v29;
 }
-})(INVALID, util.codePointLength, regexes.email, new Set(["admin", "member"]), new RegExp("^[a-z][a-z0-9_]{2,15}$", ""), util.floatSafeRemainder, core.validateURL, { "type": "string", "format": "url", "check": "string_format", "abort": false }, core.stripTabAndNewline));
+})(INVALID, util.codePointLength, regexes.email, new Set(["admin", "member"]), new RegExp("^[a-z][a-z0-9_]{2,15}$", ""), util.floatSafeRemainder, core.validateURL, { "type": "string", "format": "url", "check": "string_format", "abort": false }, core.stripTabAndNewline), { definite: true }));
 
-const $Users = withParser(schemas.Users, (function (INVALID, c0, c1, c2, c3, c4, c5, c6, c7) {
+const $Users = withParser(schemas.Users, Object.assign((function (INVALID, c0, c1, c2, c3, c4, c5, c6, c7) {
 return (input) => {
 if (!Array.isArray(input)) return INVALID;
 const v0 = new Array(input.length);
@@ -522,7 +522,7 @@ for (let v1 = 0; v1 < input.length; v1++) {
 }
 return v0;
 }
-})(INVALID, util.codePointLength, regexes.email, new Set(["admin", "member"]), new RegExp("^[a-z][a-z0-9_]{2,15}$", ""), util.floatSafeRemainder, core.validateURL, { "type": "string", "format": "url", "check": "string_format", "abort": false }, core.stripTabAndNewline));
+})(INVALID, util.codePointLength, regexes.email, new Set(["admin", "member"]), new RegExp("^[a-z][a-z0-9_]{2,15}$", ""), util.floatSafeRemainder, core.validateURL, { "type": "string", "format": "url", "check": "string_format", "abort": false }, core.stripTabAndNewline), { definite: true }));
 
 export {
   $Even as Even,

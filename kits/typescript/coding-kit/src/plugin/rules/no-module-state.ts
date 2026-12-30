@@ -1,16 +1,17 @@
 import {
   enclosingFunction,
   FUNCTION_TYPES,
-  asNodeList,
   findVariable,
   getIdentifierName,
   getMemberPropertyName,
   getPropertyName,
   getStringValue,
+  importedName,
   isAstNode,
   isShadowedIdentifier,
   isTransparentWrapper,
   resolveConstExpr,
+  someNode,
   splitWords,
   unwrapExpression,
   walkAst,
@@ -50,7 +51,7 @@ const REDIS_FACTORIES = new Set([
 
 /**
  * Factories and classes that open a TCP socket or a WebSocket, by module, from each package's exports (drizzle-orm
- * 1.0.0-rc.6, postgres 4.3.0, mysql2 3.27.0, redis 6.4.0, @neondatabase/serverless 1.2.2). `default` is a default import called directly. On Workers, a socket
+ * 1.0.0-rc.6, postgres 4.3.0, pg, @valkey/valkey-glide, mysql2 3.27.0, redis 6.4.0, @neondatabase/serverless 1.2.2). `default` is a default import called directly. On Workers, a socket
  * belongs to the request that opened it: "TCP sockets cannot be created in global scope and shared across requests".
  * On workerd a module-scope Drizzle `neon-ws` pool fails the 2nd request with "Cannot perform I/O on behalf of a
  * different request".
@@ -68,13 +69,16 @@ const SOCKET_FACTORIES: ReadonlyMap<string, ReadonlySet<string>> = new Map<strin
   ["drizzle-orm/mysql2", new Set(["drizzle"])],
   ["@neondatabase/serverless", new Set(["Pool", "Client"])],
   ["postgres", new Set(["default"])],
+  ["pg", new Set(["Client", "Pool"])],
+  ["cloudflare:sockets", new Set(["connect"])],
+  ["@valkey/valkey-glide", new Set(["GlideClient.createClient", "GlideClusterClient.createClient"])],
   ["mysql2", new Set(["createConnection", "connect", "createPool", "createPoolCluster"])],
   ["mysql2/promise", new Set(["createConnection", "createPool", "createPoolCluster"])],
   ["redis", REDIS_FACTORIES],
   ["@redis/client", REDIS_FACTORIES],
 ]);
 
-const NESTED_SCOPES = new Set(["ArrowFunctionExpression", "FunctionExpression", "ClassExpression"]);
+const RUNS_LATER = new Set([...FUNCTION_TYPES, "ClassDeclaration", "ClassExpression"]);
 
 /** Functions called once by the program that owns the module, to set it up: `setLogger(logger)`. */
 const SETS_UP =
@@ -128,43 +132,36 @@ function isExportedCollection(id: AstNode, made: string | undefined, variable: S
   );
 }
 
-interface SocketImports {
-  // Local callee name -> the name to report.
-  readonly direct: Map<string, string>;
-  // Namespace import -> its socket factories.
-  readonly namespaces: Map<string, ReadonlySet<string>>;
+/** The factory or the class that a call or a `new` opens a socket with, by its name in the package. */
+function socketFactoryName(call: AstNode, context: RuleContext): string | undefined {
+  const { from = "", name = "" } = importedName(call.callee, context) ?? {};
+  if (SOCKET_FACTORIES.get(from)?.has(name) !== true) return undefined;
+  return name === "default" ? from : name;
 }
 
-function collectSocketImports(program: AstNode, out: SocketImports): void {
-  for (const statement of asNodeList(program.body)) {
-    if (statement.type !== "ImportDeclaration") continue;
-    const src = getStringValue(statement.source);
-    const factories = src === undefined ? undefined : SOCKET_FACTORIES.get(src);
-    if (src === undefined || factories === undefined) continue;
-    for (const spec of statement.specifiers ?? []) {
-      const local = getIdentifierName(spec.local);
-      if (local === undefined) continue;
-      // A default import of a CommonJS module (`import mysql from "mysql2/promise"`) is its namespace.
-      const callableDefault = spec.type === "ImportDefaultSpecifier" && factories.has("default");
-      if (spec.type === "ImportNamespaceSpecifier" || (spec.type === "ImportDefaultSpecifier" && !callableDefault)) {
-        out.namespaces.set(local, factories);
-        continue;
-      }
-      const imported = callableDefault ? "default" : getPropertyName(spec.imported);
-      if (imported !== undefined && factories.has(imported)) {
-        out.direct.set(local, imported === "default" ? src : imported);
-      }
-    }
-  }
+/** Drizzle's Effect client, and Effect's own. */
+const EFFECT_POSTGRES = /^(?:drizzle-orm\/postgres\/client\/effect|@effect\/sql-pg)(?:\/|$)/;
+
+/** Whether a Layer makes a Postgres client, also through the names of other Layers in this file. */
+function makesPostgres(layer: AstNode | undefined, context: RuleContext, seen = new Set<AstNode>()): boolean {
+  return someNode([layer], (part) => {
+    if (part.type === "CallExpression") return EFFECT_POSTGRES.test(importedName(part.callee, context)?.from ?? "");
+    const made = part.type === "Identifier" ? resolveConstExpr(part, context) : undefined;
+    if (made === undefined || made === part || seen.has(made)) return false;
+    seen.add(made);
+    return makesPostgres(made, context, seen);
+  });
 }
 
-function socketFactoryName(call: AstNode, imports: SocketImports): string | undefined {
-  const callee = unwrapExpression(call.callee);
-  if (callee?.type === "Identifier") return imports.direct.get(getIdentifierName(callee) ?? "");
-  if (callee?.type !== "MemberExpression") return undefined;
-  const factories = imports.namespaces.get(getIdentifierName(unwrapExpression(callee.object)) ?? "");
-  const name = getMemberPropertyName(callee);
-  return name !== undefined && factories?.has(name) === true ? name : undefined;
+/**
+ * `ManagedRuntime.make(AppLive)`: the first request builds the Layer, and each one after it gets the same client. The Layer
+ * by itself opens nothing.
+ */
+function keepsPostgres(call: AstNode, context: RuleContext): boolean {
+  const { from = "", name = "" } = importedName(call.callee, context) ?? {};
+  const isRuntime =
+    (from === "effect" && name === "ManagedRuntime.make") || (from === "effect/ManagedRuntime" && name === "make");
+  return isRuntime && makesPostgres(call.arguments?.[0], context);
 }
 
 function isModuleScopeDeclaration(node: AstNode): boolean {
@@ -410,7 +407,7 @@ export const noModuleState: RuleModule = {
       globalWrite:
         "`{{name}}` is shared by all code in the process. Pass the value as an argument, or name the property in `allowedGlobalWrites`.",
       socketClient:
-        '`{{name}}(...)` at module scope opens a socket that Cloudflare Workers ties to the first request; the next request fails with "Cannot perform I/O on behalf of a different request". Create the client inside the handler (or a Durable Object) and close it with `ctx.waitUntil(...)`.',
+        '`{{name}}(...)` at module scope opens or keeps a socket that Cloudflare Workers ties to the first request; the next request fails with "Cannot perform I/O on behalf of a different request". Create the client inside the handler (or a Durable Object) and close it with `ctx.waitUntil(...)`.',
     },
     schema: [
       {
@@ -428,10 +425,11 @@ export const noModuleState: RuleModule = {
   create(context) {
     // A tla-ts model declares its state as top-level `let`s; `tla` checks it and no program runs it.
     if (context.filename.endsWith(".tla.ts")) return {};
+    // The script of a Vue or Svelte component runs for each one of them, and nothing here tells its module block apart.
+    if (/\.(?:svelte|vue)$/.test(context.filename)) return {};
     // A component's module state is almost always the browser's, which has one user. The query client is not.
     const isComponentFile = /\.[jt]sx$/.test(context.filename);
     const options = (context.options?.[0] ?? {}) as NoModuleStateOptions;
-    const sockets: SocketImports = { direct: new Map(), namespaces: new Map() };
 
     const allowedClasses = new Set(options.allowedClasses);
     const allowedGlobalWrites = new Set(options.allowedGlobalWrites);
@@ -460,22 +458,20 @@ export const noModuleState: RuleModule = {
       } else if (isExportedCollection(id, made, variable)) report("exportedCollection");
     };
 
-    const reportSocketClients = (declaration: AstNode): void => {
-      if (sockets.direct.size === 0 && sockets.namespaces.size === 0) return;
-      walkAst(declaration, (node) => {
-        if (NESTED_SCOPES.has(node.type)) return false;
-        const makes = node.type === "CallExpression" || node.type === "NewExpression";
-        const name = makes ? socketFactoryName(node, sockets) : undefined;
-        if (name !== undefined) {
-          context.report({ node, messageId: "socketClient", data: { name } });
-        }
+    const reportSocketClients = (statement: AstNode): void => {
+      if (options.socketClients !== true) return;
+      walkAst(statement, (node) => {
+        if (RUNS_LATER.has(node.type)) return false;
+        if (node.type !== "CallExpression" && node.type !== "NewExpression") return undefined;
+        const name = keepsPostgres(node, context) ? "ManagedRuntime.make" : socketFactoryName(node, context);
+        if (name !== undefined) context.report({ node, messageId: "socketClient", data: { name } });
         return undefined;
       });
     };
 
     return {
-      Program(node) {
-        if (options.socketClients === true) collectSocketImports(node, sockets);
+      ExportDefaultDeclaration(node) {
+        reportSocketClients(node);
       },
       AssignmentExpression(node) {
         const name = isAstNode(node.left) ? globalPropertyName(node.left, context) : undefined;

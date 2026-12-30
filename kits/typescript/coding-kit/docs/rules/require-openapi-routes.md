@@ -39,3 +39,5 @@ app.openapi(route, (c) => c.json(create(c.req.valid("json"))));
 ## Details
 
 Require `createRoute()` + `c.req.valid()` + `request.body.required: true` on Hono OpenAPI routes.
+
+A plain route is a verb with a path on a router: `app.get("/users", listUsers)`, `usersRouter.post(PATH, auth, handler)` and `app.on("PURGE", "/cache", handler)`. `client.post("/users", { json })` and `cache.get("/users", 60)` have no handler, and pass. So does Hono 5's `defineHandler({ json: zUser })(…)`, which names its schemas itself. Options and a `body` in a const are read.

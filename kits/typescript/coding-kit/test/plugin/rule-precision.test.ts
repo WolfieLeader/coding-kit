@@ -200,16 +200,16 @@ tsTester.run("effect-error-channel (catchTag fallback #136)", getRule("effect-er
   ],
   invalid: [
     {
-      code: 'import { Effect } from "effect"; const silent = readEdgeCache(key).pipe(Effect.catchAll(() => Effect.succeed(undefined)));',
-      errors: [{ messageId: "swallowedError", data: { method: "catchAll" } }],
+      code: 'import { Effect } from "effect"; const silent = readEdgeCache(key).pipe(Effect.catchAllCause(() => Effect.succeed(undefined)));',
+      errors: [{ messageId: "swallowedError", data: { method: "catchAllCause" } }],
     },
     {
-      code: 'import { Effect } from "effect"; const silent = readEdgeCache(key).pipe(Effect.catch(() => Effect.succeed(undefined)));',
-      errors: [{ messageId: "swallowedError", data: { method: "catch" } }],
+      code: 'import { Effect } from "effect"; const silent = readEdgeCache(key).pipe(Effect.catchCause(() => Effect.succeed(undefined)));',
+      errors: [{ messageId: "swallowedError", data: { method: "catchCause" } }],
     },
     {
-      code: 'import { Effect } from "effect"; const silent = readEdgeCache(key).pipe(Effect.catch(() => Effect.void));',
-      errors: [{ messageId: "swallowedError", data: { method: "catch" } }],
+      code: 'import { Effect } from "effect"; const silent = readEdgeCache(key).pipe(Effect.catchCause(() => Effect.void));',
+      errors: [{ messageId: "swallowedError", data: { method: "catchCause" } }],
     },
   ],
 });

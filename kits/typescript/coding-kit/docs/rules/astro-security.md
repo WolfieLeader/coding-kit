@@ -42,4 +42,4 @@ export default { security: { checkOrigin: true } };
 
 ## Details
 
-Refuse middleware that decides access by matching `url.pathname` (Astro's docs say not to; four advisories bypassed it), `security.checkOrigin: false`, and `security.allowedDomains: [{}]` in `astro.config`.
+Refuse middleware that decides access by matching `url.pathname` (Astro's docs say not to; four advisories bypassed it), `security.checkOrigin: false`, and an entry of `security.allowedDomains` with no `hostname` in `astro.config`: `{}` and `{ protocol: "https" }` let every host in. It follows a function by its name, the ones that `sequence(…)` runs, and a path in a variable.

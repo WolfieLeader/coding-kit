@@ -1,3 +1,5 @@
+import { readdirSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import { RULE_PRECHECKS } from "../../src/plugin/fast.ts";
@@ -53,8 +55,16 @@ tester.run("no-weak-crypto (a module with an escape in its name)", getRule("no-w
     String.raw`import { createCipher } from "node:crypt\u006f"; createCipher("aes192", password);`,
     String.raw`import { createCipher } from "node:cr\ypto"; createCipher("aes192", password);`,
     'import { createCipher } from "node:cry\\\npto"; createCipher("aes192", password);',
-    String.raw`const { createCipher } = require("node:crypt\157"); createCipher("aes192", password);`,
-  ].map((code) => ({ code, errors: [{ messageId: "deprecatedCreateCipher" }] })),
+    {
+      // TypeScript refuses an octal escape, and a script in JavaScript doesn't.
+      code: String.raw`const { createCipher } = require("node:crypt\157"); createCipher("aes192", password);`,
+      filename: "file.cjs",
+      languageOptions: { sourceType: "commonjs" as const, parserOptions: { lang: "js" as const } },
+    },
+  ].map((given) => ({
+    ...(typeof given === "string" ? { code: given } : given),
+    errors: [{ messageId: "deprecatedCreateCipher" }],
+  })),
 });
 
 tester.run("no-weak-crypto (a version put together from parts)", getRule("no-weak-crypto"), {
@@ -129,6 +139,69 @@ describe("what a precheck needs before the rule reads a file", () => {
     ["no-leaky-test-globals", 'test.each([1])("loads", () => {});'],
   ])("%s reads %j", (rule, text) => {
     expect(reads(rule, text)).toBe(true);
+  });
+
+  it.each([
+    ["no-plain-http", "const rows = load(url);"],
+    ["no-host-header-link", "const page = `<a>${name}</a>`;"],
+    ["no-public-cache-with-cookie", 'c.header("Vary", "Cookie");'],
+    ["no-constant-lookup", "const isLate = age > 3;"],
+    ["no-junk-drawer-folders", "export const a = 1;"],
+    ["no-write-only-collection", "const rows = [1, 2];"],
+    ["no-identical-branches", "if (ready) start();"],
+    [
+      "no-code-from-input",
+      'import { a } from "./a.ts"; import * as b from "b"; import "c"; import type { D } from "d";',
+    ],
+    ["no-dropped-check", "save(user);"],
+    ["no-proto-merge", "target.name = source.name;"],
+    ["no-raw-html-answer", "const sender = append(text);"],
+    ["no-raw-sql-sinks", "export interface User { readonly id: string }"],
+    ["no-stale-write", "seen.set(id, count);"],
+    ["require-origin-check", "const site = origin === own;"],
+    ["require-token-checks", "const token = read(request);"],
+    ["safe-telemetry-keys", "cart.add({ user_id: id });"],
+    ["env-only-in-config", "export const port = config.port;"],
+    ["structured-logs", 'showDialog("catalog"); login(user);'],
+    ["no-dynamic-member-write", "user.name = name;"],
+    ["no-sensitive-output", "export const catalog = login(user.password);"],
+    ["no-plain-secret-compare", "if (color === chosen) return;"],
+    ["no-unfailable-test", "export const items = [1];"],
+    ["disable-needs-reason", "// a comment about eslint\nconst a = 1;"],
+    ["design-system-footguns", "export class List<Item> { value?: Item }"],
+    ["no-raw-colors", "export function first<T>(rows: T[]): T | undefined { return rows[0]; }"],
+    ["no-arbitrary-values", 'const a = <p className="w-4" />;'],
+    ["no-static-element-id", "function first<T>(rows: T[]): T | undefined { return rows[0]; }"],
+    ["no-type-predicates", "export const isOpen = (x: Item): boolean => x.open;"],
+    ["prefer-lookup-object", "const a = b;"],
+    ["require-openapi-routes", 'app.get("/users", list);'],
+    ["schema-table-exports", "const a = 1;"],
+    ["database-clock", "db.insert(rows).values(row);"],
+    ["no-append-only-writes", "const events = load();"],
+  ])("%s skips %j", (rule, text) => {
+    expect(reads(rule, text)).toBe(false);
+  });
+
+  it("reads each file for a rule that has no words to look for, and says why", () => {
+    const readsAll = {
+      "deep-module-boundaries": "it reports a file for its place too, whatever is in it",
+      "no-mocked-api-in-journeys": "it stops at the name of the file, before it reads it",
+      "no-module-state": "any `let` or collection at module scope can hold what a caller sent",
+      "no-unconditional-self-recursion": "any function can call itself",
+      "require-route-security-test": "it stops at the name of the file, before it reads it",
+    };
+    const rules = readdirSync(new URL("../../src/plugin/rules/", import.meta.url)).map((file) => file.slice(0, -3));
+    expect(rules.filter((rule) => RULE_PRECHECKS[rule] === undefined)).toEqual(Object.keys(readsAll));
+  });
+
+  it("knows the options that make a rule look for more", () => {
+    const comment = "// why\nconst a = 1;";
+    expect(reads("disable-needs-reason", comment, [{ disallowNonDirectiveComments: true }])).toBe(true);
+    expect(reads("no-type-predicates", "const isOpen = 1;", [{ disallowIsHelpers: true }])).toBe(true);
+    expect(reads("no-plain-secret-compare", "given === seat;", [{ extraSecretNames: ["seat"] }])).toBe(true);
+    expect(reads("no-sensitive-output", "track(user);", [{ extraLogCallees: ["telemetry.track"] }])).toBe(true);
+    expect(reads("no-raw-colors", 'tw("bg-red-500");', [{ classFunctions: ["tw"] }])).toBe(true);
+    expect(reads("no-append-only-writes", "pg`x`;", [{ tables: ["a"], sqlTags: ["pg"] }])).toBe(true);
   });
 
   it("reads a file that names an opener of the options", () => {

@@ -1,12 +1,12 @@
 # Taint rules for request input that the per-file Oxlint rules cannot follow: they track a value
 # from the request it came in on, through functions and files, to the call that misuses it.
 # The rules share one model of request input (the `sources` anchor) for the kit's servers: Hono,
-# Effect's HttpApi, TanStack Start server functions, and any web `Request` named `req` or `request`
-# (Next.js, Astro, Workers, Bun, node:http).
+# Effect's HttpApi, TanStack Start server functions, tRPC, Next.js Server Actions, Astro endpoints, and
+# any request named `req` or `request` (Express, Fastify, Next.js, Workers, Bun, node:http).
 #
 #   opengrep scan --config node_modules/coding-kit/opengrep --enable-interfile --no-rewrite-rule-ids --error .
 #
-# `request-input.ts` beside this file holds each rule's cases: `opengrep test` checks them.
+# The `request-input*.ts` files beside this one hold each rule's cases: `opengrep test` checks them.
 rules:
   - id: coding-kit.ssrf
     languages: [typescript, javascript]
@@ -24,13 +24,16 @@ rules:
       taint_intrafile: true
       taint_interfile: true
       taint_interfile_depth: -1
+      # `{ ... return ...; }` is a block that ends in a return, and not one with a return somewhere in it.
+      go_deeper_stmt: false
     pattern-sources: &sources
       # Hono: `c.req.query("url")`, `await c.req.json()`, `c.req.raw`
       - pattern: $C.req.$M(...)
       - pattern: $C.req.url
       - pattern: $C.req.path
       - pattern: $C.req.raw
-      # A web Request: `new URL(request.url).searchParams`, `await request.json()`, headers
+      # A web Request: `new URL(request.url).searchParams`, `await request.json()`, headers. And the parsed
+      # parts of Express and Fastify: `req.query`, `req.params`, `req.body`.
       - patterns:
           - pattern-either:
               - pattern: $R.url
@@ -39,9 +42,137 @@ rules:
               - pattern: $R.text()
               - pattern: $R.headers.get(...)
               - pattern: $R.nextUrl
+              - pattern: $R.query
+              - pattern: $R.params
+              - pattern: $R.body
           - metavariable-regex:
               metavariable: $R
-              regex: ^(?:req|request)$
+              regex: ^(?:(?:Astro|c|ctx|context|event)\.)?(?:req|request)$
+      # `const { query } = req`, and `const { url } = request.query as { url: string }` of Fastify
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          const { ..., $PART: $INPUT, ... } = $R;
+                          ...
+                      - pattern-inside: |
+                          let { ..., $PART: $INPUT, ... } = $R;
+                          ...
+                  - metavariable-regex:
+                      metavariable: $PART
+                      regex: ^(?:query|params|body|url|nextUrl)$
+                  - metavariable-regex:
+                      metavariable: $R
+                      regex: ^(?:(?:Astro|c|ctx|context|event)\.)?(?:req|request)$
+                  - pattern: $INPUT
+              # Opengrep 2.2.0 takes the `url` of an inline type for the variable, so `pattern: $INPUT` misses its uses.
+              # This finds them by name.
+              - patterns:
+                  - pattern-inside: |
+                      const { ..., $FIELD: $INPUT, ... } = $CAST;
+                      ...
+                  - metavariable-regex:
+                      metavariable: $CAST
+                      regex: ^(?:req|request)\.(?:query|params|body)\s+as\s
+                  - pattern: $USE
+                  - metavariable-regex:
+                      metavariable: $USE
+                      regex: ^\w+$
+                  - metavariable-comparison:
+                      comparison: str($USE) == str($INPUT)
+      # Next.js: the `params` of a route, `export async function GET(request, { params })`
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: 'export async function $METHOD($REQ, { ..., params, ... }) { ... }'
+                      - pattern-inside: 'export function $METHOD($REQ, { ..., params, ... }) { ... }'
+                      - pattern-inside: 'export const $METHOD = async ($REQ, { ..., params, ... }) => { ... }'
+                      - pattern-inside: 'export const $METHOD = ($REQ, { ..., params, ... }) => { ... }'
+                      - pattern-inside: 'export async function $METHOD($REQ, { ..., params, ... }: $TYPE) { ... }'
+                      - pattern-inside: 'export function $METHOD($REQ, { ..., params, ... }: $TYPE) { ... }'
+                      - pattern-inside: 'export const $METHOD = async ($REQ, { ..., params, ... }: $TYPE) => { ... }'
+                      - pattern-inside: 'export const $METHOD = ($REQ, { ..., params, ... }: $TYPE) => { ... }'
+                  - pattern: params
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: export async function $METHOD($REQ, $CTX) { ... }
+                      - pattern-inside: export function $METHOD($REQ, $CTX) { ... }
+                      - pattern-inside: export const $METHOD = async ($REQ, $CTX) => { ... }
+                      - pattern-inside: export const $METHOD = ($REQ, $CTX) => { ... }
+                  - pattern-either:
+                      - pattern: $CTX.params
+                      - patterns:
+                          - pattern-either:
+                              - pattern-inside: |
+                                  const { ..., params: $INPUT, ... } = $CTX;
+                                  ...
+                              - pattern-inside: |
+                                  let { ..., params: $INPUT, ... } = $CTX;
+                                  ...
+                          - pattern: $INPUT
+          - metavariable-regex:
+              metavariable: $METHOD
+              regex: ^(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$
+      # Next.js: `(await headers()).get("host")`
+      - patterns:
+          - pattern-inside: |
+              import { ..., headers, ... } from "next/headers";
+              ...
+          - pattern: headers()
+      # Next.js Server Actions: anyone can call an exported function of a "use server" file, or one that starts
+      # with "use server", with any arguments.
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  async function $ACTION(..., $INPUT, ...) { "use server"; ... }
+              - pattern: |
+                  async (..., $INPUT, ...) => { "use server"; ... }
+              - patterns:
+                  - pattern-inside: |
+                      "use server";
+                      ...
+                  - pattern-either:
+                      - pattern: export async function $ACTION(..., $INPUT, ...) { ... }
+                      - pattern: export const $ACTION = async (..., $INPUT, ...) => { ... }
+          - focus-metavariable: $INPUT
+      # Astro: the context of an endpoint, `export const GET: APIRoute = ({ params, url }) => ...`
+      - pattern: Astro.url
+      - pattern: Astro.params
+      - patterns:
+          - pattern-either:
+              - pattern-inside: 'const $ROUTE: APIRoute = ({ ..., $FIELD, ... }) => $BODY'
+              - pattern-inside: 'const $ROUTE: APIRoute = ({ ..., $FIELD, ... }) => { ... }'
+              - pattern-inside: 'const $ROUTE: APIRoute = async ({ ..., $FIELD, ... }) => $BODY'
+              - pattern-inside: 'const $ROUTE: APIRoute = async ({ ..., $FIELD, ... }) => { ... }'
+          - pattern: $FIELD
+          - metavariable-regex: &astro-input
+              metavariable: $FIELD
+              regex: ^(?:params|url)$
+      - patterns:
+          - pattern-either:
+              - pattern-inside: 'const $ROUTE: APIRoute = ($CTX) => $BODY'
+              - pattern-inside: 'const $ROUTE: APIRoute = ($CTX) => { ... }'
+              - pattern-inside: 'const $ROUTE: APIRoute = async ($CTX) => $BODY'
+              - pattern-inside: 'const $ROUTE: APIRoute = async ($CTX) => { ... }'
+          - pattern: $CTX.$FIELD
+          - metavariable-regex: *astro-input
+      # tRPC: the `input` of a procedure
+      - patterns:
+          - pattern-either:
+              - pattern-inside: '$PROCEDURE.$KIND(({ ..., input, ... }) => $BODY)'
+              - pattern-inside: '$PROCEDURE.$KIND(({ ..., input, ... }) => { ... })'
+          - metavariable-regex: &procedure
+              metavariable: $KIND
+              regex: ^(?:query|mutation|subscription)$
+          - pattern: input
+      - patterns:
+          - pattern-either:
+              - pattern-inside: '$PROCEDURE.$KIND(($OPTS) => $BODY)'
+              - pattern-inside: '$PROCEDURE.$KIND(($OPTS) => { ... })'
+          - metavariable-regex: *procedure
+          - pattern: $OPTS.input
       # TanStack Start: the `data` a server function's handler receives. A validated value is
       # still the caller's. `=> $BODY` matches a body of one statement, and `=> { ... }` the others.
       - patterns:
@@ -122,7 +253,9 @@ rules:
               metavariable: $KIND
               regex: ^z(?:\.string\(\)|\.coerce)?\.(?:uuid|enum|literal|nanoid|cuid2?|ulid|int|number)\([^()]*\)$
       # `if (!ALLOWED.has(x)) return` before it, or `if (ALLOWED.has(x)) { ... }` around it. A cache asks the
-      # same, and goes on: `if (!cache.has(url)) { await fetch(url) }`.
+      # same, and goes on: `if (!cache.has(url)) { await fetch(url) }`. The check itself binds `$X`, or a big
+      # file takes seconds. `if (sort && !COLUMNS.has(sort)) return` holds, and nothing here tells it from
+      # `if (isProduction && !COLUMNS.has(sort)) return`, so that one isn't reported.
       - &listed
         patterns:
           - pattern-either:
@@ -135,8 +268,29 @@ rules:
                           if (<... !$LIST.$HAS($X) ...>) { ... return ...; }
                           ...
                       - pattern-inside: |
+                          if (<... !$LIST.$HAS($X) ...>) throw ...;
+                          ...
+                      - pattern-inside: |
                           if (<... !$LIST.$HAS($X) ...>) { ... throw ...; }
                           ...
+                      - pattern-inside: |
+                          if (<... !$LIST.$HAS($X) ...>) continue;
+                          ...
+                      - pattern-inside: |
+                          if (<... !$LIST.$HAS($X) ...>) { ... continue; }
+                          ...
+                      # These throw: `notFound()` and `redirect("/")` of Next.js.
+                      - patterns:
+                          - pattern-either:
+                              - pattern-inside: |
+                                  if (<... !$LIST.$HAS($X) ...>) $END(...);
+                                  ...
+                              - pattern-inside: |
+                                  if (<... !$LIST.$HAS($X) ...>) { ... $END(...); }
+                                  ...
+                          - metavariable-regex:
+                              metavariable: $END
+                              regex: ^(?:notFound|forbidden|unauthorized|redirect|permanentRedirect|process\.exit)$
                   - pattern-not-inside: |
                       if (<... !$LIST.$HAS($X) ...>) { ... }
               - pattern-inside: |
@@ -156,8 +310,29 @@ rules:
                   if (<... !$REGEX.test($X) ...>) { ... return ...; }
                   ...
               - pattern-inside: |
+                  if (<... !$REGEX.test($X) ...>) throw ...;
+                  ...
+              - pattern-inside: |
                   if (<... !$REGEX.test($X) ...>) { ... throw ...; }
                   ...
+              - pattern-inside: |
+                  if (<... !$REGEX.test($X) ...>) continue;
+                  ...
+              - pattern-inside: |
+                  if (<... !$REGEX.test($X) ...>) { ... continue; }
+                  ...
+              # These throw: `notFound()` and `redirect("/")` of Next.js.
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if (<... !$REGEX.test($X) ...>) $END(...);
+                          ...
+                      - pattern-inside: |
+                          if (<... !$REGEX.test($X) ...>) { ... $END(...); }
+                          ...
+                  - metavariable-regex:
+                      metavariable: $END
+                      regex: ^(?:notFound|forbidden|unauthorized|redirect|permanentRedirect|process\.exit)$
           - pattern-not-inside: |
               if (<... !$REGEX.test($X) ...>) { ... }
           - metavariable-regex:
@@ -166,12 +341,12 @@ rules:
           - pattern: $X
       # A URL whose origin is written out (`https://api.example.com/...`), or a path with a first
       # segment written out (`/items/...`): input after it cannot change the host. A path that
-      # starts with input (`/${p}`) can, as `//evil.example`.
+      # starts with input (`/${p}`) can, as `//evil.example`. A URL parser reads `\` as `/`, so `/\${p}` can too.
       - patterns:
           - pattern: $T
           - metavariable-regex:
               metavariable: $T
-              regex: ^(?:`|["'])(?:https?://[^/${}`"'\s]+/|/[^/${}`"'\s])
+              regex: ^(?:`|["'])(?:https?://[^/${}`"'\s]+/|/[^/\\${}`"'\s])
       - pattern: encodeURIComponent(...)
       # A query parameter, or all of a URL's path or query, can't change its host.
       - patterns:
@@ -183,96 +358,682 @@ rules:
               metavariable: $PART
               regex: ^(?:pathname|search|hash)$
           - focus-metavariable: $X
-      # Code that asks something about the URL's host checked it: `if (!ALLOWED.has(url.hostname)) return`,
-      # `if (!url.hostname.endsWith(".example.com")) return`, and the same about `new URL(text).hostname`.
+      # A check allows the hosts that it names, and only where it is one of them: in the branch of
+      # `if (url.hostname === HOST)` or `if (ALLOWED.has(url.hostname))`. `if (url.hostname === "169.254.169.254") return`
+      # and `if (BLOCKED.has(url.hostname)) return` refuse some. Every other host, and another way to write this
+      # address, still gets through, in the `else` and after it. With `|| isDev` the branch lets every host in, and
+      # with `&& isProduction` a refusal lets every host by, so `&passes` and `&stops` read the whole condition.
+      #
+      # `&checked` is shared with the paths below. A check holds up to the next change: `url.hostname = input`,
+      # `url = new URL(input)` or `file = path.resolve(root, input)`, also in the branch of an `if`, in its `else` or first
+      # `else if`, in a `for` or `while` loop, and in a `try` with only a `catch`. After that it takes a new check, and the
+      # new check passes the same test as the first. What these rules still miss:
+      # - A change in a later `else if`, in the `else` after an `else if`, or in an `else` without braces. One in a
+      #   `switch`, a `do…while`, a `catch`, a `try` with a `finally`, a block without a condition, or a function that is
+      #   called after the check. And `[url] = [input]` anywhere.
+      # - `Object.assign(url, input)` inside an `if`, a loop or a `try`.
+      # - A new check that doesn't stop the code after it: a `throw` in a `try` whose `catch` goes on, or a `continue` in a
+      #   loop, when the code after the `try` or the loop uses the URL.
+      # - A change that builds on the old value: `url = url + input` and `file = path.join(file, input)`.
+      #   `path.join(file, "index.html")` looks the same. So does a mix such as `a ? url : (input ?? url)`.
+      # - `url.host = config.host` when `config` itself comes from the request, as in `const config = await req.json()`.
+      # - A change in the branch of `if (/^api\.example\.com$/.test(url.hostname))`, or after `&listed`'s check of a raw text.
+      # - `ALLOWED && !ALLOWED.has(host)`, which lets every host by without a list, and a loose side of `||`, such as
+      #   `ALLOWED.has(host) || host.endsWith("example.com")` or `inside.startsWith("..") || (isWin && isAbsolute(inside))`.
+      # - A condition that is so long that the rule passes Opengrep's limit of 5 seconds for a file.
+      # And they report two safe uses: between a second check in the same words and a third URL, and after
+      # `if (a) { if (b) { url = … } if (!ALLOWED.has(url.hostname)) return }`, with the change deeper than its check.
       - patterns:
-          - pattern-either:
-              - pattern-inside: |
-                  if (<... $F(..., $U.$PART, ...) ...>) { ... }
-                  ...
-              - pattern-inside: |
-                  if (<... $U.$PART.$M(...) ...>) { ... }
-                  ...
-              - pattern-inside: |
-                  if (<... $F(..., new URL($U).$PART, ...) ...>) { ... }
-                  ...
-              - pattern-inside: |
-                  if (<... new URL($U).$PART.$M(...) ...>) { ... }
-                  ...
-          - metavariable-regex: &host-part
-              metavariable: $PART
-              regex: ^(?:host|hostname|origin)$
           - pattern: $U
-      # A comparison allows the host that it names, and only where it is that one: in the branch of
-      # `if (url.hostname === HOST)`. `if (url.hostname === "169.254.169.254") return` refuses one. Every other host,
-      # and another way to write this address, still gets through, in its `else` and after it.
-      - patterns:
-          - pattern: $U
-          - patterns:
-              - pattern-either:
-                  - pattern: if ($CHECK) $BRANCH
-                  - pattern: |-
-                      if ($CHECK) $BRANCH; else $OTHER;
-              - focus-metavariable: $BRANCH
-          - metavariable-pattern:
+          - metavariable-pattern: &allows
               metavariable: $CHECK
-              patterns:
-                - pattern-either:
-                    - pattern: $U.$PART === $HOST
-                    - pattern: $U.$PART == $HOST
-                    - pattern: $U.$PART in $HOST
-                    - pattern: $HOST[$U.$PART]
-                    - pattern: $HOST === $U.$PART
-                    - pattern: $HOST == $U.$PART
-                    - pattern: new URL($U).$PART === $HOST
-                    - pattern: new URL($U).$PART == $HOST
-                    - pattern: new URL($U).$PART in $HOST
-                    - pattern: $HOST[new URL($U).$PART]
-                    - pattern: $HOST === new URL($U).$PART
-                    - pattern: $HOST == new URL($U).$PART
-                - pattern-not-inside: '!$REFUSED'
-                - metavariable-regex: *host-part
-      # The other way around it is that host in the `else`, and after an `if` that ends there.
+              pattern-either:
+                - patterns:
+                    - pattern-either:
+                        - pattern: $U.$PART === $HOST
+                        - pattern: new URL($U).$PART === $HOST
+                        - pattern: $U.$PART == $HOST
+                        - pattern: new URL($U).$PART == $HOST
+                        - pattern: $HOST === $U.$PART
+                        - pattern: $HOST === new URL($U).$PART
+                        - pattern: $HOST == $U.$PART
+                        - pattern: $HOST == new URL($U).$PART
+                        - pattern: $U.$PART in $HOST
+                        - pattern: new URL($U).$PART in $HOST
+                        - pattern: $HOST[$U.$PART]
+                        - pattern: $HOST[new URL($U).$PART]
+                        - pattern: Object.hasOwn($HOST, <... $U.$PART ...>)
+                        - pattern: Object.hasOwn($HOST, <... new URL($U).$PART ...>)
+                        - pattern: $LIST.has(<... $U.$PART ...>)
+                        - pattern: $LIST.has(<... new URL($U).$PART ...>)
+                        - pattern: $LIST.includes(<... $U.$PART ...>)
+                        - pattern: $LIST.includes(<... new URL($U).$PART ...>)
+                        # `.example.com`, with the dot: `evilexample.com` ends in `example.com`.
+                        - patterns:
+                            - pattern-either:
+                                - pattern: $U.$PART.endsWith($DOMAIN)
+                                - pattern: new URL($U).$PART.endsWith($DOMAIN)
+                            - metavariable-pattern:
+                                metavariable: $DOMAIN
+                                pattern-either:
+                                  - pattern: '"=~/^[.]/"'
+                                  - pattern: '"." + $NAME'
+                                  - pattern: '`.${$NAME}`'
+                        # `isAllowedHost(url.hostname)` and `ALLOWED_HOST.test(url.hostname)`, and not `isBlocked(…)`
+                        # or `isResolvable(…)`
+                        - patterns:
+                            - pattern-either:
+                                - pattern: $SAYS(<... $U.$PART ...>, ...)
+                                - pattern: $SAYS(<... new URL($U).$PART ...>, ...)
+                                - pattern: $O.$SAYS(<... $U.$PART ...>, ...)
+                                - pattern: $O.$SAYS(<... new URL($U).$PART ...>, ...)
+                                - pattern: $SAYS.test(<... $U.$PART ...>)
+                                - pattern: $SAYS.test(<... new URL($U).$PART ...>)
+                            - metavariable-regex:
+                                metavariable: $SAYS
+                                regex: (?i)^(?!.*(?:dis|un|not_?|non_?)(?:allow|safe|trust|permit|approv|known|public)).*(?:allow|safe|trust|permit|approv|known|public)
+                    - metavariable-regex: &host-part
+                        metavariable: $PART
+                        regex: ^(?:host|hostname|origin)$
+                - patterns:
+                    - pattern-either:
+                        - pattern: $U.$PART !== $HOST
+                        - pattern: new URL($U).$PART !== $HOST
+                        - pattern: $U.$PART != $HOST
+                        - pattern: new URL($U).$PART != $HOST
+                        - pattern: $HOST !== $U.$PART
+                        - pattern: $HOST !== new URL($U).$PART
+                        - pattern: $HOST != $U.$PART
+                        - pattern: $HOST != new URL($U).$PART
+                    - metavariable-regex: *host-part
+          - pattern-either: &checked
+              - patterns:
+                  - metavariable-regex: &stops
+                      metavariable: $CHECK
+                      regex: |-
+                        (?xs)(?(DEFINE)
+                          (?<note> /\*.*?\*/ | //[^\n]*+ )
+                          (?<ws> (?: \s | (?&note) )*+ )
+                          (?<text> "(?:[^"\\]|\\.)*+" | '(?:[^'\\]|\\.)*+' | `(?:[^`\\]|\\.)*+` | (?&regex) )
+                          (?<regex> (?:(?<=[(,=!&|?:\[])|(?<=[(,=!&|?:\[]\s))(?&pattern) | (?&pattern)(?=\.test\() )
+                          (?<pattern> /(?![/*])(?:\[(?:[^\]\\\n]|\\.)*+\]|[^/\\\n\[]|\\.)++/[a-z]*+ )
+                          (?<group> \((?&inner)\) | \[(?&inner)\] | \{(?&inner)\} )
+                          (?<inner> (?: (?&note) | (?&text) | (?&group) | [^()\[\]{}"'`] )*+ )
+                          (?<inside> ["']\.\.["']\) | (?!["'][^"']*+["']\)|[\w$]++\)) )
+                          (?<side> (?: (?&note) | (?&text) | (?&group) | \?\. | (?!&&|\|\||!=)[^()\[\]{}"'`?] )++ )
+                          (?<any> (?: (?&side) | != )++ )
+                          (?<all> (?&any)(?:&&(?&any))*+ )
+                          (?<end> (?&ws)(?=&&|\|\||\)|$) )
+                          (?<host> (?=(?:(?!&&|\|\|).)*?\.(?:host|hostname|origin)\b) )
+                          (?<given> (?&ws)(?:typeof\s++)?(?<g>[\w$.]++)\s*+(?:!==?\s*+(?:null|undefined|""|'')|===\s*+"\w++"|instanceof\s++\w++)?(?&ws)&&(?=.*\b\k<g>\b) )
+                          (?<folder> [\w$.]++(?:\((?&inner)\))? | (?&text) )
+                          (?<yes> (?> (?&ws)(?: \((?&passes)\) | !(?&no)
+                            | (?!!|(?&group)(?&end))(?&host)(?&side)(?:!==?\s*+(?:null|undefined))?
+                            | \k<v>\.startsWith\((?!["']\.\.["'])(?&inner)\)
+                            | (?:\k<v>\s*+===?\s*+(?&folder)|(?&folder)\s*+===?\s*+\k<v>)
+                            )(?&end) ) )
+                          (?<no> (?> (?&ws)(?: \((?&stops)\) | !(?&yes)
+                            | (?&host)(?&side)!==?(?&side)
+                            | \k<v>\.startsWith\(["']\.\.["']\)
+                            | (?:\k<v>\s*+!==?\s*+(?&folder)|(?&folder)\s*+!==?\s*+\k<v>)
+                            )(?&end) ) )
+                          (?<passes> (?> (?:(?&any)&&)*?(?&yes)(?:&&(?&any))*+(?:\|\|(?&passes))? ) )
+                          (?<stops> (?> (?:(?&all)\|\|)*?(?&given)*+(?&no)(?:&&(?&no))*+(?=\|\||\)|$)(?:\|\|(?&all))*+ ) )
+                        )
+                        ^(?= .*\.(?:host|hostname|origin)\b
+                          | .*?(?<![\w$.])(?<v>[\w$]+)\.startsWith\((?:(?&inside)|["'][^"']+/["']\)(?!.*\.startsWith\((?&inside))) )
+                        (?&stops)$
+                  - pattern-either:
+                      - patterns:
+                          - pattern-either: &names
+                              - pattern-inside: |
+                                  if (<... $U.hostname ...>) $_
+                                  ...
+                              - pattern-inside: |
+                                  if (<... $U.host ...>) $_
+                                  ...
+                              - pattern-inside: |
+                                  if (<... $U.origin ...>) $_
+                                  ...
+                              - pattern-inside: |
+                                  if (<... $U.startsWith ...>) $_
+                                  ...
+                              - pattern-inside: |
+                                  if (<... new URL($U).hostname ...>) $_
+                                  ...
+                              - pattern-inside: |
+                                  if (<... $_.some(($_) => <... $U.hostname ...>) ...>) $_
+                                  ...
+                              - pattern-inside: |
+                                  if (<... new URL($U).host ...>) $_
+                                  ...
+                              - pattern-inside: |
+                                  if (<... $_.some(($_) => <... $U.host ...>) ...>) $_
+                                  ...
+                              - pattern-inside: |
+                                  if (<... new URL($U).origin ...>) $_
+                                  ...
+                              - pattern-inside: |
+                                  if (<... $_.some(($_) => <... $U.origin ...>) ...>) $_
+                                  ...
+                              - pattern-inside: |
+                                  $_ = $_($_, $U);
+                                  ...
+                          - pattern: &else-branch |-
+                              if ($CHECK) $OTHER; else $BRANCH;
+                          - pattern-not: &branch-changes
+                              patterns:
+                                - pattern-either:
+                                    - pattern: |
+                                        if ($CHECK) { ... $U = $_; ... }
+                                    - pattern: |
+                                        if ($CHECK) { ... $U = $_; ... } else $_
+                                    - pattern: |
+                                        if ($CHECK) $_; else { ... $U = $_; ... }
+                                    - pattern: |
+                                        if ($CHECK) { ... Object.assign($U, ...); ... }
+                                    - pattern: |
+                                        if ($CHECK) { ... Object.assign($U, ...); ... } else $_
+                                    - pattern: |
+                                        if ($CHECK) $_; else { ... Object.assign($U, ...); ... }
+                                    - patterns:
+                                        - pattern-either:
+                                            - pattern: |
+                                                if ($CHECK) { ... $U.$WRITTEN = $_; ... }
+                                            - pattern: |
+                                                if ($CHECK) { ... $U.$WRITTEN = $_; ... } else $_
+                                            - pattern: |
+                                                if ($CHECK) $_; else { ... $U.$WRITTEN = $_; ... }
+                                        - metavariable-regex:
+                                            metavariable: $WRITTEN
+                                            regex: ^(?:host|hostname|href)$
+                          - focus-metavariable: $BRANCH
+                      - patterns:
+                          - pattern-either: *names
+                          - pattern: $U
+                          - patterns:
+                              - pattern: *else-branch
+                              - focus-metavariable: $BRANCH
+                          - pattern-not-inside: &after-change
+                              patterns:
+                                - pattern-either:
+                                    - patterns: &change
+                                        - pattern-either:
+                                            - patterns:
+                                                - pattern: |
+                                                    $U = $NEW;
+                                                    ...
+                                                - pattern-not: |
+                                                    $U = <... $U ...>;
+                                                    ...
+                                            # `url = next ? new URL(next) : url` and `url = next ?? url` don't build on the old value.
+                                            - patterns:
+                                                - pattern: |
+                                                    $U = $_ ? $NEW : $_;
+                                                    ...
+                                                - pattern-not: |
+                                                    $U = $_ ? <... $U ...> : $_;
+                                                    ...
+                                            - patterns:
+                                                - pattern: |
+                                                    $U = $_ ? $_ : $NEW;
+                                                    ...
+                                                - pattern-not: |
+                                                    $U = $_ ? $_ : <... $U ...>;
+                                                    ...
+                                            - patterns:
+                                                - pattern: |
+                                                    $U = $_ ? $_ : $_ ? $NEW : $_;
+                                                    ...
+                                                - pattern-not: |
+                                                    $U = $_ ? $_ : $_ ? <... $U ...> : $_;
+                                                    ...
+                                            - patterns:
+                                                - pattern: |
+                                                    $U = $_ ? $_ : $_ ? $_ : $NEW;
+                                                    ...
+                                                - pattern-not: |
+                                                    $U = $_ ? $_ : $_ ? $_ : <... $U ...>;
+                                                    ...
+                                            - patterns:
+                                                - pattern: |
+                                                    $U = $NEW ?? $_;
+                                                    ...
+                                                - pattern-not: |
+                                                    $U = $U ?? $_;
+                                                    ...
+                                            - patterns:
+                                                - pattern: |
+                                                    $U = $NEW || $_;
+                                                    ...
+                                                - pattern-not: |
+                                                    $U = $U || $_;
+                                                    ...
+                                            # `new URL(input, url)`, and not `new URL(`/v1/${input}`, url)`
+                                            - patterns:
+                                                - pattern-either:
+                                                    - pattern: |
+                                                        $U = new URL($NEW, ...);
+                                                        ...
+                                                    - pattern: |
+                                                        $U = $_ ? new URL($NEW, ...) : $_;
+                                                        ...
+                                                    - pattern: |
+                                                        $U = $_ ? $_ : new URL($NEW, ...);
+                                                        ...
+                                                    - pattern: |
+                                                        $U = URL.parse($NEW, ...);
+                                                        ...
+                                                    - pattern: |
+                                                        $U = $_ ? URL.parse($NEW, ...) : $_;
+                                                        ...
+                                                    - pattern: |
+                                                        $U = $_ ? $_ : URL.parse($NEW, ...);
+                                                        ...
+                                                - metavariable-regex:
+                                                    metavariable: $NEW
+                                                    regex: ^(?![`"']/[^/\\${}`"'\s])
+                                            - patterns:
+                                                - pattern: |
+                                                    $U.$WRITTEN = $NEW;
+                                                    ...
+                                                - metavariable-regex:
+                                                    metavariable: $WRITTEN
+                                                    regex: ^(?:host|hostname|href)$
+                                                - pattern-not: |
+                                                    $U.href = $U.href.replace("...", "...");
+                                                    ...
+                                            - pattern: |
+                                                Object.assign($U, ..., $NEW, ...);
+                                                ...
+                                        # A text that the code wrote, a constant, or `config.host` and `process.env.HOST`. `req.body.config.host`
+                                        # is a field of the request.
+                                        - metavariable-regex: &written-out
+                                            metavariable: $NEW
+                                            regex: ^(?!(?:"[^"]*"|'[^']*'|[A-Z][A-Z0-9_]*|(?:(?:process|import\.meta|c|ctx|context|this)\.)?(?i:env|config|settings)(?:\.\w+)+)$)
+                                    # An `if`, a loop or a `try` with a change in it, from its first line on.
+                                    - patterns:
+                                        - pattern-either:
+                                            - patterns:
+                                                - pattern-either:
+                                                    - pattern: |
+                                                        if ($_) $BODY
+                                                        ...
+                                                    - pattern: |
+                                                        if ($_) $BODY; else $_
+                                                        ...
+                                                    - pattern: |
+                                                        if ($_) $_; else $BODY
+                                                        ...
+                                                    - pattern: |
+                                                        for (...) $BODY
+                                                        ...
+                                                    - pattern: |
+                                                        while ($_) $BODY
+                                                        ...
+                                                - metavariable-regex:
+                                                    metavariable: $BODY
+                                                    regex: &writes (?s)^.*(?:[\w$\]]\s*=(?![=>])|\bassign\()
+                                                - metavariable-pattern:
+                                                    metavariable: $BODY
+                                                    patterns: &last-change
+                                                      - patterns:
+                                                          - patterns: *change
+                                                          - focus-metavariable: $U
+                                                      # One that is checked again there, or that returns there, says nothing of the code after.
+                                                      # Each range ends at the check, so a change after that check counts.
+                                                      - pattern-not-inside: |-
+                                                          $U = $_;
+                                                          ...
+                                                          return ...;
+                                                      - pattern-not-inside:
+                                                          patterns:
+                                                            - pattern-either:
+                                                                - patterns:
+                                                                    - pattern-either: &next-check
+                                                                        - pattern: |-
+                                                                            $U = $_;
+                                                                            ...
+                                                                            if ($CHECK) $STOP
+                                                                        - pattern: |-
+                                                                            $U.$_ = $_;
+                                                                            ...
+                                                                            if ($CHECK) $STOP
+                                                                        - pattern: |-
+                                                                            Object.assign($U, ...);
+                                                                            ...
+                                                                            if ($CHECK) $STOP
+                                                                    - metavariable-pattern: *allows
+                                                                # A folder, and not `url.startsWith("https://")`.
+                                                                - patterns:
+                                                                    - pattern-either: *next-check
+                                                                    - metavariable-pattern:
+                                                                        metavariable: $CHECK
+                                                                        patterns:
+                                                                          - pattern: $_.startsWith($_)
+                                                                          - pattern-not: $_.startsWith("=~/^\w+:\/\/$/")
+                                                            # It asks about this URL, and not about another one.
+                                                            - pattern-not:
+                                                                patterns:
+                                                                  - pattern-either: *next-check
+                                                                  - pattern-not:
+                                                                      patterns:
+                                                                        - pattern-either:
+                                                                            - pattern: |-
+                                                                                $U = $_;
+                                                                                ...
+                                                                                if (<... $U.$ASKED ...>) $_
+                                                                            - pattern: |-
+                                                                                $U = $_;
+                                                                                ...
+                                                                                if (<... new URL($U).$ASKED ...>) $_
+                                                                            - pattern: |-
+                                                                                $U.$_ = $_;
+                                                                                ...
+                                                                                if (<... $U.$ASKED ...>) $_
+                                                                            - pattern: |-
+                                                                                Object.assign($U, ...);
+                                                                                ...
+                                                                                if (<... $U.$ASKED ...>) $_
+                                                                        - metavariable-regex:
+                                                                            metavariable: $ASKED
+                                                                            regex: ^(?:host|hostname|origin|startsWith)$
+                                                            - metavariable-regex: *stops
+                                                            - metavariable-regex:
+                                                                metavariable: $STOP
+                                                                regex: (?s)^(?:\{(?:.*[;{}\n])?\s*)?(?:return|throw|continue)\b(?:[^;{}]|(\{(?:[^{}]|(?1))*+\}))*+;?\s*\}?$
+                                            - patterns:
+                                                - pattern-either:
+                                                    - pattern: |
+                                                        try { $...BODY } catch { ... }
+                                                        ...
+                                                    - pattern: |
+                                                        try { $...BODY } catch ($_) { ... }
+                                                        ...
+                                                - metavariable-regex:
+                                                    metavariable: $...BODY
+                                                    regex: *writes
+                                                - metavariable-pattern:
+                                                    metavariable: $...BODY
+                                                    patterns: *last-change
+                                        - metavariable-regex:
+                                            metavariable: $U
+                                            regex: .
+                                - pattern-either:
+                                    - pattern-inside: |
+                                        if ($CHECK) $_
+                                        ...
+                                    - pattern-inside: |
+                                        if ($CHECK) $_; else $_
+                                        ...
+                                # And not the check itself, when the change is in its branch.
+                                - pattern-not: |
+                                    if ($CHECK) $_
+                                    ...
+                                - pattern-not: |
+                                    if ($CHECK) $_; else $_
+                                    ...
+                      # The code after an `if` that ends there: with a warning alone, it goes on.
+                      - patterns:
+                          - pattern: $U
+                          - pattern-not-inside: &refusal |
+                              if ($CHECK) { ... }
+                          - pattern-inside:
+                              patterns:
+                                - pattern-either: &refuses
+                                    - pattern: |
+                                        if ($CHECK) return ...;
+                                        ...
+                                    - pattern: |
+                                        if ($CHECK) { ... return ...; }
+                                        ...
+                                    - pattern: |
+                                        if ($CHECK) throw ...;
+                                        ...
+                                    - pattern: |
+                                        if ($CHECK) { ... throw ...; }
+                                        ...
+                                    - pattern: |
+                                        if ($CHECK) continue;
+                                        ...
+                                    - pattern: |
+                                        if ($CHECK) { ... continue; }
+                                        ...
+                                    # These throw: `notFound()` and `redirect("/")` of Next.js.
+                                    - patterns:
+                                        - pattern-either:
+                                            - pattern: |
+                                                if ($CHECK) $END(...);
+                                                ...
+                                            - pattern: |
+                                                if ($CHECK) { ... $END(...); }
+                                                ...
+                                        - metavariable-regex:
+                                            metavariable: $END
+                                            regex: ^(?:notFound|forbidden|unauthorized|redirect|permanentRedirect|process\.exit)$
+                                - pattern-either: *names
+                                # Every shape is written out, because `...` finds no change inside a statement here, and a
+                                # metavariable for any statement takes several times as long.
+                                - pattern-not: &changes
+                                    patterns:
+                                      - pattern-either:
+                                          - pattern: |
+                                              if ($CHECK) $_
+                                              ...
+                                              $U = $_;
+                                              ...
+                                          - pattern: |
+                                              if ($CHECK) $_
+                                              ...
+                                              if ($_) { ... $U = $_; ... }
+                                              ...
+                                          - pattern: |
+                                              if ($CHECK) $_
+                                              ...
+                                              if ($_) $U = $_;
+                                              ...
+                                          - pattern: |
+                                              if ($CHECK) $_
+                                              ...
+                                              if ($_) { ... $U = $_; ... } else $_
+                                              ...
+                                          - pattern: |
+                                              if ($CHECK) $_
+                                              ...
+                                              if ($_) $_; else { ... $U = $_; ... }
+                                              ...
+                                          - pattern: |
+                                              if ($CHECK) $_
+                                              ...
+                                              for (...) { ... $U = $_; ... }
+                                              ...
+                                          - pattern: |
+                                              if ($CHECK) $_
+                                              ...
+                                              if ($_) $_; else if ($_) { ... $U = $_; ... }
+                                              ...
+                                          - pattern: |
+                                              if ($CHECK) $_
+                                              ...
+                                              for (...) $U = $_;
+                                              ...
+                                          - pattern: |
+                                              if ($CHECK) $_
+                                              ...
+                                              while ($_) $U = $_;
+                                              ...
+                                          - pattern: |
+                                              if ($CHECK) $_
+                                              ...
+                                              while ($_) { ... $U = $_; ... }
+                                              ...
+                                          - pattern: |
+                                              if ($CHECK) $_
+                                              ...
+                                              try { ... $U = $_; ... } catch { ... }
+                                              ...
+                                          - pattern: |
+                                              if ($CHECK) $_
+                                              ...
+                                              try { ... $U = $_; ... } catch ($_) { ... }
+                                              ...
+                                          - pattern: |
+                                              if ($CHECK) $_
+                                              ...
+                                              Object.assign($U, ...);
+                                              ...
+                                          - patterns:
+                                              - pattern-either:
+                                                  - pattern: |
+                                                      if ($CHECK) $_
+                                                      ...
+                                                      $U.$WRITTEN = $_;
+                                                      ...
+                                                  - pattern: |
+                                                      if ($CHECK) $_
+                                                      ...
+                                                      if ($_) { ... $U.$WRITTEN = $_; ... }
+                                                      ...
+                                                  - pattern: |
+                                                      if ($CHECK) $_
+                                                      ...
+                                                      if ($_) $U.$WRITTEN = $_;
+                                                      ...
+                                                  - pattern: |
+                                                      if ($CHECK) $_
+                                                      ...
+                                                      if ($_) { ... $U.$WRITTEN = $_; ... } else $_
+                                                      ...
+                                                  - pattern: |
+                                                      if ($CHECK) $_
+                                                      ...
+                                                      if ($_) $_; else { ... $U.$WRITTEN = $_; ... }
+                                                      ...
+                                                  - pattern: |
+                                                      if ($CHECK) $_
+                                                      ...
+                                                      for (...) { ... $U.$WRITTEN = $_; ... }
+                                                      ...
+                                                  - pattern: |
+                                                      if ($CHECK) $_
+                                                      ...
+                                                      if ($_) $_; else if ($_) { ... $U.$WRITTEN = $_; ... }
+                                                      ...
+                                                  - pattern: |
+                                                      if ($CHECK) $_
+                                                      ...
+                                                      for (...) $U.$WRITTEN = $_;
+                                                      ...
+                                                  - pattern: |
+                                                      if ($CHECK) $_
+                                                      ...
+                                                      while ($_) $U.$WRITTEN = $_;
+                                                      ...
+                                                  - pattern: |
+                                                      if ($CHECK) $_
+                                                      ...
+                                                      while ($_) { ... $U.$WRITTEN = $_; ... }
+                                                      ...
+                                                  - pattern: |
+                                                      if ($CHECK) $_
+                                                      ...
+                                                      try { ... $U.$WRITTEN = $_; ... } catch { ... }
+                                                      ...
+                                                  - pattern: |
+                                                      if ($CHECK) $_
+                                                      ...
+                                                      try { ... $U.$WRITTEN = $_; ... } catch ($_) { ... }
+                                                      ...
+                                              - metavariable-regex:
+                                                  metavariable: $WRITTEN
+                                                  regex: ^(?:host|hostname|href)$
+                      # With a change after it: what stands before that.
+                      - patterns:
+                          - pattern: $U
+                          - pattern-not-inside: *refusal
+                          - pattern-inside:
+                              patterns:
+                                - pattern-either: *refuses
+                                - pattern-either: *names
+                          - pattern-not-inside: *after-change
+              - patterns:
+                  - pattern-either:
+                      # A branch with no change in it, or what stands in it before the change.
+                      - patterns:
+                          - pattern-either: *names
+                          - pattern-either: &branch
+                              - pattern: if ($CHECK) $BRANCH
+                              - pattern: |-
+                                  if ($CHECK) $BRANCH; else $OTHER;
+                          - pattern-not: *branch-changes
+                          - focus-metavariable: $BRANCH
+                      - patterns:
+                          - pattern-either: *names
+                          - pattern: $U
+                          - patterns:
+                              - pattern-either: *branch
+                              - focus-metavariable: $BRANCH
+                          - pattern-not-inside: *after-change
+                  - metavariable-regex: &passes
+                      metavariable: $CHECK
+                      regex: |-
+                        (?xs)(?(DEFINE)
+                          (?<note> /\*.*?\*/ | //[^\n]*+ )
+                          (?<ws> (?: \s | (?&note) )*+ )
+                          (?<text> "(?:[^"\\]|\\.)*+" | '(?:[^'\\]|\\.)*+' | `(?:[^`\\]|\\.)*+` | (?&regex) )
+                          (?<regex> (?:(?<=[(,=!&|?:\[])|(?<=[(,=!&|?:\[]\s))(?&pattern) | (?&pattern)(?=\.test\() )
+                          (?<pattern> /(?![/*])(?:\[(?:[^\]\\\n]|\\.)*+\]|[^/\\\n\[]|\\.)++/[a-z]*+ )
+                          (?<group> \((?&inner)\) | \[(?&inner)\] | \{(?&inner)\} )
+                          (?<inner> (?: (?&note) | (?&text) | (?&group) | [^()\[\]{}"'`] )*+ )
+                          (?<inside> ["']\.\.["']\) | (?!["'][^"']*+["']\)|[\w$]++\)) )
+                          (?<side> (?: (?&note) | (?&text) | (?&group) | \?\. | (?!&&|\|\||!=)[^()\[\]{}"'`?] )++ )
+                          (?<any> (?: (?&side) | != )++ )
+                          (?<all> (?&any)(?:&&(?&any))*+ )
+                          (?<end> (?&ws)(?=&&|\|\||\)|$) )
+                          (?<host> (?=(?:(?!&&|\|\|).)*?\.(?:host|hostname|origin)\b) )
+                          (?<given> (?&ws)(?:typeof\s++)?(?<g>[\w$.]++)\s*+(?:!==?\s*+(?:null|undefined|""|'')|===\s*+"\w++"|instanceof\s++\w++)?(?&ws)&&(?=.*\b\k<g>\b) )
+                          (?<folder> [\w$.]++(?:\((?&inner)\))? | (?&text) )
+                          (?<yes> (?> (?&ws)(?: \((?&passes)\) | !(?&no)
+                            | (?!!|(?&group)(?&end))(?&host)(?&side)(?:!==?\s*+(?:null|undefined))?
+                            | \k<v>\.startsWith\((?!["']\.\.["'])(?&inner)\)
+                            | (?:\k<v>\s*+===?\s*+(?&folder)|(?&folder)\s*+===?\s*+\k<v>)
+                            )(?&end) ) )
+                          (?<no> (?> (?&ws)(?: \((?&stops)\) | !(?&yes)
+                            | (?&host)(?&side)!==?(?&side)
+                            | \k<v>\.startsWith\(["']\.\.["']\)
+                            | (?:\k<v>\s*+!==?\s*+(?&folder)|(?&folder)\s*+!==?\s*+\k<v>)
+                            )(?&end) ) )
+                          (?<passes> (?> (?:(?&any)&&)*?(?&yes)(?:&&(?&any))*+(?:\|\|(?&passes))? ) )
+                          (?<stops> (?> (?:(?&all)\|\|)*?(?&given)*+(?&no)(?:&&(?&no))*+(?=\|\||\)|$)(?:\|\|(?&all))*+ ) )
+                        )
+                        ^(?= .*\.(?:host|hostname|origin)\b
+                          | .*?(?<![\w$.])(?<v>[\w$]+)\.startsWith\((?:(?&inside)|["'][^"']+/["']\)(?!.*\.startsWith\((?&inside))) )
+                        (?&passes)$
+      # `/^(?:api|files)\.example\.com$/` and `/\.example\.com$/`. `/example\.com$/` takes `evilexample.com` too.
       - patterns:
-          - pattern: $U
           - pattern-either:
+              - pattern-inside: |
+                  if ($REGEX.test(<... $U.$PART ...>)) { ... }
               - patterns:
-                  - pattern: |-
-                      if ($CHECK) $OTHER; else $BRANCH;
-                  - focus-metavariable: $BRANCH
-              - patterns:
-                  - pattern-inside: |
-                      if ($CHECK) { ... }
-                      ...
-                  # Here too, so that the next line asks about the use, and not about all that follows the check.
                   - pattern: $U
-                  - pattern-not-inside: |
-                      if ($CHECK) { ... }
-          - metavariable-pattern:
-              metavariable: $CHECK
-              patterns:
-                - pattern-either:
-                    - pattern: $U.$PART !== $HOST
-                    - pattern: $U.$PART != $HOST
-                    - pattern: $HOST !== $U.$PART
-                    - pattern: $HOST != $U.$PART
-                    - pattern: '!(<... $U.$PART === $HOST ...>)'
-                    - pattern: '!(<... $U.$PART == $HOST ...>)'
-                    - pattern: '!(<... $HOST === $U.$PART ...>)'
-                    - pattern: '!(<... $HOST == $U.$PART ...>)'
-                    - pattern: '!(<... $U.$PART in $HOST ...>)'
-                    - pattern: '!(<... $HOST[$U.$PART] ...>)'
-                    - pattern: new URL($U).$PART !== $HOST
-                    - pattern: new URL($U).$PART != $HOST
-                    - pattern: $HOST !== new URL($U).$PART
-                    - pattern: $HOST != new URL($U).$PART
-                    - pattern: '!(<... new URL($U).$PART === $HOST ...>)'
-                    - pattern: '!(<... new URL($U).$PART == $HOST ...>)'
-                    - pattern: '!(<... $HOST === new URL($U).$PART ...>)'
-                    - pattern: '!(<... $HOST == new URL($U).$PART ...>)'
-                    - pattern: '!(<... new URL($U).$PART in $HOST ...>)'
-                    - pattern: '!(<... $HOST[new URL($U).$PART] ...>)'
-                - metavariable-regex: *host-part
+                  - pattern-not-inside: *refusal
+                  - pattern-inside:
+                      patterns:
+                        - pattern-either: *refuses
+                        - pattern-either: *names
+                        - pattern-not: *changes
+                  - metavariable-pattern:
+                      metavariable: $CHECK
+                      pattern: '!$REGEX.test(<... $U.$PART ...>)'
+                  - metavariable-regex: *stops
+                  - pattern-inside: |
+                      if (<... $REGEX.test(<... $U.$PART ...>) ...>) $ANY
+                      ...
+          - metavariable-regex:
+              metavariable: $REGEX
+              regex: ^/(?:\^|\\\.)(?:[^|()]|\([^()]*\))*\$/[a-z]*$
+          - metavariable-regex: *host-part
+          - pattern: $U
       - patterns:
           - pattern: $F(...)
           - metavariable-regex:
@@ -297,6 +1058,30 @@ rules:
           - pattern-either:
               - pattern: fetch($U, ...)
               - pattern: globalThis.fetch($U, ...)
+              - pattern: Bun.fetch($U, ...)
+              - pattern: $fetch($U, ...)
+              # `axios.get(url)`, `got(url)`, `ky.post(url)`, `ofetch(url)` and `axios({ url })`
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          import $CLIENT from "$MOD";
+                          ...
+                      - pattern-inside: |
+                          import { ..., $CLIENT, ... } from "$MOD";
+                          ...
+                  - metavariable-regex:
+                      metavariable: $MOD
+                      regex: ^(?:axios|got|ky|ofetch)$
+                  - pattern-either:
+                      - pattern: $CLIENT($U, ...)
+                      - pattern: '$CLIENT({ ..., url: $U, ... }, ...)'
+                      - patterns:
+                          - pattern-either:
+                              - pattern: $CLIENT.$M($U, ...)
+                              - pattern: '$CLIENT.$M({ ..., url: $U, ... }, ...)'
+                          - metavariable-regex:
+                              metavariable: $M
+                              regex: ^(?:get|post|put|patch|delete|head|options|request|stream|raw|native|postForm|putForm|patchForm)$
               # `https.get(url)` and `import { request } from "undici"`
               - patterns:
                   - pattern-either:
@@ -366,38 +1151,101 @@ rules:
       - *whole-word
       - pattern: path.basename(...)
       - pattern: basename(...)
-      # Code that branches on `p.startsWith(root + path.sep)` checked where `p` points. Without the
-      # separator it didn't: `/srv/files-private` starts with `/srv/files` too.
+      # `const p = path.resolve(root, input); if (!p.startsWith(root + path.sep)) return`. With no `resolve`, `p` still
+      # holds the `..`. Without the separator, `/srv/files-private` starts with `/srv/files` too.
       - patterns:
           - pattern-either:
               - pattern-inside: |
-                  if (<... $P.startsWith($ROOT) ...>) { ... }
+                  if (<... $U.startsWith(...) ...>) $ANY
+                  ...
+              - pattern-inside: <... $U.startsWith(...) ...> || $ANY
+              - pattern-inside: <... $U.startsWith(...) ...> && $ANY
+          - pattern-either:
+              - pattern-inside: |
+                  $U = $RESOLVED;
+                  ...
+              # `decodeURIComponent` throws, so it is often in one.
+              - pattern-inside: |
+                  try { ... $U = $RESOLVED; ... } catch { ... }
                   ...
               - pattern-inside: |
-                  if (<... $P.startsWith($ROOT) ...>) { ... }
+                  try { ... $U = $RESOLVED; ... } catch ($ERROR) { ... }
+                  ...
+          - metavariable-regex:
+              metavariable: $RESOLVED
+              regex: ^(?:await\s+)?(?!Promise\.)(?:\w+\.)*(?:resolve|join|normalize|realpath|realpathSync)\(
           - metavariable-pattern:
-              metavariable: $ROOT
-              pattern-either:
-                - pattern: $DIR + $SEP
-                - pattern: '`...${$DIR}/`'
-                - pattern: '`...${$DIR}${$SEP}`'
-                - pattern: '"=~/[/]$/"'
-          - pattern: $P
-      # `const inside = path.relative(root, p); if (inside.startsWith("..") || path.isAbsolute(inside)) return`
+              metavariable: $CHECK
+              patterns:
+                - pattern: $U.startsWith($ROOT)
+                - metavariable-pattern:
+                    metavariable: $ROOT
+                    pattern-either:
+                      - pattern: $DIR + $SEP
+                      - pattern: '`...${$DIR}/`'
+                      - pattern: '`...${$DIR}${$SEP}`'
+                      - pattern: '"=~/[/]$/"'
+          - pattern: $U
+          - pattern-either: &checked-path
+              - pattern-either: *checked
+              # The rest of the same condition: `p.startsWith(root + path.sep) && statSync(p).isFile()`
+              - patterns:
+                  - pattern: $CHECK && $REST
+                  - focus-metavariable: $REST
+                  - metavariable-regex: *passes
+              - patterns:
+                  - pattern: $CHECK || $REST
+                  - focus-metavariable: $REST
+                  - metavariable-regex: *stops
+      # `const inside = path.relative(root, p); if (inside.startsWith("..") || path.isAbsolute(inside)) return`. On
+      # Windows the way to another drive is absolute, and starts with no `..`.
       - patterns:
           - pattern-inside: |
-              $INSIDE = path.relative($ROOT, $P);
+              $INSIDE = $RELATIVE($ROOT, $U);
               ...
-              if (<... $INSIDE.startsWith("..") ...>) { ... }
-              ...
-          - pattern: $P
+          - metavariable-regex:
+              metavariable: $RELATIVE
+              regex: ^(?:\w+\.)*relative$
+          - pattern: $U
+          - pattern-either: *checked-path
+          - metavariable-pattern:
+              metavariable: $CHECK
+              pattern: $INSIDE.startsWith("..")
+          # In the same `if`, or in one of its own.
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      if ($CHECK) $ANY
+                      ...
+                  - metavariable-pattern:
+                      metavariable: $CHECK
+                      pattern-either:
+                        - pattern: isAbsolute($INSIDE)
+                        - pattern: $PATH.isAbsolute($INSIDE)
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if ($ABSOLUTE($INSIDE)) return ...;
+                          ...
+                      - pattern-inside: |
+                          if ($ABSOLUTE($INSIDE)) { ... return ...; }
+                          ...
+                      - pattern-inside: |
+                          if ($ABSOLUTE($INSIDE)) throw ...;
+                          ...
+                      - pattern-inside: |
+                          if ($ABSOLUTE($INSIDE)) { ... throw ...; }
+                          ...
+                  - metavariable-regex:
+                      metavariable: $ABSOLUTE
+                      regex: ^(?:\w+\.)*isAbsolute$
       - patterns:
           - pattern: $F(...)
           - metavariable-regex:
               metavariable: $F
               regex: ^(?:safePath|resolveInside|resolveWithin|assertInside|assertWithin)$
     pattern-sinks:
-      # The path argument of a node:fs function, imported by name, by default or as a namespace.
+      # The path arguments of a node:fs function, imported by name, by default or as a namespace.
       # `existsSync` is left out: it is how code checks a path before it uses it.
       - patterns:
           - pattern-either:
@@ -405,7 +1253,25 @@ rules:
                   - pattern-inside: |
                       import { ..., $F, ... } from "$MOD";
                       ...
-                  - pattern: $F($P, ...)
+                  - pattern-either:
+                      - pattern: $F($P, ...)
+                      - patterns:
+                          - pattern: $F($FROM, $P, ...)
+                          - metavariable-regex: &two-paths
+                              metavariable: $F
+                              regex: ^(?:rename|copyFile|cp|link|symlink)(?:Sync)?$
+              - patterns:
+                  - pattern-inside: |
+                      import { ..., $F as $NAME, ... } from "$MOD";
+                      ...
+                  - pattern: $NAME($P, ...)
+              # The import is in the branch, because `*two-paths` can only read an `$F` that is bound there.
+              - patterns:
+                  - pattern-inside: |
+                      import { ..., $F as $NAME, ... } from "$MOD";
+                      ...
+                  - pattern: $NAME($FROM, $P, ...)
+                  - metavariable-regex: *two-paths
               - patterns:
                   - pattern-either:
                       - pattern-inside: |
@@ -424,6 +1290,11 @@ rules:
                   - pattern-either:
                       - pattern: $FS.$F($P, ...)
                       - pattern: $FS.promises.$F($P, ...)
+                      - patterns:
+                          - pattern-either:
+                              - pattern: $FS.$F($FROM, $P, ...)
+                              - pattern: $FS.promises.$F($FROM, $P, ...)
+                          - metavariable-regex: *two-paths
           - metavariable-regex:
               metavariable: $MOD
               regex: ^(?:node:)?fs(?:/promises)?$
@@ -464,6 +1335,25 @@ rules:
       # A tag binds its values. `exact`, because `sql.raw(…)` in one still puts its text in the query.
       - pattern: sql`...`
         exact: true
+      # Drizzle and Kysely bind the values of `db.insert(users).values({ name })`. `exact`, for the same reason.
+      - patterns:
+          - pattern: $QUERY
+          - metavariable-regex:
+              metavariable: $QUERY
+              regex: ^(?:\w+\.)*(?:\w*[dD]b|DB|tx|trx|qb)\s*\.(?:select|selectDistinct|selectFrom|insert|insertInto|update|updateTable|delete|deleteFrom|with)\(
+        exact: true
+      # `tx.execute(auditInsert(input))`, with the builder in another file of the project: in real code these return
+      # a bound query, and `sql.raw(…)` in one is reported there. One in this file is followed.
+      - patterns:
+          - pattern-inside: |
+              import { ..., $BUILD, ... } from "$MOD";
+              ...
+          - metavariable-regex:
+              metavariable: $MOD
+              regex: ^(?:\.{1,2}|[@~#])/|^#
+          - pattern-inside: $DB.execute($BUILD(...), ...)
+          - pattern: $BUILD(...)
+        exact: true
       # How many values there are says nothing of what is in them.
       - pattern: $LIST.length
       # `ids.map((_, i) => "$" + (i + 1))` and `ids.map(() => "?")`: texts that the code wrote, and positions.
@@ -499,9 +1389,8 @@ rules:
                       - patterns:
                           - pattern: $DB.$RUN($Q, ...)
                           - pattern-not: '$DB.$RUN({ ... }, ...)'
-                          # `tx.execute(auditInsert(input))`: these builders return a bound query, and
-                          # `sql.raw(…)` in one is a sink of its own.
-                          - pattern-not: $DB.execute($BUILD(...), ...)
+                          # An HTTP client of Effect
+                          - pattern-not: $DB.execute(HttpClientRequest.$METHOD(...)(...), ...)
                       # `pool.query({ text, values })`, and not `client.query({ query, variables })` of GraphQL
                       - pattern: '$DB.$RUN({ ..., text: $Q, ... }, ...)'
                   - metavariable-regex:

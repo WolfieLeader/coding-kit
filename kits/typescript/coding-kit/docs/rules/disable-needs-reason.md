@@ -33,6 +33,8 @@ console.log(banner);
 
 Require a reason on every lint disable comment, after ` -- ` or in a comment on the line above, in any language, and refuse self-suppression. A reason has at least 6 letters or digits, and not digits alone; a Chinese, Japanese or Korean character counts as three. A disable comment for more than a line needs its `oxlint-enable` further down.
 
-A disable that names no rule, such as `/* oxlint-disable */` or `// oxlint-disable-line`, turns every rule off, this one too. So its report stands at the end of the file and names the line. List generated files in `ignorePatterns`.
+A disable that names no rule, such as `/* oxlint-disable */` or `// oxlint-disable-line`, turns every rule off, this one too. So its report stands on the comment's own text, which that comment doesn't cover. Two of them on one line can hide each other's report, and then the rule stops the run with an error that no comment turns off. List generated files in `ignorePatterns`.
 
-`lockedRules: ["no-debugger"]` replaces the list of rules that no comment may turn off.
+A rule counts under its plugin's long name too: `eslint-plugin-coding-kit/no-shell-exec` is `coding-kit/no-shell-exec`.
+
+`lockedRules: ["no-debugger"]` replaces the list of rules that no comment may turn off. `checkEffectiveConfig()` refuses a list that leaves out a built-in one, so start from the exported `LOCKED_KIT_RULES`: `lockedRules: [...LOCKED_KIT_RULES, "no-debugger"]`.

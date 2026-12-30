@@ -185,7 +185,7 @@ Without the check, this call can hang a request forever, or follow a redirect an
 
 ### What it catches, by stack
 
-One example each, from the 104 custom TypeScript rules, the 41 custom Go analyzers, the 30 Python and 30 Rust rules, and the other kits' own checks. Each link leads to bad and good code for every one of them, and the tests run all of it:
+One example each, from the 109 custom TypeScript rules, the 41 custom Go analyzers, the 30 Python and 30 Rust rules, and the other kits' own checks. Each link leads to bad and good code for every one of them, and the tests run all of it:
 
 | Stack | A bug it stops |
 | --- | --- |
@@ -194,6 +194,8 @@ One example each, from the 104 custom TypeScript rules, the 41 custom Go analyze
 | [React](./kits/typescript/coding-kit/docs/rules/README.md#react) | a timer or listener that `useEffect` starts and never stops |
 | [TanStack](./kits/typescript/coding-kit/docs/rules/README.md#tanstack) | a `redirect()` that is built and never thrown, so nobody is redirected |
 | [Next.js and Astro](./kits/typescript/coding-kit/docs/rules/README.md#nextjs) | middleware that protects pages by matching their path, which other spellings of the path get around |
+| [Nuxt and SvelteKit](./kits/typescript/coding-kit/docs/rules/README.md#vue--nuxt) | a cached route that gives the first visitor's answer to everyone, and a login check that the page's own data goes around |
+| [React Native and Expo](./kits/typescript/coding-kit/docs/rules/README.md#react-native) | a sign-in token in `AsyncStorage`, which keeps it as plain text on the phone |
 | [Drizzle](./kits/typescript/coding-kit/docs/rules/README.md#drizzle) | `db.delete(users).where(and(undefined))` deletes every row |
 | [Security](./kits/typescript/coding-kit/docs/rules/README.md#security) | `token === expected` leaks the token through timing |
 | [Tests](./kits/typescript/coding-kit/docs/rules/README.md#tests) | a test with no assertion, which can never fail |
@@ -213,7 +215,7 @@ One example each, from the 104 custom TypeScript rules, the 41 custom Go analyze
 | | Product | What you get | Get it |
 | --- | --- | --- | --- |
 | 🤖 | **Agent setup** | Lean [`AGENTS.md`](./kits/repo/AGENTS.md), Claude Code [`settings.json`](./kits/repo/claude/settings.json) (secret reads, release tags and force pushes denied; merges and deploys ask first), [git hooks](./kits/repo/githooks), a diff-aware [`verify.ts`](./kits/repo/verify), the [`coding-kit` skill](./skills/coding-kit/SKILL.md), [recommended skills](./SKILLS.md#recommended) and [5 read-only reviewers](./agents/README.md) | Copy |
-| 🟦 | [**TypeScript, HTML & CSS**](./kits/typescript/coding-kit/README.md) | 843 decided Oxlint rules, 104 custom Oxlint rules, 3 Opengrep taint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | `pnpm add -D coding-kit` |
+| 🟦 | [**TypeScript, HTML & CSS**](./kits/typescript/coding-kit/README.md) | 889 decided Oxlint rules, 109 custom Oxlint rules, 3 Opengrep taint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | `pnpm add -D coding-kit` |
 | 🐹 | [**Go analyzers**](./kits/go/analyzers/README.md) | 43 `go/analysis` passes (41 custom Go analyzers, 2 upstream), run as `go tool coding-kit`, plus `golangci-lint` profiles for services, libraries and CLIs | `go get -tool` |
 | 🐹 | [**Go input validation**](./kits/go/validate/README.md) | Untrusted JSON, XML, YAML, TOML or TOON into a typed value, checked by your go-playground/validator: unknown or repeated keys, missing fields and oversized bodies are errors, and errors are safe to log | `go get` (`validate`) |
 | 🐍 | [**Python analyzers**](./kits/python/analyzers/README.md) | 30 rules for mistakes that Ruff and ty accept, run as `coding-kit`, on PyPI | `uv add --dev coding-kit` |
@@ -227,7 +229,7 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 
 | Kit | Stack | What it ships | Get it |
 | --- | --- | --- | --- |
-| [**TypeScript, HTML & CSS**](./kits/typescript/README.md) | TypeScript 7 (`tsrs`), Oxlint, oxfmt, Stylelint, `html-validate` | 843 decided Oxlint rules, 104 custom Oxlint rules, 3 Opengrep taint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | npm package `coding-kit` |
+| [**TypeScript, HTML & CSS**](./kits/typescript/README.md) | TypeScript 7 (`tsrs`), Oxlint, oxfmt, Stylelint, `html-validate` | 889 decided Oxlint rules, 109 custom Oxlint rules, 3 Opengrep taint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | npm package `coding-kit` |
 | [**Go**](./kits/go/README.md) | Go 1.27, `golangci-lint` 2.16 | `service`, `library` and `cli` profiles; [Go analyzers](./kits/go/analyzers/README.md) (`go tool coding-kit`) with 43 `go/analysis` passes (41 custom Go analyzers, 2 upstream); [`validate`](./kits/go/validate/README.md) for typed, checked JSON, XML, YAML, TOML and TOON; route and architecture test templates | Go modules `kits/go/analyzers` and `validate`, plus a copied profile |
 | [**Python**](./kits/python/README.md) *(experimental)* | Python 3.15, uv 0.14, Ruff 0.17, ty 1.5, Opengrep | Every Ruff and ty rule decided, `service`, `library` and `cli` profiles for `pyproject.toml`, 7 Opengrep rules, [Python analyzers](./kits/python/analyzers/README.md) (`coding-kit`) with 30 rules, a module-boundary test, and a FastAPI starter | PyPI package `coding-kit`, plus a copied profile |
 | [**Repo**](./kits/repo/README.md) | Any stack | `AGENTS.md`, `CLAUDE.md`, Claude Code `settings.json`, diff-aware `verify.ts` and its guards, git hooks, pinned CLI installers | Copy |
@@ -253,11 +255,11 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 | --- | --- |
 | 🔏 **Signed releases** | npm Trusted Publishing with provenance ([`publish.yml`](./.github/workflows/publish.yml)); a release runs by hand on `main`, needs changelog notes, and its tag can't move afterwards |
 | 📦 **Zero runtime dependencies** | The npm package declares peers only. Nothing extra lands in your tree |
-| ⚖️ **Every rule decided** | 843 upstream Oxlint rules, and every rule of every kit's tools, each on or off with a reason. A test fails when a tool release adds a rule with no decision |
+| ⚖️ **Every rule decided** | 889 upstream Oxlint rules, and every rule of every kit's tools, each on or off with a reason. A test fails when a tool release adds a rule with no decision |
 | 🧪 **Proved on code** | Every custom rule has its own tests on code it must flag and code it must pass, and a test fails when one has none. Each kit runs its decided configs over bad and good fixtures |
 | 📌 **Pinned tools** | CLI installers verify SHA-256 checksums, and CI pins every action to a commit |
 | 📚 **Sourced** | [Dated, facts-only research atlases](./atlases/README.md) behind each decision |
-| 🎯 **Measured** | [Every report the TypeScript, Go, Python and Rust rules make on 29 public repositories](./corpus/README.md), labeled, with a [score for each rule](./corpus/SCORES.md) |
+| 🎯 **Measured** | [Every report the TypeScript, Go, Python and Rust rules make on 31 public repositories](./corpus/README.md), labeled, with a [score for each rule](./corpus/SCORES.md) |
 | 🤝 **One line for every language** | [Each of the 38 rules that kits share](./invariants/README.md), from SQL injection to a missing `WHERE`, is written once, with the cases that up to five languages (TypeScript, Go, Python, Rust and Blood) must agree on |
 | 🧾 **MIT** | Fork it, vendor it, change it |
 
@@ -298,7 +300,7 @@ The copy-and-adapt kits, templates and skills ship no package: copy them from a 
 `coding-kit` enforces every invariant on the **strongest layer that holds it**:
 
 1. **Types & architecture** — strict TypeScript 7 (`tsrs`), Go 1.27 packages, deep modules, single config/error boundaries
-2. **Linters & custom AST rules** — 843 upstream Oxlint rules explicitly decided across 14 plugins (46 Vue deferred) and completeness-tested, plus 104 custom Oxlint rules, 3 Opengrep taint rules (request input to SSRF, path traversal and SQL injection, across files), 41 custom Go analyzers, and 30 rules each for Python and Rust
+2. **Linters & custom AST rules** — 889 upstream Oxlint rules explicitly decided across 15 plugins and completeness-tested, plus 109 custom Oxlint rules, 3 Opengrep taint rules (request input to SSRF, path traversal and SQL injection, across files), 41 custom Go analyzers, and 30 rules each for Python and Rust
 3. **Automated tests & formal checks** — unit, fixture, consumer E2E, property-based (a seeded starter without a dependency), and TLA+ models (`tla-ts`)
 4. **Prose last** — lean `AGENTS.md`, focused size-checked skills, and read-only fresh-context reviewers only for judgment calls tools cannot check
 

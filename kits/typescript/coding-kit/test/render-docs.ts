@@ -78,6 +78,7 @@ export const tools: readonly Tool[] = [
   oxlint("react_perf", "React performance"),
   oxlint("jsx_a11y", "accessibility"),
   oxlint("nextjs", "Next.js"),
+  oxlint("vue", "Vue"),
   oxlint("vitest", "Vitest"),
   oxlint("jest", "Jest"),
   {
@@ -109,6 +110,9 @@ export const STACKS: Readonly<Record<string, readonly string[]>> = {
   TanStack: [],
   "Next.js": ["nextjs"],
   Astro: [],
+  "Vue & Nuxt": ["vue"],
+  "Svelte & SvelteKit": [],
+  "React Native": [],
   Drizzle: [],
   Zod: [],
   "Design system": ["stylelint", "html-validate"],

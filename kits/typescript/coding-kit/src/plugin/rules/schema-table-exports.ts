@@ -52,6 +52,12 @@ const CHAINED_SCHEMA_MODIFIERS = new Set([
 ]);
 const TYPE_DECLARATIONS = new Set(["TSInterfaceDeclaration", "TSTypeAliasDeclaration"]);
 
+/** Where a query or a service lives. Any other file beside a schema file counts as one more part of the schema. */
+const HOLDS_CODE =
+  /(?:^|[._-])(?:actions?|client|dal|db|functions?|handlers?|helpers?|mutations?|quer(?:y|ies)|repos?|repositor(?:y|ies)|routes?|services?|utils?)$/i;
+/** `getUserById` and `createUser` do something. `users` and `usersRelations` are parts of a schema. */
+const NAMES_FUNCTION = /^(?:create|delete|ensure|fetch|find|get|insert|remove|upsert)[A-Z]/;
+
 interface SchemaTableExportsOptions {
   readonly helperFiles?: readonly string[];
   readonly builders?: readonly string[];
@@ -61,6 +67,12 @@ function getBasename(filename: string): string {
   const normalized = filename.replaceAll("\\", "/");
   const idx = normalized.lastIndexOf("/");
   return idx === -1 ? normalized : normalized.slice(idx + 1);
+}
+
+/** Whether `./queries.ts`, `./user-service` or `./helpers/index.ts` says in its path that it holds code. */
+function holdsCode(source: string): boolean {
+  const parts = source.split("/").map((part) => part.replace(/\.[cm]?[jt]sx?$/, ""));
+  return parts.some((part) => HOLDS_CODE.test(part.replaceAll(/(?<=[a-z])(?=[A-Z])/g, "-")));
 }
 
 function isDrizzleCoreSource(source: string): boolean {
@@ -162,6 +174,12 @@ export const schemaTableExports: RuleModule = {
     /** The names in `export { teams }`, which can stand above what they name. */
     const listedNames: AstNode[] = [];
 
+    /** Another file of the schema, beside this one. */
+    const isSchemaPart = (source: string): boolean =>
+      source.startsWith("./") && !helperFiles.has(getBasename(source)) && !holdsCode(source);
+    const exportsFunction = ({ exportKind, local }: AstNode): boolean =>
+      exportKind !== "type" && NAMES_FUNCTION.test(getPropertyName(local) ?? "");
+
     const isAllowed = (init: AstNode | null | undefined): boolean =>
       isAllowedSchemaInit(init, importedBuilders, schemaVars, importedNames);
 
@@ -200,9 +218,7 @@ export const schemaTableExports: RuleModule = {
       ExportAllDeclaration(node) {
         if (node.exportKind === "type") return;
         const source = getStringValue(node.source);
-        if (source === undefined || !source.startsWith("./") || helperFiles.has(getBasename(source))) {
-          context.report({ node, messageId: "nonTableExport" });
-        }
+        if (source === undefined || !isSchemaPart(source)) context.report({ node, messageId: "nonTableExport" });
       },
       ExportNamedDeclaration(node) {
         if (node.exportKind === "type") return;
@@ -225,7 +241,7 @@ export const schemaTableExports: RuleModule = {
         const source = getStringValue(node.source);
         if (source === undefined) {
           listedNames.push(...(node.specifiers ?? []).filter(({ exportKind }) => exportKind !== "type"));
-        } else if (!source.startsWith("./") || helperFiles.has(getBasename(source))) {
+        } else if (!isSchemaPart(source) || (node.specifiers ?? []).some(exportsFunction)) {
           context.report({ node, messageId: "nonTableExport" });
         }
       },

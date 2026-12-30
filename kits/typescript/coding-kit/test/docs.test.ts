@@ -40,7 +40,7 @@ function splitFiles(code: string, extension: string): Map<string, string> {
   const files = new Map<string, string>();
   let name = `example.${extension}`;
   for (const line of code.split("\n")) {
-    const named = /^\/\/ (\S+\.(?:tsx?|m?js))$/u.exec(line)?.[1];
+    const named = /^\/\/ (\S+\.(?:tsx?|m?js|svelte|vue))$/u.exec(line)?.[1];
     if (named === undefined) files.set(name, `${files.get(name) ?? ""}${line}\n`);
     else name = named;
   }
@@ -89,7 +89,8 @@ function lintExamples(): Map<string, string[]> {
     for (const [file, code] of example.files) {
       const target = path.join(root, example.id, file);
       fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.writeFileSync(target, code);
+      // Oxlint reads only the scripts of a component.
+      fs.writeFileSync(target, /\.(?:svelte|vue)$/u.test(file) ? `<script lang="ts">\n${code}</script>\n` : code);
     }
   }
   const overrides = pages.flatMap(({ rule, options, examples: shown }) =>

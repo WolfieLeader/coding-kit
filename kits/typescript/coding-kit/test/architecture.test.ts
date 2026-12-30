@@ -52,11 +52,63 @@ describe("checkArchitecture", () => {
     ["a type in place", 'type A = import("@/features/billing/index.ts").A;'],
     ["a dynamic import", 'await import("@/features/billing/index.ts");'],
     ["import = require()", 'import a = require("../../billing/index.ts");'],
+    ["require()", 'const a = require("../../billing/index.ts");'],
+    ["require.resolve()", 'const a = require.resolve("../../billing/index.ts");'],
+    ["a template with nothing in it", "await import(`../../billing/index.ts`);"],
     ["a re-export", 'export { charge } from "@/features/billing/index.ts";'],
+    ["a path in two parts", 'await import("../../" + "billing/index.ts");'],
+    ["a path with a cast", 'await import("../../billing/index.ts" as string);'],
+    ["a path in brackets", 'await import(("../../billing/index.ts") satisfies string);'],
+    ["a path in a const", 'await import(path); const path = "../../billing/index.ts";'],
+    ["parts of a path in consts", 'const up = "../.."; await import(`${up}/${"billing"}/index.ts`);'],
+    ["a require() of a const", 'const path = "../../billing/index.ts"; require(path);'],
   ])("reports a module that imports another through %s", (_, code) => {
     expect(check({ "src/features/orders/deep/a.ts": `\n${code}` })).toEqual([
       `src/features/orders/deep/a.ts:2: ${ORDERS_TO_BILLING}`,
     ]);
+  });
+
+  it("says so when it can't read a file, whose imports it would miss", () => {
+    const problems = check({ "src/features/orders/broken.ts": 'const a = ;\nimport "../billing/index.ts";' });
+    expect(problems.join("\n")).toMatch(/^src\/features\/orders\/broken\.ts: can't read it: /m);
+  });
+
+  it("takes a file right in the folder of the roots for a root", () => {
+    const files = { "src/routes/index.ts": 'import "../features/billing/index.ts";' };
+    expect(check(files, { roots: ["src/main.ts", "src/routes/*"] })).toEqual([]);
+  });
+
+  it("asks a package's `exports` for each path in it", () => {
+    const manifest = (exports: unknown): Readonly<Record<string, string>> => ({
+      "packages/auth/package.json": JSON.stringify({ name: "@acme/auth", exports }),
+      "packages/auth/src/index.ts": "export const auth = 1;",
+      "packages/web/package.json": JSON.stringify({ name: "@acme/web" }),
+    });
+    const importing = (exports: unknown, specifier: string): string[] =>
+      check(
+        { ...manifest(exports), "packages/web/src/a.ts": `import "${specifier}";` },
+        {
+          modules: ["packages/*"],
+          roots: [],
+          edges: [{ from: "packages/web", to: "packages/auth", why: "Pages ask who is signed in." }],
+        },
+      ).filter((problem) => problem.includes("through its"));
+    const paths = {
+      ".": "./src/index.ts",
+      "./client": "./src/client.ts",
+      "./ui/*": "./src/ui/*.ts",
+      "./ui/internal/*": null,
+    };
+    for (const specifier of ["@acme/auth", "@acme/auth/client", "@acme/auth/ui/button"]) {
+      expect(importing(paths, specifier), specifier).toEqual([]);
+    }
+    for (const specifier of ["@acme/auth/src/internal/secret", "@acme/auth/ui/internal/a", "@acme/auth/clients"]) {
+      expect(importing(paths, specifier), specifier).toHaveLength(1);
+    }
+    for (const exports of ["./src/index.ts", { import: "./src/index.ts" }, ["./src/index.ts"]]) {
+      expect(importing(exports, "@acme/auth")).toEqual([]);
+      expect(importing(exports, "@acme/auth/src/internal/secret")).toHaveLength(1);
+    }
   });
 
   it("reads JavaScript too", () => {
@@ -69,6 +121,43 @@ describe("checkArchitecture", () => {
     expect(
       check({ "src/features/orders/a.ts": 'import "~/features/billing";\nimport "hono";\nimport "node:fs";' }),
     ).toEqual([`src/features/orders/a.ts:1: can't find "~/features/billing": add its path to tsconfig.json`]);
+  });
+
+  it("reads no path that only the running program knows", () => {
+    const code = [
+      'let path = "../billing/index.ts";',
+      "path = pick();",
+      "await import(path);",
+      'const a = () => { const name = "../billing/index.ts"; return name; };',
+      "const b = (name = pick()) => { const own = name; return import(own); };",
+      "await import(`../${pick()}/index.ts`);",
+      "const loop = loop + 1; await import(loop);",
+    ].join("\n");
+    expect(check({ "src/features/orders/a.ts": code })).toEqual([]);
+  });
+
+  it.each([
+    ["a parameter", "const load = ({ path }) => import(path);"],
+    ["a parameter with a default", "const load = ({ file: path = pick() } = {}) => import(path);"],
+    ["a list", "const load = ([, path]) => import(path);"],
+    ["the rest", "const load = (...path) => import(path);"],
+    ["a variable", "const load = () => { const { path } = pick(); return import(path); };"],
+    ["the rest of a variable", "const load = () => { const { a, ...path } = pick(); return import(path); };"],
+    ["a loop", "for (const { path } of pick()) await import(path);"],
+    ["a catch", "try { run(); } catch ({ path }) { await import(path); }"],
+  ])("takes no const of the file for a name that %s has too", (_, load) => {
+    const own = 'const show = () => { const path = "../billing/index.ts"; return path; };';
+    expect(check({ "src/features/orders/a.ts": `${own}\n${load}` })).toEqual([]);
+    expect(check({ "src/features/orders/a.ts": `${load}\n${own}` })).toEqual([]);
+  });
+
+  it("asks no path for the modules that SvelteKit makes", () => {
+    const own = ["$app/navigation", "$app/state", "$env/static/private", "$service-worker"];
+    const code = [...own, "$lib/log.ts", "$apps/log.ts"].map((name) => `import "${name}";`).join("\n");
+    expect(check({ "src/features/orders/a.ts": code })).toEqual([
+      `src/features/orders/a.ts:5: can't find "$lib/log.ts": add its path to tsconfig.json`,
+      `src/features/orders/a.ts:6: can't find "$apps/log.ts": add its path to tsconfig.json`,
+    ]);
   });
 
   it("names the line of each import, also when a return type is read after the body", () => {

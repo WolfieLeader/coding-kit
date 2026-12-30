@@ -46,7 +46,7 @@ The kit has **33** of these rules on and **52** off. A rule's name opens its own
 
 | Rule | Why it is off |
 | --- | --- |
-| [capitalized-calls](https://oxc.rs/docs/guide/usage/linter/rules/react/capitalized-calls) | It reports Effect Schema constructors such as Schema.Struct(...) called in a component (oxlint 1.99.0 on a probe file), and the Effect style allows Effect Schema; static-components covers the component-defined-in-render bug. |
+| [capitalized-calls](https://oxc.rs/docs/guide/usage/linter/rules/react/capitalized-calls) | It reports Effect Schema constructors such as Schema.Struct(...) called in a component (oxlint 1.100.0 on a probe file), and the Effect style allows Effect Schema; static-components covers the component-defined-in-render bug. |
 | [display-name](https://oxc.rs/docs/guide/usage/linter/rules/react/display-name) | A missing displayName only changes the name React DevTools shows; it changes no behavior. |
 | [exhaustive-effect-dependencies](https://oxc.rs/docs/guide/usage/linter/rules/react/exhaustive-effect-dependencies) | `exhaustive-deps` reports the same missing effect dependencies and is in React's recommended preset; this compiler twin is in no preset. |
 | [forbid-component-props](https://oxc.rs/docs/guide/usage/linter/rules/react/forbid-component-props) | It has no default list; a project bans its own props via override() in oxlint.config.ts. |
@@ -93,7 +93,7 @@ The kit has **33** of these rules on and **52** off. A rule's name opens its own
 | [prefer-es6-class](https://oxc.rs/docs/guide/usage/linter/rules/react/prefer-es6-class) | It is about createReactClass versus class syntax, and prefer-function-component refuses both. |
 | [react-in-jsx-scope](https://oxc.rs/docs/guide/usage/linter/rules/react/react-in-jsx-scope) | The react-jsx transform the React layer sets imports the runtime itself, so no React import is needed. |
 | [require-render-return](https://oxc.rs/docs/guide/usage/linter/rules/react/require-render-return) | It is in oxlint's nursery category and checks class render methods, which prefer-function-component refuses outside error boundaries. |
-| [rule-suppression](https://oxc.rs/docs/guide/usage/linter/rules/react/rule-suppression) | At oxlint 1.99.0 it reports nothing (its docs say so); `unicorn/no-abusive-eslint-disable` and `reportUnusedDisableDirectives` enforce suppression hygiene. |
+| [rule-suppression](https://oxc.rs/docs/guide/usage/linter/rules/react/rule-suppression) | At oxlint 1.100.0 it reports nothing (its docs say so); `coding-kit/disable-needs-reason` and `reportUnusedDisableDirectives` enforce suppression hygiene. |
 | [self-closing-comp](https://oxc.rs/docs/guide/usage/linter/rules/react/self-closing-comp) | `<X></X>` and `<X />` are the same element; the form is taste. |
 | [state-in-constructor](https://oxc.rs/docs/guide/usage/linter/rules/react/state-in-constructor) | Where a class initializes state is taste, and prefer-function-component refuses classes outside error boundaries. |
 | [style-prop-object](https://oxc.rs/docs/guide/usage/linter/rules/react/style-prop-object) | The type checker owns it (TS2559, a string is not a CSSProperties object). |

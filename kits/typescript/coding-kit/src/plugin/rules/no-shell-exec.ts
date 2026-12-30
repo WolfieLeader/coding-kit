@@ -43,13 +43,34 @@ function executableBasename(program: string): string {
   return (idx === -1 ? normalized : normalized.slice(idx + 1)).toLowerCase();
 }
 
-function isShellCommandFlag(flag: string): boolean {
-  const lower = flag.toLowerCase();
-  if (lower === "/c" || lower === "-c" || lower === "-command" || lower === "-encodedcommand" || lower === "-enc") {
-    return true;
+const POWERSHELLS = new Set(["powershell", "powershell.exe", "pwsh", "pwsh.exe"]);
+/** PowerShell takes the start of an option for the whole: `-e`, `-enc` and `-encodedcommand`. */
+const POWERSHELL_COMMANDS = ["command", "commandwithargs", "cwa", "ec", "encodedcommand"];
+
+/** Whether the shell called `base` takes a script after this flag. */
+function isShellCommandFlag(flag: string, base: string): boolean {
+  const name = /^[-/](\w+)$/.exec(flag.toLowerCase())?.[1];
+  if (name === undefined) return false;
+  if (POWERSHELLS.has(base)) return POWERSHELL_COMMANDS.some((command) => command.startsWith(name));
+  // `/k` runs the command too, and leaves the shell open.
+  if (flag.startsWith("/")) return name === "c" || name === "k";
+  // POSIX short flags can stand together: `-lc`, `-ce`.
+  return /^-[a-z]{0,4}c[a-z]{0,4}$/i.test(flag);
+}
+
+/** The options of `sh` that take the next argument as their value: `-o pipefail`. */
+const SHELL_VALUE_OPTION = /^[-+][a-z]*[oO]$/;
+
+/** Where the script is after a `-c` at `index`: the first argument that is no other option, in `sh -c -e -- "ls"`. */
+function scriptIndex(elements: readonly (AstNode | null)[], index: number, context: RuleContext): number {
+  let at = index + 1;
+  for (; at < elements.length; at += 1) {
+    const text = resolveStaticString(elements[at], context);
+    if (text === "--") return at + 1;
+    if (text === undefined || !/^[-+]./.test(text)) return at;
+    if (SHELL_VALUE_OPTION.test(text)) at += 1;
   }
-  // Combined POSIX short flags like `-lc`, `-ec`, `-xc`.
-  return /^-[a-zA-Z]*c$/.test(flag);
+  return at;
 }
 
 function hasEnabledShellOption(optionsNode: AstNode | undefined, context: RuleContext): AstNode | undefined {
@@ -89,7 +110,7 @@ function isDynamicShellCommand(
   if (programs.length === 0) return false;
 
   for (const program of programs) {
-    const base = executableBasename(program);
+    let base = executableBasename(program);
     let startIdx = 0;
     let isShell = SHELL_BASENAMES.has(base);
     // Handle `/usr/bin/env sh -c ...` or `env VAR=1 bash -c ...` wrapper invocations.
@@ -101,7 +122,8 @@ function isDynamicShellCommand(
           startIdx += 1;
           continue;
         }
-        isShell = SHELL_BASENAMES.has(executableBasename(tok));
+        base = executableBasename(tok);
+        isShell = SHELL_BASENAMES.has(base);
         startIdx += 1;
         break;
       }
@@ -110,8 +132,9 @@ function isDynamicShellCommand(
 
     for (let i = startIdx; i < elements.length; i += 1) {
       const strs = resolveStaticStringValues(elements[i], context);
-      if (strs.some((s) => isShellCommandFlag(s))) {
-        const scriptArg = elements[i + 1];
+      if (strs.some((s) => isShellCommandFlag(s, base))) {
+        const at = JOINING_SHELLS.has(base) ? i + 1 : scriptIndex(elements, i, context);
+        const scriptArg = elements[at];
         if (scriptArg === null || scriptArg === undefined) continue;
         if (isOpenScript(scriptArg, context)) {
           return true;
@@ -198,7 +221,7 @@ function inputAsOption(
     const before = resolveStaticString(argv[index - 1], context) ?? "";
     const text = resolveStaticString(item, context) ?? "";
     // What follows the script in `sh -c 'echo "$1"' _ <text>` are arguments of the script.
-    if (text === "--" || (isShell && isShellCommandFlag(text))) return undefined;
+    if (text === "--" || (isShell && isShellCommandFlag(text, "sh"))) return undefined;
     // `gh pr list --json title` names the fields. Other programs have a `--json` without a value.
     const takesValue = !WHOLE_OPTION.test(before) || (before === "--json" && names.includes("gh"));
     const isValue = before.startsWith("-") && takesValue;
@@ -248,11 +271,10 @@ function endsInShellScript(text: string): boolean {
   const head = open === -1 ? text : text.slice(0, open);
   if (open === -1 && !/\s$/u.test(text)) return false;
   const tokens = head.trim().split(/\s+/u);
-  let i = tokens.length - 1;
-  if (!isShellCommandFlag(tokens[i] ?? "")) return false;
-  i -= 1;
-  while (i >= 0 && (tokens[i] ?? "").startsWith("-")) i -= 1;
-  return i >= 0 && SHELL_BASENAMES.has(executableBasename(tokens[i] ?? ""));
+  let at = tokens.length - 1;
+  while (at >= 0 && /^(?:-|\/[a-z]$)/i.test(tokens[at] ?? "")) at -= 1;
+  const base = executableBasename(tokens[at] ?? "");
+  return SHELL_BASENAMES.has(base) && tokens.slice(at + 1).some((flag) => isShellCommandFlag(flag, base));
 }
 
 export const noShellExec: RuleModule = {

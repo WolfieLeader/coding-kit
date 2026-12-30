@@ -51,7 +51,7 @@ for (const ids of chunk(ownerIds, 500)) {
 
 ## Details
 
-Refuse a read that a loop sends once for each item: in `for`, `for…of`, `for…in`, `while` and `do…while`, and in the function that `.map()`, `.flatMap()`, `.forEach()` or `Effect.forEach()` gets. It reads `db.select().from()` and `db.query.users.findFirst()` of Drizzle, `findMany()`, `findUnique()`, `count()`, `aggregate()` and `groupBy()` of Prisma, `selectFrom()` of Kysely, and `find()` and `findOne()` of a TypeORM repository, or of its `manager` with the entity first. The database goes by its name: `db`, `tx`, `prisma`, `this.db`, `getDb()`, `usersRepository`. A query inside a function that the loop calls isn't found.
+Refuse a read that a loop sends once for each item: in `for`, `for…of`, `for…in`, `while` and `do…while`, and in the function that `.map()`, `.flatMap()`, `.forEach()` or `Effect.forEach()` gets. It reads `db.select().from()` and `db.query.users.findFirst()` of Drizzle, `findMany()`, `findUnique()`, `count()`, `aggregate()` and `groupBy()` of Prisma, `selectFrom()` of Kysely, and `find()` and `findOne()` of a TypeORM repository, or of its `manager` with the entity first. The database goes by its name: `db`, `tx`, `prisma`, `this.db`, `getDb()`, `usersRepository`. A function of this file that the loop calls is read too, one step deep: `for (const id of ids) await loadUser(id)`. A function from another file isn't.
 
 These pass, since one query for all wouldn't do the same:
 

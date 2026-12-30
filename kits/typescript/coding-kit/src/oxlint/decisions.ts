@@ -1,11 +1,6 @@
 import type { AllOxlintDecisions, PendingPluginDecision } from "./types.ts";
 
-export const pendingOxlintPlugins: readonly PendingPluginDecision[] = [
-  {
-    plugin: "vue",
-    why: "The Vue layer decides it, and is planned for the second slice.",
-  },
-];
+export const pendingOxlintPlugins: readonly PendingPluginDecision[] = [];
 
 export const oxlintDecisions: AllOxlintDecisions = {
   eslint: {
@@ -500,7 +495,7 @@ export const oxlintDecisions: AllOxlintDecisions = {
     },
     "no-unreachable-loop": {
       on: ["base"],
-      why: "A loop whose body always exits on the first pass is an `if` written as a loop, usually a misplaced `return`. Nursery in oxlint 1.99.0; each upgrade rechecks its findings.",
+      why: "A loop whose body always exits on the first pass is an `if` written as a loop, usually a misplaced `return`. Nursery in oxlint 1.100.0; each upgrade rechecks its findings.",
     },
     "no-unsafe-finally": {
       on: ["base"],
@@ -560,7 +555,7 @@ export const oxlintDecisions: AllOxlintDecisions = {
     },
     "no-useless-assignment": {
       on: ["base"],
-      why: "A value assigned and overwritten before anyone reads it is dead code or a lost result. Nursery in oxlint 1.99.0; each upgrade rechecks its findings.",
+      why: "A value assigned and overwritten before anyone reads it is dead code or a lost result. Nursery in oxlint 1.100.0; each upgrade rechecks its findings.",
     },
     "no-useless-backreference": {
       on: ["base"],
@@ -1105,7 +1100,8 @@ export const oxlintDecisions: AllOxlintDecisions = {
     "alt-text": {
       on: ["react"],
       why: "An image, area or input of type image without alt text is announced as its file name or not at all (WCAG 1.1.1).",
-      source: "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/alt_text.rs",
+      source:
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/alt_text.rs",
     },
     "anchor-ambiguous-text": {
       off: 'It matches a fixed English word list ("click here", "learn more"), so it misses every other language, and WCAG 2.4.4 accepts link text whose purpose comes from its context.',
@@ -1114,55 +1110,55 @@ export const oxlintDecisions: AllOxlintDecisions = {
       on: ["react"],
       why: 'A link with no accessible content is announced as "link" with nothing to say where it goes (WCAG 2.4.4).',
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/anchor_has_content.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/anchor_has_content.rs",
     },
     "anchor-is-valid": {
       on: ["react"],
       why: 'An <a> without a real href, or with href="#" and an onClick, is not a link to the keyboard or to assistive technology; a button is the element for an action.',
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/anchor_is_valid.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/anchor_is_valid.rs",
     },
     "aria-activedescendant-has-tabindex": {
       on: ["react"],
       why: "An element with aria-activedescendant that cannot take focus never gets keyboard input, so the active item it points to cannot be reached.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/aria_activedescendant_has_tabindex.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/aria_activedescendant_has_tabindex.rs",
     },
     "aria-props": {
       on: ["react"],
       why: "A misspelled aria-* attribute passes tsc, which allows any hyphenated name, and assistive technology ignores it.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/aria_props.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/aria_props.rs",
     },
     "aria-proptypes": {
       on: ["react"],
       why: "An ARIA attribute with a value outside its allowed tokens is ignored or misread by assistive technology, and @types/react types several of them as plain strings.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/aria_proptypes.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/aria_proptypes.rs",
     },
     "aria-role": {
       on: ["react"],
       why: "React types role as any string, so a misspelled or abstract role passes tsc and assistive technology falls back to no role (WCAG 4.1.2).",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/aria_role.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/aria_role.rs",
     },
     "aria-unsupported-elements": {
       on: ["react"],
       why: "ARIA on elements that are never rendered, such as meta, script or style, does nothing and hides a mistake.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/aria_unsupported_elements.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/aria_unsupported_elements.rs",
     },
     "autocomplete-valid": {
       on: ["react"],
       why: "React types autoComplete as any string, so a misspelled token passes tsc and the browser cannot fill the field (WCAG 1.3.5).",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/autocomplete_valid.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/autocomplete_valid.rs",
     },
     "click-events-have-key-events": {
       on: ["react"],
       why: "A non-interactive element with onClick and no key handler cannot be used from the keyboard (WCAG 2.1.1).",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/click_events_have_key_events.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/click_events_have_key_events.rs",
     },
     "control-has-associated-label": {
       off: 'On five public React apps 122 of its 221 findings were elements passed as a render prop (render={<a href="#" />}), which get their text from the component, and it missed text inside nested components; the aria-label its message asks for would override the visible text (WCAG 2.5.3).',
@@ -1171,19 +1167,19 @@ export const oxlintDecisions: AllOxlintDecisions = {
       on: ["react"],
       why: "An empty heading is announced as a heading with no text and breaks navigation by headings (WCAG 2.4.6).",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/heading_has_content.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/heading_has_content.rs",
     },
     "html-has-lang": {
       on: ["react"],
       why: "Without lang on <html>, a screen reader reads the page in the user's default language, whatever the page is in (WCAG 3.1.1); a TanStack Start root route renders <html> in JSX.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/html_has_lang.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/html_has_lang.rs",
     },
     "iframe-has-title": {
       on: ["react"],
       why: "A screen reader announces an iframe by its title, so an untitled frame cannot be told apart from others (WCAG 4.1.2).",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/iframe_has_title.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/iframe_has_title.rs",
     },
     "img-redundant-alt": {
       off: 'It reports credits such as alt="Photo by <author> on Unsplash" (found on a public React app), where dropping the word breaks the sentence, and the gain is one repeated word.',
@@ -1192,7 +1188,7 @@ export const oxlintDecisions: AllOxlintDecisions = {
       on: ["react"],
       why: "An element with an interactive role and a click or key handler that cannot take focus cannot be reached with the keyboard (WCAG 2.1.1).",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/interactive_supports_focus.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/interactive_supports_focus.rs",
     },
     "label-has-associated-control": {
       on: ["react"],
@@ -1204,54 +1200,54 @@ export const oxlintDecisions: AllOxlintDecisions = {
         },
       },
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/label_has_associated_control.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/label_has_associated_control.rs",
     },
     lang: {
       on: ["react"],
       why: "A lang value that is not a BCP 47 tag is ignored, so the screen reader falls back to the user's default language (WCAG 3.1.1).",
-      source: "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/lang.rs",
+      source: "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/lang.rs",
     },
     "media-has-caption": {
       on: ["react"],
       why: "Audio or video without a captions track shuts out deaf users (WCAG 1.2.2); muted video is exempt, so a decorative loop does not trip it.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/media_has_caption.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/media_has_caption.rs",
     },
     "mouse-events-have-key-events": {
       on: ["react"],
       why: "Content shown on mouseover with no focus handler never appears for keyboard users (WCAG 2.1.1).",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/mouse_events_have_key_events.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/mouse_events_have_key_events.rs",
     },
     "no-access-key": {
       on: ["react"],
       why: "`accessKey` shortcuts collide with screen reader and browser shortcuts, and differ by browser.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/no_access_key.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/no_access_key.rs",
     },
     "no-aria-hidden-on-focusable": {
       on: ["react"],
       why: 'A focusable element with aria-hidden="true" takes keyboard focus but is silent to a screen reader, which then announces nothing.',
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/no_aria_hidden_on_focusable.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/no_aria_hidden_on_focusable.rs",
     },
     "no-autofocus": {
       on: ["react"],
       why: "`autoFocus` moves focus without user input and skips a screen reader past the content before it; dialogs and popovers are exempt.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/no_autofocus.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/no_autofocus.rs",
     },
     "no-distracting-elements": {
       on: ["react"],
       why: "`<marquee>` and `<blink>` move or flash content the user cannot pause (WCAG 2.2.2), and browsers have dropped blink.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/no_distracting_elements.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/no_distracting_elements.rs",
     },
     "no-interactive-element-to-noninteractive-role": {
       on: ["react"],
       why: "A non-interactive role on a button, link or input hides the control from assistive technology while it still works by mouse.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/no_interactive_element_to_noninteractive_role.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/no_interactive_element_to_noninteractive_role.rs",
     },
     "no-noninteractive-element-interactions": {
       off: "On public React apps it reported an onKeyDown on <form> that cancels on Escape and an onClick on an input group that focuses its input, both correct; no-static-element-interactions and click-events-have-key-events cover clicks on divs and spans.",
@@ -1278,45 +1274,56 @@ export const oxlintDecisions: AllOxlintDecisions = {
         },
       },
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/no_noninteractive_element_to_interactive_role.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/no_noninteractive_element_to_interactive_role.rs",
     },
     "no-noninteractive-tabindex": {
       off: "Its fix removes tabIndex={0} from scrolling regions such as <pre> code blocks, which keyboard users need to scroll them (axe-core 4.14.1 rule scrollable-region-focusable, WCAG 2.1.1), and from articles in an ARIA feed, which the feed pattern makes focusable.",
     },
     "no-redundant-roles": {
-      off: 'It reports <ul role="list">, which restores list semantics that Safari\'s VoiceOver drops when CSS sets list-style none (WebKit bug 170179), so its fix breaks lists for those users.',
+      on: ["react"],
+      why: 'A role that the element has anyway, as in <button role="button">, says nothing and hides which roles in the code do.',
+      options: {
+        ul: {
+          value: ["list"],
+          why: "Safari's VoiceOver drops the list when CSS sets list-style none, and this role brings it back (WebKit bug 170179).",
+        },
+        ol: { value: ["list"], why: "Safari drops an ordered list the same way." },
+        li: { value: ["listitem"], why: "The items of such a list lose their role with it." },
+      },
+      source:
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/no_redundant_roles.rs",
     },
     "no-static-element-interactions": {
       on: ["react"],
       why: "A <div> or <span> with a click handler and no role is invisible to assistive technology as a control (WCAG 4.1.2).",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/no_static_element_interactions.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/no_static_element_interactions.rs",
     },
     "prefer-tag-over-role": {
-      off: 'It asks for <output> in place of every role="status" live region and <section> for every role="region" (oxlint 1.99.0 on a probe file), rewrites that change no behavior for the user.',
+      off: 'It asks for <output> in place of every role="status" live region and <section> for every role="region" (oxlint 1.100.0 on a probe file), rewrites that change no behavior for the user.',
     },
     "role-has-required-aria-props": {
       on: ["react"],
       why: "A role without its required state, such as checkbox without aria-checked, is announced with no state (WCAG 4.1.2).",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/role_has_required_aria_props.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/role_has_required_aria_props.rs",
     },
     "role-supports-aria-props": {
       on: ["react"],
       why: "An ARIA attribute the element's role does not support is ignored, so the state it was meant to convey is lost.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/role_supports_aria_props.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/role_supports_aria_props.rs",
     },
     scope: {
       on: ["react"],
       why: "`scope` on anything but <th> misleads screen readers about which cells a header covers.",
-      source: "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/scope.rs",
+      source: "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/scope.rs",
     },
     "tabindex-no-positive": {
       on: ["react"],
       why: "A positive tabIndex moves the element ahead of the page's order, so keyboard focus jumps around the page (WCAG 2.4.3).",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/jsx_a11y/tabindex_no_positive.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/jsx_a11y/tabindex_no_positive.rs",
     },
   },
   nextjs: {
@@ -1330,7 +1337,7 @@ export const oxlintDecisions: AllOxlintDecisions = {
       on: ["nextjs"],
       why: 'Next\'s scripts guide: "An `id` property must be assigned for inline scripts in order for Next.js to track and optimize the script."',
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/nextjs/inline_script_id.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/nextjs/inline_script_id.rs",
     },
     "next-script-for-ga": {
       off: "A speed hint to load Google Analytics through `next/script` or `@next/third-parties`; an inline tag still records the visit.",
@@ -1339,13 +1346,13 @@ export const oxlintDecisions: AllOxlintDecisions = {
       on: ["nextjs"],
       why: "Next's bundlers reserve `module`; Next's message says assigning it is highly likely to cause errors, and renaming the variable is always safe. `eslint-config-next` sets it to error.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/nextjs/no_assign_module_variable.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/nextjs/no_assign_module_variable.rs",
     },
     "no-async-client-component": {
       on: ["nextjs"],
       why: 'React does not support async Client Components, so Next\'s message says an `async` component in a `"use client"` file "will cause an error"; TypeScript accepts it.',
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/nextjs/no_async_client_component.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/nextjs/no_async_client_component.rs",
     },
     "no-before-interactive-script-outside-document": {
       off: "Pages Router only: the App Router places `beforeInteractive` scripts in the root layout, and the `nextjs-router` pick bans `next/document`.",
@@ -1560,7 +1567,7 @@ export const oxlintDecisions: AllOxlintDecisions = {
     },
     "no-return-in-finally": {
       on: ["base"],
-      why: "A value returned from `.finally` is ignored, so the code reads as changing the result and does not. Nursery in oxlint 1.99.0; each upgrade rechecks its findings.",
+      why: "A value returned from `.finally` is ignored, so the code reads as changing the result and does not. Nursery in oxlint 1.100.0; each upgrade rechecks its findings.",
     },
     "no-return-wrap": {
       off: "`promise/prefer-await-to-then` reports every `.then` chain, so this rule only reports its findings twice.",
@@ -1591,10 +1598,10 @@ export const oxlintDecisions: AllOxlintDecisions = {
       on: ["react"],
       why: "A <button> without a type submits its enclosing form, so a button meant for a menu or a dialog sends the form.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/react/button_has_type.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/react/button_has_type.rs",
     },
     "capitalized-calls": {
-      off: "It reports Effect Schema constructors such as Schema.Struct(...) called in a component (oxlint 1.99.0 on a probe file), and the Effect style allows Effect Schema; static-components covers the component-defined-in-render bug.",
+      off: "It reports Effect Schema constructors such as Schema.Struct(...) called in a component (oxlint 1.100.0 on a probe file), and the Effect style allows Effect Schema; static-components covers the component-defined-in-render bug.",
     },
     "checked-requires-onchange-or-readonly": {
       on: ["react"],
@@ -1609,7 +1616,7 @@ export const oxlintDecisions: AllOxlintDecisions = {
       on: ["react"],
       why: "A try/catch around JSX never sees a child's render error, because the child renders later; only an error boundary catches it.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/react/error_boundaries.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/react/error_boundaries.rs",
     },
     "exhaustive-deps": {
       on: ["react"],
@@ -1638,7 +1645,7 @@ export const oxlintDecisions: AllOxlintDecisions = {
         },
       },
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/react/forbid_dom_props.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/react/forbid_dom_props.rs",
     },
     "forbid-elements": {
       off: "It has no default list; a project bans its own elements via override() in oxlint.config.ts.",
@@ -1652,7 +1659,7 @@ export const oxlintDecisions: AllOxlintDecisions = {
     globals: {
       on: ["react"],
       why: "Writing to a module variable during render makes the output depend on how often React rendered, which Strict Mode and concurrent rendering change.",
-      source: "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/react/globals.rs",
+      source: "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/react/globals.rs",
     },
     "hook-use-state": {
       off: "The names of a useState pair are taste.",
@@ -1664,19 +1671,19 @@ export const oxlintDecisions: AllOxlintDecisions = {
       on: ["react"],
       why: "An iframe without sandbox runs its page with every permission, and sandbox with both allow-scripts and allow-same-origin lets the framed page remove its own sandbox.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/react/iframe_missing_sandbox.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/react/iframe_missing_sandbox.rs",
     },
     immutability: {
       on: ["react"],
       why: "Mutating props, state or a hook's value in place skips React's change check, so the screen keeps showing the old value.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/react/immutability.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/react/immutability.rs",
     },
     "incompatible-library": {
       on: ["react"],
       why: "APIs such as TanStack Table's useReactTable expect a re-render on every change, so under React Compiler's memoization the screen stops updating.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/react/incompatible_library.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/react/incompatible_library.rs",
     },
     invariant: {
       off: "It reports bugs inside the React Compiler port, not in the project's code, so the project cannot fix what it reports.",
@@ -1709,7 +1716,7 @@ export const oxlintDecisions: AllOxlintDecisions = {
       on: ["react"],
       why: "JSX text that starts with // or /* renders on the page as text instead of being a comment.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/react/jsx_no_comment_textnodes.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/react/jsx_no_comment_textnodes.rs",
     },
     "jsx-no-constructed-context-values": {
       off: "React Compiler memoizes an object literal passed as a context value (compiled with oxc-transform-react 0.164.0), so it keeps its identity between renders.",
@@ -1724,7 +1731,7 @@ export const oxlintDecisions: AllOxlintDecisions = {
       on: ["react"],
       why: 'A "javascript:" URL is an XSS sink, and React 19 blocks it at runtime, so the link never works.',
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/react/jsx_no_script_url.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/react/jsx_no_script_url.rs",
     },
     "jsx-no-target-blank": {
       off: 'The HTML standard makes target="_blank" imply noopener unless rel says opener, and the default referrer policy sends only the origin, so the missing rel it reports leaks nothing today (html.spec.whatwg.org/multipage/links.html, "get an element\'s noopener").',
@@ -1742,7 +1749,7 @@ export const oxlintDecisions: AllOxlintDecisions = {
       on: ["react"],
       why: "Spreading the same object twice silently overrides every prop written between the two spreads.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/react/jsx_props_no_spread_multi.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/react/jsx_props_no_spread_multi.rs",
     },
     "jsx-props-no-spreading": {
       off: "Forwarding props with a spread is how a wrapper component passes them on; banning it forces long prop lists.",
@@ -1765,13 +1772,13 @@ export const oxlintDecisions: AllOxlintDecisions = {
     "no-danger": {
       on: ["react"],
       why: "`dangerouslySetInnerHTML` renders a string as HTML, the XSS sink React's escaping exists to avoid; the one module that sanitizes with DOMPurify takes an override() with a reason.",
-      source: "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/react/no_danger.rs",
+      source: "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/react/no_danger.rs",
     },
     "no-danger-with-children": {
       on: ["react"],
       why: "React throws when an element has both children and dangerouslySetInnerHTML, and this still holds where no-danger is lifted.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/react/no_danger_with_children.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/react/no_danger_with_children.rs",
     },
     "no-deriving-state-in-effects": {
       off: "`set-state-in-effect` already reports every synchronous setState in an effect body, which includes each value this rule reports.",
@@ -1786,7 +1793,7 @@ export const oxlintDecisions: AllOxlintDecisions = {
       on: ["react"],
       why: "Writing this.state directly skips a render and a later setState overwrites it; error boundaries are still classes, so this can happen in React 19.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/react/no_direct_mutation_state.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/react/no_direct_mutation_state.rs",
     },
     "no-find-dom-node": {
       off: "The type checker owns it (TS2339, react-dom 19 has no findDOMNode).",
@@ -1831,7 +1838,7 @@ export const oxlintDecisions: AllOxlintDecisions = {
       on: ["react"],
       why: "A hyphenated DOM attribute such as stroke-width passes tsc, which allows any hyphenated name, but React expects strokeWidth and warns.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/react/no_unknown_property.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/react/no_unknown_property.rs",
     },
     "no-unsafe": {
       on: ["react"],
@@ -1842,7 +1849,7 @@ export const oxlintDecisions: AllOxlintDecisions = {
           why: "The unprefixed names run the same way, so they are reported too.",
         },
       },
-      source: "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/react/no_unsafe.rs",
+      source: "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/react/no_unsafe.rs",
     },
     "no-unstable-nested-components": {
       off: "`static-components` reports the same component defined during render and is in React's recommended preset; this one also reports render props that are not components.",
@@ -1866,12 +1873,12 @@ export const oxlintDecisions: AllOxlintDecisions = {
       on: ["react"],
       why: "When React Compiler cannot keep a hand-written useMemo, useCallback or memo, it skips the whole component, so the memoization the code asks for is lost.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/react/preserve_manual_memoization.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/react/preserve_manual_memoization.rs",
     },
     purity: {
       on: ["react"],
       why: "Date.now(), Math.random() or new Date() during render give a different screen for the same props and state, and break hydration and memoization.",
-      source: "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/react/purity.rs",
+      source: "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/react/purity.rs",
     },
     "react-in-jsx-scope": {
       off: "The react-jsx transform the React layer sets imports the runtime itself, so no React import is needed.",
@@ -1879,13 +1886,13 @@ export const oxlintDecisions: AllOxlintDecisions = {
     refs: {
       on: ["react"],
       why: "Reading or writing ref.current during render reads a value React may not have attached yet and does not re-render when it changes.",
-      source: "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/react/refs.rs",
+      source: "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/react/refs.rs",
     },
     "require-render-return": {
       off: "It is in oxlint's nursery category and checks class render methods, which prefer-function-component refuses outside error boundaries.",
     },
     "rule-suppression": {
-      off: "At oxlint 1.99.0 it reports nothing (its docs say so); `unicorn/no-abusive-eslint-disable` and `reportUnusedDisableDirectives` enforce suppression hygiene.",
+      off: "At oxlint 1.100.0 it reports nothing (its docs say so); `coding-kit/disable-needs-reason` and `reportUnusedDisableDirectives` enforce suppression hygiene.",
     },
     "rules-of-hooks": {
       on: ["react"],
@@ -1900,13 +1907,13 @@ export const oxlintDecisions: AllOxlintDecisions = {
       on: ["react"],
       why: "A synchronous setState in an effect renders twice and shows a stale screen first; derive the value during render or use useSyncExternalStore.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/react/set_state_in_effect.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/react/set_state_in_effect.rs",
     },
     "set-state-in-render": {
       on: ["react"],
       why: "An unconditional setState during render schedules another render, forever.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/react/set_state_in_render.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/react/set_state_in_render.rs",
     },
     "state-in-constructor": {
       off: "Where a class initializes state is taste, and prefer-function-component refuses classes outside error boundaries.",
@@ -1915,7 +1922,7 @@ export const oxlintDecisions: AllOxlintDecisions = {
       on: ["react"],
       why: "A component created during render is a new type every render, so React unmounts it and loses its state and DOM each time.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/react/static_components.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/react/static_components.rs",
     },
     "style-prop-object": {
       off: "The type checker owns it (TS2559, a string is not a CSSProperties object).",
@@ -1923,7 +1930,7 @@ export const oxlintDecisions: AllOxlintDecisions = {
     syntax: {
       on: ["react"],
       why: "It reports code React Compiler finds invalid, such as assigning to a const, which throws at runtime.",
-      source: "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/react/syntax.rs",
+      source: "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/react/syntax.rs",
     },
     todo: {
       off: "It reports what the React Compiler port has not implemented yet, not a mistake; its docs call it an off-by-default hint, and an agent would rewrite working code to dodge it.",
@@ -1932,24 +1939,24 @@ export const oxlintDecisions: AllOxlintDecisions = {
       on: ["react"],
       why: "`eval` or `with` inside a component makes React Compiler skip it for good, and eval runs strings as code.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/react/unsupported_syntax.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/react/unsupported_syntax.rs",
     },
     "use-memo": {
       on: ["react"],
       why: "An async or generator useMemo callback memoizes a promise or iterator instead of the value.",
-      source: "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/react/use_memo.rs",
+      source: "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/react/use_memo.rs",
     },
     "void-dom-elements-no-children": {
       on: ["react"],
       why: "React throws when a void element such as <img> or <br> gets children, and tsc lets it through (checked with tsrs 7.1.0 and TypeScript 7.0.2).",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/react/void_dom_elements_no_children.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/react/void_dom_elements_no_children.rs",
     },
     "void-use-memo": {
       on: ["react"],
       why: "A useMemo callback that returns nothing, or whose result is unused, is a side effect hidden in render.",
       source:
-        "https://github.com/oxc-project/oxc/blob/oxlint_v1.99.0/crates/oxc_linter/src/rules/react/void_use_memo.rs",
+        "https://github.com/oxc-project/oxc/blob/oxlint_v1.100.0/crates/oxc_linter/src/rules/react/void_use_memo.rs",
     },
   },
   react_perf: {
@@ -2188,7 +2195,7 @@ export const oxlintDecisions: AllOxlintDecisions = {
     },
     "no-unnecessary-condition": {
       on: ["base"],
-      why: "A check the types say is always true or always false is dead code; its fix removes the defensive branch rather than adding one. Nursery in oxlint 1.99.0; each upgrade rechecks its findings.",
+      why: "A check the types say is always true or always false is dead code; its fix removes the defensive branch rather than adding one. Nursery in oxlint 1.100.0; each upgrade rechecks its findings.",
     },
     "no-unnecessary-parameter-property-assignment": {
       off: "`erasableSyntaxOnly` refuses enums, value namespaces and parameter properties (TS1294), the only code this rule reads.",
@@ -2462,8 +2469,7 @@ export const oxlintDecisions: AllOxlintDecisions = {
       off: "TypeScript types `Date()` as a string and refuses `Map()` without `new` (TS2348); the rest is taste.",
     },
     "no-abusive-eslint-disable": {
-      on: ["base"],
-      why: "A blanket `oxlint-disable` or `eslint-disable` comment without a specific rule name hides unrelated bugs introduced later on the same line or file.",
+      off: "`coding-kit/disable-needs-reason` reports a disable without a rule name, and no comment can turn that rule off.",
     },
     "no-accessor-recursion": {
       on: ["base"],
@@ -3133,6 +3139,174 @@ export const oxlintDecisions: AllOxlintDecisions = {
     "warn-todo": {
       on: ["base"],
       why: "A `test.todo` reports as planned work in a green suite; the kit wants the test or nothing.",
+    },
+  },
+  vue: {
+    "component-definition-name-casing": {
+      off: "Taste: Vue finds a component registered in either casing, so a finding is a rename with no bug behind it.",
+    },
+    "define-emits-declaration": {
+      off: "Taste: `defineEmits` with types and with a list or an object declare the same events.",
+    },
+    "define-props-declaration": {
+      off: "Taste: `defineProps` with types and with an object declare the same props.",
+    },
+    "define-props-destructuring": {
+      off: "Taste: since Vue 3.5 destructured props stay reactive, so both forms work.",
+    },
+    "max-props": {
+      off: "It counts props, not problems: a table or a form field has many on purpose, and the default limit is one.",
+    },
+    "next-tick-style": {
+      off: "Taste: awaiting `nextTick()` and passing it a callback both run after the update.",
+    },
+    "no-arrow-functions-in-watch": {
+      on: ["vue"],
+      why: "An arrow function has no `this` of its own, so a watcher written as one reads and writes nothing of its component.",
+    },
+    "no-async-in-computed-properties": {
+      on: ["vue"],
+      why: "A computed property that waits holds a promise, not the value, and what it reads after the first `await` is not tracked.",
+    },
+    "no-computed-properties-in-data": {
+      on: ["vue"],
+      why: "`data()` runs before the computed properties exist, so the value it copies from one is undefined.",
+    },
+    "no-deprecated-data-object-declaration": {
+      off: "`vue/no-shared-component-data` reports the same object, also in `defineComponent()` and `createApp()`.",
+    },
+    "no-deprecated-delete-set": {
+      on: ["vue"],
+      why: "Vue 3 has no `$set`, `$delete`, `Vue.set` or `Vue.delete`, so the call throws when it runs.",
+    },
+    "no-deprecated-destroyed-lifecycle": {
+      on: ["vue"],
+      why: "Vue 3 never calls `destroyed` or `beforeDestroy`, so the cleanup in them silently stops running; they are `unmounted` and `beforeUnmount` now.",
+    },
+    "no-deprecated-events-api": {
+      on: ["vue"],
+      why: "Vue 3 components have no `$on`, `$off` or `$once`, so an event bus built on them throws when it runs.",
+    },
+    "no-deprecated-model-definition": {
+      on: ["vue"],
+      why: "Vue 3 ignores the `model` option, so `v-model` on the component looks for `modelValue` and never updates.",
+    },
+    "no-deprecated-props-default-this": {
+      on: ["vue"],
+      why: "Vue 3 calls a prop's default function without the component, so `this` in it is undefined.",
+    },
+    "no-deprecated-vue-config-keycodes": {
+      on: ["vue"],
+      why: "Vue 3 ignores `config.keyCodes`, so the key names set there match no key.",
+    },
+    "no-dupe-keys": {
+      on: ["vue"],
+      why: "A prop, a data field and a method of one name share one key on the component, so one of them hides the others.",
+    },
+    "no-export-in-script-setup": {
+      off: 'Vue\'s compiler refuses it: "<script setup> cannot contain ES module exports".',
+    },
+    "no-expose-after-await": {
+      on: ["vue"],
+      why: "What is exposed after an `await` comes too late: a parent's ref already got the component without it.",
+    },
+    "no-import-compiler-macros": {
+      off: "The import does nothing: the compiler removes it and says so while it builds.",
+    },
+    "no-lifecycle-after-await": {
+      on: ["vue"],
+      why: "After an `await` in `setup()` Vue no longer knows which component is being set up, so the hook is never registered.",
+    },
+    "no-multiple-slot-args": {
+      on: ["vue"],
+      why: "A slot that a template compiled takes one object of props, so every argument after the first is dropped.",
+    },
+    "no-required-prop-with-default": {
+      off: "The type checker makes the parent pass the prop, so its default is only never used.",
+    },
+    "no-reserved-component-names": {
+      off: "It also reports a component named `Button` or `Table`, which Vue tells apart from `<button>` by its capital; Vue itself warns about a real clash.",
+    },
+    "no-reserved-keys": {
+      on: ["vue"],
+      why: "A `$`-name in `data`, `computed` or `methods` replaces Vue's own, and a `_`-name in `data` is not on `this` at all.",
+    },
+    "no-reserved-props": {
+      on: ["vue"],
+      why: "Vue takes `key` and `ref` for itself, so a prop of that name never receives a value.",
+    },
+    "no-shared-component-data": {
+      on: ["vue"],
+      why: "`data` as an object is one object for every instance, and Vue 3 no longer accepts it.",
+    },
+    "no-side-effects-in-computed-properties": {
+      on: ["vue"],
+      why: "A computed property runs when it is read, any number of times or never, so `list.value.sort()` in one reorders the source on every read and can loop.",
+    },
+    "no-this-in-before-route-enter": {
+      on: ["vue"],
+      why: "`beforeRouteEnter` runs before the component is made, so `this` in it is undefined.",
+    },
+    "no-watch-after-await": {
+      on: ["vue"],
+      why: "A watcher made after an `await` in `setup()` belongs to no component, so it keeps running after the component is gone.",
+    },
+    "prefer-import-from-vue": {
+      on: ["vue"],
+      why: "`@vue/reactivity` and the other parts can resolve to a second copy, whose refs the app's own Vue doesn't track.",
+    },
+    "prop-name-casing": {
+      off: "Taste: a template may write a prop in either casing, and Vue matches both.",
+    },
+    "require-default-export": {
+      on: ["vue"],
+      why: "A component file whose plain `<script>` has no default export renders without any of the script's options, and nothing says so.",
+    },
+    "require-default-prop": {
+      off: "A prop without a default is undefined when it is left out, its type says so, and the type checker makes the code handle that.",
+    },
+    "require-direct-export": {
+      off: "Taste: a component exported through a constant is the same component.",
+    },
+    "require-prop-type-constructor": {
+      on: ["vue"],
+      why: 'Vue checks a prop against a constructor, so `type: "String"` checks nothing.',
+    },
+    "require-prop-types": {
+      off: "The kit's compiler options refuse an untyped value where it is used; `defineProps` with types has them already.",
+    },
+    "require-render-return": {
+      on: ["vue"],
+      why: "A `render` function that returns nothing renders nothing, without an error.",
+    },
+    "require-slots-as-functions": {
+      on: ["vue"],
+      why: "In Vue 3 `$slots.default` is a function, so using it as a list of nodes throws.",
+    },
+    "require-typed-ref": {
+      on: ["vue"],
+      why: "`ref()` with no value and no type is a `Ref<any>`, which turns off type checking for all that reads it; no other check here sees that `any`.",
+    },
+    "return-in-computed-property": {
+      on: ["vue"],
+      why: "A computed property that can end without `return` is undefined there, and the template shows nothing.",
+    },
+    "return-in-emits-validator": {
+      on: ["vue"],
+      why: "A validator in `emits` that returns nothing reads as a refusal, so Vue warns about every event.",
+    },
+    "valid-define-emits": {
+      off: "Vue's compiler refuses the same mistakes: a local variable in it, types together with an argument, and a second call.",
+    },
+    "valid-define-options": {
+      off: "Vue's compiler refuses the same mistakes: a local variable in it, and props or events that have macros of their own.",
+    },
+    "valid-define-props": {
+      off: "Vue's compiler refuses the same mistakes: a local variable in it, types together with an argument, and a second call.",
+    },
+    "valid-next-tick": {
+      on: ["vue"],
+      why: "`nextTick` that is neither called nor awaited waits for nothing, so the code after it reads the DOM from before the update.",
     },
   },
 };

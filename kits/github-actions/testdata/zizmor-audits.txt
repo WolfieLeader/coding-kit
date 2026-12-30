@@ -5,6 +5,7 @@ artipacked
 bot-conditions
 cache-poisoning
 concurrency-limits
+dangerous-checkout
 dangerous-triggers
 dependabot-cooldown
 dependabot-execution
@@ -35,8 +36,8 @@ unpinned-images
 unpinned-tools
 unpinned-uses
 unredacted-secrets
-unsafe-checkout
 unsound-condition
 unsound-contains
 unsound-ternary
 use-trusted-publishing
+weak-keygen

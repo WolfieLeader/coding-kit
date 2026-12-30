@@ -3,18 +3,22 @@ import {
   collectCallClassTokens,
   collectJsxClassAttributeTokens,
   followConsts,
+  classFunctionNames,
   getClassListFunctionName,
-  HOLE,
+  hasHole,
   type ClassToken,
 } from "../class-lists.ts";
 import { allowedInFile, fileExceptionsSchema, type FileException } from "../file-exceptions.ts";
 
 const BRACKET_VALUE = /^[^[]*\[([^\]]+)\]/;
-const THEME_EXPR = /(?:var\(--[\w-]+(?:\s*,[^)]+)?\)|--spacing\([^)]+\)|env\(safe-area-inset-[a-z]+\))/g;
+const THEME_EXPR =
+  /(?:--alpha\(var\(--[\w-]+\)[^)]*\)|var\(--[\w-]+(?:\s*,[^)]+)?\)|--spacing\([^)]+\)|env\(safe-area-inset-[a-z]+\))/g;
 const CUSTOM_PROP_DECL = /^--[\w-]+:/;
 /** What `var(--gap,13px)` gives when nobody sets `--gap`. */
 const FALLBACK = /var\(--[\w-]+\s*,(.*)/;
 const HAS_DIGIT = /\d/;
+/** The whole box, and the zero that lets a grid column get narrower than what it holds. Neither is a number that someone picked. */
+const NO_CHOICE = /(?<![\d.])100%|(?<=minmax\()0(?:px)?(?=,)/g;
 /**
  * `13px`, `1.5rem`, `.5em`, `30ch` and `86dvh`, in any unit of length. Not `0px`, which is the same in every theme, nor
  * `100dvh` and `100cqw`, which are the whole screen or box.
@@ -27,6 +31,7 @@ const SIZE = (() => {
 
 interface NoArbitraryValuesOptions {
   readonly classFunctions?: readonly string[];
+  /** `false` reports a value of names alone too: `transition-[width,height]`. */
   readonly allowKeywordProperties?: boolean;
   readonly allowValues?: readonly string[];
   /** Hold a custom property to the same scale: `[--turn:200ms]` and `[--columns:3]` too, and not only a size. */
@@ -36,12 +41,11 @@ interface NoArbitraryValuesOptions {
 
 function isDisallowedArbitraryUtility(
   utility: string,
-  { allowKeywordProperties, checkCustomProperties }: NoArbitraryValuesOptions,
+  { allowKeywordProperties = true, checkCustomProperties }: NoArbitraryValuesOptions,
 ): boolean {
   const match = BRACKET_VALUE.exec(utility);
   if (match === null) return false;
-  // Any number can fill a hole.
-  const declared = (match[1] ?? "").replaceAll(HOLE, "1");
+  const declared = match[1] ?? "";
   const inside = declared.replace(CUSTOM_PROP_DECL, "");
   const stripped = inside.replace(THEME_EXPR, "");
   if (SIZE.test(FALLBACK.exec(inside)?.[1] ?? "")) return true;
@@ -51,12 +55,11 @@ function isDisallowedArbitraryUtility(
     if (/^0(?:px)?$/.test(inside)) return false;
   }
 
-  const hadThemeExpr = stripped !== inside;
-  if (hadThemeExpr && !HAS_DIGIT.test(stripped)) return false;
+  if (stripped !== inside && !HAS_DIGIT.test(stripped.replace(NO_CHOICE, ""))) return false;
 
   if (
-    allowKeywordProperties === true &&
-    !HAS_DIGIT.test(inside.replace(/(?:^|[\s_,(])\d+fr\b/g, "")) &&
+    allowKeywordProperties &&
+    !HAS_DIGIT.test(inside.replace(NO_CHOICE, "").replace(/(?:^|[\s_,(])\d+fr\b/g, "")) &&
     !inside.includes("#")
   ) {
     return false;
@@ -74,7 +77,7 @@ export const noArbitraryValues: RuleModule = {
     },
     messages: {
       arbitraryValue:
-        "Avoid arbitrary Tailwind value `{{cls}}`; use a theme scale utility or CSS custom property (`var(--*)` / `--spacing()`). A list of names has no scale, such as `transition-[width,height]`: turn on `allowKeywordProperties` for it, and don't write `transition-all`.",
+        "Avoid arbitrary Tailwind value `{{cls}}`; use a theme scale utility or CSS custom property (`var(--*)` / `--spacing()`). A list of names has no scale, so don't trade `transition-[width,height]` for `transition-all`.",
     },
     schema: [
       {
@@ -92,12 +95,14 @@ export const noArbitraryValues: RuleModule = {
   },
   create(context) {
     const options = (context.options?.[0] ?? {}) as NoArbitraryValuesOptions;
+    const classFunctions = classFunctionNames(options.classFunctions);
     const allowValues = new Set([...(options.allowValues ?? []), ...allowedInFile(context, options.allow, "value")]);
     const follow = followConsts(context);
 
     const inspectTokens = (tokens: readonly ClassToken[]): void => {
       for (const token of tokens) {
-        if (!token.utility.includes("[")) continue;
+        // `design-system-footguns` reports the class with a hole, which has no value at all.
+        if (!token.utility.includes("[") || hasHole(token)) continue;
         if (allowValues.has(token.utility) || allowValues.has(token.raw)) continue;
         if (isDisallowedArbitraryUtility(token.utility, options)) {
           context.report({ node: token.node, messageId: "arbitraryValue", data: { cls: token.raw } });
@@ -111,7 +116,7 @@ export const noArbitraryValues: RuleModule = {
         if (tokens.length > 0) inspectTokens(tokens);
       },
       CallExpression(node) {
-        const fnName = getClassListFunctionName(node, options.classFunctions);
+        const fnName = getClassListFunctionName(node, classFunctions);
         if (fnName === undefined) return;
         const tokens = collectCallClassTokens(node, fnName, follow);
         if (tokens.length > 0) inspectTokens(tokens);

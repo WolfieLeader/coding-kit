@@ -677,7 +677,8 @@ describe.each(RELEASES)("%s", (workflow) => {
 
 describe("the version of a release", () => {
   const read = "Read the version, and check that it has changelog notes";
-  const newest = (dir: string) => /^## (\S+)$/m.exec(readFileSync(join(root, dir, "CHANGELOG.md"), "utf8"))?.[1] ?? "";
+  const newest = (dir: string) =>
+    /^## (\d+\.\d+\.\d+)$/m.exec(readFileSync(join(root, dir, "CHANGELOG.md"), "utf8"))?.[1] ?? "";
   const go = "github.com/WolfieLeader/coding-kit/kits/go";
 
   it.each([

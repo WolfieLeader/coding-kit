@@ -20,6 +20,18 @@ export interface DisabledStylelintRule {
 
 export type StylelintRuleDecision = EnabledStylelintRule | DisabledStylelintRule;
 
+/** Text whose brackets pair up, `depth` levels of them. */
+const paired = (depth: number): string => (depth === 0 ? "[^()]*" : `(?:[^()]|\\(${paired(depth - 1)}\\))*`);
+
+/** An item of a `transition` with times, easings and keywords alone: it names no property, which means `all`. */
+const IMPLICIT_ALL = (() => {
+  const time = String.raw`[+-]?(?:\d+(?:\.\d+)?|\.\d+)m?s`;
+  const call = String.raw`(?:cubic-bezier|steps|linear|calc|min|max|clamp)\(${paired(3)}\)`;
+  const part = `(?:${time}|${call}|ease(?:-in(?:-out)?|-out)?|linear|step-(?:start|end)|normal|allow-discrete)`;
+  const earlierItems = String.raw`(?:(?:[^,()]|\(${paired(3)}\))*,)*`;
+  return String.raw`/^${earlierItems}\s*${part}(?:\s+${part})*\s*(?:,|$)/i`;
+})();
+
 export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>> = {
   "alpha-value-notation": {
     off: "Number and percentage alpha values render the same, so the notation is taste.",
@@ -196,7 +208,28 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
     off: "An allowed list is a project's own choice, and no list is right for every project.",
   },
   "declaration-property-value-disallowed-list": {
-    off: "A disallowed list is a project's own choice, and no list is right for every project.",
+    on: ["motion"],
+    why: "Transitioning `all` (explicitly or by omitting the property name in `transition`) animates layout properties on every state change and causes jank; name explicit properties such as `transform` and `opacity`.",
+    primary: {
+      value: {
+        "/^(?:-webkit-)?transition$/": [
+          "/(?:^|[\\s,])all(?:$|[\\s,])/i",
+          // Omitting the property name in a `transition` shorthand item defaults `transition-property` to `all`.
+          IMPLICIT_ALL,
+        ],
+        "/^(?:-webkit-)?transition-property$/": ["/(?:^|[\\s,])all(?:$|[\\s,])/i"],
+      },
+      why: "Rejects explicit `all` and `transition` / `-webkit-transition` shorthand items that omit a property name (which CSS defaults to `all`), while allowing explicit properties, `none`, CSS-wide keywords, and `var(...)`.",
+    },
+    options: {
+      message: {
+        value:
+          "Avoid transitioning `all` (explicit or implicit) — name explicit composited properties such as `transform` and `opacity`.",
+        why: "Points authors directly to naming explicit composited properties.",
+      },
+    },
+    source:
+      "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/declaration-property-value-disallowed-list/README.md",
   },
   "declaration-property-value-keyword-no-deprecated": {
     on: ["base"],
@@ -412,7 +445,7 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
     why: "In a project that ships right-to-left or vertical text, a physical property such as `margin-left` stays on the left when the text flows from the right.",
     primary: {
       value: "flow-relative",
-      why: "Flow-relative properties follow the writing mode, and every one of them is Baseline widely available.",
+      why: "Flow-relative properties follow the writing mode; `overflow`, `overflow-x`, and `overflow-y` are ignored when the Baseline target is `widely` or before 2025 because `overflow-inline` and `overflow-block` became Baseline newly available in 2025.",
     },
     source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/property-layout-mappings/README.md",
   },
@@ -619,6 +652,12 @@ export const stylelintDecisions: Readonly<Record<string, StylelintRuleDecision>>
       value: "flow-relative",
       why: "Flow-relative keywords such as `inline-start` follow the writing mode.",
     },
+    options: {
+      ignoreProperties: {
+        value: ["resize"],
+        why: "Desktop Safari 16 supports `resize: inline` and `resize: block`, but iOS Safari doesn't support `resize` at all. `plugin/use-baseline` still rejects both values after `baselineIgnore` allows the property, so forcing them contradicts it.",
+      },
+    },
     source: "https://github.com/stylelint/stylelint/blob/18.3.0/lib/rules/value-keyword-layout-mappings/README.md",
   },
   "value-no-invalid": {
@@ -638,6 +677,6 @@ export const baselineDecisions: Readonly<Record<string, StylelintRuleDecision>> 
   "plugin/use-baseline": {
     on: ["base"],
     why: "A feature outside the project's Baseline target renders nothing in a target browser unless it sits behind `@supports`, and the plugin also reports an `@supports` block that guards only features the target already has.",
-    source: "https://github.com/ryo-manba/stylelint-plugin-use-baseline/blob/v1.5.0/README.md",
+    source: "https://github.com/ryo-manba/stylelint-plugin-use-baseline/blob/v1.6.0/README.md",
   },
 };

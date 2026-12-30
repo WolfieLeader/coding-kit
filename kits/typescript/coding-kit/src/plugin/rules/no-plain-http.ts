@@ -14,7 +14,7 @@ import {
   type RuleModule,
 } from "../ast.ts";
 
-const CLIENTS = new Set(["axios", "got", "ky", "undici"]);
+const CLIENTS = new Set(["axios", "expo/fetch", "got", "http", "ky", "node:http", "undici"]);
 const SOCKETS = new Set(["EventSource", "WebSocket"]);
 const PAGES = new Set(["globalThis", "self", "window"]);
 /** Where a client keeps the address: `axios({ url })`, `axios.create({ baseURL })` and `ky.create({ prefixUrl })`. */
@@ -23,7 +23,7 @@ const ADDRESS_OPTIONS = ["baseURL", "prefixUrl", "url"];
 const PLAIN_ADDRESS = /^(?:http|ws):\/\/(?:[^/?#@]*@)?(\[[^\]]*\]|[^/:?#]+)(?=([/:?#])|$)/i;
 /** Names and addresses inside one machine or one network. */
 const OWN_NETWORK =
-  /^(?:\[.*\]|[^.]*|.*\.(?:arpa|internal|lan|local|localdomain|localhost|svc|test)|(?:0|10|127)(?:\.\d+){3}|(?:169\.254|192\.168|172\.(?:1[6-9]|2\d|3[01]))(?:\.\d+){2})$/i;
+  /^(?:\[(?:::1?|::ffff:(?:0|10|127|169\.254|172|192\.168)\..*|f[cd][\da-f]{2}:.*|fe[89ab][\da-f]:.*)\]|[^.:]*|.*\.(?:arpa|internal|lan|local|localdomain|localhost|svc|test)|(?:0|10|127)(?:\.\d+){3}|(?:169\.254|192\.168|172\.(?:1[6-9]|2\d|3[01]))(?:\.\d+){2})$/i;
 
 /** The text that an address surely starts with, and whether that is all of it. */
 function startOf(

@@ -28,4 +28,4 @@ function App() {
 
 ## Details
 
-Refuse `new QueryClient()` inside React component render bodies. An `async` component passes: it runs on the server once per request, where a client of its own keeps one user's data from another.
+Refuse `new QueryClient()` of `@tanstack/react-query` or `@tanstack/query-core` in the render of a component or a hook of your own (`useClient`). `useState(new QueryClient())` and `useRef(new QueryClient())` make one on every render too and throw it away, and React may drop what `useMemo` keeps, so only `useState(() => new QueryClient())` and `ref.current ??= new QueryClient()` pass. So does one in an event handler. An `async` component passes: it runs on the server once per request, where a client of its own keeps one user's data from another.

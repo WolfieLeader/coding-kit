@@ -138,7 +138,13 @@ describe("score", () => {
 
 describe("the pinned corpus", () => {
   it("counts a repository once when any package enables a rule", () => {
-    const web = ["anomalyco/nightmail", "documenso/documenso", "midday-ai/midday"];
+    const web = [
+      "anomalyco/nightmail",
+      "directus-labs/agency-os",
+      "documenso/documenso",
+      "midday-ai/midday",
+      "scosman/CMSaasStarter",
+    ];
     expect(FILES.typescript.enabled("design-system-footguns")).toBe(
       REPOS.typescript.filter(({ repo }) => web.includes(repo)).reduce((sum, repo) => sum + repo.files, 0),
     );

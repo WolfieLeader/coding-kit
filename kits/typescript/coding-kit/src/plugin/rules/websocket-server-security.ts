@@ -1,4 +1,5 @@
 import {
+  isDecidedOn,
   nameOf,
   enclosingFunction,
   FUNCTION_TYPES,
@@ -86,21 +87,32 @@ function isOwnOrigin(object: AstNode | null | undefined, context: RuleContext): 
   return name === "location";
 }
 
-/** A read of the `Origin` header, or a call, middleware or module named for an origin check. */
+/** `cfg.origin` is an address of our own, and no header. */
+const SETTINGS = /^(?:cfg|conf|config|env|opts|options|settings)$/i;
+
+/** Code that decides by the `Origin` header, or a call, middleware or module named for an origin check. */
 function readsOrigin(node: AstNode, context: RuleContext): boolean {
   switch (node.type) {
     case "Literal": {
       if (typeof node.value !== "string" || node.value.toLowerCase() !== "origin") return false;
       const parent = node.parent;
-      if (parent?.type === "MemberExpression") return parent.computed === true && parent.property === node;
+      // The `MemberExpression` of `headers["origin"]` is asked itself.
+      if (parent?.type === "MemberExpression") return false;
       if (parent?.type !== "CallExpression" || parent.arguments?.[0] !== node) return false;
       const callee = unwrapExpression(parent.callee);
-      return callee?.type === "MemberExpression" && HEADER_READS.has(getMemberPropertyName(callee) ?? "");
+      const isRead = callee?.type === "MemberExpression" && HEADER_READS.has(getMemberPropertyName(callee) ?? "");
+      return isRead && isDecidedOn(parent, context);
     }
-    case "MemberExpression":
-      return getMemberPropertyName(node) === "origin" && !isOwnOrigin(node.object, context);
-    case "Property":
-      return node.parent?.type === "ObjectPattern" && getPropertyName(node.key, Boolean(node.computed)) === "origin";
+    case "MemberExpression": {
+      const isOther = isOwnOrigin(node.object, context) || SETTINGS.test(nameOf(node.object) ?? "");
+      return getMemberPropertyName(node) === "origin" && !isOther && isDecidedOn(node, context);
+    }
+    case "Property": {
+      const isTaken = node.parent?.type === "ObjectPattern" && isAstNode(node.value);
+      return (
+        isTaken && getPropertyName(node.key, Boolean(node.computed)) === "origin" && isDecidedOn(node.value, context)
+      );
+    }
     case "CallExpression":
       return callNames(node, ORIGIN_NAME);
     case "ImportDeclaration":
@@ -184,8 +196,9 @@ export const websocketServerSecurity: RuleModule = {
 
     const onWsServer = (node: AstNode): void => {
       heartbeatSites.push(node);
-      const options = resolveConstExpr(node.arguments?.[0], context);
-      if (options?.type !== "ObjectExpression" || hasSpreadElement(options)) return;
+      const [given] = node.arguments ?? [];
+      const options = resolveConstExpr(given, context);
+      if (given !== undefined && (options?.type !== "ObjectExpression" || hasSpreadElement(options))) return;
       if (getObjectProperty(options, "maxPayload") === undefined) {
         context.report({ node, messageId: "unboundedPayload" });
       }

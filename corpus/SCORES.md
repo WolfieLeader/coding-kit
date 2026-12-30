@@ -4,22 +4,22 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 
 ## TypeScript
 
-11644 files.
+11955 files.
 
 | Rule | Verdict | False per 1,000 files | Reports | Labeled | Real | Dropped |
 | --- | --- | --- | --- | --- | --- | --- |
-| `env-only-in-config` | 🔧 noisy | 11.4 | 666 | 25 | 80% |  |
-| `no-real-time-wait-in-tests` | 🔧 noisy | 11.2 | 391 | 27 | 66% | 2 |
-| `require-catch-binding` | 🔧 noisy | 9.3 | 541 | 20 | 80% | 3 |
-| `effect-error-channel` | 🔧 noisy | 8.8 | 286 | 14 | 64% | 3 |
-| `require-fetch-deadline` | 🔧 noisy | 5.4 | 169 | 24 | 62% | 3 |
+| `no-real-time-wait-in-tests` | 🔧 noisy | 10.9 | 391 | 27 | 66% | 2 |
+| `env-only-in-config` | 🔧 noisy | 10.3 | 668 | 27 | 81% |  |
+| `effect-error-channel` | 🔧 noisy | 8.5 | 286 | 14 | 64% | 3 |
+| `require-catch-binding` | 🔧 noisy | 7.6 | 545 | 24 | 83% | 3 |
+| `require-fetch-deadline` | 🔧 noisy | 5.3 | 169 | 24 | 62% | 3 |
 | `no-pending-disabled` | 🔧 noisy | 3.1 | 206 | 36 | 91% | 1 |
-| `require-select-columns` | 🔧 noisy | 3.0 | 165 | 85 | 78% | 3 |
-| `disable-needs-reason` | 🔧 noisy | 2.4 | 304 | 54 | 90% | 5 |
-| `structured-logs` | ✅ trusted | 2.0 | 530 | 23 | 95% |  |
+| `require-select-columns` | 🔧 noisy | 2.9 | 165 | 85 | 78% | 3 |
+| `disable-needs-reason` | 🔧 noisy | 2.3 | 306 | 56 | 91% | 5 |
 | `no-junk-drawer-folders` | 🔧 noisy | 1.5 | 91 | 52 | 80% | 19 |
 | `no-json-parse-cast` | 🔧 noisy | 1.3 | 30 | 30 | 50% |  |
-| `design-system-footguns` | 🔧 noisy | 1.3 | 58 | 58 | 87% | 8 |
+| `design-system-footguns` | 🔧 noisy | 1.2 | 58 | 58 | 87% | 8 |
+| `structured-logs` | ✅ trusted | 1.0 | 553 | 46 | 97% |  |
 | `safe-redirect` | 🔧 noisy | 1.0 | 23 | 23 | 47% |  |
 | `no-sensitive-output` | ✅ quiet | 0.9 | 22 | 22 | 50% |  |
 | `no-unguarded-throwing-builtin` | ✅ quiet | 0.9 | 20 | 20 | 45% |  |
@@ -34,18 +34,18 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `no-weak-crypto` | ✅ quiet | 0.4 | 6 | 6 | 16% |  |
 | `no-raw-sql-sinks` | ✅ quiet | 0.4 | 5 | 5 | 0% |  |
 | `no-shell-exec` | ✅ quiet | 0.4 | 5 | 5 | 0% |  |
+| `no-dynamic-member-write` | ✅ quiet | 0.3 | 4 | 4 | 25% | 3 |
 | `no-blocking-kdf` | ✅ quiet | 0.3 | 3 | 3 | 0% |  |
 | `react-no-leaked-render` | ✅ quiet | 0.2 | 5 | 5 | 80% |  |
-| `no-dynamic-member-write` | ✅ quiet | 0.2 | 3 | 3 | 33% | 3 |
 | `fetch-body-consumed` | ✅ quiet | 0.2 | 19 | 19 | 89% | 3 |
 | `effect-pipe` | ✅ quiet | 0.2 | 5 | 5 | 60% | 4 |
 | `drizzle-sql-traps` | ✅ quiet | 0.2 | 4 | 4 | 50% |  |
 | `no-leaked-interval` | ✅ quiet | 0.2 | 2 | 2 | 0% |  |
 | `no-query-in-loop` | ✅ quiet | 0.1 | 14 | 14 | 92% |  |
+| `shutdown-handles-sigterm` | ✅ quiet | 0.1 | 1 | 1 | 0% |  |
 | `no-constant-lookup` | ✅ quiet | 0.1 | 3 | 3 | 66% |  |
 | `drizzle-no-outer-db-in-tx` | ✅ quiet | 0.1 | 1 | 1 | 0% |  |
 | `effect-server-security` | ✅ quiet | 0.1 | 1 | 1 | 0% |  |
-| `shutdown-handles-sigterm` | ✅ quiet | 0.1 | 1 | 1 | 0% |  |
 | `websocket-server-security` | ✅ quiet | 0.1 | 1 | 1 | 0% |  |
 | `require-origin-check` | ✅ quiet | 0.1 | 10 | 10 | 90% |  |
 | `no-module-state` | ✅ quiet | 0.1 | 5 | 5 | 80% | 1 |
@@ -66,6 +66,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `no-cwd-relative-read` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
 | `no-public-cache-with-cookie` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
 | `slow-test-reason` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
+| `throw-route-answers` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
 | `astro-security` | ⏸ not run |  | 0 | 0 |  |  |
 | `create-route-property-order` | ⏸ not run |  | 0 | 0 |  |  |
 | `database-clock` | ⏸ not run |  | 0 | 0 |  |  |
@@ -101,6 +102,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `no-token-in-web-storage` | ➖ no report |  | 0 | 0 |  |  |
 | `no-type-predicates` | ⏸ not run |  | 0 | 0 |  | 1 |
 | `no-unconditional-self-recursion` | ➖ no report |  | 0 | 0 |  |  |
+| `nuxt-security` | ➖ no report |  | 0 | 0 |  |  |
 | `prefer-lookup-object` | ⏸ not run |  | 0 | 0 |  |  |
 | `require-openapi-routes` | ⏸ not run |  | 0 | 0 |  |  |
 | `require-readable-spacing` | ⏸ not run |  | 0 | 0 |  |  |
@@ -109,16 +111,17 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `safe-file-mode` | ➖ no report |  | 0 | 0 |  |  |
 | `safe-telemetry-keys` | ➖ no report |  | 0 | 0 |  |  |
 | `schema-table-exports` | ⏸ not run |  | 0 | 0 |  |  |
-| `throw-route-answers` | ➖ no report |  | 0 | 0 |  |  |
+| `svelte-runes` | ➖ no report |  | 0 | 0 |  |  |
+| `sveltekit-security` | ➖ no report |  | 0 | 0 |  |  |
 | `use-tanstack-query-stable-client` | ➖ no report |  | 0 | 0 |  |  |
 | `zod-schema-name` | ⏸ not run |  | 0 | 0 |  |  |
 
 | Noisy rule | Why it stays on |
 | --- | --- |
-| `env-only-in-config` | A convention: one module reads the environment. 4 in 5 reports are right, in repositories that never adopted it. |
 | `no-real-time-wait-in-tests` | 2 in 3 make a test slow or flaky. The others wait on purpose: to show that nothing happens, or for a real server's clock. |
-| `require-catch-binding` | 4 in 5 hide a failure without a word. In the others the failure means "no", and a comment inside the `catch` answers the rule. |
+| `env-only-in-config` | A convention: one module reads the environment. 4 in 5 reports are right, in repositories that never adopted it. |
 | `effect-error-channel` | It finds errors that disappear, such as a `tryPromise` with no `catch`, whose users read only "An unknown error occurred". The false ones drop a failure on purpose while cleaning up, or give it a message a few lines below. |
+| `require-catch-binding` | 4 in 5 hide a failure without a word. In the others the failure means "no", and a comment inside the `catch` answers the rule. |
 | `require-fetch-deadline` | 3 in 5 can hang for good. The others load the page's own files, or make no request at all. |
 | `no-pending-disabled` | 9 in 10 are right. It is noisy only because it finds so many. |
 | `require-select-columns` | 8 in 10 load columns that no caller reads, or send all of them to a client: one sends a connected app's access token, another every bank account's routing number and its encrypted account number. In the others the table is small, or its callers need most of the row, and the file with the query shows neither. |
