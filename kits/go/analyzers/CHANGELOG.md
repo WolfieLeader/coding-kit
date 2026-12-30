@@ -26,6 +26,10 @@ All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-
 - **`slogsafe`** knows bodies that `encoding/json/v2` and the kit's `validate` decoded.
 - **`secretequal`** passes the same field of two values of one type, which asks whether it changed: `cluster.Token != updated.Token`. A password, a name such as `req` or `given`, and a value that was decoded or built from a request are still reported.
 - **`jsonv2omitempty`** passes a struct with a `toml` or `yaml` tag that its package never encodes, and an exported struct under `internal/` that is named as an input, such as `ResetRequest`, and that its package neither fills in nor encodes.
+- **`coding-kit` needs less memory:** `gooselock` and `validatetag` no longer index the syntax of every dependency. On a repository of 4,900 files, that index alone took over 2 GB.
+
+### Fixed
+- **`gooselock` never reported `goose.Up` and the other package-level functions with the real goose.** goose calls `SetDialect` itself, and the analyzer took that for a dialect of yours that has no locker.
 
 ### Removed
 - **`sqlrowserr`** no longer runs in `coding-kit`: `rowserrcheck` of `golangci-lint` finds the same and reads `pgx` too. Without `golangci-lint`, run the [pass of `golang.org/x/tools`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/sqlrowserr) by itself.

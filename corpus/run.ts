@@ -75,12 +75,13 @@ function isPlatformFile(file: string): boolean {
 
 async function runGo(repos: readonly GoRepo[]): Promise<Places> {
   const places: Places = new Map((await buildGo()).map((name) => [name, new Set()]));
-  // One at a time: the analyzers use every core, and up to 9 GB on the largest repository.
+  // One at a time: the analyzers use every core. The largest repository keeps 7 GB in use, and without a limit Go
+  // lets that grow to 16 GB before it collects, which is all that a runner of GitHub has.
   for (const { role, modules, ...repo } of repos) {
     const dir = await checkout(repo);
     await checkFiles(repo, dir, modules, [".go"]);
     for (const module of modules) {
-      const env = { CODING_KIT_ROLE: role, GOWORK: "off", GOFLAGS: "-mod=readonly" };
+      const env = { CODING_KIT_ROLE: role, GOWORK: "off", GOFLAGS: "-mod=readonly", GOMEMLIMIT: "8GiB" };
       for (const { rule, file, line, column } of await lintGo(join(dir, module), env)) {
         if (isPlatformFile(join(dir, module, file))) continue;
         add(places, rule, `${repo.repo}/${join(module, file)}:${String(line)}:${String(column)}`);
