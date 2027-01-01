@@ -2,7 +2,7 @@
 
 All notable changes to `coding-kit` are documented in this file.
 
-## Unreleased
+## 0.6.1
 
 ### Changed
 - **The Opengrep rules are two to four times as fast.** Opengrep ran each of them twice on TypeScript, and went over every file, also one without a word of a request. On a public repository with 1,224 files, a scan with `--enable-interfile` and two cores goes from 43 to 19 seconds.
