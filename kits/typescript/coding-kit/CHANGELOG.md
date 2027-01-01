@@ -2,6 +2,14 @@
 
 All notable changes to `coding-kit` are documented in this file.
 
+## Unreleased
+
+### Added
+- **Dated temporary exceptions on `override()`, `ignorePatterns`, and inline disables:** `override()` and `ignorePatterns` accept optional `expires` (`YYYY-MM-DD`, at most 30 days ahead), `issue` (`#N` or URL), and `deleteWhen` (deletion trigger). `defineCodingKitConfig()` fails once `expires` passes (UTC), while `defineVitePlusCodingKit()` omits expired entries so builds and rollbacks keep working and `checkEffectiveConfig()` reports them. `coding-kit/disable-needs-reason` validates inline `expires: YYYY-MM-DD (#N) <deletion trigger>` markers (`maxExpiryDays` cap 30; `today` refused in committed configs) while keeping permanent documented exceptions unchanged.
+
+### Changed
+- **`OverrideInput` and `ReasonedIgnore` are union types** so TypeScript refuses `expires` without `issue` and `deleteWhen` at compile time (`interface X extends OverrideInput` no longer compiles; use type intersection or `satisfies`).
+
 ## 0.6.1
 
 ### Changed
