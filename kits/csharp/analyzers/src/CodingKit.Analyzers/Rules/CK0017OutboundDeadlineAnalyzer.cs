@@ -128,55 +128,69 @@ public sealed class CK0017OutboundDeadlineAnalyzer : DiagnosticAnalyzer
         {
             // `client.GetFromJsonAsync<Order>(url)` is an extension, so the client is its first argument.
             var user = client.Parent is IArgumentOperation argument ? argument.Parent : client.Parent;
-            if (user is ISimpleAssignmentOperation assign && assign.Target == client || user is IPropertyReferenceOperation)
+            if (user is ISimpleAssignmentOperation assign && assign.Target == client ||
+                user is IPropertyReferenceOperation or IInvocationOperation { TargetMethod.Name: "CancelPendingRequests" or "Dispose" })
             {
                 return;
             }
 
-            var isCall = user is IInvocationOperation call && known.NetworkClient.Matches(call.TargetMethod.ContainingType);
-            var request = isCall ? (IInvocationOperation)user! : null;
-            if (request is not null && !(request.TargetMethod.Name is "Send" || request.TargetMethod.Name.EndsWith("Async", StringComparison.Ordinal)))
-            {
-                return;
-            }
+            // Each other call of a client is a request: `GetFromJsonAsAsyncEnumerable` is one too.
+            var request = user is IInvocationOperation call && known.NetworkClient.Matches(call.TargetMethod.ContainingType) ? call : null;
 
             var token = request?.Arguments.FirstOrDefault(given => known.CancellationToken.IsExactly(given.Parameter?.Type))?.Value;
             (token is not null && HasLimit(block, token) ? limited : unproven).Add(OperationHelpers.GetReferencedSymbol(client)!);
         }
 
         /// <summary>
-        /// <c>using var source = new CancellationTokenSource(limit)</c>, or <c>source.CancelAfter(limit)</c> in no branch. The
-        /// token of a caller, of a visitor or of a field can wait as long as the server.
+        /// <c>using var source = new CancellationTokenSource(limit)</c>, or <c>source.CancelAfter(limit)</c>, always before the
+        /// request and with nothing after it that lifts the limit. The token of a caller, of a visitor or of a field can wait
+        /// as long as the server.
         /// </summary>
-        private bool HasLimit(IOperation block, IOperation token) =>
-            OperationHelpers.Unwrap(token) is IPropertyReferenceOperation { Property.Name: "Token", Instance: ILocalReferenceOperation { Local: var source } } &&
-            block.Descendants().Any(op => op switch
-            {
-                IVariableDeclaratorOperation { Initializer.Value: { } value } declared =>
-                    SymbolEqualityComparer.Default.Equals(declared.Symbol, source) &&
-                    OperationHelpers.Unwrap(value) is IObjectCreationOperation { Arguments: { Length: > 0 } limit } &&
-                    Ends(limit[0].Value),
-                IInvocationOperation { TargetMethod.Name: "CancelAfter", Instance: ILocalReferenceOperation target } cancel =>
-                    SymbolEqualityComparer.Default.Equals(target.Local, source) && Ends(cancel.Arguments[0].Value) && !IsInBranch(cancel),
-                _ => false,
-            });
-
-        private bool Ends(IOperation limit) =>
-            limit.ConstantValue is not { HasValue: true, Value: <= 0 } && !OperationHelpers.IsNonPositiveOrInfiniteTimeSpan(limit, known);
-
-        private static bool IsInBranch(IOperation op)
+        private bool HasLimit(IOperation block, IOperation token)
         {
-            while (op.Parent is { } parent and not IAnonymousFunctionOperation)
+            if (OperationHelpers.Unwrap(token) is not IPropertyReferenceOperation { Property.Name: "Token", Instance: ILocalReferenceOperation { Local: var source } })
             {
-                if (parent is IConditionalOperation or ISwitchCaseOperation)
-                {
-                    return true;
-                }
-
-                op = parent;
+                return false;
             }
 
-            return false;
+            var hasLimit = false;
+            foreach (var op in block.Descendants().Where(op => OperationHelpers.IsBefore(op, token)))
+            {
+                var (isSet, limit) = FindNewLimit(op, source);
+                if (!isSet)
+                {
+                    continue;
+                }
+
+                if (limit is null || !OperationHelpers.IsTimeLimit(limit, known))
+                {
+                    hasLimit = false;
+                }
+                else if (OperationHelpers.AlwaysRunsBefore(op, source, token))
+                {
+                    hasLimit = true;
+                }
+            }
+
+            return hasLimit;
         }
+
+        /// <summary>Whether an operation gives the source another limit, and which one. A new source without a limit has none.</summary>
+        private static (bool IsSet, IOperation? Limit) FindNewLimit(IOperation op, ILocalSymbol source)
+        {
+            bool IsSource(ISymbol? symbol) => SymbolEqualityComparer.Default.Equals(symbol, source);
+
+            return op switch
+            {
+                IVariableDeclaratorOperation { Initializer.Value: { } value } declared when IsSource(declared.Symbol) => (true, LimitOf(value)),
+                ISimpleAssignmentOperation assign when IsSource(OperationHelpers.GetReferencedSymbol(assign.Target)) => (true, LimitOf(assign.Value)),
+                IInvocationOperation { TargetMethod.Name: "CancelAfter" } cancel when IsSource(OperationHelpers.GetReferencedSymbol(cancel.Instance)) =>
+                    (true, cancel.Arguments[0].Value),
+                _ => default,
+            };
+        }
+
+        private static IOperation? LimitOf(IOperation source) =>
+            OperationHelpers.Unwrap(source) is IObjectCreationOperation { Arguments: { Length: > 0 } arguments } ? arguments[0].Value : null;
     }
 }

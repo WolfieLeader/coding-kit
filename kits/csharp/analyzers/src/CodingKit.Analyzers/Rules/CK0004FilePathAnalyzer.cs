@@ -5,6 +5,7 @@ using System.Linq;
 using CodingKit.Analyzers.Diagnostics;
 using CodingKit.Analyzers.Helpers;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -89,9 +90,14 @@ public sealed class CK0004FilePathAnalyzer : DiagnosticAnalyzer
     {
         var method = HttpHelpers.EnclosingMethod(sinkOp, context.OwningSymbol);
         var action = method is not null && IsCalledByAspNet(method, known) ? method : null;
-        bool IsUnsafe(IMethodSymbol? handler, bool isMapped) =>
-            pathArgs.Any(path => IsUnsafePath(block, path, sinkOp, handler, known, localMap, assumeMethodIsHttpHandler: isMapped)) &&
-            !IsPassedToOwnFunction(block, pathArgs, localMap);
+        bool IsUnsafe(IMethodSymbol? handler, bool isMapped)
+        {
+            bool IsInput(IOperation value) => HttpHelpers.IsRequestInput(block, value, handler, known, localMap, assumeMethodIsHttpHandler: isMapped);
+            return pathArgs.Any(path =>
+                IsInput(path) &&
+                !HasSafeRootContainmentCheck(path, sinkOp, known, localMap) &&
+                !IsCheckedByOwnFunction(path, sinkOp, IsInput, context.Compilation, known, localMap));
+        }
 
         if (IsUnsafe(action, isMapped: false))
         {
@@ -116,49 +122,89 @@ public sealed class CK0004FilePathAnalyzer : DiagnosticAnalyzer
         known.RouteAttribute.MatchesAnyAttribute(method) ||
         method.Parameters.Any(parameter => known.HttpInput.Matches(parameter.Type) || known.BindingAttribute.MatchesAnyAttribute(parameter));
 
-    /// <summary><c>if (!names.IsValidPath(name)) return NotFound();</c>: a function of the project got the value, and can check it.</summary>
-    private static bool IsPassedToOwnFunction(IOperation block, List<IOperation> paths, Dictionary<ILocalSymbol, List<IOperation>> localMap)
+    /// <summary>
+    /// <c>if (!names.IsValid(name)) return NotFound();</c>: a function of the solution looked at each value of the request
+    /// in the path, and its answer decides whether the file is opened. A log line, an answer that nobody reads, and a
+    /// check of the folder alone decide nothing.
+    /// </summary>
+    private static bool IsCheckedByOwnFunction(
+        IOperation path,
+        IOperation sinkOp,
+        Func<IOperation, bool> isInput,
+        Compilation compilation,
+        KnownTypes known,
+        Dictionary<ILocalSymbol, List<IOperation>> localMap)
     {
-        var values = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-        var pending = new Stack<IOperation>(paths);
-        while (pending.Count > 0)
+        var seen = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        bool IsChecked(IOperation part)
         {
-            foreach (var op in pending.Pop().DescendantsAndSelf())
+            var value = OperationHelpers.Unwrap(part);
+            if (!isInput(value))
             {
-                if (OperationHelpers.GetReferencedSymbol(op) is { } value and (ILocalSymbol or IParameterSymbol) && values.Add(value) && value is ILocalSymbol local)
-                {
-                    OperationHelpers.AssignmentsOf(localMap, local).ForEach(pending.Push);
-                }
+                return true;
+            }
+
+            bool IsCheck(IOperation condition) => OperationHelpers.Unwrap(condition) switch
+            {
+                IAwaitOperation awaited => IsCheck(awaited.Operation),
+                IInvocationOperation { TargetMethod.Name: "ConfigureAwait", Instance: { } task } => IsCheck(task),
+                ILocalReferenceOperation { Local: var answer } => OperationHelpers.AssignmentsOf(localMap, answer) is { Count: 1 } only && IsCheck(only[0]),
+                IInvocationOperation call => OperationHelpers.IsFromSolution(call.TargetMethod, compilation) &&
+                    call.Arguments.Select(static argument => argument.Value).Concat(call.Instance is null ? [] : [call.Instance])
+                        .Any(given => isInput(given) && Holds(given, value, known)),
+                _ => false,
+            };
+
+            // Each name says for itself which answer is the good one: `IsValid`, `IsForbidden`.
+            bool IsGuarded(IOperation use, bool isUsedEarlier) => OperationHelpers.IsGuardedByCondition(
+                use,
+                OperationHelpers.GetReferencedSymbol(value),
+                (condition, _) => HttpHelpers.IsBool(condition.Type) && IsCheck(condition),
+                localMap,
+                isUsedEarlier: isUsedEarlier);
+
+            // The check stands before the path is built, or after that and leaves.
+            if (IsGuarded(value, isUsedEarlier: false) || IsGuarded(sinkOp, isUsedEarlier: true))
+            {
+                return true;
+            }
+
+            if (value is ILocalReferenceOperation { Local: var local })
+            {
+                // One that is seen already, as in `path = Path.Combine(path, name)`, says no more a second time.
+                return !seen.Add(local) || OperationHelpers.AssignmentsOf(localMap, local).All(IsChecked);
+            }
+
+            // `"/srv/" + name` is checked when `name` is. `Request.Query["name"]` is the value itself.
+            return value is not (IMemberReferenceOperation or IParameterReferenceOperation) &&
+                   value.ChildOperations.Any(isInput) &&
+                   value.ChildOperations.All(IsChecked);
+        }
+
+        return IsChecked(path);
+    }
+
+    /// <summary>
+    /// True when an argument holds the value, or is the object of your own that the value comes from. A whole
+    /// <c>Request</c> or <c>IFormFile</c> says nothing of which part of it the function looks at.
+    /// </summary>
+    private static bool Holds(IOperation argument, IOperation value, KnownTypes known)
+    {
+        bool IsSame(IOperation one, IOperation other) =>
+            one.Kind == other.Kind &&
+            SymbolEqualityComparer.Default.Equals(OperationHelpers.GetReferencedSymbol(one), OperationHelpers.GetReferencedSymbol(other)) &&
+            SyntaxFactory.AreEquivalent(one.Syntax, other.Syntax, topLevel: false);
+
+        var given = OperationHelpers.Unwrap(argument);
+        for (var owner = (value as IMemberReferenceOperation)?.Instance; owner is not null; owner = (owner as IMemberReferenceOperation)?.Instance)
+        {
+            if (IsSame(given, owner))
+            {
+                return !known.HttpInput.Matches(owner.Type);
             }
         }
 
-        return block.Descendants().Any(op => op is IInvocationOperation call &&
-            OperationHelpers.RootNamespace(call.TargetMethod) is not ("System" or "Microsoft") &&
-            call.Arguments.SelectMany(static argument => argument.Value.DescendantsAndSelf())
-                .Any(part => OperationHelpers.GetReferencedSymbol(part) is { } used && values.Contains(used)));
-    }
-
-    private static bool IsUnsafePath(
-        IOperation block,
-        IOperation pathArg,
-        IOperation sinkOp,
-        IMethodSymbol? method,
-        KnownTypes known,
-        Dictionary<ILocalSymbol, List<IOperation>> localMap,
-        bool assumeMethodIsHttpHandler)
-    {
-        if (OperationHelpers.IsConstantOrLiteral(pathArg, localMap) ||
-            !HttpHelpers.IsRequestInput(block, pathArg, method, known, localMap, assumeMethodIsHttpHandler))
-        {
-            return false;
-        }
-
-        if (HasSafeRootContainmentCheck(block, pathArg, sinkOp, known, localMap))
-        {
-            return false;
-        }
-
-        return true;
+        return given.DescendantsAndSelf().Any(part => IsSame(part, value));
     }
 
     /// <summary>
@@ -167,7 +213,6 @@ public sealed class CK0004FilePathAnalyzer : DiagnosticAnalyzer
     /// Rejects discarded `_ = full.StartsWith(...)` and rejects StartsWith(root) without a trailing separator.
     /// </summary>
     private static bool HasSafeRootContainmentCheck(
-        IOperation block,
         IOperation pathArg,
         IOperation sinkOp,
         KnownTypes known,

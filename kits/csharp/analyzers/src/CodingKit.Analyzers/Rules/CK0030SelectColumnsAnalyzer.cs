@@ -83,7 +83,7 @@ public sealed class CK0030SelectColumnsAnalyzer : DiagnosticAnalyzer
     // A test reads back what it wrote, often from a temporary table, so `SELECT *` there fetches nothing extra.
     private static void Report(OperationBlockAnalysisContext context, IOperation query, string sql, KnownTypes known)
     {
-        if (!OperationHelpers.IsTestCode(context.OwningSymbol, context.Compilation, known))
+        if (!OperationHelpers.IsTestCode(context.OwningSymbol, known))
         {
             context.ReportDiagnostic(Diagnostic.Create(
                 DiagnosticDescriptors.CK0030SelectColumns,

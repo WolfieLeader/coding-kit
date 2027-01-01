@@ -73,6 +73,10 @@ public sealed class CK0025PlainHttpAnalyzer : DiagnosticAnalyzer
             host.EndsWith(".internal", StringComparison.Ordinal) ||
             host.EndsWith(".svc.cluster.local", StringComparison.Ordinal) ||
             host.EndsWith(".localhost", StringComparison.Ordinal) ||
+            // No public server ever gets one of these names: https://www.rfc-editor.org/rfc/rfc6761#section-6
+            host.EndsWith(".test", StringComparison.Ordinal) ||
+            host.EndsWith(".example", StringComparison.Ordinal) ||
+            host.EndsWith(".invalid", StringComparison.Ordinal) ||
             // Tor encrypts the whole way to an onion service.
             host.EndsWith(".onion", StringComparison.Ordinal))
         {

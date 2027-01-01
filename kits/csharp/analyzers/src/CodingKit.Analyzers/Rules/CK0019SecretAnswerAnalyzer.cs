@@ -44,8 +44,8 @@ public sealed class CK0019SecretAnswerAnalyzer : DiagnosticAnalyzer
                 var methodName = inv.TargetMethod.Name;
 
                 // 1. Bare secret returned as plain text/content response (e.g. Results.Text(accessToken), Response.WriteAsync(apiKey)).
-                // `foreach (var token in model) await response.WriteAsync(token)` sends the words of a text.
-                if (methodName is "Text" or "Content" || methodName is "WriteAsync" && payload is not ILocalReferenceOperation { Local.IsForEach: true })
+                // `foreach (var token in model) await response.WriteAsync(token)` sends the words of a text. No other name means that.
+                if (methodName is "Text" or "Content" || methodName is "WriteAsync" && payload is not ILocalReferenceOperation { Local: { IsForEach: true, Name: "token" } })
                 {
                     var name = OperationHelpers.GetSymbolName(payload);
                     if (name is not null && !SensitiveNames.IsCsrfName(name) && SensitiveNames.IsSecret(name))

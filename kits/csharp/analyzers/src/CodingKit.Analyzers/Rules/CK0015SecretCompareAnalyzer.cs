@@ -140,8 +140,8 @@ public sealed class CK0015SecretCompareAnalyzer : DiagnosticAnalyzer
         var rightName = OperationHelpers.GetSymbolName(right);
 
         // Exempt password confirmation checks (password == passwordConfirm, password1 == password2),
-        // and a constant that only spells its own name (header.Name == KnownHeaders.Authorization, which is "Authorization").
-        if (IsPasswordConfirmationPair(leftName, rightName) || IsOwnName(left, leftName) || IsOwnName(right, rightName))
+        // and the words of HTTP itself (header.Name == KnownHeaders.Authorization, which is "Authorization").
+        if (IsPasswordConfirmationPair(leftName, rightName) || IsHttpWord(left, leftName) || IsHttpWord(right, rightName))
         {
             return;
         }
@@ -180,8 +180,9 @@ public sealed class CK0015SecretCompareAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
-    private static bool IsOwnName(IOperation constant, string? name) =>
-        constant.ConstantValue is { HasValue: true, Value: string text } && string.Equals(text, name, StringComparison.Ordinal);
+    // `Password = "Password"` can be a default password, so a constant that spells its own name isn't enough.
+    private static bool IsHttpWord(IOperation constant, string? name) =>
+        constant.ConstantValue is { HasValue: true, Value: "Authorization" or "Bearer" or "Cookie" } value && string.Equals((string)value.Value, name, StringComparison.Ordinal);
 
     /// <summary><c>token.AsSpan()</c> is the token, and <c>token.AsSpan(0, 3)</c> is only its public prefix.</summary>
     private static IOperation UnwrapWholeView(IOperation expr, KnownTypes known) =>

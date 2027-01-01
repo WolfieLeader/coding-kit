@@ -47,7 +47,7 @@ rules:
     severity: error
     level: "🟠 High"
     replaces: [CA3003]
-    why: "Joining request input to a filesystem path lets ../ escape the root directory in Minimal APIs and controllers beside CA5389 while disabling slow CA3003. It looks at public actions, routes and bound input, and passes a path that a function of the project also gets."
+    why: "Joining request input to a filesystem path lets ../ escape the root directory in Minimal APIs and controllers beside CA5389 while disabling slow CA3003. It looks at public actions, routes and bound input, and passes input that a bool function of the solution checked before."
 
   - id: CK0005
     name: code-from-input
@@ -157,7 +157,7 @@ rules:
     category: Reliability
     severity: warning
     level: "🟠 High"
-    why: "An HttpClient with Timeout.InfiniteTimeSpan or a zero timeout holds a request forever when the server never answers, unless each request has a token with a limit. A new client has a deadline of 100 seconds, so it stays clean."
+    why: "An HttpClient with Timeout.InfiniteTimeSpan or a zero timeout holds a request forever when the server never answers, unless each request has a token whose limit is set before it. A new client has a deadline of 100 seconds, so it stays clean."
 
   - id: CK0018
     name: bounded-read

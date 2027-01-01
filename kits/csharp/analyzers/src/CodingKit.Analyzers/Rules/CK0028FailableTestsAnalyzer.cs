@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using CodingKit.Analyzers.Diagnostics;
@@ -112,7 +113,7 @@ public sealed class CK0028FailableTestsAnalyzer : DiagnosticAnalyzer
                     method.Name,
                     "compares only compile-time constants"));
             }
-            else if (!FailsByItself(method, body, known))
+            else if (!FailsByItself(method, body, context.Compilation, known))
             {
                 context.ReportDiagnostic(Diagnostic.Create(
                     DiagnosticDescriptors.CK0028FailableTests,
@@ -124,10 +125,10 @@ public sealed class CK0028FailableTestsAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// A test that ends in <c>cache.Dispose();</c> checks that the call doesn't throw. An answer that nobody reads, a wait, a
-    /// handler or a substitute says that a check is missing. FsCheck checks the value that a test returns.
+    /// A test that ends in <c>cache.Dispose();</c> checks that this call into the code under test doesn't throw. An answer that
+    /// nobody reads, a wait, a handler or a substitute says that a check is missing. FsCheck checks the value that a test returns.
     /// </summary>
-    private static bool FailsByItself(IMethodSymbol method, IBlockOperation body, KnownTypes known)
+    private static bool FailsByItself(IMethodSymbol method, IBlockOperation body, Compilation compilation, KnownTypes known)
     {
         if (!method.ReturnsVoid && known.PropertyTestAttribute.MatchesAnyAttribute(method))
         {
@@ -149,12 +150,43 @@ public sealed class CK0028FailableTestsAnalyzer : DiagnosticAnalyzer
         var call = (ending is IAwaitOperation awaited ? awaited.Operation : ending) as IInvocationOperation;
         return call is not null &&
                (call.TargetMethod.ReturnsVoid || known.Task.IsExactly(call.Type)) &&
-               !SymbolEqualityComparer.Default.Equals(call.TargetMethod.ContainingType, method.ContainingType) &&
-               OperationHelpers.RootNamespace(call.TargetMethod) is not ("System" or "Microsoft" or "Xunit" or "NUnit") &&
+               IsCodeUnderTest(call.TargetMethod, method, compilation, known) &&
+               !KeepsAnAnswerUnread(body) &&
                !body.Descendants().Any(op => op is ITryOperation { Catches.IsEmpty: false } ||
+                   IsSubstitute(op.Type) ||
                    op is IInvocationOperation { TargetMethod: var used } &&
-                   (known.ClockOrWait.IsExactly(used.ContainingType) && !known.TimeSpan.IsExactly(used.ContainingType) ||
-                    OperationHelpers.RootNamespace(used) is "NSubstitute" or "Moq" or "FakeItEasy"));
+                   (known.ClockOrWait.IsExactly(used.ContainingType) && !known.TimeSpan.IsExactly(used.ContainingType) || IsSubstitute(used)));
+    }
+
+    // `driver.Quit()` of a package, a log line and the `ResetAsync()` of a base class clean up after the test.
+    private static bool IsCodeUnderTest(IMethodSymbol called, IMethodSymbol test, Compilation compilation, KnownTypes known)
+    {
+        for (var type = test.ContainingType; type is not null; type = type.BaseType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, called.ContainingType.OriginalDefinition))
+            {
+                return false;
+            }
+        }
+
+        // The package `xunit.assert.source` compiles `Assert` into the project itself.
+        return OperationHelpers.IsFromSolution(called, compilation) && !OperationHelpers.IsTestCode(called, known) && !known.Assertion.IsExactly(called.ContainingType);
+    }
+
+    // `new Mock<IRepo>()`, `_repo.Object` and `Substitute.For<IRepo>()`.
+    private static bool IsSubstitute(ISymbol? used) => OperationHelpers.RootNamespace(used) is "NSubstitute" or "Moq" or "FakeItEasy";
+
+    /// <summary><c>var got = cache.Get("a");</c> with no use of <c>got</c>. What a <c>using</c> holds is used at its end.</summary>
+    private static bool KeepsAnAnswerUnread(IBlockOperation body)
+    {
+        var read = new HashSet<ILocalSymbol>(
+            body.Descendants().OfType<ILocalReferenceOperation>()
+                .Where(static use => !use.IsDeclaration && !(use.Parent is ISimpleAssignmentOperation assign && assign.Target == use))
+                .Select(static use => use.Local),
+            SymbolEqualityComparer.Default);
+        return OperationHelpers.BuildLocalAssignmentMap(body).Any(kept =>
+            !kept.Key.IsUsing && !read.Contains(kept.Key) &&
+            kept.Value.Any(static value => OperationHelpers.Unwrap(value) is IInvocationOperation or IAwaitOperation));
     }
 
     // `Assert.Ignore("needs Linux")` ends the test, and checks nothing.

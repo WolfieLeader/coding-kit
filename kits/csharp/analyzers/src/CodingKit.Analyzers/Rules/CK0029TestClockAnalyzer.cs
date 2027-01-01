@@ -101,7 +101,7 @@ public sealed class CK0029TestClockAnalyzer : DiagnosticAnalyzer
 
         // 2. Polling loop with a real condition check or early return/break on observed state (not pure counter/clock loop).
         var loop = FindEnclosingLoop(waitCall);
-        if (loop is not null && IsConditionPollingLoop(loop, waitCall, known))
+        if (loop is not null && IsConditionPollingLoop(block, loop, waitCall, known))
         {
             return true;
         }
@@ -185,7 +185,7 @@ public sealed class CK0029TestClockAnalyzer : DiagnosticAnalyzer
         return null;
     }
 
-    private static bool IsConditionPollingLoop(ILoopOperation loop, IInvocationOperation waitCall, KnownTypes known)
+    private static bool IsConditionPollingLoop(IOperation block, ILoopOperation loop, IInvocationOperation waitCall, KnownTypes known)
     {
         // A foreach over test rows is a table test, not a polling loop.
         if (loop is IForEachLoopOperation)
@@ -201,14 +201,15 @@ public sealed class CK0029TestClockAnalyzer : DiagnosticAnalyzer
                 return true;
             }
 
-            if (WaitsForOtherCode(whileLoop, waitCall, known))
+            if (WaitsForOtherCode(block, whileLoop, waitCall, known))
             {
                 return true;
             }
 
             // while (!isUp) where isUp is refreshed inside the loop body.
-            if (whileLoop.Condition is IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } ||
-                whileLoop.Condition is ILocalReferenceOperation)
+            if ((whileLoop.Condition is IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } ||
+                 whileLoop.Condition is ILocalReferenceOperation) &&
+                !EndsByTime(block, ValueThatEndsIt(whileLoop.Condition), known))
             {
                 if (ContainsCallOtherThanClockOrWait(loop.Body, waitCall, known))
                 {
@@ -236,7 +237,7 @@ public sealed class CK0029TestClockAnalyzer : DiagnosticAnalyzer
     /// code. A comparison like <c>turns &lt; 5</c> counts turns or reads a clock, and so may a loop that touches the value or
     /// calls something.
     /// </summary>
-    private static bool WaitsForOtherCode(IWhileLoopOperation loop, IInvocationOperation waitCall, KnownTypes known) =>
+    private static bool WaitsForOtherCode(IOperation block, IWhileLoopOperation loop, IInvocationOperation waitCall, KnownTypes known) =>
         PartsOf(loop.Condition!).Any(part => ValueThatEndsIt(part) switch
         {
             ILocalReferenceOperation value => loop.Body.Descendants().Any(op =>
@@ -244,12 +245,59 @@ public sealed class CK0029TestClockAnalyzer : DiagnosticAnalyzer
                 SymbolEqualityComparer.Default.Equals(OperationHelpers.GetReferencedSymbol(assign.Target), value.Local) &&
                 ContainsCallOtherThanClockOrWait(assign.Value, waitCall, known)),
             IPropertyReferenceOperation { Property: var property } when known.Task.Matches(property.ContainingType) => true,
+            var ended when EndsByTime(block, ended, known) => false,
             IMemberReferenceOperation { Member: var member } =>
                 !known.ClockOrWait.IsExactly(member.ContainingType) &&
                 !ContainsCallOtherThanClockOrWait(loop.Body, waitCall, known) &&
                 !loop.Body.Descendants().Any(op => SymbolEqualityComparer.Default.Equals(OperationHelpers.GetReferencedSymbol(op), member)),
             _ => false,
         });
+
+    /// <summary>
+    /// <c>new CancellationTokenSource(2000)</c> and <c>source.CancelAfter(2000)</c> end <c>while (!source.IsCancellationRequested)</c>
+    /// by the clock. A source that other code gets or cancels can end by that code.
+    /// </summary>
+    private static bool EndsByTime(IOperation block, IOperation? value, KnownTypes known)
+    {
+        if (value is not IPropertyReferenceOperation { Property.Name: "IsCancellationRequested", Instance: { } owner })
+        {
+            return false;
+        }
+
+        var localMap = OperationHelpers.BuildLocalAssignmentMap(block);
+        if (owner is ILocalReferenceOperation { Local: var token } && known.CancellationToken.IsExactly(token.Type) &&
+            OperationHelpers.AssignmentsOf(localMap, token) is { Count: 1 } only)
+        {
+            owner = OperationHelpers.Unwrap(only[0]);
+        }
+
+        if (owner is IPropertyReferenceOperation { Property.Name: "Token", Instance: { } source })
+        {
+            owner = source;
+        }
+
+        if (owner is not ILocalReferenceOperation { Local: var local })
+        {
+            return false;
+        }
+
+        var hasLimit = OperationHelpers.AssignmentsOf(localMap, local).Any(created =>
+            OperationHelpers.Unwrap(created) is IObjectCreationOperation { Arguments: { Length: > 0 } arguments } && OperationHelpers.IsTimeLimit(arguments[0].Value, known));
+        foreach (var use in block.Descendants().OfType<ILocalReferenceOperation>().Where(use => SymbolEqualityComparer.Default.Equals(use.Local, local)))
+        {
+            if (use.Parent is IInvocationOperation { TargetMethod.Name: "CancelAfter" } cancel)
+            {
+                hasLimit |= OperationHelpers.IsTimeLimit(cancel.Arguments[0].Value, known);
+            }
+            else if (use.Parent is not (IPropertyReferenceOperation or IInvocationOperation { TargetMethod.Name: "Dispose" }) &&
+                     !(use.Parent is ISimpleAssignmentOperation assign && assign.Target == use))
+            {
+                return false;
+            }
+        }
+
+        return hasLimit;
+    }
 
     private static IEnumerable<IOperation> PartsOf(IOperation condition) =>
         condition is IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } both

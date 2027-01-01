@@ -504,7 +504,11 @@ internal static class OperationHelpers
         return parent;
     }
 
-    private static bool IsBefore(IOperation first, IOperation second) => first.Syntax.SpanStart < second.Syntax.SpanStart;
+    /// <summary>True when <paramref name="op"/> can't be skipped on the way to <paramref name="use"/>, as in a branch, a <c>catch</c> or after it.</summary>
+    public static bool AlwaysRunsBefore(IOperation op, ILocalSymbol local, IOperation use) =>
+        IsBefore(op, use) && FindCertainWrite(op, local, use) is not null;
+
+    public static bool IsBefore(IOperation first, IOperation second) => first.Syntax.SpanStart < second.Syntax.SpanStart;
 
     /// <summary>
     /// The write itself, or the <c>if</c> around it whose other branch writes or leaves too, when it always runs before
@@ -1057,9 +1061,9 @@ internal static class OperationHelpers
     /// inherits tests. The name of a class says nothing, because <c>LabTests</c> can hold the results of a laboratory, and
     /// neither does a folder, because the whole repository can stand in one named <c>tests</c>.
     /// </summary>
-    public static bool IsTestCode(ISymbol symbol, Compilation compilation, KnownTypes known)
+    public static bool IsTestCode(ISymbol symbol, KnownTypes known)
     {
-        if (compilation.AssemblyName?.Split('.').Any(IsTestMarker) == true ||
+        if (symbol.ContainingAssembly.Name.Split('.').Any(IsTestMarker) ||
             symbol.Locations.Any(static location => IsTestMarker(Path.GetExtension(Path.GetFileNameWithoutExtension(location.SourceTree?.FilePath)))))
         {
             return true;
@@ -1091,16 +1095,29 @@ internal static class OperationHelpers
         known.SubstituteAssertion.IsExactly(call.TargetMethod.ContainingType) &&
         IsReceivedCheck(call.TargetMethod.Name);
 
-    public static string RootNamespace(IMethodSymbol method)
+    public static string? RootNamespace(ISymbol? symbol)
     {
-        var space = method.ContainingNamespace;
-        while (space.ContainingNamespace is { IsGlobalNamespace: false } outer)
+        var space = symbol?.ContainingNamespace;
+        while (space?.ContainingNamespace is { IsGlobalNamespace: false } outer)
         {
             space = outer;
         }
 
-        return space.Name;
+        return space?.Name;
     }
+
+    /// <summary>
+    /// True for a method of this project or of another one in the solution. The build gives a project as the file in its
+    /// <c>obj</c> or <c>bin</c> folder, and a package as one in the folder of all packages. An editor gives a compilation.
+    /// </summary>
+    public static bool IsFromSolution(IMethodSymbol method, Compilation compilation) =>
+        SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, compilation.Assembly) ||
+        compilation.GetMetadataReference(method.ContainingAssembly) switch
+        {
+            CompilationReference => true,
+            PortableExecutableReference { FilePath: { } path } => path.Split('/', '\\').Any(static folder => folder is "bin" or "obj"),
+            _ => false,
+        };
 
     private static bool IsTestMarker(string? part) => part is not null && TestMarkerRe.IsMatch(part);
 
@@ -1145,6 +1162,10 @@ internal static class OperationHelpers
 
         return false;
     }
+
+    /// <summary>True for what <c>new CancellationTokenSource(limit)</c> and <c>CancelAfter(limit)</c> take to end by time.</summary>
+    public static bool IsTimeLimit(IOperation limit, KnownTypes known) =>
+        limit.ConstantValue is not { HasValue: true, Value: <= 0 } && !IsNonPositiveOrInfiniteTimeSpan(limit, known);
 
     private static bool TryAsDouble(object? value, out double number)
     {

@@ -96,7 +96,7 @@ Joining request input to a filesystem path lets `../` segments escape the intend
 
 It looks at the public actions of a controller, at the handler of a route, and at `Request` itself. A private helper, or a class that is only named `RestoreHandler`, gets its path from your own code.
 
-**Not seen:** a path that the action also gives to a function of your project, such as `names.IsValid(name)`. The check can stand there, so read that function in a review.
+**Your own check counts when its answer decides:** a function of your solution that returns a `bool`, gets the input, and stops the action when it says no, such as `if (!names.IsValid(name)) return Results.NotFound();`. The rule doesn't read that function, so a review must. Nothing else that receives the input is a check: a line in a log, a counter, an answer that nobody reads, a call after the read, or a function that throws. Each input in the path needs its own.
 
 ❌ Unvalidated route parameter joined to root directory:
 
@@ -332,7 +332,7 @@ public string CreateResetToken() => Convert.ToHexStringLower(RandomNumberGenerat
 
 **ID:** `CK0015` · **Severity:** 🟠 High
 
-Comparing API keys, passwords, password hashes, one-time codes, or HMAC digests with `==`, `string.Equals`, or `SequenceEqual` leaks prefix length via timing. Use `CryptographicOperations.FixedTimeEquals`. A comparison inside an EF Core query stays clean, because the database runs it. So does one with an error code, such as `PostgresErrorCodes.InvalidPassword`, and one with a constant that only spells its own name: `header == KnownHeaders.Authorization`, which is `"Authorization"`.
+Comparing API keys, passwords, password hashes, one-time codes, or HMAC digests with `==`, `string.Equals`, or `SequenceEqual` leaks prefix length via timing. Use `CryptographicOperations.FixedTimeEquals`. A comparison inside an EF Core query stays clean, because the database runs it. So does one with an error code, such as `PostgresErrorCodes.InvalidPassword`, and one with a constant that holds a word of HTTP: `"Authorization"`, `"Bearer"` or `"Cookie"`. Any other constant can be a real value, so `password == DefaultPassword` is reported, even when it is `"Password"`.
 
 ❌ Non-constant-time comparison of an API key:
 
@@ -380,7 +380,7 @@ using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(5));
 await client.GetStreamAsync(url, limit.Token);
 ```
 
-The token of a caller, of a field or of a linked source without `CancelAfter` shows no limit, so the client is reported.
+The token of a caller, of a field or of a linked source without `CancelAfter` shows no limit, so the client is reported. So does a limit that comes after the request, one that only a branch or a `catch` sets, and one that `CancelAfter(Timeout.InfiniteTimeSpan)` lifts again. Each call of the client counts as a request, also `GetFromJsonAsAsyncEnumerable`.
 
 ❌ `HttpClient` with infinite timeout:
 
@@ -418,7 +418,7 @@ var read = gz.Read(buffer, 0, buffer.Length);
 
 **ID:** `CK0019` · **Severity:** 🔴 Critical
 
-Returning bare secrets as plain text responses (`Results.Text(apiKey)`, `response.WriteAsync(apiKey)`) or serializing DTOs/dictionaries with unignored `Password` or `PasswordHash` properties exposes credentials to clients.
+Returning bare secrets as plain text responses (`Results.Text(apiKey)`, `response.WriteAsync(apiKey)`) or serializing DTOs/dictionaries with unignored `Password` or `PasswordHash` properties exposes credentials to clients. One name stays clean: `token` in a `foreach`, which is often a piece of text, as in an answer that streams word by word. `foreach (var apiKey in apiKeys)` is reported.
 
 ❌ Returning user model containing password hash:
 
@@ -542,7 +542,7 @@ await ctx.WebSockets.AcceptWebSocketAsync();
 
 **ID:** `CK0025` · **Severity:** 🟠 High
 
-Hardcoded `http://` or `ws://` URLs to remote hosts transmit credentials and data in cleartext. Use `https://` or `wss://` (loopback `localhost`/`127.0.0.1` and `.svc.cluster.local` are allowed, and so is `.onion`, because Tor encrypts the whole way). An address that only goes to an assertion, `proxy.IsBypassed(...)` or `credentials.GetCredential(...)` stays clean, because nothing is sent to it.
+Hardcoded `http://` or `ws://` URLs to remote hosts transmit credentials and data in cleartext. Use `https://` or `wss://` (loopback `localhost`/`127.0.0.1` and `.svc.cluster.local` are allowed, and so is `.onion`, because Tor encrypts the whole way). The names `.test`, `.example` and `.invalid` are allowed too, because [no public server can have them](https://www.rfc-editor.org/rfc/rfc6761#section-6); `example.com` is a real host and is reported. An address that only goes to an assertion, `proxy.IsBypassed(...)` or `credentials.GetCredential(...)` stays clean, because nothing is sent to it.
 
 ❌ Hardcoded cleartext `http://` call to external host:
 
@@ -601,7 +601,7 @@ requests.Add(1, new KeyValuePair<string, object?>("route", "/orders/{id}"));
 
 Empty test methods, constant-vs-constant assertions, and tests that execute code without asserting anything always pass and mask regressions.
 
-- **Without an assertion, one kind of test is clean:** it ends in a call that has no answer to check, such as `cache.Dispose();` or `await queue.StopAsync();`, so it fails when that call throws. It is reported all the same when it waits with `Task.Delay`, catches an error, or sets up a substitute, because then a check is missing.
+- **Without an assertion, one kind of test is clean:** it ends in a call that has no answer to check, such as `cache.Dispose();` or `await queue.StopAsync();`, so it fails when that call throws. That call must be code of your solution: the last line of a library, such as `driver.Quit()` or `Log.Information(...)`, and a helper of the tests, such as `await ResetAsync()` of a base class, test nothing. It is reported all the same when it waits with `Task.Delay`, catches an error, uses a substitute such as `new Mock<IRepo>()`, or keeps an answer that nobody reads, such as `var got = cache.Get("a");`, because then a check is missing.
 - **A test that returns a value** is clean in NUnit when it has an `ExpectedResult` or a `TestCaseSource`, because NUnit compares the two. So is a `[Property]` of FsCheck that returns its condition, because [FsCheck checks it](https://fscheck.github.io/FsCheck/RunningTests.html).
 - **`Assert.Ignore`, `Assert.Inconclusive`, `Assert.Pass` and `Assert.Warn`** check nothing.
 
@@ -625,7 +625,7 @@ public void AddsOrder() => Assert.Equal(1, Orders.Add("book"));
 
 Fixed `Thread.Sleep`, `Task.Delay`, or `PeriodicTimer` waits in tests flake under CI load and slow down feedback loops. Use `FakeTimeProvider` (`TimeProvider`) or poll an explicit completion condition.
 
-Stays clean: the pause inside a loop that asks again each time, such as `while (!work.IsCompleted)`, and a limit beside the work in `Task.WhenAny`. A loop that compares a number or a time, such as `while (turns < 5)`, only counts or reads the clock, and is reported.
+Stays clean: the pause inside a loop that asks again each time, such as `while (!work.IsCompleted)`, and a limit beside the work in `Task.WhenAny`. A loop that compares a number or a time, such as `while (turns < 5)`, only counts or reads the clock, and is reported. So does `while (!limit.IsCancellationRequested)` with a `new CancellationTokenSource(2000)` that only time cancels.
 
 Reported although nothing better exists: a wait for a clock that the test can't move, such as the second that a backup needs for a new timestamp, and `Task.Delay(Timeout.Infinite, token)`, because the token can end by time.
 

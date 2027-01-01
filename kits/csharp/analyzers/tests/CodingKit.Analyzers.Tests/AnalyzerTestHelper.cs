@@ -143,13 +143,30 @@ internal static class AnalyzerTestHelper
         return run.AnalyzerTelemetryInfo[rule].ExecutionTime;
     }
 
-    private static CSharpCompilation Compile(string source)
+    /// <summary>
+    /// Runs one rule on a project that references other assemblies. The path says what each one is: the build gives a
+    /// project of the solution as a file in its <c>obj</c> or <c>bin</c> folder, and a package as one in the folder of all packages.
+    /// </summary>
+    public static async Task<string[]> RunBesideAsync(DiagnosticAnalyzer rule, string source, params (string Path, string Source)[] libraries)
+    {
+        var references = Array.ConvertAll(libraries, static library =>
+        {
+            using var image = new MemoryStream();
+            var built = Compile(library.Source).WithAssemblyName(Path.GetFileNameWithoutExtension(library.Path.Split('/', '\\')[^1])).Emit(image);
+            Assert.True(built.Success);
+            return (MetadataReference)AssemblyMetadata.CreateFromImage(image.ToArray()).GetReference(filePath: library.Path);
+        });
+        var found = await Compile(source, references).WithAnalyzers([rule]).GetAnalyzerDiagnosticsAsync();
+        return [.. found.Select(static diagnostic => diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)).Order(StringComparer.Ordinal)];
+    }
+
+    private static CSharpCompilation Compile(string source, params MetadataReference[] others)
     {
         var parse = new CSharpParseOptions(LanguageVersion.Latest);
         var compilation = CSharpCompilation.Create(
             "RuleTest",
             Array.ConvertAll([source, GlobalUsings, UnreferencedPackages], text => CSharpSyntaxTree.ParseText(text, parse)),
-            References.Value,
+            [.. References.Value, .. others],
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         Assert.Empty(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error));
         return compilation;
@@ -159,12 +176,13 @@ internal static class AnalyzerTestHelper
 
     public static DiagnosticResult Warning(string id) => new(id, DiagnosticSeverity.Warning);
 
-    // The host lists every assembly of the framework and of the referenced packages.
+    // The host lists every assembly of the framework and of the referenced packages. The test's own build copied them to
+    // its `bin` folder, where a real build finds only projects, so each gets the path of a package.
     private static MetadataReference[] LoadReferences()
     {
         var assemblies = (string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!;
         return Array.ConvertAll(
             Array.FindAll(assemblies.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries), static path => !Path.GetFileName(path).StartsWith("CodingKit.", StringComparison.Ordinal)),
-            static path => (MetadataReference)MetadataReference.CreateFromFile(path));
+            static path => (MetadataReference)AssemblyMetadata.CreateFromFile(path).GetReference(filePath: "/packages/" + Path.GetFileName(path)));
     }
 }
