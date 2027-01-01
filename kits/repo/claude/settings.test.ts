@@ -252,8 +252,37 @@ describe("Claude Code settings template", () => {
           "git clean -fdx",
           "git stash drop",
         ])
-        .concat(["git stash clear", "pkill node", "killall node", "gh pr merge 12 --admin", "npm publish"]);
+        .concat(["git stash clear", "pkill node", "killall node", "gh pr merge 12 --admin", "npm publish"])
+        .concat(["create", "new", "upload", "edit", "delete-asset"].map((action) => `gh release ${action} v1.0.0`))
+        .concat([
+          "gh release -R o/r create v1.0.0",
+          "gh workflow run publish.yml",
+          "gh workflow -R o/r run publish.yml",
+        ])
+        .concat(["twine upload dist/a.whl", "dotnet nuget push a.nupkg", "nuget push a.nupkg"]);
       expect(plain.filter((command) => ruled(settings, command) !== "deny")).toStrictEqual([]);
+    });
+
+    // `bypassPermissions` promises a question for a rule, and not for a hook:
+    // https://code.claude.com/docs/en/permission-modes ("Skip all checks with bypassPermissions mode").
+    it("asks by a rule too before it deletes a branch or a worktree", () => {
+      const asked = [
+        "-D old",
+        "-q -D old",
+        "-df old",
+        "-fd old",
+        "-rD origin/old",
+        "-d -f old",
+        "-f -d old",
+        "-d old -f",
+      ]
+        .concat(["-d --force old", "-d old --force", "-f --delete old", "--delete -f old", "--delete old -f"])
+        .concat(["--delete --force old", "--force --delete old"])
+        .map((rest) => `git branch ${rest}`)
+        .concat(
+          ["--force ../old", "-f ../old", "../old --force", "../old -f"].map((rest) => `git worktree remove ${rest}`),
+        );
+      expect(asked.filter((command) => ruled(settings, command) !== "ask")).toStrictEqual([]);
     });
   });
 
@@ -339,6 +368,18 @@ describe("Claude Code settings template", () => {
       { status: 2, said },
     ]);
   });
+
+  // No command names so many programs. A hook that reads the rest again for each one takes minutes here.
+  it.concurrent.each(["git a ", "npm ", "sh ", "kill 5 ", "sudo find "])(
+    "answers a command of 1 MB of %j in time",
+    async (word) => {
+      const input = bashCall(`${word.repeat(Math.ceil(1_000_000 / word.length))}; git restore a.ts`);
+      await expect(Promise.all(bashHooks(template).map(async (hook) => runHookOn(hook, input)))).resolves.toMatchObject(
+        [{ status: 2 }],
+      );
+    },
+    20_000,
+  );
 
   // Claude Code starts the hook and then writes to it, so the hook can read before the command is there.
   it("waits for a command that comes late and in parts", async () => {

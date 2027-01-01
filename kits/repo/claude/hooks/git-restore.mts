@@ -5,7 +5,7 @@
  * - what throws work away: `git reset --hard` and `--merge`, `git clean -f`, `git rm -f`, `git stash drop` and `clear`, a forced
  *   `git switch`, and a `git restore` or `git checkout` that writes over files;
  * - a package published to a registry, and a release or a workflow run made with `gh`;
- * - broad process kills: `pkill`, `killall`, `kill -1` and `kill 0`.
+ * - broad process kills: `pkill`, `killall`, `kill $(pgrep …)`, `kill -1` and `kill 0`.
  *
  * It asks before `git branch -D` and `git worktree remove --force`.
  *
@@ -21,7 +21,7 @@
  * they pick a side of a merge, rebase or cherry-pick, and both sides are in a commit. Each file must be named. Once it is
  * edited, or when `git checkout -m` or `git stash pop` made the conflict, the file holds work that no commit has.
  *
- * It reads the command as typed, and the code in `sh -c "…"`, `eval "…"` and `bash <<'EOF'` too. It can't see a command that
+ * It reads the command as typed, and the code in `sh -c "…"`, `eval`, `trap` and `bash <<'EOF'` too. It can't see a command that
  * comes out of a variable (`$g restore a.ts`), a pipe (`echo "…" | sh`), an alias of the shell or of git, or a script. What
  * `git checkout "$name"` or `xargs git checkout` gets could be a branch as well, so those pass, and `xargs git checkout --`
  * doesn't.
@@ -319,6 +319,8 @@ type Context = {
   readonly made: Map<string, "branch" | "tag">;
   /** Whether it runs on another machine, or in a container with processes of its own. */
   readonly isElsewhere: boolean;
+  /** The words of the command that ended right before this one: what `$(…)` or `| xargs` gives it. */
+  before: readonly string[];
   /** Git's aliases from `git -c alias.<name>=<value>`. */
   readonly aliases: ReadonlyMap<string, string>;
   readonly depth: number;
@@ -840,22 +842,31 @@ function isBroadKill(args: readonly string[], getsMore: boolean): boolean {
   return args.slice(at).some((process) => process === "-1" || process === "0");
 }
 
-/** The programs that upload a package, the word that makes them, and their options in front of it that have a value. */
-const PUBLISHERS: ReadonlyMap<string, readonly [action: string, takes: ReadonlySet<string>]> = new Map(
-  (
-    [
-      ["bun", "publish", "--cwd --filter -F"],
-      ["cargo", "publish", "--color --config --manifest-path -C -Z"],
-      ["changeset", "publish", "--cwd"],
-      ["npm", "publish", "--loglevel --prefix --registry --userconfig --workspace -C -w"],
-      ["nuget", "push", ""],
-      ["pnpm", "publish", "--dir --filter --filter-prod --loglevel --reporter --workspace-concurrency -C -F"],
-      ["twine", "upload", ""],
-      ["uv", "publish", "--cache-dir --color --config-file --directory --project"],
-      ["yarn", "publish", "--cwd"],
-    ] as const
-  ).map(([program, action, takes]) => [program, [action, new Set(takes.split(" "))]]),
+/** Programs that publish a package with the word `publish`, and those that start one: `pnpm exec lerna publish`. */
+const PACKAGE_TOOLS = new Set(
+  "bun bunx cargo changeset corepack deno flit hatch jsr lerna npm npx nx ovsx pnpm pnpx poetry uv uvx vsce yarn".split(
+    " ",
+  ),
 );
+/**
+ * Words that have names or text behind them, so a `publish` there is no order: `pnpm test publish`, `cargo add publish`.
+ * `dotnet publish` only builds.
+ */
+const TAKES_NAMES = new Set(
+  "add audit ava bench cypress docs dotnet explain help i info init install jest link list ls mocha nextest outdated playwright pytest remove repo rm search show t test uninstall up update upgrade view vitest why".split(
+    " ",
+  ),
+);
+/** They have no `--dry-run`, and one that ignores it would publish. */
+const NO_DRY_RUN_RE = /^(?:@changesets\/cli|changeset|lerna|(?:@vscode\/)?vsce)(?:@|$)/;
+/** Options whose value is a name of any kind, also that of a program: `pnpm --filter test publish`, `sudo -u git`. */
+const NAME_OPTION_RE =
+  /^(?:-[uUgCF]|--(?:access|bin|chdir|cwd|dir|directory|filter|group|name|otp|package|prefix|project|registry|tag|user|workdir|workspace))$/;
+/** The programs that upload a package with a word of their own. */
+const UPLOADS: ReadonlyMap<string, string> = new Map([
+  ["nuget", "push"],
+  ["twine", "upload"],
+]);
 
 const GH_SPEC: Spec = { takes: "R", longs: "repo hostname" };
 const GH_API_SPEC: Spec = {
@@ -870,22 +881,24 @@ function isReleaseEndpoint(raw: string): boolean {
     .replace(/[#?].*$/s, "")
     .replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
   const parts = path
-    .replace(/^https?:\/\/[^/]+/i, "")
+    .replace(/^https?:\/\/[^/]+(?:\/api\/v3(?=\/))?/i, "")
     .toLowerCase()
     .split("/")
     .filter(Boolean);
   const isOpen = (part: string | undefined): boolean => part?.includes("$") === true;
   if (isOpen(parts[0]) || (isOpen(path) && parts.includes(".."))) return true;
-  if (parts[0] !== "repos") return false;
   const holds = ([kind, next, ...more]: readonly string[]): boolean =>
     isOpen(kind) ||
     (kind === "git" && (next === "refs" || isOpen(next))) ||
     (kind === "releases" && next !== "generate-notes") ||
     kind === "dispatches" ||
     (kind === "actions" && more.at(-1) === "dispatches");
-  // `$REPO` is the name alone, or the owner and the name.
-  const isBoth = isOpen(parts[1]) && (!isOpen(parts[2]) || parts.length === 3);
-  return holds(parts.slice(3)) || (isBoth && holds(parts.slice(2)));
+  if (parts[0] === "repositories") return holds(parts.slice(2));
+  if (parts[0] !== "repos") return false;
+  const [owner, name, ...rest] = parts.slice(1);
+  if (!isOpen(owner) || (isOpen(name) && rest.length > 0)) return holds(rest);
+  // `$REPO` is the owner and the name, or the owner alone. What stands behind a word such as `issues` is its number.
+  return holds([name ?? "", ...rest]) || (!isOpen(rest[0]) && holds(rest));
 }
 
 function lossOfGh(args: readonly string[]): Loss | undefined {
@@ -915,18 +928,59 @@ function lossOfGh(args: readonly string[]): Loss | undefined {
     : ask("gh pr merge changes the main branch: a person decides when.");
 }
 
-/** Whether a program puts a package in a registry. */
-function publishes(args: readonly string[], action: string, takes: ReadonlySet<string>): boolean {
-  let at = afterOptions(args, 0, takes);
-  // The toolchain of `cargo +nightly publish`, and `pnpm recursive publish`.
-  while (/^\+|^recursive$/.test(args[at] ?? "")) at = afterOptions(args, at + 1, takes);
-  return args[at] === action && !args.some((arg) => /^(?:--dry-run|--help|-h)$/.test(arg));
+/** Whether `--dry-run` is on: npm and pnpm also read `--dry-run false`. The last one counts. */
+function isDryRun(args: readonly string[]): boolean {
+  const last = args.findLastIndex((arg) => /^--(?:no-)?dry-run(?:=|$)/.test(arg));
+  return last !== -1 && !/^--no-|=false$/.test(args[last] ?? "") && args[last + 1] !== "false";
+}
+
+/**
+ * Whether a program puts a package in a registry. Any tool can stand between a package manager and `publish`, and nobody
+ * can list those. So the word counts, unless one before it takes names, or it goes to a program of the repository's own.
+ */
+function publishes(program: string, args: readonly string[]): boolean {
+  if (UPLOADS.has(program)) return args.find((arg) => !arg.startsWith("-")) === UPLOADS.get(program);
+  if (!args.includes("publish")) return false;
+  const tools = [program];
+  for (let at = 0; at < args.length; at += 1) {
+    const arg = args[at] ?? "";
+    if (arg === "publish") {
+      const end = args.indexOf("--", at);
+      const isDry = isDryRun(end === -1 ? args : args.slice(0, end));
+      return !isDry || tools.some((tool) => NO_DRY_RUN_RE.test(tool));
+    }
+    // `npm run build -- publish`, and not `npm exec -- lerna publish`.
+    if (arg === "--" && !/^(?:exec|dlx|x)$/.test(tools.at(-1) ?? "") && tools.length > 1) return false;
+    if (NAME_OPTION_RE.test(arg) || arg === "-p" || arg === "workspace") at += 1;
+    if (arg.startsWith("-")) continue;
+    // `vitest@4` is `vitest`.
+    if (TAKES_NAMES.has(programOf(arg).replace(/(?<=.)@.*$/, "")) || /\.(?:[cm]?[jt]sx?|py)$/.test(arg)) return false;
+    tools.push(arg);
+  }
+  return false;
 }
 
 const KILLERS = new Set(["kill", "killall", "pkill"]);
 
-function lossOfKill(program: string, args: readonly string[], getsMore: boolean): Loss | undefined {
-  if (program === "kill") {
+/** Whether `kill` gets every process with a name: `kill $(pgrep node)`, and not `kill -0 …` or the children of one. */
+function killsByName(
+  args: readonly string[],
+  getsMore: boolean,
+  [finder = "", ...options]: readonly string[],
+): boolean {
+  if (!/^(?:pgrep|pidof)$/.test(programOf(finder)) || options.some((option) => /^-\w*P|^--parent/.test(option))) {
+    return false;
+  }
+  return args[0] !== "-0" && (getsMore || args.includes("$"));
+}
+
+function lossOfKill(
+  program: string,
+  args: readonly string[],
+  getsMore: boolean,
+  before: readonly string[],
+): Loss | undefined {
+  if (program === "kill" && !killsByName(args, getsMore, before)) {
     if (!isBroadKill(args, getsMore)) return undefined;
     return deny(
       'kill with -1 or 0 signals every process in the session or user account. Stop only a single PID you started with kill "$pid".',
@@ -935,13 +989,14 @@ function lossOfKill(program: string, args: readonly string[], getsMore: boolean)
   // With no name to look for it stops nothing: `ls /usr/bin/pkill`.
   if (!getsMore && args.length === 0) return undefined;
   return deny(
-    'pkill and killall can stop unrelated apps on this machine (editors, Docker, agents). Record the PID you started (pid=$!) and stop only that PID with kill "$pid".',
+    'pkill, killall and kill $(pgrep …) can stop unrelated apps on this machine (editors, Docker, agents). Record the PID you started (pid=$!) and stop only that PID with kill "$pid".',
   );
 }
 
-/** The code that `sh -c`, `eval` and `env -S` run. */
+/** The code that `sh -c`, `eval`, `env -S` and `trap` run. */
 function codeOf(program: string, args: readonly string[]): string | undefined {
   if (program === "eval") return args.join(" ");
+  if (program === "trap") return args.find((arg) => !arg.startsWith("-"));
   const option = program === "env" ? /^(?:-\w*S|--split-string)$/ : /^-[^-]*c/;
   const at = args.findIndex((arg) => option.test(arg));
   return at === -1 ? undefined : args.slice(at + 1).find((arg) => !/^[-+]/.test(arg));
@@ -951,17 +1006,38 @@ function codeOf(program: string, args: readonly string[]): string | undefined {
 const TEXT = new Set("ack ag awk echo egrep fgrep grep man printf rg sed type whereis which".split(" "));
 /** Programs that run their command on another machine, or in a container with processes of its own. */
 const ELSEWHERE_RE = /^(?:adb|docker(?:-compose)?|kubectl|nerdctl|podman|ssh)$/;
+const FIND_EXEC_RE = /^-(?:exec|ok)(?:dir)?$/;
 /** The option of `fd` that runs a command, also at the end of others. What follows `-e`, `-E`, `-t` and `-d` is text. */
 const FD_EXEC_RE = /^(?:--exec(?:-batch)?|-[HIuLpai0gs1lFqn]*[xX])$/;
 
+/** Whether a word stands where a program can: no `docs/man`, and no value as in `sudo -u man` and `--filter echo`. */
+function canBeProgram(words: readonly string[], at: number): boolean {
+  const word = words[at] ?? "";
+  return (!word.includes("/") || /(?:^|[/.])s?bin\/[^/]+$/.test(word)) && !NAME_OPTION_RE.test(words[at - 1] ?? "");
+}
+
 /** Where the text that starts at a word ends, when that word's program only reads text, or nothing. */
 function endOfText(words: readonly string[], at: number, program: string): number | undefined {
+  const runs = program === "find" ? FIND_EXEC_RE : /^fd(?:find)?$/.test(program) ? FD_EXEC_RE : undefined;
+  const isText = TEXT.has(program) || (program === "command" && /^-[vV]$/.test(words[at + 1] ?? ""));
+  if ((runs === undefined && !isText) || !canBeProgram(words, at)) return undefined;
   // `find . -exec echo {} \; -exec …` goes on.
-  if (TEXT.has(program) || (program === "command" && /^-[vV]$/.test(words[at + 1] ?? "")))
-    return words.indexOf(";", at);
-  if (program !== "fd" && program !== "fdfind") return undefined;
-  return words.findIndex((word, index) => index > at && FD_EXEC_RE.test(word));
+  return runs === undefined ? words.indexOf(";", at) : words.findIndex((word, index) => index > at && runs.test(word));
 }
+
+/** Far more programs than one command names. Each one can have to read all the words behind it. */
+const MAX_PROGRAMS = 50;
+const PROGRAMS = new Set([
+  "env",
+  "eval",
+  "gh",
+  "git",
+  "trap",
+  ...KILLERS,
+  ...PACKAGE_TOOLS,
+  ...SHELLS,
+  ...UPLOADS.keys(),
+]);
 
 /**
  * What the commands in these words do. It looks at each word that names a program, because the words before it can be any
@@ -970,31 +1046,41 @@ function endOfText(words: readonly string[], at: number, program: string): numbe
 function* lossesOfWords(words: readonly string[], context: Context): Generator<Loss> {
   let getsMore = false;
   let { isElsewhere } = context;
+  let programs = 0;
+  let codeAt = -1;
   for (let at = 0; at < words.length; at += 1) {
+    if (at === codeAt) continue;
     const program = programOf(words[at] ?? "");
     getsMore ||= program === "xargs";
     isElsewhere ||= ELSEWHERE_RE.test(program);
     const end = endOfText(words, at, program);
     if (end === -1) return;
-    if (end !== undefined) {
-      at = end;
-    } else if (program === "git") {
+    if (end !== undefined) at = end;
+    if (end !== undefined || !PROGRAMS.has(program)) continue;
+    programs += 1;
+    if (programs > MAX_PROGRAMS) throw new RangeError("it names too many programs");
+    if (program === "git") {
       at = (yield* lossesOfGit(words, at, getsMore, context)) - 1;
-    } else if (program === "gh") {
-      const loss = lossOfGh(words.slice(at + 1));
+      continue;
+    }
+    const args = argsAt(words, at);
+    if (program === "gh") {
+      const loss = lossOfGh(args);
       if (loss !== undefined) yield loss;
       return;
-    } else if (KILLERS.has(program)) {
-      const loss = isElsewhere ? undefined : lossOfKill(program, argsAt(words, at), getsMore);
+    }
+    if (KILLERS.has(program)) {
+      const loss = isElsewhere ? undefined : lossOfKill(program, args, getsMore, context.before);
       if (loss !== undefined) yield loss;
-    } else if (SHELLS.has(program) || program === "eval" || program === "env") {
-      const code = codeOf(program, argsAt(words, at));
-      if (code !== undefined) yield* lossesOfShell(code, { ...context, isElsewhere });
-    } else {
-      const [action, takes] = PUBLISHERS.get(program) ?? [];
-      if (action === undefined || takes === undefined || !publishes(argsAt(words, at), action, takes)) continue;
+    } else if (!PACKAGE_TOOLS.has(program) && !UPLOADS.has(program)) {
+      const code = codeOf(program, args);
+      if (code === undefined) continue;
+      yield* lossesOfShell(code, { ...context, isElsewhere });
+      // That code is no program itself: `trap 'ls /usr/bin/pkill' EXIT`. In `env -S git reset`, it is.
+      if (program !== "env") codeAt = words.indexOf(code, at);
+    } else if (!args.includes("--help") && !args.includes("-h") && publishes(program, args)) {
       yield deny(
-        `${program} ${action} gives a package to everyone, and it can't be taken back: leave it to the release workflow or a person. To look at it first, use --dry-run.`,
+        `${program} ${UPLOADS.get(program) ?? "publish"} gives a package to everyone, and it can't be taken back: leave it to the release workflow or a person. To look at it first, use --dry-run.`,
       );
     }
   }
@@ -1009,6 +1095,7 @@ function* lossesOfShell(command: string, from: Context): Generator<Loss> {
   const isThere = (step: string): boolean =>
     [...context.visited].some((folder) => realFolder(folder, [step]) !== undefined);
   for (const words of commandsOf(command)) {
+    if (words.length === 0) continue;
     const target = cdTarget(words);
     context.isLost ||= words.some((word) => word === "pushd" || word === "popd" || word.startsWith("GIT_"));
     if (target !== undefined) {
@@ -1018,6 +1105,7 @@ function* lossesOfShell(command: string, from: Context): Generator<Loss> {
       for (const folder of next) if (folder !== undefined && existsSync(folder)) context.visited.add(folder);
     }
     yield* lossesOfWords(words, context);
+    context.before = words;
   }
 }
 
@@ -1030,6 +1118,7 @@ export function judge(command: string, cwd: string): Loss | undefined {
     isLost: false,
     isElsewhere: false,
     made: new Map(),
+    before: [],
     aliases: new Map(),
     depth: 0,
   };

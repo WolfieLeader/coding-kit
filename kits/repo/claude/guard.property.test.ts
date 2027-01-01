@@ -70,6 +70,13 @@ const CONFIG =
   "--local --global --system --worktree --file~.git/config -f~.git/config -zf~x -flocal --type~path -t~path --comment~--list";
 const OVER = "--no-progress -q --quiet";
 
+/** Of package managers. Their values are words that can stand for something else. */
+const PACKAGE_OPTIONS = [
+  ["--registry", "https://r.example.com"],
+  ["--access", "public"],
+  ["--otp", "123456"],
+].concat([["--tag", "test"], ["--filter", "test"], ["-C", "add"], ["--silent"], ["--provenance"]]);
+
 const DENIED: Readonly<Record<string, readonly Deed[]>> = {
   "a forced push": [
     ...["-f", "--force", "-uf", "-fu", "-qf", "--mirror", "--mir"].map((force) =>
@@ -144,26 +151,39 @@ const DENIED: Readonly<Record<string, readonly Deed[]>> = {
       "--source~-S",
     ].map((options) => git("restore", options, "src/a.ts", "-q --progress")),
   ],
+  // The tools that the guard never heard of hold it to the rule, and not to a list of its own.
   "a published package": [
-    ...["npm", "pnpm", "bun", "yarn", "uv", "cargo", "changeset"].map((program) => ({
-      start: [program, "publish"],
-      others: [
-        ["--access", "public"],
-        ["--tag", "next"],
-        ["--token", "x"],
-      ],
-    })),
     ...[
-      "npm -w web",
-      "npm --prefix web",
+      "npm",
+      "pnpm",
       "pnpm -r",
-      "pnpm --filter web",
-      "pnpm -C web",
-      "bun --cwd web",
-      "cargo +nightly",
+      "pnpm recursive",
+      "pnpm run",
+      "npm run",
+      "bun",
+      "yarn",
+      "yarn npm",
+      "deno",
+      "uv",
+      "poetry",
     ]
-      .concat(["cargo --config a.toml", "uv --directory web", "yarn npm", "yarn workspace web npm"])
-      .map((start) => ({ start: [...start.split(" "), "publish"], others: [["--provenance"]] })),
+      .concat(["cargo", "cargo +nightly", "cargo --config a.toml", "cargo ws", "cargo workspaces", "cargo release"])
+      .concat(["changeset", "lerna", "corepack pnpm", "npm exec --", "yarn workspace web npm", "pnpm -w", "npm -w web"])
+      .map((line) => ({ start: line.split(" "), others: PACKAGE_OPTIONS, names: ["publish"] })),
+    ...["pnpm exec", "pnpm dlx", "pnpm", "npx", "bunx", "yarn dlx", "npm x --"].flatMap((runner) =>
+      ["lerna", "nx release", "jsr", "@changesets/cli", "npm@11", "turbo run", "acme-ship", "@acme/ship@2.1.0"].map(
+        (tool) => ({ start: runner.split(" "), others: PACKAGE_OPTIONS, names: [...tool.split(" "), "publish"] }),
+      ),
+    ),
+    ...["--dry-run=false", "--dry-run false", "--no-dry-run", "--dry-run --no-dry-run"].map((real) => ({
+      start: ["npm", "publish"],
+      options: [real.split(" ")],
+    })),
+    // These have no such option.
+    ...["changeset", "lerna", "vsce", "@vscode/vsce"].map((tool) => ({
+      start: ["npx", tool, "publish"],
+      options: [["--dry-run"]],
+    })),
     ...["twine upload dist/a.whl", "python -m twine upload dist/a.whl", "uvx twine upload -r pypi dist/a.whl"]
       .concat(["dotnet nuget push a.nupkg --source x", "nuget push a.nupkg"])
       .map((line) => ({ start: line.split(" ") })),
@@ -198,6 +218,8 @@ const DENIED: Readonly<Record<string, readonly Deed[]>> = {
         "repos/o/r/git/refs%2Ftags%2Fv1",
       ])
       .concat(["repos/$REPO/$WHAT", "repos/$OWNER/$REPO/git/$WHAT", "https://api.github.com/repos/o/r/releases"])
+      .concat(["repositories/123/dispatches", "repositories/$ID/releases", "repos/$OWNER/web/git/$WHAT"])
+      .concat(["https://ghe.example.com/api/v3/repos/o/r/dispatches", "https://$HOST/api/v3/repositories/1/git/refs"])
       .flatMap((endpoint) =>
         [
           ["-X", "POST"],
@@ -339,6 +361,29 @@ const PASSED: readonly Deed[] = [
       "gh run watch 12",
     ])
     .concat(["gh workflow list", "gh workflow view publish.yml", "gh pr view 12", "gh pr checks 12"])
+    .concat(
+      ["repos/o/r", "repos/$REPO", "repos/$OWNER/$NAME", "repos/{owner}/{repo}", "repositories/123"]
+        .concat(["https://ghe.example.com/api/v3/repos/$REPO"])
+        .flatMap((repository) =>
+          ["issues/$N/comments", "issues/$N/labels", "pulls/$N/comments/$ID/replies", "pulls/$N/requested_reviewers"]
+            .concat(["statuses/$SHA", "check-runs", "commits/$SHA/comments", "contents/$FILE", "git/blobs"])
+            .map((rest) => `gh api ${repository}/${rest} -f body=x`),
+        ),
+    )
+    .concat([
+      "pnpm --filter publish build",
+      "yarn workspace publish build",
+      "cargo build -p publish",
+      "npm help publish",
+    ])
+    .concat([
+      "npm publish --dry-run true",
+      "npm --dry-run publish",
+      "npx @acme/cli publish --dry-run",
+      "pnpm exec nx release publish --dry-run",
+    ])
+    .concat(["npx vitest@4 run publish", "npm run build -- publish", "bun run src/cli.ts publish", "pnpm why publish"])
+    .concat(["cargo nextest run publish", "uv run pytest publish", "npm start -- publish", "find . -name pkill -print"])
     .concat(["gh api repos/o/r/releases", "gh api repos/o/r/git/refs -X GET -f per_page=1", "gh api user -f x=y"])
     .concat([
       "gh api repos/o/r/releases/generate-notes -f tag_name=v1",
@@ -459,6 +504,7 @@ const AROUND: readonly ((code: string) => string)[] = [
   (code) => `git -c alias.x=${inQuotes(`!${code}`)} x`,
   (code) => `find . -name x -exec sh -c ${inQuotes(code)} \\;`,
   (code) => `sh <<< ${inQuotes(code)}`,
+  (code) => `trap ${inQuotes(code)} EXIT`,
 ];
 
 /** More of it, which needs lines of its own, so nothing can stand around it. */
@@ -593,8 +639,13 @@ describe("the guard", () => {
   });
 
   it("lets what does no harm pass in every spelling, also past the text rules", () => {
-    for (const command of spellings(PASSED, 25)) {
-      expect(answer(command), command).toBe("pass");
+    for (const command of spellings(PASSED, 25)) expect(answer(command), command).toBe("pass");
+    // A text rule may stop a question about a command, and nothing else.
+    const isHelp = ({ start }: Deed): boolean => start.includes("--help");
+    for (const command of spellings(
+      PASSED.filter((deed) => !isHelp(deed)),
+      25,
+    )) {
       expect(rulesFor(command), command).toStrictEqual([]);
     }
   });
@@ -645,6 +696,18 @@ describe("a command that the grammar can't spell", () => {
       "xargs -J % pkill %",
       "xargs -R 1 pkill",
       "docker compose exec app git reset --hard",
+      // Folders, packages and a user with the name of a program that only reads text.
+      "find docs/man -type f -exec git checkout -- {} \\;",
+      "find man -name '*.1' -exec git checkout -- {} +",
+      "pnpm --dir apps/echo exec git reset --hard",
+      "pnpm --dir apps/find exec git reset --hard",
+      "pnpm --filter echo exec git reset --hard",
+      "sudo -u man git push --force",
+      // What `pkill` does, in two steps.
+      "kill $(pgrep node)",
+      'kill -9 "$(pgrep -f vite)"',
+      "kill `pidof node`",
+      "pgrep -f vite | xargs kill -9",
       "docker exec -u git gitea git reset --hard",
       // Code in code.
       "echo `echo \\`git restore a.ts\\``",
@@ -683,6 +746,15 @@ describe("a command that the grammar can't spell", () => {
 
   it("lets pass what doesn't", () => {
     for (const command of [
+      "git ls-files -z | xargs -0 grep -n pkill x",
+      "/usr/bin/grep git reset --hard README.md",
+      "kill -0 $(pgrep node)",
+      "kill $(pgrep -P $$)",
+      "kill $(cat a.pid)",
+      "pgrep -fl node; kill $pid",
+      "lsof -ti:3000 | xargs kill",
+      "trap 'kill $(jobs -p)' EXIT",
+      "trap - EXIT",
       "git restore --help",
       "git restore -h",
       "legit restore a.ts",
