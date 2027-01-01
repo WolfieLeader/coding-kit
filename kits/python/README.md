@@ -19,7 +19,7 @@ ruff format --check .
 # 3. ty 1.5.0: the types
 ty check
 
-# 4. The kit's own rules (Opengrep 2.2.0)
+# 4. The kit's own rules (Opengrep 2.3.0)
 opengrep scan --config opengrep/request-input.yaml --enable-interfile --no-rewrite-rule-ids --error .
 
 # 5. The Python analyzers: 30 rules for what Ruff and ty accept (first: uv add --dev coding-kit)
@@ -103,7 +103,7 @@ The last two are bans of the `library` profile alone.
 
 ## Known limits
 
-- **Opengrep 2.2.0 doesn't read a t-string,** so a value inside one isn't followed. It reads the rest of the file, and calls the file "partially analyzed", as it does one with a `lazy import`, which its rules do follow.
+- **Opengrep 2.3.0 doesn't read a t-string,** so a value inside one isn't followed. It reads the rest of the file, and calls the file "partially analyzed", as it does one with a `lazy import`, which its rules do follow.
 - **The four rules that follow a value go by names where they can't see types:** a client is called `client`, `http` or `..._client`, where `redis_client`, `cache_client` and other stores are left alone, and a body model from another file ends in `In`, `Create`, `Update`, `Body`, `Request` or the like. What a lookup such as `repo.find(id)` gives back counts as yours, so an address that a user saved earlier isn't followed. RULES.md has the forms of [a shell command](RULES.md#python-command-injection) and [a TLS switch](RULES.md#python-tls-verify-off) that no rule sees.
 - **`python-sql-injection` leaves migrations alone,** and a parameter that is called `where`, `query` or `..._sql`: whoever builds that text is reported instead.
 - **ty needs the packages.** Without `uv sync` it reports each import. It reports an argument that Pydantic drops only when Pydantic is installed.

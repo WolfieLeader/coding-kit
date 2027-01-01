@@ -34,6 +34,8 @@
 # none). lychee 0.25.0 has no musl builds; its glibc ones need glibc 2.39, which Ubuntu 24.04 has.
 # The hadolint rows were moved to 2.20.0 on 2027-01-01: each sha256 was computed from the download, and matches
 # GitHub's digest for the asset and the publisher's checksums.sha256.
+# The opengrep rows were moved to 2.3.0 on 2027-01-01, as were the builds in macos.sh: each sha256 was computed from
+# the download, and matches GitHub's digest for the asset.
 go	go1.27.5	amd64	https://go.dev/dl/go1.27.5.linux-amd64.tar.gz	174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91	go
 go	go1.27.5	arm64	https://go.dev/dl/go1.27.5.linux-arm64.tar.gz	6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb	go
 ripgrep	16.0.0	amd64	https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz	54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0	ripgrep-16.0.0-x86_64-unknown-linux-musl/rg
@@ -82,8 +84,8 @@ squawk	v2.77.0	amd64	https://github.com/sbdchd/squawk/releases/download/v2.77.0/
 squawk	v2.77.0	arm64	https://github.com/sbdchd/squawk/releases/download/v2.77.0/squawk-linux-musl-arm64	8b007bdb7848921630d1da85e67bf7d091f4da6262d73f46abcdacbf31c3c5e0	
 osv-scanner	v2.8.1	amd64	https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64	57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f	
 osv-scanner	v2.8.1	arm64	https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_arm64	883a9bd165b837e92a745ec87d7a307d663420009f553d1a78415a399a7d63fc	
-opengrep	v2.2.0	amd64	https://github.com/opengrep/opengrep/releases/download/v2.2.0/opengrep_linux_x86	c5c4eaa125fb86348107e90faedee4fb8dfcd69b02eede3d035a7dd798e73a74	
-opengrep	v2.2.0	arm64	https://github.com/opengrep/opengrep/releases/download/v2.2.0/opengrep_linux_aarch64	135a399a546e555f386dec49fd66ccd4a569245d0e304b0109974c98d97470ca	
+opengrep	v2.3.0	amd64	https://github.com/opengrep/opengrep/releases/download/v2.3.0/opengrep_linux_x86	d4bbf1f13eb9d56aca7b4d61a1976fa81008bfe948745852c9d42f93053e9f07	
+opengrep	v2.3.0	arm64	https://github.com/opengrep/opengrep/releases/download/v2.3.0/opengrep_linux_aarch64	421c14870117f5d49d39ff9b0b1104a66b43ab377b7f6e314ad39271fd1d48cd	
 scc	v4.1.0	amd64	https://github.com/boyter/scc/releases/download/v4.1.0/scc_Linux_x86_64.tar.gz	c7328436d3027f4357d3d7853f7dc3ac2bbcb4ca08f1adad91a27c593884079b	scc
 scc	v4.1.0	arm64	https://github.com/boyter/scc/releases/download/v4.1.0/scc_Linux_arm64.tar.gz	6e0d2a1f8d3540ba7df185477dec40bb7340f1b214bfd303147de5cad2bd7b8b	scc
 helm	v4.3.3	amd64	https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz	6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656	linux-amd64/helm
