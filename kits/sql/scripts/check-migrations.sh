@@ -765,19 +765,33 @@ statements() {
 		function event(what, table) {
 			printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", file, drizzle, line, what, table, began, ended >>events
 		}
+		# undo forgets what was made after the first `from` things: a ROLLBACK takes it back.
+		function undo(from, name) {
+			for (name in scratch) if (scratch[name] > from) delete scratch[name]
+			for (name in new) if (new[name] > from) {
+				event("unmade", name)
+				delete new[name]
+			}
+		}
 		# leave ends each nested construct that a node this deep is not in.
 		function leave(deep, k, safe) {
 			if (name_depth && deep <= name_depth) {
 				name_depth = 0
 				if (!named) altered = name
 				if (makes && maybe) perhaps[name] = 1
-				if (makes && temporary) {
+				if (makes && (temporary || name ~ /^pg_temp\./)) {
+					temporary = 1
 					sub(/^pg_temp\./, "", name)
-					scratch[name] = 1
+					# An IF in a DO block can skip it, and then the name is the one of the real table.
+					if (!(began in in_do)) scratch[name] = ++things
+					temporary_name = name
 				}
 				# As PostgreSQL finds it: a temporary table hides the one in public.
 				if (!index(name, ".")) name = (temporary || (!makes && name in scratch) ? "pg_temp." : "public.") name
-				if (makes && !maybe) event("made", name)
+				if (makes && !maybe) {
+					event("made", name)
+					new[name] = ++things
+				}
 				if (!makes || kind == "CREATE_VIEW") table[++named] = name
 			}
 			if (opt_depth && deep <= opt_depth) {
@@ -830,8 +844,22 @@ statements() {
 			}
 			for (k = 1; k <= named; k++) {
 				if (table[k] !~ /^pg_temp\./) filled = 1
-				else if (kind == "DROP_TABLE") delete scratch[substr(table[k], 9)]
+				else if (kind ~ /^DROP_(TABLE|VIEW)$/) delete scratch[substr(table[k], 9)]
 			}
+			if (fleeting) brief[temporary_name] = 1
+			if (renamed != "" && table[1] ~ /^pg_temp\./) {
+				name = substr(table[1], 9)
+				delete scratch[name]
+				if (!maybe) scratch[renamed] = ++things
+				if (name in brief) brief[renamed] = 1
+			}
+			# Of two savepoints with one name, the first: a RELEASE can take the second away.
+			if (kind == "SAVEPOINT_CREATE" && !(savepoint in mark)) mark[savepoint] = things + 0
+			if (kind == "RELEASE_SAVEPOINT") delete mark[savepoint]
+			if (kind == "ROLLBACK_TO_SAVEPOINT") undo(mark[savepoint] + 0)
+			if (kind == "ROLLBACK_TRANSACTION") undo(0)
+			if (kind == "COMMIT_TRANSACTION") for (k in brief) delete scratch[k]
+			if (kind == "DISCARD") split("", scratch)
 			if (!notx) {
 				if (kind ~ /^(COMMIT|ROLLBACK)_TRANSACTION$/) {
 					split("", added)
@@ -901,7 +929,8 @@ statements() {
 			always = reads = restrictive = 0
 			everyone = 1 # A policy with no TO is for PUBLIC.
 			concurrent = whole = full = setexpression = has_target = discard_all = 0
-			named = alters = scans = validates = attaches = temporary = replaces = 0
+			named = alters = scans = validates = attaches = temporary = replaces = fleeting = 0
+			renamed = ""
 			maybe = began in in_do
 			alter_invoker = previous = parameter = ""
 			if (kind == "CREATE_VIEW") {
@@ -970,7 +999,7 @@ statements() {
 				reidx_val_tokens = 0
 			}
 			if (kind == "ALTER_TABLE" && $1 ~ /^ENFORCED@/ && up[RLENGTH - 2] == "ALTER_CONSTRAINT") enforced = 1
-			if ($1 ~ /^((TABLE|RELATION)_NAME_REF|TABLE_NAME|(VIEW|SEQUENCE|INDEX)(_REF)?)@/ && up[RLENGTH - 2] ~ /^((CREATE|ALTER)_(VIEW|SEQUENCE)|CREATE_TABLE(_AS)?|DROP_TABLE|(TABLE_)?RELATION_NAME|ON_(TABLE|RELATION)|REINDEX_TARGET_(TABLE|INDEX)|REFERENCES_CONSTRAINT|FOREIGN_KEY_CONSTRAINT|PARTITION_OF|ATTACH_PARTITION)$/) {
+			if ($1 ~ /^((TABLE|RELATION)_NAME_REF|TABLE_NAME|(VIEW|SEQUENCE|INDEX)(_REF)?)@/ && up[RLENGTH - 2] ~ /^((CREATE|ALTER)_(VIEW|SEQUENCE)|CREATE_TABLE(_AS)?|INTO_CLAUSE|DROP_(TABLE|VIEW)|(TABLE_)?RELATION_NAME|ON_(TABLE|RELATION)|REINDEX_TARGET_(TABLE|INDEX)|REFERENCES_CONSTRAINT|FOREIGN_KEY_CONSTRAINT|PARTITION_OF|ATTACH_PARTITION)$/) {
 				name_depth = RLENGTH
 				name = ""
 				makes = $1 ~ /^(TABLE_NAME|VIEW|SEQUENCE)@/
@@ -986,7 +1015,8 @@ statements() {
 		/^    ADD_CONSTRAINT@/ { constraint = "" }
 		$1 ~ /^NOT_VALID@/ && !(altered in perhaps) { added[altered, constraint] = 1 }
 		/^    ATTACH_PARTITION@/ { attaches = 1 }
-		/^    TEMP@/ { temporary = 1 }
+		/^    TEMP@/ || (/^      TEMP@/ && up[4] == "INTO_CLAUSE") { temporary = 1 }
+		/^      DROP@/ && up[4] == "ON_COMMIT" { fleeting = 1 }
 		/^    (IF_NOT_EXISTS|OR_REPLACE)@/ { maybe = 1 }
 		/^    OR_REPLACE@/ { replaces = 1 }
 		$1 ~ /^SECURITY_DEFINER_FUNC_OPTION@/ { definer = 1 }
@@ -1017,6 +1047,8 @@ statements() {
 		name_depth { name = name ident() }
 		up[4] == "ADD_CONSTRAINT" && up[RLENGTH - 2] == "CONSTRAINT_NAME" { constraint = ident() }
 		up[4] == "VALIDATE_CONSTRAINT" && up[RLENGTH - 6] == "CONSTRAINT_NAME_REF" && !((altered, ident()) in added) { validates = 1 }
+		token[1] == "IDENT" && up[4] == "TABLE_RENAME_TO" { renamed = ident() }
+		token[1] == "IDENT" && kind ~ /SAVEPOINT/ { savepoint = ident() }
 		token[1] == "IDENT" {
 			if (up[RLENGTH - 6] == "CONFIG_PARAMETER_REF") {
 				# The end of a dotted name, app.search_path, is a setting of an application.
@@ -1780,6 +1812,7 @@ held() {
 			deploy = !folds && $1 in pending ? folder : $1
 		}
 		$4 == "made" { made[deploy, $5] = 1 }
+		$4 == "unmade" { delete made[deploy, $5] }
 		$4 == "scan" && $5 !~ /^pg_temp\./ { found(!((deploy, $5) in made), "locks-whole-table", m_scan) }
 		$1 in outside { next }
 		$4 == "begin" { delete ended[run] }

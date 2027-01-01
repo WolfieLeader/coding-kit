@@ -337,7 +337,7 @@ GRANT SELECT ON users TO app_user;
 
 ## truncate
 
-`TRUNCATE` asks no row-level security policy, runs no `DELETE` trigger, and locks the table until the migration ends. With `CASCADE`, squawk's `ban-truncate-cascade` reports it. A temporary table that the same file makes passes.
+`TRUNCATE` asks no row-level security policy, runs no `DELETE` trigger, and locks the table until the migration ends. With `CASCADE`, squawk's `ban-truncate-cascade` reports it. A temporary table that the same file makes passes, as long as it is there: after a `ROLLBACK`, a `DISCARD`, or the `COMMIT` of an `ON COMMIT DROP`, the same name is the real table again. So it is after a `DO` block that may have made one, unless you write `pg_temp.` before the name.
 
 ❌ The audit trigger on `drafts` never hears about it:
 
@@ -408,7 +408,7 @@ CREATE POLICY every_product ON products FOR SELECT USING (true);
 
 `LOCK TABLE` stops every reader and writer until the migration ends. In `SHARE`, `SHARE ROW EXCLUSIVE` or `EXCLUSIVE` mode it stops every writer. `SET LOGGED` and `SET UNLOGGED` stop both, and write the whole table again meanwhile, and so do `SET TABLESPACE`, also on an index, and `SET ACCESS METHOD`. `ADD COLUMN` with a `CHECK` reads every row meanwhile, and an `EXCLUDE` builds its index. The four modes that let others write pass.
 
-A new table has no readers yet. So a `CHECK` on a new column, an `EXCLUDE` and `SET ACCESS METHOD` pass on a table that this migration creates, or another one that `BASE_REF` doesn't have yet. `CREATE TABLE IF NOT EXISTS` doesn't count: the table may be there. `LOCK TABLE`, `SET LOGGED`, `SET UNLOGGED` and `SET TABLESPACE` fail on a new table too, which needs none of them.
+A new table has no readers yet. So a `CHECK` on a new column, an `EXCLUDE` and `SET ACCESS METHOD` pass on a table that this migration creates, or another one that `BASE_REF` doesn't have yet. `CREATE TABLE IF NOT EXISTS` doesn't count: the table may be there. Nor does one that a `ROLLBACK` took back. `LOCK TABLE`, `SET LOGGED`, `SET UNLOGGED` and `SET TABLESPACE` fail on a new table too, which needs none of them.
 
 ❌ The shop stops while this runs:
 
