@@ -27,7 +27,8 @@ object ServerSqlRules {
         RuleSpec(
             name = "write-needs-where",
             summary = "UPDATE or DELETE SQL statement with no WHERE or LIMIT clause",
-            profiles = SERVICE_AND_MOBILE,
+            // A forgotten WHERE and a write to the whole table look the same in one file.
+            profiles = emptySet(),
             check = ::checkWriteNeedsWhere,
         ),
         RuleSpec(

@@ -17,11 +17,29 @@ class CliAndRegistryTest {
         assertEquals(34, RuleRegistry.all.size)
         assertEquals(34, RuleRegistry.byName.size)
         assertNull(RuleRegistry.byName["check-answer"], "check-answer is owned by kotlinc 2.5 -Xreturn-value-checker=full")
-        assertEquals(30, RuleRegistry.forProfile(Profile.SERVICE).size)
-        assertEquals(18, RuleRegistry.forProfile(Profile.MOBILE).size)
+        assertEquals(29, RuleRegistry.forProfile(Profile.SERVICE).size)
+        assertEquals(17, RuleRegistry.forProfile(Profile.MOBILE).size)
         assertEquals(18, RuleRegistry.forProfile(Profile.NATIVE_MODULE).size)
         assertEquals(14, RuleRegistry.forProfile(Profile.LIBRARY).size)
         assertEquals(14, RuleRegistry.forProfile(Profile.CLI).size)
+    }
+
+    /** A forgotten `WHERE` and a write to the whole table look the same, so a project has to ask for this rule. */
+    @Test
+    fun aRuleThatIsOffByDefaultRunsByItsName(@TempDir tempDir: Path) {
+        val off = RuleRegistry.all.filter { it.profiles.isEmpty() }.map(RuleSpec::name)
+        assertEquals(listOf("write-needs-where"), off)
+        Files.writeString(tempDir.resolve("App.kt"), "fun a(c: java.sql.Connection) = c.prepareStatement(\"DELETE FROM sessions\")\n")
+        fun output(vararg args: String): Pair<Int, String> {
+            val out = StringWriter()
+            return Cli.run(args.toList(), PrintWriter(out), PrintWriter(StringWriter()), tempDir) to out.toString().trim()
+        }
+        for (profile in Profile.entries) assertEquals(0 to "", output("--profile", profile.cliName, "."), "on for $profile")
+        val (code, found) = output("--rule", "write-needs-where", ".")
+        assertEquals(1, code)
+        assertTrue(found.startsWith("App.kt:1:") && "write-needs-where: " in found, found)
+        val listed = output("--list-rules").second.lines().single { it.startsWith("write-needs-where ") }
+        assertTrue(listed.startsWith("write-needs-where [off by default]: "), listed)
     }
 
     @Test

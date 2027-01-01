@@ -67,6 +67,7 @@ data class AllowDirective(
 data class RuleSpec(
     val name: String,
     val summary: String,
+    /** The profiles that run it. A rule without one is off by default, and `--rule` runs it. */
     val profiles: Set<Profile>,
     val check: (KotlinSource) -> List<Report>,
 )

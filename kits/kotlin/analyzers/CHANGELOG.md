@@ -7,6 +7,7 @@ All notable changes to the Kotlin analyzers (`coding-kit-kotlin` in `kits/kotlin
 The first version that ran on public code: eight repositories with apps, servers, libraries and a CLI. Most reports of 0.6.0 were wrong there, and more than half of the wrong ones are gone. A report goes only where the code at hand proves it wrong, so some stay that a person can rule out by reading on.
 
 ### Changed
+- **`write-needs-where` is off by default.** None of its 15 reports on those repositories was a forgotten `WHERE`, which looks the same in one file as a write to the whole table. `--rule write-needs-where` still runs it.
 - **`select-columns` passes a `@Query` that returns a class,** because Room checks the columns against it, and the `override fun migrate` of a migration. One that returns `Any`, a `Cursor`, an `Array` or a `Map` is still reported. **`write-needs-where`** leaves out the same `migrate`, and nothing for its name.
 - **`test-clock` lets a test wait** when nothing can signal: a slow answer of a fake, a sampler, and a check that the test made before the wait too.
 - **`bounded-read` passes an `inputStream`** whose declaration shows a child process, a resource of the classpath or an upload.

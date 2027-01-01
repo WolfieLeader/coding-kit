@@ -23,7 +23,7 @@ All **34** custom rules implemented by [`coding-kit-kotlin`](../README.md). Each
 | [`token-check`](token-check.md) | 🔴 Critical | Requires signature verification on JWT decodes and an `exp` claim when signing JWTs. |
 | [`weak-crypto`](weak-crypto.md) | 🔴 Critical | Rejects `MD5`, `SHA-1`, `DES`, `RC4`, and `ECB` / bare `"AES"` cipher transforms. |
 
-## Server (`service`; SQL rules also run in `mobile`)
+## Server (`service`; `select-columns` also runs in `mobile`)
 
 | Rule | Severity | In one line |
 | --- | --- | --- |
@@ -42,7 +42,7 @@ All **34** custom rules implemented by [`coding-kit-kotlin`](../README.md). Each
 | [`stop-signal`](stop-signal.md) | 🟡 Medium | Requires handling `SIGTERM` alongside `SIGINT` for graceful container shutdown. |
 | [`transaction-handle`](transaction-handle.md) | 🟠 High | Flags queries on the outer DB/pool handle inside a transaction block. |
 | [`websocket-origin`](websocket-origin.md) | 🟠 High | Requires explicit `Origin` allowlist checks on WebSocket server routes. |
-| [`write-needs-where`](write-needs-where.md) | 🔴 Critical | Rejects `UPDATE` and `DELETE` SQL statements without a `WHERE` or `LIMIT` clause. |
+| [`write-needs-where`](write-needs-where.md) | 🔴 Critical | **Off by default.** Rejects `UPDATE` and `DELETE` SQL statements without a `WHERE` or `LIMIT` clause. |
 
 ## Mobile and Native Modules (`mobile` / `native-module`)
 
