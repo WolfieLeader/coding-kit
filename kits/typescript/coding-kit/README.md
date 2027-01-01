@@ -506,8 +506,15 @@ error: src/cart.ts: suppressions 3 -> 4 (+1)
 ratchet-diff: suppressions 3 -> 4 (+1) in the files that this branch touches, against origin/main. Fix the code, or turn the rule off for the file in the linter's config and say why there.
 ```
 
-- **Code can move.** Each count is the sum over the touched files, so a renamed file or one that is split in two passes. It lists what moved.
-- **`--command`** runs your linter in the working tree and in a copy of the files where the branch started, without a shell. It reads the JSON of Oxlint, Ruff and golangci-lint, or a map that you print: `{ "src/a.ts": { "no-console": 2 } }`. Name the files that the linter reads and this branch adds or changes with `--config`. Then both runs have the same rules, and a rule that you turn on stops only what is new.
+- **Code can move.** Each count is the sum over the touched files, so a renamed file or one that is split in two passes. It lists what moved. So a file that you delete or clean up also makes room for as many suppressions in another.
+- **A comment counts once,** also when a branch adds a rule to it, or makes it turn all of them off.
+- **`--command`** runs your linter in the working tree and in a copy of the files where the branch started, without a shell. It reads the JSON of Oxlint, Ruff and golangci-lint, or a map that you print: `{ "src/a.ts": { "no-console": 2 } }`. Name the config files that this branch adds or changes with `--config`, by their path from the root of the repository. Then both runs have the same rules, and a rule that you turn on stops only what is new.
+- **Lift the limits of golangci-lint.** It prints only 3 findings with the same text, and 50 of a linter, so 3 → 9 looks like 3 → 3:
+
+  ```bash
+  pnpm exec coding-kit ratchet-diff --command "golangci-lint run --max-same-issues=0 --max-issues-per-linter=0 --output.json.path=stdout --show-stats=false ./..."
+  ```
+
 - **`--metrics overrides`** counts the rules that an Oxlint, ESLint, Biome or html-validate config turns off. It isn't counted unless you ask, since a config can say why.
 - **Not counted:** generated, vendored and minified files, fixtures, and `@ts-expect-error` in a test, which asserts that code doesn't compile. It reads text, and no syntax, so a suppression inside a template string counts.
 - **Exit codes:** `1` when a count went up, `2` when it could not compare, also with `--shadow`. `--json` prints the counts. In a GitHub job, what went up is also in the summary of the run.

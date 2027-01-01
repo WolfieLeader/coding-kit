@@ -8,7 +8,7 @@
 import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
-  cpSync,
+  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -116,15 +116,18 @@ const COMMENTS: readonly (readonly [files: RegExp, start: string])[] = [
 /** What turns a check off, at the start of a comment. */
 const TURNS_OFF = [
   "(?:oxlint|eslint|stylelint|html-validate|ktlint)-disable",
-  "(?:swiftlint|rubocop):disable",
-  "(?:pylint: ?|shellcheck |yamllint )disable",
+  "(?:swiftlint|rubocop|gosec):disable",
+  "pylint: ?(?:disable|skip-file)",
+  "(?:shellcheck|yamllint) disable",
   "@ts-(?:expect-error|ignore|nocheck)",
   "(?:type|ty|pyright|mypy|zizmor|trivy|tfsec): ?ignore",
-  "(?:biome|tflint|squawk)-ignore",
+  "(?:biome|tflint|squawk|deno-lint)-ignore",
   "hadolint (?:global )?ignore",
-  "(?:(?:ruff|flake8): ?)?noqa",
+  "(?:(?:ruff|flake8): ?)?(?i:noqa)",
+  "ruff: ?(?:ignore|file-ignore|disable)",
   "nolint",
-  "nosec",
+  "NOLINT(?:NEXTLINE|BEGIN)?",
+  "#?nosec",
   "nosem(?:grep)?",
   "noinspection",
 ].join("|");
@@ -134,12 +137,17 @@ type Pattern = readonly [files: RegExp, found: RegExp];
 const SUPPRESSIONS: readonly Pattern[] = [
   ...COMMENTS.map(([files, start]): Pattern => [files, new RegExp(String.raw`${start}[\s[]*(?:${TURNS_OFF})\b`, "g")]),
   [/\.rs$/, /#!?\[(?:allow|expect)\(/g],
-  [/\.(?:kts?|java)$/, /@(?:file:)?Suppress(?:Warnings|Lint)?\(/g],
+  [/\.(?:kts?|java)$/, /@(?:file:)?Suppress(?:Warnings|Lint)?\s*\(/g],
   [/\.cs$/, /#pragma warning disable\b|\[(?:\w+: ?)?SuppressMessage\(/g],
 ];
 
+/** What stands before it in a path or a glob, such as `src/*.ts` and `a.md#b`. In HTML, text can stand before a comment. */
+const IN_PATH = String.raw`(?<![\w.*@~}\]])`;
 /** Where a comment starts in a line. The lines of a block comment start with a star. */
-const IN_COMMENT = COMMENTS.map(([files, start]): Pattern => [files, new RegExp(String.raw`${start}|^[ \t]*\*`)]);
+const IN_COMMENT = COMMENTS.map(([files, start]): Pattern => {
+  const own = start === "<!--" ? start : `${IN_PATH}${start}`;
+  return [files, new RegExp(String.raw`${own}|^[ \t]*\*`)];
+});
 const MARKER = /\b(?:TODO|FIXME)\b/;
 
 /** The lines that have one in a comment. One pattern for both would take minutes on the long lines of a bundle. */
@@ -184,13 +192,17 @@ Counts in the files that this branch touches, now and where it started, and fail
   --base <ref>        the branch that this one merges into: $VERIFY_BASE, or else origin/main
   --metrics <names>   what to count, with commas: ${[...METRICS.keys()].join(", ")}
                       (${DEFAULT_METRICS.join(" and ")}, unless you name others or a command)
-  --command <linter>  a linter to count each rule of. It runs without a shell, here and in a copy of the files where
-                      the branch started, and prints the JSON of Oxlint, Ruff or golangci-lint, or a map of your own:
-                      { "src/a.ts": { "no-console": 2 } }
-  --config <file>     a file that the command reads, such as its config. Both runs get the one of this branch, so a
-                      rule that you turn on counts its old findings on both sides. Repeat it for more files
+  --command <linter>  a linter to count each rule of. It runs without a shell, in the root of the repository and in a
+                      copy of the files where the branch started, and prints the JSON of Oxlint, Ruff or
+                      golangci-lint, or a map of your own: { "src/a.ts": { "no-console": 2 } }
+  --config <file>     a file that the command reads, such as its config, and none that it checks. Name it from the root
+                      of the repository. Both runs get the one of this branch, so a rule that you turn on counts its
+                      old findings on both sides. Repeat it for more files
   --shadow            a trial: reports what went up, and exits 0
   --json              prints JSON
+
+A count is the sum over those files. So code can move between them, and a file that you delete or clean up makes room
+for as many in another. A comment counts once, also when you add a rule to it or make it turn all of them off.
 
 It exits with 1 when a count went up, and with 2 when it could not compare.
 `;
@@ -235,7 +247,8 @@ function changesSince(repo: Repo, base: string): readonly Change[] {
 
 /** Writes the files of a commit to a folder, all of them or the ones you name. Git runs no hook for it. */
 function copyCommit(repo: Repo, commit: string, folder: string, files?: readonly string[]): void {
-  const own = { ...repo, env: { ...repo.env, GIT_INDEX_FILE: `${folder}.index` } };
+  // With Git LFS, a file stays the pointer that the commit has. CI may have no login to download it with.
+  const own = { ...repo, env: { ...repo.env, GIT_INDEX_FILE: `${folder}.index`, GIT_LFS_SKIP_SMUDGE: "1" } };
   git(own, ["read-tree", commit]);
   const which = files === undefined ? ["--all"] : ["-z", "--stdin"];
   git(own, ["checkout-index", "--force", `--prefix=${folder}/`, ...which], files?.join("\0"));
@@ -250,6 +263,26 @@ function linkPackages(repo: Repo, folder: string): void {
       symlinkSync(path.join(repo.root, name), path.join(folder, name), "junction");
     }
   }
+}
+
+function isBelow(folder: string, file: string): boolean {
+  const way = path.relative(folder, file);
+  return way.split(path.sep)[0] !== ".." && !path.isAbsolute(way);
+}
+
+/** Puts a file of this branch into the copy of the base. Neither its name nor a link that the base had leads out of it. */
+function takeFromBranch(root: string, folder: string, file: string): void {
+  const source = path.resolve(root, file);
+  if (!isBelow(root, source)) throw new Error(`--config ${file} is outside the repository`);
+  const target = path.join(folder, path.relative(root, source));
+  let parent = path.dirname(target);
+  while (!existsSync(parent)) parent = path.dirname(parent);
+  if (!isBelow(folder, realpathSync(parent)))
+    throw new Error(`--config ${file} is behind a link out of the repository`);
+  mkdirSync(path.dirname(target), { recursive: true });
+  // It may have been a link, which a copy would write through.
+  rmSync(target, { force: true });
+  copyFileSync(source, target);
 }
 
 function countText(folder: string, files: readonly string[], metrics: readonly string[]): Counts {
@@ -274,11 +307,18 @@ interface Finding {
   readonly times: unknown;
 }
 
-/** Oxlint prints `{ diagnostics }`, golangci-lint `{ Issues }`, and Ruff a list. Anything else is a map. */
-function findingsIn(data: unknown): readonly Finding[] {
-  const list: unknown = Array.isArray(data) ? data : (field(data, "diagnostics") ?? field(data, "Issues"));
+/**
+ * Oxlint prints `{ diagnostics }`, golangci-lint `{ Issues }`, and Ruff a list. Anything else is a map, and undefined
+ * when it isn't: an error such as `{ "error": "bad config" }` would read as no findings.
+ */
+function findingsIn(data: object): readonly Finding[] | undefined {
+  const wrapper = ["diagnostics", "Issues"].find((name) => name in data);
+  const list: unknown = wrapper === undefined ? data : field(data, wrapper);
   if (!Array.isArray(list)) {
-    return entries(data).flatMap(([file, rules]) => entries(rules).map(([rule, times]) => ({ file, rule, times })));
+    const files = entries(data);
+    const isMap = files.every(([, rules]) => typeof rules === "object" && rules !== null && !Array.isArray(rules));
+    if (wrapper !== undefined || !isMap) return undefined;
+    return files.flatMap(([file, rules]) => entries(rules).map(([rule, times]) => ({ file, rule, times })));
   }
   return list.map((item: unknown) => ({
     file: field(item, "filename") ?? field(field(item, "Pos"), "Filename"),
@@ -329,9 +369,12 @@ function countFindings(repo: Repo, folder: string, command: string): Counts {
   }
   if (typeof data !== "object" || data === null) throw fails("printed no JSON list or object");
 
+  const findings = findingsIn(data);
+  if (findings === undefined) throw fails("printed JSON that isn't the findings of a linter");
+
   const counts = new Map<string, Map<string, number>>();
-  for (const { file, rule, times } of findingsIn(data)) {
-    if (typeof file !== "string" || typeof rule !== "string" || typeof times !== "number") {
+  for (const { file, rule, times } of findings) {
+    if (typeof file !== "string" || typeof rule !== "string" || typeof times !== "number" || times < 0) {
       throw new Error(`can't read a finding of "${command}": ${JSON.stringify({ file, rule, times })}`);
     }
     const name = pathBelow(folder, file);
@@ -380,7 +423,7 @@ function countBoth(repo: Repo, changes: readonly Change[], base: string, options
     if (command === undefined) return compare(changes, was, is);
 
     linkPackages(repo, old);
-    for (const file of config) cpSync(path.join(repo.root, file), path.join(old, file));
+    for (const file of config) takeFromBranch(repo.root, old, file);
     const found = countFindings(repo, repo.root, command);
     return compare(changes, merge(was, countFindings(repo, old, command)), merge(is, found));
   } finally {
@@ -452,7 +495,7 @@ export function ratchetDiff(
 
 function mergeBase(repo: Repo, ref: string): string {
   try {
-    return git(repo, ["merge-base", ref, "HEAD"]).trim();
+    return git(repo, ["merge-base", "--end-of-options", ref, "HEAD"]).trim();
   } catch (error: unknown) {
     throw new Error(`no commit in common with ${ref}: fetch it, or name another one with --base`, { cause: error });
   }

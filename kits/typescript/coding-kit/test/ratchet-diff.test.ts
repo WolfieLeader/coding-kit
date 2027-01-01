@@ -237,12 +237,28 @@ describe("ratchet-diff", () => {
       ["a.vue", "<!-- eslint-disable-next-line vue/no-v-html -->"],
       ["a.html", "<!-- [html-validate-disable-next void-style -- why] -->"],
       ["a.css", "/* stylelint-disable-next-line a */"],
+      ["a.ts", "// deno-lint-ignore no-explicit-any"],
+      ["a.ts", "// deno-lint-ignore-file"],
       ["a.go", "f() //nolint:errcheck // why"],
+      ["a.go", "md5.New() // #nosec G401"],
+      ["a.go", "//gosec:disable G204"],
+      ["a.cpp", "f(); // NOLINT"],
+      ["a.h", "// NOLINTNEXTLINE(google-explicit-constructor)"],
+      ["a.cc", "// NOLINTBEGIN"],
       ["a.py", "import os  # noqa: F401"],
+      ["a.py", "import os  # NOQA: F401"],
+      ["a.py", "import os  # NoQA"],
+      ["a.py", "# ruff: NOQA: F401"],
+      ["a.py", "import os  # ruff: ignore[F401]"],
+      ["a.py", "# ruff: file-ignore[F401]"],
+      ["a.py", "# ruff: disable[F401]"],
+      ["a.py", "# pylint: disable=unused-import"],
+      ["a.py", "# pylint: skip-file"],
       ["a.py", "x = f()  # type: ignore[no-any]"],
       ["a.rs", "#[allow(dead_code)]"],
       ["a.rs", "#![allow(dead_code)]"],
       ["A.kt", '@Suppress("UNCHECKED_CAST")'],
+      ["A.java", '@SuppressWarnings ("unchecked")'],
       ["a.swift", "// swiftlint:disable:next force_cast"],
       ["A.cs", "#pragma warning disable CA1822"],
       ["a.sh", "# shellcheck disable=SC2086"],
@@ -267,7 +283,7 @@ describe("ratchet-diff", () => {
     });
 
     it("one in a bundle of 5 MB on one line, without reading it again for each comment", () => {
-      branch({}, { "a.js": `${"f(a//b/*c*/);".repeat(400_000)} // TODO\n` });
+      branch({}, { "a.js": `${"f(/*c*/a, //b".repeat(400_000)}\n// TODO\n` });
       expect(rows()).toMatchObject({ regressions: [row("a.js", "todos", 0, 1)] });
     });
 
@@ -275,8 +291,12 @@ describe("ratchet-diff", () => {
       "a string that holds a comment": ["a.ts", 'lint("// oxlint-disable-next-line a", "/* TODO */");'],
       "a name": ["a.ts", 'const status: "TODO" | "DONE" = TODO; // what is left'],
       "a web address": ["a.ts", "fetch(`https://example.com/TODO`);"],
+      "a file's name after a glob": ["a.ts", 'const files = ["src/**/*.ts", "@/*", "{a,b}/*", "docs/TODO.md"];'],
+      "a heading in a link": ["a.sh", "open README.md#TODO"],
       "prose about a rule": ["a.ts", "// the rule asks for a reason in an oxlint-disable comment"],
       "a comment that turns a rule on": ["a.ts", "/* eslint-enable no-foo */"],
+      "the end of a range in C++": ["a.cpp", "// NOLINTEND"],
+      "the end of a range in Python": ["a.py", "# ruff: enable[F401]"],
       "a comment of another language": ["a.ts", "const a = 1; # noqa"],
       "a test that asserts a type error": ["a.test.ts", "// @ts-expect-error -- a string is no id"],
       documentation: ["README.md", "<!-- TODO --> `// oxlint-disable-next-line a`"],
@@ -417,11 +437,80 @@ describe("ratchet-diff", () => {
     it.each([
       ["null", "printed no JSON list or object"],
       ['{ "a.ts": { "a": "1" } }', "can't read a finding"],
+      ['{ "a.ts": { "a": -1 } }', "can't read a finding"],
       ['[{ "code": "a" }]', "can't read a finding"],
+      ['{ "error": "bad config" }', "printed JSON that isn't the findings of a linter"],
+      ['{ "a.ts": 3 }', "printed JSON that isn't the findings of a linter"],
+      ['{ "results": [], "errors": [] }', "printed JSON that isn't the findings of a linter"],
+      ['{ "diagnostics": null }', "printed JSON that isn't the findings of a linter"],
+      ['{ "Issues": {} }', "printed JSON that isn't the findings of a linter"],
     ])("exits 2 for an answer such as %s, and doesn't read it as no findings", (answer, says) => {
       branch({ "answer.json": answer }, { "a.ts": "a\n" });
       expect(run(["--command=cat answer.json"])).toMatchObject({ code: 2, stderr: expect.stringContaining(says) });
     });
+  });
+
+  describe("--config", () => {
+    const command = "--command=echo {}";
+    /** A folder beside the repository, with a file that nothing may write to. */
+    let outside = "";
+    beforeEach(() => {
+      outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ratchet-diff-outside-")));
+      fs.writeFileSync(path.join(outside, "lint.json"), "theirs");
+    });
+    afterEach(() => {
+      fs.rmSync(outside, { recursive: true, force: true });
+    });
+
+    it.each(["../lint.json", "a/../../lint.json", "/etc/hosts"])("refuses %s, outside the repository", (file) => {
+      branch({}, { "a.ts": "a\n" });
+      const { code, stdout, stderr } = run([command, `--config=${file}`]);
+      expect({ code, stdout }).toStrictEqual({ code: 2, stdout: "" });
+      expect(stderr).toContain(`--config ${file} is outside the repository`);
+    });
+
+    it("writes nothing through a folder that was a link where the branch started", () => {
+      commit({});
+      fs.symlinkSync(outside, path.join(dir, "config"));
+      commit({});
+      git("checkout", "-q", "-b", "topic");
+      fs.unlinkSync(path.join(dir, "config"));
+      commit({ "config/lint.json": "ours", "config/new/lint.json": "ours" });
+      for (const file of ["config/lint.json", "config/new/lint.json"]) {
+        const { code, stderr } = run([command, `--config=${file}`]);
+        expect(code).toBe(2);
+        expect(stderr).toContain(`--config ${file} is behind a link out of the repository`);
+      }
+      expect(fs.readdirSync(outside)).toStrictEqual(["lint.json"]);
+      expect(fs.readFileSync(path.join(outside, "lint.json"), "utf8")).toBe("theirs");
+    });
+
+    it("replaces a file that was a link, and follows a folder that was one inside the repository", () => {
+      const target = path.join(outside, "lint.json");
+      commit({ "configs/a.json": "{}", "a.ts": "a\n" });
+      fs.symlinkSync(target, path.join(dir, "lint.json"));
+      fs.symlinkSync("configs", path.join(dir, "linked"));
+      commit({});
+      git("checkout", "-q", "-b", "topic");
+      commit({ "lint.json": '{ "a.ts": { "a": 1 } }', "linked/a.json": undefined, "a.ts": "b\n" });
+      write({ "configs/a.json": "{}" });
+      expect(rows(["--command=cat lint.json", "--config=lint.json", "--config=linked/a.json"])).toMatchObject({
+        code: 0,
+        totals: [{ metric: "a", base: 1, head: 1 }],
+      });
+      expect(fs.readFileSync(target, "utf8")).toBe("theirs");
+    });
+  });
+
+  // A checkout without credentials, as the workflow has, can't fetch what an older commit points to.
+  it("downloads nothing from Git LFS for the files of the base", () => {
+    const smudge = 'if [ "$GIT_LFS_SKIP_SMUDGE" = 1 ]; then cat; else exit 1; fi';
+    branch({ "a.bin": "old pointer\n" }, { "a.bin": "new pointer\n", ".gitattributes": "*.bin filter=lfs\n" });
+    git("config", "filter.lfs.smudge", smudge);
+    git("config", "filter.lfs.clean", "cat");
+    git("config", "filter.lfs.required", "true");
+    expect(run()).toMatchObject({ code: 0, stderr: "" });
+    expect(run(["--command=echo {}"])).toMatchObject({ code: 0, stderr: "" });
   });
 
   it("leaves no folder behind, and the repository as it was", () => {
@@ -439,11 +528,14 @@ describe("ratchet-diff", () => {
   describe("what it can't compare", () => {
     it.each([
       ["a base that isn't there", ["--base=nope"], "no commit in common with nope: fetch it"],
+      ["an option in place of a base", ["--base=--octopus"], "no commit in common with --octopus"],
+      ["another one", ["--base=--independent"], "no commit in common with --independent"],
+      ["a third one", ["--base=--fork-point"], "no commit in common with --fork-point"],
       ["a metric that it doesn't know", ["--metrics=suppressions,todo"], '"todo" is no metric'],
       ["an option that it doesn't know", ["--shadw"], "--shadw"],
       ["a config and no command", ["--config=a.json"], "--config needs --command"],
     ])("exits 2 for %s", (_, args, says) => {
-      branch({}, {});
+      branch({}, { "a.ts": disables(1) });
       const { code, stdout, stderr } = run(args);
       expect({ code, stdout }).toStrictEqual({ code: 2, stdout: "" });
       expect(stderr).toContain(says);

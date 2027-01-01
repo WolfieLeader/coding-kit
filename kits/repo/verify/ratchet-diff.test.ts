@@ -110,13 +110,12 @@ describe("ratchet-diff", () => {
     expect(without.stderr).toContain("pass --config");
   });
 
-  it("exits 2 when it can't compare, also with --shadow", () => {
-    branch({}, {});
-    expect(ratchet("--shadow", "--base=nope")).toStrictEqual({
+  it.each(["nope", "--octopus"])("exits 2 when it can't compare with %s, also with --shadow", (base) => {
+    branch({}, { "a.ts": disables(1) });
+    expect(ratchet("--shadow", `--base=${base}`)).toStrictEqual({
       status: 2,
       stdout: "",
-      stderr:
-        "node scripts/ratchet-diff.ts: no commit in common with nope: fetch it, or name another one with --base\n",
+      stderr: `node scripts/ratchet-diff.ts: no commit in common with ${base}: fetch it, or name another one with --base\n`,
     });
   });
 });

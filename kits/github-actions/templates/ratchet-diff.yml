@@ -73,8 +73,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
       # Ruff: --config ruff.shadow.toml --command "ruff check --config=ruff.shadow.toml --output-format=json ."
-      # golangci-lint: --config .golangci.shadow.yml --command "golangci-lint run --config=.golangci.shadow.yml
-      #   --output.json.path=stdout --show-stats=false ./..."
+      # golangci-lint, which prints only 3 findings with the same text unless you lift its limits, so 3 -> 9 looks
+      # like 3 -> 3: --config .golangci.shadow.yml --command "golangci-lint run --config=.golangci.shadow.yml
+      #   --max-same-issues=0 --max-issues-per-linter=0 --output.json.path=stdout --show-stats=false ./..."
       - name: Try the rules of oxlint.shadow.config.ts
         run: |
           node scripts/ratchet-diff.ts --shadow --config oxlint.shadow.config.ts \
