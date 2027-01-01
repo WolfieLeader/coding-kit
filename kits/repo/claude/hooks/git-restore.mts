@@ -877,9 +877,8 @@ const GH_RELEASE_COMMANDS = new Set(["create", "delete", "delete-asset", "edit",
 
 /** Whether an endpoint of GitHub's API holds tags, releases or the starts of workflows, or can with what a variable holds. */
 function isReleaseEndpoint(raw: string): boolean {
-  const path = raw
-    .replace(/[#?].*$/s, "")
-    .replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+  const [address = ""] = raw.split(/[#?]/, 1);
+  const path = address.replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
   const parts = path
     .replace(/^https?:\/\/[^/]+(?:\/api\/v3(?=\/))?/i, "")
     .toLowerCase()
@@ -956,7 +955,8 @@ function publishes(program: string, args: readonly string[]): boolean {
     if (NAME_OPTION_RE.test(arg) || arg === "-p" || arg === "workspace") at += 1;
     if (arg.startsWith("-")) continue;
     // `vitest@4` is `vitest`.
-    if (TAKES_NAMES.has(programOf(arg).replace(/(?<=.)@.*$/, "")) || /\.(?:[cm]?[jt]sx?|py)$/.test(arg)) return false;
+    const [name = ""] = programOf(arg).split("@", 1);
+    if (TAKES_NAMES.has(name) || /\.(?:[cm]?[jt]sx?|py)$/.test(arg)) return false;
     tools.push(arg);
   }
   return false;

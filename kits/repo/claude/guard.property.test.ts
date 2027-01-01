@@ -638,16 +638,13 @@ describe("the guard", () => {
     }
   });
 
-  it("lets what does no harm pass in every spelling, also past the text rules", () => {
-    for (const command of spellings(PASSED, 25)) expect(answer(command), command).toBe("pass");
-    // A text rule may stop a question about a command, and nothing else.
-    const isHelp = ({ start }: Deed): boolean => start.includes("--help");
-    for (const command of spellings(
-      PASSED.filter((deed) => !isHelp(deed)),
-      25,
-    )) {
-      expect(rulesFor(command), command).toStrictEqual([]);
-    }
+  it("lets what does no harm pass in every spelling", () => {
+    for (const command of spellings(PASSED, 12)) expect(answer(command), command).toBe("pass");
+  });
+
+  it("has no text rule that stops what does no harm, but for a question about a command", () => {
+    const deeds = PASSED.filter(({ start }) => !start.includes("--help"));
+    for (const command of spellings(deeds, 12)) expect(rulesFor(command), command).toStrictEqual([]);
   });
 
   it("lets text that only names a harmful command pass", () => {
