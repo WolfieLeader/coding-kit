@@ -220,7 +220,7 @@ func lint(t *testing.T, config, dir string, packages ...string) []reported {
 		t.Fatalf("resolve %s: %v", dir, err)
 	}
 
-	args := append([]string{"run", "--config", config, "--path-mode", "abs", "--output.json.path", "stdout", "--output.text.path", "stderr"}, packages...)
+	args := append([]string{"run", "--allow-parallel-runners", "--config", config, "--path-mode", "abs", "--output.json.path", "stdout", "--output.text.path", "stderr"}, packages...)
 	out, _, _ := bytes.Cut(golangciLint(t, dir, args...), []byte("\n"))
 
 	var parsed report
