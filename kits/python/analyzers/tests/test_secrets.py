@@ -792,3 +792,57 @@ def test_reads_every_syntax(run: Run) -> None:
         """
     _, _, err = run({"main.py": textwrap.dedent(code)})
     assert err == []
+
+
+# --- What the rules got wrong in projects they had never read ---
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        # What was in a checked token, also through a name.
+        "import jwt\ndef f(user, raw, key):\n    data = jwt.decode(raw, key, algorithms=['HS256'])\n    token = data.get('token')\n    return user.token_key == token or user.token != token\n",
+        # A format text reads a secret only from what the call gives it.
+        "def f(log, api):\n    log.info('{0.token_type} of {0.key_id}', api)\n",
+        "def f(log):\n    log.info('write {user.password} there')\n",
+        "def f(log, n):\n    log.info('use {settings.token}, %d left', n)\n",
+        "def f(log, user):\n    log.info('the template is ${env.API_TOKEN}, see %s', user.id)\n",
+        # `logging` fills in `%s`, and no field.
+        "import logging\nlog = logging.getLogger(__name__)\ndef f(api):\n    log.info('{0.access_token}', api)\n",
+    ],
+)
+def test_passes_what_looked_like_a_secret(run: Run, code: str) -> None:
+    assert reports(run, code) == []
+
+
+# A name, a comment or another file never shows that a secret is safe.
+@pytest.mark.parametrize(
+    ("rule", "code"),
+    [
+        # Whoever has the token of a reservation can open it.
+        ("secret-compare", "def f(reservation, token):\n    return reservation.reservation_token != token\n"),
+        ("safe-logs", "def f(log, reservation):\n    log.info('/r?token=%s', reservation.reservation_token)\n"),
+        ("safe-logs", "def f(log):\n    log.info('calling with %s', GATEWAY_HEADER_TOKEN)\n"),
+        # Secrets in capitals look like the names of secrets.
+        ("secret-compare", "ADMIN_TOKENS = ('ROOT_LETMEIN', 'OPS_LETMEIN')\ndef f(request):\n    return request.headers['X-Admin-Token'] in ADMIN_TOKENS\n"),
+        # This `device` is what the caller sent.
+        ("secret-compare", "def f(rows, device: DeviceIn):\n    current_device = rows.get(device.id)\n    return current_device.token != device.token\n"),
+        ("secret-compare", "class A:\n    def f(self, sent):\n        if self.confirm_token == sent:\n            self.confirm_token = None\n        return self.confirm_token is None\n"),
+        # The function makes a JWT, and its payload is what the caller sent.
+        ("secret-compare", "import jwt\ndef f(users, payload, key):\n    user = users.get(payload['id'])\n    if user.api_token != payload['api_token']:\n        raise Refused\n    return jwt.encode({'sub': user.id, 'exp': user.until}, key, algorithm='HS256')\n"),
+        ("secret-compare", "import jwt\ndef f(request, raw, key):\n    data = jwt.decode(raw, key, algorithms=['HS256'])\n    token = data.get('token')\n    return request.headers['x-token'] == token\n"),
+        # In one branch the name holds what the caller sent.
+        ("secret-compare", "import jwt\ndef f(request, user, raw, key):\n    token = request.headers['x-token']\n    if raw:\n        token = jwt.decode(raw, key, algorithms=['HS256'])['token']\n    return user.token == token\n"),
+        # `str.format` reads the fields of what it gets.
+        ("safe-logs", "def f(log, api):\n    log.debug('{0.name} has {0.access_token}', api)\n"),
+        ("safe-logs", "def f(log, api):\n    log.debug('{api.user.password!r}', api=api)\n"),
+        # It answers, and the handler is for a document that is not there.
+        ("check-answer", "from access import can_read\ndef f(documents, user, number):\n    try:\n        can_read(user, number)\n    except LookupError:\n        raise Missing from None\n    return documents.load(number)\n"),
+        # A check of the role is no check of the expiry.
+        ("token-check", "from joserfc import jwt\ndef f(raw, key):\n    token = jwt.decode(raw, key)\n    validate_role(token.claims)\n    return token.claims['sub']\n"),
+        # An app that runs its own tests is no test.
+        ("secret-compare", "import pytest\ndef test():\n    pytest.main(['tests'])\ndef f(user, given):\n    return user.api_token == given\n"),
+    ],
+)  # fmt: skip
+def test_reports_a_secret_whatever_its_name(run: Run, rule: str, code: str) -> None:
+    assert [name for _, name in reports(run, code)] == [rule]

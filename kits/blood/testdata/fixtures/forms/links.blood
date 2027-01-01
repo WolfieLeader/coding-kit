@@ -357,3 +357,7 @@ priv fn site_url(name: str) -> str fails { Refused } {
 pub fn uo26(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError, Refused } {
     http.Client.get(site_url(req.param(0) ?? "")?)?.status
 }
+pub fn ok_qp6(req: http.Request) -> u16 needs { http.Client } fails { http.ClientError, std.Malformed } {
+    let params = std.url.QueryParams.parse(std.bytes.to_str(req.query()) ?? "")?
+    http.Client.get("https://api.example.com/search?${params.to_str()}")?.status
+}
