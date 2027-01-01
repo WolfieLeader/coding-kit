@@ -218,7 +218,7 @@ The state is plain text, with every password that a resource returned.
 
 **Severity:** 🟡 Medium
 
-A comment hides a report from everyone who reads the file later. A rule that is wrong for you goes off in your `.tflint.hcl`, with the reason. Checkov has a place for the reason behind the ID of its check, so a `checkov:skip` with one passes.
+A comment hides a report from everyone who reads the file later. A rule that is wrong for you goes off in your `.tflint.hcl`, with the reason. Checkov has a place for the reason behind the ID of its check, so a `checkov:skip` with one passes. One word, such as `skip`, `n/a` or `TODO`, is no reason.
 
 ❌ Nobody knows why this one is fine:
 
@@ -470,7 +470,7 @@ resource "google_sql_database_instance" "orders" {
 }
 ```
 
-❌ And this one, on Azure:
+❌ And this one, on Azure. The check counts the addresses between the two, and reports half of the internet or more:
 
 ```hcl
 resource "azurerm_postgresql_flexible_server_firewall_rule" "orders" {
@@ -478,6 +478,17 @@ resource "azurerm_postgresql_flexible_server_firewall_rule" "orders" {
   server_id        = azurerm_postgresql_flexible_server.orders.id
   start_ip_address = "0.0.0.0"
   end_ip_address   = "255.255.255.255"
+}
+```
+
+❌ Azure reads `0.0.0.0` in both as "allow Azure services". That is [every service on Azure, also those of other customers](https://learn.microsoft.com/en-us/azure/azure-sql/database/firewall-configure#connections-from-inside-azure):
+
+```hcl
+resource "azurerm_mssql_firewall_rule" "azure" {
+  name             = "AllowAzureServices"
+  server_id        = azurerm_mssql_server.orders.id
+  start_ip_address = "0.0.0.0"
+  end_ip_address   = "0.0.0.0"
 }
 ```
 

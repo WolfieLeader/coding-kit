@@ -33,7 +33,7 @@
 //   state-in-git        No state file, state backup, or file under .terraform/ is tracked.
 //   inline-suppression  No tflint-ignore, trivy:ignore, tfsec:ignore, checkov:skip,
 //                       bridgecrew:skip, cortex:skip or kics-scan comment. Checkov's three may stay
-//                       with a reason behind the check's ID: checkov:skip=CKV_AWS_18:why.
+//                       with a reason of two words or more: checkov:skip=CKV_AWS_18:Holds the logs.
 //   tofu-files          No .tofu, .tofu.json, .tofutest.hcl or .tofutest.json file: TFLint does
 //                       not read them.
 //   oidc-wildcard-sub   A role that trusts GitHub Actions (token.actions.githubusercontent.com), on
@@ -43,7 +43,8 @@
 //                       with one side of an || that names no repository or owner.
 //   public-database-port  No firewall rule of AWS, Google Cloud or Azure opens the port of a database
 //                       or a message broker to every address, by itself or in a range, nor does the
-//                       firewall of a managed database on Google Cloud or Azure let in every address.
+//                       firewall of a managed database on Google Cloud or Azure let in half of the
+//                       internet or more, or on Azure the services of every other customer.
 //   public-bucket       No bucket is open to everyone: by a public ACL, by a public access block that
 //                       leaves one of its settings off, by allUsers on Google Cloud, or by a public
 //                       container on Azure. One passes when the same directory makes it
@@ -112,10 +113,8 @@ const SECRET_NAME_RE =
 // it), Checkov's (checkov:, bridgecrew: and cortex:skip) and KICS's.
 const SUPPRESSION_RE =
   /tflint-ignore(?:-file)?\b|trivy:ignore|tfsec:ignore|checkov:skip|bridgecrew:skip|cortex:skip|kics-scan\b/i;
-// Checkov has a place for the reason (checkov/common/comment/enum.py). The other tools have none. A reason has a
-// letter in it, and isn't still to be written.
-const REASONED_SKIP_RE =
-  /(?:checkov|bridgecrew|cortex):skip= *[\w,-]+ *:(?![ \t]*(?:todo|fixme|tbd)\b)(?![^\p{L}\n]*$)/gimu;
+// Checkov has a place for the reason (checkov/common/comment/enum.py). The other tools have none.
+const CHECKOV_SKIP_RE = /(?:checkov|bridgecrew|cortex):skip= *[\w,-]+ *:([^\n]*)/gi;
 const IDENT_RE = /[A-Za-z_][A-Za-z0-9_-]*/y;
 const NUMBER_RE = /[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
 const HEREDOC_RE = /<<-?([A-Za-z_][A-Za-z0-9_-]*)\r?\n/y;
@@ -1239,6 +1238,13 @@ function azureTrust(add: Add, file: string, what: string, { body, line }: Block)
   );
 }
 
+// addressNumber reads an IPv4 address as a number, and is NaN for anything else.
+function addressNumber(text: string): number {
+  return /^\d+(?:\.\d+){3}$/.test(text)
+    ? text.split(".").reduce((sum, part) => sum * 256 + Number(part), 0)
+    : Number.NaN;
+}
+
 // portRange reads 5432, 8000-9000, and * or nothing for every port. It is undefined for anything else.
 function portRange(text: string): readonly [number, number] | undefined {
   if (text === "" || text === "*") {
@@ -1304,12 +1310,12 @@ function azurePorts(add: Add, file: string, what: string, { line, body }: Part):
   }
 }
 
-function openDatabase(add: Add, file: string, line: number, what: string): void {
+function openDatabase(add: Add, file: string, line: number, what: string, who = "every address"): void {
   add(
     "public-database-port",
     file,
     line,
-    `${what} lets every address reach the database: allow the network range of what connects to it, or give it a private address`,
+    `${what} lets ${who} reach the database: allow the network range of what connects to it, or give it a private address`,
   );
 }
 
@@ -1396,12 +1402,24 @@ function exposure(add: Add, file: string, block: Block, dir: Dir): void {
         const [from = "", to = ""] = ["start_ip", "end_ip"].map(
           (name) => setting(body, `${name}_address`) || setting(body, name),
         );
-        if (from.startsWith("0.") && to.startsWith("255.")) {
+        // Azure reads 0.0.0.0 as every service on Azure, also of other customers
+        // (https://learn.microsoft.com/azure/azure-sql/database/firewall-configure#connections-from-inside-azure).
+        // Its Redis, whose setting is start_ip, doesn't.
+        const isAzure = setting(body, "start_ip_address") === "0.0.0.0" && to === "0.0.0.0";
+        // Half of the internet, like the /1 of PUBLIC_SOURCE_RE.
+        if (isAzure || addressNumber(to) - addressNumber(from) + 1 >= 2 ** 31) {
           // The server can stand in a file that comes later.
           dir.opened.push({
             targets: ["server_id", "server_name", "redis_cache_name"].map((name) => resourceRef(body, name)),
             policy: "",
-            report: () => openDatabase(add, file, block.line, what),
+            report: () =>
+              openDatabase(
+                add,
+                file,
+                block.line,
+                what,
+                isAzure ? "every service on Azure, also of other customers," : undefined,
+              ),
           });
         }
       }
@@ -1583,9 +1601,20 @@ function pathChecks(add: Add, file: string): void {
   }
 }
 
+// isReason wants two words, and none that still promises them: x, skip and n/a say nothing. Some scripts write no
+// space between words.
+function isReason(text: string): boolean {
+  return (
+    !/^\s*(?:todo|fixme|tbd)\b/i.test(text) &&
+    ((text.match(/\p{L}{2,}/gu) ?? []).length > 1 || /[^\P{L}\p{Script=Latin}]{2}/u.test(text))
+  );
+}
+
 function suppressions(add: Add, file: string, tokens: readonly Token[]): void {
   for (const t of tokens) {
-    const m = t.kind === "comment" ? SUPPRESSION_RE.exec(t.text.replaceAll(REASONED_SKIP_RE, "")) : null;
+    // What stands in a reason is read on: it can hold the comment of another tool.
+    const text = t.text.replaceAll(CHECKOV_SKIP_RE, (skip, reason: string) => (isReason(reason) ? reason : skip));
+    const m = t.kind === "comment" ? SUPPRESSION_RE.exec(text) : null;
     if (m) {
       add(
         "inline-suppression",

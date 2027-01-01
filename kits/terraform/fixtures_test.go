@@ -488,8 +488,13 @@ func TestChecks(t *testing.T) {
 		}, []string{"main.tf:3: inline-suppression", "main.tf:4: inline-suppression", "main.tf:5: inline-suppression", "main.tf:6: inline-suppression"}},
 		{"a Checkov skip whose reason says nothing", map[string]string{
 			"main.tf": "# checkov:skip=CKV_AWS_18:.\n# checkov:skip=CKV_AWS_19: TODO\n# checkov:skip=CKV_AWS_20:fixme: say why\n" +
-				"# checkov:skip=CKV_AWS_21:The files of the TODO app are public\n# checkov:skip=CKV_AWS_22:(the load balancer ends TLS)\n",
-		}, []string{"main.tf:1: inline-suppression", "main.tf:2: inline-suppression", "main.tf:3: inline-suppression"}},
+				"# checkov:skip=CKV_AWS_21:The files of the TODO app are public\n# checkov:skip=CKV_AWS_22:(the load balancer ends TLS)\n" +
+				"# checkov:skip=CKV_AWS_23:x\n# checkov:skip=CKV_AWS_24: skip\n# checkov:skip=CKV_AWS_25:n/a\n# checkov:skip=CKV_AWS_26:Intentional.\n" +
+				"# checkov:skip=CKV_AWS_27:公開サイト用のバケット\n# checkov:skip=CKV_AWS_28:Not needed\n",
+		}, []string{
+			"main.tf:1: inline-suppression", "main.tf:2: inline-suppression", "main.tf:3: inline-suppression", "main.tf:6: inline-suppression",
+			"main.tf:7: inline-suppression", "main.tf:8: inline-suppression", "main.tf:9: inline-suppression",
+		}},
 		{"a heredoc does not end the block", map[string]string{
 			"main.tf": "terraform {\n  backend \"s3\" {\n    key = <<EOT\n}\nEOT\n    use_lockfile = true\n  }\n}\n",
 		}, nil},
@@ -736,6 +741,11 @@ func TestPublicDatabasePort(t *testing.T) {
 		{"an Azure database from every address", firewall("azurerm_postgresql_flexible_server_firewall_rule", "ip_address", "0.0.0.0", "255.255.255.255"), 1},
 		{"an Azure database from all but the first address", firewall("azurerm_mssql_firewall_rule", "ip_address", "0.0.0.1", "255.255.255.255"), 1},
 		{"Azure's Redis, which names them otherwise", firewall("azurerm_redis_firewall_rule", "ip", "0.0.0.0", "255.255.255.255"), 1},
+		{"an Azure database from all but the first 1/256", firewall("azurerm_mssql_firewall_rule", "ip_address", "1.0.0.0", "255.255.255.255"), 1},
+		{"an Azure database from all but the last 1/256", firewall("azurerm_mssql_firewall_rule", "ip_address", "0.0.0.0", "254.255.255.255"), 1},
+		{"an Azure database from the first half of the internet", firewall("azurerm_mssql_firewall_rule", "ip_address", "0.0.0.0", "127.255.255.255"), 1},
+		{"an Azure database from the second half", firewall("azurerm_mssql_firewall_rule", "ip_address", "128.0.0.0", "255.255.255.255"), 1},
+		{"every service on Azure, also of other customers", firewall("azurerm_mssql_firewall_rule", "ip_address", "0.0.0.0", "0.0.0.0"), 1},
 
 		{"half of the internet, twice", ingress("5432", "5432", "tcp", "cidr_blocks = [\"0.0.0.0/1\", \"128.0.0.0/1\"]"), 2},
 		{"half of the internet over IPv6", ingress("5432", "5432", "tcp", "ipv6_cidr_blocks = [\"8000::/1\"]"), 2},
@@ -747,7 +757,9 @@ func TestPublicDatabasePort(t *testing.T) {
 		{"an Azure database with no public address, further on", redis(true, "a") + cache("a", "false"), 0},
 		{"an Azure database with a public address, beside one without", redis(true, "b") + cache("a", "false") + cache("b", "true"), 1},
 		{"an Azure database that another folder makes", redis(false, "a") + cache("a", "false"), 1},
-		{"other Azure services, which Azure writes as 0.0.0.0", firewall("azurerm_mssql_firewall_rule", "ip_address", "0.0.0.0", "0.0.0.0"), 0},
+		{"an address that Azure's Redis never sees", firewall("azurerm_redis_firewall_rule", "ip", "0.0.0.0", "0.0.0.0"), 0},
+		{"an Azure database from less than half", firewall("azurerm_mssql_firewall_rule", "ip_address", "0.0.0.1", "127.255.255.255"), 0},
+		{"an Azure database from a variable", firewall("azurerm_mssql_firewall_rule", "ip_address", "0.0.0.0", "${var.last}"), 0},
 		{"an Azure database from the office", firewall("azurerm_mssql_firewall_rule", "ip_address", "203.0.113.0", "203.0.113.255"), 0},
 		{"a network whose size starts with 1", ingress("5432", "5432", "tcp", "cidr_blocks = [\"10.0.0.0/16\"]"), 0},
 		{"a web server", ingress("443", "443", "tcp", world), 0},
