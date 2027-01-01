@@ -92,6 +92,134 @@ spec:
             httpGet: { path: /ready, port: 8080 }
 ```
 
+## probe-port
+
+**Severity:** 🟠 High
+
+The kubelet looks up the name of a probe's port in the `ports` of the same container. When it isn't there, the kubelet drops the result: a liveness probe then never restarts a container that hangs, and a readiness or startup probe never lets a pod get ready. The API server and every schema take the misspelt name.
+
+❌ The liveness probe never runs, and nothing says so but an event:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: worker
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: worker
+      image: ghcr.io/acme/worker:1.4.0
+      ports: [{ name: http, containerPort: 8080 }]
+      livenessProbe:
+        httpGet: { path: /health, port: htpp }
+```
+
+✅ The name is in `ports`:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: worker
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: worker
+      image: ghcr.io/acme/worker:1.4.0
+      ports: [{ name: http, containerPort: 8080 }]
+      livenessProbe:
+        httpGet: { path: /health, port: http }
+```
+
+A number always passes, because a container also listens on ports that it doesn't list: NGINX's ingress controller, CoreDNS and most operators serve their health there. So try a number before you ship it. A wrong one in a liveness probe restarts a healthy container in a loop.
+
+## autoscaled-replicas
+
+**Severity:** 🟠 High
+
+`spec.replicas` and an autoscaler both set the number of pods. Each `kubectl apply`, `helm upgrade` or sync sets it back to the number in the file. At peak load, a deploy then takes 40 pods down to 2, and the 2 get all the traffic. The [Kubernetes docs](https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/#migrating-deployments-and-statefulsets-to-horizontal-autoscaling) recommend to remove the field. The check reads a `HorizontalPodAutoscaler` and KEDA's `ScaledObject`.
+
+`replicas: 0` passes beside a `HorizontalPodAutoscaler` whose `minReplicas` is higher, because that [pauses the autoscaler](https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/#implicit-maintenance-mode-deactivation). It is reported beside a `ScaledObject`: KEDA [scales it up to its `minReplicaCount`](https://github.com/kedacore/keda/blob/v2.21.2/pkg/scaling/executor/scale_scaledobjects.go) again.
+
+❌ Every deploy goes back to 2 pods:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: api } }
+  template:
+    metadata: { labels: { app: api } }
+    spec:
+      automountServiceAccountToken: false
+      containers: [{ name: api, image: "ghcr.io/acme/api:1.4.0" }]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: api
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: api }
+  minReplicas: 4
+  maxReplicas: 40
+```
+
+❌ KEDA makes such an autoscaler, for a `Deployment` unless it says another kind:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: worker } }
+  template:
+    metadata: { labels: { app: worker } }
+    spec:
+      automountServiceAccountToken: false
+      containers: [{ name: worker, image: "ghcr.io/acme/worker:1.4.0" }]
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: worker
+spec:
+  scaleTargetRef: { name: worker }
+  triggers: [{ type: cpu, metricType: Utilization, metadata: { value: "70" } }]
+```
+
+✅ Only the autoscaler sets it. In a chart, write `replicas` only when autoscaling is off:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+spec:
+  selector: { matchLabels: { app: api } }
+  template:
+    metadata: { labels: { app: api } }
+    spec:
+      automountServiceAccountToken: false
+      containers: [{ name: api, image: "ghcr.io/acme/api:1.4.0" }]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: api
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: api }
+  minReplicas: 4
+  maxReplicas: 40
+```
+
+⚠️ **The first apply without the field goes to 1 pod**, the default, until the autoscaler adds them back. To keep them on a live Deployment, first take `spec.replicas` out of what `kubectl apply` remembers: run `kubectl apply edit-last-applied deployment/api`, remove the line and save. Then remove it from the file. With Helm, or at any other time, do it when the load is low.
+
 ## service-account-token
 
 **Severity:** 🟠 High

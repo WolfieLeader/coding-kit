@@ -1,0 +1,10 @@
+false	btcpayserver/btcpayserver/BTCPayServer/Plugins/PluginManager/PluginService.cs:230:13	Only the administrator uploads a plugin, and a plugin runs any code anyway
+false	btcpayserver/btcpayserver/BTCPayServer/Plugins/PluginManager/PluginService.cs:233:42	Only the administrator uploads a plugin, and a plugin runs any code anyway
+false	jellyfin/jellyfin/Jellyfin.Api/Controllers/EnvironmentController.cs:100:18	The administrator picks a folder of the server here, so any path is right
+false	jellyfin/jellyfin/Jellyfin.Api/Controllers/EnvironmentController.cs:100:66	The administrator picks a folder of the server here, so any path is right
+false	jellyfin/jellyfin/Jellyfin.Api/Controllers/EnvironmentController.cs:115:21	The administrator picks a folder of the server here, so any path is right
+false	jellyfin/jellyfin/Jellyfin.Api/Controllers/EnvironmentController.cs:119:25	The administrator picks a folder of the server here, so any path is right
+false	jellyfin/jellyfin/Jellyfin.Api/Controllers/EnvironmentController.cs:121:25	The administrator picks a folder of the server here, so any path is right
+false	jellyfin/jellyfin/Jellyfin.Api/Controllers/EnvironmentController.cs:85:22	The administrator picks a folder of the server here, so any path is right
+false	jellyfin/jellyfin/Jellyfin.Api/Controllers/EnvironmentController.cs:92:22	The administrator picks a folder of the server here, so any path is right
+false	oqtane/oqtane.framework/Oqtane.Server/Controllers/PackageController.cs:130:53	Only the host of the site, who installs any package here, names the file

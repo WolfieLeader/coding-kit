@@ -44,6 +44,23 @@ Set `CODING_KIT_ROLE` (`service`, `library`, or `cli`) when a role skips an anal
 CODING_KIT_ROLE=cli coding-kit ./...
 ```
 
+### It keeps what it found
+
+A run reads only the packages that changed, and those that import them. It keeps the rest in `coding-kit` inside Go's own cache (`go env GOCACHE`), so a CI that restores Go's cache restores this one too. On a repository of 4,900 files:
+
+| Run | CPU seconds | In 0.6.0 |
+| --- | --- | --- |
+| Nothing changed | 7 | 140 |
+| One file of a command changed | 12 | 140 |
+| One file changed that most packages import | 65 | 140 |
+| The first run | 167 | 140 |
+
+- **The first run can cost more:** on a small project with many dependencies, about three times as much. So let a CI keep `GOCACHE`; `actions/setup-go` does.
+- **In a CI that keeps no cache,** run `coding-kit -test ./...`. It reads everything from source in one process, as 0.6.0 did, and reports the same: 16 CPU seconds and not 44 on a project of 496 files.
+- **What makes it read a package again:** a change in the content of any of its files, its imports, their types, the module or Go version, the flags, `CODING_KIT_ROLE`, or `coding-kit` itself.
+- **Code that doesn't compile** is read from source, all of it, as before. So is every run with a flag that isn't one of an analyzer, such as `-fix`, or with a `GOPACKAGESDRIVER`, such as Bazel's.
+- **To start again**, delete that folder. What no run used for five days goes by itself. `go clean -cache` leaves it.
+
 ## Included analyzers (44)
 
 Each name opens its page: why the analyzer is there, a bad example, a good one, and exactly what it reports. The tests run each example.

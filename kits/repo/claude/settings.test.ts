@@ -7,17 +7,8 @@ import { join, matchesGlob } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import repo from "../../../.claude/settings.json" with { type: "json" };
+import { matches } from "./permission-rules.ts";
 import template from "./settings.json" with { type: "json" };
-
-// https://code.claude.com/docs/en/permissions ("Wildcard patterns"): `*` stands in for any
-// text, and a trailing ` *` that is the rule's only wildcard also matches the bare command.
-function matches(rule: string, command: string): boolean {
-  const pattern = /^Bash\((.*)\)$/.exec(rule)?.[1];
-  if (pattern === undefined) return false;
-  const parts = pattern.split("*").map((part) => part.replaceAll(/[.+?^${}()|[\]\\]/g, String.raw`\$&`));
-  const bare = parts.length === 2 && pattern.endsWith(" *");
-  return new RegExp(bare ? `^${parts[0]?.slice(0, -1)}(?: .*)?$` : `^${parts.join(".*")}$`, "s").test(command);
-}
 
 /**
  * Whether the settings keep Claude, working in `cwd`, from reading a file. A rule is a gitignore pattern: `//` starts
@@ -110,16 +101,10 @@ async function runHook(hook: Hook, command: string, root = ROOT): Promise<Answer
   return answer;
 }
 
-/** A hook that stops a command comes before every rule, and deny rules before ask rules, whatever their order. */
-async function decide(settings: Settings, command: string): Promise<"deny" | "ask" | "neither"> {
-  const hooks = bashHandlers(settings).filter((hook) => matches(hook.if, command));
-  const ran = await Promise.all(hooks.map(async (hook) => runHook(hook, command)));
-  // Any other code is a hook that broke. `onFailure` stops the command then, but not for what is in it.
-  expect(ran.filter(({ status }) => status !== 0 && status !== 2)).toStrictEqual([]);
-  if (ran.some(({ status }) => status === 2)) return "deny";
-  const { permissions } = settings;
-  if (permissions.deny.some((rule) => matches(rule, command))) return "deny";
-  return permissions.ask.some((rule) => matches(rule, command)) ? "ask" : "neither";
+/** What the text rules alone do with a command: a deny rule comes before an ask rule, whatever their order. */
+function ruled({ permissions: { deny, ask } }: Settings, command: string): "deny" | "ask" | "neither" {
+  if (deny.some((rule) => matches(rule, command))) return "deny";
+  return ask.some((rule) => matches(rule, command)) ? "ask" : "neither";
 }
 
 describe("Claude Code settings template", () => {
@@ -207,916 +192,146 @@ describe("Claude Code settings template", () => {
       expect(isEditAsked(settings, path)).toBe(isAsked);
     });
 
-    // An option can follow what it is about.
-    it.concurrent.each([
-      ["git clean . -f", "deny"],
-      ["git clean -d src -f", "deny"],
-      ["git clean src --force", "deny"],
-      ["git -C ../w clean src -f", "deny"],
-      ["git branch old -D", "ask"],
-      ["git branch -q old -D", "ask"],
-      ["git branch --delete --force old", "ask"],
-      ["git branch --force --delete old", "ask"],
-      ["git branch old --delete --force", "ask"],
-      ["git branch --delete old --force", "ask"],
-      ["git -C ../w branch old -D", "ask"],
-      ["git -C ../w branch --delete --force old", "ask"],
-      ["git -C ../w branch old --force --delete", "ask"],
-      ["git branch --delete merged", "neither"],
-      ["git branch -d fix/force-Delete", "neither"],
-      ["git branch -m old-D new", "neither"],
-      ["git branch --list 'fix-D*'", "neither"],
-      ["git branch --force main origin/main", "neither"],
-      ["git clean src -n", "neither"],
-      // Hook-parsed decisions: real flags are blocked, prose and read-only lookups pass.
-      ['git commit -m "never use --no-verify or --hard"', "neither"],
-      ["git commit -m --no-verify", "neither"],
-      ["git commit --message --no-verify", "neither"],
-      ['git commit -uno -m "fix: untracked files"', "neither"],
-      ["git commit -mnote", "neither"],
-      ['git commit -m "avoid -c core.hooksPath=/dev/null"', "neither"],
-      ["git commit -- --no-verify", "neither"],
-      ["git commit --no-verify -m x", "deny"],
-      ["git commit -n -m x", "deny"],
-      ["git commit -anm x", "deny"],
-      ["git push --no-verify", "deny"],
-      ["git push -n origin main", "neither"],
-      ["git push -o +tag origin main", "neither"],
-      ["git merge --no-verify main", "deny"],
-      ["git merge --no-verify-signatures main", "neither"],
-      ["git merge -n main", "neither"],
-      ["git pull --no-verify", "deny"],
-      ["git rebase --no-verify main", "deny"],
-      ["git rebase -n main", "neither"],
-      ["git am -n patch.mbox", "deny"],
-      ["git config core.hooksPath /dev/null", "deny"],
-      ["git config core.hooksPath .githooks", "deny"],
-      ["git config core.hookspath /dev/null", "deny"],
-      ["git -C ../w config core.hooksPath /dev/null", "deny"],
-      ["git config --unset core.hooksPath", "deny"],
-      ["git config --get core.hooksPath", "neither"],
-      ["git config core.hooksPath", "neither"],
-      ["git -c Core.HooksPath=/dev/null status", "deny"],
-      ["git --config-env='includeIf.gitdir:/x=y/.path=V' commit -m x", "deny"],
-      // Finding 1: arbitrary wrappers, function bodies, and multiple find -exec clauses.
-      ["stdbuf -oL git reset --hard", "deny"],
-      ["noglob git push --force", "deny"],
-      ["caffeinate git clean -fdx", "deny"],
-      ["caffeinate git stash clear", "deny"],
-      ["mise exec -- git push --force", "deny"],
-      ["direnv exec . git reset --hard", "deny"],
-      ["pnpm exec git reset --hard", "deny"],
-      ["docker compose exec app git reset --hard", "deny"],
-      ["sudo -Eu root git reset --hard", "deny"],
-      ["time -o f git reset --hard", "deny"],
-      ["function f { git reset --hard; }; f", "deny"],
-      ["find . -exec echo {} \\; -exec git checkout -- {} \\;", "deny"],
-      // Round 3 Edge Case 1: wrapper argument named `git` or `*/git` must not hide the real `git` command.
-      ["sudo -u git git reset --hard", "deny"],
-      ["sudo -u git -H git push --force", "deny"],
-      ["env -C /srv/git git clean -fdx", "deny"],
-      ["docker exec -u git gitea git reset --hard", "deny"],
-      ["docker compose exec git git reset --hard", "deny"],
-      ["direnv exec /srv/git git reset --hard", "deny"],
-      ["sudo -u git echo git reset --hard", "neither"],
-      // Round 3 Edge Case 3: `fd -x`/`-X`/`--exec`/`--exec-batch` runs commands while plain `fd` searches.
-      ["fd . -X git reset --hard", "deny"],
-      ["fd -H f -x git checkout --", "deny"],
-      ["fd -t d .git --exec git clean -fdx", "deny"],
-      ["fd . --exec-batch git push --force", "deny"],
-      ["fd -Hx git reset --hard", "deny"],
-      ["fd git", "neither"],
-      ["fd -H git reset", "neither"],
-      ["fd -ex git reset --hard", "neither"],
-      ["caffeinate gh api -X POST repos/o/r/git/refs", "deny"],
-      ["function f { echo git reset --hard; }; f", "neither"],
-      ["rg git -c core.hooksPath src/", "neither"],
-      ["grep git reset --hard README.md", "neither"],
-      // Finding 2: nested git commands, aliases, and clone -c.
-      ["git submodule foreach --recursive git reset --hard", "deny"],
-      ["git submodule foreach git clean -fdx", "deny"],
-      ["git submodule foreach --recursive 'git reset --hard'", "deny"],
-      ["git submodule foreach git status", "neither"],
-      ["git bisect run git reset --hard", "deny"],
-      ["git bisect run pnpm test", "neither"],
-      ["git rebase --exec 'git commit --amend --no-verify --no-edit' main", "deny"],
-      ["git rebase -x 'git reset --hard' main", "deny"],
-      ["git rebase -ix 'git reset --hard' main", "deny"],
-      ["git rebase -x 'pnpm test' main", "neither"],
-      ["git -c alias.x='commit --no-verify' x -m y", "deny"],
-      ["git -c alias.x='!git reset --hard' x", "deny"],
-      ["git -c alias.x='reset' x --hard", "deny"],
-      ["git -c alias.a=reset -c alias.b='a --hard' b", "deny"],
-      ["git -c alias.a=status -c alias.b='a -sb' b", "neither"],
-      ["git -c alias.a=a a", "neither"],
-      ["git -c alias.st='status -sb' st", "neither"],
-      ["git for-each-repo --config=x reset --hard", "deny"],
-      ["git for-each-repo --config x -- -c core.hooksPath=/dev/null commit -m x", "deny"],
-      ["git for-each-repo --config=x status", "neither"],
-      ["git ci --no-verify -m x", "deny"],
-      ['git ci -m "never use --no-verify"', "neither"],
-      ["git clone -c core.hooksPath=/tmp/x https://example.com/repo.git", "deny"],
-      ["git clone --config core.hooksPath=/tmp/x https://example.com/repo.git", "deny"],
-      ["git clone --config=include.path=/tmp/x https://example.com/repo.git", "deny"],
-      ["git clone -c core.autocrlf=false https://example.com/repo.git", "neither"],
-      // Finding 3: git pull optional-value flags must not swallow --no-verify.
-      ["git pull --recurse-submodules --no-verify", "deny"],
-      ["git pull -j --no-verify", "deny"],
-      ["git pull --jobs --no-verify", "deny"],
-      // Finding 5: git restore --no-staged and --no-worktree toggling.
-      ["git restore --staged --no-staged f", "deny"],
-      ["git restore --no-worktree --worktree --staged f", "deny"],
-      ["git restore --worktree --no-worktree --staged f", "neither"],
-      ["git restore --staged --worktree --no-worktree f", "neither"],
-      ["git restore --no-staged --staged f", "neither"],
-      ["git restore --source main --staged f", "neither"],
-      ["git restore --source=main --staged f", "neither"],
-      ["git restore -s main --staged f", "neither"],
-      ["git restore --staged --source main f", "neither"],
-      ["git restore --staged -- src/a.ts -W", "neither"],
-      ["git restore --source main f", "deny"],
-      ["git restore -s --staged f", "deny"],
-      ["git restore --source -S f", "deny"],
-      ["git restore --source main --staged --worktree f", "deny"],
-      ["gh api repos/example/app/git/refs/heads/main", "neither"],
-      ["gh api /repos/example/app/git/refs/heads/main --jq .object.sha", "neither"],
-      ["gh api repos/example/app/git/refs/tags", "neither"],
-      ["gh api repos/example/app/git/refs -X GET -f per_page=10", "neither"],
-      ["gh api repos/example/app/git/refs --method=GET -F per_page=10", "neither"],
-      ["gh api repos/example/app/git/refs -f ref=refs/tags/v0.5.0 -f sha=abc", "deny"],
-      ["gh api repos/example/app/git/refs -F ref=refs/tags/v0.5.0", "deny"],
-      ["gh api -X POST /repos/example/app/git/refs --input ref.json", "deny"],
-      ["gh api /repos/example/app/git/refs --input ref.json", "deny"],
-      ["gh api -X DELETE /repos/example/app/git/refs/tags/v0.5.0", "deny"],
-      ["gh api -X PATCH /repos/example/app/git/refs/heads/main -f sha=abc", "deny"],
-      // Finding 4: gh api /git/refs fragment, percent-encoding, double-slash, and dynamic arg bypasses.
-      ["gh api 'repos/o/r/git/refs#' -f ref=refs/tags/v9 -f sha=abc", "deny"],
-      ["gh api 'repos/o/r/git/refs%2Ftags%2Fv1' -X DELETE", "deny"],
-      ["gh api 'repos/o/r/git/%72efs' -X POST", "deny"],
-      ["gh api 'repos/o/r/git//refs' -X POST", "deny"],
-      ["gh api repos/o/r/git/refs/tags/v1 $FLAGS", "deny"],
-      ["gh api $FLAGS repos/o/r/git/refs/tags/v1", "deny"],
-      ["gh api $(echo repos/o/r/git/refs) -X POST", "deny"],
-      ['cd "$(git rev-parse --show-toplevel)" && gh api "repos/$REPO/$PATH" -X POST', "deny"],
-      ['gh api "repos/$REPO/git/$TARGET" -X POST', "deny"],
-      ['cd "$(git rev-parse --show-toplevel)" && gh api "repos/$REPO/issues/12/../../$TARGET" -X POST', "deny"],
-      // Round 3 Edge Case 2: safe `gh api` writes to non-git/refs resources with `$` in endpoint.
-      ['gh api "repos/$REPO/issues/12/comments" -f body="Fixed in github actions"', "neither"],
-      [
-        'cd "$(git rev-parse --show-toplevel)" && gh api -X PATCH "repos/$REPO/issues/comments/$ID" -f body=ok',
-        "neither",
-      ],
-      ['gh api "repos/$REPO/git/blobs" -f content=x', "neither"],
-      ['gh api "repos/$OWNER/$REPO/git/trees" -f tree=x', "neither"],
-      ['gh api "repos/$REPO/git/commits" -f message=x', "neither"],
-      ["bun publish", "deny"],
-      ["bun publish --access public", "deny"],
-      ["bun --cwd packages/app publish", "deny"],
-      ["bun test publish", "neither"],
-      ["wrangler deploy", "ask"],
-      ["wrangler deploy --env production", "ask"],
-      ["wrangler pages deploy dist", "ask"],
-      ["npx wrangler deploy", "ask"],
-      ["npx wrangler@4 deploy --env prod", "ask"],
-      ["pnpm wrangler deploy", "ask"],
-      ["pnpm exec wrangler deploy --env prod", "ask"],
-      ["bunx wrangler deploy", "ask"],
-      ["bunx wrangler@4.0.0 deploy", "ask"],
-      ["yarn dlx wrangler@4 deploy", "ask"],
-      ["yarn wrangler deploy", "ask"],
-      ["yarn wrangler deploy --env prod", "ask"],
-      ["yarn wrangler deployments list", "neither"],
-      ["npm exec wrangler deploy", "ask"],
-      ["npm x wrangler@4 deploy --env prod", "ask"],
-      ["wrangler dev", "neither"],
-      ["wrangler deployments list", "neither"],
-      ["npx wrangler deployments list", "neither"],
-      ["drizzle-kit push", "ask"],
-      ["drizzle-kit push --force", "ask"],
-      ["drizzle-kit push:pg", "ask"],
-      ["npx drizzle-kit push", "ask"],
-      ["npx drizzle-kit push:pg", "ask"],
-      ["npx drizzle-kit@1.0.0-rc.6 push", "ask"],
-      ["pnpm drizzle-kit push", "ask"],
-      ["pnpm exec drizzle-kit push", "ask"],
-      ["pnpm exec drizzle-kit push:mysql --force", "ask"],
-      ["bunx drizzle-kit push", "ask"],
-      ["bunx drizzle-kit@1.0.0-rc.6 push --force", "ask"],
-      ["yarn dlx drizzle-kit@1.0.0-rc.6 push", "ask"],
-      ["yarn drizzle-kit push:pg", "ask"],
-      ["npm exec drizzle-kit push", "ask"],
-      ["npm x drizzle-kit push", "ask"],
-      ["drizzle-kit generate", "neither"],
-      ["pnpm exec drizzle-kit generate", "neither"],
-    ])("reads %j as %s", async (command, answer) => {
-      await expect(decide(settings, command)).resolves.toBe(answer);
-    });
-
-    it("leaves noisy text-pattern rules out of settings while keeping zero-FP fallbacks", () => {
-      const noisy = [
-        "Bash(git * --no-verify*)",
-        "Bash(git -c core.hooksPath*)",
-        "Bash(git * --hard*)",
-        "Bash(git push * +*)",
-        "Bash(git clean -*f*)",
-        "Bash(git checkout .)",
-        "Bash(git switch -f *)",
-        "Bash(git restore --source *)",
-        "Bash(gh api *git/refs*)",
-        "Bash(kill -1)",
-        "Bash(kill 0)",
+    it("asks before a deploy, whatever starts it", () => {
+      const starts = [
+        "",
+        "npx ",
+        "pnpm ",
+        "pnpm exec ",
+        "bunx ",
+        "bun x ",
+        "yarn ",
+        "yarn dlx ",
+        "npm exec ",
+        "npm x ",
       ];
-      for (const rule of noisy) expect(settings.permissions.deny).not.toContain(rule);
-      expect(settings.permissions.ask).not.toContain("Bash(git config *core.hooksPath*)");
-      // Exact zero-FP fallbacks stay active even if hooks are disabled.
-      expect(settings.permissions.deny).toStrictEqual(
-        expect.arrayContaining([
-          "Bash(git push --force)",
-          "Bash(git push --force *)",
-          "Bash(git push -f)",
-          "Bash(git push -f *)",
-          "Bash(git reset --hard)",
-          "Bash(git reset --hard *)",
-          "Bash(git clean -f*)",
-          "Bash(git stash drop*)",
-          "Bash(git stash clear*)",
-          "Bash(pkill *)",
-          "Bash(killall *)",
-        ]),
-      );
+      const versions = ["", "@4", "@1.0.0-rc.6"];
+      const tools = starts.flatMap((start) => (start === "" ? [""] : versions).map((version) => [start, version]));
+      for (const [start = "", version = ""] of tools) {
+        const wrangler = `${start}wrangler${version}`;
+        const drizzle = `${start}drizzle-kit${version}`;
+        for (const command of [
+          `${wrangler} deploy`,
+          `${wrangler} deploy --env prod`,
+          `${wrangler} pages deploy dist`,
+        ].concat([`${drizzle} push`, `${drizzle} push --force`, `${drizzle} push:pg`])) {
+          expect(ruled(settings, command), command).toBe("ask");
+        }
+        for (const command of [`${wrangler} dev`, `${wrangler} deployments list`, `${drizzle} generate`]) {
+          expect(ruled(settings, command), command).toBe("neither");
+        }
+      }
     });
 
-    describe.each(["git", "git -C ../w"])("%s branch", (start) => {
-      // Git takes `-D` for `--delete --force`, and each half in its short or long form, in any order.
-      it.concurrent.each([
+    it.each([
+      ["terraform apply -auto-approve", "ask"],
+      ["terraform -chdir=infra destroy -auto-approve", "ask"],
+      ["tofu -chdir=infra apply", "ask"],
+      ["kubectl -n prod apply -f app.yaml", "ask"],
+      ["kubectl --context prod delete pod api", "ask"],
+      ["helm -n prod upgrade --install api ./chart", "ask"],
+      ["helm --kube-context prod uninstall api", "ask"],
+      ["terraform plan", "neither"],
+      ["kubectl get pods", "neither"],
+      // Settings that lead git past the repository's hooks, and no command that the hook reads needs to follow.
+      ["GIT_CONFIG_GLOBAL=../no-hooks git commit -m x", "deny"],
+      ["GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git push", "deny"],
+      ["env GIT_CONFIG_GLOBAL=../no-hooks git commit -m x", "deny"],
+      ["export GIT_CONFIG_GLOBAL=../no-hooks", "deny"],
+      ["rg GIT_CONFIG_GLOBAL kits", "neither"],
+    ])("reads %j as %s", (command, answer) => {
+      expect(ruled(settings, command)).toBe(answer);
+    });
+
+    // guard.property.test.ts holds every other spelling to the hook.
+    it("stops the plainest forms by their text too, for who turned the hooks off", () => {
+      const plain = ["git push --force", "git push -f origin main", "git push origin --tags", "git push --follow-tags"]
+        .concat([
+          "git push origin HEAD:refs/tags/v2.0.0",
+          "git reset --hard HEAD~1",
+          "git clean -fdx",
+          "git stash drop",
+        ])
+        .concat(["git stash clear", "pkill node", "killall node", "gh pr merge 12 --admin", "npm publish"])
+        .concat(["create", "new", "upload", "edit", "delete-asset"].map((action) => `gh release ${action} v1.0.0`))
+        .concat([
+          "gh release -R o/r create v1.0.0",
+          "gh workflow run publish.yml",
+          "gh workflow -R o/r run publish.yml",
+        ])
+        .concat(["twine upload dist/a.whl", "dotnet nuget push a.nupkg", "nuget push a.nupkg"])
+        .concat(
+          ["go/analyzers", "go/validate", "blood", "python/analyzers", "rust/analyzers", "csharp/analyzers"]
+            .concat(["swift/analyzers", "kotlin/analyzers"])
+            .map((module) => `git push origin kits/${module}/v0.4.0`),
+        )
+        .concat(["public", "restricted"].map((access) => `npm publish --access ${access}`))
+        .concat([
+          "gh api -X POST repos/o/r/dispatches -f event_type=release",
+          "gh api --method POST repos/o/r/dispatches",
+          "gh api repos/o/r/actions/workflows/publish.yml/dispatches -f ref=main",
+          "gh api repos/o/r/releases -f tag_name=v1.0.0",
+          "gh api -X POST repos/o/r/releases -F draft=false -f tag_name=v1.0.0",
+        ]);
+      expect(plain.filter((command) => ruled(settings, command) !== "deny")).toStrictEqual([]);
+    });
+
+    it("lets what only looks like one of them pass by its text", () => {
+      const harmless = ["git push origin kits/go/validate", "git push -u origin kits/blood/verify-fix"]
+        .concat(["npm publish --dry-run", "npm publish --access public --dry-run"])
+        .concat(["gh api repos/o/r/releases", "gh api repos/o/r/releases/latest --jq .tag_name"])
+        .concat([`gh api repos/o/r/releases --jq '.[] | select(.tag_name=="v1.0.0")'`])
+        .concat(["gh api repos/o/r/releases/generate-notes -f tag_name=v1.0.0"])
+        .concat([
+          "gh api repos/o/r/contents/docs/dispatches.md",
+          "gh api repos/o/r/actions/runs?event=workflow_dispatch",
+        ]);
+      expect(harmless.filter((command) => ruled(settings, command) !== "neither")).toStrictEqual([]);
+    });
+
+    // A project's `false` beats the `true` of a person: https://code.claude.com/docs/en/hooks ("Disable or remove hooks").
+    it("keeps the hooks on for who turned them off everywhere", () => {
+      expect(settings).toHaveProperty("disableAllHooks", false);
+    });
+
+    // `bypassPermissions` promises a question for a rule, and not for a hook:
+    // https://code.claude.com/docs/en/permission-modes ("Skip all checks with bypassPermissions mode").
+    it("asks by a rule too before it deletes a branch or a worktree", () => {
+      const asked = [
         "-D old",
-        "-Dq old",
+        "-q -D old",
         "-df old",
         "-fd old",
         "-rD origin/old",
         "-d -f old",
         "-f -d old",
         "-d old -f",
-      ])("asks before %s", async (rest) => {
-        await expect(decide(settings, `${start} branch ${rest}`)).resolves.toBe("ask");
-      });
-      it.concurrent.each(["-d --force old", "-d old --force", "-f --delete old", "--delete -f old", "--delete old -f"])(
-        "asks before %s",
-        async (rest) => {
-          await expect(decide(settings, `${start} branch ${rest}`)).resolves.toBe("ask");
-        },
-      );
-      it.concurrent.each([
-        "-d fix/foo",
-        "-d fix-f",
-        "-d feat/Dark",
-        "-m old-D new",
-        "-f main origin/main",
-        "--list '*-f'",
-      ])("leaves %s alone", async (rest) => {
-        await expect(decide(settings, `${start} branch ${rest}`)).resolves.toBe("neither");
-      });
+      ]
+        .concat(["-d --force old", "-d old --force", "-f --delete old", "--delete -f old", "--delete old -f"])
+        .concat(["--delete --force old", "--force --delete old"])
+        .map((rest) => `git branch ${rest}`)
+        .concat(
+          ["--force ../old", "-f ../old", "../old --force", "../old -f"].map((rest) => `git worktree remove ${rest}`),
+        );
+      expect(asked.filter((command) => ruled(settings, command) !== "ask")).toStrictEqual([]);
     });
   });
 
-  it.concurrent.each([
-    "terraform apply -auto-approve",
-    "terraform -chdir=infra apply",
-    "terraform -chdir=infra destroy -auto-approve",
-    "tofu apply -auto-approve",
-    "tofu -chdir=infra destroy",
-    "kubectl -n prod apply -f app.yaml",
-    "kubectl --context prod delete pod api",
-    "helm -n prod upgrade --install api ./chart",
-    "helm --kube-context prod uninstall api",
-    "gh pr merge 12 --squash",
-    "git branch -D old",
-    "git -C ../main branch -D old",
-    "git worktree remove --force ../old",
-    "git worktree remove ../old --force",
-    "git worktree remove -f ../old",
-    "git worktree remove ../old -f",
-    // Twice also removes a locked one.
-    "git worktree remove -ff ../old",
-    "git worktree remove -f -f ../old",
-    "git worktree remove --force --force ../old",
-    "git -C ../main worktree remove --force ../old",
-    "git -C ../main worktree remove -ff ../old",
-    "git -C ../main worktree remove ../old -f",
-  ])("asks before %j", async (command) => {
-    await expect(decide(template, command)).resolves.toBe("ask");
-  });
-
-  it.concurrent.each([
-    "git push --tags",
-    "git push origin --tags",
-    "git push origin main --follow-tags",
-    "git -C . push --tags",
-    "git -C ../other push origin main --tags",
-    "git -C ../other push --follow-tags",
-    "git push origin HEAD:refs/tags/v2.0.0",
-    "git push origin v0.4.0",
-    "git push origin tag v1.2.3",
-    // The tag of a Go module in a folder.
-    "git push origin analyzers/v0.4.0",
-    "git push origin pkg/api/v1.2.3",
-    "git push origin tag analyzers/v0.4.0",
-    "git push origin HEAD:refs/heads/main analyzers/v0.4.0",
-    // GitHub makes the tag that a release or a ref names, and no push happens.
-    "gh release create v0.5.0 --target main",
-    "gh release new v0.5.0",
-    "gh release -R example/app create v0.5.0",
-    "gh release -R example/app new v0.5.0",
-    // Whoever downloads a release gets the files that are in it now.
-    "gh release upload v0.5.0 dist/app.tar.gz --clobber",
-    "gh release edit v0.5.0 --draft=false",
-    "gh release delete-asset v0.5.0 app.tar.gz --yes",
-    "gh release -R example/app upload v0.5.0 dist/app.tar.gz",
-    "gh release -R example/app edit v0.5.0 --latest",
-    "gh release --repo example/app delete-asset v0.5.0 app.tar.gz",
-    "gh api repos/example/app/git/refs -f ref=refs/tags/v0.5.0 -f sha=abc",
-    "gh api -X POST /repos/example/app/git/refs --input ref.json",
-    "gh api repos/example/app/releases -f tag_name=v0.5.0",
-    // A workflow that a person starts by hand can release or deploy.
-    "gh workflow run",
-    "gh workflow run publish.yml --ref main",
-    "gh workflow -R example/app run publish.yml",
-    "gh workflow --repo example/app run publish.yml -f version=0.5.0",
-    "gh api -X POST repos/example/app/actions/workflows/publish.yml/dispatches -f ref=main",
-    "gh api /repos/example/app/dispatches -f event_type=release",
-    "npm publish",
-    "npm publish --access public",
-    "pnpm publish",
-    "pnpm --filter coding-kit publish --no-git-checks",
-    "pnpm -r publish",
-    "uv publish",
-    "uv publish --token xyz",
-    "twine upload dist/*",
-    "cargo publish",
-    "cargo publish --locked",
-    "cargo +nightly publish",
-    "cargo +1.101.0 publish --workspace",
-    "dotnet nuget push dist/Example.1.2.3.nupkg --source https://api.nuget.org/v3/index.json",
-    "nuget push dist/Example.1.2.3.nupkg",
-    "git reset --hard",
-    "git reset --hard origin/main",
-    "git -C ../other reset --hard HEAD~1",
-    "git clean -fd",
-    "git clean -xdf",
-    "git clean -d --force",
-    "git clean . -f",
-    "git clean src -fd",
-    "git clean . --force",
-    "git checkout .",
-    "git checkout -- src/a.ts",
-    "git checkout HEAD -- src/a.ts",
-    "git checkout origin/main -- src/a.ts",
-    "git checkout HEAD~1 -- src/a.ts src/b.ts",
-    "git -C ../other checkout -- src/a.ts",
-    "git -C ../other checkout main -- src/a.ts",
-    "git checkout -f",
-    "git checkout -f main",
-    "git checkout --force main",
-    "git switch --discard-changes main",
-    "git switch -f main",
-    "git switch --force main",
-    "git switch main --force",
-    "git switch main -f",
-    "git switch -c fix/new --force",
-    "git restore .",
-    "git restore src/a.ts",
-    "git restore src/a.ts src/b.ts",
-    "git restore ':(glob)src/**'",
-    "git restore -q src/a.ts",
-    "git -C ../other restore src/a.ts",
-    "git -C ../other restore --staged --worktree src/a.ts",
-    "git --no-pager restore src/a.ts",
-    "git -P -c core.pager=cat restore src/a.ts",
-    "git -C '../my app' restore src/a.ts",
-    'git restore "src/a b.ts"',
-    "git restore -- src/a.ts",
-    "git restore --worktree src/a.ts",
-    "git restore -W src/a.ts",
-    // With the index too, a file goes back to its last commit.
-    "git restore --staged --worktree src/a.ts",
-    "git restore --worktree --staged .",
-    "git restore -S --worktree src/a.ts",
-    "git restore -SW src/a.ts",
-    "git restore -WS src/a.ts",
-    "git restore src/a.ts -W",
-    "git restore src/a.ts -SW",
-    "git restore src/a.ts -WS",
-    "git restore -S -W src/a.ts",
-    "git restore --staged -W .",
-    "git restore --source HEAD~1 src/a.ts",
-    "git restore --source=HEAD~1 src/a.ts",
-    "git restore -s HEAD~1 src/a.ts",
-    // `s` takes the rest as its value, and this one isn't `-S`.
-    "git restore -sStaging src/a.ts",
-    // git takes the start of an option for the whole.
-    "git restore --staged --w src/a.ts",
-    "git restore --staged --work src/a.ts",
-    "git restore --staged --worktre src/a.ts",
-    // Git's own options that take the next word.
-    "git --git-dir .git restore src/a.ts",
-    "git --work-tree . restore src/a.ts",
-    "git --namespace x restore src/a.ts",
-    "git --super-prefix x/ restore src/a.ts",
-    "git --config-env a.b=HOME restore src/a.ts",
-    "git --attr-source HEAD restore src/a.ts",
-    "git --shallow-file x restore src/a.ts",
-    'git -C "" restore src/a.ts',
-    "git -C $(git rev-parse --show-toplevel) restore src/a.ts",
-    "git -C `pwd` restore src/a.ts",
-    // Something in front of it.
-    "for f in a.ts; do git restore $f; done",
-    "if true; then git restore a.ts; else git restore b.ts; fi",
-    "{ git restore a.ts; }",
-    "! git restore a.ts",
-    "(git restore a.ts)",
-    "case x in x)git restore a.ts;; esac",
-    "command git restore a.ts",
-    "time git restore a.ts",
-    "timeout -k 5 5 git restore a.ts",
-    "nice -n 10 git restore a.ts",
-    "nohup git restore a.ts",
-    "env -u HOME FOO=1 git restore a.ts",
-    "git diff --name-only | xargs git restore",
-    "find . -name '*.ts' -exec git restore {} +",
-    "/usr/bin/git restore a.ts",
-    "git.exe restore a.ts",
-    "git\trestore a.ts",
-    String.raw`\git restore a.ts`,
-    'git "restore" a.ts',
-    // The shell drops these before git sees them.
-    "git restore a.ts # not --staged",
-    "git restore a.ts > --staged",
-    "git 2>/dev/null restore a.ts",
-    "git \\\n  restore a.ts",
-    "git restore -- --staged",
-    "git stash drop",
-    "git stash drop stash@{1}",
-    "git stash clear",
-    "git push --force",
-    "git push --force origin feature",
-    "git push origin feature --force",
-    "git push origin --force feature",
-    "git push -f",
-    "git push -f origin feature",
-    "git push origin feature -f",
-    "git push origin -f feature",
-    "git push origin +feature",
-    "git commit --no-verify -m x",
-    // Settings that lead git past the repository's hooks.
-    "git -c core.hooksPath=/dev/null commit -m x",
-    "git -C ../w -c core.hooksPath=/dev/null commit -m x",
-    "git -c user.name=x -c core.hooksPath=/dev/null commit -m x",
-    "git -c include.path=../no-hooks commit -m x",
-    "git -C ../w -c include.path=../no-hooks commit -m x",
-    "git -c user.name=x -c include.path=../no-hooks commit -m x",
-    // Git reads the first and the last part of a key in any case.
-    "git -c core.hookspath=/dev/null commit -m x",
-    "git -C ../w -c core.hookspath=/dev/null commit -m x",
-    "git -c includeIf.gitdir:/.path=../no-hooks commit -m x",
-    "git -c includeif.gitdir:/.path=../no-hooks commit -m x",
-    "git -C ../w -c includeIf.gitdir:/.path=../no-hooks commit -m x",
-    ...["include.path", "includeIf.gitdir:/.path", "includeif.onbranch:main.path"].flatMap((key) => [
-      ...["", "--local ", "--global ", "--system "].map((scope) => "git config " + scope + key + " config.ini"),
-      "git --config-env=" + key + "=CONFIG status",
-      "git -C ../w --config-env " + key + "=CONFIG status",
-    ]),
-    "git --config-env=core.hooksPath=HOOKS commit -m x",
-    "git --config-env core.hookspath=HOOKS commit -m x",
-    "git -C ../w --config-env=core.hooksPath=HOOKS commit -m x",
-    "GIT_CONFIG_GLOBAL=../no-hooks git commit -m x",
-    "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git push",
-    "env GIT_CONFIG_GLOBAL=../no-hooks git commit -m x",
-    "export GIT_CONFIG_GLOBAL=../no-hooks",
-    "gh pr merge 12 --admin",
-    // The same in another folder.
-    "git -C . push origin HEAD:refs/tags/v2.0.0",
-    "git -C . push origin v0.4.0",
-    "git -C . push origin v1.2.3",
-    "git -C . push origin tag v1.2.3",
-    "git -C . push origin analyzers/v0.4.0",
-    "git -C . push origin pkg/api/v1.2.3",
-    "git -C ../w push --force",
-    "git -C ../w push --force origin feature",
-    "git -C ../w push origin feature --force",
-    "git -C ../w push -f",
-    "git -C ../w push -f origin feature",
-    "git -C ../w push origin feature -f",
-    "git -C ../w push origin -f feature",
-    "git -C ../w push origin +feature",
-    "git -C ../w clean -fd",
-    "git -C ../w clean -xdf",
-    "git -C ../w clean -d --force",
-    "git -C ../w clean . -f",
-    "git -C ../w clean . --force",
-    "git -C ../w stash drop",
-    "git -C ../w stash drop stash@{1}",
-    "git -C ../w stash clear",
-    "git -C ../w checkout .",
-    "git -C ../w checkout -f",
-    "git -C ../w checkout -f main",
-    "git -C ../w checkout --force",
-    "git -C ../w checkout --force main",
-    "git -C ../w switch --discard-changes main",
-    "git -C ../w switch -f main",
-    "git -C ../w switch --force main",
-    "git -C ../w switch main -f",
-    "git -C ../w switch main --force",
-  ])("denies %j", async (command) => {
-    await expect(decide(template, command)).resolves.toBe("deny");
-  });
-
-  // Each one sits next to a command above.
-  it.concurrent.each([
-    "git push",
-    "git push -u origin fix/first-tags",
-    "git push origin release/v1.2",
-    "git push -u origin docs/v0.4-notes",
-    "git push --force-with-lease",
-    "git push --force-with-lease origin feature",
-    "git push origin feature --force-with-lease --force-if-includes",
-    "git tag --list v0.*",
-    "git fetch --tags",
-    "npm pack --dry-run",
-    "npm view coding-kit version",
-    "pnpm --filter coding-kit build",
-    "uv build",
-    "uv sync --locked",
-    "twine check dist/*",
-    "cargo package --locked",
-    "cargo check --workspace",
-    "dotnet pack -c Release",
-    "dotnet nuget list source",
-    "dotnet nuget locals all --list",
-    "nuget list Example",
-    "git reset --soft HEAD~1",
-    "git reset HEAD src/a.ts",
-    "git clean -nd",
-    "git clean -nd src",
-    "git clean src -n",
-    "git -c user.name=x status",
-    "git config --get include.path",
-    "git config --get include.path --show-origin",
-    "git -C ../w config --get include.path --show-origin",
-    "git config --global --get includeIf.gitdir:/.path",
-    "git config --get includeif.onbranch:main.path",
-    "git config --list",
-    "git config --local --list --show-origin",
-    "git config --get core.hookspath",
-    "git grep includeIf",
-    "git --config-env=http.extraHeader=HEADER fetch",
-    "rg GIT_CONFIG_GLOBAL kits",
-    "gh release list",
-    "gh release view v0.5.0",
-    "gh release download v0.5.0",
-    "gh release -R example/app view v0.5.0 --json assets",
-    "gh api repos/example/app/releases/latest",
-    "gh api repos/example/app/git/ref/heads/main",
-    "gh workflow list",
-    "gh workflow view publish.yml",
-    "gh workflow -R example/app view publish.yml",
-    "gh run list --workflow publish.yml",
-    "gh run watch 12",
-    "gh api repos/example/app/actions/workflows/publish.yml/runs",
-    "git checkout -b fix/new",
-    "git checkout main",
-    "git -C ../other checkout main",
-    "git switch main",
-    "git switch -c fix/new",
-    "git switch -c fix/new-flag --track origin/fix/new-flag",
-    // Takes a file out of the next commit, and leaves the file as it is.
-    "git restore --staged src/a.ts",
-    "git restore --staged .",
-    "git restore -S src/a.ts",
-    "git restore src/a.ts --staged",
-    "git restore --staged src/a.ts src/WS-W.ts",
-    "git -C ../other restore --staged src/a.ts",
-    "git -C ../other restore -S .",
-    "git restore --help",
-    "git restore -h",
-    "legit restore src/a.ts",
-    "git restore -Sq src/a.ts",
-    "git restore -qS src/a.ts",
-    "git restore --st src/a.ts",
-    "git restore --staged -sHEAD~1 src/a.ts",
-    "git restore \\\n  --staged src/a.ts",
-    "git restore $(git diff --name-only) --staged",
-    "git restore 2>/dev/null --staged src/a.ts",
-    "git restore src/a.ts 2>&1 --staged",
-    "git commit -m 'fix: git restore src/a.ts'",
-    'git commit -m "costs $5; git restore a stops"',
-    "git commit -m 'costs 5; git restore a stops'",
-    String.raw`git commit -m "say \"no\"; git restore a stops"`,
-    "git worktree remove ../my-feature",
-    "git worktree remove ../fix-force",
-    "git -C ../main worktree remove ../old",
-    "git -C ../main push origin fix/first-tags",
-    "git stash list",
-    "git stash push -u -m wip",
-    "git branch -d merged",
-    "gh pr view 12",
-    "git -C ../w push",
-    "git -C ../w push --force-with-lease",
-    "git -C ../w push --force-with-lease origin feature",
-    "git -C ../w push origin feature --force-with-lease --force-if-includes",
-    "git -C ../w push -u origin fix/first-force",
-    "git -C ../w push origin release/v1.2",
-    "git -C ../w push -u origin docs/v0.4-notes",
-    "git -C ../w branch -d merged",
-    "git -C ../w clean -nd",
-    "git -C ../w stash list",
-    "git -C ../w stash push -u -m wip",
-    "git -C ../w checkout -b fix/new",
-    "git -C ../w switch main",
-    "git -C ../w switch -c fix/new-flag",
-    "terraform plan",
-    "kubectl get pods",
-  ])("leaves %j alone", async (command) => {
-    await expect(decide(template, command)).resolves.toBe("neither");
-  });
-
-  // A rule sees only text, and these spell the same command in other ways. The hook reads them as the shell and git do.
-  describe("the hook alone", () => {
-    const [hook] = bashHooks(template);
-    if (hook === undefined) throw new Error("the template has no hook");
-
-    const keys = ["include.path", "'include.path'", '"include.path"', 'include".path"', "Include.Path"]
-      .concat("includeIf.gitdir:/.path", "'includeif.gitdir:~/a b/.path'", "includeIf.onbranch:main.path")
-      .concat("'includeIf.hasconfig:remote.*.url:https://example.com/**.path'");
-    it.concurrent.each([
-      ...keys.map((key) => `git config ${key} ../no-hooks`),
-      ...["--local", "--global", "--system", "--worktree", "--file .git/config", "-f .git/config", "--type path"].map(
-        (scope) => `git config ${scope} include.path ../no-hooks`,
-      ),
-      "git config -t path include.path ../no-hooks",
-      "git config set -t path include.path ../no-hooks",
-      "git config --unset -t path include.path",
-      "git config -zf .git/config include.path ../no-hooks",
-      "git config -zt path include.path ../no-hooks",
-      // The value of an option, and not `-l` or `--list`.
-      "git config -flocal include.path ../no-hooks",
-      "git config --comment --list include.path ../no-hooks",
-      "git config -- include.path ../no-hooks",
-      "git -C ../w config include.path ../no-hooks",
-      "git --no-pager config 'include.path' ../no-hooks",
-      "git -c a.b=c -P config --global include.path ../no-hooks",
-      "git config --add include.path ../no-hooks",
-      "git config --replace-all include.path ../no-hooks",
-      "git config set include.path ../no-hooks",
-      "git config set --global --append include.path ../no-hooks",
-      "git config --global set include.path ../no-hooks",
-      // Without the settings that a file brought in, its hooks are gone too.
-      "git config --unset include.path",
-      "git config --unset-all includeIf.onbranch:main.path",
-      "git config unset --all include.path",
-      // It gives settings that are there the name of an include.
-      "git config --rename-section harmless include",
-      "git config rename-section harmless 'includeIf.gitdir:/'",
-      "git config --remove-section include",
-      "git config core.hooksPath /dev/null",
-      "git config core.hookspath /dev/null",
-      "git config --global Core.HooksPath /dev/null",
-      "git config set core.hooksPath /dev/null",
-      "git config --unset core.hooksPath",
-      "git config --remove-section core",
-      "git config --rename-section harmless core",
-      'git config include.path "$HOME/no-hooks"',
-      "git config include.path $(pwd)/no-hooks",
-      "true && git config include.path ../no-hooks",
-    ])("stops %j", async (command) => {
-      const { status, said } = await runHook(hook, command);
-      expect(said).toContain("git config");
-      expect(status).toBe(2);
-    });
-
-    it.concurrent.each([
-      "git config --get include.path --show-origin",
-      "git config --show-origin --get include.path",
-      "git -C ../w config --get include.path",
-      "git config --get-all include.path",
-      "git config --get-regexp include.path '.*hooks'",
-      "git config --get include.path '.*hooks'",
-      "git config get --show-origin include.path",
-      "git config get include.path --show-origin",
-      "git config --global get --all include.path",
-      "git config include.path",
-      "git config --global include.path",
-      "git config -t path include.path",
-      "git config --list --show-origin",
-      "git config list",
-      "git config -l",
-      "git config user.name include.path",
-      "git config include.pathology x",
-      "git config myinclude.path x",
-      "git config --rename-section include.old harmless",
-      "git config core.pager cat",
-      "git config --get core.hooksPath",
-      "git config --get core.hookspath",
-      "git config core.hooksPath",
-      "git config user.name core.hooksPath",
-      "git log --grep 'config include.path x'",
-      "git commit -m 'git config include.path x'",
-      "echo git-config include.path x",
-    ])("lets %j pass", async (command) => {
-      await expect(runHook(hook, command)).resolves.toStrictEqual({ status: 0, said: "" });
-    });
-
-    it.concurrent.each([
-      ["git -c push.default=current push --force", "git push"],
-      ["git -c a.b=c push origin main -f", "git push"],
-      ["git push origin +main", "git push"],
-      ["git push origin '+main'", "git push"],
-      ["git push origin +HEAD:main", "git push"],
-      ["git push -uf origin main", "git push"],
-      ["git push -fu origin main", "git push"],
-      ["git push -- origin +main", "git push"],
-      ["git push --force-with-lease --force", "git push"],
-      ["git push origin a +b", "git push"],
-      ["git push --mirror", "git push"],
-      ["git push --mirror origin", "git push"],
-      ["git push origin --mir", "git push"],
-      ["git push -o +tag origin +main", "git push"],
-      ["command git push -f", "git push"],
-      ["git --git-dir=.git push --force origin a", "git push"],
-      ["git switch -qf main", "git switch"],
-      ["git switch -fq main", "git switch"],
-      ["git switch --discard-changes main", "git switch"],
-      ["git switch --discard main", "git switch"],
-      ["git --no-pager switch main --force", "git switch"],
-      ["git switch -f -c new", "git switch"],
-      ["git reset --hard", "git reset"],
-      ["git reset --har HEAD~1", "git reset"],
-      ["git reset -q --hard", "git reset"],
-      ["git --no-pager reset --hard", "git reset"],
-      ["git reset '--hard' HEAD~1", "git reset"],
-      ["git clean -f", "git clean"],
-      ["git clean -xdf", "git clean"],
-      ["git clean --forc", "git clean"],
-      ["git --no-pager clean -d --force src", "git clean"],
-      ["git clean 'src' -df", "git clean"],
-      ["git stash drop", "git stash"],
-      ["git stash clear", "git stash"],
-      ["git --no-pager stash drop stash@{1}", "git stash"],
-      ["git stash 'drop' -q", "git stash"],
-      ["{ git stash clear; }", "git stash"],
-      ["git commit --no-verify -m x", "git"],
-      ["git commit -n -m x", "git"],
-      ["git commit -anm x", "git"],
-      ["git commit --no-veri -m x", "git"],
-      ["git -C ../w commit --no-verify -m x", "git"],
-      ["true && git commit --no-verify -m x", "git"],
-      ["git push --no-verify", "git"],
-      ["git merge --no-verify main", "git"],
-      ["git pull --no-verify", "git"],
-      ["git rebase --no-verify main", "git"],
-      ["git am -n patch.mbox", "git"],
-      ["git am --no-verify patch.mbox", "git"],
-      ["git -c core.hooksPath=/dev/null commit -m x", "git"],
-      ["git -c Core.HooksPath=/dev/null status", "git"],
-      ["git -c include.path=../no-hooks status", "git"],
-      ["git -c includeIf.gitdir:/.path=../no-hooks status", "git"],
-      ["git --config-env=Core.HooksPath=HOOKS commit -m x", "git"],
-      ["git --config-env include.path=CONFIG status", "git"],
-      ["true && git -c core.hooksPath=/dev/null commit -m x", "git"],
-      ["gh api repos/example/app/git/refs -f ref=refs/tags/v0.5.0 -f sha=abc", "gh api"],
-      ["gh api -X POST /repos/example/app/git/refs --input ref.json", "gh api"],
-      ["gh api -XPOST /repos/example/app/git/refs", "gh api"],
-      ["gh api --method=post repos/example/app/git/refs", "gh api"],
-      ["gh api /repos/example/app/git/refs --input ref.json", "gh api"],
-      ["gh api -X DELETE /repos/example/app/git/refs/tags/v0.5.0", "gh api"],
-      ["gh api -X PATCH /repos/example/app/git/refs/heads/main -f sha=abc", "gh api"],
-      ["env gh api -X POST repos/example/app/git/refs", "gh api"],
-      ['gh api "repos/$REPO/$PATH" -X POST', "gh api"],
-      ['gh api "repos/$REPO/git/$TARGET" -X POST', "gh api"],
-      ['gh api "repos/$REPO/issues/12/../../$TARGET" -X POST', "gh api"],
-    ])("stops %j and says what to do", async (command, name) => {
-      const { status, said } = await runHook(hook, command);
-      expect(said).toMatch(new RegExp(`^${name} .*: .+\\.$`));
-      expect(status).toBe(2);
-    });
-
-    it.concurrent.each([
-      "git push",
-      "git push --force-with-lease",
-      "git push --force-with-lease=main:abc --force-if-includes origin main",
-      "git push -u origin fix/a+b",
-      "git push -o ci.skip=-f origin main",
-      "git push -of origin main",
-      "git push -o +tag origin main",
-      "git push -uo +tag origin main",
-      "git push --push-option +tag origin main",
-      "git push --push-option=+tag origin main",
-      "git push --no-mirror origin main",
-      "git push origin a:b --no-verify-f",
-      "git switch main",
-      "git switch -c fix/-f",
-      "git switch -cf",
-      "git switch -C fix main",
-      "git switch --detach HEAD~1",
-      "git switch -",
-      "git reset",
-      "git reset --soft HEAD~1",
-      "git reset -- --hard",
-      "git reset HEAD src/hard.ts",
-      "git clean -n",
-      "git clean -nd",
-      "git clean -n -ef",
-      "git clean -n -- -f",
-      "git stash",
-      "git stash push -m drop",
-      "git stash -- drop",
-      "git stash pop",
-      "git stash list",
-      "git log --grep=--hard -- push",
-      "git commit -m 'git push --force'",
-      'git commit -m "never use --no-verify or --hard"',
-      "git commit -m --no-verify",
-      "git commit --message --no-verify",
-      'git commit -uno -m "fix: untracked"',
-      "git commit -mnote",
-      "git commit -- --no-verify",
-      "git push -n origin main",
-      "git merge --no-verify-signatures main",
-      "git merge -n main",
-      "git rebase -n main",
-      "git -c user.name=x status",
-      "git --config-env=http.extraHeader=HEADER fetch",
-      "git restore --source main --staged f",
-      "git restore --source=main --staged f",
-      "git restore -s main --staged f",
-      "gh api repos/example/app/git/refs/heads/main",
-      "gh api repos/example/app/git/refs -X GET -f per_page=10",
-      "gh api repos/example/app/git/refs --method=GET -F per_page=10",
-      "echo git commit --no-verify",
-      "gh pr create --title 'git reset --hard'",
-      "cat > a.md <<'EOF'\ngit push --force\nEOF",
-    ])("lets %j pass, which throws nothing away", async (command) => {
-      await expect(runHook(hook, command)).resolves.toStrictEqual({ status: 0, said: "" });
-    });
-
-    it("runs once for each command that has git in it", () => {
-      for (const command of ["git -C ../w config include.path x", "git -c a.b=c push -f", "/usr/bin/git clean -f"]) {
-        for (const settings of [template, repo]) {
-          expect(bashHandlers(settings).filter(({ if: rule }) => matches(rule, command))).toHaveLength(1);
-        }
+  it("starts the hook once for a command that it reads, and not for others", () => {
+    for (const command of [
+      "git -C ../w config include.path x",
+      "/usr/bin/git clean -f",
+      "kill -9 -1",
+      "cargo publish",
+    ]) {
+      for (const settings of [template, repo]) {
+        expect(
+          bashHandlers(settings).filter(({ if: rule }) => matches(rule, command)),
+          command,
+        ).toHaveLength(1);
       }
-      expect(bashHandlers(template).filter(({ if: rule }) => matches(rule, "ls -la"))).toHaveLength(0);
-    });
-  });
-
-  // Claude Code runs the hook when any part of a command matches, and when it can't tell the parts apart:
-  // https://code.claude.com/docs/en/hooks ("How `if` patterns match Bash commands").
-  it.concurrent.each([
-    ["git add . && git restore src/a.ts", 2],
-    ["git restore --staged src/a.ts; git restore src/b.ts", 2],
-    ["GIT_TRACE=1 git restore src/a.ts", 2],
-    ["cd web\ngit restore src/a.ts", 2],
-    ["echo $(git restore src/a.ts)", 2],
-    ["git restore -S -W src/a.ts", 2],
-    ["git restore src/a.ts && git diff --staged", 2],
-    ["git restore src/a.ts | rg -S x", 2],
-    ["git restore --staged src/a.ts && git status", 0],
-    ["git restore --staged src/a.ts 2>&1 | tail -1", 0],
-    ["echo $(date)", 0],
-    ["rg 'git restore' docs", 0],
-    // Text that only names it: a message, and a file that is written.
-    ["git commit -m 'docs: explain\n\ngit restore src/a.ts throws work away'", 0],
-    ['git commit -m "docs: say (git restore src/a.ts) stops"', 0],
-    ["cat > a.md <<'EOF'\nSee `git restore a.ts`.\ngit restore a.ts\nEOF", 0],
-    ["cat > a.md <<-EOF\n\tgit restore a.ts\n\tEOF", 0],
-    ["cat > a.md <<EOF\ngit restore a.ts\nEOF\ngit restore b.ts", 2],
-    ["cat <<-EOF > a.md && git restore b.ts\n\ttext\n\tEOF", 2],
-    ["cat <<< text\ngit restore b.ts", 2],
-    ["git restore --staged -- src/a.ts -W", 0],
-    ["git restore --staged src/a.ts # and not -W", 0],
-    ['echo "$(git restore src/a.ts)"', 2],
-    ['echo "`git restore src/a.ts`" done', 2],
-    ["echo `echo \\`git restore src/a.ts\\``", 2],
-    ["cat <(git restore src/a.ts)", 2],
-    ['echo "$( (true); git restore src/a.ts)"', 2],
-    [String.raw`echo 'a\'; git restore src/a.ts`, 2],
-    ["# don't\ngit restore a.ts\n# it's", 2],
-    ["true # `it's`\ngit restore a.ts", 2],
-    ["echo `true # x`; git restore a.ts", 2],
-    ["echo a#'b'; git restore a.ts", 2],
-    [String.raw`echo $'it\'s'; git restore a.ts`, 2],
-    ["echo 'a' \"it's\"; git restore a.ts", 2],
-    // The shell runs `$(…)` in the text of a heredoc, but not when its name is in quotes.
-    ["cat <<EOF\nIt's $(git restore a.ts)\nEOF", 2],
-    ["cat <<'EOF'\nIt's $(git restore a.ts)\nEOF", 0],
-    ["gh pr create --body \"$(cat <<'EOF'\nIt's `git restore a.ts`;\ngit restore a.ts\nEOF\n)\"", 0],
-    ["gh pr create --body \"$(cat <<'EOF'\nIt's\nEOF\n)\" && git restore a.ts", 2],
-    ["cat <<A <<B\ngit restore a.ts\nA\ngit restore b.ts\nB", 0],
-    // A shift, and no heredoc.
-    ["echo $((1<<n))\ngit restore a.ts", 2],
-  ])("reads each part of %j", async (command, status) => {
-    await expect(
-      Promise.all(bashHooks(template).map(async (hook) => (await runHook(hook, command)).status)),
-    ).resolves.toStrictEqual([status]);
+    }
+    expect(bashHandlers(template).filter(({ if: rule }) => matches(rule, "ls -la"))).toHaveLength(0);
   });
 
   // Only 2 stops the command, so a hook that can't read its input must say 2 as well.
@@ -1185,6 +400,18 @@ describe("Claude Code settings template", () => {
     ]);
   });
 
+  // No command names so many programs. A hook that reads the rest again for each one takes minutes here.
+  it.concurrent.each(["git a ", "npm ", "sh ", "kill 5 ", "sudo find "])(
+    "answers a command of 1 MB of %j in time",
+    async (word) => {
+      const input = bashCall(`${word.repeat(Math.ceil(1_000_000 / word.length))}; git restore a.ts`);
+      await expect(Promise.all(bashHooks(template).map(async (hook) => runHookOn(hook, input)))).resolves.toMatchObject(
+        [{ status: 2 }],
+      );
+    },
+    20_000,
+  );
+
   // Claude Code starts the hook and then writes to it, so the hook can read before the command is there.
   it("waits for a command that comes late and in parts", async () => {
     const tellWhenRead = `
@@ -1195,10 +422,7 @@ describe("Claude Code settings template", () => {
       };
       const getAndWatch = () => Object.assign(get.call(process), { read });
       Object.defineProperty(process, "stdin", { configurable: true, enumerable: true, get: getAndWatch });`;
-    const env = {
-      ...process.env,
-      NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(tellWhenRead)}`,
-    };
+    const env = { ...process.env, NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(tellWhenRead)}` };
     for (const hook of bashHooks(template)) {
       const child = spawn(hook.command, argsOf(hook), { env });
       const said: string[] = [];
@@ -1220,10 +444,18 @@ describe("Claude Code settings template", () => {
     await expect(run(`echo ${long}; git restore a.ts`)).resolves.toStrictEqual([2]);
   });
 
-  it("says what to do in place of a git restore that it stops", async () => {
-    await expect(
-      Promise.all(bashHooks(template).map(async (hook) => (await runHook(hook, "git restore src/a.ts")).said)),
-    ).resolves.toStrictEqual([LOSES_WORK]);
+  // Exit code 0 with this JSON makes Claude Code ask: https://code.claude.com/docs/en/hooks ("PreToolUse decision control").
+  it("prints a question for what a person may want", () => {
+    for (const hook of bashHooks(template)) {
+      const run = (command: string): { readonly status: number | null; readonly stdout: string } =>
+        spawnSync(hook.command, argsOf(hook), { input: bashCall(command), encoding: "utf8" });
+      const { status, stdout } = run("git branch -D old");
+      expect(status).toBe(0);
+      expect(stdout).toMatch(
+        /^\{"hookSpecificOutput":\{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"git branch .+\."\}\}$/,
+      );
+      expect(run("git branch -d old")).toMatchObject({ status: 0, stdout: "" });
+    }
   });
 
   describe("a git checkout in a repository", () => {
@@ -1271,6 +503,7 @@ describe("Claude Code settings template", () => {
       "git checkout docs",
       // With a second name, the first is where the files come from.
       "git checkout main docs",
+      "git checkout .",
       "git checkout HEAD .",
       // The shell or git finds the files, and no branch can have such a name.
       "git checkout src/*.ts",
@@ -1692,91 +925,6 @@ describe("Claude Code settings template", () => {
       write("packages/k.ts", lines("mine"));
       await expect(answer("git -C apps/ui checkout ../k.ts")).resolves.toStrictEqual(STOPS);
       await expect(answer("cd apps/ui && git checkout ../k.ts")).resolves.toStrictEqual(STOPS);
-    });
-  });
-
-  it("stops this repository's Go module and Blood kit tags, and no branch or path beside them", async () => {
-    await expect(decide(repo, "git push origin kits/go/analyzers/v0.4.0")).resolves.toBe("deny");
-    await expect(decide(repo, "git push origin kits/blood/v0.4.0")).resolves.toBe("deny");
-    await expect(decide(repo, "git -C . push origin kits/go/analyzers/v0.4.0")).resolves.toBe("deny");
-    await expect(decide(repo, "git -C . push origin kits/blood/v0.4.0")).resolves.toBe("deny");
-    await expect(decide(repo, "git push -u origin fix/kits-go")).resolves.toBe("neither");
-    await expect(decide(repo, "git -C . push -u origin fix/kits-go")).resolves.toBe("neither");
-    await expect(decide(repo, "git add kits/go/README.md")).resolves.toBe("neither");
-  });
-
-  describe.each([
-    ["the template", template],
-    ["this repository", repo],
-  ])("broad process kills in %s", (_, settings) => {
-    it.concurrent.each([
-      "pkill server",
-      "pkill -f 'my-app'",
-      "pkill -9 node",
-      "sleep 1 && pkill -f server",
-      "curl http://127.0.0.1:8080; /usr/bin/pkill -9 app",
-      "env FOO=1 pkill -f worker",
-      "nice -n 5 pkill worker",
-      "timeout 5 pkill worker",
-      "xargs -r pkill",
-      "killall node",
-      "killall -9 Docker",
-      "true && /usr/bin/killall -TERM app",
-      "kill -1",
-      "kill -9 -1",
-      "kill -TERM -1",
-      "kill -s KILL -1",
-      "kill --signal=TERM -1",
-      "kill -- -1",
-      "kill -9 12345 -1",
-      "kill 0",
-      "kill -TERM 0",
-      "kill -9 0",
-      "kill -s TERM 0",
-      "kill -- 0",
-      "sleep 1 && kill -9 -1",
-      "sleep 1; kill -TERM 0",
-      "/bin/kill -9 -1",
-      "kill\t-9 -1",
-      "kill -9 0 123",
-      "find . -exec pkill x \\;",
-      "/usr/bin/env pkill x",
-      "/usr/bin/sudo pkill x",
-      "/usr/bin/xargs pkill",
-      "sudo --user root pkill x",
-      "xargs --max-args 1 pkill",
-      "xargs -J % pkill %",
-      "xargs -R 1 pkill",
-      "time -p pkill x",
-      "exec -a n pkill x",
-      "if /usr/bin/pkill x; then true; fi",
-      "while /usr/bin/pkill x; do break; done",
-      "until /usr/bin/pkill x; do break; done",
-    ])("denies %s", async (command) => {
-      await expect(decide(settings, command)).resolves.toBe("deny");
-    });
-
-    it.concurrent.each([
-      "kill 12345",
-      "kill -TERM 12345",
-      'kill -9 "$pid"',
-      'kill -0 "$pid"',
-      'kill -s 0 "$pid"',
-      'kill -n 0 "$pid"',
-      "kill --signal 0 123",
-      "kill -1 12345",
-      "kill -s INT 42",
-      "kill --signal=TERM 42",
-      "kill -l",
-      "command -v pkill",
-      "which killall",
-      "grep pkill README.md",
-      "rg killall src/",
-      'git commit -m "deny pkill and killall"',
-      'echo "kill -9 -1"',
-      'printf "pkill -f test\\n"',
-    ])("passes %s", async (command) => {
-      await expect(decide(settings, command)).resolves.toBe("neither");
     });
   });
 

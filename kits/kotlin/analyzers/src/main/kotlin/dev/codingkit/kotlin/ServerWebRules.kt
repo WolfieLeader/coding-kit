@@ -1,6 +1,8 @@
 package dev.codingkit.kotlin
 
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
+import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
+import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtArrayAccessExpression
 import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -12,7 +14,9 @@ import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtLambdaExpression
 import org.jetbrains.kotlin.psi.KtLiteralStringTemplateEntry
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
+import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtProperty
+import org.jetbrains.kotlin.psi.KtQualifiedExpression
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
 
 object ServerWebRules {
@@ -110,7 +114,7 @@ object ServerWebRules {
         if (source.isTest) return emptyList()
         val reports = mutableListOf<Report>()
         for (scope in source.scopes) {
-            val input = InputFlow(scope, isSource = ::isRequestInput)
+            val input = InputFlow(scope, source.facts, isSource = ::isRequestInput)
             val hasScriptEngine = scope.hasReferenceNamed("ScriptEngine", "ScriptEngineManager", "engine") ||
                 source.imports.values.any { it.startsWith("javax.script") }
             val hasTemplate = scope.hasReferenceNamed("Template", "TemplateEngine", "Configuration")
@@ -152,7 +156,7 @@ object ServerWebRules {
             if (catchClause.isInsideTestFunction()) continue
             val errParam = catchClause.catchParameter?.name ?: continue
             val errType = catchClause.catchParameter?.typeReference?.text?.substringAfterLast('.')?.trim().orEmpty()
-            if (errType in setOf("ValidationException", "BadRequestException", "IllegalArgumentException")) continue
+            if (errType in setOf("ValidationException", "BadRequestException", "IllegalArgumentException", "NumberFormatException")) continue
             val body = catchClause.catchBody ?: continue
             val aliases = mutableSetOf<String>()
             for (prop in body.descendants<KtProperty>()) {
@@ -258,7 +262,7 @@ object ServerWebRules {
         if (source.isTest) return emptyList()
         val reports = mutableListOf<Report>()
         for (scope in source.scopes) {
-            val host = InputFlow(scope, annotatedParameters = false, isSource = ::isHostHeader)
+            val host = InputFlow(scope, source.facts, annotatedParameters = false, isSource = ::isHostHeader)
             for (str in scope.descendantsAndSelf<KtStringTemplateExpression>()) {
                 if (!str.hasInterpolation()) continue
                 val firstLiteral = (str.entries.firstOrNull() as? KtLiteralStringTemplateEntry)?.text.orEmpty()
@@ -286,6 +290,13 @@ object ServerWebRules {
             expr.arrayExpression?.hasReferenceNamed("headers") == true &&
                 expr.indexExpressions.firstOrNull()?.stringLiteralValue()?.lowercase() in Names.HOST_HEADERS
         is KtDotQualifiedExpression -> expr.selectorExpression?.text == "serverName"
+        // `@RequestHeader("Host") host: String`
+        is KtNameReferenceExpression -> expr.enclosingFunction()?.valueParameters.orEmpty().any { param ->
+            param.name == expr.getReferencedName() && param.annotationEntries.any { annotation ->
+                annotation.shortName?.asString() == "RequestHeader" &&
+                    annotation.valueArguments.any { it.getArgumentExpression()?.stringLiteralValue()?.lowercase() in Names.HOST_HEADERS }
+            }
+        }
         else -> false
     }
 
@@ -293,26 +304,62 @@ object ServerWebRules {
     // 24. redirect-target
     // -------------------------------------------------------------------------
 
+    /** The start of a Spring view name that redirects, and not of a line for a log: `"redirect: $next"`. */
+    private val REDIRECTING_VIEW = Regex("""^$REDIRECT_VIEW(?:\z|/|https?:)""")
+
+    /** Where [expr] sends the browser, when it does. */
+    private fun redirectTarget(scope: AnalysisScope, expr: KtExpression): KtExpression? {
+        if (expr is KtBinaryExpression && expr.operationToken == KtTokens.EQ) return expr.right.takeIf { setsLocation(scope, expr) }
+        if (expr is KtStringTemplateExpression || expr is KtBinaryExpression) {
+            // `"redirect:" + base + next` is one name.
+            val isPart = (expr.parent as? KtBinaryExpression)?.operationToken == KtTokens.PLUS
+            return expr.takeIf { !isPart && (expr.textParts().firstOrNull() as? String)?.let(REDIRECTING_VIEW::containsMatchIn) == true }
+        }
+        val call = expr as? KtCallExpression ?: return null
+        val args = call.allArgExpressions()
+        return when (call.calleeName()) {
+            "respondRedirect", "sendRedirect", "RedirectView" -> args.firstOrNull()
+            "header" -> args.getOrNull(1)?.takeIf { args[0].stringLiteralValue().equals("Location", ignoreCase = true) }
+            "location" -> args.firstOrNull()?.takeIf { call.receiverExpression()?.hasReferenceNamed("ResponseEntity") == true }
+            else -> null
+        }
+    }
+
+    /** `headers.location = uri`, and `location = uri` in `HttpHeaders().apply { }` and in `headers { }`. */
+    private fun setsLocation(scope: AnalysisScope, assignment: KtBinaryExpression): Boolean {
+        val target = assignment.left?.unwrapParens()
+        val owner = (target as? KtQualifiedExpression)?.receiverExpression
+        return ((target as? KtQualifiedExpression)?.selectorExpression ?: target)?.text == "location" && isHeaders(scope, owner, assignment)
+    }
+
+    private fun isHeaders(scope: AnalysisScope, owner: KtExpression?, at: PsiElement): Boolean {
+        val value = owner?.unwrapParens()
+        val name = value?.text?.takeIf { it != "this" }
+        if (((value as? KtQualifiedExpression)?.selectorExpression ?: value).let { it?.text == "HttpHeaders()" || Names.words(it?.text.orEmpty()).lastOrNull() == "headers" }) return true
+        for (lambda in generateSequence(at.parent) { it.parent }.takeWhile { it !is KtNamedFunction }.filterIsInstance<KtLambdaExpression>()) {
+            if (name != null && name != (lambda.valueParameters.firstOrNull()?.name ?: "it")) continue
+            val call = PsiTreeUtil.getParentOfType(lambda, KtCallExpression::class.java) ?: continue
+            val given = if (call.calleeName() == "with") call.allArgExpressions().firstOrNull() else call.receiverExpression()
+            if (call.calleeName() == "headers") return true
+            if (given != null) return isHeaders(scope, given, call)
+        }
+        val declared = scope.properties.lastOrNull { it.name == name }
+        return name != null && (declared?.initializer?.let { isHeaders(scope, it, declared) } == true ||
+            (listOfNotNull(declared) + scope.function?.valueParameters.orEmpty().filter { it.name == name }).any { it.typeReference?.text?.substringAfterLast('.') == "HttpHeaders" })
+    }
+
     private fun checkRedirectTarget(source: KotlinSource): List<Report> {
         if (source.isTest) return emptyList()
         val reports = mutableListOf<Report>()
         for (scope in source.scopes) {
-            val input = InputFlow(scope, redirectChecks = true, isSource = ::isRequestInput)
-            for (call in scope.descendantsAndSelf<KtCallExpression>()) {
-                val callee = call.calleeName()
-                val isRedirect = callee in setOf("respondRedirect", "sendRedirect") ||
-                    (callee == "header" && call.allArgExpressions().firstOrNull()?.stringLiteralValue()?.equals("Location", true) == true)
-                if (!isRedirect) continue
-                val targetArg = if (callee == "header") {
-                    call.allArgExpressions().getOrNull(1)
-                } else {
-                    call.allArgExpressions().firstOrNull()
-                } ?: continue
-                if (input.exposes(targetArg)) {
+            val input = InputFlow(scope, source.facts, redirectChecks = true, isSource = ::isRequestInput)
+            for (expr in scope.descendantsAndSelf<KtExpression>()) {
+                val target = redirectTarget(scope, expr) ?: continue
+                if (input.exposes(target)) {
                     reports.add(
                         source.reportAt(
-                            call,
-                            "open redirect to unvalidated request target: restrict to an allowlist or a single-leading-slash relative path",
+                            expr,
+                            "open redirect to unvalidated request target: take it from an allowlist or keep a fixed prefix (`/app/`), or check for one leading slash, no backslash and no control character",
                         ),
                     )
                 }
@@ -486,46 +533,98 @@ object ServerWebRules {
 
     private val SESSION_COOKIE_WORDS = setOf("session", "sid", "auth", "token", "jwt", "access", "refresh", "login")
 
+    /** A page has to read these to send them back. */
+    private val SCRIPT_COOKIE_WORDS = setOf("csrf", "xsrf")
+
+    /** What a cookie is told after its name: by an argument, a call of the builder, an assignment, or a helper of this file. */
+    private fun cookieSettings(source: KotlinSource, call: KtCallExpression, constants: Map<String, KtExpression>): List<Pair<String, KtExpression?>> {
+        val whole = generateSequence<KtExpression>(call) { it.parent as? KtQualifiedExpression }.last()
+        val name = (whole.parent as? KtProperty)?.name
+        val later = call.enclosingFunction()?.takeIf { name != null }?.descendants<KtExpression>().orEmpty()
+            // `cookie.secure = true`, `with(cookie) { ... }` and `harden(cookie)`
+            .filter { (it is KtQualifiedExpression && it.receiverExpression.text == name) || (it is KtCallExpression && it.allArgExpressions().any { arg -> arg.text == name }) }
+            .map { use -> (use.parent as? KtBinaryExpression)?.takeIf { it.left == use } ?: use }
+        fun settingName(text: String) = text.removePrefix("set").removePrefix("is").lowercase()
+        val arguments = call.valueArguments.mapNotNull { arg ->
+            arg.getArgumentName()?.asName?.asString()?.let { settingName(it) to arg.getArgumentExpression() }
+        }
+        val parts = listOf(whole) + later
+        val called = parts.flatMap { it.descendantsAndSelf<KtCallExpression>() }.map { it.calleeName() }.toSet()
+        val helpers = functionsOf(source).filter { it.name in called && it !== call.enclosingFunction() }.mapNotNull { it.bodyExpression }
+        val extensions = arguments.filter { it.first == "extensions" }.mapNotNull { constants[it.second?.text] }
+        return arguments + (parts + helpers + extensions).flatMap { part ->
+            part.descendantsAndSelf<KtCallExpression>().filter { it != call }.map { inner ->
+                val args = inner.allArgExpressions()
+                args.firstOrNull()?.stringLiteralValue()?.takeIf { args.size == 2 }?.let { it.lowercase() to args[1] }
+                    ?: (settingName(inner.calleeName()) to args.firstOrNull())
+            } + part.descendantsAndSelf<KtBinaryExpression>().mapNotNull { bin ->
+                val left = bin.left
+                when {
+                    bin.operationReference.text == "to" -> left?.stringLiteralValue()
+                    bin.operationToken != KtTokens.EQ -> null
+                    left is KtArrayAccessExpression -> left.indexExpressions.firstOrNull()?.stringLiteralValue()
+                    else -> ((left as? KtQualifiedExpression)?.selectorExpression ?: left)?.text?.let(::settingName)
+                }?.let { it.lowercase() to bin.right }
+            }
+        }
+    }
+
+    private fun functionsOf(source: KotlinSource): List<KtNamedFunction> = source.ktFile.descendants()
+
+    private val SESSION_BUILDER_CALLS = setOf("apply", "identity", "serializer", "transform", "require", "requireNotNull", "check", "checkNotNull")
+
+    /** `{ cookie.harden() }` with a helper of another file, so nobody can tell from here what is missing. */
+    private fun asksUnknownHelper(source: KotlinSource, session: KtCallExpression): Boolean {
+        val statements = session.lambdaArguments.firstOrNull()?.getLambdaExpression()?.bodyExpression?.statements.orEmpty()
+        val calls = statements.mapNotNull { (it as? KtQualifiedExpression)?.takeIf { on -> on.receiverExpression.text == "cookie" }?.selectorExpression ?: it }
+        return calls.filterIsInstance<KtCallExpression>().map { it.calleeName() }
+            .any { name -> name !in SESSION_BUILDER_CALLS && functionsOf(source).none { it.name == name } }
+    }
+
+    /** `None` for `SameSite.None` and for `SameSite.NONE.attributeValue()`. */
+    private fun lastWord(value: KtExpression): String {
+        val member = value.unwrapParens() as? KtQualifiedExpression ?: return value.text
+        val call = member.selectorExpression as? KtCallExpression ?: return member.selectorExpression?.text.orEmpty()
+        return if (call.valueArguments.isEmpty()) lastWord(member.receiverExpression) else call.text
+    }
+
     private fun checkSessionCookie(source: KotlinSource): List<Report> {
         if (source.isTest) return emptyList()
         if (!source.text.contains("Cookie", ignoreCase = true)) return emptyList()
+        val constants = source.ktFile.topLevelValInitializers()
         val reports = mutableListOf<Report>()
         for (call in source.ktFile.descendants<KtCallExpression>()) {
             if (call.isInsideTestFunction()) continue
             val callee = call.calleeName()
             val recv = call.receiverExpression()
-            val isCookieCall = callee == "Cookie" ||
+            // `install(Sessions) { cookie<UserSession>("SESSION") }` sends HttpOnly by itself, and neither of the others.
+            // `request.cookie<String>("session")` reads one.
+            val isKtorSession = callee == "cookie" && call.typeArguments.size == 1 && recv == null
+            val isCookieCall = callee == "Cookie" || isKtorSession ||
                 (callee == "append" && recv?.hasReferenceNamed("cookies") == true) ||
                 (callee == "from" && recv?.hasReferenceNamed("ResponseCookie") == true)
             if (!isCookieCall) continue
-            val cookieName = call.argByNameOrIndex("name", 0)?.stringLiteralValue()
-                ?: call.allArgExpressions().firstOrNull()?.stringLiteralValue()
-                ?: continue
-            if (Names.words(cookieName).none { it in SESSION_COOKIE_WORDS }) continue
+            val cookieName = (call.argByNameOrIndex("name", 0) ?: call.allArgExpressions().firstOrNull())
+                ?.stringLiteralValue(constants) ?: continue
+            val words = Names.words(cookieName) + call.typeArguments.flatMap { Names.words(it.text) }
+            if (words.none { it in SESSION_COOKIE_WORDS } || words.any { it in SCRIPT_COOKIE_WORDS }) continue
 
-            val checkScope = call.parent as? KtElement ?: call
-            val isCleared = call.argByNameOrIndex("maxAge", -1)?.unwrapParens()?.text == "0" ||
-                call.argByNameOrIndex("expired", -1)?.unwrapParens()?.text == "true" ||
-                checkScope.descendantsAndSelf<KtCallExpression>().any { it.calleeName() == "maxAge" && it.allArgExpressions().firstOrNull()?.text == "0" } ||
-                checkScope.hasReferenceNamed("START")
+            val settings = cookieSettings(source, call, constants)
+            fun lastValue(name: String) = settings.lastOrNull { it.first == name }?.second?.unwrapParens()
+            fun isTurnedOff(name: String, off: String) = lastValue(name)?.let { off.equals(it.stringLiteralValue() ?: lastWord(it), ignoreCase = true) } == true
+            // A value that the program works out, such as `!developmentMode`, is on.
+            fun isSet(name: String, off: String) = lastValue(name) != null && !isTurnedOff(name, off)
+            // A helper that nobody sees can add what is missing, and what is turned off here stays off.
+            val isOff = isTurnedOff("httponly", "false") || isTurnedOff("secure", "false") || isTurnedOff("samesite", "none")
+            if (isKtorSession && !isOff && asksUnknownHelper(source, call)) continue
+            val value = if (isKtorSession) null else call.argByNameOrIndex("value", 1)
+            val isCleared = value?.text in setOf("\"\"", "null") || isSet("expired", "false") ||
+                settings.any { it.first == "maxage" && it.second?.text in setOf("0", "0L", "Duration.ZERO") } ||
+                settings.any { it.first == "expires" && it.second?.hasReferenceNamed("START", "EPOCH") == true }
             if (isCleared) continue
 
-            val hasHttpOnly = call.argByNameOrIndex("httpOnly", -1)?.unwrapParens()?.text == "true" ||
-                checkScope.descendantsAndSelf<KtCallExpression>().any { it.calleeName() == "httpOnly" && it.allArgExpressions().firstOrNull()?.text == "true" }
-            val hasSecure = call.argByNameOrIndex("secure", -1)?.unwrapParens()?.text == "true" ||
-                checkScope.descendantsAndSelf<KtCallExpression>().any { it.calleeName() == "secure" && it.allArgExpressions().firstOrNull()?.text == "true" }
-            val sameSiteNone = checkScope.descendantsAndSelf<KtBinaryExpression>().any { bin ->
-                bin.operationReference.text == "to" &&
-                    bin.left?.stringLiteralValue()?.equals("SameSite", true) == true &&
-                    bin.right?.stringLiteralValue()?.equals("None", true) == true
-            } || checkScope.descendantsAndSelf<KtCallExpression>().any {
-                it.calleeName().equals("sameSite", true) && it.allArgExpressions().firstOrNull()?.stringLiteralValue()?.equals("None", true) == true
-            }
-            val hasSafeSameSite = !sameSiteNone && (
-                checkScope.hasStringLiteral("SameSite", ignoreCase = true) ||
-                    checkScope.descendantsAndSelf<KtCallExpression>().any { it.calleeName().equals("sameSite", true) }
-                )
-            if (!hasHttpOnly || !hasSecure || !hasSafeSameSite) {
+            val isHiddenFromScripts = isSet("httponly", "false") || (isKtorSession && settings.none { it.first == "httponly" })
+            if (!isHiddenFromScripts || !isSet("secure", "false") || !isSet("samesite", "none")) {
                 reports.add(
                     source.reportAt(
                         call,
@@ -590,7 +689,11 @@ object ServerWebRules {
                 } else {
                     if (key == "cache-control" || key in Names.CACHE_HEADERS) args.getOrNull(1) else null
                 } ?: continue
-                val lit = headerArg.stringLiteralValue() ?: continue
+                // `"s-maxage=$ttl"` is some time, which the code works out.
+                val lit = headerArg.stringTemplateTextWithHoles()?.replace('\u0000', '9')
+                    // `CacheControl.maxAge(60, SECONDS).cachePublic()` of Spring, and `visibility = Visibility.Public` of Ktor.
+                    ?: "public".takeIf { headerArg.hasCallNamed("cachePublic", "sMaxAge") || headerArg.hasReferenceNamed("Public") }
+                    ?: continue
                 val lower = lit.lowercase()
                 val isPublic = lower.contains("public") || NON_ZERO_S_MAXAGE.containsMatchIn(lit) ||
                     (key in Names.CACHE_HEADERS && NON_ZERO_AGE.containsMatchIn(lit))
@@ -599,7 +702,7 @@ object ServerWebRules {
                     reports.add(
                         source.reportAt(
                             headerArg,
-                            "shared cache directive (`$lit`) on an authenticated or cookie-bearing response leaks one visitor's data to another: use `private, no-store`",
+                            "shared cache directive (`${headerArg.text.trim('"')}`) on an authenticated or cookie-bearing response leaks one visitor's data to another: use `private, no-store`",
                         ),
                     )
                 }

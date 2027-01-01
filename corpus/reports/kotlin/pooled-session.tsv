@@ -1,0 +1,2 @@
+false	gotson/komga/komga/src/main/kotlin/org/gotson/komga/infrastructure/jooq/TempTable.kt:24:16	close() of the same class drops the table, on the same connection
+real	tolgee/tolgee-platform/backend/data/src/main/kotlin/io/tolgee/service/queryBuilders/translationViewBuilder/TranslationViewDataProvider.kt:335:10	The temporary table stays on the pooled connection until the next caller creates it again

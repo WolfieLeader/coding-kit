@@ -2,7 +2,7 @@
 
 Each check of [`opengrep/request-input.yaml`](opengrep/request-input.yaml): its [severity](../README.md#severity), why it exists, what it reports, and what to write instead. [Rules of other tools](#rules-of-other-tools) (`kotlinc`, `detekt`, `ktlint`, Android Lint, and `coding-kit-kotlin`) are summarized at the end.
 
-`go test ./kits/kotlin/` runs every example below against Opengrep `2.2.0` and fails unless every bad example triggers its own rule alone and every good example stays silent.
+`go test ./kits/kotlin/` runs every example below against Opengrep `2.3.0` and fails unless every bad example triggers its own rule alone and every good example stays silent.
 
 ## sql-text
 

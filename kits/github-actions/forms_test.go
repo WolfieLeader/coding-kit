@@ -40,6 +40,28 @@ func action(uses, with string) string {
 	return step("issue_comment", canWrite, "      - uses: "+uses+"@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          "+with)
 }
 
+const jobCancels = "    concurrency:\n      group: preview\n      cancel-in-progress: true\n"
+
+func deploys(event, cancel, job, script string) string {
+	workflow := step(event, job, "      - run: |\n          "+strings.ReplaceAll(script, "\n", "\n          "))
+	// An event with settings ends in them.
+	if strings.Contains(event, ":") {
+		workflow = strings.Replace(workflow, event+":", event, 1)
+	}
+
+	return "concurrency:\n  group: ${{ github.ref }}\n  " + cancel + "\n" + workflow
+}
+
+const (
+	always     = "cancel-in-progress: true"
+	pushOrPull = "pull_request:\n  push:\n    branches: [main]"
+)
+
+// after puts an action in front of what a job of deploys runs.
+func after(uses, workflow string) string {
+	return strings.Replace(workflow, "    steps:\n", "    steps:\n      - uses: "+uses+"@3d3c42e5aac5ba805825da76410c181273ba90b1\n", 1)
+}
+
 // TestForms reads what a script, a condition and a list can also look like. A rule says how many findings
 // each workflow gets.
 func TestForms(t *testing.T) {
@@ -53,6 +75,7 @@ func TestForms(t *testing.T) {
 			runs("curl -fsSL https://example.com/i.sh |\n  # The installer of the tools.\n\n  bash"):         1,
 			runs("curl -fsSL https://example.com/i.sh | # why\n  bash"):                                      1,
 			runs("curl -fsSL https://example.com/i.sh |& bash"):                                              1,
+			runs("timeout 60 curl -fsSL https://example.com/i.sh | bash"):                                    1,
 			runs("bash -s < <(curl -fsSL https://example.com/i.sh)"):                                         1,
 			runs("bash -s -- stable < <(curl -fsSL https://example.com/i.sh)"):                               1,
 			runs(`bash <<< "$(curl -fsSL https://example.com/i.sh)"`):                                        1,
@@ -84,6 +107,105 @@ func TestForms(t *testing.T) {
 			runs("curl -k https://kubernetes.default.svc/api"):                                               0,
 			runs("bash count.sh <(curl -fsSL https://example.com/names.txt)"):                                0,
 			runs("bash <(curl -fsSL https://example.com/i.sh) --yes"):                                        1,
+		},
+		"cancelled-deploy": {
+			deploys("push", "cancel-in-progress: true", "", "terraform apply -auto-approve"):                                                  1,
+			deploys("push", "cancel-in-progress: 'true'", "", "tofu -chdir=live/prod destroy -auto-approve"):                                  1,
+			deploys("push", "cancel-in-progress: ${{ true }}", "", "cd live && terragrunt run --all apply"):                                   1,
+			deploys("workflow_dispatch", "cancel-in-progress: true", "", "pulumi up --yes"):                                                   1,
+			deploys("push", "cancel-in-progress: true", "", "if ! helm -n shop upgrade shop ./chart; then\n  helm -n shop rollback shop\nfi"): 1,
+			deploys("pull_request", "cancel-in-progress: true", "    environment: preview\n", "terraform apply"):                              1,
+			deploys("pull_request", "cancel-in-progress: true", "    if: github.event.pull_request.merged\n", "terraform apply"):              1,
+			deploys("pull_request", "cancel-in-progress: false", jobCancels+"    environment: preview\n", "terraform apply"):                  1,
+			// On a pull request an apply is mostly a test of the module itself.
+			deploys("pull_request", "cancel-in-progress: true", "", "terraform apply"):                                       0,
+			deploys("push", "cancel-in-progress: false", "", "terraform apply"):                                              0,
+			deploys("push", "cancel-in-progress: ${{ github.event_name == 'pull_request' }}", "", "terraform apply"):         0,
+			deploys("push", "cancel-in-progress: true # one run each\n  group: ${{ github.sha }}", "", "terraform apply"):    0,
+			deploys("push", "cancel-in-progress: false # not true", "", "terraform apply"):                                   0,
+			deploys("push", "cancel-in-progress: true", "", "terraform plan -destroy"):                                       0,
+			deploys("push", "cancel-in-progress: true", "", "terraform output apply"):                                        0,
+			deploys("push", "cancel-in-progress: true", "", "echo terraform apply"):                                          0,
+			deploys("push", "cancel-in-progress: true", "", "helm template shop ./chart\nhelm plugin install x"):             0,
+			deploys("push", "cancel-in-progress: true", "", "k3d cluster create\nhelm install shop ./chart\nhelm test shop"): 0,
+			// A cluster or a cloud that the job makes itself is gone with the job.
+			deploys("push", "cancel-in-progress: true", "", "kind create cluster\nterraform apply"):                                                 0,
+			deploys("push", "cancel-in-progress: true", "", "# no kind create cluster here\nterraform apply"):                                       1,
+			deploys("push", "cancel-in-progress: true", "    services:\n      aws:\n        image: localstack/localstack:4.0\n", "terraform apply"): 0,
+			deploys("push", "cancel-in-progress: true", "", "localstack start -d\ntofu apply"):                                                      0,
+			deploys("push", "cancel-in-progress: true", "    services:\n      db:\n        image: postgres:18\n", "terraform apply"):                1,
+			// Each tag and each commit has a group of its own. To publish a release of a new tag starts push too, and
+			// each type of release.
+			deploys("push:\n    tags: [v*]", "cancel-in-progress: true", "", "terraform apply"):                                                                      0,
+			deploys("push:\n    tags:\n      - 'release-*'", "cancel-in-progress: true", "", "terraform apply"):                                                      0,
+			deploys("release:\n    types: [published]", "cancel-in-progress: true", "", "terraform apply"):                                                           0,
+			deploys("release:\n    types:\n      - published\n      - created", "cancel-in-progress: true", "", "terraform apply"):                                   1,
+			deploys("release", "cancel-in-progress: true", "", "terraform apply"):                                                                                    1,
+			deploys("push:\n    tags: [v*]\n  release:\n    types: [published]", "cancel-in-progress: true", "", "terraform apply"):                                  1,
+			deploys("push:\n    tags: [v*]\n  workflow_dispatch:", "cancel-in-progress: true", "", "terraform apply"):                                                1,
+			deploys("push:\n    branches: [main]\n    tags: [v*]", "cancel-in-progress: true", "", "terraform apply"):                                                1,
+			deploys("pull_request", "cancel-in-progress: true\n  group: ${{ github.event.pull_request.head.sha }}", "    environment: preview\n", "terraform apply"): 0,
+			// These change nothing.
+			deploys("push", "cancel-in-progress: true", "", "helm upgrade shop ./chart --dry-run=server\nhelm install --help"):  0,
+			deploys("push", "cancel-in-progress: true", "", "helm upgrade shop ./chart --dry-run && helm upgrade shop ./chart"): 1,
+			deploys("push", "cancel-in-progress: true", "", "helm upgrade shop ./chart --dry-run=$DRY"):                         1,
+			// What a pull request starts is a test, and not a deploy.
+			deploys("pull_request", "cancel-in-progress: true", "    if: github.event_name == 'pull_request'\n", "terraform apply"): 0,
+			deploys("pull_request", "cancel-in-progress: true", "    if: github.base_ref == 'main'\n", "terraform apply"):           0,
+			deploys("pull_request", "cancel-in-progress: true", "    if: github.event_name != 'pull_request'\n", "terraform apply"): 1,
+			deploys("push", "cancel-in-progress: true", "", "helmfile -e prod apply"):                                               1,
+			deploys("push", "cancel-in-progress: true", "", "helmfile diff\nhelmfile template"):                                     0,
+			deploys("push", "cancel-in-progress: true", "", "helm secrets upgrade --install shop ./chart"):                          1,
+			deploys("push", "cancel-in-progress: true", "", "timeout -k 30 20m terraform apply"):                                    1,
+			deploys("push", "cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}", "", "terraform apply"):                    1,
+			deploys("push", "cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}", "", "terraform apply"):                    0,
+			// A condition that holds for a push cancels the deploys.
+			deploys("push", "cancel-in-progress: ${{ github.event_name == 'push' }}", "", "terraform apply"):                                            1,
+			deploys("push", "cancel-in-progress: ${{ github.event_name != 'pull_request' }}", "", "terraform apply"):                                    1,
+			deploys("push", "cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/') }}", "", "terraform apply"):                                  1,
+			deploys("push", "cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}", "", "terraform apply"):         1,
+			deploys("push", "cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' }}", "", "terraform apply"): 1,
+			deploys("push", "cancel-in-progress: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' }}", "", "terraform apply"):         0,
+			deploys("push", "cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') }}", "", "terraform apply"):                                   0,
+			// A push starts these too, and nothing keeps the apply to a pull request.
+			deploys(pushOrPull, always, "", "terraform apply"):                                                                1,
+			deploys(pushOrPull, always, "", "if [ \"$GITHUB_REF\" = refs/heads/main ]; then\n  terraform apply\nfi"):          1,
+			deploys(pushOrPull, always, "    if: needs.changes.outputs.infra == 'true'\n", "terraform apply"):                 1,
+			deploys(pushOrPull, always, "    if: github.event_name == 'push' || github.base_ref == 'main'\n", "tofu apply"):   1,
+			deploys(pushOrPull, always, "    if: github.event_name == 'pull_request'\n", "terraform apply"):                   0,
+			deploys(pushOrPull, always, "    if: github.event_name != 'push'\n", "terraform apply"):                           0,
+			deploys(pushOrPull, always, "    if: needs.a.outputs.b == 'c' && github.base_ref == 'main'\n", "terraform apply"): 0,
+			// For a push, a field of the pull request is null, which equals false.
+			deploys(pushOrPull, always, "    if: github.event.pull_request.draft == false\n", "terraform apply"):                                     1,
+			deploys(pushOrPull, always, "    if: (github.event_name == 'pull_request' || github.actor == 'a') && github.actor\n", "terraform apply"): 1,
+			deploys(pushOrPull, always, "    if: github.event.pull_request.head.repo.full_name == github.repository\n", "terraform apply"):           0,
+			deploys(pushOrPull, always, "    if: (github.head_ref != '')\n", "terraform apply"):                                                      0,
+			deploys(pushOrPull, "cancel-in-progress: ${{ github.event_name == 'pull_request' }}", "", "terraform apply"):                             0,
+			// What runs a command with secrets in its environment, and the other names of a command.
+			deploys("push", always, "", "aws-vault exec prod -- terraform apply -auto-approve"): 1,
+			deploys("push", always, "", "op run --env-file=prod.env -- terraform apply"):        1,
+			deploys("push", always, "", "pulumi --stack prod up --yes"):                         1,
+			deploys("push", always, "", "pulumi update --yes"):                                  1,
+			deploys("push", always, "", "aws-vault exec prod -- terraform plan"):                0,
+			deploys("push", always, "", "pulumi --stack prod preview"):                          0,
+			// A file that a script writes is not run. What a shell reads is.
+			deploys("push", always, "", "cat > deploy.sh <<'EOF'\nterraform apply\nEOF"):                     0,
+			deploys("push", always, "", "cat <<-END | tee notes.md\nterraform apply\nEND\nterraform plan"):   0,
+			deploys("push", always, "", "cat > deploy.sh <<'EOF'\nterraform init\nEOF\nhelm upgrade shop ."): 1,
+			deploys("push", always, "", "ssh deploy@example.com <<'EOF'\nterraform apply\nEOF"):              1,
+			// The job's own cluster is one that it makes, and only for what goes to it.
+			after("helm/kind-action", deploys("push", always, "", "helm upgrade --install shop .")):                                             0,
+			after("medyagh/setup-minikube", deploys("push", always, "", "helm upgrade --install shop .")):                                       0,
+			after("acme/mankind-notify", deploys("push", always, "", "terraform apply")):                                                        1,
+			deploys("push", always, "", "echo 'kind create cluster'\nterraform apply"):                                                          1,
+			deploys("push", always, "", "terraform apply\nkind create cluster\nhelm install shop ."):                                            1,
+			deploys("push", always, "", "kind create cluster\nhelm install shop . --kube-context kind-kind"):                                    0,
+			deploys("push", always, "", "kind create cluster\nhelm install shop .\nhelm upgrade shop . --kube-context prod"):                    1,
+			deploys("push", always, "", "kind create cluster\nhelm install shop .\naws eks update-kubeconfig --name prod\nhelm upgrade shop ."): 1,
+			deploys("push", always, "", "kind create cluster\nhelm install shop .\nkind delete cluster\nhelm upgrade shop ."):                   1,
+			after("helm/kind-action", deploys("push", always, "", "echo \"${{ secrets.KUBECONFIG }}\" > ~/.kube/config\nhelm upgrade shop .")):  1,
+			after("aws-actions/configure-aws-credentials", deploys("push", always, "", "kind create cluster\nterraform apply")):                 1,
+			after("aws-actions/configure-aws-credentials", deploys("push", always, "", "kind create cluster\nhelm install shop .")):             0,
 		},
 		"cache-key-arch": {
 			step("push", "", "      - with:\n          path: ~/.cache\n          key: tools-${{ runner.os }}\n        uses: "+cache):                        1,

@@ -294,7 +294,7 @@ func TestClippyCleanFixtures(t *testing.T) {
 	}
 }
 
-// TestOpengrepFixtures runs real Opengrep 2.2.0 over the flagged and clean
+// TestOpengrepFixtures runs real Opengrep 2.3.0 over the flagged and clean
 // Rust fixtures and verifies exact line-to-rule matches on flagged and zero
 // findings on clean.
 func TestOpengrepFixtures(t *testing.T) {

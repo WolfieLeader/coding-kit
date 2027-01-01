@@ -149,6 +149,11 @@ internal static class SensitiveNames
         for (var last = words.Count - 1; last >= 0; last--)
         {
             var w = StripTrailingDigits(words[last]);
+            if (last > 1 && Has(list, words[last - 2] + words[last - 1] + w))
+            {
+                return last - 2;
+            }
+
             if (last > 0 && Has(list, words[last - 1] + w))
             {
                 return last - 1;

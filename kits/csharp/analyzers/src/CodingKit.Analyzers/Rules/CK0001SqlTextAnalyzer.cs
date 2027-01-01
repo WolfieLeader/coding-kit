@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Data;
 using System.Linq;
 using CodingKit.Analyzers.Diagnostics;
 using CodingKit.Analyzers.Helpers;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -84,7 +86,9 @@ public sealed class CK0001SqlTextAnalyzer : DiagnosticAnalyzer
     {
         foreach (var arg in arguments)
         {
-            if (!SqlHelpers.IsSqlText(arg.Parameter) || !OperationHelpers.IsDynamicStringExpression(block, arg.Value, call, localMap))
+            if (!SqlHelpers.IsSqlText(arg.Parameter) ||
+                !OperationHelpers.IsDynamicStringExpression(block, arg.Value, call, localMap) ||
+                IsProcedureOfThisClass(arguments, arg.Value))
             {
                 continue;
             }
@@ -99,6 +103,47 @@ public sealed class CK0001SqlTextAnalyzer : DiagnosticAnalyzer
                 helpers.AddCall(isDapper ? null : arg.Parameter, forwarded, call.Syntax.GetLocation(), name);
             }
         }
+    }
+
+    /// <summary>
+    /// <c>$"[{Schema}].[User_Update]"</c> as the name of a stored procedure, where the class itself sets <c>Schema</c>.
+    /// </summary>
+    private static bool IsProcedureOfThisClass(ImmutableArray<IArgumentOperation> arguments, IOperation text) =>
+        arguments.Any(static argument => argument.Parameter?.Name == "commandType" &&
+            OperationHelpers.Unwrap(argument.Value) is { ConstantValue: { HasValue: true, Value: (int)CommandType.StoredProcedure } }) &&
+        OperationHelpers.Unwrap(text) is IInterpolatedStringOperation name &&
+        name.Parts.OfType<IInterpolationOperation>().All(static hole =>
+            OperationHelpers.Unwrap(hole.Expression) is IPropertyReferenceOperation { Instance: IInstanceReferenceOperation, Property: { SetMethod.DeclaredAccessibility: Accessibility.Private } property } &&
+            IsSetByConstructorOnly(property));
+
+    /// <summary>Each value is a literal, <c>typeof(T).Name</c>, or a parameter of the constructor as it is.</summary>
+    private static bool IsSetByConstructorOnly(IPropertySymbol property)
+    {
+        var values = new List<ExpressionSyntax?>();
+        foreach (var node in property.ContainingType.DeclaringSyntaxReferences.SelectMany(static part => part.GetSyntax().DescendantNodes()))
+        {
+            if (node is PropertyDeclarationSyntax declared && declared.Identifier.ValueText == property.Name)
+            {
+                var isAuto = declared.AccessorList?.Accessors.All(static accessor => accessor is { Body: null, ExpressionBody: null }) is true;
+                values.Add(isAuto ? declared.Initializer?.Value : declared.Type);
+            }
+            else if (node is AssignmentExpressionSyntax assign && Names(assign.Left).Contains(property.Name))
+            {
+                values.Add(assign.Left is TupleExpressionSyntax ? assign.Left : assign.Right);
+            }
+        }
+
+        return values.Count > 0 && values.All(static value => value switch
+        {
+            null or LiteralExpressionSyntax or MemberAccessExpressionSyntax { Expression: TypeOfExpressionSyntax, Name.Identifier.ValueText: "Name" } => true,
+            IdentifierNameSyntax { Identifier.ValueText: var given } => value.FirstAncestorOrSelf<ConstructorDeclarationSyntax>() is { } constructor &&
+                constructor.ParameterList.Parameters.Any(parameter => parameter.Identifier.ValueText == given) &&
+                !constructor.DescendantNodes().OfType<AssignmentExpressionSyntax>().Any(assign => Names(assign.Left).Contains(given)),
+            _ => false,
+        });
+
+        static IEnumerable<string> Names(ExpressionSyntax target) =>
+            target.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Select(static name => name.Identifier.ValueText);
     }
 
     /// <summary>

@@ -196,6 +196,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `transaction-handle` | ✅ quiet | 0.2 | 1 | 1 | 0% |  |
 | `write-needs-where` | ✅ quiet | 0.2 | 1 | 1 | 0% |  |
 | `failable-tests` | ✅ quiet | 0.0 | 2 | 2 | 100% |  |
+| `dead-session` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
 | `session-cookie` | ❔ label it |  | 1 | 0 |  |  |
 | `check-answer` | ➖ no report |  | 0 | 0 |  |  |
 | `cipher-nonce` | ➖ no report |  | 0 | 0 |  |  |

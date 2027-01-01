@@ -9,40 +9,71 @@ object Names {
         "authorization", "cookie", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-scheme",
     )
 
-    private val NON_SECRET_TOKEN_PREFIXES = setOf(
-        "page", "next", "prev", "previous", "continuation", "cursor", "sync", "resume",
-        "scroll", "cancel", "cancellation", "abort", "ast", "lex", "lexer", "syntax",
+    // What a name ends in: one word, or two words written as one. The other kits hold the same lists, down to
+    // OWN_MACHINES, and invariants/words.test.ts compares them.
+    val SECRETS = setOf(
+        "password", "passwd", "passphrase", "secret", "token", "accesstoken", "refreshtoken", "sessiontoken",
+        "clientsecret", "apikey", "privatekey", "secretkey", "signingkey", "encryptionkey", "authorization", "bearer",
+        "jwt", "cookie", "setcookie", "creditcard", "cardnumber", "cvv", "ssn",
+    )
+    val PERSONAL = setOf(
+        "email", "phone", "iban", "dob", "birthdate", "ipaddress", "clientip", "remoteip", "userip", "clientaddress",
+        // A URL's query can hold a secret.
+        "urlfull", "urlquery", "httpurl", "fullurl", "rawurl",
+    )
+    val PASSWORDS = setOf("password", "passwd", "passphrase")
+
+    /** Whoever has the hash of a password can test a list of guesses against it. */
+    val PASSWORD_HASHES = setOf(
+        "passwordhash", "passwdhash", "passphrasehash", "passhash", "pwdhash", "hashedpassword", "hashpassword",
+    )
+
+    /** Last words that still mean the data itself: `phoneNumber`. */
+    val SAME_DATA = setOf("number", "address", "value", "raw")
+
+    /** First words that leave no secret in it: `hasPassword` says yes or no, and `hashedEmail` is a hash. */
+    val HIDDEN = setOf("has", "is", "hashed", "masked", "redacted", "encrypted")
+
+    /** Words before "token" for a token of a page or of a language model: `nextPageToken`, `timeToFirstToken`. */
+    val OPENS_NOTHING = setOf(
+        "page", "next", "prev", "previous", "cursor", "continuation", "first", "last", "stop", "max", "per",
+    )
+
+    /** They come before an address that is ours, and not a visitor's. */
+    val OWN_MACHINES = setOf("server", "host", "node", "pod")
+
+    private val SECRET_ENDINGS = SECRETS + setOf(
+        "pwd", "pw", "accesskey", "sessionkey", "sessionid", "credential", "credentials", "authheader",
+    )
+
+    /** Last words that still mean the secret: `tokenValue`, and not `tokenAddress` or `tokenNumber`. */
+    private val SAME_SECRET = setOf("value", "raw")
+    private val PERSONAL_ENDINGS = PERSONAL + setOf(
+        "socialsecurity", "address", "fullname", "firstname", "lastname", "ofbirth", "mobile", "pan",
+    )
+
+    /** They come before an address that is nobody's home. */
+    private val OTHER_ADDRESSES = OWN_MACHINES + setOf("token", "contract")
+
+    /** Words before "token" for one of a parser, a design or a task. */
+    private val TOKENS_OF_TOOLS = OPENS_NOTHING + setOf(
+        "sync", "resume", "scroll", "cancel", "cancellation", "abort", "ast", "lex", "lexer", "syntax",
         "design", "color", "theme", "css", "prompt", "completion", "idempotency",
-        "first", "last", "stop", "max", "per", "cur", "known", "special", "suppress",
-        "wildcard", "open", "close", "pad", "bos", "eos",
-    )
-
-    private val LABEL_SUFFIXES = setOf(
-        "name", "type", "kind", "id", "count", "len", "length", "size", "index",
-        "header", "field", "param", "keyname", "env", "var", "label", "status", "error", "message",
-    )
-
-    private val SECRET_ENDINGS = setOf(
-        "secret", "token", "password", "passwd", "passphrase", "pwd", "pw",
-        "apikey", "secretkey", "privatekey", "signingkey", "encryptionkey",
-        "accesskey", "clientsecret", "sessionkey", "sessionid", "bearer",
-        "credential", "credentials", "authheader", "authorization", "cookie", "setcookie",
+        "cur", "known", "special", "suppress", "wildcard", "open", "close", "pad", "bos", "eos",
     )
 
     private val UNGUESSABLE_ENDINGS = setOf(
         "token", "accesstoken", "refreshtoken", "sessiontoken", "secret", "clientsecret",
-        "password", "passwd", "passphrase", "passcode", "apikey", "secretkey",
-        "signingkey", "encryptionkey", "privatekey", "accesskey", "otp", "totp",
-        "hotp", "nonce", "csrf", "csrftoken", "sessionid", "sessionkey",
-        "resetcode", "invitecode", "verificationcode", "recoverycode", "onetimecode",
+        "password", "passwd", "passphrase", "apikey", "secretkey", "signingkey", "encryptionkey",
+        "privatekey", "accesskey", "nonce", "csrf", "csrftoken", "sessionid", "sessionkey", "invitecode",
     )
 
-    private val PASSWORD_WORDS = setOf("password", "passwd", "passphrase", "pwd", "pw", "pin", "passcode")
+    private val TYPED_PASSWORDS = PASSWORDS + setOf("pwd", "pw", "pin", "passcode")
     private val PASSWORD_FORMS = setOf("bytes", "input", "plain", "raw", "str", "string", "text", "value")
     private val PROGRAM_PASSWORDS = setOf(
         "database", "db", "dsn", "mysql", "pg", "postgres", "proxy", "redis", "service", "smtp",
     )
-    private val DONE_MODIFIERS = setOf("encrypted", "hashed", "masked", "redacted", "digest", "hash")
+    private val DONE = setOf("encrypted", "hashed", "masked", "redacted")
     private val ACTION_PREFIXES = setOf(
         "add", "build", "change", "create", "delete", "disable", "enable", "generate",
         "get", "make", "parse", "remove", "set", "update", "verify", "validate", "check",
@@ -54,13 +85,6 @@ object Names {
     private val LOGIN_CODE_SUFFIXES = listOf(
         " otp", " hotp", " totp", " passcode", " otp code", " hotp code", " totp code",
         " one time code", " recovery code", " reset code", " two factor code", " verification code",
-    )
-
-    private val PERSONAL_KEYS = setOf(
-        "email", "emailaddress", "phone", "phonenumber", "mobile", "ssn", "socialsecurity",
-        "password", "passwd", "token", "secret", "apikey", "authorization", "cookie",
-        "creditcard", "cardnumber", "pan", "cvv", "ip", "ipaddress", "clientip",
-        "address", "streetaddress", "fullname", "firstname", "lastname", "dob", "dateofbirth",
     )
 
     private val HIGH_CARDINALITY_METRIC_KEYS = setOf(
@@ -108,45 +132,45 @@ object Names {
         return if (trimmed.length == name.length) name else trimmed.trimEnd('_')
     }
 
-    fun isBooleanPrefix(words: List<String>): Boolean =
+    fun isYesOrNo(words: List<String>): Boolean =
         words.firstOrNull() in setOf("is", "has", "can", "should")
 
-    fun endsWithAny(name: String, candidates: Set<String>): Boolean {
-        val w = words(stripTrailingDigits(name))
-        if (w.isEmpty()) return false
-        val last = w.last()
-        val lastTwo = if (w.size >= 2) w[w.size - 2] + last else last
-        val lastThree = if (w.size >= 3) w[w.size - 3] + lastTwo else lastTwo
-        return last in candidates || lastTwo in candidates || lastThree in candidates
+    /** Where the listed name starts, or -1 when the words don't end in one. */
+    private fun find(words: List<String>, listed: Set<String>, sameData: Set<String> = SAME_DATA): Int {
+        if (words.firstOrNull() in HIDDEN) return -1
+        for (last in words.indices.reversed()) {
+            if (last > 0 && words[last - 1] + words[last] in listed) return last - 1
+            if (words[last] in listed) return last
+            if (words[last] !in sameData) return -1
+        }
+        return -1
     }
 
-    fun isNonSecretToken(words: List<String>): Boolean =
-        words.size >= 2 && words.last() == "token" && words[words.size - 2] in NON_SECRET_TOKEN_PREFIXES
+    private fun isAfter(words: List<String>, at: Int, word: String, before: Set<String>): Boolean =
+        at > 0 && words[at] == word && words[at - 1] in before
 
-    fun isSecret(name: String): Boolean {
+    private fun endsIn(name: String, listed: Set<String>): Boolean {
         val w = words(stripTrailingDigits(name))
-        if (w.isEmpty() || isBooleanPrefix(w) || isNonSecretToken(w)) return false
-        if (w.last() in LABEL_SUFFIXES && w.size >= 2 && w.last() != "id") return false
-        if (w.last() == "id" && w.size >= 2 && w[w.size - 2] != "session") return false
-        if (w.any { it in DONE_MODIFIERS }) return false
-        return endsWithAny(name, SECRET_ENDINGS)
+        val at = find(w, listed, SAME_SECRET)
+        return at >= 0 && !isYesOrNo(w) && !isAfter(w, at, "token", TOKENS_OF_TOOLS)
     }
+
+    fun isSecret(name: String): Boolean = endsIn(name, SECRET_ENDINGS) && words(name).none { it in DONE }
 
     fun isPasswordHash(name: String): Boolean {
         val w = words(stripTrailingDigits(name))
-        if (w.size < 2 || isBooleanPrefix(w)) return false
-        return w.last() in setOf("hash", "digest") && w.dropLast(1).any { it in PASSWORD_WORDS }
+        return !isYesOrNo(w) && (w.lastOrNull() in PASSWORD_HASHES || w.takeLast(2).joinToString("") in PASSWORD_HASHES)
     }
 
     fun isSecretHash(name: String): Boolean {
         val w = words(stripTrailingDigits(name))
-        if (w.size < 2 || isBooleanPrefix(w)) return false
+        if (w.size < 2 || isYesOrNo(w)) return false
         return isPasswordHash(name) || (w.last() == "hash" && w.dropLast(1).any { it in HASHED_SECRET_WORDS })
     }
 
     fun isLoginCode(name: String): Boolean {
         val w = words(stripTrailingDigits(name))
-        if (w.isEmpty() || isBooleanPrefix(w)) return false
+        if (w.isEmpty() || isYesOrNo(w)) return false
         val joined = " " + w.joinToString(" ")
         return LOGIN_CODE_SUFFIXES.any { joined.endsWith(it) }
     }
@@ -162,44 +186,40 @@ object Names {
     fun isComparedSecret(name: String): Boolean {
         val base = stripTrailingDigits(name)
         val w = words(base)
-        if (w.isEmpty() || isBooleanPrefix(w) || isNonSecretToken(w)) return false
+        if (w.isEmpty() || isYesOrNo(w)) return false
         if (w.size > 1 && w.first() in ACTION_PREFIXES) return false
         if (w.last() in setOf("name", "type", "kind", "label", "checksum", "crc", "etag")) return false
-        if (endsWithAny(base, PROOF_ENDINGS)) return w.first() != "verify"
+        if (endsIn(base, PROOF_ENDINGS)) return w.first() != "verify"
         return isSecret(base) || isLoginCode(base) || isSecretHash(base)
     }
 
     fun isTypedPassword(name: String): Boolean {
         val w = words(name).toMutableList()
-        if (w.isEmpty() || isBooleanPrefix(w)) return false
-        if (w.any { it in DONE_MODIFIERS } || w.any { it in PROGRAM_PASSWORDS }) return false
+        if (w.isEmpty() || isYesOrNo(w)) return false
+        if (w.any { it in DONE } || w.any { it in PROGRAM_PASSWORDS }) return false
         while (w.size > 1 && w.last() in PASSWORD_FORMS) {
             w.removeAt(w.lastIndex)
         }
-        return w.last() in PASSWORD_WORDS
+        return w.last() in TYPED_PASSWORDS
     }
 
-    fun isUnguessableName(name: String): Boolean {
-        val w = words(stripTrailingDigits(name))
-        if (w.isEmpty() || isBooleanPrefix(w) || isNonSecretToken(w)) return false
-        return endsWithAny(name, UNGUESSABLE_ENDINGS)
-    }
+    fun isUnguessableName(name: String): Boolean = endsIn(name, UNGUESSABLE_ENDINGS) || isLoginCode(name)
 
     fun isPersonalKey(key: String): Boolean {
         val w = words(key)
-        if (w.isEmpty()) return false
-        val squeezed = w.joinToString("")
-        val last = w.last()
-        val lastTwo = if (w.size >= 2) w[w.size - 2] + last else last
-        if (squeezed in PERSONAL_KEYS || last in PERSONAL_KEYS || lastTwo in PERSONAL_KEYS) return true
-        return isLoggedSecret(key)
+        if (isLoggedSecret(key) || isVisitorIp(w)) return true
+        val at = find(w, PERSONAL_ENDINGS)
+        return at >= 0 && !isAfter(w, at, "ip", OWN_MACHINES) && !isAfter(w, at, "address", OTHER_ADDRESSES)
     }
+
+    /** `ip`, `visitor.ip` and `customer_ip`, and not `server.ip`. */
+    private fun isVisitorIp(words: List<String>): Boolean = words.lastOrNull() == "ip" && !isAfter(words, words.lastIndex, "ip", OWN_MACHINES)
 
     fun isHighCardinalityMetricKey(key: String): Boolean {
         val w = words(key)
         if (w.isEmpty()) return false
         val squeezed = w.joinToString("")
-        return squeezed in HIGH_CARDINALITY_METRIC_KEYS ||
+        return squeezed in HIGH_CARDINALITY_METRIC_KEYS || squeezed in PERSONAL || isVisitorIp(w) ||
             (w.size >= 2 && w.last() == "id" && w.first() !in setOf("status", "region", "env", "tier"))
     }
 }

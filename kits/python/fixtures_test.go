@@ -165,7 +165,7 @@ func TestEveryBanIsReported(t *testing.T) {
 	}
 }
 
-// TestOpengrepGaps holds the README's limit: Opengrep 2.2.0 doesn't read a
+// TestOpengrepGaps holds the README's limit: Opengrep 2.3.0 doesn't read a
 // t-string, and reads the rest of the file and what a lazy import names. When
 // text.py:3 is reported, an upgrade reads t-strings: drop the limit.
 func TestOpengrepGaps(t *testing.T) {

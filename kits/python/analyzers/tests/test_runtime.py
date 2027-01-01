@@ -113,6 +113,29 @@ def test_passes_a_test_that_can_fail(run: Run, body: str) -> None:
     assert found(run, "failable-tests", code, "test_main.py") == []
 
 
+def test_reports_a_test_that_only_has_a_time_limit(run: Run) -> None:
+    code = """
+        import pytest
+        from app.settings import PORT
+        @pytest.mark.timeout(10)
+        def test_adds_an_order():
+            add("book")
+            assert True
+
+        def test_has_a_limit(client):
+            client.timeout(5)
+            assert True
+
+        def test_port():
+            assert PORT == 8080
+
+        def test_other_port(server):
+            server.PORT = 9
+            assert server.start()
+    """
+    assert found(run, "failable-tests", code, "test_main.py") == [5, 9, 13]
+
+
 def test_reads_only_what_a_runner_calls(run: Run) -> None:
     code = """
         import pytest, unittest
@@ -258,6 +281,78 @@ def test_reads_the_variables_that_a_function_sees(run: Run) -> None:
     """
     assert found(run, "plain-http", code) == [6, 13, 17, 19]
     assert found(run, "plain-http", code, "test_main.py") == []
+
+
+def test_reads_the_constants_of_a_class(run: Run) -> None:
+    code = """
+        import requests
+        class Api:
+            ROOT = "http://api.example.com/1/"
+            SAFE = "https://api.example.com/1/"
+            MOVED = "http://api.example.com/1/"
+            def __init__(self, moved):
+                self.MOVED = moved
+            def orders(self): return requests.get(f"{self.ROOT}orders")
+            @classmethod
+            def users(cls): return requests.get(cls.ROOT + "users")
+            def safe(self): return requests.get(f"{self.SAFE}orders")
+            def moved(self): return requests.get(f"{self.MOVED}orders")
+        class Other:
+            def orders(self): return requests.get(f"{self.ROOT}orders")
+        class Typed:
+            ROOT: str = "http://api.example.com/1/"
+            def orders(self): return requests.get(f"{self.ROOT}orders")
+    """
+    assert found(run, "plain-http", code) == [9, 11, 18]
+
+
+def test_follows_an_address_into_a_function_of_the_file(run: Run) -> None:
+    code = """
+        import requests
+        URL = "http://api.example.com"
+        class Api:
+            def _load(self, method, url, body=None): return self.session.request(method, url, json=body)
+            def orders(self): return self._load("GET", f"{URL}/orders")
+            def users(self): return self._load("GET", url=URL)
+            def body(self): return self._load("POST", "https://api.example.com", URL)
+            def elsewhere(self, other): return other._load("GET", URL)
+        def load(url): return requests.get(url)
+        def secure(url):
+            url = url.replace("http:", "https:")
+            return requests.get(url)
+        load(URL)
+        load("http://localhost/")
+        secure(URL)
+    """
+    assert found(run, "plain-http", code) == [6, 7, 14]
+
+
+def test_keeps_the_methods_of_two_classes_apart(run: Run) -> None:
+    code = """
+        import requests
+        class Client:
+            def load(self, url): return requests.get(url)
+            def orders(self): return self.load("http://api.example.com/orders")
+        class Schemas:
+            def load(self, namespace): return self.found[namespace]
+            def invoice(self): return self.load("http://schemas.example.org/invoice")
+        def invoice(): return load("http://schemas.example.org/invoice")
+        def fetch(url): return requests.get(url)
+        def given(fetch): return fetch("http://schemas.example.org/invoice")
+        def outer():
+            def inner(url): return requests.get(url)
+        def other(): return inner("http://schemas.example.org/invoice")
+        class Static:
+            @staticmethod
+            def get(url, namespace): return requests.get(url)
+            def invoice(self): return self.get("https://example.com", "http://schemas.example.org/")
+            def orders(self): return self.get("http://api.example.com", None)
+        class Moved:
+            ROOT = "http://api.example.com"
+            def orders(self): return requests.get(self.ROOT)
+        Moved.ROOT = settings.root
+    """
+    assert found(run, "plain-http", code) == [5, 19]
 
 
 def test_names_the_host(run: Run) -> None:
@@ -445,6 +540,20 @@ def waits(run: Run, body: str, name: str = "test_main.py") -> list[int]:
     return [line - 3 for line in found(run, "test-clock", code, name)]
 
 
+TEN = [f"v{i}" for i in range(10)]
+TEN_FLAGS = "\n".join(
+    [
+        *(f"{one} = False" for one in TEN),
+        f"while not ({' or '.join(TEN)}):",
+        "    time.sleep(1)",
+        *(
+            f"    if {' or '.join(each for each in TEN if each != one)}: {one} = True"
+            for one in TEN
+        ),
+    ]
+)
+
+
 @pytest.mark.parametrize(
     ("body", "line"),
     [
@@ -463,6 +572,13 @@ def waits(run: Run, body: str, name: str = "test_main.py") -> list[int]:
         # The same words, about what it reads anew.
         ("rows = load()\nassert rows\ntime.sleep(1)\nrows = load()\nassert rows", 3),
         ("with lock:\n    time.sleep(1)\nassert saved()", 2),
+        ("before = load()\ntime.sleep(1)\nassert load() != before", 2),
+        ("before = 1\ntime.sleep(1)\nassert load() == before", 2),
+        # Something happens between the two looks, and the wait gives it time.
+        (
+            "before = active_count()\npool = Pool(4)\npool.close()\ntime.sleep(1)\nassert active_count() == before",
+            4,
+        ),
         # A loop that only counts.
         ("for _ in range(5):\n    time.sleep(1)\nassert saved()", 2),
         ("turns = 0\nwhile turns < 5:\n    time.sleep(1)\n    turns += 1", 3),
@@ -471,6 +587,18 @@ def waits(run: Run, body: str, name: str = "test_main.py") -> list[int]:
         ("end = monotonic() + 5\nwhile monotonic() < end:\n    time.sleep(1)", 3),
         ("while loop.time() < end:\n    time.sleep(1)", 2),
         ("limit = 5\nwhile limit:\n    time.sleep(1)", 3),
+        ("up = False\nwhile not up:\n    time.sleep(1)\n    up = True", 3),
+        (
+            "turns = 0\nwhile turns < 5:\n    time.sleep(1)\n    try:\n        save()\n        turns = turns + 1\n    except OSError:\n        pass",
+            3,
+        ),
+        ("up = False\nwhile not up:\n    time.sleep(1)\n    if not up: up = True", 3),
+        (
+            "up = False\nwhile not up:\n    try:\n        time.sleep(1)\n    finally:\n        up = True",
+            4,
+        ),
+        # Ten flags that only look at one another.
+        (TEN_FLAGS, 12),
         ("while True:\n    time.sleep(1)\n    if 1: break", 2),
         ("while True:\n    time.sleep(1)\n    if ready(): continue", 2),
         ("for row in rows:\n    if row.is_last: break\n    time.sleep(1)", 3),
@@ -507,6 +635,7 @@ def test_reports_a_fixed_wait(run: Run, body: str, line: int) -> None:
         "time.sleep(1)\nif thread.error:\n    raise thread.error\nmock.assert_not_called()",
         # Nothing changed: the same check stands before it.
         "assert load() == 1\ntime.sleep(1)\nassert load() == 1",
+        "before = stream.reads\ntime.sleep(1)\nassert stream.reads == before",
         # The sleep is what gets cut off.
         "await asyncio.wait_for(asyncio.sleep(9), 0.1)",
         "async with asyncio.timeout(0.1):\n    await asyncio.sleep(9)",

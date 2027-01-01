@@ -1,6 +1,6 @@
 # Kotlin kit
 
-Targets Kotlin `2.5.0`, JDK `25` (`25.0.5.1+2`, default bytecode target `JVM_21`), Gradle `9.9.4`, Android Gradle Plugin `9.5.3` (`lint-checks 32.5.3`), detekt `2.0.0-alpha.8` (K2 / Analysis API), ktlint `2.0.0` (`io.github.ktlint.core`), Opengrep `v2.2.0`, and OSV-Scanner `v2.8.1`.
+Targets Kotlin `2.5.0`, JDK `25` (`25.0.5.1+2`, default bytecode target `JVM_21`), Gradle `9.9.4`, Android Gradle Plugin `9.5.3` (`lint-checks 32.5.3`), detekt `2.0.0-alpha.8` (K2 / Analysis API), ktlint `2.0.0` (`io.github.ktlint.core`), Opengrep `v2.3.0`, and OSV-Scanner `v2.8.1`.
 
 | Path | What it is |
 | --- | --- |
@@ -11,8 +11,8 @@ Targets Kotlin `2.5.0`, JDK `25` (`25.0.5.1+2`, default bytecode target `JVM_21`
 | [`checks.yaml`](checks.yaml) | The kit's 6 Opengrep security and reliability checks with severities and rationales. |
 | [`LINTERS.md`](LINTERS.md) | Generated decision table for every detekt rule, Android Lint issue, compiler flag, and Opengrep check. |
 | [`STACK.md`](STACK.md) | Generated toolchain pin table and one-pick-per-job bans. |
-| [`opengrep/request-input.yaml`](opengrep/request-input.yaml) | Opengrep `2.2.0` taint and pattern rules for SQL injection, OS command injection, SSRF, path traversal, TLS verification off, and unbounded HTTP clients. |
-| [`analyzers/`](analyzers/README.md) | Standalone Kotlin `2.5.0` PSI analyzer (`coding-kit-kotlin`): 34 rules (14 core + 16 server + 4 mobile/native-module), [a page for each](analyzers/docs/README.md). |
+| [`opengrep/request-input.yaml`](opengrep/request-input.yaml) | Opengrep `2.3.0` taint and pattern rules for SQL injection, OS command injection, SSRF, path traversal, TLS verification off, and unbounded HTTP clients. |
+| [`analyzers/`](analyzers/README.md) | Standalone Kotlin `2.5.0` PSI analyzer (`coding-kit-kotlin`): 34 rules (14 core + 16 server + 4 mobile/native-module), `write-needs-where` off by default, [a page for each](analyzers/docs/README.md). |
 | `profiles/{service,mobile,native-module,library,cli}/` | Generated `detekt.yml`, `.editorconfig`, `compiler.gradle.kts`, and (`mobile`/`native-module` only) `lint.xml`. |
 | [`RULES.md`](RULES.md) | Severity, rationale, bad code, and good code for each Opengrep check, verified by `docs_test.go`. |
 | [`templates/`](templates/Makefile) | Copy-and-adapt `Makefile`, `.editorconfig`, and Gradle version catalog / build starter snippets. |
@@ -26,8 +26,8 @@ Each layer has a clear primary owner (with two intentional defense-in-depth over
 2. **`ktlint 2.0.0` (`io.github.ktlint.core`):** Formatting and identifier naming style only (`.editorconfig`). `detekt-rules-ktlint-wrapper` is never enabled.
 3. **`detekt 2.0.0-alpha.8`:** Coroutines (`GlobalCoroutineUsage`, `SuspendFunSwallowedCancellation`, `SleepInsteadOfDelay`, `InjectDispatcher`), exceptions, potential bugs (`UnsafeCallOnNullableType`, `UnsafeCast`, `HasPlatformType`, `ExitOutsideMain`), performance, stdlib misuse (`MissingUseCall`), and one-pick-per-job bans (`ForbiddenImport`, `ForbiddenMethodCall`, `ForbiddenSuppress`). Always run with full type resolution (`./gradlew detektMain`, or CLI `--analysis-mode=full --classpath ...`) so type-resolved rules fire. Noisy style rules (`MagicNumber`, `MaxLineLength`, `ReturnCount`, `WildcardImport`, `TooManyFunctions`, `ComplexCondition`, `ForbiddenComment`) stay off.
 4. **Android Lint (`AGP 9.5.3`, headless on Linux):** `mobile` and `native-module` only (`lint.xml`). Owns Android manifest, `network_security_config.xml`, backup rules (`DataExtractionRules`, `FullBackupContent`), TLS trust managers/hostname verifiers across Java/Kotlin/XML, `WebView`, exported components, `PendingIntent`, `StaticFieldLeak`, `NewApi`, `MissingPermission`, and `Recycle`.
-5. **Opengrep `v2.2.0` (`opengrep/request-input.yaml`):** 6 intrafile taint/pattern rules for request-derived SQL, shell, URL, path, TLS disablement, and unbounded HTTP clients.
-6. **Custom Kotlin PSI analyzer (`coding-kit-kotlin`):** 30 cross-kit invariant rules + 4 Android/React Native bridge rules + locked `@Suppress` enforcement (blocking `@Suppress("all")`, rule-set names, and every `"detekt:<set>:<Rule>"` form) + fail-closed syntax error reporting, parsed directly via `kotlin-compiler-embeddable:2.5.0` with zero Gradle dependency at scan time.
+5. **Opengrep `v2.3.0` (`opengrep/request-input.yaml`):** 6 intrafile taint/pattern rules for request-derived SQL, shell, URL, path, TLS disablement, and unbounded HTTP clients.
+6. **Custom Kotlin PSI analyzer (`coding-kit-kotlin`):** 30 cross-kit invariant rules (`write-needs-where` is off by default) + 4 Android/React Native bridge rules + locked `@Suppress` enforcement (blocking `@Suppress("all")`, rule-set names, and every `"detekt:<set>:<Rule>"` form) + fail-closed syntax error reporting, parsed directly via `kotlin-compiler-embeddable:2.5.0` with zero Gradle dependency at scan time.
 
 **Documented Android boundaries:**
 - **`tls-verify` (Opengrep) vs `TrustAllX509TrustManager`/`BadHostnameVerifier` (Android Lint):** Opengrep's `tls-verify` runs in all profiles (including JVM `service`, `library`, `cli`, and standalone scans without Gradle/Android SDK). In `mobile` and `native-module`, Android Lint additionally inspects bytecode, Java dependencies, and `network_security_config.xml` (`InsecureBaseConfiguration`).
@@ -37,8 +37,8 @@ Each layer has a clear primary owner (with two intentional defense-in-depth over
 
 | Profile | Key enforcement differences |
 | --- | --- |
-| [`service`](profiles/service/detekt.yml) | Ktor/Spring/Exposed/SQLDelight server rules, `ExitOutsideMain`, bans `println`/`System.out` and raw JDBC `Statement`, all 30 invariant analyzer rules + 6 Opengrep rules. |
-| [`mobile`](profiles/mobile/detekt.yml) | Android Jetpack Compose + Coroutines + Room + Android Lint [`lint.xml`](profiles/mobile/lint.xml), `InjectDispatcher`, bans `java.util.Date`/`SimpleDateFormat`/`println`/`androidx.security.crypto.*`, `mobile-insecure-storage`, `android-runblocking-on-main`, and Room/SQLDelight SQL checks (`select-columns`, `write-needs-where`). |
+| [`service`](profiles/service/detekt.yml) | Ktor/Spring/Exposed/SQLDelight server rules, `ExitOutsideMain`, bans `println`/`System.out` and raw JDBC `Statement`, 29 of the 30 invariant analyzer rules (`write-needs-where` is off by default) + 6 Opengrep rules. |
+| [`mobile`](profiles/mobile/detekt.yml) | Android Jetpack Compose + Coroutines + Room + Android Lint [`lint.xml`](profiles/mobile/lint.xml), `InjectDispatcher`, bans `java.util.Date`/`SimpleDateFormat`/`println`/`androidx.security.crypto.*`, `mobile-insecure-storage`, `android-runblocking-on-main`, and a Room/SQLDelight SQL check (`select-columns`). |
 | [`native-module`](profiles/native-module/detekt.yml) | Expo Modules / Nitro Modules / React Native TurboModules: Android library [`lint.xml`](profiles/native-module/lint.xml), strict `HasPlatformType`/`UnsafeCast` at JNI/JSI/`ReadableMap` boundaries, bans deprecated `TurboReactPackage`/`getCurrentActivity()`, `native-bridge-sync-blocking`, `native-bridge-activity-leak`, `mobile-insecure-storage`, `android-runblocking-on-main`, and CI codegen drift verification (`CODEGEN_CMD` + `git status --porcelain -- android/generated`). |
 | [`library`](profiles/library/detekt.yml) | `explicitApi()` strict mode, `UndocumentedPublic*` KDoc checks, `ExitOutsideMain`, bans `println`/`GlobalScope`, 14 core analyzer rules. |
 | [`cli`](profiles/cli/detekt.yml) | Allows `println`, `exitProcess`, and `http://127.0.0.1` loopback calls; 14 core analyzer rules. |

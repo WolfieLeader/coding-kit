@@ -44,7 +44,8 @@ public sealed class CK0025PlainHttpAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        if (!IsNetworkClientContext(literal, known))
+        if (!IsNetworkClientContext(literal, known) ||
+            IsOnlyCompared(literal, known))
         {
             return;
         }
@@ -71,7 +72,13 @@ public sealed class CK0025PlainHttpAnalyzer : DiagnosticAnalyzer
         if (host.EndsWith(".local", StringComparison.Ordinal) ||
             host.EndsWith(".internal", StringComparison.Ordinal) ||
             host.EndsWith(".svc.cluster.local", StringComparison.Ordinal) ||
-            host.EndsWith(".localhost", StringComparison.Ordinal))
+            host.EndsWith(".localhost", StringComparison.Ordinal) ||
+            // No public server ever gets one of these names: https://www.rfc-editor.org/rfc/rfc6761#section-6
+            host.EndsWith(".test", StringComparison.Ordinal) ||
+            host.EndsWith(".example", StringComparison.Ordinal) ||
+            host.EndsWith(".invalid", StringComparison.Ordinal) ||
+            // Tor encrypts the whole way to an onion service.
+            host.EndsWith(".onion", StringComparison.Ordinal))
         {
             return true;
         }
@@ -83,6 +90,23 @@ public sealed class CK0025PlainHttpAnalyzer : DiagnosticAnalyzer
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// <c>proxy.IsBypassed(new Uri("http://a.net"))</c>, <c>credentials.GetCredential(...)</c> and <c>Assert.Equal(new Uri(...), ...)</c>
+    /// look at the address, and send nothing to it.
+    /// </summary>
+    private static bool IsOnlyCompared(IOperation literal, KnownTypes known)
+    {
+        var parent = literal.Parent;
+        while (parent is IConversionOperation or IArgumentOperation || (parent is IObjectCreationOperation uri && known.Uri.IsExactly(uri.Type)))
+        {
+            parent = parent.Parent;
+        }
+
+        return parent is IInvocationOperation { TargetMethod: var method } &&
+               (known.Assertion.IsExactly(method.ContainingType) ||
+                (method.Name is "IsBypassed" or "GetCredential" && known.ProxyOrCredentials.Matches(method.ContainingType)));
     }
 
     private static bool IsNetworkClientContext(IOperation literal, KnownTypes known)

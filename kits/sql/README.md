@@ -14,9 +14,10 @@ sh scripts/check-migrations.sh migrations
 
 What `scripts/check-migrations.sh` runs:
 
-- Runs `squawk` v2.77.0 with `--config /dev/null` and this kit's decided rules from [squawk.yaml](squawk.yaml) (`--assume-in-transaction` unless a goose file declares `-- +goose NO TRANSACTION`). A Drizzle migration (`<dir>/<timestamp>_<name>/migration.sql`) runs in a transaction, so `squawk`'s `require-concurrent-*` rules are off for it, unless [its first line takes it out](#a-drizzle-migration-outside-a-transaction). Set `PG_VERSION=19.0` once every database runs PostgreSQL 19 (default `18.0`), and `SQUAWK_REPORTER=gcc` for one line per finding.
+- Runs `squawk` v2.77.0 with `--config /dev/null` and this kit's decided rules from [squawk.yaml](squawk.yaml) (`--assume-in-transaction` unless a goose file declares `-- +goose NO TRANSACTION`). A Drizzle migration (`<dir>/<timestamp>_<name>/migration.sql`) runs in a transaction, so `squawk`'s `require-concurrent-*` rules are off for it, unless [its first line takes it out](#a-drizzle-migration-outside-a-transaction). So are they for a flat file of Drizzle 0.x, in a folder with a `meta/_journal.json`, unless the file has a goose annotation. Set `PG_VERSION=19.0` once every database runs PostgreSQL 19 (default `18.0`), and `SQUAWK_REPORTER=gcc` for one line per finding.
 - Runs the kit's own migration checks below on `squawk`'s parse of each file (`squawk --debug parse`), so a string or a comment never reads as a statement.
 - Reads the statements in a `DO` block like any other, and passes `ENABLE ROW LEVEL SECURITY`, `REVOKE` and `ENABLE ALWAYS TRIGGER` on an object the same file creates, which no client uses yet.
+- Reads a [`VALIDATE CONSTRAINT`](RULES.md#validate-under-lock) in the transaction it runs in: the file's own with goose, and everything that `BASE_REF` doesn't have yet with Drizzle.
 - Verifies migration immutability against `origin/main` (or `origin/$GITHUB_BASE_REF` in GitHub Actions, configurable via `BASE_REF`): fails if a merged migration was modified or deleted, or if a new migration sorts before the latest merged one in its folder.
 
 | Option | Variable | Does |
@@ -151,10 +152,11 @@ The kit's own checks are in [checks.yaml](checks.yaml), and [RULES.md](RULES.md)
 | [`all-rows`](RULES.md#all-rows) | a `DELETE` or an `UPDATE` with no `WHERE` of its own, also inside a `WITH` or a `DO` block. Write `WHERE true` when every row is meant |
 | [`definer-search-path`](RULES.md#definer-search-path) | a `SECURITY DEFINER` function or procedure with no `SET search_path` of its own (`SET app.search_path` is another setting). Each function is read alone, so one that has it hides no other |
 | [`grant-to-public`](RULES.md#grant-to-public) | a `GRANT ... TO PUBLIC`, also in `ALTER DEFAULT PRIVILEGES` |
-| [`truncate`](RULES.md#truncate) | `TRUNCATE` with no `CASCADE` (`squawk`'s `ban-truncate-cascade` reports the rest) |
+| [`truncate`](RULES.md#truncate) | `TRUNCATE` with no `CASCADE` (`squawk`'s `ban-truncate-cascade` reports the rest), but for a temporary table that the same file makes |
 | [`role-bypasses-rls`](RULES.md#role-bypasses-rls) | `CREATE ROLE` (or `USER`, `GROUP`) with `SUPERUSER` or `BYPASSRLS` (`squawk`'s `ban-alter-role-options` reports `ALTER ROLE`) |
 | [`open-rls-policy`](RULES.md#open-rls-policy) | a `CREATE POLICY` with `USING (true)` or `WITH CHECK (true)` for every role: no `TO`, or `TO PUBLIC`. `FOR SELECT` and `AS RESTRICTIVE` pass |
-| [`locks-whole-table`](RULES.md#locks-whole-table) | `LOCK TABLE` with no mode or in one that stops writes (`SHARE`, `SHARE ROW EXCLUSIVE`, `EXCLUSIVE`, `ACCESS EXCLUSIVE`), `ALTER TABLE ... SET LOGGED` or `SET UNLOGGED`, and `ALTER TABLE` or `ALTER INDEX ... SET TABLESPACE` |
+| [`locks-whole-table`](RULES.md#locks-whole-table) | `LOCK TABLE` with no mode or in one that stops writes (`SHARE`, `SHARE ROW EXCLUSIVE`, `EXCLUSIVE`, `ACCESS EXCLUSIVE`), `ALTER TABLE ... SET LOGGED` or `SET UNLOGGED`, `ALTER TABLE` or `ALTER INDEX ... SET TABLESPACE`, and on a table that no new migration creates, `SET ACCESS METHOD`, `ADD COLUMN` with a `CHECK`, and an `EXCLUDE` constraint |
+| [`validate-under-lock`](RULES.md#validate-under-lock) | `VALIDATE CONSTRAINT` after a statement that locks a table in the same transaction. With Drizzle, all that `BASE_REF` doesn't have yet is one transaction |
 | [`unread-sql`](RULES.md#unread-sql) | what the checks cannot read: `EXECUTE` in a `DO` block, a `DO` block in another language or in a `U&''` string, or in quotes with an `E''` string inside (write the body in `$$`), `CREATE RULE`, `CREATE MATERIALIZED VIEW` |
 
 The linters a project already runs hold the rest of the decisions, in its code:
@@ -171,6 +173,7 @@ No tool checks for `drizzle-kit push` in scripts and CI; decision 1 rules it out
 ## Calls a project may notice
 
 - **A Drizzle migration builds an index with a lock.** Drizzle's migrator runs every migration in one transaction, where `CONCURRENTLY` fails, so `require-concurrent-index-creation`, `-index-deletion`, `-partition-detach` and `-reindex` are off for Drizzle files. An index build on a large table blocks writes until it ends.
+- **Two Drizzle migrations can be safe alone and not together.** What one deploy brings runs in one transaction. Ship `NOT VALID` in one deploy and its `VALIDATE CONSTRAINT` in the next. goose needs two files and no second deploy.
 - **A materialized view fails.** It has no row-level security, and shows rows as its owner reads them. When each of its readers may see every row, list it as a [reviewed exception](#reviewed-exceptions).
 - **A concurrent build has no timeout.** For a `CONCURRENTLY` statement in a `NO TRANSACTION` file, set `lock_timeout` and `statement_timeout` to `0`: the build blocks no reads or writes, and a timeout that interrupts it leaves an `INVALID` index behind.
 - **`prefer-robust-stmts` is off.** Its fix, `IF NOT EXISTS`, keeps the `INVALID` index a failed concurrent build left, so a retry reports success with no usable index.
@@ -184,7 +187,7 @@ No tool checks for `drizzle-kit push` in scripts and CI; decision 1 rules it out
 | Write | Not | Where |
 | --- | --- | --- |
 | `id uuid PRIMARY KEY DEFAULT uuidv7()` on a new table | `gen_random_uuid()` for a key the index sorts by | 18 |
-| `ADD CONSTRAINT c NOT NULL col NOT VALID`, then `VALIDATE CONSTRAINT c` in the next migration | `SET NOT NULL` on a large table | 18 |
+| `ADD CONSTRAINT c NOT NULL col NOT VALID`, then `VALIDATE CONSTRAINT c` in the next migration, or with Drizzle in [the next deploy](RULES.md#validate-under-lock) | `SET NOT NULL` on a large table | 18 |
 | `GENERATED ALWAYS AS (expr) VIRTUAL`, the keyword written out | a bare `GENERATED ALWAYS AS (expr)`, which is virtual on 18 and a syntax error on 17 | 18 |
 | `UPDATE ... RETURNING OLD.status AS old_status, NEW.status AS new_status` | a `SELECT` before the `UPDATE`, which another request can get in between | 18 |
 | `REPACK (CONCURRENTLY) t` alone in a `NO TRANSACTION` file | `VACUUM FULL`, `CLUSTER` | 19, not where `sqlc` reads |
@@ -220,7 +223,7 @@ Drizzle 1.0.0-rc.6 has no helper for three of them:
 | [roles.sql](templates/roles.sql) | a superuser in CI, and any role with `TEMPORARY` on a live database, with `PGOPTIONS='-c kit.runtime_role=<role>'` | the role can do more than read and write rows, or the database gives a way around its privileges ([below](#what-rolessql-checks)) |
 | [query-plans.sql](templates/query-plans.sql) | **the application's role**, directly or with `SET ROLE` | a listed query's generic plan, with sequential scans off, does not use the index named for it |
 | [query-plans-cost.sql](templates/query-plans-cost.sql) | an administrator, with `PGOPTIONS='-c kit.runtime_role=<role>'`; the queries run as that role | a listed query reads too many rows or pages for a tenant of 50,000 rows, returns far more rows than the planner expected, or is compiled with JIT |
-| [indexes.sql](templates/indexes.sql) | a role that may make a schema and temporary objects | a table has the same index twice, or a unique index holds the whole primary key ([below](#what-indexessql-reports)) |
+| [indexes.sql](templates/indexes.sql) | a role that may make a schema and temporary objects | a table has the same index twice, a unique index holds the whole primary key, or a foreign key with `ON DELETE CASCADE`, `SET NULL` or `SET DEFAULT` has no index ([below](#what-indexessql-reports)) |
 | [drizzle-schema-drift.test.ts](templates/drizzle-schema-drift.test.ts) | a role that may make databases, on a test server | the database that the migrations build is not the one that the Drizzle schema describes |
 
 `KIT_POSTGRES=1 go test -run 'TestTemplates|TestIndexesTemplate' ./kits/sql/` tests the five SQL files against PostgreSQL 18.7 and 19.0 in Docker (images pinned by digest).
@@ -248,8 +251,20 @@ It reads `pg_roles`, so the role that migrates can run it on a live database. Su
 
 - **The same index twice:** one table, access method and `WHERE`, and the same columns or expressions in the same order, with the same operator classes, collations and directions. Storage options such as `fillfactor`, `fastupdate` and `pages_per_range` make no difference: they change an index's size and speed, and not the rows it finds. Every write pays for both. One of them may do more, by being unique for example: keep that one.
 - **A unique index with the whole primary key in it,** such as `UNIQUE (status, id)` beside `PRIMARY KEY (id)`. Its uniqueness is redundant with the primary key: no two rows have the same `id` anyway. One that a foreign key or the replica identity uses passes.
+- **A foreign key with no index to find its rows,** when it says `ON DELETE CASCADE`, `SET NULL` or `SET DEFAULT`. Each `DELETE` of a parent looks for its rows. With 3 million child rows, ten deletes took 545 ms without an index and 0.5 ms with one (PostgreSQL 18.7).
 
-⚠️ **That is no order to drop the index.** It may serve reads, where a plain index does the same, or an `ON CONFLICT (status, id)` may name it. List each one that you keep, by schema and name: `PGOPTIONS='-c kit.allowed_indexes=shop.orders_status_id_key'`. A name that excuses nothing fails.
+⚠️ **That is no order to drop the index.** It may serve reads, where a plain index does the same, or an `ON CONFLICT (status, id)` may name it. And a foreign key needs none when its table stays small, or when nobody deletes the parent. List each one that you keep, an index by schema and name, and a foreign key by schema, table and name: `PGOPTIONS='-c kit.allowed_indexes=shop.orders_status_id_key,shop.orders.orders_plan_id_fkey'`. A name that excuses nothing fails.
+
+Which index serves `FOREIGN KEY (account_id, order_id) REFERENCES orders (account_id, id)`:
+
+| ✅ Passes | ❌ Does not |
+| --- | --- |
+| `(account_id, order_id)`, `(order_id, account_id)`, and either with more columns after it | `(created_at, order_id)`, `(account_id, created_at, order_id)`, `(created_at) INCLUDE (order_id)` |
+| `(order_id)`, when `orders (id)` is unique | `(account_id)`, which finds every row of the account |
+| `WHERE order_id IS NOT NULL` | any other `WHERE`, such as `deleted_at IS NULL`: the delete looks for the other rows too |
+| `USING hash (order_id)`, or an `EXCLUDE` that starts with it | a block range index, one of an expression, one with another collation than the column, or one left `INVALID` |
+
+`NO ACTION` and `RESTRICT` pass without one: a project that never deletes the parent can leave the index out on purpose. A partitioned table is reported once, and passes when each partition has an index of its own. `ON UPDATE CASCADE` needs the index too when a parent's key changes, and the check says nothing about it: few projects ever change one.
 
 ### Drizzle verification
 
@@ -270,6 +285,12 @@ It tries the writes with no `WHERE`. With one, PostgreSQL applies the `SELECT` p
 ## Known limits
 
 - With `--sqlite` it does not parse SQLite's whole grammar: it splits a file into tokens, and looks for these three alone.
+- **Merged is not deployed.** `validate-under-lock` takes what `BASE_REF` has as deployed. Two Drizzle migrations that two pull requests merged, and that one deploy then runs, pass. With `SKIP_HISTORY_CHECK=1` it can't tell which migrations are new, and reads each file alone. It reports nothing in a migration that `BASE_REF` has, and `locks-whole-table` reports no `CHECK` or `EXCLUDE` there: both ran already.
+- **`DROP TABLE` counts as no lock** for `validate-under-lock`. It also locks each table that its foreign keys point to, and the file doesn't say which.
+- **These take a lock too, and `validate-under-lock` doesn't count them:** `REFRESH MATERIALIZED VIEW`, `ALTER MATERIALIZED VIEW`, `ALTER FOREIGN TABLE`, `DROP VIEW`, and `ALTER INDEX ... SET` with `fastupdate`, `buffering` or `autosummarize` (`fillfactor` on a B-tree lets others write). `pg_locks` on PostgreSQL 18.7 shows `ACCESS EXCLUSIVE` for each. Put the `VALIDATE CONSTRAINT` before them.
+- **`COMMIT AND CHAIN` counts as the end of the transaction** for `validate-under-lock`. It starts the next one at once, and the locks of that one don't count.
+- **A name without a schema is a temporary table's** from the `CREATE TEMP TABLE` on, until a statement of the file drops it, renames it or rolls it back. One that a `DO` block makes doesn't count, because an `IF` can skip it: write `pg_temp.picked` there. A `search_path` that names `pg_temp` last finds the real table first, and the script doesn't read that.
+- **`PRIMARY KEY USING INDEX` passes,** and scans the table under an `ACCESS EXCLUSIVE` lock when a column of the index may still be `NULL`, which no file says. Give the columns a validated `NOT NULL` first.
 - The script does not read the body of a function. It reports SQL that a `DO` block runs from a string, and a `DO` block that is not plain PL/pgSQL (`unread-sql`), and cannot check what is in them.
 - `goose`'s command line runs a `NO TRANSACTION` file's statements on a connection pool (`migration_sql.go` at v3.30.2), so a session `SET` may in theory reach a different connection than the statement after it. `goose.Provider` runs them on one connection.
 - `squawk` v2.77.0 knows PostgreSQL 19 (`prefer-repack`) and parses its syntax. What it misses: no rule checks that a statement exists in the declared release (covered for `REPACK` by `postgres-19`), and `adding-not-nullable-field` names the `CHECK` path rather than 18's `NOT NULL ... NOT VALID`.

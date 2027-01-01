@@ -46,7 +46,7 @@ public sealed class CK0030SelectColumnsAnalyzer : DiagnosticAnalyzer
                         }
 
                         var sql = SqlHelpers.ResolveSqlText(arg.Value, known, localMap);
-                        if (sql is not null && SqlHelpers.HasWildcardColumn(sql))
+                        if (sql is not null && SqlHelpers.HasWildcardColumn(sql) && !(inv.TargetMethod.Name.StartsWith("FromSql", StringComparison.Ordinal) && SqlHelpers.ReadsOneTable(sql)))
                         {
                             Report(context, inv, sql, known);
                             break;
@@ -83,7 +83,7 @@ public sealed class CK0030SelectColumnsAnalyzer : DiagnosticAnalyzer
     // A test reads back what it wrote, often from a temporary table, so `SELECT *` there fetches nothing extra.
     private static void Report(OperationBlockAnalysisContext context, IOperation query, string sql, KnownTypes known)
     {
-        if (!OperationHelpers.IsTestCode(context.OwningSymbol, context.Compilation, known))
+        if (!OperationHelpers.IsTestCode(context.OwningSymbol, known))
         {
             context.ReportDiagnostic(Diagnostic.Create(
                 DiagnosticDescriptors.CK0030SelectColumns,
