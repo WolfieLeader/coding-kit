@@ -207,7 +207,7 @@ Without the check, this call can hang a request forever, or follow a redirect an
 
 ### What it catches, by stack
 
-One example each, from the 103 custom TypeScript rules, the 43 custom Go analyzers, the 30 Python, 34 Rust, 35 Swift, 34 Kotlin and 35 C# rules, and the other kits' own checks. Each link leads to bad and good code for every one of them, and the tests run all of it:
+One example each, from the 103 custom TypeScript rules, the 43 custom Go analyzers, the 31 Python, 34 Rust, 35 Swift, 34 Kotlin and 35 C# rules, and the other kits' own checks. Each link leads to bad and good code for every one of them, and the tests run all of it:
 
 | Stack | A bug it stops |
 | --- | --- |
@@ -243,7 +243,7 @@ One example each, from the 103 custom TypeScript rules, the 43 custom Go analyze
 | 🟦 | [**TypeScript, HTML & CSS**](./kits/typescript/coding-kit/README.md) | 889 decided Oxlint rules, 103 custom Oxlint rules, 3 Opengrep taint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | `pnpm add -D coding-kit` |
 | 🐹 | [**Go analyzers**](./kits/go/analyzers/README.md) | 44 `go/analysis` passes (43 custom Go analyzers, 1 upstream), run as `go tool coding-kit`, plus `golangci-lint` profiles for services, libraries and CLIs | `go get -tool` |
 | 🐹 | [**Go input validation**](./kits/go/validate/README.md) | Untrusted JSON, XML, YAML, TOML or TOON into a typed value, checked by your go-playground/validator: unknown or repeated keys, missing fields and oversized bodies are errors, and errors are safe to log | `go get` (`validate`) |
-| 🐍 | [**Python analyzers**](./kits/python/analyzers/README.md) | 30 rules for mistakes that Ruff and ty accept, run as `coding-kit`, on PyPI | `uv add --dev coding-kit` |
+| 🐍 | [**Python analyzers**](./kits/python/analyzers/README.md) | 31 rules for mistakes that Ruff and ty accept, run as `coding-kit`, on PyPI | `uv add --dev coding-kit` |
 | 🦀 | [**Rust analyzers**](./kits/rust/analyzers/README.md) | 34 rules for mistakes that `rustc` and Clippy accept, run as `cargo coding-kit`, on crates.io | `cargo install --locked coding-kit` |
 | 🧰 | [**Kits**](#kits-) | SQL, GitHub Actions, Docker, Kubernetes, Terraform, Python, Rust, Blood, Swift, Kotlin and C#: every rule decided, copyable configs and checks | Copy |
 | 🔧 | [**CLI tools**](./kits/repo/tools/README.md) | Pinned, SHA-256-verified installers for the tools the kits run, on macOS and Ubuntu | `sh kits/repo/tools/macos.sh` |
@@ -256,7 +256,7 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 | --- | --- | --- | --- |
 | [**TypeScript, HTML & CSS**](./kits/typescript/README.md) | TypeScript 7 (`tsrs`), Oxlint, oxfmt, Stylelint, `html-validate` | 889 decided Oxlint rules, 103 custom Oxlint rules, 3 Opengrep taint rules, `tsconfig` bases, Stylelint, `html-validate` and Knip configs | npm package `coding-kit` |
 | [**Go**](./kits/go/README.md) | Go 1.27, `golangci-lint` 2.16 | `service`, `library` and `cli` profiles; [Go analyzers](./kits/go/analyzers/README.md) (`go tool coding-kit`) with 44 `go/analysis` passes (43 custom Go analyzers, 1 upstream); [`validate`](./kits/go/validate/README.md) for typed, checked JSON, XML, YAML, TOML and TOON; route and architecture test templates | Go modules `kits/go/analyzers` and `validate`, plus a copied profile |
-| [**Python**](./kits/python/README.md) *(experimental)* | Python 3.15, uv 0.14, Ruff 0.17, ty 1.5, Opengrep | Every Ruff and ty rule decided, `service`, `library` and `cli` profiles for `pyproject.toml`, 8 Opengrep rules, [Python analyzers](./kits/python/analyzers/README.md) (`coding-kit`) with 30 rules, a module-boundary test, and a FastAPI starter | PyPI package `coding-kit`, plus a copied profile |
+| [**Python**](./kits/python/README.md) *(experimental)* | Python 3.15, uv 0.14, Ruff 0.17, ty 1.5, Opengrep | Every Ruff and ty rule decided, `service`, `library` and `cli` profiles for `pyproject.toml`, 8 Opengrep rules, [Python analyzers](./kits/python/analyzers/README.md) (`coding-kit`) with 31 rules, a module-boundary test, and a FastAPI starter | PyPI package `coding-kit`, plus a copied profile |
 | [**Repo**](./kits/repo/README.md) | Any stack | `AGENTS.md`, `CLAUDE.md`, Claude Code `settings.json`, diff-aware `verify.ts` and its guards, git hooks, pinned CLI installers | Copy |
 | [**SQL**](./kits/sql/README.md) | PostgreSQL 18 / 19, `squawk`, `sqlc`, `goose`, Drizzle | Every `squawk` rule decided, migration immutability check, database invariant templates (`utc`, `roles`, `indexes`, `query-plans`) | Copy |
 | [**GitHub Actions**](./kits/github-actions/README.md) | `actionlint`, `zizmor` | Every audit decided, `zizmor.yml`, `check-workflows.ts` for pin parity, job timeouts, secrets of a whole job and unchecked downloads | Copy |
@@ -334,7 +334,7 @@ The copy-and-adapt kits, templates and skills ship no package: copy them from a 
 `coding-kit` enforces every invariant on the **strongest layer that holds it**:
 
 1. **Types & architecture** — strict TypeScript 7 (`tsrs`), Go 1.27 packages, deep modules, single config/error boundaries
-2. **Linters & custom AST rules** — 889 upstream Oxlint rules explicitly decided across 15 plugins and completeness-tested, plus 103 custom Oxlint rules, 3 Opengrep taint rules (request input to SSRF, path traversal and SQL injection, across files), 43 custom Go analyzers, and 30 rules for Python, 34 for Rust, 35 for Swift, 34 for Kotlin and 35 for C#
+2. **Linters & custom AST rules** — 889 upstream Oxlint rules explicitly decided across 15 plugins and completeness-tested, plus 103 custom Oxlint rules, 3 Opengrep taint rules (request input to SSRF, path traversal and SQL injection, across files), 43 custom Go analyzers, and 31 rules for Python, 34 for Rust, 35 for Swift, 34 for Kotlin and 35 for C#
 3. **Automated tests & formal checks** — unit, fixture, consumer E2E, property-based (a seeded starter without a dependency), and TLA+ models (`tla-ts`)
 4. **Prose last** — lean `AGENTS.md`, focused size-checked skills, and read-only fresh-context reviewers only for judgment calls tools cannot check
 

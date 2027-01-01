@@ -38,6 +38,9 @@ LOOP = "import zlib\nd = zlib.decompressobj()\nfor chunk in chunks:\n"
     [
         "import zlib\nzlib.decompress(data)  # bad",
         "from bz2 import decompress\ndecompress(data)  # bad",
+        # Whoever packed this one can already run code here.
+        "import pickle, zlib\npickle.loads(zlib.decompress(data))",
+        "import json, zlib\njson.loads(zlib.decompress(data))  # bad",
         "from compression import zstd\nzstd.decompress(data)  # bad",
         "import lzma\nlzma.LZMADecompressor().decompress(data)  # bad",
         "import zlib\nd = zlib.decompressobj()\nd.decompress(data)  # bad",
@@ -197,6 +200,27 @@ def test_error_text(run: Run, code: str) -> None:
         "error-text",
         f"{imported}def f():\n    try:\n        run()\n    except OSError as e:\n{body}\n",
     )
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        # This one says where the text is wrong, and names nothing of ours.
+        "try:\n    run()\nexcept json.JSONDecodeError as e:\n    raise HTTPException(502, str(e))",
+        # A codec of ours can say anything.
+        "try:\n    found = codec.loads(text)\nexcept ValueError as e:\n    raise HTTPException(502, str(e))  # bad",
+        "try:\n    found = answer.json()\nexcept ValueError as e:\n    raise HTTPException(502, str(e))  # bad",
+        "try:\n    run()\nexcept JSONDecodeError as e:\n    raise HTTPException(502, str(e))  # bad",
+        "try:\n    run()\nexcept BadZipFile as e:\n    raise HTTPException(502, str(e))  # bad",
+        "try:\n    run()\nexcept ValueError as e:\n    raise HTTPException(502, str(e))  # bad",
+        "try:\n    found = answer.json()\nexcept Exception as e:\n    raise HTTPException(502, str(e))  # bad",
+        "try:\n    run()\nexcept (OSError, json.JSONDecodeError) as e:\n    raise HTTPException(502, str(e))  # bad",
+    ],
+)
+def test_error_text_of_a_parser(run: Run, code: str) -> None:
+    body = "\n".join(f"    {line}" for line in code.split("\n"))
+    imported = "import json\nfrom codecs_of_ours import JSONDecodeError\nfrom zipfile import BadZipFile\nfrom fastapi import *\n"
+    check(run, "error-text", f"{imported}def f(answer, text):\n{body}\n")
 
 
 @pytest.mark.parametrize(

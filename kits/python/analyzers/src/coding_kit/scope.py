@@ -6,9 +6,12 @@ from weakref import WeakKeyDictionary
 
 type Function = ast.FunctionDef | ast.AsyncFunctionDef
 type Scope = ast.Module | Function
+type Block = (
+    Scope | ast.Try | ast.TryStar | ast.ExceptHandler | ast.With | ast.AsyncWith
+)
 
 # What runs in each scope of the files that are still in use.
-_OWN: WeakKeyDictionary[Scope, tuple[ast.AST, ...]] = WeakKeyDictionary()
+_OWN: WeakKeyDictionary[Block, tuple[ast.AST, ...]] = WeakKeyDictionary()
 
 
 @lru_cache(maxsize=1)
@@ -68,8 +71,8 @@ def scopes(tree: ast.Module) -> tuple[Scope, ...]:
     return tree, *functions
 
 
-def own_nodes(scope: Scope) -> tuple[ast.AST, ...]:
-    """Gives what runs in a scope, as it is written, without the bodies of the functions in it."""
+def own_nodes(scope: Block) -> tuple[ast.AST, ...]:
+    """Gives what runs in a scope or a block, as it is written, without the bodies of the functions in it."""
     known = _OWN.get(scope)
     if known is not None:
         return known

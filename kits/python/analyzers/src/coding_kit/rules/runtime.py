@@ -334,6 +334,10 @@ def _text(
             return whole
         case ast.Name(id=name) if name in values and name not in seen:
             return _text(values[name], values, seen | {name})
+        case ast.Attribute(value=ast.Name(id="self" | "cls" as me), attr=name) if (
+            f"{me}.{name}" in values
+        ):
+            return text(values[f"{me}.{name}"])
         case ast.JoinedStr(values=parts) | ast.TemplateStr(values=parts):
             return "".join(map(text, parts))
         case ast.FormattedValue(value=value) | ast.Interpolation(value=value):
@@ -403,14 +407,80 @@ def _is_client(
     return words(last_name(named) or "")[-1] in _CLIENT_NAMES
 
 
+def _opened(
+    call: ast.Call, values: Values, imported: dict[str, str], typed: set[str]
+) -> list[ast.expr]:
+    """Gives what can be the address in a call of an HTTP client."""
+    opens = last_name(call.func)
+    if opens not in _OPENS:
+        return []
+    if not (full_name(call.func, imported) or "").startswith(_CLIENTS) and (
+        not isinstance(call.func, ast.Attribute)
+        or not _is_client(call.func.value, values, imported, typed)
+    ):
+        return []
+    named = [
+        given.value
+        for given in call.keywords
+        if given.arg in {"base_url", "uri", "url"}
+    ]
+    return [*call.args[: 2 if opens in _TAKE_METHOD else 1], *named]
+
+
+def _class_value(node: ast.stmt) -> Iterator[tuple[str, ast.Constant]]:
+    """Gives `ROOT` of `ROOT = "http://api.example.com"` in a class, also with a type."""
+    match node:
+        case (
+            ast.Assign(targets=[ast.Name(id=name)], value=ast.Constant() as value)
+            | ast.AnnAssign(target=ast.Name(id=name), value=ast.Constant() as value)
+        ):
+            yield name, value
+
+
+def _class_constants(tree: ast.Module) -> dict[int, Values]:
+    """Gives what each method reads as `self.ROOT` or `cls.ROOT`, where nothing else sets it."""
+    found: dict[int, Values] = {}
+    stored = {
+        node.attr
+        for node in every_node(tree)
+        if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store)
+    }
+    for owner in every_node(tree):
+        if not isinstance(owner, ast.ClassDef):
+            continue
+        constants: Values = {
+            f"{me}.{name}": value
+            for node in owner.body
+            for name, value in _class_value(node)
+            if name not in stored
+            for me in ("self", "cls")
+        }
+        found |= {id(method): constants for method in owner.body}
+    return found
+
+
 def _plain_http(source: Source) -> Iterator[Report]:
     if source.is_test or "://" not in source.text:
         return
     module_values = _values(source.tree)
     module_typed = _typed_clients(source.tree, source.imports)
+    constants = _class_constants(source.tree)
+    # What each function and method of the file stands in.
+    owners = {
+        id(node): id(owner)
+        for owner in every_node(source.tree)
+        if isinstance(owner, ast.ClassDef | ast.Module)
+        for node in owner.body
+    }
+    calls: list[tuple[ast.Call, tuple[int, str], Values, list[ast.expr]]] = []
+    # Those that hand a parameter to a client, with its place and its name.
+    takers: dict[tuple[int, str], tuple[int, str]] = {}
     for scope in scopes(source.tree):
         values = module_values
         typed = module_typed
+        given: list[str] = []
+        hidden: set[str] = set()
+        owner = owners.get(id(scope), 0)
         if not isinstance(scope, ast.Module):
             stored = {
                 node.id
@@ -423,35 +493,46 @@ def _plain_http(source: Source) -> Iterator[Report]:
                 for name, value in module_values.items()
                 if name not in hidden
             }
-            values = seen | _values(scope)
+            values = seen | constants.get(id(scope), {}) | _values(scope)
             typed = (module_typed - hidden) | _typed_clients(scope, source.imports)
+            given = [one.arg for one in (*scope.args.posonlyargs, *scope.args.args)]
+            given = ["" if name in stored else name for name in given]
+            if given[:1] in (["self"], ["cls"]):
+                given = given[1:]
         for node in own_nodes(scope):
             if not isinstance(node, ast.Call):
                 continue
-            opens = last_name(node.func)
-            if opens not in _OPENS:
-                continue
-            if not (full_name(node.func, source.imports) or "").startswith(
-                _CLIENTS
-            ) and (
-                not isinstance(node.func, ast.Attribute)
-                or not _is_client(node.func.value, values, source.imports, typed)
-            ):
-                continue
-            named = [
-                given.value
-                for given in node.keywords
-                if given.arg in {"base_url", "uri", "url"}
-            ]
-            places = 2 if opens in _TAKE_METHOD else 1
-            for address in [*node.args[:places], *named]:
-                found = _PLAIN.match(_text(address, values))
-                if found and not _is_inside(found[2]):
-                    yield source.at(
-                        address,
-                        f"everyone between here and {found[2].replace(_HOLE, '*')} can read and change this, "
-                        f"tokens and card numbers included: use {found[1].lower()}s://",
-                    )
+            opened = _opened(node, values, source.imports, typed)
+            runs = 0, ""
+            match node.func:
+                case ast.Name(id=name) if name not in hidden | source.imports.keys():
+                    runs = id(source.tree), name
+                case ast.Attribute(value=ast.Name(id="self" | "cls"), attr=name):
+                    runs = owner, name
+            calls.append((node, runs, values, opened))
+            for address in opened:
+                # Nobody else can call a function that stands in another one.
+                if (
+                    owner
+                    and not isinstance(scope, ast.Module)
+                    and isinstance(address, ast.Name)
+                    and address.id in given
+                ):
+                    place = given.index(address.id), address.id
+                    takers[owner, scope.name] = place
+    for call, runs, values, opened in calls:
+        # `self._load(url)` hands the address on.
+        if not opened and runs in takers:
+            handed = _argument(call, *takers[runs])
+            opened = [handed] if handed else []
+        for address in opened:
+            found = _PLAIN.match(_text(address, values))
+            if found and not _is_inside(found[2]):
+                yield source.at(
+                    address,
+                    f"everyone between here and {found[2].replace(_HOLE, '*')} can read and change this, "
+                    f"tokens and card numbers included: use {found[1].lower()}s://",
+                )
 
 
 # ---- stop-signal
@@ -833,6 +914,17 @@ def _shows_nothing(block: list[ast.stmt], at: int) -> bool:
     # The same check stands before the wait too.
     if isinstance(check, ast.Assert) and ast.dump(check) in map(ast.dump, block[:at]):
         return True
+    # `before = stream.reads`, right before the wait, and `assert stream.reads == before`.
+    match [*block[:at][-1:], check]:
+        case [
+            ast.Assign(targets=[ast.Name(id=kept)], value=old),
+            ast.Assert(
+                test=ast.Compare(
+                    left=now, ops=[ast.Eq()], comparators=[ast.Name(id=name)]
+                )
+            ),
+        ] if name == kept and ast.dump(old) == ast.dump(now):
+            return True
     if isinstance(check, ast.Assign) and isinstance(check.targets[0], ast.Name):
         # `rows = load()` looks, and the next statement about `rows` checks.
         name = check.targets[0].id

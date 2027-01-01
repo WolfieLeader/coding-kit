@@ -906,6 +906,11 @@ def test_passes_what_ends_with_the_transaction(run: Run, query: str) -> None:
         ),
         ("a", "c = pool.getconn()\nc.autocommit = True\nc.execute(SET)", [5]),
         ("a", "c = pool.getconn()\nc.set_autocommit(True)\nc.execute(SET)", [5]),
+        (
+            "a",
+            "c = pool.getconn()\nc.set_isolation_level(ISOLATION_LEVEL_AUTOCOMMIT)\nc.execute(SET)",
+            [5],
+        ),
         ("a", "c = pool.getconn()\nc.autocommit = False\nc.execute(SET)", []),
         (
             "a",
@@ -959,3 +964,448 @@ def test_leaves_the_writes_and_settings_of_tests_alone(run: Run) -> None:
         f"{READ}self.pool.execute({WRITE}, row.balance - b, a)\nself.pool.execute('SET a = 1')"
     )
     assert run({"test_a.py": code})[1] == []
+
+
+# dead-session
+
+ERRORS = """\
+import asyncpg
+import django.db
+import psycopg
+import sqlalchemy as sa
+from django.db import IntegrityError as DjangoError, transaction
+from psycopg import errors
+from sqlalchemy.exc import DBAPIError, IntegrityError
+"""
+
+
+def dead(body: str, head: str = "async def f(self, session, conn, key, pay):") -> str:
+    indented = "\n".join(f"    {line}" for line in body.split("\n"))
+    return f"{ERRORS}{head}\n{indented}\n"
+
+
+def attempt(
+    use: str, run: str = "await session.flush()", error: str = "IntegrityError"
+) -> str:
+    def block(text: str) -> str:
+        return "\n".join(f"    {line}" for line in text.split("\n"))
+
+    return f"try:\n{block(run)}\nexcept {error}:\n{block(use)}"
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        "return await session.scalar(select(Pay).where(Pay.key == key))",
+        "return (await session.execute(q)).scalar_one()",
+        "return await session.get(Pay, key)",
+        "return session.query(Pay).filter_by(key=key).first()",
+        "await session.commit()",
+        "repository = PayRepository(session)\nreturn await repository.get_by_key(key)",
+        "return await PayRepository(session).get_by_key(key)",
+        "return await PayRepository(session).find(key)",
+        "return await PayRepository.from_session(session).get_by_key(key)",
+        "return await get_by_key(session, key)",
+        "return await self.get_by_key(key, db=session)",
+        "found = await get_by_key(session, key)\nif found is None:\n    raise\nreturn found",
+        "log.info('again', key)\nreturn await session.get(Pay, key)",
+        # The rollback comes too late.
+        "found = await session.get(Pay, key)\nawait session.rollback()\nreturn found",
+        "async with session.begin_nested():\n    session.add(pay)",
+    ],
+)
+def test_reports_a_session_after_its_error(run: Run, use: str) -> None:
+    assert len(lines(run, "dead-session", dead(attempt(use)))) == 1
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "session.add(pay)\nawait session.commit()",
+        "await session.execute(insert(Pay).values(key=key))",
+        "session.add(pay)\nawait session.scalar(q)",
+    ],
+)
+@pytest.mark.parametrize(
+    "error", ["IntegrityError", "DBAPIError as e", "(ValueError, sa.exc.DataError)"]
+)
+def test_reports_each_statement_and_error(run: Run, statement: str, error: str) -> None:
+    code = dead(attempt("return await session.get(Pay, key)", statement, error))
+    assert len(lines(run, "dead-session", code)) == 1
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        "await session.rollback()\nreturn await session.get(Pay, key)",
+        "await self._rollback(session)\nreturn await session.get(Pay, key)",
+        "await session.close()\nreturn await session.get(Pay, key)",
+        "raise",
+        "raise Conflict(key) from None",
+        "log.warning('there already', session)\nraise",
+        "log.info('there already')",
+        "session.expunge(pay)\nreturn None",
+        "async with Session() as session:\n    return await session.get(Pay, key)",
+        "async with Session() as fresh:\n    return await fresh.get(Pay, key)",
+        "session = Session()\nreturn await session.get(Pay, key)",
+        "return cache.get(key)",
+        "return PayRepository(session)",
+        # Nothing here shows that this one is on the same session.
+        "return await repository.get_by_key(key)",
+        "log.info('there already', repo.get_full_name(key))",
+        "log.info('there already', Labels(session).get_label(pay))",
+        "return await read_session.get(Pay, key)",
+        # It rolls back in another thread, or as SQL.
+        "await asyncio.to_thread(session.rollback)\nreturn await session.get(Pay, key)",
+        "await session.execute(sa.text('ROLLBACK'))\nreturn await session.get(Pay, key)",
+        # Another file decides what these do with it: they may roll back.
+        "handle_db_error(session, error)",
+        "await recover(db=session)\nreturn await session.get(Pay, key)",
+        "raise db_error(session, error) from error",
+        "if dialect_of(session) == 'postgresql':\n    raise Taken from error\nraise",
+    ],
+)
+def test_passes_a_handler_that_runs_nothing_on_it(run: Run, use: str) -> None:
+    assert lines(run, "dead-session", dead(attempt(use))) == []
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "async with session.begin_nested():\n    session.add(pay)\n    await session.flush()",
+        "async with session.begin():\n    await session.execute(q)",
+        "async with savepoint(session):\n    await session.flush()",
+        "async with Session() as session:\n    await session.flush()",
+        "nested = await session.begin_nested()\nawait session.flush()",
+        "try:\n    await session.flush()\nexcept DBAPIError:\n    await session.rollback()\n    raise",
+        # Another file decides what this leaves behind: it may roll back before it raises.
+        "await add_pay(session, pay)",
+        "await add_pay(pay, db=session)",
+        # Nobody can say which of the two failed.
+        "await session.execute(q)\nawait write_session.commit()",
+        "session.get('user_id')\nawait write_session.commit()",
+    ],
+)
+def test_passes_a_statement_that_something_undoes(run: Run, statement: str) -> None:
+    code = dead(attempt("return await session.get(Pay, key)", statement))
+    assert lines(run, "dead-session", code) == []
+
+
+def test_passes_what_comes_after_the_handler(run: Run) -> None:
+    code = dead(attempt("pass") + "\nreturn await session.get(Pay, key)")
+    assert lines(run, "dead-session", code) == []
+
+
+def test_reads_the_methods_of_the_class(run: Run) -> None:
+    code = f"""{ERRORS}
+class Pays(Base):
+    async def add(self, pay):
+        try:
+            self.session.add(pay)
+            await self.session.flush()
+        except IntegrityError:
+            return await self.METHOD(pay.key)
+
+    async def by_key(self, key):
+        return await self.session.get(Pay, key)
+
+    async def start_again(self, key):
+        await self.session.rollback()
+        return await self.session.get(Pay, key)
+
+    def label(self, key):
+        return key.upper()
+"""
+    for method, reported in {
+        "by_key": 1,
+        "start_again": 0,
+        "label": 0,
+        # The class above it has these. One that reads no row may roll back.
+        "get_by_key": 1,
+        "describe": 0,
+        "get_label": 0,
+    }.items():
+        found = lines(run, "dead-session", code.replace("METHOD", method))
+        assert len(found) == reported, method
+
+
+def test_reads_a_function_of_the_file(run: Run) -> None:
+    code = f"""{ERRORS}
+def undo(db):
+    db.rollback()
+
+def undo_all():
+    db.session.rollback()
+
+def by_key(key, db):
+    return db.get(Pay, key)
+
+def passes_on(db):
+    recover(db)
+
+def label(db, key):
+    return key.upper()
+
+def f(session, key, pay):
+    try:
+        SESSION.add(pay)
+        SESSION.commit()
+    except IntegrityError:
+        CALL
+        return SESSION.get(Pay, key)
+"""
+    for call, line in {
+        "undo(session)": 0,
+        "undo(db=session)": 0,
+        "passes_on(session)": 0,
+        "by_key(key, session)": 29,
+        "label(session, key)": 30,
+    }.items():
+        found = lines(
+            run,
+            "dead-session",
+            code.replace("SESSION", "session").replace("CALL", call),
+        )
+        assert found == [line] * bool(line), call
+    code = code.replace("SESSION", "db.session")
+    assert lines(run, "dead-session", code.replace("CALL", "undo_all()")) == []
+    assert lines(run, "dead-session", code.replace("CALL", "flash(key)")) == [30]
+
+
+@pytest.mark.parametrize(
+    ("opened", "flush", "execute"),
+    [
+        ("sa.create_engine('postgresql://db/app')", 1, 1),
+        # A flush that fails leaves the session dead on every database, and a statement only on PostgreSQL.
+        ("sa.create_engine('sqlite:///app.db')", 1, 0),
+        ("sa.create_engine(f'mysql+pymysql://{host}/app')", 1, 0),
+        ("sa.create_engine(URL, isolation_level='AUTOCOMMIT')", 1, 0),
+    ],
+)
+def test_reads_which_database_it_is(
+    run: Run, opened: str, flush: int, execute: int
+) -> None:
+    for statement, reported in {
+        "session.flush()": flush,
+        "session.execute(q)": execute,
+    }.items():
+        code = dead(attempt("return session.get(Pay, key)", statement))
+        found = lines(run, "dead-session", f"{code}engine = {opened}\n")
+        assert len(found) == reported, statement
+
+
+def test_reads_a_database_from_its_address_only(run: Run) -> None:
+    code = dead(attempt("return session.get(Pay, key)", "session.execute(q)"))
+    assert lines(run, "dead-session", f"DIALECT = 'sqlite'\n{code}") == []
+    assert len(lines(run, "dead-session", f'"""SQLite is for tests."""\n{code}')) == 1
+
+
+def test_keeps_the_sessions_of_two_functions_apart(run: Run) -> None:
+    code = f"""{ERRORS}
+def by_key(session, key):
+    return session.get(Pay, key)
+
+def outer(session, other):
+    def add(pay):
+        try:
+            session.add(pay)
+            session.commit()
+        except IntegrityError:
+            return by_key(other, pay.key)
+"""
+    assert lines(run, "dead-session", code) == []
+    assert len(lines(run, "dead-session", code.replace("(other,", "(session,"))) == 1
+
+
+def test_passes_a_wrapper_that_commits_each_statement(run: Run) -> None:
+    for statement, reported in {"self.db.execute(q)": 0, "self.db.commit()": 1}.items():
+        code = dead(attempt("return self.db.execute(q)", statement))
+        assert len(lines(run, "dead-session", code)) == reported, statement
+
+
+def test_reads_the_queries_of_flask_sqlalchemy(run: Run) -> None:
+    code = dead(attempt("return Pay.query.get(key)", "db.session.commit()"))
+    assert len(lines(run, "dead-session", code)) == 1
+
+
+AGAIN = "return await conn.fetchrow('SELECT id FROM pays WHERE key = $1', key)"
+INSERT = "await conn.execute('INSERT INTO pays (key) VALUES ($1)', key)"
+
+
+@pytest.mark.parametrize(
+    ("body", "reported"),
+    [
+        # asyncpg commits each statement, unless a transaction is open.
+        (attempt(AGAIN, INSERT, "asyncpg.UniqueViolationError"), 0),
+        (
+            "async with conn.transaction():\n    "
+            + attempt(AGAIN, INSERT, "asyncpg.UniqueViolationError").replace(
+                "\n", "\n    "
+            ),
+            1,
+        ),
+        (
+            "async with conn.transaction():\n    "
+            + attempt(
+                AGAIN,
+                f"async with conn.transaction():\n    {INSERT}",
+                "asyncpg.UniqueViolationError",
+            ).replace("\n", "\n    "),
+            0,
+        ),
+        # psycopg opens one with the first statement.
+        (attempt(AGAIN, INSERT, "errors.UniqueViolation"), 1),
+        (attempt(AGAIN, INSERT, "psycopg.Error"), 1),
+        ("conn.autocommit = True\n" + attempt(AGAIN, INSERT, "psycopg.Error"), 0),
+        (
+            "conn.set_isolation_level(ISOLATION_LEVEL_AUTOCOMMIT)\n"
+            + attempt(AGAIN, INSERT, "psycopg.Error"),
+            0,
+        ),
+        # SQL that rolls back, and PostgreSQL ends a failed transaction on COMMIT too.
+        (attempt(f"conn.execute('ROLLBACK')\n{AGAIN}", INSERT, "psycopg.Error"), 0),
+        (attempt(f"conn.commit()\n{AGAIN}", INSERT, "psycopg.Error"), 0),
+        (
+            "cur = conn.cursor()\ncur.execute('SAVEPOINT one')\n"
+            + attempt(
+                "cur.execute('ROLLBACK TO SAVEPOINT one')\ncur.execute(q)",
+                "cur.execute(q)",
+                "psycopg.Error",
+            ),
+            0,
+        ),
+        (
+            "cur = conn.cursor()\ncur.execute('SAVEPOINT one')\n"
+            + attempt("cur.execute(q)", "cur.execute(q)", "psycopg.Error"),
+            1,
+        ),
+        # The cache is another connection.
+        (
+            attempt(
+                "return redis_conn.get(key)",
+                f"redis_conn.get(key)\n{INSERT}",
+                "psycopg.Error",
+            ),
+            0,
+        ),
+        # SQLite undoes the statement and keeps the transaction.
+        ("import sqlite3\n" + attempt(AGAIN, INSERT, "sqlite3.IntegrityError"), 0),
+        # A commit that fails ends the transaction of a connection.
+        (attempt(AGAIN, "conn.commit()", "errors.UniqueViolation"), 0),
+        # Each query on a pool has a connection of its own.
+        (
+            attempt(AGAIN, INSERT, "psycopg.Error").replace("conn.", "self.pool."),
+            0,
+        ),
+    ],
+)
+def test_knows_what_an_error_leaves_of_a_connection(
+    run: Run, body: str, reported: int
+) -> None:
+    assert len(lines(run, "dead-session", dead(body))) == reported
+
+
+def test_reads_how_a_class_opens_its_connection(run: Run) -> None:
+    code = """
+import psycopg
+class Pays:
+    def __init__(self, dsn):
+        self.conn = psycopg.connect(dsn)
+
+    def add(self, key):
+        try:
+            self.conn.execute("INSERT INTO pays (key) VALUES (%s)", (key,))
+        except psycopg.errors.UniqueViolation:
+            return self.conn.execute("SELECT id FROM pays WHERE key = %s", (key,))
+"""
+    assert lines(run, "dead-session", code) == [11]
+    code = code.replace("connect(dsn)", "connect(dsn, autocommit=True)")
+    assert lines(run, "dead-session", code) == []
+
+
+ATOMIC = "@transaction.atomic\ndef f(self, session, key, pay):"
+
+
+@pytest.mark.parametrize("error", ["DjangoError", "django.db.DatabaseError"])
+@pytest.mark.parametrize("statement", ["pay.save()", "Pay.objects.create(key=key)"])
+@pytest.mark.parametrize(
+    "use",
+    [
+        "return Pay.objects.get(key=key)",
+        "if not Pay.objects.filter(key=key).exists():\n    raise",
+        "pay.refresh_from_db()",
+        "pay.status = 'failed'\npay.save(update_fields=['status'])",
+        "return get_object_or_404(Pay, key=key)",
+    ],
+)
+def test_reports_django_inside_atomic(
+    run: Run, use: str, statement: str, error: str
+) -> None:
+    body = attempt(use, statement, error)
+    assert len(lines(run, "dead-session", dead(body, ATOMIC))) == 1
+    block = "with transaction.atomic():\n    " + body.replace("\n", "\n    ")
+    assert len(lines(run, "dead-session", dead(block, "def f(key, pay):"))) == 1
+    # Without a transaction each statement is one of its own, and the next one works.
+    assert lines(run, "dead-session", dead(body, "def f(key, pay):")) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        attempt(
+            "return Pay.objects.get(key=key)",
+            "with transaction.atomic():\n    pay.save()",
+            "DjangoError",
+        ),
+        # It has a savepoint of its own.
+        attempt(
+            "return Pay.objects.get(key=key)",
+            "Pay.objects.get_or_create(key=key)",
+            "DjangoError",
+        ),
+        attempt("storage.delete(pay.file)\nraise", "pay.save()", "DjangoError"),
+        attempt("storage.save(pay.name, pay.file)", "pay.save()", "DjangoError"),
+        attempt("return request.session.get(key)", "pay.save()", "DjangoError"),
+        # Nothing shows that this is a row.
+        attempt("workbook.save()\nraise", "pay.save()", "DjangoError"),
+        attempt(
+            "transaction.set_rollback(True)\nreturn Pay.objects.get(key=key)",
+            "pay.save()",
+            "DjangoError",
+        ),
+        attempt(
+            "transaction.savepoint_rollback(sid)\nreturn Pay.objects.get(key=key)",
+            "pay.save()",
+            "DjangoError",
+        ),
+    ],
+)
+def test_passes_django_that_goes_on(run: Run, body: str) -> None:
+    assert lines(run, "dead-session", dead(body, ATOMIC)) == []
+
+
+def test_knows_a_row_of_django(run: Run) -> None:
+    save = attempt("job.save()", "Pay.objects.create(key=key)", "DjangoError")
+    for made, reported in {
+        "job = Job.objects.get(key=key)": 1,
+        "job = Workbook()": 0,
+    }.items():
+        code = dead(f"{made}\n{save}", ATOMIC)
+        assert len(lines(run, "dead-session", code)) == reported, made
+    again = attempt("pay.slug = key\npay.save()", "pay.save()", "DjangoError")
+    assert len(lines(run, "dead-session", dead(again, ATOMIC))) == 1
+
+
+@pytest.mark.parametrize(
+    ("query", "is_every"),
+    [
+        # It reads any table, so nobody can write down its columns.
+        ("f'SELECT {table}.* FROM ({found}) {table}'", False),
+        ("f'SELECT {table}.* FROM {table} JOIN visits v ON true'", False),
+        ("f'SELECT {alias}.* FROM users {alias}'", True),
+    ],
+)
+def test_reads_a_star_of_a_table_that_the_code_puts_there(
+    run: Run, query: str, is_every: bool
+) -> None:
+    assert lines(run, "select-columns", f"db.execute({query})\n") == [1] * is_every

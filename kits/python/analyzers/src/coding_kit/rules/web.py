@@ -1073,6 +1073,8 @@ _OPENERS = frozenset({
     "gzip.open", "bz2.open", "lzma.open",
     "compression.gzip.open", "compression.bz2.open", "compression.lzma.open", "compression.zstd.open",
 })  # fmt: skip
+# Whoever packs what these read can already run code here.
+_RUNS_IT = frozenset({"cloudpickle.loads", "dill.loads", "pickle.loads"})
 _APPS = frozenset({"fastapi.FastAPI", "starlette.applications.Starlette"})
 _DECRYPTED = "decrypted"
 _LIMITS = re.compile(
@@ -1097,6 +1099,13 @@ def _bounded_read(source: Source) -> Iterator[Report]:
     )
     has_file_limit = _LIMITS.search(source.text) is not None
     has_body_limit = not makes_app or has_file_limit
+    trusted = {
+        id(node.args[0])
+        for node in every_node(source.tree)
+        if isinstance(node, ast.Call)
+        and node.args
+        and full_name(node.func, source.imports) in _RUNS_IT
+    }
     for scope in scopes(source.tree):
         made: dict[str, str] = {}
         requests: set[str] = set()
@@ -1144,8 +1153,13 @@ def _bounded_read(source: Source) -> Iterator[Report]:
                     uploads.add(name)
                 case ast.Call(func=func, args=args):
                     called = full_name(func, source.imports) or ""
-                    if _UNPACKS.fullmatch(called) and not (
-                        args and (_is_written(args[0]) or kind(args[0]) == _DECRYPTED)
+                    if (
+                        _UNPACKS.fullmatch(called)
+                        and id(node) not in trusted
+                        and not (
+                            args
+                            and (_is_written(args[0]) or kind(args[0]) == _DECRYPTED)
+                        )
                     ):
                         yield source.at(node, _UNPACK_MESSAGE)
                     elif (
@@ -1439,6 +1453,8 @@ _ERROR_TEXTS = frozenset({
 })  # fmt: skip
 
 
+# It gives the line and the column of a text that is no JSON.
+_SAYS_WHERE = frozenset({"json.JSONDecodeError", "json.decoder.JSONDecodeError"})
 _ERROR_BODIES = frozenset({
     None, "detail", "content", "data", "text", "body", "description", "response", "error", "message",
 })  # fmt: skip
@@ -1495,9 +1511,16 @@ class _Errors(_Flow):
     def caught(self, handler: ast.ExceptHandler) -> None:
         kinds = handler.type
         each = kinds.elts if isinstance(kinds, ast.Tuple) else [kinds]
-        is_own = all(one and self._is_own(last_name(one) or "") for one in each)
+        is_safe = all(
+            one
+            and (
+                full_name(one, self.file.imports) in _SAYS_WHERE
+                or self._is_own(last_name(one) or "")
+            )
+            for one in each
+        )
         if handler.name:
-            self._hold(handler.name, _CLEAN if is_own else frozenset({handler.name}))
+            self._hold(handler.name, _CLEAN if is_safe else frozenset({handler.name}))
 
     def _is_own(self, name: str) -> bool:
         """Says whether the project wrote this class, and so what its message says."""

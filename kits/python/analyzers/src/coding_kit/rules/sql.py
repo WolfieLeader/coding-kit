@@ -1,18 +1,26 @@
 """The rules about queries and transactions.
 
-Three layers: a query as tokens, what the names of a function hold, and the five rules. A query is read as
+Three layers: a query as tokens, what the names of a function hold, and the six rules. A query is read as
 tokens, so a word in a comment, a text or a subquery is never taken for one of the statement around it.
 """
 
 import ast
 import re
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from pathlib import PurePath
 
 from coding_kit.names import words
-from coding_kit.scope import Function, full_name, last_name, own_nodes, scopes
+from coding_kit.scope import (
+    Block,
+    Function,
+    every_node,
+    full_name,
+    last_name,
+    own_nodes,
+    scopes,
+)
 from coding_kit.source import Report, Rule, Source
 
 # ---------------------------------------------------------------------------------------------------------
@@ -196,7 +204,10 @@ def _reads_every_column(tokens: list[_Token]) -> bool:
         is_select = _at(tokens, end).is_word("FROM")
         tables = _tables(tokens, end + 1, depth, named) if is_select else {}
         is_every = any(
-            any(tables.values()) if star is None else tables.get(star, True)
+            any(tables.values())
+            # `SELECT {table}.* FROM ({found}) {table}` reads any table, so nobody can name its columns.
+            if star is None or (star == _HOLE and star not in tables)
+            else tables.get(star, True)
             for star in stars
         )
         if tokens[i].is_word("RETURNING"):
@@ -846,7 +857,7 @@ def _query(call: ast.Call, names: _Names) -> _Query | None:
     return None
 
 
-# Five rules ask about the same file, one after the other.
+# Six rules ask about the same file, one after the other.
 _LAST: list[tuple[Source, list[_Names]]] = []
 
 
@@ -1309,14 +1320,16 @@ _TX_SETTINGS = frozenset({"SET", "set_config"})
 _HELD = frozenset({_Kind.BORROWED, _Kind.ROLLED_BACK})
 
 
-def _commits_itself(names: _Names) -> bool:
-    """Says whether the function, or the engine of its module, commits each statement: no rollback takes it back."""
-    for node in (*names.nodes, *own_nodes(names.source.tree)):
+def _commits_itself(nodes: Iterable[ast.AST]) -> bool:
+    """Says whether this code sets a connection or an engine to commit each statement: no rollback takes it back."""
+    for node in nodes:
         match node:
             case ast.Constant(value=str(text)) if text.upper() == "AUTOCOMMIT":
                 return True
             case (
-                ast.keyword(arg="autocommit", value=ast.Constant(value=True))
+                ast.Name(id="ISOLATION_LEVEL_AUTOCOMMIT")
+                | ast.Attribute(attr="ISOLATION_LEVEL_AUTOCOMMIT")
+                | ast.keyword(arg="autocommit", value=ast.Constant(value=True))
                 | ast.Assign(
                     targets=[ast.Attribute(attr="autocommit")],
                     value=ast.Constant(value=True),
@@ -1336,7 +1349,8 @@ def _loses_settings(names: _Names, kind: _Kind, ran: list[list[_Token]]) -> bool
     called = {last_name(node.func) for node in calls}
     if "commit" in called or any(tokens[0].is_word("COMMIT") for tokens in ran):
         return False
-    if _commits_itself(names):
+    # The engine of the module can say it too.
+    if _commits_itself((*names.nodes, *own_nodes(names.source.tree))):
         return False
     # `with conn.begin():` commits when the block ends.
     return (kind is _Kind.ROLLED_BACK and "begin" not in called) or any(
@@ -2050,6 +2064,441 @@ def _place(node: ast.AST) -> _Place:
     )
 
 
+# ---------------------------------------------------------------------------------------------------------
+# dead-session
+# ---------------------------------------------------------------------------------------------------------
+
+type _Try = ast.Try | ast.TryStar
+
+# The libraries whose transaction an error ends, and how each makes a savepoint.
+_SAVEPOINTS = {
+    "sqlalchemy": "begin_nested()", "sqlmodel": "begin_nested()", "psycopg": "transaction()", "psycopg2": "a SAVEPOINT",
+    "asyncpg": "transaction()", "django": "a transaction.atomic() of its own",
+}  # fmt: skip
+_ALCHEMY = frozenset({"sqlalchemy", "sqlmodel"})
+_HAS_FLUSH = frozenset({_Kind.SESSION, _Kind.DATABASE})
+_PSYCOPG = frozenset({"psycopg", "psycopg2"})
+_DB_ERRORS = frozenset({
+    "IntegrityError", "DBAPIError", "DatabaseError", "DataError", "OperationalError", "ProgrammingError",
+    "StatementError", "StaleDataError", "SQLAlchemyError", "PostgresError", "UniqueViolation", "UniqueViolationError",
+    "ForeignKeyViolation", "ForeignKeyViolationError", "CheckViolation", "CheckViolationError", "NotNullViolation",
+    "NotNullViolationError", "ExclusionViolation", "ExclusionViolationError",
+})  # fmt: skip
+_DB_ERROR = re.compile(rf"\b(?:{'|'.join(sorted(_DB_ERRORS))}|psycopg2?\.Error)\b")
+# What can fail. A `get` is left out: a cache, a dict and the session of a web framework have one too.
+_FAILS = (_RUNS - {"cursor"}) | {
+    "flush", "commit", "bulk_save_objects", "bulk_insert_mappings", "bulk_update_mappings",
+}  # fmt: skip
+_USES = _FAILS | {"get", "get_one", "merge", "refresh", "begin_nested"}
+_FLUSHES = frozenset({"commit", "flush"})
+_RESETS = frozenset({"close", "aclose", "reset", "invalidate", "remove"})
+_ROLLBACK = re.compile(r"\s*rollback\b", re.IGNORECASE)
+# What ends with its block: a savepoint, or the whole transaction.
+_ENDS_ITSELF = frozenset({"begin", "nested", "savepoint", "atomic", "transaction"})
+# In these an error undoes only its statement, and the transaction goes on.
+_GOES_ON = re.compile(
+    r"(?:sqlite|mysql|mariadb|mssql|oracle)(?:\+\w+)?(?::.*)?", re.DOTALL
+)
+_GOES_ON_MODULES = re.compile(
+    r"(?:sqlalchemy\.dialects\.)?(?:aio)?(?:sqlite|mysql|mssql|oracle)"
+)
+# The methods of a manager of Django that run at once. A queryset waits until someone reads it.
+_MANAGER_RUNS = frozenset({
+    "get", "first", "last", "earliest", "latest", "exists", "count", "aggregate", "in_bulk", "create", "bulk_create",
+    "bulk_update", "update", "delete", "get_or_create", "update_or_create",
+})  # fmt: skip
+_SAVE_OPTIONS = frozenset({"force_insert", "force_update", "update_fields"})
+
+
+@dataclass(frozen=True, slots=True)
+class _File:
+    """What a file says about its connections, and the functions that a handler can call."""
+
+    commits_itself: bool
+    # It names a database that goes on after an error.
+    goes_on: bool
+    functions: dict[str, _Names]
+    # What stands beside each method in its class.
+    methods: dict[int, dict[str, _Names]]
+
+
+def _dead_session(source: Source) -> Iterator[Report]:
+    if source.is_test or not _DB_ERROR.search(source.text):
+        return
+    file = _read_file(source)
+    for names in _all_names(source):
+        for node in names.nodes:
+            if not isinstance(node, ast.Try | ast.TryStar):
+                continue
+            for handler in node.handlers:
+                library = _caught_library(handler, source.imports)
+                if library is None:
+                    continue
+                use = (
+                    _django_use(node, handler, names)
+                    if library == "django"
+                    else _session_use(node, handler, library, names, file)
+                )
+                if use:
+                    yield source.at(
+                        use,
+                        "the error that is caught here ended the transaction, so this fails too: "
+                        f"put the statement before it in {_SAVEPOINTS[library]}, or roll back first",
+                    )
+
+
+def _read_file(source: Source) -> _File:
+    named = {id(names.scope): names for names in _all_names(source)}
+
+    def functions(body: list[ast.stmt]) -> dict[str, _Names]:
+        return {
+            node.name: named[id(node)]
+            for node in body
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        }
+
+    methods: dict[int, dict[str, _Names]] = {}
+    goes_on = any(_GOES_ON_MODULES.match(name) for name in source.imports.values())
+    for node in every_node(source.tree):
+        match node:
+            case ast.ClassDef(body=body):
+                beside = functions(body)
+                methods |= {id(one.scope): beside for one in beside.values()}
+            case ast.Constant(value=str(text)):
+                goes_on = goes_on or _GOES_ON.fullmatch(text) is not None
+    return _File(
+        _commits_itself(every_node(source.tree)),
+        goes_on,
+        functions(source.tree.body),
+        methods,
+    )
+
+
+def _caught_library(handler: ast.ExceptHandler, imports: dict[str, str]) -> str | None:
+    """Gives `sqlalchemy` for a handler of `sa.exc.IntegrityError`, and None for an error that ends no transaction."""
+    caught = (
+        handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
+    )
+    for one in caught:
+        name = full_name(one, imports) if one else None
+        library, *_, error = (
+            (name or "").split(".") if name and "." in name else ("", "")
+        )
+        if library in _SAVEPOINTS and (
+            error in _DB_ERRORS or (library in _PSYCOPG and error == "Error")
+        ):
+            return library
+    return None
+
+
+def _session_use(
+    block: _Try, handler: ast.ExceptHandler, library: str, names: _Names, file: _File
+) -> ast.expr | None:
+    """Gives the first place of a handler that runs on the session or the connection whose statement failed."""
+    ran: list[tuple[str, str, _Kind]] = []
+    for node in own_nodes(block):
+        match node:
+            case ast.Call(func=ast.Attribute(value=owner, attr=name)) if name in _FAILS:
+                handle = _runs_on(owner, names)
+                kind = _kind(owner, names)
+                # A commit that fails ends the transaction of a connection.
+                if handle and kind and (name not in _FLUSHES or kind in _HAS_FLUSH):
+                    ran.append((handle, name, kind))
+    # Nobody can say which of two sessions failed.
+    if len({handle for handle, _, _ in ran}) != 1:
+        return None
+    handle = ran[0][0]
+    if not all(
+        _stays_dead(handle, name, kind, library, file, _items_around(block, names))
+        for _, name, kind in ran
+    ):
+        return None
+    dead = _Dead(handle, names, all(name in _FLUSHES for _, name, _ in ran), file)
+    return None if dead.is_undone(block) else next(dead.uses(handler), None)
+
+
+def _runs_on(node: ast.expr, names: _Names) -> str | None:
+    """Gives the name of a session or a connection, and that of its connection for a cursor."""
+    key = _key(node)
+    for given in reversed(names.reach(key, node) if key else []):
+        match _awaited(given.value):
+            case ast.Call(func=ast.Attribute(value=owner, attr="cursor")):
+                return _key(owner)
+    return key
+
+
+def _items_around(block: _Try, names: _Names) -> Iterator[ast.withitem]:
+    for node in names.nodes:
+        if isinstance(node, ast.With | ast.AsyncWith) and block in own_nodes(node):
+            yield from node.items
+
+
+def _stays_dead(
+    handle: str,
+    name: str,
+    kind: _Kind,
+    library: str,
+    file: _File,
+    around: Iterable[ast.withitem],
+) -> bool:
+    """Says whether an error of this statement ends a transaction that nobody closes."""
+    # A flush that fails leaves the session dead on every database.
+    if name in _FLUSHES:
+        return library in _ALCHEMY
+    # A query on a pool, or on a `db` that wraps one, can have a transaction of its own.
+    if kind in {_Kind.POOL, _Kind.DATABASE} or (library in _ALCHEMY and file.goes_on):
+        return False
+    if library != "asyncpg" and not file.commits_itself:
+        return True
+    # asyncpg, and a connection in autocommit, have one only where the code opens it.
+    return kind is _Kind.TRANSACTION or any(
+        isinstance(opened := _awaited(item.context_expr), ast.Call)
+        and _opens(last_name(opened.func))
+        and isinstance(opened.func, ast.Attribute)
+        and handle
+        in {
+            _key(opened.func.value),
+            _key(item.optional_vars) if item.optional_vars else None,
+        }
+        for item in around
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _Dead:
+    """A session or a connection whose statement failed, as one function names it."""
+
+    handle: str
+    names: _Names
+    # PostgreSQL ends a failed transaction on COMMIT too, but a session whose flush failed refuses it.
+    is_flushed: bool
+    # None in a function that the handler calls: the rule looks into that one, and no further.
+    file: _File | None
+
+    def is_undone(self, block: _Try) -> bool:
+        """Says whether something in a `try` can end what failed there before the error is caught."""
+        for node in own_nodes(block):
+            if self._ends(node):
+                return True
+            if isinstance(node, ast.Call):
+                if last_name(node.func) in {"begin_nested", "savepoint"}:
+                    return True
+            elif isinstance(node, ast.withitem):
+                opened = _awaited(node.context_expr)
+                name = last_name(
+                    opened.func if isinstance(opened, ast.Call) else opened
+                )
+                parts = [*ast.walk(opened), node.optional_vars or opened]
+                if not _ENDS_ITSELF.isdisjoint(words(name or "_")) or (
+                    name not in {"cursor", "no_autoflush"}
+                    and any(_key(part) == self.handle for part in parts)
+                ):
+                    return True
+        return False
+
+    def uses(self, scope: Block) -> Iterator[ast.expr | None]:
+        """Gives each place that runs on it, and None for one that rolls it back, or may."""
+        made = {id(given.node) for given in self.names.given.get(self.handle, [])}
+        for node in own_nodes(scope):
+            if id(node) in made or self._ends(node):
+                yield None
+            match node:
+                # `User.query` of Flask-SQLAlchemy is a query on `db.session`.
+                case ast.Attribute(value=ast.Name(id=model), attr="query") if model[
+                    :1
+                ].isupper() and self.handle.endswith("db.session"):
+                    yield node
+                case ast.Call():
+                    yield from self._call(node)
+
+    def _ends(self, node: ast.AST) -> bool:
+        """Says whether this rolls back: `session.rollback`, also as an argument, `undo_rollback()` or SQL."""
+        match node:
+            case ast.Name(id=name) | ast.Attribute(attr=name) if "rollback" in words(
+                name
+            ):
+                return True
+            case ast.Call(func=ast.Attribute(value=owner, attr=name)) if (
+                name in _RESETS
+            ):
+                return _key(owner) == self.handle
+            case ast.Call():
+                query = _query(node, self.names)
+                return query is not None and any(
+                    _ROLLBACK.match(one.text) for one in query.texts
+                )
+            case _:
+                return False
+
+    def _call(self, call: ast.Call) -> Iterator[ast.expr | None]:
+        """Looks at a method of the session, at one of what was built from it, and at a function that gets it."""
+        name = last_name(call.func) or "_"
+        # A function of another file may roll back, unless its name says what it does: `get_by_key`.
+        unknown = call if _reads_row(call) else None
+        if isinstance(call.func, ast.Attribute):
+            owner = call.func.value
+            if _runs_on(owner, self.names) == self.handle:
+                if name in _USES:
+                    yield call if name != "commit" or self.is_flushed else None
+                return
+            if self._is_built(owner):
+                yield unknown
+                return
+        if name in _ASKS or _builds(name):
+            return
+        is_own = isinstance(call.func, ast.Attribute) and _key(call.func.value) in {
+            "self",
+            "cls",
+        }
+        called = self._function(call, is_own)
+        root = self.handle.partition(".")[0]
+        if self._is_given(call):
+            handle = _parameter(call, called, self.handle) if called else None
+        # A class above has the same `self.session`, and a function of this file the same `db.session`.
+        elif (is_own and root == "self") or (
+            called and _is_global(root, self.names) and _is_global(root, called)
+        ):
+            handle = self.handle
+        else:
+            return
+        if called is None or handle is None:
+            yield unknown
+            return
+        inside = _Dead(handle, called, self.is_flushed, None)
+        for found in inside.uses(called.scope):
+            yield found and call
+            return
+
+    def _function(self, call: ast.Call, is_own: bool) -> _Names | None:
+        """Gives the function of this file that a call runs: `undo(session)` or `self.undo()`."""
+        name = last_name(call.func) or ""
+        if self.file is None:
+            return None
+        if is_own:
+            return self.file.methods.get(id(self.names.scope), {}).get(name)
+        return (
+            self.file.functions.get(name) if isinstance(call.func, ast.Name) else None
+        )
+
+    def _is_given(self, call: ast.Call) -> bool:
+        given = (*call.args, *(one.value for one in call.keywords))
+        return any(_key(one) == self.handle for one in given)
+
+    def _is_built(self, node: ast.expr) -> bool:
+        """Says whether this was built from it: `Payments(session)`, also through a name."""
+        key = _key(node)
+        held = self.names.reach(key, node) if key else []
+        made = _awaited(held[-1].value if held else node)
+        return (
+            isinstance(made, ast.Call)
+            and _builds(last_name(made.func) or "_")
+            and self._is_given(made)
+        )
+
+
+def _is_global(name: str, names: _Names) -> bool:
+    return name not in names.parameters and name not in names.given
+
+
+def _builds(name: str) -> bool:
+    """Says whether a call only makes something: `Payments(session)`, `Payments.from_session(session)`."""
+    return name.lstrip("_")[:1].isupper() or words(name)[0] == "from"
+
+
+def _reads_row(call: ast.Call) -> bool:
+    """Says whether a name leaves no doubt about a query: `find(key)` or `get_by_key(key)`, and not `get_label(pay)`."""
+    parts = words(last_name(call.func) or "_")
+    return (
+        parts[0] in {"get", "find", "fetch"}
+        and (len(parts) == 1 or "by" in parts)
+        and bool(call.args or call.keywords)
+    )
+
+
+def _parameter(call: ast.Call, called: _Names, handle: str) -> str | None:
+    """Gives the name that a function of the file has for what a call gives it."""
+    for one in call.keywords:
+        if _key(one.value) == handle:
+            return one.arg
+    places = [one for one in called.parameters if one not in {"self", "cls"}]
+    at = [_key(one) for one in call.args].index(handle)
+    return places[at] if at < len(places) else None
+
+
+def _django_use(
+    block: _Try, handler: ast.ExceptHandler, names: _Names
+) -> ast.expr | None:
+    """Gives the first query of a handler inside `atomic()`. Without it, each statement is a transaction of its own."""
+    scope = names.scope
+    opened = [item.context_expr for item in _items_around(block, names)] + (
+        [] if isinstance(scope, ast.Module) else scope.decorator_list
+    )
+    if not any(last_name(part) == "atomic" for one in opened for part in ast.walk(one)):
+        return None
+    failed = [node for node in own_nodes(block) if isinstance(node, ast.Call)]
+    if any(
+        not {"atomic", "savepoint", "rollback"}.isdisjoint(
+            words(last_name(node.func) or "_")
+        )
+        for node in failed
+    ) or not any(_django_fails(node, names) for node in failed):
+        return None
+    saved = {_saved(node) for node in failed} - {None}
+    for node in own_nodes(handler):
+        if isinstance(node, ast.Call):
+            if "rollback" in words(last_name(node.func) or "_"):
+                return None
+            if _saved(node) in saved or _django_runs(node, names):
+                return node
+    return None
+
+
+def _saved(call: ast.Call) -> str | None:
+    """Gives `pay` of `pay.save()`. A file is saved with a name and its content, and a row without."""
+    match call:
+        case ast.Call(func=ast.Attribute(value=row, attr="save" | "asave"), args=[]):
+            return _key(row)
+        case _:
+            return None
+
+
+def _is_from_manager(node: ast.expr) -> bool:
+    return any(
+        isinstance(part, ast.Attribute) and part.attr.endswith("objects")
+        for part in ast.walk(node)
+    )
+
+
+def _django_runs(call: ast.Call, names: _Names) -> bool:
+    """Says whether a call runs a query of Django: `User.objects.get(...)`, `user.refresh_from_db()`."""
+    name = last_name(call.func) or ""
+    match call.func:
+        case ast.Attribute(value=owner):
+            if name in _RUNS:
+                return _kind(owner, names) is _Kind.CONNECTION
+            # A workbook has a `save()` too, so the code has to show that this is a row.
+            if row := _saved(call):
+                return any(one.arg in _SAVE_OPTIONS for one in call.keywords) or any(
+                    _is_from_manager(given.value) for given in names.reach(row, owner)
+                )
+            return name in {"refresh_from_db", "arefresh_from_db"} or (
+                _is_from_manager(owner)
+                and bool({name, name.removeprefix("a")} & _MANAGER_RUNS)
+            )
+        case _:
+            return name in {"get_object_or_404", "get_list_or_404"}
+
+
+def _django_fails(call: ast.Call, names: _Names) -> bool:
+    """Says whether a call can leave the transaction broken. `get_or_create()` has a savepoint of its own."""
+    name = (last_name(call.func) or "").removeprefix("a")
+    return name not in {"get_or_create", "update_or_create"} and (
+        name in {"create", "bulk_create"}
+        or _saved(call) is not None
+        or _django_runs(call, names)
+    )
+
+
 RULES: tuple[Rule, ...] = (
     Rule(
         "select-columns", "a query that reads every column of a table", _select_columns
@@ -2065,5 +2514,10 @@ RULES: tuple[Rule, ...] = (
         "pooled-session",
         "a setting or a lock that stays on a connection of the pool",
         _pooled_session,
+    ),
+    Rule(
+        "dead-session",
+        "a query on a session whose statement just failed",
+        _dead_session,
     ),
 )
