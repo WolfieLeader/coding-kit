@@ -81,8 +81,10 @@ func IsGenerated(f *ast.File) bool {
 	return true
 }
 
-// standIn matches the path of a package or a file that stands in for the real one: authtest, api_mock.go.
-var standIn = regexp.MustCompile(`(?i)(?:^|[/_.-])(?:test|mock|fake|stub|fixture)|(?:test|mock|fake|stub|fixture)s?(?:$|[/_.-])`)
+// standIn matches the path of a package or a file that stands in for the real one: testserver, api_mock.go. The word
+// starts where a part of the path does, because attest and latest end in it, and ends there too: testco is a name.
+var standIn = regexp.MustCompile(`(?i)(?:^|[/_.-])(?:test|mock|fake|stub|fixture)` +
+	`(?:s|ing|data|env|helpers?|kit|lib|servers?|suite|support|utils?)?(?:$|[/_.-])`)
 
 // IsTestFile reports whether f holds test code: a _test.go file, or a helper
 // or a stand-in server that imports testing or testify, or that starts one with

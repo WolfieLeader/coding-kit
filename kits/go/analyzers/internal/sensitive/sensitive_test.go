@@ -79,6 +79,8 @@ func TestCore(t *testing.T) {
 		"tokenToId": "token_to_id",
 		// Which one of two it is, and how old.
 		"secretCurrent": "secret", "secretPrevious": "secret", "apiKeyProd": "api_key", "tokenSupplied": "token", "passwordOld": "password",
+		// A variable that holds it, and what the program made to compare with.
+		"secretVal": "secret", "tokenVal": "token", "tokenBuf": "token", "tokenHdr": "token", "signatureComputed": "signature", "hmacComputed": "hmac",
 		"passwordUtf8": "password", "secretKeyBase": "secret_key", "tokenBase": "token_base", "tokenA": "token_a",
 	} {
 		if got := sensitive.Core(name, sensitive.Secret); got != want {

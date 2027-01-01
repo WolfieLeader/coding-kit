@@ -68,9 +68,14 @@ func TestIsTestFile(t *testing.T) {
 		{"code that ships and asks whether it is tested", "app/a.go", "package a\n\nimport \"testing\"\n\nvar quiet = testing.Testing()\n", false},
 		{"a stand-in server that compares with testify", "app/a.go", "package a\n\nimport \"github.com/stretchr/testify/assert\"\n", true},
 		{"a stand-in server", "app/api_mock.go", starts, true},
-		{"a stand-in server in a package of its own", "app/authtest/server.go", starts, true},
+		{"a stand-in server in a package of its own", "app/testserver/server.go", starts, true},
+		{"a stand-in server in a folder of them", "app/auth/fakes/login.go", starts, true},
 		{"a command that waits for the browser of who signs in", "app/main.go", starts, false},
 		{"a name that only holds the letters", "app/attestation/latestversion.go", starts, false},
+		{"a folder that ends in the letters", "internal/attest/login.go", starts, false},
+		{"a file that ends in the letters", "release/latest.go", starts, false},
+		{"a word that ends in the letters", "contest/vote.go", starts, false},
+		{"an owner that starts with the letters", "github.com/testco/app/login.go", starts, false},
 		{"code that ships and keeps an answer", "app/api_mock.go", "package a\n\nimport \"net/http/httptest\"\n\nvar answer = httptest.NewRecorder()\n", false},
 	} {
 		fset := token.NewFileSet()

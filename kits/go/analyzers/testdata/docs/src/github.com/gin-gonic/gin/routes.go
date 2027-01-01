@@ -1,6 +1,9 @@
 package gin
 
-import "mime/multipart"
+import (
+	"mime/multipart"
+	"net/http"
+)
 
 // HandlersChain, IRoutes and RouterGroup are what a middleware is given to.
 type (
@@ -18,6 +21,8 @@ func (*Engine) DELETE(path string, handlers ...HandlerFunc) IRoutes          { r
 func (*Engine) Handle(method, path string, handlers ...HandlerFunc) IRoutes  { return nil }
 func (*Engine) Match(methods []string, path string, handlers ...HandlerFunc) {}
 func (*Engine) NoRoute(handlers ...HandlerFunc)                              {}
+func (*Engine) ServeHTTP(w http.ResponseWriter, r *http.Request)             {}
+func (*Engine) Run(addr ...string) error                                     { return nil }
 func (*Engine) Group(path string, handlers ...HandlerFunc) *RouterGroup      { return nil }
 func (*RouterGroup) Use(handlers ...HandlerFunc) IRoutes                     { return nil }
 func (*RouterGroup) GET(path string, handlers ...HandlerFunc) IRoutes        { return nil }

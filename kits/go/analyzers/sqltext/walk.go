@@ -401,8 +401,6 @@ func (c *checker) call(call *ast.CallExpr, result int, joined bool) source {
 		return c.text(call.Args[0], 0, joined)
 	case slices.Contains(httpreq.Packages, path), isMessage(recv):
 		return request
-	case recv != nil && len(call.Args) == 0 && settings.MatchString(typeutil.TypeName(recv.Type())):
-		return ours // a folder of the settings, made by a method
 	case strings.HasPrefix(name, "fmt.Sprint"):
 		c.format(call.Args)
 
@@ -464,6 +462,12 @@ func (c *checker) call(call *ast.CallExpr, result int, joined bool) source {
 		default:
 			src = max(src, c.text(call.Args[p.At], 0, joined))
 		}
+	}
+
+	// A folder of the settings, made by a method. What is known of the method counts first: the OrderBy() of
+	// ListOptions can be the request's.
+	if src == unknown && recv != nil && len(call.Args) == 0 && settings.MatchString(typeutil.TypeName(recv.Type())) {
+		return ours
 	}
 
 	return src
@@ -532,24 +536,24 @@ func (c *checker) opensAtVerb(format ast.Expr, i int, open byte) []byte {
 	return around
 }
 
-// leavesPlain reports a pattern of ours that takes all signs but those of a name out of a text, and puts none back.
-// Between quotes, a sign that starts a comment is one of a name too.
+// leavesPlain reports a pattern of ours that leaves nothing in a text that can change the query: between quotes all but
+// a quote, and outside of them a number. There, what it puts back counts too: "1;;" with a dash for each sign is 1--.
 func (c *checker) leavesPlain(pattern, with ast.Expr) bool {
 	v := c.varOf(pattern)
 	if v == nil || len(c.holds[v]) != 1 || v.Exported() {
 		return false
 	}
 
-	leaves := leavesName
-	if c.open != 0 {
-		leaves = leavesNoQuote
+	leaves, puts := leavesNoQuote, c.constant(with)
+	if c.open == 0 {
+		leaves = leavesDigits
 	}
 
 	compiled, ok := ast.Unparen(c.holds[v][0].expr).(*ast.CallExpr)
-	to := c.pass.TypesInfo.Types[with].Value
 
 	return ok && typeutil.IsFunc(typeutil.CalleeFunc(c.pass.TypesInfo, compiled), "regexp", "MustCompile") &&
-		leaves.MatchString(c.constant(compiled.Args[0])) && to != nil && !strings.ContainsAny(c.constant(with), "'\"`$\\ ;()")
+		leaves.MatchString(c.constant(compiled.Args[0])) && c.pass.TypesInfo.Types[with].Value != nil &&
+		(puts == "" || c.open != 0 && !strings.ContainsAny(puts, "'\"`$\\ ;()"))
 }
 
 // replacesOpen reports a strings.NewReplacer that escapes the quote around the text: '

@@ -52,13 +52,13 @@ var (
 	// ownMachines come before an address that is ours, and not a visitor's.
 	ownMachines = []string{"server", "host", "node", "pod"}
 
-	// forms are last words for how a secret is written, who has it, or which one of two it is: tokenBytes,
-	// signatureHeader, secretPrevious.
+	// forms are last words for how a secret is written, what holds it, who has it, or which one of two it is:
+	// tokenBytes, secretVal, signatureHeader, secretPrevious.
 	forms = []string{
 		"bytes", "string", "str", "text", "plain", "plaintext", "hex", "base64", "b64", "raw", "value", "sum", "input",
-		"encoded", "decoded", "clear", "utf8",
-		"header", "param", "given", "provided", "received", "expected", "stored", "confirm", "confirmation", "candidate",
-		"guess", "sent", "submitted", "supplied", "presented", "got", "want", "wanted", "actual",
+		"encoded", "decoded", "clear", "utf8", "val", "buf",
+		"header", "hdr", "param", "given", "provided", "received", "expected", "stored", "confirm", "confirmation", "candidate",
+		"guess", "sent", "submitted", "supplied", "presented", "got", "want", "wanted", "actual", "computed",
 		"current", "previous", "prev", "old", "new", "live", "prod", "primary", "secondary",
 	}
 

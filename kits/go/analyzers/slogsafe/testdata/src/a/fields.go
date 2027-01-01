@@ -71,7 +71,8 @@ func badJoinedNames(signInToken, linkedInClientSecret, proofOfPossessionToken st
 }
 
 // Where a token came from, the two sides of a swap, a stock, and a leg of a chip.
-func goodOtherNames(source, tokenIn, tokenOut, securityCode, pin string) {
+func goodOtherNames(source, tokenIn, tokenOut, securityCode, pin string, isUsed bool, rate float64) {
+	slog.Info("seen", "token_in_use", isUsed, "password_in_keychain", isUsed, "token_to_usd", rate)
 	slog.Info("loaded", "token_from", source)
 	slog.Info("swap", "token_in", tokenIn, "token_out", tokenOut)
 	slog.Info("quote", "security_code", securityCode)

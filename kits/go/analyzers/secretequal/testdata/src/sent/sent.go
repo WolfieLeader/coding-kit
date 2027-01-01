@@ -2,6 +2,7 @@
 package sent
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -194,9 +195,73 @@ type cache map[string]any
 
 func (c cache) SetNX(key string, value any) any { return value }
 
+func (c cache) GetOrSet(key, value string) string { return value }
+
+func newToken(size int) (string, error) { return rand.Text()[:size], nil }
+
 // SetNX answers what was there before, or what it just got: that asks whether this call was the first.
-func first(c cache, token string) bool {
+func first(c cache) bool {
+	token := rand.Text()
+
 	return c.SetNX("rate", token).(string) != token
+}
+
+func firstInSteps(c cache) bool {
+	var token string
+
+	token, err := newToken(16)
+	if err != nil {
+		return false
+	}
+
+	lockToken := token
+	lockToken = "lock-" + lockToken
+
+	if c.GetOrSet("lock", lockToken) != lockToken {
+		return false
+	}
+
+	return c.GetOrSet("rate", token) == token
+}
+
+// Whoever sends the token is the one who guesses.
+func wrongFirst(c cache, r *http.Request, id string) bool {
+	token := r.Header.Get("X-Device-Token")
+
+	return c.GetOrSet("device:"+id, token) != token // want "compare secrets in constant time"
+}
+
+func wrongFirstGiven(c cache, token string) bool {
+	return c.SetNX("rate", token).(string) != token // want "compare secrets in constant time"
+}
+
+func wrongFirstLater(c cache, r *http.Request) bool {
+	token := rand.Text()
+	if sent := r.Header.Get("X-Device-Token"); sent != "" {
+		token = sent
+	}
+
+	return c.GetOrSet("device", token) != token // want "compare secrets in constant time"
+}
+
+func wrongFirstDecoded(c cache, r *http.Request) bool {
+	token := rand.Text()
+	if json.NewDecoder(r.Body).Decode(&token) != nil {
+		return false
+	}
+
+	return c.GetOrSet("device", token) != token // want "compare secrets in constant time"
+}
+
+func newTokenOf(r *http.Request) string { return r.Header.Get("X-Device-Token") }
+
+func newTokenFrom(text string) string { return text }
+
+func wrongFirstNew(c cache, r *http.Request) bool {
+	token, sentToken := newTokenOf(r), newTokenFrom(r.FormValue("token"))
+
+	return c.GetOrSet("device", token) != token || // want "compare secrets in constant time"
+		c.GetOrSet("device", sentToken) != sentToken // want "compare secrets in constant time"
 }
 
 func (c cache) Lookup(id string) string { return id }

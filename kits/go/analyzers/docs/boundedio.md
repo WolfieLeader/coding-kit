@@ -104,6 +104,8 @@ Unbounded reads of `http.Request.Body`, also through a variable (`body := r.Body
 
 In Echo, `c.Request().Body` counts like `r.Body`.
 
+**Not reported:** a call that reads the body into values: `c.Bind(&in)`, `c.FormValue("name")` and `c.FormValues()` of Echo, `c.ShouldBindJSON(&in)` and `c.PostForm("name")` of Gin, and `r.FormValue("name")`. For JSON, XML or a form with files they set no limit either ([Echo's `bind.go`](https://github.com/labstack/echo/blob/v5.0.0/bind.go#L66) reads `req.Body` as it is). Most routers limit these in one place that this analyzer can't see, so put `e.Use(middleware.BodyLimit(n))` before your routes in Echo, and a middleware that sets `c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, n)` in Gin.
+
 The limit has to stand on every way to the read. One in `if isLarge { … }`, in one case of a `switch` or in a loop counts only there. `if r.Body != nil { … }` counts everywhere, because without a body there is nothing to read.
 
 **A handler passes when each place that registers it puts a limit in front:**
@@ -115,8 +117,10 @@ The limit has to stand on every way to the read. One in `if isLarge { … }`, in
 | `e.POST("/upload", upload, middleware.BodyLimit(n))` in Echo, and `r.POST("/upload", limit, upload)` in Gin | ✅ passes |
 | `e.Use(limit)` or `g := e.Group("/files", limit)` before `POST`, in the same function | ✅ passes |
 | `limit(upload)` in one place, and `upload` without it in another | 🛑 reported |
+| `limit(Upload)`, when the handler, the type of its `ServeHTTP` or the field that holds the mux is exported outside `package main` | 🛑 reported: another package can register it without the limit |
+| `http.ListenAndServe(":8081", limit(e))`, and `e.Start(":8080")` or `r.Run()` beside it | 🛑 reported: the second server has no limit |
 | `upload` in a map, in a struct, or in no place at all | 🛑 reported |
 
-Your own middleware counts when it sets `r.Body = http.MaxBytesReader(w, r.Body, n)` on every way to `next`, and hands that request on. The next handler can be an `http.Handler`, a function, or an `echo.HandlerFunc`.
+Your own middleware counts when it sets `r.Body = http.MaxBytesReader(w, r.Body, n)` on every way to `next`, and hands that request on. In Gin, it has to do so before any `return` and before `c.Next()`, which runs the handler. The next handler can be an `http.Handler`, a function, or an `echo.HandlerFunc`.
 
 **It can't see** a limit that stands elsewhere: one that another function or package puts on the router, or that a caller sets before a helper such as `read(r)`. Set the limit in the handler or the helper too, or read the body through the kit's [`validate`](../../validate/README.md) module.

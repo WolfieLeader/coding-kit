@@ -53,14 +53,26 @@ func wrongEndings(given, secretCurrent, secretPrevious, tokenSupplied, tokenWant
 		given == secretKeyBase // want "compare secrets in constant time"
 }
 
-type booking struct{ CancelToken, ResumeToken, NextPageToken string }
+func wrongVariables(r *http.Request, secretVal, tokenVal, tokenBuf, tokenHdr, signatureComputed, hmacComputed string) bool {
+	given := r.Header.Get("X-Secret")
 
-// The links in a mail: whoever has one cancels the booking, or opens the saved form.
+	return given == secretVal || // want "compare secrets in constant time"
+		given == tokenVal || // want "compare secrets in constant time"
+		given == tokenBuf || // want "compare secrets in constant time"
+		given == tokenHdr || // want "compare secrets in constant time"
+		given == signatureComputed || // want "compare secrets in constant time"
+		given == hmacComputed // want "compare secrets in constant time"
+}
+
+type booking struct{ CancelToken, ResumeToken, StopToken, NextPageToken string }
+
+// The links in a mail: whoever has one cancels the booking, opens the saved form, or stops the mails.
 func wrongLinks(r *http.Request, b booking) bool {
 	given := r.URL.Query().Get("t")
 
 	return given == b.CancelToken || // want "compare secrets in constant time"
 		given == b.ResumeToken || // want "compare secrets in constant time"
+		given == b.StopToken || // want "compare secrets in constant time"
 		given == b.NextPageToken
 }
 

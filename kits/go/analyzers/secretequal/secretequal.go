@@ -69,8 +69,8 @@ import (
 
 // proofs are what a name ends in when it proves who sent something, next to the
 // names that every rule calls secret. A previous token can be an older secret
-// that is still accepted.
-var proofs = []string{"signature", "hmac", "hmackey", "accesskey", "authheader", "previoustoken", "prevtoken"}
+// that is still accepted, and a stop token is the link in a mail that ends the mails.
+var proofs = []string{"signature", "hmac", "hmackey", "accesskey", "authheader", "previoustoken", "prevtoken", "stoptoken"}
 
 // vagueWords have other meanings where no guess arrives.
 var vagueWords = []string{"token", "signature", "cookie"}
@@ -84,7 +84,7 @@ var grantingWords = []string{"admin", "api", "auth", "bearer", "csrf", "invite",
 // a mail, and not a way to stop a task.
 var opensNothing = []string{
 	"page", "next", "continuation", "cursor", "sync", "scroll", "idempotency",
-	"lex", "lexer", "syntax", "design", "color", "theme", "css", "prompt", "completion", "first", "last", "stop", "max", "per",
+	"lex", "lexer", "syntax", "design", "color", "theme", "css", "prompt", "completion", "first", "last", "max", "per",
 }
 
 // labelWords after a secret word make the name a label of the secret.
@@ -575,7 +575,7 @@ func isMACSum(info *types.Info, macs, signs map[types.Object]bool, e ast.Expr) b
 // nor both fields of one value, and one of them a secret.
 func comparesSecret(pass *analysis.Pass, vars held, guessed bool, x, y ast.Expr) bool {
 	if constant(pass, x) || constant(pass, y) || !textual(pass.TypesInfo.TypeOf(x)) || !textual(pass.TypesInfo.TypeOf(y)) ||
-		sameValueFields(pass.TypesInfo, x, y) || asksWhoIsFirst(x, y) || asksWhoIsFirst(y, x) {
+		sameValueFields(pass.TypesInfo, x, y) || asksWhoIsFirst(vars.in, x, y) || asksWhoIsFirst(vars.in, y, x) {
 		return false
 	}
 
@@ -590,9 +590,10 @@ func comparesSecret(pass *analysis.Pass, vars held, guessed bool, x, y ast.Expr)
 // keepsFirst matches a call that answers with what a key already had, or else with what it just got.
 var keepsFirst = regexp.MustCompile(`^(?i:set_?nx|load_?or_?store|get_?or_?set|put_?if_?absent)$`)
 
-// asksWhoIsFirst says whether x is such a call with y: store.SetNX(key, token).(string) != token
-// asks whether this call was the first, and whoever asks has the token.
-func asksWhoIsFirst(x, y ast.Expr) bool {
+// asksWhoIsFirst says whether x is such a call with y, which the program has just made up:
+// store.SetNX(key, token).(string) != token asks whether this call was the first. With a token
+// that a caller sent, the same line compares a guess with the token of somebody else.
+func asksWhoIsFirst(s *httpreq.Scope, x, y ast.Expr) bool {
 	x = ast.Unparen(x)
 	if as, ok := x.(*ast.TypeAssertExpr); ok {
 		x = ast.Unparen(as.X)
@@ -607,7 +608,46 @@ func asksWhoIsFirst(x, y ast.Expr) bool {
 		return false
 	}
 
-	return slices.ContainsFunc(call.Args, func(arg ast.Expr) bool { return types.ExprString(arg) == types.ExprString(ast.Unparen(y)) })
+	return slices.ContainsFunc(call.Args, func(arg ast.Expr) bool { return types.ExprString(arg) == types.ExprString(ast.Unparen(y)) }) &&
+		isMadeUp(s, y, map[*types.Var]bool{})
+}
+
+// makesUp are the first words of a function that makes up a value: uuid.NewString, generateToken.
+var makesUp = []string{"create", "gen", "generate", "make", "mint", "new", "rand", "random"}
+
+// isMadeUp says whether e holds nothing but what this function had the program make up: token := rand.Text().
+func isMadeUp(s *httpreq.Scope, e ast.Expr, seen map[*types.Var]bool) bool {
+	return holds(s.Info, e, func(e ast.Expr) bool {
+		if v := s.Var(e); v != nil {
+			if seen[v] {
+				return true
+			}
+
+			seen[v] = true
+
+			return s.StartsHere(v) && len(s.Given(v)) > 0 &&
+				!slices.ContainsFunc(s.Given(v), func(given ast.Expr) bool { return !isMadeUp(s, given, seen) })
+		}
+
+		call, ok := e.(*ast.CallExpr)
+		if !ok {
+			return false
+		}
+
+		fn := typeutil.CalleeFunc(s.Info, call)
+		// The text of a new ID, as in uuid.New().String().
+		if sel, isSel := ast.Unparen(call.Fun).(*ast.SelectorExpr); isSel && len(call.Args) == 0 && fn != nil && fn.Name() == "String" {
+			return isMadeUp(s, sel.X, seen)
+		}
+
+		// newToken(text) can hand on what it gets.
+		return fn != nil && (slices.Contains(makesUp, typeutil.Words(fn.Name())[0]) || typeutil.IsFunc(fn, "crypto/rand", "Text")) &&
+			!slices.ContainsFunc(call.Args, func(arg ast.Expr) bool {
+				t := s.Info.TypeOf(arg)
+
+				return s.Info.Types[arg].Value == nil && (textual(t) || httpreq.IsRequest(t))
+			})
+	})
 }
 
 // findsSecret says whether looking for sought in list compares it with secrets:

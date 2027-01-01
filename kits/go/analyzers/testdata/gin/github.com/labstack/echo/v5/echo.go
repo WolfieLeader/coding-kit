@@ -24,6 +24,10 @@ type Echo struct{}
 
 func New() *Echo { return &Echo{} }
 
+func (e *Echo) ServeHTTP(w http.ResponseWriter, r *http.Request) {}
+
+func (e *Echo) Start(address string) error { return nil }
+
 func (e *Echo) Use(middleware ...MiddlewareFunc) {}
 
 func (e *Echo) POST(path string, h HandlerFunc, middleware ...MiddlewareFunc) {}

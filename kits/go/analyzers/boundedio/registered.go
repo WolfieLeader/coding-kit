@@ -17,6 +17,8 @@ import (
 var (
 	echoPackage = regexp.MustCompile(`^github\.com/labstack/echo/v\d+$`)
 	echoLimits  = regexp.MustCompile(`^github\.com/labstack/echo/v\d+/middleware$`)
+	// serves names a method of a router that answers requests, or hands on what does: e.Start(":8080"), r.Run().
+	serves = regexp.MustCompile(`^(?:Handler$|ServeHTTP$|Listen|Run|Serve|Start)`)
 )
 
 // registrations says which handlers get every request with a limit, by the places that register them.
@@ -89,9 +91,10 @@ func (r *registrations) handler(fn *ast.FuncDecl) types.Object {
 	return r.pass.TypesInfo.Uses[typeutil.UsedIdent(recv)]
 }
 
-// isAlwaysBehind says whether each place that hands obj on does so behind a limit.
+// isAlwaysBehind says whether each place that hands obj on does so behind a limit. Another package can have a
+// place of its own for what it can name.
 func (r *registrations) isAlwaysBehind(obj types.Object) bool {
-	if r.asked[obj] {
+	if r.asked[obj] || r.isForOthers(obj) {
 		return false
 	}
 
@@ -103,7 +106,23 @@ func (r *registrations) isAlwaysBehind(obj types.Object) bool {
 	return len(given) > 0 && !slices.ContainsFunc(given, func(at inspector.Cursor) bool { return !r.isBehind(at) })
 }
 
-// handsNothingOn reports the mux of mux.HandleFunc("/", f), and the type of a method's receiver.
+// isForOthers reports what another package can name: files.Upload, files.Photo{}, api.Mux and api.Upload of an exported API.
+func (r *registrations) isForOthers(obj types.Object) bool {
+	if !obj.Exported() || r.pass.Pkg.Name() == "main" {
+		return false
+	}
+
+	if fn, ok := obj.(*types.Func); ok && fn.Signature().Recv() != nil {
+		return ast.IsExported(typeutil.TypeName(fn.Signature().Recv().Type()))
+	}
+
+	v, isVar := obj.(*types.Var)
+
+	return obj.Parent() == r.pass.Pkg.Scope() || isVar && v.IsField()
+}
+
+// handsNothingOn reports the mux of mux.HandleFunc("/", f), and the type of a method's receiver. That of mux.ServeHTTP
+// and e.Start(":8080") is one that answers.
 func handsNothingOn(at inspector.Cursor) bool {
 	if at.ParentEdgeKind() == edge.StarExpr_X {
 		at = at.Parent()
@@ -112,7 +131,7 @@ func handsNothingOn(at inspector.Cursor) bool {
 	field := at.Parent()
 	sel, isMethod := field.Node().(*ast.SelectorExpr)
 
-	return isMethod && sel.Sel.Name != "ServeHTTP" && field.ParentEdgeKind() == edge.CallExpr_Fun ||
+	return isMethod && !serves.MatchString(sel.Sel.Name) && field.ParentEdgeKind() == edge.CallExpr_Fun ||
 		at.ParentEdgeKind() == edge.Field_Type && field.Parent().ParentEdgeKind() == edge.FuncDecl_Recv
 }
 
@@ -220,12 +239,14 @@ func (r *registrations) isLimit(middleware ast.Expr) bool {
 		return r.isAlwaysBehind(next)
 	}
 
-	// Gin runs what comes next by itself, so nothing may leave before the limit.
+	// Gin runs what comes next by itself, so nothing may leave before the limit, or run the next one by c.Next().
 	at := slices.IndexFunc(body.List, func(stmt ast.Stmt) bool { return r.limitsBody(stmt, next) })
 
 	return at >= 0 && !slices.ContainsFunc(body.List[:at], func(stmt ast.Stmt) bool {
 		for n := range ast.Preorder(stmt) {
-			if _, leaves := n.(*ast.ReturnStmt); leaves {
+			call, isCall := n.(*ast.CallExpr)
+			if _, leaves := n.(*ast.ReturnStmt); leaves || isCall &&
+				typeutil.IsMethod(typeutil.CalleeFunc(r.pass.TypesInfo, call), "github.com/gin-gonic/gin", "Context", "Next") {
 				return true
 			}
 		}

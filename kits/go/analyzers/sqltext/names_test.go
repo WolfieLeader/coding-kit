@@ -36,7 +36,7 @@ func TestNames(t *testing.T) {
 		"escapers": {
 			escapers, "(*github.com/jackc/pgx/v5/pgconn.PgConn).EscapeString", "html.EscapeString github.com/lib/pq.QuoteLiteral",
 		},
-		"leaves a name": {leavesName, `[^\w.]+ [^a-zA-Z0-9_]* [^\w\.\*\_\@] [^\d]`, `[^\w-]+ [^\w#] [^\w$] [^\w'] [^A-z] [^#-z] [\w]+ [^\w]+|x [^\s]+ \W+`},
+		"leaves digits": {leavesDigits, `[^0-9] [^0-9]+ [^\d]* \D \D+`, `[^\w]+ [^\w.]+ [^a-z0-9] [^0-9-] [^0-9.] [^\d\s] [0-9]+ [^0-9]+|x \d+ \W+`},
 		"leaves no quote": {
 			leavesNoQuote, `[^\w.-]+ [^-\w]+ [^\w\.\*\-\_\@\#]+ [^a-z0-9$-]+`, `[^\w'] [^\w"] [^#-z]+ [^.-z] [^A-z-]+ [^\w\\] [^\w\s] [^\w ]`,
 		},

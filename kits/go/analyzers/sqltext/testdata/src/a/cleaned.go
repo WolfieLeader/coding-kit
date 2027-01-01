@@ -3,6 +3,7 @@ package a
 import (
 	"conf"
 	"context"
+	"net/http"
 	"regexp"
 	"strings"
 
@@ -152,15 +153,39 @@ func WrongContains(ctx context.Context, conn *pgx.Conn, order string, sent []str
 }
 
 var (
+	noDigit = regexp.MustCompile(`[^0-9]+`)
 	noName  = regexp.MustCompile(`[^\w.]+`)
+	noWord  = regexp.MustCompile(`[^\w]`)
 	noSlug  = regexp.MustCompile(`[^a-zA-Z0-9_\-]+`)
 	noQuote = regexp.MustCompile(`[^\w']`)
 	spaces  = regexp.MustCompile(`\s+`)
 )
 
-// Only letters, digits and a few signs are left, and none of them ends a name or a text.
-func Cleaned(ctx context.Context, conn *pgx.Conn, column string) (pgx.Rows, error) {
-	return conn.Query(ctx, "SELECT id FROM users WHERE "+noName.ReplaceAllString(column, "")+" IS NOT NULL")
+// Only a number is left.
+func Cleaned(ctx context.Context, conn *pgx.Conn, id string) (pgx.Rows, error) {
+	return conn.Query(ctx, "SELECT id FROM users WHERE id = "+noDigit.ReplaceAllString(id, ""))
+}
+
+// A name is enough to say something else: "id" makes it id = id, which is each row.
+func WrongCleanedName(ctx context.Context, conn *pgx.Conn, id string) error {
+	_, err := conn.Exec(ctx, "DELETE FROM posts WHERE id = "+noName.ReplaceAllString(id, "")) // want "becomes part of the query's text"
+
+	return err
+}
+
+// "1;;" comes out as 1--, and the rest of the query is a comment.
+func WrongCleanedTo(ctx context.Context, conn *pgx.Conn, id string) error {
+	if _, err := conn.Exec(ctx, "DELETE FROM posts WHERE id = "+noDigit.ReplaceAllString(id, "-")+" AND team = 2"); err != nil { // want "becomes part of the query's text"
+		return err
+	}
+
+	_, err := conn.Exec(ctx, "DELETE FROM posts WHERE id = "+noWord.ReplaceAllString(id, "-")+" AND team = 2") // want "becomes part of the query's text"
+
+	return err
+}
+
+func CleanedBetweenQuotes(ctx context.Context, conn *pgx.Conn, name string) (pgx.Rows, error) {
+	return conn.Query(ctx, "SELECT id FROM users WHERE name = '"+noName.ReplaceAllString(name, "")+"'")
 }
 
 // Between quotes a dash is one letter of the name. Outside of them two start a comment, and the rest of the query is gone.
@@ -187,4 +212,13 @@ func SettingOfMethod(ctx context.Context, conn *pgx.Conn, c *conf.Config) (pgx.R
 
 func WrongSettingOfMethod(ctx context.Context, conn *pgx.Conn, c *conf.Config, name string) (pgx.Rows, error) {
 	return conn.Query(ctx, "SELECT id FROM read_parquet('"+c.DirOf(name)+"/*.parquet')") // want "becomes part of the query's text"
+}
+
+// What another package says of its method counts before the name of the type.
+func WrongOptionOfRequest(ctx context.Context, conn *pgx.Conn, r *http.Request) (pgx.Rows, error) {
+	return conn.Query(ctx, "SELECT id FROM users ORDER BY "+conf.ParseListOptions(r).OrderBy()) // want "becomes part of the query's text"
+}
+
+func OptionOfOurs(ctx context.Context, conn *pgx.Conn, r *http.Request) (pgx.Rows, error) {
+	return conn.Query(ctx, "SELECT id FROM "+conf.ParseListOptions(r).Table())
 }

@@ -106,3 +106,26 @@ func unregistered(c *echo.Context) error {
 }
 
 func read(_ []byte, err error) error { return err }
+
+func served() error {
+	e := echo.New()
+	e.POST("/only", behind)
+
+	return http.ListenAndServe(":8080", http.MaxBytesHandler(e, 1<<20))
+}
+
+func behind(c *echo.Context) error { return read(io.ReadAll(c.Request().Body)) }
+
+// The same router listens with no limit too.
+func servedTwice() error {
+	e := echo.New()
+	e.POST("/both", beside)
+
+	go http.ListenAndServe(":8081", http.MaxBytesHandler(e, 1<<20))
+
+	return e.Start(":8080")
+}
+
+func beside(c *echo.Context) error {
+	return read(io.ReadAll(c.Request().Body)) // want `unbounded read of http.Request.Body`
+}

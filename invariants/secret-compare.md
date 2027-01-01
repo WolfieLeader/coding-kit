@@ -1789,7 +1789,6 @@ export const isLexToken = (lexToken: string, given: string) => lexToken === give
 export const isPromptToken = (promptToken: string, given: string) => promptToken === given;
 export const isFirstToken = (firstToken: string, given: string) => firstToken === given;
 export const isLastToken = (lastToken: string, given: string) => lastToken === given;
-export const isStopToken = (stopToken: string, given: string) => stopToken === given;
 export const isMaxToken = (maxToken: string, given: string) => maxToken === given;
 ```
 
@@ -1817,8 +1816,6 @@ func isPromptToken(promptToken, given string) bool { return promptToken == given
 func isFirstToken(firstToken, given string) bool { return firstToken == given }
 
 func isLastToken(lastToken, given string) bool { return lastToken == given }
-
-func isStopToken(stopToken, given string) bool { return stopToken == given }
 
 func isMaxToken(maxToken, given string) bool { return maxToken == given }
 ```
@@ -1858,10 +1855,6 @@ def is_first_token(first_token: str, given: str) -> bool:
 
 def is_last_token(last_token: str, given: str) -> bool:
     return last_token == given
-
-
-def is_stop_token(stop_token: str, given: str) -> bool:
-    return stop_token == given
 
 
 def is_max_token(max_token: str, given: str) -> bool:
@@ -1905,10 +1898,6 @@ pub fn is_last_token(last_token: &str, given: &str) -> bool {
     last_token == given
 }
 
-pub fn is_stop_token(stop_token: &str, given: &str) -> bool {
-    stop_token == given
-}
-
 pub fn is_max_token(max_token: &str, given: &str) -> bool {
     max_token == given
 }
@@ -1916,11 +1905,12 @@ pub fn is_max_token(max_token: &str, given: &str) -> bool {
 
 ## Look-alike: a token that stops or goes on with work
 
-> **Go differs:** `secretequal` knows the types. As text, such a token is the link in a mail that cancels a booking.
+> **Go differs:** `secretequal` knows the types. As text, such a token is the link in a mail that cancels a booking, or that stops the mails.
 
 > **No Blood case:** `secret-type` goes by the type: a secret is a `std.Redacted` under any name, and the cases above hold that.
 
 ```ts
+export const isStopToken = (stopToken: string, given: string) => stopToken === given;
 export const isResumeToken = (resumeToken: string, given: string) => resumeToken === given;
 export const isCancelToken = (cancelToken: string, given: string) => cancelToken === given;
 ```
@@ -1932,12 +1922,18 @@ import "net/http"
 
 func sent(r *http.Request) bool { return r.PathValue("given") != "" }
 
+func isStopToken(stopToken, given string) bool { return stopToken == given } // reported
+
 func isResumeToken(resumeToken, given string) bool { return resumeToken == given } // reported
 
 func isCancelToken(cancelToken, given string) bool { return cancelToken == given } // reported
 ```
 
 ```py
+def is_stop_token(stop_token: str, given: str) -> bool:
+    return stop_token == given
+
+
 def is_resume_token(resume_token: str, given: str) -> bool:
     return resume_token == given
 
@@ -1947,6 +1943,10 @@ def is_cancel_token(cancel_token: str, given: str) -> bool:
 ```
 
 ```rs
+pub fn is_stop_token(stop_token: &str, given: &str) -> bool {
+    stop_token == given
+}
+
 pub fn is_resume_token(resume_token: &str, given: &str) -> bool {
     resume_token == given
 }

@@ -66,9 +66,9 @@ func isCheck(fn *types.Func) bool {
 
 // What a text can still hold after x.ReplaceAllString(text, ""), for a pattern of all but some signs.
 var (
-	// leavesName matches one that leaves letters, digits and signs that end no name: [^\w.]+.
-	leavesName = regexp.MustCompile(`^\[\^(?:\\[wd._*@]|[a-z]-[a-z]|[A-Z]-[A-Z]|[0-9]-[0-9]|[\w.*@])+\][+*]?$`)
-	// leavesNoQuote matches one that also leaves the signs of a comment, -- and #, or of a quote, $$.
+	// leavesDigits matches one that leaves digits only. Outside quotes a letter is enough: WHERE id = id is each row.
+	leavesDigits = regexp.MustCompile(`^(?:\[\^(?:\\d|0-9)\]|\\D)[+*]?$`)
+	// leavesNoQuote matches one that leaves a name, and the signs of a comment, -- and #, or of a quote, $$: [^\w.-]+.
 	leavesNoQuote = regexp.MustCompile(`^\[\^-?(?:\\[wd._*@\-#$]|[a-z]-[a-z]|[A-Z]-[A-Z]|[0-9]-[0-9]|[\w.*@#$])+-?\][+*]?$`)
 )
 
