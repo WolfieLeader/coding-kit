@@ -56,6 +56,12 @@ const OPEN_PEMS: &[&str] = &[
 const LABELS: &[&str] = &["name", "type", "kind", "id"];
 /// Last words of a key whose value is a place: `APP_SOCKET_PATH`.
 const PLACES: &[&str] = &["dir", "file", "path", "url"];
+/// What holds the settings of a program.
+const OWNERS: &[&str] = &[
+    "args", "cfg", "cli", "conf", "config", "env", "options", "opts", "settings",
+];
+/// Names that a secret shares with a part of a language.
+const WORDS: &[&str] = &["signature", "token"];
 const PROOFS: &[&str] = &["accesskey", "authheader", "hmac", "hmackey", "signature"];
 /// Words before "token" for one that opens nothing.
 #[rustfmt::skip]
@@ -2261,9 +2267,10 @@ impl Compared<'_> {
         let Some(name) = name else { return };
         let is_mac = self.is_mac(value);
         let is_list = self.is_list(value);
-        let is_place = held_name(value, self.imports)
-            .is_some_and(|name| has(PLACES, endings(&words(&name)).0));
-        let is_plain = self.is_plain(value) || cuts_text(value) || is_set(value) || is_place;
+        let is_plain = self.is_plain(value)
+            || cuts_text(value)
+            || is_set(value)
+            || is_own_place(value, self.imports);
         let is_secret = self.is_secret(value);
         for names in [
             &mut self.macs,
@@ -2363,8 +2370,9 @@ impl Compared<'_> {
             return false;
         }
         held_name(inner, self.imports).is_some_and(|name| {
-            // The token of a lexer, and the signature of a function.
-            let is_word = self.lexes && has(&["signature", "token"], &core(&name));
+            // The token of a lexer, and the signature of a function. A `token_value` is as likely one of a sign-in.
+            let is_word =
+                self.lexes && (has(WORDS, &name) || has(WORDS, &core(&name)) && !is_secret(&name));
             !is_word && (self.secrets.contains(&name) || is_compared_secret(&name))
         })
     }
@@ -2451,6 +2459,19 @@ impl Compared<'_> {
             _ => false,
         }
     }
+}
+
+/// Whether this is the place of a secret, which the owner of the program sets: `env::var("TOKEN_FILE")` and
+/// `args.token_file`. The path of a request is what a caller sent, and can hold a guess.
+fn is_own_place(expr: &Expr, imports: &Imports) -> bool {
+    let owner = match plain(expr) {
+        Expr::Field(node) => last_name(&node.base),
+        Expr::MethodCall(call) => last_name(&call.receiver),
+        Expr::Call(_) | Expr::Macro(_) => Some("env".to_owned()),
+        _ => None,
+    };
+    owner.is_some_and(|name| has_any(&words(&name), OWNERS))
+        && held_name(expr, imports).is_some_and(|name| has(PLACES, endings(&words(&name)).0))
 }
 
 /// Whether this gives the words of a text: `text.split(' ').map(str::trim)`. One word of it, `.nth(1)`, can be a

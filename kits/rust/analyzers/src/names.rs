@@ -39,18 +39,28 @@ pub const OPENS_NOTHING: &[&str] = &[
 ];
 /// They come before an address that is ours, and not a visitor's.
 pub const OWN_MACHINES: &[&str] = &["server", "host", "node", "pod"];
-/// Last words for how a secret is written, who has it, or which one of two it is: `token_bytes`, `signature_header`,
-/// `secret_previous`. Without types, `token_sent` is as likely a flag.
+/// Last words for how a secret is written, what holds it, who has it, or which one of two it is: `token_bytes`,
+/// `secret_val`, `signature_header`, `secret_previous`. Without types, `token_sent` is as likely a flag.
 #[rustfmt::skip]
 const FORMS: &[&str] = &[
     "bytes", "string", "str", "text", "plain", "plaintext", "hex", "base64", "b64", "raw", "value", "sum", "input",
-    "encoded", "decoded", "clear", "utf8",
-    "header", "param", "given", "provided", "received", "expected", "stored", "confirm", "confirmation", "candidate",
-    "guess", "supplied", "presented", "got", "want", "wanted", "actual",
+    "encoded", "decoded", "clear", "utf8", "val", "buf",
+    "header", "hdr", "param", "given", "provided", "received", "expected", "stored", "confirm", "confirmation",
+    "candidate", "guess", "supplied", "presented", "got", "want", "wanted", "actual", "computed",
     "current", "previous", "prev", "old", "new", "live", "prod", "primary", "secondary",
 ];
 /// They start what a name says of where a secret is from, or what it is for: `token_from_env`, `password_to_check`.
 const JOINS: &[&str] = &["from", "for", "to", "of", "by", "with", "in"];
+/// What a secret stands in, and what the code does with one. Without types, `in` and `to` count only before these:
+/// `token_in_use` is a yes or no, and `token_to_usd` a price.
+#[rustfmt::skip]
+const STANDS_IN: &[&str] = &[
+    "body", "config", "cookie", "env", "form", "header", "headers", "param", "params", "query", "request", "url",
+];
+#[rustfmt::skip]
+const DONE_WITH: &[&str] = &[
+    "check", "compare", "hash", "match", "send", "set", "store", "test", "try", "use", "validate", "verify",
+];
 /// What a person picks, or a code of few digits: whoever has the hash finds it with a list of guesses.
 const PICKED: &[&str] = &["password", "passwd", "passphrase", "pin", "otp"];
 
@@ -149,9 +159,14 @@ pub fn is_password_hash(name: &str) -> bool {
 pub fn core(name: &str, is_secret: impl Fn(&str) -> bool) -> String {
     let words = words(name);
     let last = words.len() - 1;
+    let is_join = |at: usize| match words[at].as_str() {
+        "in" => has(STANDS_IN, &words[at + 1]),
+        "to" => has(DONE_WITH, &words[at + 1]),
+        word => has(JOINS, word),
+    };
     // `token_to_id` is a vocabulary.
-    let joins = (1..last).filter(|&at| has(JOINS, &words[at]) && words[last] != "id");
-    joins
+    (1..last)
+        .filter(|&at| is_join(at) && words[last] != "id")
         .map(|at| without_form(&words[..at]))
         .find(|before| is_secret(before))
         .unwrap_or_else(|| without_form(&words))

@@ -118,6 +118,12 @@ fn takes_a_name_to_its_secret() {
         ("tokenIn", "token_in"),
         ("token_from", "token_from"),
         ("tokenToId", "token_to_id"),
+        // A yes or no, and a price.
+        ("token_in_use", "token_in_use"),
+        ("password_in_keychain", "password_in_keychain"),
+        ("token_to_usd", "token_to_usd"),
+        ("token_in_header", "token"),
+        ("token_to_use", "token"),
         // Which one of two it is, and how old.
         ("secretCurrent", "secret"),
         ("secretPrevious", "secret"),
@@ -125,6 +131,13 @@ fn takes_a_name_to_its_secret() {
         ("tokenSupplied", "token"),
         ("passwordOld", "password"),
         ("passwordUtf8", "password"),
+        // A variable that holds it, and what the program made to compare with.
+        ("secretVal", "secret"),
+        ("tokenVal", "token"),
+        ("tokenBuf", "token"),
+        ("tokenHdr", "token"),
+        ("signatureComputed", "signature"),
+        ("hmacComputed", "hmac"),
         ("secretKeyBase", "secret_key"),
         ("tokenBase", "token_base"),
     ] {

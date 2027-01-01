@@ -106,3 +106,17 @@ it.each([
   expect(words(swift, goName)).toEqual(names);
   expect(words(csharp, name)).toEqual(names);
 });
+
+// Only Go and Rust read a name without the form of its secret, and the hash of what a person picked.
+it.each([
+  ["JOINS", "joins"],
+  ["PICKED", "picked"],
+])("keeps %s of Rust in step with Go", (name, goName) => {
+  expect(words(rust, name)).toEqual(words(go("internal/sensitive/sensitive"), goName));
+});
+
+it("keeps FORMS of Rust in step with Go", () => {
+  // Without types, `token_sent` is as likely a flag.
+  const forms = [...words(rust, "FORMS"), "sent", "submitted"].sort();
+  expect(forms).toEqual(words(go("internal/sensitive/sensitive"), "forms"));
+});
