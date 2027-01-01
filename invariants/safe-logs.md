@@ -867,6 +867,434 @@ func login(account Account) {
 }
 ```
 
+## Bad: the other names of a one-time code
+
+> **Python differs:** its list of codes lacks these.
+
+> **No Blood case:** `secret-type` goes by the type: a secret is a `std.Redacted` under any name, and the cases above hold that.
+
+```ts
+import { logger } from "./logger.ts";
+
+export const logMfaCode = (mfaCode: string) => logger.info({ mfaCode }, "used"); // bad
+export const logTfaCode = (tfaCode: string) => logger.info({ tfaCode }, "used"); // bad
+export const logUserPin = (userPin: string) => logger.info({ userPin }, "used"); // bad
+export const logPinCode = (pinCode: string) => logger.info({ pinCode }, "used"); // bad
+export const logBackupCode = (backupCode: string) => logger.info({ backupCode }, "used"); // bad
+export const logSmsCode = (smsCode: string) => logger.info({ smsCode }, "used"); // bad
+export const logAuthCode = (authCode: string) => logger.info({ authCode }, "used"); // bad
+export const logEmailCode = (emailCode: string) => logger.info({ emailCode }, "used"); // bad
+export const logLoginCode = (loginCode: string) => logger.info({ loginCode }, "used"); // bad
+```
+
+```go
+package server
+
+import "log/slog"
+
+func logMfaCode(mfaCode string) {
+	slog.Info("used", "mfa_code", mfaCode) // bad
+}
+
+func logTfaCode(tfaCode string) {
+	slog.Info("used", "tfa_code", tfaCode) // bad
+}
+
+func logUserPin(userPin string) {
+	slog.Info("used", "user_pin", userPin) // bad
+}
+
+func logPinCode(pinCode string) {
+	slog.Info("used", "pin_code", pinCode) // bad
+}
+
+func logBackupCode(backupCode string) {
+	slog.Info("used", "backup_code", backupCode) // bad
+}
+
+func logSmsCode(smsCode string) {
+	slog.Info("used", "sms_code", smsCode) // bad
+}
+
+func logAuthCode(authCode string) {
+	slog.Info("used", "auth_code", authCode) // bad
+}
+
+func logEmailCode(emailCode string) {
+	slog.Info("used", "email_code", emailCode) // bad
+}
+
+func logLoginCode(loginCode string) {
+	slog.Info("used", "login_code", loginCode) // bad
+}
+```
+
+```py
+import structlog
+
+logger = structlog.get_logger()
+
+
+def log_mfa_code(mfa_code: str) -> None:
+    logger.info("used", mfa_code=mfa_code)  # bad
+
+
+def log_tfa_code(tfa_code: str) -> None:
+    logger.info("used", tfa_code=tfa_code)  # bad
+
+
+def log_user_pin(user_pin: str) -> None:
+    logger.info("used", user_pin=user_pin)  # bad
+
+
+def log_pin_code(pin_code: str) -> None:
+    logger.info("used", pin_code=pin_code)  # bad
+
+
+def log_backup_code(backup_code: str) -> None:
+    logger.info("used", backup_code=backup_code)  # bad
+
+
+def log_sms_code(sms_code: str) -> None:
+    logger.info("used", sms_code=sms_code)  # bad
+
+
+def log_auth_code(auth_code: str) -> None:
+    logger.info("used", auth_code=auth_code)  # bad
+
+
+def log_email_code(email_code: str) -> None:
+    logger.info("used", email_code=email_code)  # bad
+
+
+def log_login_code(login_code: str) -> None:
+    logger.info("used", login_code=login_code)  # bad
+```
+
+```rs
+pub fn log_mfa_code(mfa_code: &str) {
+    tracing::info!(mfa_code, "used"); // bad
+}
+
+pub fn log_tfa_code(tfa_code: &str) {
+    tracing::info!(tfa_code, "used"); // bad
+}
+
+pub fn log_user_pin(user_pin: &str) {
+    tracing::info!(user_pin, "used"); // bad
+}
+
+pub fn log_pin_code(pin_code: &str) {
+    tracing::info!(pin_code, "used"); // bad
+}
+
+pub fn log_backup_code(backup_code: &str) {
+    tracing::info!(backup_code, "used"); // bad
+}
+
+pub fn log_sms_code(sms_code: &str) {
+    tracing::info!(sms_code, "used"); // bad
+}
+
+pub fn log_auth_code(auth_code: &str) {
+    tracing::info!(auth_code, "used"); // bad
+}
+
+pub fn log_email_code(email_code: &str) {
+    tracing::info!(email_code, "used"); // bad
+}
+
+pub fn log_login_code(login_code: &str) {
+    tracing::info!(login_code, "used"); // bad
+}
+```
+
+## Bad: the hash of a PIN or a code
+
+A PIN and a code have few digits, so a list of guesses finds either from its hash.
+
+> **Python differs:** it knows the hash of a password alone.
+
+> **No Blood case:** `secret-type` goes by the type: a secret is a `std.Redacted` under any name, and the cases above hold that.
+
+```ts
+import { logger } from "./logger.ts";
+
+export const logPinHash = (pinHash: string) => logger.info({ pinHash }, "used"); // bad
+export const logOtpHash = (otpHash: string) => logger.info({ otpHash }, "used"); // bad
+```
+
+```go
+package server
+
+import "log/slog"
+
+func logPinHash(pinHash string) {
+	slog.Info("used", "pin_hash", pinHash) // bad
+}
+
+func logOtpHash(otpHash string) {
+	slog.Info("used", "otp_hash", otpHash) // bad
+}
+```
+
+```py
+import structlog
+
+logger = structlog.get_logger()
+
+
+def log_pin_hash(pin_hash: str) -> None:
+    logger.info("used", pin_hash=pin_hash)  # bad
+
+
+def log_otp_hash(otp_hash: str) -> None:
+    logger.info("used", otp_hash=otp_hash)  # bad
+```
+
+```rs
+pub fn log_pin_hash(pin_hash: &str) {
+    tracing::info!(pin_hash, "used"); // bad
+}
+
+pub fn log_otp_hash(otp_hash: &str) {
+    tracing::info!(otp_hash, "used"); // bad
+}
+```
+
+## Bad: a secret in another form, or from a named place
+
+> **Python differs:** it reads the last word alone, so `token_bytes` is a fact about a token to it.
+
+> **No Blood case:** `secret-type` goes by the type: a secret is a `std.Redacted` under any name, and the cases above hold that.
+
+```ts
+import { logger } from "./logger.ts";
+
+export const logTokenBytes = (tokenBytes: string) => logger.info({ tokenBytes }, "used"); // bad
+export const logTokenString = (tokenString: string) => logger.info({ tokenString }, "used"); // bad
+export const logSecretHex = (secretHex: string) => logger.info({ secretHex }, "used"); // bad
+export const logPasswordPlain = (passwordPlain: string) => logger.info({ passwordPlain }, "used"); // bad
+export const logPasswordFromRequest = (passwordFromRequest: string) => logger.info({ passwordFromRequest }, "used"); // bad
+export const logPasswordConfirmation = (passwordConfirmation: string) => logger.info({ passwordConfirmation }, "used"); // bad
+```
+
+```go
+package server
+
+import "log/slog"
+
+func logTokenBytes(tokenBytes string) {
+	slog.Info("used", "token_bytes", tokenBytes) // bad
+}
+
+func logTokenString(tokenString string) {
+	slog.Info("used", "token_string", tokenString) // bad
+}
+
+func logSecretHex(secretHex string) {
+	slog.Info("used", "secret_hex", secretHex) // bad
+}
+
+func logPasswordPlain(passwordPlain string) {
+	slog.Info("used", "password_plain", passwordPlain) // bad
+}
+
+func logPasswordFromRequest(passwordFromRequest string) {
+	slog.Info("used", "password_from_request", passwordFromRequest) // bad
+}
+
+func logPasswordConfirmation(passwordConfirmation string) {
+	slog.Info("used", "password_confirmation", passwordConfirmation) // bad
+}
+```
+
+```py
+import structlog
+
+logger = structlog.get_logger()
+
+
+def log_token_bytes(token_bytes: str) -> None:
+    logger.info("used", token_bytes=token_bytes)  # bad
+
+
+def log_token_string(token_string: str) -> None:
+    logger.info("used", token_string=token_string)  # bad
+
+
+def log_secret_hex(secret_hex: str) -> None:
+    logger.info("used", secret_hex=secret_hex)  # bad
+
+
+def log_password_plain(password_plain: str) -> None:
+    logger.info("used", password_plain=password_plain)  # bad
+
+
+def log_password_from_request(password_from_request: str) -> None:
+    logger.info("used", password_from_request=password_from_request)  # bad
+
+
+def log_password_confirmation(password_confirmation: str) -> None:
+    logger.info("used", password_confirmation=password_confirmation)  # bad
+```
+
+```rs
+pub fn log_token_bytes(token_bytes: &str) {
+    tracing::info!(token_bytes, "used"); // bad
+}
+
+pub fn log_token_string(token_string: &str) {
+    tracing::info!(token_string, "used"); // bad
+}
+
+pub fn log_secret_hex(secret_hex: &str) {
+    tracing::info!(secret_hex, "used"); // bad
+}
+
+pub fn log_password_plain(password_plain: &str) {
+    tracing::info!(password_plain, "used"); // bad
+}
+
+pub fn log_password_from_request(password_from_request: &str) {
+    tracing::info!(password_from_request, "used"); // bad
+}
+
+pub fn log_password_confirmation(password_confirmation: &str) {
+    tracing::info!(password_confirmation, "used"); // bad
+}
+```
+
+## Bad: a joining word in the middle of a name
+
+In `tokenFromEnv`, what stands after the joining word says where the token is from. In `signInToken`, it is the secret.
+
+> **No Blood case:** `secret-type` goes by the type: a secret is a `std.Redacted` under any name, and the cases above hold that.
+
+```ts
+import { logger } from "./logger.ts";
+
+export const logSignInToken = (signInToken: string) => logger.info({ signInToken }, "used"); // bad
+export const logLinkedInClientSecret = (linkedInClientSecret: string) => logger.info({ linkedInClientSecret }, "used"); // bad
+export const logOptInToken = (optInToken: string) => logger.info({ optInToken }, "used"); // bad
+export const logProofOfPossessionToken = (proofOfPossessionToken: string) => logger.info({ proofOfPossessionToken }, "used"); // bad
+```
+
+```go
+package server
+
+import "log/slog"
+
+func logSignInToken(signInToken string) {
+	slog.Info("used", "sign_in_token", signInToken) // bad
+}
+
+func logLinkedInClientSecret(linkedInClientSecret string) {
+	slog.Info("used", "linked_in_client_secret", linkedInClientSecret) // bad
+}
+
+func logOptInToken(optInToken string) {
+	slog.Info("used", "opt_in_token", optInToken) // bad
+}
+
+func logProofOfPossessionToken(proofOfPossessionToken string) {
+	slog.Info("used", "proof_of_possession_token", proofOfPossessionToken) // bad
+}
+```
+
+```py
+import structlog
+
+logger = structlog.get_logger()
+
+
+def log_sign_in_token(sign_in_token: str) -> None:
+    logger.info("used", sign_in_token=sign_in_token)  # bad
+
+
+def log_linked_in_client_secret(linked_in_client_secret: str) -> None:
+    logger.info("used", linked_in_client_secret=linked_in_client_secret)  # bad
+
+
+def log_opt_in_token(opt_in_token: str) -> None:
+    logger.info("used", opt_in_token=opt_in_token)  # bad
+
+
+def log_proof_of_possession_token(proof_of_possession_token: str) -> None:
+    logger.info("used", proof_of_possession_token=proof_of_possession_token)  # bad
+```
+
+```rs
+pub fn log_sign_in_token(sign_in_token: &str) {
+    tracing::info!(sign_in_token, "used"); // bad
+}
+
+pub fn log_linked_in_client_secret(linked_in_client_secret: &str) {
+    tracing::info!(linked_in_client_secret, "used"); // bad
+}
+
+pub fn log_opt_in_token(opt_in_token: &str) {
+    tracing::info!(opt_in_token, "used"); // bad
+}
+
+pub fn log_proof_of_possession_token(proof_of_possession_token: &str) {
+    tracing::info!(proof_of_possession_token, "used"); // bad
+}
+```
+
+## Bad: the second of two secrets
+
+> **TypeScript differs:** it takes the number off a name when it compares, and not when it logs.
+
+> **Python differs:** it takes the number off a name when it compares, and not when it logs.
+
+> **No Blood case:** `secret-type` goes by the type: a secret is a `std.Redacted` under any name, and the cases above hold that.
+
+```ts
+import { logger } from "./logger.ts";
+
+export const logApiKey2 = (apiKey2: string) => logger.info({ apiKey2 }, "used"); // bad
+export const logToken2 = (token2: string) => logger.info({ token2 }, "used"); // bad
+```
+
+```go
+package server
+
+import "log/slog"
+
+func logApiKey2(apiKey2 string) {
+	slog.Info("used", "api_key2", apiKey2) // bad
+}
+
+func logToken2(token2 string) {
+	slog.Info("used", "token2", token2) // bad
+}
+```
+
+```py
+import structlog
+
+logger = structlog.get_logger()
+
+
+def log_api_key2(api_key2: str) -> None:
+    logger.info("used", api_key2=api_key2)  # bad
+
+
+def log_token2(token2: str) -> None:
+    logger.info("used", token2=token2)  # bad
+```
+
+```rs
+pub fn log_api_key2(api_key2: &str) {
+    tracing::info!(api_key2, "used"); // bad
+}
+
+pub fn log_token2(token2: &str) {
+    tracing::info!(token2, "used"); // bad
+}
+```
+
 ## Good: the fields a reader needs
 
 ```ts
@@ -1215,6 +1643,120 @@ pub fn used(tokens: usize) {
 
 pub fn next_page(next_page_token: &str) {
     tracing::info!(next_page_token, "page");
+}
+```
+
+## Look-alike: a fact about a secret
+
+> **No Blood case:** `secret-type` goes by the type: a secret is a `std.Redacted` under any name, and the cases above hold that.
+
+```ts
+import { logger } from "./logger.ts";
+
+export const logTokenExpiry = (tokenExpiry: string) => logger.info({ tokenExpiry }, "used");
+export const logTokenScope = (tokenScope: string) => logger.info({ tokenScope }, "used");
+export const logTokenStatus = (tokenStatus: string) => logger.info({ tokenStatus }, "used");
+export const logSecretVersion = (secretVersion: string) => logger.info({ secretVersion }, "used");
+export const logPasswordPolicy = (passwordPolicy: string) => logger.info({ passwordPolicy }, "used");
+export const logApiKeyLabel = (apiKeyLabel: string) => logger.info({ apiKeyLabel }, "used");
+export const logSignatureAlgorithm = (signatureAlgorithm: string) => logger.info({ signatureAlgorithm }, "used");
+```
+
+```go
+package server
+
+import "log/slog"
+
+func logTokenExpiry(tokenExpiry string) {
+	slog.Info("used", "token_expiry", tokenExpiry)
+}
+
+func logTokenScope(tokenScope string) {
+	slog.Info("used", "token_scope", tokenScope)
+}
+
+func logTokenStatus(tokenStatus string) {
+	slog.Info("used", "token_status", tokenStatus)
+}
+
+func logSecretVersion(secretVersion string) {
+	slog.Info("used", "secret_version", secretVersion)
+}
+
+func logPasswordPolicy(passwordPolicy string) {
+	slog.Info("used", "password_policy", passwordPolicy)
+}
+
+func logApiKeyLabel(apiKeyLabel string) {
+	slog.Info("used", "api_key_label", apiKeyLabel)
+}
+
+func logSignatureAlgorithm(signatureAlgorithm string) {
+	slog.Info("used", "signature_algorithm", signatureAlgorithm)
+}
+```
+
+```py
+import structlog
+
+logger = structlog.get_logger()
+
+
+def log_token_expiry(token_expiry: str) -> None:
+    logger.info("used", token_expiry=token_expiry)
+
+
+def log_token_scope(token_scope: str) -> None:
+    logger.info("used", token_scope=token_scope)
+
+
+def log_token_status(token_status: str) -> None:
+    logger.info("used", token_status=token_status)
+
+
+def log_secret_version(secret_version: str) -> None:
+    logger.info("used", secret_version=secret_version)
+
+
+def log_password_policy(password_policy: str) -> None:
+    logger.info("used", password_policy=password_policy)
+
+
+def log_api_key_label(api_key_label: str) -> None:
+    logger.info("used", api_key_label=api_key_label)
+
+
+def log_signature_algorithm(signature_algorithm: str) -> None:
+    logger.info("used", signature_algorithm=signature_algorithm)
+```
+
+```rs
+pub fn log_token_expiry(token_expiry: &str) {
+    tracing::info!(token_expiry, "used");
+}
+
+pub fn log_token_scope(token_scope: &str) {
+    tracing::info!(token_scope, "used");
+}
+
+pub fn log_token_status(token_status: &str) {
+    tracing::info!(token_status, "used");
+}
+
+pub fn log_secret_version(secret_version: &str) {
+    tracing::info!(secret_version, "used");
+}
+
+pub fn log_password_policy(password_policy: &str) {
+    tracing::info!(password_policy, "used");
+}
+
+pub fn log_api_key_label(api_key_label: &str) {
+    tracing::info!(api_key_label, "used");
+}
+
+pub fn log_signature_algorithm(signature_algorithm: &str) {
+    tracing::info!(signature_algorithm, "used");
 }
 ```
 

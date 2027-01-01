@@ -1,0 +1,1 @@
+false	bitwarden/server/src/Billing/Controllers/StripeController.cs:144:13	Logs ten characters, of which six are the fixed start of each such secret

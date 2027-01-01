@@ -1,0 +1,11 @@
+false	bitwarden/server/bitwarden_license/src/Sso/Controllers/AccountController.cs:350:24	Fields of the project's own exception, filled for this page
+false	bitwarden/server/bitwarden_license/src/Sso/Controllers/AccountController.cs:368:24	Fields of the project's own exception, filled for this page
+false	bitwarden/server/bitwarden_license/src/Sso/Controllers/AccountController.cs:385:24	Fields of the project's own exception, filled for this page
+false	bitwarden/server/src/Api/Billing/Controllers/BaseBillingController.cs:55:13	Filled only in development: the caller passes IsDevelopment()
+false	bitwarden/server/src/Libraries/ExceptionHandling/ExceptionHandlerEndpointFilter.cs:101:16	The exception types hold texts written for the caller
+false	btcpayserver/btcpayserver/BTCPayServer/Plugins/PointOfSale/Controllers/UIPointOfSaleController.cs:481:39	The exception holds a text that is written for the buyer
+false	duplicati/duplicati/Duplicati/WebserverCore/DuplicatiWebserver.cs:452:27	The exception type holds text written for the user
+false	duplicati/duplicati/Duplicati/WebserverCore/DuplicatiWebserver.cs:458:27	The exception type holds text written for the user
+false	duplicati/duplicati/Duplicati/WebserverCore/DuplicatiWebserver.cs:465:31	The exception type holds text written for the user
+false	duplicati/duplicati/Duplicati/WebserverCore/DuplicatiWebserver.cs:467:31	The exception type holds text written for the user
+false	duplicati/duplicati/Duplicati/WebserverCore/DuplicatiWebserver.cs:473:27	The exception type holds text written for the user

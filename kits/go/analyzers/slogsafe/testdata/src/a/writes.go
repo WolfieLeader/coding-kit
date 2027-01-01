@@ -91,7 +91,7 @@ func badCookies(r *http.Request, cookie *http.Cookie) {
 type account struct{ ID, PasswordHash string }
 
 func badHashes(a account, hash, hashedPassword string) {
-	slog.Info("login", "password_hash", a.PasswordHash)    // want "logging the hash of a password; leave it out"
+	slog.Info("login", "password_hash", a.PasswordHash)    // want "logging the hash of a password or a code; leave it out"
 	slog.Info("login", "passwordHash", hash)               // want "logging the hash of a password"
 	slog.Info("login", "hashed_password", hashedPassword)  // want "logging the hash of a password"
 	slog.Info("login", "password", a.PasswordHash)         // want "logging the hash of a password"

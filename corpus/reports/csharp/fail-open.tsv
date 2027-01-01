@@ -1,0 +1,3 @@
+false	duplicati/duplicati/Duplicati/UnitTest/SslServerChainTests.cs:273:17	The server's side of a handshake, of which the test checks the client's side
+false	duplicati/duplicati/Duplicati/UnitTest/SslServerChainTests.cs:376:17	The server's side of a handshake, of which the test checks the client's side
+false	duplicati/duplicati/Duplicati/UpdateHelper/HelperSession.cs:251:9	The handler sets Success to false, and the method returns it

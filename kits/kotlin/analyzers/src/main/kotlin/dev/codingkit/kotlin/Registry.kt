@@ -239,7 +239,7 @@ object Cli {
                 out.println("Finds security, reliability, and lifecycle bugs in Kotlin that kotlinc, detekt, and Android Lint miss.")
                 out.println()
                 out.println("  --profile NAME       service (default), mobile, native-module, library, cli")
-                out.println("  --rule NAME          run only the named rule (repeatable)")
+                out.println("  --rule NAME          run only the named rule, on or off by default (repeatable)")
                 out.println("  --allow RULE[:PATH]  suppress a rule globally or for one file")
                 out.println("  --json               emit machine-readable JSON output")
                 out.println("  --list-rules         print all ${RuleRegistry.all.size} rules and their profiles")
@@ -258,7 +258,7 @@ object Cli {
             }
             is CliRequest.ListRules -> {
                 for (rule in RuleRegistry.all) {
-                    val profiles = rule.profiles.joinToString(",") { it.cliName }
+                    val profiles = rule.profiles.joinToString(",") { it.cliName }.ifEmpty { "off by default" }
                     out.println("${rule.name} [$profiles]: ${rule.summary}")
                 }
                 out.flush()

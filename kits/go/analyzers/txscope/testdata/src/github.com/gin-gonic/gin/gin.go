@@ -15,6 +15,8 @@ type HandlerFunc func(*Context)
 
 type Engine struct{}
 
+func New() *Engine { return &Engine{} }
+
 func (*Engine) POST(path string, handlers ...HandlerFunc) {}
 
 func (c *Context) Query(name string) string { return c.Request.FormValue(name) }

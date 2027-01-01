@@ -32,6 +32,15 @@ internal static class SqlHelpers
         @"\bEXISTS\s*\(\s*SELECT\s+\*",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+    // `SELECT TOP 0 * INTO #temp FROM orders` copies the shape of a table, and reads no row.
+    private static readonly Regex NoRowsRe = new Regex(
+        @"\bSELECT\s+TOP\s*(?:0|\(\s*0\s*\))\s*\*",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex OneTableRe = new Regex(
+        @"^SELECT\s+\*\s+FROM\s(?![\s\S]*\b(?:JOIN|APPLY|SELECT)\b)[^,]*$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
     private static readonly Regex CountStarRe = new Regex(
         @"\bCOUNT\s*\(\s*\*\s*\)",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -100,8 +109,15 @@ internal static class SqlHelpers
 
         var cleaned = CountStarRe.Replace(stripped, "COUNT(1)");
         cleaned = ExistsSubqueryRe.Replace(cleaned, "EXISTS (SELECT 1");
+        cleaned = NoRowsRe.Replace(cleaned, "SELECT 1");
         return SelectWildcardRe.IsMatch(cleaned) || ReturningWildcardRe.IsMatch(cleaned);
     }
+
+    /// <summary>
+    /// <c>FromSql("SELECT * FROM orders WHERE ...")</c> fills an entity, and EF Core needs each of its columns:
+    /// https://learn.microsoft.com/en-us/ef/core/querying/sql-queries#limitations. A join brings the columns of another table.
+    /// </summary>
+    public static bool ReadsOneTable(string sql) => OneTableRe.IsMatch(StripLeadingComments(sql));
 
     public static bool IsUnfilteredWrite(string sql)
     {

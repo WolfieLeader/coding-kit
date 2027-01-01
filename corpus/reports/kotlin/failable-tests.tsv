@@ -1,0 +1,7 @@
+real	expo/expo/packages/expo-json-utils/android/src/androidTest/java/expo/modules/jsonutils/JSONObjectUtilsTest.kt:14:7	The test has the name of a function and an empty body
+false	gotson/komga/komga/src/test/kotlin/org/gotson/komga/AutowiringTest.kt:14:7	Starting the application is the test, and Spring does that before the empty body
+false	lysine-dev/okhttp/okhttp-testing-support/src/test/kotlin/okhttp3/testing/PlatformRuleTest.kt:36:7	Empty on purpose: the JUnit rule around the test is what runs
+false	lysine-dev/okhttp/okhttp/src/jvmTest/kotlin/okhttp3/CacheTest.kt:1046:7	A comment says why this case has nothing to check
+false	lysine-dev/okhttp/okhttp/src/jvmTest/kotlin/okhttp3/KotlinSourceModernTest.kt:1257:7	The compiler checks the types, which is all that this test wants
+false	lysine-dev/okhttp/okhttp/src/jvmTest/kotlin/okhttp3/KotlinSourceModernTest.kt:618:7	The compiler checks the types, which is all that this test wants
+real	tolgee/tolgee-platform/backend/app/src/test/kotlin/io/tolgee/security/ProjectApiKeyAuthenticationTest.kt:28:7	A clean-up that says @Test in place of @AfterEach, so it runs as a test of its own

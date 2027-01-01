@@ -126,8 +126,8 @@ internal static class DiagnosticDescriptors
 
     public static readonly DiagnosticDescriptor CK0017OutboundDeadline = Create(
         "CK0017", "outbound-deadline",
-        "Outbound HttpClient has no bounded timeout",
-        "Outbound HttpClient '{0}' has an infinite or unconfigured timeout; set an explicit Timeout or AddStandardResilienceHandler",
+        "Outbound HttpClient has its deadline switched off",
+        "'{0}' switches the deadline of its requests off, so a server that never answers holds them forever; set a Timeout, or give each request a token that cancels by itself",
         "Reliability", DiagnosticSeverity.Warning);
 
     public static readonly DiagnosticDescriptor CK0018BoundedRead = Create(

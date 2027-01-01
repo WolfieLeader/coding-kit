@@ -60,7 +60,7 @@ Reports `time.sleep()` and an awaited `sleep()` of `asyncio`, `anyio` or `trio` 
 - **A sleep of 0**, which lets other work run first.
 - **A pause between two looks at a condition.** A loop that looks only at the clock, at its own count or at the row of a table is a fixed wait.
 - **A wait that shows that nothing came:** the next check is `assert not calls`, `assert calls == []` or the like, also after a look, `calls = load()`.
-- **A wait that shows that nothing changed:** the same check stands before it and after it.
+- **A wait that shows that nothing changed:** the same check stands before it and after it, or `before = stream.reads` stands right before it and `assert stream.reads == before` after it.
 - **A sleep that gets cut off,** in `asyncio.wait_for()` or in `with timeout():`.
 - **A stand-in for slow code:** a function that sleeps and then checks nothing.
 

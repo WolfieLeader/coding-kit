@@ -87,8 +87,8 @@ func checkField(pass *analysis.Pass, from sources, field logField) {
 	}
 
 	if name != "" {
-		if sensitive.PasswordHash(name) {
-			pass.Reportf(field.value.Pos(), "logging the hash of a password; leave it out: whoever reads it can test guesses against it")
+		if sensitive.PickedHash(name) {
+			pass.Reportf(field.value.Pos(), "logging the hash of a password or a code; leave it out: whoever reads it can test guesses against it")
 		} else {
 			pass.Reportf(field.value.Pos(), "logging a field named for a secret; leave it out, or log a hash of it")
 		}
@@ -159,11 +159,11 @@ func secretIn(info *types.Info, field logField) string {
 	}
 
 	words, hiding := typeutil.Words(id.Name), hides
-	if sensitive.PasswordHash(id.Name) {
+	if sensitive.PickedHash(id.Name) {
 		name = id.Name
 	}
 
-	if sensitive.PasswordHash(name) {
+	if sensitive.PickedHash(name) {
 		hiding = masks
 	}
 
@@ -175,24 +175,22 @@ func secretIn(info *types.Info, field logField) string {
 	return name
 }
 
-// loginCode matches the words of a name that holds a code that signs someone in, or lets them pick a new password.
-var loginCode = regexp.MustCompile(`(?:^| )(?:[ht]?otp|passcode|(?:[ht]?otp|one time|recovery|reset|two factor|verification) code)$`)
-
 // validates matches the kit's own module, which reads and decodes a body in one call.
 var validates = regexp.MustCompile(`^github\.com/WolfieLeader/coding-kit/kits/go/validate(?:/|$)`)
 
 // openPEMs are words of a PEM that everyone may have.
 var openPEMs = []string{"ca", "cert", "certificate", "chain", "crt", "csr", "public", "root"}
 
-// namesSecret says whether something with this name holds a secret, the hash of
-// a password, a code that signs someone in, or a key as PEM.
-func namesSecret(name string) bool {
+// namesSecret says whether something with this name holds a secret, in any form,
+// the hash of a password or a PIN, a code that signs someone in, or a key as PEM.
+func namesSecret(name string) bool { return isSecret(sensitive.Core(name, isSecret)) }
+
+func isSecret(name string) bool {
 	words := typeutil.Words(name)
 	isKeyPEM := len(words) > 1 && words[len(words)-1] == "pem" &&
 		!slices.ContainsFunc(words, func(w string) bool { return slices.Contains(openPEMs, w) })
 
-	return sensitive.Secret(name) || sensitive.PasswordHash(name) || isKeyPEM ||
-		words[0] != "has" && words[0] != "is" && loginCode.MatchString(strings.Join(words, " "))
+	return sensitive.Secret(name) || sensitive.PickedHash(name) || isKeyPEM || sensitive.LoginCode(name)
 }
 
 // sources says where the variables of a package get their values from.

@@ -160,7 +160,7 @@ fn says_what_it_does() {
         let off = out
             .iter()
             .filter(|line| line.ends_with(" (off by default)"));
-        assert_eq!(off.count(), 3);
+        assert_eq!(off.count(), 4);
     }
     let version = format!("cargo-coding-kit {}", env!("CARGO_PKG_VERSION"));
     assert_eq!(folder.run(&["--version"]), (0, vec![version], vec![]));
@@ -395,6 +395,10 @@ fn an_optional_rule_runs_only_when_it_is_enabled() {
         ("blocking-in-async", "std::thread::sleep(WAIT);"),
         ("detached-spawn", "tokio::spawn(work());"),
         ("unbounded-channel", "let (tx, rx) = flume::unbounded();"),
+        (
+            "write-needs-where",
+            "sqlx::query(\"DELETE FROM users\").execute(pool).await?;",
+        ),
     ] {
         let code = format!("async fn a() {{\n    {line}\n}}\n");
         let folder = Folder::new(&[("main.rs", &code)]);
