@@ -49,6 +49,7 @@ describe("auditExpiries on comments", () => {
     ["src/a.sql", `-- ${marker("2026-01-01")}`],
     ["src/a.rs", `let x = 1; /* ${marker("2026-01-01")}. */`],
     ["src/a.css", `/* ${marker("2026-01-01")}*/`],
+    ["src/a.jsx", `{/* ${marker("2026-01-01T00:00:00Z")} */}`],
     ["Makefile", `#${marker("2026-01-01").replaceAll(" ", "")}`],
     ["src/a.go", `// ${marker("2026-01-01").replace("compat", "Compat")}`],
   ])("reads the comments of %s", (file, line) => {
@@ -63,7 +64,31 @@ describe("auditExpiries on comments", () => {
   );
 
   it.each([
+    ["with the month as a word", "Jan 1, 2026 (#12): the old cart", "Jan 1, 2026"],
+    ["with the day first", "1 Jan 2026", "1 Jan 2026"],
+    ["that nobody knows yet", "TBD (#12)", "TBD"],
+    ["that is a word", "soon: waits for the new API", "soon"],
+    ["in quotes", '"2026-01-01"', '"2026-01-01"'],
+    ["that isn't there", "", ""],
+  ])("stops a date %s", (_name, text, date) => {
+    const found = [[1, date, "no real date"]];
+    expect(audit("src/a.ts", `// ${marker(text)}`)).toStrictEqual(found);
+    expect(audit("src/a.css", `a {} /* ${marker(text)} */`)).toStrictEqual(found);
+    expect(audit("docs/a.md", `<!-- ${marker(text)} -->`)).toStrictEqual(found);
+  });
+
+  it("stops such a date after other words too", () => {
+    expect(audit("src/a.ts", `go(); // For now, ${marker("Jan 1, 2026")}`)).toStrictEqual([
+      [1, "Jan 1, 2026", "no real date"],
+    ]);
+  });
+
+  it.each([
     ["the form in a guide", marker("YYYY-MM-DD (#N)")],
+    ["the same in a comment", `// ${marker("YYYY-MM-DD (#N)")}`],
+    ["the same in brackets", `// ${marker("<date>")}, # ${marker("{date}")}`],
+    ["a sentence about it", `// A comment with ${marker("says when it goes")}`],
+    ["a message about it", `fail("write it behind ${marker("")}")`],
     ["another use of the word", "// the token expires: 2020-01-01"],
     ["a word that ends the same", `// in${marker("2020-01-01")}`],
     // Both as the tests of a public repository have them.
@@ -84,6 +109,19 @@ describe("auditExpiries on comments", () => {
   it("takes an example in Markdown for what it is, and reads a comment there", () => {
     expect(audit("docs/a.md", `Write \`// ${marker("2020-01-01")}\`.`)).toStrictEqual([]);
     expect(audit("docs/a.md", `<!-- ${marker("2020-01-01")} -->`)).toStrictEqual([[1, "2020-01-01", "expired"]]);
+  });
+
+  it("takes a comment in a block of code in Markdown for an example", () => {
+    const comment = `<!-- ${marker("2020-01-01")} -->`;
+    expect(audit("docs/a.md", "```html", comment, "```", comment)).toStrictEqual([[4, "2020-01-01", "expired"]]);
+  });
+
+  it("stays fast on a long line of signs", () => {
+    const lines = [`${"`".repeat(100_000)} \``, `${marker("2026-01-01")} `.repeat(20_000)];
+    const start = performance.now();
+    expect(audit("docs/a.md", ...lines)).toStrictEqual([]);
+    expect(audit("src/a.ts", ...lines)).toHaveLength(20_000);
+    expect(performance.now() - start).toBeLessThan(1_000);
   });
 
   it("cuts a long line", () => {
@@ -107,6 +145,23 @@ describe("auditExpiries on accepted risks", () => {
     expect(audit("REVIEW.md", ...risks(cell))).toStrictEqual(found);
   });
 
+  it.each(["2026/01/01", "1 Jan 2026", "2026-01", "01.01.2026", "**Q1 2027**", "20270101"])(
+    "stops %s, which would never expire",
+    (cell) => {
+      expect(audit("REVIEW.md", ...risks(cell))).toStrictEqual([[5, cell, "no real date"]]);
+    },
+  );
+
+  it.each([
+    "No end (#12)",
+    "until #12 is done",
+    "No end ([#12](https://example.com/issues/12))",
+    "the release after [this](https://example.com/2020-01-01/notes)",
+    "~~2026-01-01~~ No end",
+  ])("doesn't take a number for a date in %s", (cell) => {
+    expect(audit("REVIEW.md", ...risks(cell))).toStrictEqual([]);
+  });
+
   it("finds the column by its name, past a bar that is text", () => {
     const table = ["### Accepted risks", "Risk | **Until** | Why", "--- | --- | ---"];
     expect(audit("docs/risks.mdx", ...table, "`a \\| b` | 2026-01-01 | since 2020-01-01")).toStrictEqual([
@@ -121,6 +176,39 @@ describe("auditExpiries on accepted risks", () => {
     ["without the column", [...risks().slice(0, 2), "| Risk | Since |", "| --- | --- |", "| One | 2020-01-01 |"]],
   ])("leaves out a table %s", (_name, lines) => {
     expect(audit("REVIEW.md", ...lines)).toStrictEqual([]);
+  });
+
+  it.each([
+    ["in a longer fence", ["````md", "```", ...risks("2020-01-01"), "```", "````"]],
+    ["in a fence of the other kind", ["~~~md", "```", ...risks("2020-01-01"), "~~~"]],
+    ["in a fence that a line with a language doesn't close", ["```md", "```js", ...risks("2020-01-01"), "```"]],
+    ["in a fence of a list", ["- ```md", ...risks("2020-01-01").map((line) => `  ${line}`), "  ```"]],
+  ])("leaves out a table %s", (_name, lines) => {
+    expect(audit("REVIEW.md", ...lines)).toStrictEqual([]);
+  });
+
+  it.each([
+    ["a block in a list", ["- ```sh", "  make", "  ```"]],
+    ["a block in a numbered list", ["1. ```sh", "   make", "   ```"]],
+    ["three backticks inside a line", ["```make``` builds it."]],
+    ["a block with a longer end", ["```sh", "make", "`````"]],
+  ])("reads the table after %s", (_name, lines) => {
+    expect(audit("REVIEW.md", ...lines, ...risks("2026-01-01")).map(([, date]) => date)).toStrictEqual(["2026-01-01"]);
+  });
+
+  it("goes on after a smaller heading with the same words", () => {
+    const table = (date: string): string[] => risks(date).slice(1);
+    const lines = [
+      ...risks("2026-01-01"),
+      "### Accepted risks of the API",
+      ...table("2026-02-02"),
+      "### Others",
+      ...table("2026-03-03"),
+      "## Support",
+      ...table("2026-04-04"),
+    ];
+    const dates = audit("REVIEW.md", ...lines).map(([, date]) => date);
+    expect(dates).toStrictEqual(["2026-01-01", "2026-02-02", "2026-03-03"]);
   });
 
   it("goes on with a smaller heading, and with a second table", () => {
@@ -157,11 +245,13 @@ describe("the command", () => {
       "REVIEW.md": risks("2020-01-01").join("\n"),
       "src/my file.ts": `// ${marker("2020-02-02")} (#7)\n`,
       "src/é.ts": `// ${marker("2020-03-03")}\n`,
+      "src/b.ts": `// ${marker("TBD")}\n`,
     });
     expect(status).toBe(1);
     expect(stderr).toContain("REVIEW.md:5: expired on 2020-01-01: | Risk 0 | Nobody is hurt | 2020-01-01 |");
     expect(stderr).toContain("src/my file.ts:1: expired on 2020-02-02: ");
     expect(stderr).toContain("src/é.ts:1: expired on 2020-03-03: ");
+    expect(stderr).toContain("src/b.ts:1: `TBD` is no date such as 2027-01-31: ");
   });
 
   it("passes when nothing has passed, or there is no date at all", () => {
