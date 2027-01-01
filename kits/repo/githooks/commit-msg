@@ -33,7 +33,7 @@ fi
 body=$(awk '/^# ------------------------ >8 ------------------------$/ { exit } !/^#/ { print }' "$msg_file")
 by='^(co-authored|assisted|generated)-by:'
 if printf '%s\n' "$body" | grep -Eiq \
-	-e '^[^[:alnum:]]*((this|it|code|commit|changes?)[a-z ]* )?generated with \[?(claude|ai|copilot|codex|gemini)([^a-z]|$)' \
+	-e '(^|[.!?(])[^[:alnum:]]*((parts? of )?(the |this )?(this|it|code|commit|changes?)([a-z ]* (is|are|was|were|been))? )?(([a-z]+ly|auto|[0-9]+%)[ -])?generated with \[?(claude|ai|copilot|codex|gemini)([^a-z]|$)' \
 	-e "$by.*(anthropic|openai|codex|copilot|gemini|cursor|gpt|\[bot\])" \
 	-e "$by(([^<]*[^[:alnum:]<])?(&|and|via|with)[[:space:]])?[^[:alnum:]<]*claude[[:punct:][:space:]]*(<|\$)" \
 	-e "$by([^<]*[^a-z<-])?claude([^[:alnum:]<]+v?[0-9]|[^[:alnum:]<]*(agent|ai|code|desktop|fable|haiku|mythos|opus|sonnet|via)([^a-z]|\$))" \

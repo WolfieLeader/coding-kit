@@ -630,21 +630,47 @@ describe("commit-msg", () => {
       const [prefix = "", scope = ""] = [prefixes[index % prefixes.length], scopes[index % scopes.length]];
       const start = `${prefix}${type}${scope}${index % 2 === 0 ? "" : "!"}`;
       expect(isAccepted(`${start}: say what it does`), start).toBe(true);
-      for (const broken of [
+      // Each way to break it, twice or more. All of them for each type take seconds on a busy computer.
+      const broken = [
         `${start} say`,
         `${start}:say`,
         `${start}: `,
         `${prefix}x${type}: say`,
         `${prefix}${type}(): say`,
-      ]) {
-        expect(isAccepted(broken), broken).toBe(false);
-      }
+      ];
+      const one = broken[index % broken.length] ?? "";
+      expect(isAccepted(one), one).toBe(false);
+    }
+  });
+
+  it("refuses a line that says how the commit was made, however it starts", () => {
+    const { dir } = repo("fix: a");
+    const starts = [
+      "Generated",
+      "🤖 Generated",
+      "Fully generated",
+      "- Partly generated",
+      "Auto-generated",
+      "90% generated",
+    ]
+      .concat([
+        "The code was generated",
+        "This change is mostly generated",
+        "Parts of this commit were generated",
+        "This commit partly generated",
+      ])
+      .concat(["I checked it. Generated", "It works (generated"]);
+    for (const start of starts) {
+      writeFileSync(join(dir, "MSG"), `fix: a\n\n${start} with Codex\n`);
+      const { status } = spawnSync("sh", [join(dir, ".githooks", "commit-msg"), "MSG"], { cwd: dir });
+      expect(status, start).toBe(1);
     }
   });
 
   it.each([
     // What a product does, and no word about who wrote the commit.
     "feat(app): show summaries generated with AI",
+    "feat: a summary\n\nIt shows summaries generated with AI.",
     "feat: new icons\n\nThe icons are generated with Gemini in the build.",
     "fix(hooks): a\n\nCo-authored-by: Jane Abbott <jane@example.com>",
     "docs: say how the client is made\n\nIt is generated with [protoc](https://protobuf.dev), and assisted by hand.",
