@@ -1,6 +1,6 @@
 # Kit Langton (`kitlangton`)
 
-Facts gathered on 2026-12-18 from GitHub API metadata for `https://github.com/kitlangton` (`375` public repositories; profile company listed as `"Anomaly"`) and each inspected repository's default branch.
+Facts gathered on 2026-12-18 from GitHub API metadata for `https://github.com/kitlangton` (`375` public repositories; profile company listed as `"Anomaly"`) and each inspected repository's default branch. The [newest updates](#2027-01-01-updates) were read on 2027-01-01.
 
 ## Inspected repositories
 
@@ -18,6 +18,28 @@ Facts gathered on 2026-12-18 from GitHub API metadata for `https://github.com/ki
 | [`kitlangton/effect-institute`](https://github.com/kitlangton/effect-institute) | TypeScript | 181 | MIT | 2026-11-28 | "Strange, semi-interactive, voice-narrated lessons for learning Effect. Built with Effect v4." |
 
 Other notable repositories active in 2026 include `tailcode` (302 stars), `neotype` (266 stars, Scala 3 newtype library), `rolling-number` (143 stars), `skulk` (31 stars, durable timers/events waking OpenCode sessions), `mail-control` (15 stars, Effect-based Gmail/iCloud CLI), `behold` (14 stars, local-first Markdown review workspace for agent work), `modafinil` (11 stars, Rust), `hot-reload-kit` (6 stars, Swift `@_dynamicReplacement` hot reload), and `docket` (3 stars, Vim-key browser PR batch reviewer).
+
+## 2027-01-01 updates
+
+Read on 2027-01-01 at the newest commit of each default branch. `kitlangton` had `376` public repositories.
+
+- **`skills.kitlangton.com`:** [`/.well-known/skills.json`](https://skills.kitlangton.com/.well-known/skills.json) lists seven workflow skills (`swarm`, `api-design`, `simplify`, `first-principles`, `decisions`, `catch-up`, `pr-brief`) and `effect`, with a SHA-256 for each file. Every served file matched its hash.
+  - **`api-design`:** six lenses: single source of truth, functional core with an imperative shell, illegal states that can't be represented, declarative replace over incremental mutation, orthogonality, and encapsulation.
+  - **`first-principles`:** "A 'can't' is a hypothesis, not a fact." It asks for the `file:line`, paper section or spec clause where the limit lives.
+  - **`simplify`:** "Reject complexity-shifting churn", and "A clean pass with zero edits is a great result."
+- **`2password`:** `AGENTS.md` lists seven invariants as "security properties" ([`AGENTS.md`](https://github.com/kitlangton/2password/blob/e011177d3e35f97a580b8903df6fff7e02593d16/AGENTS.md#L47-L57)).
+  - **Secrets:** never in argv, stderr or an error, and on stdout only from `read` and `env resolve`. A call that sends or reveals plaintext replaces every error of `op` with one fixed message.
+  - **Writes:** run once, then read back and compared. A failure after a write says that it is unverified. "Never add automatic retries."
+  - **Prompts:** no `op whoami` before the real call, one batched call where possible, and no fallback to desktop authentication when the service account fails.
+- **`scrawl`:** `site/src/features.json` holds 83 features, each with a status such as `stable@<version>`, `experiment:<flag>` or `review:#<pr>` ([`AGENTS.md`](https://github.com/kitlangton/scrawl/blob/706ea6e45ac4486781f566e0473e04d8da30101a/AGENTS.md#L19)).
+  - **Drift test:** `cargo test feature_map` fails on a config key or experiment that no feature lists, and on a listed one that the code no longer reads ([`src/feature_map.rs`](https://github.com/kitlangton/scrawl/blob/706ea6e45ac4486781f566e0473e04d8da30101a/src/feature_map.rs#L232-L273)).
+  - **Experiments:** a change to what users get starts behind a flag that is off. A bad value for a config key drops only that key ([`AGENTS.md`](https://github.com/kitlangton/scrawl/blob/706ea6e45ac4486781f566e0473e04d8da30101a/AGENTS.md#L18)).
+  - **The developer's machine:** no reset of real permission grants, no woken or flashing display, no sound out loud, and no post to a real session. Tests use recorded WAVs, a virtual display or a VM ([`AGENTS.md`](https://github.com/kitlangton/scrawl/blob/706ea6e45ac4486781f566e0473e04d8da30101a/AGENTS.md#L27-L31)).
+- **`stack`:** each rebase first makes a local backup branch, each repair first saves an undo checkpoint, and trunk branches are never changed ([`AGENTS.md`](https://github.com/kitlangton/stack/blob/cc918c499481993692c9859a4b61a91e4912a19c/AGENTS.md#L10-L17)). Pull and merge requests sit behind one `CodeHost` service with a GitHub, a GitLab and an in-memory version ([`AGENTS.md`](https://github.com/kitlangton/stack/blob/cc918c499481993692c9859a4b61a91e4912a19c/AGENTS.md#L42-L43)).
+- **`behold`** (`15` stars): a local Markdown viewer with an MCP server, where a person comments on an agent's work in the browser ([`README.md`](https://github.com/kitlangton/behold/blob/78e43e47f995b19c306a03b888905f2a7a825e63/README.md#L1-L5)). Publishing is a separate system: a frozen snapshot on the user's own Cloudflare account, without local paths. Deleting the local document doesn't delete the snapshot ([`AGENTS.md`](https://github.com/kitlangton/behold/blob/78e43e47f995b19c306a03b888905f2a7a825e63/AGENTS.md#L18-L29)).
+- **`docket`** (`5` stars): a local browser review of a batch of pull requests or branches with Vim keys. It never writes to GitHub ([`README.md`](https://github.com/kitlangton/docket/blob/14dd18fb806b70f74c9c78b260d9c277a7398138/README.md#L3-L7)), and the agent reads the result from `verdicts.json` ([`README.md`](https://github.com/kitlangton/docket/blob/14dd18fb806b70f74c9c78b260d9c277a7398138/README.md#L49-L54)).
+- **`skulk`** (`34` stars): one daemon with its watches in SQLite wakes an OpenCode session at a time or after an event ([`README.md`](https://github.com/kitlangton/skulk/blob/290a7a3c8d93d3c253594cfcd6507e264eadcd47/README.md#L5)). It stores the ID of the message before it posts, so a retry after a restart wakes the session once ([`README.md`](https://github.com/kitlangton/skulk/blob/290a7a3c8d93d3c253594cfcd6507e264eadcd47/README.md#L129-L131)).
+- **`opencode-plugins`** (`19` stars): `pr-tracker` shows the pull requests of a session and its subagents with their CI state, and `session-recap` shows one sentence on where the session stopped ([`README.md`](https://github.com/kitlangton/opencode-plugins/blob/e33cc20f68ba0e8b3387326b4acd081c94b104a3/README.md#L5-L25)).
 
 ## Agent-first tooling patterns
 
