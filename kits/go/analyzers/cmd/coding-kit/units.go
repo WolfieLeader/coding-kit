@@ -40,7 +40,7 @@ type pkg struct {
 	Imports    []string
 	ImportMap  map[string]string // the imports whose path in the code is another one
 
-	CompiledGoFiles, IgnoredGoFiles, IgnoredOtherFiles                                   []string
+	GoFiles, CompiledGoFiles, IgnoredGoFiles, IgnoredOtherFiles                          []string
 	CFiles, CXXFiles, MFiles, HFiles, FFiles, SFiles, SwigFiles, SwigCXXFiles, SysoFiles []string
 
 	Error      *struct{}
@@ -263,7 +263,15 @@ func (u *units) run(ctx context.Context, p *pkg) (result, error) {
 
 // find returns the result of a package from the cache, or else from the analyzers.
 func (u *units) find(ctx context.Context, p *pkg) (result, error) {
-	if p.ImportPath == "unsafe" || len(p.CompiledGoFiles) == 0 {
+	if p.ImportPath == "unsafe" {
+		return result{}, nil
+	}
+
+	if len(p.CompiledGoFiles) == 0 {
+		if len(p.GoFiles) > 0 {
+			return result{}, errNeedsSource
+		}
+
 		return result{}, nil
 	}
 

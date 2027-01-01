@@ -411,3 +411,18 @@ func TestUnitsWithoutCache(t *testing.T) {
 		t.Errorf("want Go's own message and no folder named off, got %v and %s", err, stderr)
 	}
 }
+
+// TestUnitsNeedsSourceWhenCompiledGoFilesEmpty falls back to x/tools when go list reports GoFiles without CompiledGoFiles.
+func TestUnitsNeedsSourceWhenCompiledGoFilesEmpty(t *testing.T) {
+	t.Parallel()
+
+	u := &units{}
+	p := &pkg{
+		ImportPath: "example.com/app/onlygo",
+		GoFiles:    []string{"a.go"},
+	}
+
+	if _, err := u.find(t.Context(), p); !errors.Is(err, errNeedsSource) {
+		t.Fatalf("want errNeedsSource when GoFiles is non-empty and CompiledGoFiles is empty, got %v", err)
+	}
+}
