@@ -25,7 +25,8 @@
 | Time and randomness | Pass in a `Clock` or an `Rng` | Tests run without waiting |
 | Test suites and parallel worktrees | `scripts/verify.ts` and `scripts/suite-lock.ts`; `planWorktreeGc` if you copied `scripts/local.ts` | Two suites on one machine fight over CPU, RAM, ports, databases and caches. The cleanup plan keeps worktrees that hold work |
 | What the product can do | One typed contract that the UI, the SDK, the CLI and `/mcp` all call | A second path drifts. An agent can run and check only what needs no screen |
-| Command-line tools | `--json` on stdout, progress on stderr, exit `0`, `1` (failed) or `2` (wrong usage) | An agent reads the answer without guessing. A tool that changes something only shows the change until it gets `--apply` |
+| Command-line tools | `--json` on stdout, progress on stderr, exit `0`, `1` (failed) or `2` (wrong usage) | An agent reads the answer without guessing. A tool that changes something only shows the change until it gets `--apply`, and first saves what an undo needs |
+| Flags and settings that a user can change | One list, and a test that compares it with the code both ways | A setting that isn't listed has no docs. One that the code stopped reading does nothing |
 
 ## How to work
 
@@ -35,7 +36,11 @@
 - **A check blocks you:** fix the cause, or fix the rule and say why. `verify` stops a weaker `tsconfig.json` and a longer list of suppressed violations, and shows the reviewer each deleted test and changed check.
 - **The same mistake again** (search `git log`): make it a check, with a bad case, a good one and a near miss. Watch it fail first.
 - **A rule of `coding-kit` is wrong:** its skill says how to report that, so every repository gets the fix.
-- **Local tests** use throwaway data and reach nothing in production. Run them without asking, and fix what your change broke.
+- **Local tests** use throwaway data and reach nothing in production. Run them without asking, and fix what your change broke. They play no sound, wake no screen, reset no permission of the system and post to no live session: use a recorded file or a virtual device.
+- **No real API key** is needed to build, test or start the app on your machine. Put a fake in place of the service, and read an optional key only when its call runs.
+- **A write that timed out may have worked.** Send it once, read the result back, and say `unverified` when you can't. Retry only a read, or a write with an idempotency key that the other side checks.
+- **A secret** reaches a process through stdin or its environment, and never as an argument, in output or in an error. When a tool that got one fails, print a fixed message in place of its stderr.
+- **A settings file that a person edits:** a bad value falls back to its default alone, and the app says so and starts. Before the next save, copy the original to `<file>.unreadable`.
 - **An API you aren't sure of:** read the installed version. It decides what runs.
 - **A fix that failed:** try another explanation when you have one that you can test. Stop before you repeat the same approach with no new evidence, and show what you tried, what you saw and what you suspect.
 - **The third review round:** the pull request still grows, or shows the same kind of edge case again? Stop patching. Make it simpler, replace the approach, or fix the code that owns the problem.

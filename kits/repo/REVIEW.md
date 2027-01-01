@@ -18,6 +18,9 @@ Then only the lines whose left side matches the diff. Each came from something t
 | The shape of stored data | Rows written by the last release still load | Example: the incident or pull request |
 | A query | It is limited to one customer | |
 | A refusal, error or count rule | Walk the screen through zero results, the toast, reload and recovery. Can someone retry and see the right count? | |
+| A write to another service, or a retry | A repeat does no harm because the other side checks a key. Without one it is sent once and read back, and a timeout says `unverified` | |
+| A secret that a process gets | It comes through stdin or the environment. No argument, log or error holds it, and the stderr of that process is replaced with a fixed message | |
+| A flag, a setting or its file | It is in the list that the test compares with the code. One bad value drops only that setting, and the next save doesn't erase the original | |
 | A content filter or parser | Run the same representative real inputs on the default branch and this diff. Compare side by side for good inputs newly rejected and bad inputs newly accepted. Keep private examples local. | |
 | A feature that is new or unproven | With its flag off nothing starts: the worker, the handler or the job reads it, and not only the UI | |
 | What a person or an agent can do | The UI, the SDK, the CLI and `/mcp` call one typed contract, and it runs without a screen: `--json`, or a fixture scene | |
