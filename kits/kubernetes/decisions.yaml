@@ -112,8 +112,8 @@ kube-linter-checks:
     state: on
     why: "An image with no tag or the latest tag changes under the same manifest; the Helm docs ask for \"a fixed tag or the SHA of the image\" (helm-www chart_best_practices/pods.md L20-22)."
   - name: liveness-port
-    state: on
-    why: "A liveness probe on a port the container does not declare is usually a wrong number, and the container is restarted forever; declaring the port is harmless when it is right."
+    state: off
+    why: "ports is documentation: a probe reaches a port that the container does not declare (kubernetes/website reference/kubernetes-api, Container.ports). Of 26 reports on public manifests, 24 were containers that declare none, and a wrong number already fails the first rollout."
   - name: minimum-three-replicas
     state: off
     why: "A replica count is a choice of capacity and cost; 60 of 303 repositories with a kube-linter configuration exclude it (atlases/kubernetes/repos.md)."
@@ -172,8 +172,8 @@ kube-linter-checks:
     state: off
     why: "It reports every secretKeyRef; reading configuration from environment variables is how most applications are written, and CIS 5.4.1 marks the advice as manual."
   - name: readiness-port
-    state: on
-    why: "A readiness probe on a port the container does not declare is usually a wrong number, and the pod never receives traffic; declaring the port is harmless when it is right."
+    state: off
+    why: "See liveness-port."
   - name: required-annotation-email
     state: off
     why: "An owner email annotation is one organization's convention."
@@ -202,8 +202,8 @@ kube-linter-checks:
     state: off
     why: "A container that serves SSH, such as a Git server or a bastion, exposes port 22 by design."
   - name: startup-port
-    state: on
-    why: "A startup probe on a port the container does not declare is usually a wrong number, and the container never starts; declaring the port is harmless when it is right."
+    state: off
+    why: "See liveness-port."
   - name: unsafe-proc-mount
     state: off
     why: "Pod Security procMount_restricted owns it."
@@ -300,6 +300,9 @@ kit:
   - name: service-readiness-probe
     state: on
     why: "A container that receives a Service's traffic and has no readiness probe gets requests before it listens, on every rollout; the Kubernetes docs: \"To start sending traffic to a Pod only when a probe succeeds, specify a readiness probe\" (probes.md L127-128)."
+  - name: autoscaled-replicas
+    state: on
+    why: "An object that an autoscaler scales and that sets spec.replicas goes back to that number on every apply, whatever the load: 40 pods become 2 in the middle of a deploy. The Kubernetes docs recommend to remove the field (concepts/workloads/autoscaling/horizontal-pod-autoscale, Migrating Deployments and StatefulSets), and kube-linter has no check for it. Of 33 Deployments with an autoscaler in the same public file, 25 set both."
   - name: service-account-token
     state: on
     why: "Kubernetes mounts a service account token in every pod unless the pod or its service account says otherwise (kubernetes/website@9ae9a38 concepts/security/service-accounts.md L150-156), and a pod that never calls the API holds a credential it does not need (CIS Benchmark 5.1.6). The check asks for the choice to be written, true or false, so its fix is right for both kinds of pod."

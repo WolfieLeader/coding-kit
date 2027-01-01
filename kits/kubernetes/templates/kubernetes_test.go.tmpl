@@ -18,6 +18,7 @@
 //	                          Polaris, Kubescape, Checkov or Trivy
 //	service-readiness-probe   a container a Service sends traffic to has no
 //	                          readinessProbe
+//	autoscaled-replicas       an object sets spec.replicas, and an autoscaler scales it
 //	service-account-token     neither the pod nor its ServiceAccount sets
 //	                          automountServiceAccountToken
 //	values-schema             a chart has no values.schema.json, or one that
@@ -620,6 +621,7 @@ func checkObjects(t *testing.T, objects []object, podSecurity map[string]policy.
 	}
 
 	serviceReadiness(t, objects, pods)
+	autoscaledReplicas(t, objects)
 	duplicates(t, objects)
 	accessChecks(t, objects)
 }
@@ -792,6 +794,33 @@ func serviceReadiness(t *testing.T, objects []object, pods []pod) {
 						"and has no readinessProbe: add one that succeeds once the container serves", c.Name, service.name(), port))
 				}
 			}
+		}
+	}
+}
+
+// autoscaledReplicas reports an object that sets its number of pods, and that an autoscaler scales too: each apply
+// sets the number in the file again.
+func autoscaledReplicas(t *testing.T, objects []object) {
+	t.Helper()
+
+	for _, scaler := range objects {
+		isKEDA := scaler.group() == "keda.sh" && scaler.kind() == "ScaledObject"
+		if !isKEDA && (scaler.group() != "autoscaling" || scaler.kind() != "HorizontalPodAutoscaler") {
+			continue
+		}
+
+		target := lookup(scaler.data, "spec", "scaleTargetRef")
+		// KEDA scales a Deployment when it names no kind.
+		kind := cmp.Or(str(target, "kind"), "Deployment")
+
+		for _, o := range objects {
+			replicas := lookup(o.data, "spec", "replicas")
+			if replicas == nil || o.kind() != kind || o.name() != str(target, "name") || o.namespace() != scaler.namespace() {
+				continue
+			}
+
+			report(t, o.at(), "autoscaled-replicas", fmt.Sprintf("%s %s scales it, and each apply sets it back to replicas: %v, whatever the load: "+
+				"remove replicas, and on a live one first from kubectl apply edit-last-applied, or the next apply starts from 1 pod", scaler.kind(), scaler.name(), replicas))
 		}
 	}
 }
