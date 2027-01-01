@@ -1,0 +1,15 @@
+false	bitwarden/server/src/Infrastructure.Dapper/AdminConsole/Repositories/OrganizationUserRepository.cs:755:30	The name of a stored procedure, built from two values of the class itself
+false	bitwarden/server/src/Infrastructure.Dapper/Dirt/Repositories/EventRepository.cs:205:33	The name of a stored procedure, built from two values of the class itself
+false	bitwarden/server/src/Infrastructure.Dapper/Vault/Repositories/CipherRepository.cs:100:42	The name of a stored procedure, built from two values of the class itself
+false	btcpayserver/btcpayserver/BTCPayServer.Data/ApplicationDbContextExtensions.Users.cs:37:8	The two callers, in the same file, pass a constant query
+false	btcpayserver/btcpayserver/BTCPayServer.Tests/DatabaseTester.cs:74:19	The test creates its own database, by a name that the test made
+false	btcpayserver/btcpayserver/BTCPayServer.Tests/DatabaseTests.cs:114:39	The test fills its own values into its own query
+false	btcpayserver/btcpayserver/BTCPayServer/HostedServices/DbPeriodicTask.cs:52:23	The program registers each script at its start, and no request names one
+false	btcpayserver/btcpayserver/BTCPayServer/Plugins/Monetization/MonetizationHostedService.cs:259:30	One of two constant queries
+false	btcpayserver/btcpayserver/BTCPayServer/Security/RouteStoreResolver.cs:42:29	The program registers each query at its start, and sends the ID beside it
+false	btcpayserver/btcpayserver/BTCPayServer/Services/Reporting/OnChainWalletReportProvider.cs:79:27	A function picks one of two constant lists of columns
+false	btcpayserver/btcpayserver/BTCPayServer/Services/Stores/StoreRepository.Invitation.cs:226:22	The list holds constant conditions, and the values go beside the text
+false	btcpayserver/btcpayserver/BTCPayServer/Services/Wallets/BTCPayWallet.cs:241:27	A function picks one of two constant lists of columns
+false	dotnetcore/CAP/test/DotNetCore.CAP.MySql.Test/DatabaseTestHost.cs:48:17	The test creates its own database, by a name that the test made
+false	dotnetcore/CAP/test/DotNetCore.CAP.MySql.Test/MySqlStorageTest.cs:25:30	The test asks for its own database, by a name that the test made
+false	dotnetcore/CAP/test/DotNetCore.CAP.MySql.Test/MySqlStorageTest.cs:39:30	The test asks for its own database, by a name that the test made

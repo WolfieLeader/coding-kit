@@ -1,0 +1,14 @@
+false	expo/expo/packages/@expo/dom-webview/android/src/main/java/expo/modules/webview/DomWebView.kt:158:12	A JavascriptInterface method, which WebView calls on a thread of its own
+false	home-assistant/android/app/src/full/kotlin/io/homeassistant/companion/android/onboarding/WearOnboardingListener.kt:31:61	A helper of onMessageReceived, which Android calls on a background thread
+real	home-assistant/android/app/src/main/kotlin/io/homeassistant/companion/android/qs/TileExtensions.kt:106:9	Removing a tile waits for the storage on the main thread
+real	home-assistant/android/app/src/main/kotlin/io/homeassistant/companion/android/settings/sensor/SensorDetailViewModel.kt:116:41	The view model reads the sensor list on the main thread while it is created
+real	home-assistant/android/app/src/main/kotlin/io/homeassistant/companion/android/settings/sensor/SensorDetailViewModel.kt:124:51	The view model asks each sensor manager on the main thread while it is created
+real	home-assistant/android/app/src/main/kotlin/io/homeassistant/companion/android/share/ShareActivity.kt:41:9	Sharing waits for the server on the main thread
+real	home-assistant/android/wear/src/main/kotlin/io/homeassistant/companion/android/tiles/CameraTile.kt:154:78	A tile callback runs on the main looper, and waits here
+real	home-assistant/android/wear/src/main/kotlin/io/homeassistant/companion/android/tiles/CameraTile.kt:162:84	A tile callback runs on the main looper, and waits here
+real	home-assistant/android/wear/src/main/kotlin/io/homeassistant/companion/android/tiles/ShortcutsTile.kt:150:84	A tile callback runs on the main looper, and waits here
+real	home-assistant/android/wear/src/main/kotlin/io/homeassistant/companion/android/tiles/ShortcutsTile.kt:171:90	A tile callback runs on the main looper, and waits here
+real	home-assistant/android/wear/src/main/kotlin/io/homeassistant/companion/android/tiles/TemplateTile.kt:100:84	A tile callback runs on the main looper, and waits here
+real	home-assistant/android/wear/src/main/kotlin/io/homeassistant/companion/android/tiles/TemplateTile.kt:121:90	A tile callback runs on the main looper, and waits here
+real	home-assistant/android/wear/src/main/kotlin/io/homeassistant/companion/android/tiles/ThermostatTile.kt:262:78	A tile callback runs on the main looper, and waits here
+real	home-assistant/android/wear/src/main/kotlin/io/homeassistant/companion/android/tiles/ThermostatTile.kt:270:84	A tile callback runs on the main looper, and waits here

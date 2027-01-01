@@ -1,0 +1,341 @@
+false	actions/runner/src/Test/L0/HostContextL0.cs:216:23	The wait shows that the task does not run, and nothing can signal that
+real	actions/runner/src/Test/L0/HostContextL0.cs:289:23	A second for a pause of 500 ms; the test can poll the property
+false	actions/runner/src/Test/L0/Listener/RunnerL0.cs:1016:39	The fake server answers an empty queue slowly, as the real one does
+false	actions/runner/src/Test/L0/Listener/RunnerL0.cs:1112:39	The fake server answers an empty queue slowly, as the real one does
+false	actions/runner/src/Test/L0/Listener/RunnerL0.cs:120:39	The fake server answers an empty queue slowly, as the real one does
+false	actions/runner/src/Test/L0/Listener/RunnerL0.cs:1221:39	The fake server answers an empty queue slowly, as the real one does
+false	actions/runner/src/Test/L0/Listener/RunnerL0.cs:159:56	The limit beside the work in Task.WhenAny
+false	actions/runner/src/Test/L0/Listener/RunnerL0.cs:389:39	The fake server answers an empty queue slowly, as the real one does
+false	actions/runner/src/Test/L0/Listener/RunnerL0.cs:493:39	The fake server answers an empty queue slowly, as the real one does
+false	actions/runner/src/Test/L0/Listener/RunnerL0.cs:592:39	The fake server answers an empty queue slowly, as the real one does
+false	actions/runner/src/Test/L0/Listener/RunnerL0.cs:713:35	The fake server answers an empty queue slowly, as the real one does
+real	actions/runner/src/Test/L0/Listener/RunnerL0.cs:724:35	A second against a pause of a second: on a slow machine the order changes
+false	actions/runner/src/Test/L0/Listener/RunnerL0.cs:816:39	The fake server answers an empty queue slowly, as the real one does
+false	actions/runner/src/Test/L0/Listener/RunnerL0.cs:917:39	The fake server answers an empty queue slowly, as the real one does
+real	actions/runner/src/Test/L0/ProcessInvokerL0.cs:270:23	A fixed wait and the hope that the process reads by then; its output can be polled
+real	actions/runner/src/Test/L0/ProcessInvokerL0.cs:329:23	A fixed wait and the hope that the process reads by then; its output can be polled
+real	actions/runner/src/Test/L0/ProcessInvokerL0.cs:332:23	A fixed wait and the hope that the process reads by then; its output can be polled
+real	actions/runner/src/Test/L0/ProcessInvokerL0.cs:379:23	A fixed wait and the hope that the process reads by then; its output can be polled
+real	actions/runner/src/Test/L0/ProcessInvokerL0.cs:382:23	A fixed wait and the hope that the process reads by then; its output can be polled
+false	actions/runner/src/Test/L0/Worker/BackgroundStepsL0.cs:124:27	The slow step that the test is about
+false	actions/runner/src/Test/L0/Worker/BackgroundStepsL0.cs:176:27	The slow step that the test is about
+false	actions/runner/src/Test/L0/Worker/BackgroundStepsL0.cs:300:27	The slow step that the test is about
+false	actions/runner/src/Test/L0/Worker/BackgroundStepsL0.cs:314:27	The slow step that the test is about
+real	actions/runner/src/Test/L0/Worker/DapDebuggerL0.cs:690:23	50 ms and the hope that the step waits by then; the state can be polled
+real	actions/runner/src/Test/L0/Worker/DapDebuggerL0.cs:769:23	50 ms and the hope that the step waits by then; the state can be polled
+real	actions/runner/src/Test/L0/Worker/DapDebuggerL0.cs:940:23	50 ms and the hope that the step waits by then; the state can be polled
+false	actions/runner/src/Test/L0/Worker/DapDebuggerL0.cs:977:23	The wait shows that the step stays paused, and nothing can signal that
+false	actions/runner/src/Test/L0/Worker/WorkerL0.cs:117:31	An endless wait that the code under test has to end
+false	actions/runner/src/Test/L0/Worker/WorkerL0.cs:171:31	An endless wait that the code under test has to end
+false	bitwarden/server/bitwarden_license/test/SSO.Test/Utilities/Saml2Rsa15DeprecationNotifierTests.cs:131:15	The wait shows that no second mail is sent, and nothing can signal that
+false	bitwarden/server/bitwarden_license/test/SSO.Test/Utilities/Saml2Rsa15DeprecationNotifierTests.cs:45:19	The pause between two tries of a poll with a limit
+false	bitwarden/server/test/Billing.Test/Jobs/ProviderOrganizationDisableJobTests.cs:190:24	Slow work of a fake, so that the calls overlap
+false	bitwarden/server/test/Billing.Test/Jobs/SendInvoicePriceMigrationJobTests.cs:615:24	Slow work of a fake, so that the calls overlap
+false	bitwarden/server/test/Libraries/MailDelivery.Test/SmtpOAuth/OAuthHandlerTests.cs:67:19	Slow work of a fake, so that the calls overlap
+real	btcpayserver/btcpayserver/BTCPayServer.Tests/AltcoinTests/AltcoinTests.cs:733:23	100 ms and the hope that the stock is counted by then; the failed order can be polled
+real	btcpayserver/btcpayserver/BTCPayServer.Tests/CheckoutUITests.cs:155:19	A fixed wait for a page; the locator waits by itself
+real	btcpayserver/btcpayserver/BTCPayServer.Tests/CheckoutUITests.cs:196:19	A fixed wait for a page; the locator waits by itself
+real	btcpayserver/btcpayserver/BTCPayServer.Tests/FastTests.cs:1843:13	More than a second until a rate is old; the provider could take a clock
+real	btcpayserver/btcpayserver/BTCPayServer.Tests/FastTests.cs:1850:13	More than a second until a rate is old; the provider could take a clock
+real	btcpayserver/btcpayserver/BTCPayServer.Tests/LightningTests.cs:760:15	A second and the hope that the listener runs by then
+false	btcpayserver/btcpayserver/BTCPayServer.Tests/LightningTests.cs:801:19	The pause between two tries of a poll
+real	btcpayserver/btcpayserver/BTCPayServer.Tests/PSBTTests.cs:128:19	A second and the hope that the coins arrive by then
+real	btcpayserver/btcpayserver/BTCPayServer.Tests/PlaywrightTests.cs:1296:23	500 ms and the hope that the rates are there; the row can be polled
+false	btcpayserver/btcpayserver/BTCPayServer.Tests/UnitTest1.cs:435:21	The pause between two tries of a poll, which ends when the scan is over
+false	btcpayserver/btcpayserver/BTCPayServer.Tests/UnitTest1.cs:709:17	A server of another program gives the time, and two payments need different seconds
+real	btcpayserver/btcpayserver/BTCPayServer.Tests/WalletTests.cs:227:19	A fixed wait for a page; the locator waits by itself
+real	btcpayserver/btcpayserver/BTCPayServer.Tests/WalletTests.cs:230:19	A fixed wait for a page; the locator waits by itself
+real	btcpayserver/btcpayserver/BTCPayServer.Tests/WalletTests.cs:233:19	A fixed wait for a page; the locator waits by itself
+real	btcpayserver/btcpayserver/BTCPayServer.Tests/WalletTests.cs:253:15	A fixed wait for a page; the locator waits by itself
+real	btcpayserver/btcpayserver/BTCPayServer.Tests/WalletTests.cs:259:15	A fixed wait for a page; the locator waits by itself
+real	btcpayserver/btcpayserver/BTCPayServer.Tests/WalletTests.cs:269:15	A fixed wait for a page; the locator waits by itself
+real	btcpayserver/btcpayserver/BTCPayServer.Tests/WebhooksTests.cs:207:15	A fixed wait for a delivery that the test can poll
+real	btcpayserver/btcpayserver/BTCPayServer.Tests/WebhooksTests.cs:294:19	A fixed wait for a delivery that the test can poll
+real	btcpayserver/btcpayserver/BTCPayServer.Tests/WebhooksTests.cs:317:19	A fixed wait for a delivery that the test can poll
+real	dotnetcore/CAP/test/DotNetCore.CAP.Test/DispatcherTests.cs:119:15	A fixed wait before the check; polling the count is faster and sure
+real	dotnetcore/CAP/test/DotNetCore.CAP.Test/DispatcherTests.cs:158:15	A fixed wait before the check; polling the count is faster and sure
+real	dotnetcore/CAP/test/DotNetCore.CAP.Test/DispatcherTests.cs:190:15	A fixed wait before the check; polling the count is faster and sure
+real	dotnetcore/CAP/test/DotNetCore.CAP.Test/DispatcherTests.cs:229:15	A fixed wait before the check; polling the count is faster and sure
+real	duplicati/duplicati/Duplicati/UnitTest/AbortedBackupTests.cs:167:23	A fixed wait and the hope that the work got far enough; its state can be polled
+false	duplicati/duplicati/Duplicati/UnitTest/AbortedBackupTests.cs:184:27	The pause between two tries of a poll
+false	duplicati/duplicati/Duplicati/UnitTest/AbortedBackupTests.cs:259:27	The pause between two tries of a poll
+real	duplicati/duplicati/Duplicati/UnitTest/AbortedBackupTests.cs:294:19	A fixed wait and the hope that the work got far enough; its state can be polled
+real	duplicati/duplicati/Duplicati/UnitTest/AbortedSourceEnumerationTests.cs:170:19	A fixed wait and the hope that the work got far enough; its state can be polled
+false	duplicati/duplicati/Duplicati/UnitTest/AbortedSourceEnumerationTests.cs:181:19	The wait shows that nothing happens, and nothing can signal that
+false	duplicati/duplicati/Duplicati/UnitTest/AbortedSourceEnumerationTests.cs:249:23	The wait shows that nothing happens, and nothing can signal that
+real	duplicati/duplicati/Duplicati/UnitTest/AbortedSourceMetadataTests.cs:215:15	A fixed wait and the hope that the work got far enough; its state can be polled
+real	duplicati/duplicati/Duplicati/UnitTest/AbortedSourceOpenTests.cs:175:19	A fixed wait and the hope that the work got far enough; its state can be polled
+false	duplicati/duplicati/Duplicati/UnitTest/ApfsSnapshotPacerTests.cs:114:17	Slow work of a fake, so that the calls could overlap
+false	duplicati/duplicati/Duplicati/UnitTest/AsyncWithTimeoutAbortTests.cs:60:84	An endless wait that the code under test has to end
+false	duplicati/duplicati/Duplicati/UnitTest/AsyncWithTimeoutAbortTests.cs:75:98	An endless wait that the code under test has to end
+false	duplicati/duplicati/Duplicati/UnitTest/AutoInstallUpdateTests.cs:224:19	The pause between two tries of a poll
+real	duplicati/duplicati/Duplicati/UnitTest/BackendProgressUpdaterTests.cs:63:17	Waits for a new second of the clock that the product reads; a TimeProvider needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/BackendSourceProviderTests.cs:602:15	Waits out a timeout of the product twice; a TimeProvider needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/BackendSourceProviderTests.cs:624:15	Waits out a timeout of the product twice; a TimeProvider needs no wait
+false	duplicati/duplicati/Duplicati/UnitTest/BackendSourceProviderTests.cs:755:29	Slow work of a fake
+real	duplicati/duplicati/Duplicati/UnitTest/BorderTests.cs:300:19	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/ChangeTrackingServiceTests.cs:222:15	Waits out the grace period of the product; a TimeProvider needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/ChangeTrackingServiceTests.cs:246:15	Waits out the grace period of the product; a TimeProvider needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/ChangeTrackingServiceTests.cs:265:15	Waits out the grace period of the product; a TimeProvider needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/ChangeTrackingServiceTests.cs:296:15	Waits out the grace period of the product; a TimeProvider needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/ChangeTrackingServiceTests.cs:317:15	Waits out the grace period of the product; a TimeProvider needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/ChangeTrackingServiceTests.cs:324:15	Waits out the grace period of the product; a TimeProvider needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/ChangeTrackingServiceTests.cs:368:15	Waits out the grace period of the product; a TimeProvider needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/ChangeTrackingServiceTests.cs:538:15	Waits out the grace period of the product; a TimeProvider needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/ChangeTrackingServiceTests.cs:690:15	Waits out the grace period of the product; a TimeProvider needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/ChangeTrackingServiceTests.cs:717:15	Waits out the grace period of the product; a TimeProvider needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/ChangeTrackingServiceTests.cs:765:15	Waits out the grace period of the product; a TimeProvider needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/ChangeTrackingServiceTests.cs:908:15	A fixed wait and the hope that the events arrived; the list can be polled
+real	duplicati/duplicati/Duplicati/UnitTest/ChangeTrackingSourceProviderTests.cs:630:31	Half a second and the hope that the backup is half done
+real	duplicati/duplicati/Duplicati/UnitTest/ChangedFilesWarningTests.cs:111:15	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/ChangedFilesWarningTests.cs:67:15	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+false	duplicati/duplicati/Duplicati/UnitTest/CommandLineBackendTests.cs:283:15	The wait shows that no file appears, and nothing can signal that
+false	duplicati/duplicati/Duplicati/UnitTest/CommandLineOperationsTests.cs:133:27	The pause before a download from the network is tried again
+real	duplicati/duplicati/Duplicati/UnitTest/CommandLinePeriodicOutputTests.cs:86:9	100 ms and the hope that the thread runs by then
+real	duplicati/duplicati/Duplicati/UnitTest/CommandlineVersionPinningTests.cs:94:23	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/CompactDisruptionTests.cs:65:17	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/CompareSourceTests.cs:147:15	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/DanglingSymlinkBackupTests.cs:56:15	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/DanglingSymlinkBackupTests.cs:62:15	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/DatabaseLockTrackerTests.cs:195:19	50 ms and the hope that the other task waits for the lock by then
+real	duplicati/duplicati/Duplicati/UnitTest/DeleteVersionCountTests.cs:53:19	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/DirectListHandlerTests.cs:179:19	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/DirectListHandlerTests.cs:408:27	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/DirectListHandlerTests.cs:539:27	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/DirectRestoreTests.cs:209:19	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/DirectRestoreTests.cs:237:19	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+false	duplicati/duplicati/Duplicati/UnitTest/DirectRestoreTests.cs:390:21	The pause of a restore that the test is about
+real	duplicati/duplicati/Duplicati/UnitTest/DiskImage/Fat32/Fat32ChangeDetectionTests.cs:209:15	50 ms so that two times differ; the image is made by the test, which can set its time
+false	duplicati/duplicati/Duplicati/UnitTest/DiskImage/UnitTests/NbdExportTests.cs:405:15	The wait shows that an idle client stays connected, and nothing can signal that
+false	duplicati/duplicati/Duplicati/UnitTest/DiskImage/UnitTests/NbdExportTests.cs:427:19	The pause between two tries of a poll
+real	duplicati/duplicati/Duplicati/UnitTest/DiskImage/UnitTests/RawDiskDisposeWhileReadingTests.cs:57:15	200 ms and the hope that the readers are reading by then
+false	duplicati/duplicati/Duplicati/UnitTest/DiskImage/UnitTests/VssDiskWrapperTests.cs:191:87	Slow work of a fake, so that the calls overlap
+false	duplicati/duplicati/Duplicati/UnitTest/DiskImage/UnitTests/VssDiskWrapperTests.cs:407:19	The wait shows that the second task does not end, and nothing can signal that
+real	duplicati/duplicati/Duplicati/UnitTest/DisruptionTests.cs:1049:29	A fixed wait and the hope that the other threads got further
+real	duplicati/duplicati/Duplicati/UnitTest/DisruptionTests.cs:1073:13	Waits for a later time of the next backup, up to a minute; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/DisruptionTests.cs:124:13	Waits for a later time of the next backup, up to a minute; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/DisruptionTests.cs:1250:17	Waits for a later time of the next backup, up to a minute; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/DisruptionTests.cs:244:13	Waits for a later time of the next backup, up to a minute; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/DisruptionTests.cs:475:13	Waits for a later time of the next backup, up to a minute; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/DisruptionTests.cs:539:13	Waits for a later time of the next backup, up to a minute; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/DisruptionTests.cs:73:25	A fixed wait and the hope that the other threads got further
+real	duplicati/duplicati/Duplicati/UnitTest/DisruptionTests.cs:946:29	A fixed wait and the hope that the other threads got further
+real	duplicati/duplicati/Duplicati/UnitTest/DisruptionTests.cs:970:13	Waits for a later time of the next backup, up to a minute; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/DlistFilesetTimeTests.cs:141:9	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/DlistFilesetTimeTests.cs:184:9	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/DryRunTests.cs:133:23	Two seconds and the hope that the backup is half done
+real	duplicati/duplicati/Duplicati/UnitTest/DryRunTests.cs:210:19	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/DryRunTests.cs:283:19	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/DryRunTests.cs:294:19	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+-	duplicati/duplicati/Duplicati/UnitTest/EncryptionDowngradeTests.cs:161:15
+-	duplicati/duplicati/Duplicati/UnitTest/EncryptionDowngradeTests.cs:331:15
+-	duplicati/duplicati/Duplicati/UnitTest/FilterTest.cs:119:13
+-	duplicati/duplicati/Duplicati/UnitTest/FilterTest.cs:144:13
+-	duplicati/duplicati/Duplicati/UnitTest/FilterTest.cs:169:13
+-	duplicati/duplicati/Duplicati/UnitTest/FilterTest.cs:94:13
+-	duplicati/duplicati/Duplicati/UnitTest/Issue1570.cs:128:19
+-	duplicati/duplicati/Duplicati/UnitTest/Issue2287.cs:65:13
+-	duplicati/duplicati/Duplicati/UnitTest/Issue4312.cs:107:13
+-	duplicati/duplicati/Duplicati/UnitTest/Issue4312.cs:55:19
+-	duplicati/duplicati/Duplicati/UnitTest/Issue4312.cs:66:19
+-	duplicati/duplicati/Duplicati/UnitTest/Issue4693.cs:116:13
+-	duplicati/duplicati/Duplicati/UnitTest/Issue4693.cs:123:13
+-	duplicati/duplicati/Duplicati/UnitTest/Issue4693.cs:172:13
+-	duplicati/duplicati/Duplicati/UnitTest/Issue4693.cs:193:13
+-	duplicati/duplicati/Duplicati/UnitTest/Issue4693.cs:59:13
+-	duplicati/duplicati/Duplicati/UnitTest/Issue4693.cs:71:13
+-	duplicati/duplicati/Duplicati/UnitTest/Issue4693.cs:79:13
+-	duplicati/duplicati/Duplicati/UnitTest/Issue5196.cs:57:13
+-	duplicati/duplicati/Duplicati/UnitTest/Issue6127.cs:52:17
+-	duplicati/duplicati/Duplicati/UnitTest/Issue6127.cs:56:13
+-	duplicati/duplicati/Duplicati/UnitTest/Issue6366.cs:159:17
+-	duplicati/duplicati/Duplicati/UnitTest/Issue6820.cs:217:19
+-	duplicati/duplicati/Duplicati/UnitTest/IssueTests.cs:104:13
+-	duplicati/duplicati/Duplicati/UnitTest/IssueTests.cs:120:17
+-	duplicati/duplicati/Duplicati/UnitTest/IssueTests.cs:482:19
+-	duplicati/duplicati/Duplicati/UnitTest/IssueTests.cs:74:13
+-	duplicati/duplicati/Duplicati/UnitTest/IssueTests.cs:879:17
+-	duplicati/duplicati/Duplicati/UnitTest/IssueTests.cs:901:25
+-	duplicati/duplicati/Duplicati/UnitTest/IssueTests.cs:909:17
+-	duplicati/duplicati/Duplicati/UnitTest/ListFileSizesTests.cs:54:19
+-	duplicati/duplicati/Duplicati/UnitTest/ListSizesFollowVersionsTests.cs:55:19
+-	duplicati/duplicati/Duplicati/UnitTest/ListSizesFollowVersionsTests.cs:61:19
+-	duplicati/duplicati/Duplicati/UnitTest/LockingDeleteAndCompactTests.cs:301:19
+-	duplicati/duplicati/Duplicati/UnitTest/LockingDeleteAndCompactTests.cs:90:17
+-	duplicati/duplicati/Duplicati/UnitTest/LoginAttemptThrottleTests.cs:123:15
+-	duplicati/duplicati/Duplicati/UnitTest/LoginAttemptThrottleTests.cs:141:13
+false	duplicati/duplicati/Duplicati/UnitTest/McpBridgeTests.cs:336:19	An endless wait that the code under test has to end
+-	duplicati/duplicati/Duplicati/UnitTest/McpBridgeTests.cs:346:15
+false	duplicati/duplicati/Duplicati/UnitTest/McpBridgeTests.cs:382:19	An endless wait that the code under test has to end
+-	duplicati/duplicati/Duplicati/UnitTest/Office365MailboxGateTests.cs:191:15
+-	duplicati/duplicati/Duplicati/UnitTest/Office365MailboxGateTests.cs:205:15
+-	duplicati/duplicati/Duplicati/UnitTest/OpenUrlWithSecretTests.cs:60:13
+-	duplicati/duplicati/Duplicati/UnitTest/ProblematicPathTests.cs:154:13
+-	duplicati/duplicati/Duplicati/UnitTest/ProgressUpdatesStopTests.cs:111:44
+-	duplicati/duplicati/Duplicati/UnitTest/ProgressUpdatesStopTests.cs:125:15
+-	duplicati/duplicati/Duplicati/UnitTest/PurgeInterruptedTests.cs:92:15
+-	duplicati/duplicati/Duplicati/UnitTest/PurgeReplacementMetadataOrderTests.cs:128:15
+-	duplicati/duplicati/Duplicati/UnitTest/PurgeReplacementMetadataOrderTests.cs:131:15
+-	duplicati/duplicati/Duplicati/UnitTest/PurgeTesting.cs:145:17
+-	duplicati/duplicati/Duplicati/UnitTest/PurgeTesting.cs:220:23
+-	duplicati/duplicati/Duplicati/UnitTest/PurgeTesting.cs:294:13
+-	duplicati/duplicati/Duplicati/UnitTest/PurgeTesting.cs:303:13
+-	duplicati/duplicati/Duplicati/UnitTest/PurgeTesting.cs:374:17
+-	duplicati/duplicati/Duplicati/UnitTest/PurgeTesting.cs:61:13
+-	duplicati/duplicati/Duplicati/UnitTest/PurgeTesting.cs:70:13
+-	duplicati/duplicati/Duplicati/UnitTest/PurgeTesting.cs:79:13
+-	duplicati/duplicati/Duplicati/UnitTest/QueueConcurrencyTests.cs:150:15
+-	duplicati/duplicati/Duplicati/UnitTest/QueueConcurrencyTests.cs:171:15
+-	duplicati/duplicati/Duplicati/UnitTest/QueueConcurrencyTests.cs:213:15
+-	duplicati/duplicati/Duplicati/UnitTest/QueueConcurrencyTests.cs:219:15
+-	duplicati/duplicati/Duplicati/UnitTest/QueueConcurrencyTests.cs:262:15
+-	duplicati/duplicati/Duplicati/UnitTest/QueueConcurrencyTests.cs:323:15
+-	duplicati/duplicati/Duplicati/UnitTest/RecoveryToolParityFilesTests.cs:67:27
+-	duplicati/duplicati/Duplicati/UnitTest/RecreateContinueTests.cs:98:23
+-	duplicati/duplicati/Duplicati/UnitTest/RecreateStoppedTests.cs:50:15
+-	duplicati/duplicati/Duplicati/UnitTest/RecreateWithParityFilesTests.cs:94:27
+-	duplicati/duplicati/Duplicati/UnitTest/RemoteControlReconnectDelayTests.cs:188:19
+-	duplicati/duplicati/Duplicati/UnitTest/RemoteControlReconnectDelayTests.cs:207:19
+-	duplicati/duplicati/Duplicati/UnitTest/RemoteSynchronizationHandlerTests.cs:1419:23
+-	duplicati/duplicati/Duplicati/UnitTest/RenameAfterErrorTests.cs:148:9
+-	duplicati/duplicati/Duplicati/UnitTest/RenameAfterErrorTests.cs:319:9
+-	duplicati/duplicati/Duplicati/UnitTest/RenamePlaceholderFilesetTests.cs:54:9
+-	duplicati/duplicati/Duplicati/UnitTest/RepairDlistNameTests.cs:135:9
+-	duplicati/duplicati/Duplicati/UnitTest/RepairDlistNameTests.cs:154:9
+-	duplicati/duplicati/Duplicati/UnitTest/RepairDlistNameTests.cs:189:9
+-	duplicati/duplicati/Duplicati/UnitTest/RepairDlistOrderTests.cs:147:9
+-	duplicati/duplicati/Duplicati/UnitTest/RepairFilesetTimestampTests.cs:111:9
+-	duplicati/duplicati/Duplicati/UnitTest/RepairFilesetTimestampTests.cs:143:9
+-	duplicati/duplicati/Duplicati/UnitTest/RepairFilesetTimestampTests.cs:83:9
+-	duplicati/duplicati/Duplicati/UnitTest/RepairHandlerTests.cs:368:13
+-	duplicati/duplicati/Duplicati/UnitTest/RepairHandlerTests.cs:387:13
+-	duplicati/duplicati/Duplicati/UnitTest/RepairHandlerTests.cs:548:13
+-	duplicati/duplicati/Duplicati/UnitTest/RepairHandlerTests.cs:600:13
+-	duplicati/duplicati/Duplicati/UnitTest/RepairHandlerTests.cs:749:13
+-	duplicati/duplicati/Duplicati/UnitTest/RepairOutdatedDatabaseTests.cs:54:15
+-	duplicati/duplicati/Duplicati/UnitTest/RepairOutdatedDatabaseTests.cs:87:15
+-	duplicati/duplicati/Duplicati/UnitTest/RestoreAllFilesTests.cs:291:23
+-	duplicati/duplicati/Duplicati/UnitTest/RestoreAllFilesTests.cs:341:19
+-	duplicati/duplicati/Duplicati/UnitTest/RestoreAllFilesTests.cs:404:19
+-	duplicati/duplicati/Duplicati/UnitTest/RestoreAllFilesTests.cs:450:19
+-	duplicati/duplicati/Duplicati/UnitTest/RestoreAllFilesTests.cs:65:19
+-	duplicati/duplicati/Duplicati/UnitTest/RestoreAllFilesTests.cs:72:19
+-	duplicati/duplicati/Duplicati/UnitTest/RestoreHandlerTests.cs:1024:17
+-	duplicati/duplicati/Duplicati/UnitTest/RestoreHandlerTests.cs:717:17
+-	duplicati/duplicati/Duplicati/UnitTest/RestoreHandlerTests.cs:873:17
+-	duplicati/duplicati/Duplicati/UnitTest/RestoreMixedCompressionTests.cs:48:19
+-	duplicati/duplicati/Duplicati/UnitTest/RestorePathLinkTests.cs:232:15
+-	duplicati/duplicati/Duplicati/UnitTest/RestoreTestHandlerTests.cs:799:19
+-	duplicati/duplicati/Duplicati/UnitTest/RestoreVersionSearchTests.cs:74:23
+false	duplicati/duplicati/Duplicati/UnitTest/SQLiteTests.cs:134:71	The slow query that the test is about
+false	duplicati/duplicati/Duplicati/UnitTest/SQLiteTests.cs:220:27	The slow query that the test is about
+real	duplicati/duplicati/Duplicati/UnitTest/SVNCheckoutsTest.cs:204:29	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+false	duplicati/duplicati/Duplicati/UnitTest/ScheduleTagLookupTests.cs:168:17	The pause between two tries of a poll
+false	duplicati/duplicati/Duplicati/UnitTest/ScheduleTagLookupTests.cs:215:17	The pause between two tries of a poll
+false	duplicati/duplicati/Duplicati/UnitTest/SchedulerBatteryTests.cs:203:17	The pause between two tries of a poll
+false	duplicati/duplicati/Duplicati/UnitTest/SchedulerNotifyBeforeRunTests.cs:175:17	The wait shows that no run starts, and nothing can signal that
+false	duplicati/duplicati/Duplicati/UnitTest/SchedulerTagGroupTests.cs:164:13	The pause between two tries of a poll
+false	duplicati/duplicati/Duplicati/UnitTest/SecretProviderSetSecretTests.cs:512:23	Slow work of a fake
+false	duplicati/duplicati/Duplicati/UnitTest/ServerApiIntegrationTests.ConnectionStringUpdateBackups.cs:139:27	The pause between two tries of a poll
+real	duplicati/duplicati/Duplicati/UnitTest/ServerApiIntegrationTests.Mcp.cs:528:23	Waits until a token is too old; a TimeProvider needs no wait
+false	duplicati/duplicati/Duplicati/UnitTest/ServerApiIntegrationTests.RunWhenDestinationConnected.cs:61:23	The wait shows that no run starts, and nothing can signal that
+false	duplicati/duplicati/Duplicati/UnitTest/ServerApiIntegrationTests.StopAll.cs:82:19	The wait shows that no run starts, and nothing can signal that
+false	duplicati/duplicati/Duplicati/UnitTest/ServerApiIntegrationTests.cs:1019:27	The pause between two tries
+real	duplicati/duplicati/Duplicati/UnitTest/ServerApiIntegrationTests.cs:2127:19	More than a second so that two backups get different times; with a TimeProvider the product needs no wait
+false	duplicati/duplicati/Duplicati/UnitTest/ServerApiIntegrationTests.cs:3528:23	The pause between two tries
+false	duplicati/duplicati/Duplicati/UnitTest/ServerApiIntegrationTests.cs:3532:23	The pause between two tries
+real	duplicati/duplicati/Duplicati/UnitTest/SharedMetadataRemoveRemoteVolumesTests.cs:105:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SharedMetadataRemoveRemoteVolumesTests.cs:190:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SharedMetadataRemoveRemoteVolumesTests.cs:243:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SharedMetadataRemoveRemoteVolumesTests.cs:257:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SharedMetadataRemoveRemoteVolumesTests.cs:288:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+false	duplicati/duplicati/Duplicati/UnitTest/SleepPreventionTests.cs:96:27	The operating system decides when it sleeps, and the test can't move its clock
+real	duplicati/duplicati/Duplicati/UnitTest/SoftDeleteTests.cs:108:21	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SoftDeleteTests.cs:144:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SoftDeleteTests.cs:153:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SoftDeleteTests.cs:198:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SoftDeleteTests.cs:207:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SoftDeleteTests.cs:258:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SoftDeleteTests.cs:267:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SoftDeleteTests.cs:316:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SoftDeleteTests.cs:325:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SoftDeleteTests.cs:369:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SoftDeleteTests.cs:378:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SoftDeleteTests.cs:421:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SoftDeleteTests.cs:430:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SoftDeleteTests.cs:516:17	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SoftDeleteTests.cs:65:21	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+false	duplicati/duplicati/Duplicati/UnitTest/StalledUploadTests.cs:117:23	Slow work of a fake
+false	duplicati/duplicati/Duplicati/UnitTest/StalledUploadTests.cs:134:19	Slow work of a fake
+false	duplicati/duplicati/Duplicati/UnitTest/StalledUploadTests.cs:89:15	An endless wait that the code under test has to end
+real	duplicati/duplicati/Duplicati/UnitTest/StatisticsTests.cs:115:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/StatisticsTests.cs:135:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/StatisticsTests.cs:154:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/StatisticsTests.cs:178:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/StatisticsTests.cs:207:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/StatisticsTests.cs:59:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/StatisticsTests.cs:76:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/StatisticsTests.cs:95:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/StopWhileRetryingTests.cs:141:15	A second and the hope that the next try waits by then
+real	duplicati/duplicati/Duplicati/UnitTest/StopWhileRetryingTests.cs:98:15	A second and the hope that the next try waits by then
+false	duplicati/duplicati/Duplicati/UnitTest/StorjTransferTimeoutTests.cs:156:24	Slow work of a fake
+false	duplicati/duplicati/Duplicati/UnitTest/StorjUploadFailureTests.cs:83:19	Slow work of a fake
+false	duplicati/duplicati/Duplicati/UnitTest/SuspendResumeStateTests.cs:109:19	The pause between two tries of a poll
+real	duplicati/duplicati/Duplicati/UnitTest/SuspendResumeStateTests.cs:236:19	Half a second and the hope that the other task waits by then
+real	duplicati/duplicati/Duplicati/UnitTest/SyncCheckoutTest.cs:196:21	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SyncUnreadableFolderTests.cs:101:15	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SyncUnreadableFolderTests.cs:113:15	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SyntheticFilelistMetadataTests.cs:261:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SyntheticFilelistMetadataTests.cs:294:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SyntheticFilelistMetadataTests.cs:364:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SyntheticFilelistMetadataTests.cs:387:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SyntheticFilelistMetadataTests.cs:468:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SyntheticFilelistMetadataTests.cs:562:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SyntheticFilelistMetadataTests.cs:641:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SyntheticFilelistMetadataTests.cs:666:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SyntheticFilelistMetadataTests.cs:690:13	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SyntheticFilelistNewFilesTests.cs:128:9	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SyntheticFilelistNewFilesTests.cs:144:9	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SyntheticFilelistNewFilesTests.cs:76:9	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+real	duplicati/duplicati/Duplicati/UnitTest/SyntheticFilelistNewFilesTests.cs:92:9	A second or more so that two backups get different times; with a TimeProvider the product needs no wait
+false	duplicati/duplicati/Duplicati/UnitTest/SystemResourceSamplerTests.cs:104:9	The operating system counts its work in real time, and the test can't move its clock
+false	duplicati/duplicati/Duplicati/UnitTest/SystemResourceSamplerTests.cs:109:13	The operating system counts its work in real time, and the test can't move its clock
+false	duplicati/duplicati/Duplicati/UnitTest/SystemResourceSamplerTests.cs:66:9	The operating system counts its work in real time, and the test can't move its clock
+false	duplicati/duplicati/Duplicati/UnitTest/SystemResourceSamplerTests.cs:84:9	The operating system counts its work in real time, and the test can't move its clock
+false	duplicati/duplicati/Duplicati/UnitTest/TahoeDownloadTests.cs:106:19	An endless wait that the code under test has to end
+-	duplicati/duplicati/Duplicati/UnitTest/TaskWaitServiceTests.cs:174:15
+-	duplicati/duplicati/Duplicati/UnitTest/ThrottleNetworksTests.cs:218:17
+-	duplicati/duplicati/Duplicati/UnitTest/TrayHostedServerStopTests.cs:67:13
+-	duplicati/duplicati/Duplicati/UnitTest/TrayLoginTests.cs:206:19
+false	duplicati/duplicati/Duplicati/UnitTest/UnfreezeTests.cs:359:19	The pause between two tries of a poll
+-	duplicati/duplicati/Duplicati/UnitTest/UnknownFileEntryTypeTests.cs:57:15
+-	duplicati/duplicati/Duplicati/UnitTest/UnobservedMetadataTaskTests.cs:120:23
+-	duplicati/duplicati/Duplicati/UnitTest/UnobservedRestoreProgressTaskTests.cs:91:23
+-	duplicati/duplicati/Duplicati/UnitTest/UnobservedUsageReporterTaskTests.cs:115:23
+-	duplicati/duplicati/Duplicati/UnitTest/UpdateInstallTests.cs:1681:17
+-	duplicati/duplicati/Duplicati/UnitTest/UploadLimitZeroTests.cs:134:19
+-	duplicati/duplicati/Duplicati/UnitTest/UtilityTests.cs:116:17
+-	duplicati/duplicati/Duplicati/UnitTest/UtilityTests.cs:119:21
+-	duplicati/duplicati/Duplicati/UnitTest/UtilityTests.cs:121:21
+-	duplicati/duplicati/Duplicati/UnitTest/UtilityTests.cs:124:25
+-	duplicati/duplicati/Duplicati/UnitTest/VacuumAndBugReportTests.cs:75:25
+-	duplicati/duplicati/Duplicati/UnitTest/VersionLabelRewriteTests.cs:67:19
+-	duplicati/duplicati/Duplicati/UnitTest/WithPerItemTimeoutTests.cs:48:19
+-	duplicati/duplicati/Duplicati/UnitTest/WithPerItemTimeoutTests.cs:59:19
+-	duplicati/duplicati/Duplicati/UnitTest/WithTimeoutCancellationTests.cs:102:110
+-	duplicati/duplicati/Duplicati/UnitTest/WithTimeoutCancellationTests.cs:110:106
+false	duplicati/duplicati/Duplicati/UnitTest/WithTimeoutCancellationTests.cs:118:107	An endless wait that the code under test has to end
+false	duplicati/duplicati/Duplicati/UnitTest/WithTimeoutCancellationTests.cs:126:121	An endless wait that the code under test has to end
+-	duplicati/duplicati/Duplicati/UnitTest/WithTimeoutCancellationTests.cs:49:19
+-	duplicati/duplicati/Duplicati/UnitTest/WithTimeoutCancellationTests.cs:58:13
+-	duplicati/duplicati/Duplicati/UnitTest/WithTimeoutCancellationTests.cs:95:108
+-	duplicati/duplicati/Duplicati/UnitTest/ZeroLengthMetadataTests.cs:508:9
+-	duplicati/duplicati/Duplicati/UnitTest/ZeroLengthMetadataTests.cs:628:9
+-	duplicati/duplicati/Duplicati/UnitTest/ZipFallbackTest.cs:53:27
+false	jellyfin/jellyfin/tests/Jellyfin.Api.Tests/Controllers/DynamicHlsControllerTests.cs:105:19	The wait shows that the task does not end, and nothing can signal that
+real	jellyfin/jellyfin/tests/Jellyfin.Server.Implementations.Tests/Library/DotIgnoreIgnoreRuleTest.cs:163:13	50 ms so that two dates differ; the test can set the date of the file
+false	jellyfin/jellyfin/tests/Jellyfin.Server.Implementations.Tests/SyncPlay/WaitingGroupStateTests.cs:297:19	The loop shows that nothing changes until the old deadline is over
+false	jellyfin/jellyfin/tests/Jellyfin.Server.Implementations.Tests/Users/UserManagerLockHelperTests.cs:62:19	The wait shows that the second task stays outside, and nothing can signal that
+real	jellyfin/jellyfin/tests/Jellyfin.Server.Integration.Tests/Controllers/LibraryStructureControllerTests.cs:131:15	Two seconds and the hope that the library is scanned by then
+false	jellyfin/jellyfin/tests/Jellyfin.Server.Integration.Tests/SyncPlayLostWebSocketTests.cs:115:19	The pause between two tries of a poll that ends on a state
+false	jellyfin/jellyfin/tests/Jellyfin.Server.Integration.Tests/SyncPlayLostWebSocketTests.cs:135:19	The pause between two tries of a poll that ends on a state

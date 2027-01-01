@@ -1,0 +1,15 @@
+false	home-assistant/android/common/src/main/kotlin/io/homeassistant/companion/android/database/location/LocationHistoryDao.kt:27:5	deleteAll() empties the table on purpose
+false	home-assistant/android/common/src/main/kotlin/io/homeassistant/companion/android/database/migration/DatabaseMigration.kt:566:24	A migration empties the tables of an app without a server
+false	home-assistant/android/common/src/main/kotlin/io/homeassistant/companion/android/database/migration/DatabaseMigration.kt:567:24	A migration empties the tables of an app without a server
+false	home-assistant/android/common/src/main/kotlin/io/homeassistant/companion/android/database/migration/DatabaseMigration.kt:568:24	A migration empties the tables of an app without a server
+false	home-assistant/android/common/src/main/kotlin/io/homeassistant/companion/android/database/migration/DatabaseMigration.kt:693:20	A migration fills a new column of every row
+false	home-assistant/android/common/src/main/kotlin/io/homeassistant/companion/android/database/migration/DatabaseMigration.kt:694:20	A migration fills a new column of every row
+false	home-assistant/android/common/src/main/kotlin/io/homeassistant/companion/android/database/migration/DatabaseMigration.kt:695:20	A migration fills a new column of every row
+false	home-assistant/android/common/src/main/kotlin/io/homeassistant/companion/android/database/migration/DatabaseMigration.kt:696:20	A migration fills a new column of every row
+false	home-assistant/android/common/src/main/kotlin/io/homeassistant/companion/android/database/migration/DatabaseMigration.kt:697:20	A migration fills a new column of every row
+false	home-assistant/android/common/src/main/kotlin/io/homeassistant/companion/android/database/migration/DatabaseMigration.kt:698:20	A migration fills a new column of every row
+false	home-assistant/android/common/src/main/kotlin/io/homeassistant/companion/android/database/migration/DatabaseMigration.kt:699:20	A migration fills a new column of every row
+false	home-assistant/android/common/src/main/kotlin/io/homeassistant/companion/android/database/migration/DatabaseMigration.kt:700:20	A migration fills a new column of every row
+false	home-assistant/android/common/src/main/kotlin/io/homeassistant/companion/android/database/notification/NotificationDao.kt:26:5	deleteAll() empties the table on purpose
+false	home-assistant/android/common/src/main/kotlin/io/homeassistant/companion/android/database/wear/FavoriteCachesDao.kt:23:5	deleteAll() empties the table on purpose
+false	home-assistant/android/common/src/main/kotlin/io/homeassistant/companion/android/database/wear/FavoritesDao.kt:32:5	deleteAll() empties the table on purpose

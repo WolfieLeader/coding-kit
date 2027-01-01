@@ -771,6 +771,7 @@ public sealed class HostAndFallbackTests
 
             public enum Kind { A, B }
 
+            [ApiController]
             public class ParsedReportHandler
             {
                 public string Hole(string s) => File.ReadAllText($"/data/{(Kind)Enum.Parse(typeof(Kind), s)}.json");
@@ -781,7 +782,7 @@ public sealed class HostAndFallbackTests
 
         await AnalyzerTestHelper.VerifyAsync<CK0004FilePathAnalyzer>(
             source,
-            AnalyzerTestHelper.Diagnostic("CK0004").WithSpan(11, 36, 11, 79).WithArguments("File.ReadAllText"));
+            AnalyzerTestHelper.Diagnostic("CK0004").WithSpan(12, 36, 12, 79).WithArguments("File.ReadAllText"));
     }
 
     // --- A prefix that a later round of a loop changes ---

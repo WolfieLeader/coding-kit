@@ -1,0 +1,3 @@
+false	btcpayserver/btcpayserver/BTCPayServer/Controllers/UIInvoiceController.UI.cs:1075:35	The page of an invoice is open to everyone who has its address, and so is its status
+false	duplicati/duplicati/Duplicati/WebserverCore/Middlewares/WebsocketExtensions.cs:105:37	The caller refuses a foreign host and origin before the upgrade
+false	jellyfin/jellyfin/Emby.Server.Implementations/HttpServer/WebSocketManager.cs:50:45	The socket asks for a token that the page itself has to send, and for no cookie

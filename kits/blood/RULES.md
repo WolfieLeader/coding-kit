@@ -1284,13 +1284,13 @@ Package {
 }
 ```
 
-✅ `blood toolchain use 0.0.28` writes the line:
+✅ `blood toolchain use 0.0.30` writes the line:
 
 ```blood
 Package {
     name: "shop"
     version: "0.1.0"
-    toolchain: "0.0.28"
+    toolchain: "0.0.30"
 }
 ```
 
@@ -1319,4 +1319,4 @@ shop.blood
 
 ## Rules of `blood lint`
 
-[decisions.yaml](decisions.yaml) has all 70, on or off, and why. Blood 0.0.28 has no page that explains them, only [their code](https://github.com/anomalyco/blood/tree/v0.0.28/compiler/lint).
+[decisions.yaml](decisions.yaml) has all 85, on or off, and why. Blood 0.0.30 has no page that explains them, only [their code](https://github.com/anomalyco/blood/tree/v0.0.30/compiler/lint).

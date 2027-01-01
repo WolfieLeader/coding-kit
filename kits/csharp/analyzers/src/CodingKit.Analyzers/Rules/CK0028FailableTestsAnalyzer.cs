@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using CodingKit.Analyzers.Diagnostics;
@@ -76,7 +77,7 @@ public sealed class CK0028FailableTestsAnalyzer : DiagnosticAnalyzer
                 continue;
             }
 
-            if (op is not IInvocationOperation inv)
+            if (op is not IInvocationOperation inv || IsVerdictWithoutACheck(inv.TargetMethod, known))
             {
                 continue;
             }
@@ -112,7 +113,7 @@ public sealed class CK0028FailableTestsAnalyzer : DiagnosticAnalyzer
                     method.Name,
                     "compares only compile-time constants"));
             }
-            else
+            else if (!FailsByItself(method, body, context.Compilation, known))
             {
                 context.ReportDiagnostic(Diagnostic.Create(
                     DiagnosticDescriptors.CK0028FailableTests,
@@ -122,6 +123,75 @@ public sealed class CK0028FailableTestsAnalyzer : DiagnosticAnalyzer
             }
         }
     }
+
+    /// <summary>
+    /// A test that ends in <c>cache.Dispose();</c> checks that this call into the code under test doesn't throw. An answer that
+    /// nobody reads, a wait, a handler or a substitute says that a check is missing. FsCheck checks the value that a test returns.
+    /// </summary>
+    private static bool FailsByItself(IMethodSymbol method, IBlockOperation body, Compilation compilation, KnownTypes known)
+    {
+        if (!method.ReturnsVoid && known.PropertyTestAttribute.MatchesAnyAttribute(method))
+        {
+            return body.Descendants().Any(static op => op is IReturnOperation { ReturnedValue.ConstantValue.HasValue: false });
+        }
+
+        IOperation? last = body;
+        while (last is IBlockOperation or IUsingOperation)
+        {
+            last = last is IUsingOperation used ? used.Body : ((IBlockOperation)last).Operations.LastOrDefault(static op => op is not IReturnOperation { IsImplicit: true, ReturnedValue: null });
+        }
+
+        var ending = last switch
+        {
+            IExpressionStatementOperation { Operation: { Type.SpecialType: SpecialType.System_Void } statement } => statement,
+            IReturnOperation { ReturnedValue: { } returned } => returned,
+            _ => null,
+        };
+        var call = (ending is IAwaitOperation awaited ? awaited.Operation : ending) as IInvocationOperation;
+        return call is not null &&
+               (call.TargetMethod.ReturnsVoid || known.Task.IsExactly(call.Type)) &&
+               IsCodeUnderTest(call.TargetMethod, method, compilation, known) &&
+               !KeepsAnAnswerUnread(body) &&
+               !body.Descendants().Any(op => op is ITryOperation { Catches.IsEmpty: false } ||
+                   IsSubstitute(op.Type) ||
+                   op is IInvocationOperation { TargetMethod: var used } &&
+                   (known.ClockOrWait.IsExactly(used.ContainingType) && !known.TimeSpan.IsExactly(used.ContainingType) || IsSubstitute(used)));
+    }
+
+    // `driver.Quit()` of a package, a log line and the `ResetAsync()` of a base class clean up after the test.
+    private static bool IsCodeUnderTest(IMethodSymbol called, IMethodSymbol test, Compilation compilation, KnownTypes known)
+    {
+        for (var type = test.ContainingType; type is not null; type = type.BaseType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, called.ContainingType.OriginalDefinition))
+            {
+                return false;
+            }
+        }
+
+        // The package `xunit.assert.source` compiles `Assert` into the project itself.
+        return OperationHelpers.IsFromSolution(called, compilation) && !OperationHelpers.IsTestCode(called, known) && !known.Assertion.IsExactly(called.ContainingType);
+    }
+
+    // `new Mock<IRepo>()`, `_repo.Object` and `Substitute.For<IRepo>()`.
+    private static bool IsSubstitute(ISymbol? used) => OperationHelpers.RootNamespace(used) is "NSubstitute" or "Moq" or "FakeItEasy";
+
+    /// <summary><c>var got = cache.Get("a");</c> with no use of <c>got</c>. What a <c>using</c> holds is used at its end.</summary>
+    private static bool KeepsAnAnswerUnread(IBlockOperation body)
+    {
+        var read = new HashSet<ILocalSymbol>(
+            body.Descendants().OfType<ILocalReferenceOperation>()
+                .Where(static use => !use.IsDeclaration && !(use.Parent is ISimpleAssignmentOperation assign && assign.Target == use))
+                .Select(static use => use.Local),
+            SymbolEqualityComparer.Default);
+        return OperationHelpers.BuildLocalAssignmentMap(body).Any(kept =>
+            !kept.Key.IsUsing && !read.Contains(kept.Key) &&
+            kept.Value.Any(static value => OperationHelpers.Unwrap(value) is IInvocationOperation or IAwaitOperation));
+    }
+
+    // `Assert.Ignore("needs Linux")` ends the test, and checks nothing.
+    private static bool IsVerdictWithoutACheck(IMethodSymbol method, KnownTypes known) =>
+        method.Name is "Ignore" or "Inconclusive" or "Pass" or "Warn" && known.Assertion.IsExactly(method.ContainingType);
 
     /// <summary>
     /// NUnit compares the value that a test returns: <c>[TestCase("A", ExpectedResult = "a")]</c>. A case source gives the
@@ -162,7 +232,7 @@ public sealed class CK0028FailableTestsAnalyzer : DiagnosticAnalyzer
 
     private static bool IsDirectAssertion(ITypeSymbol? type, string name, KnownTypes known)
     {
-        if (known.Assertion.IsExactly(type) || known.SubstituteAssertion.IsExactly(type) && IsReceivedCheck(name))
+        if (known.Assertion.IsExactly(type) || known.BrowserAssertion.IsExactly(type) || known.SubstituteAssertion.IsExactly(type) && OperationHelpers.IsReceivedCheck(name))
         {
             return true;
         }
@@ -177,10 +247,6 @@ public sealed class CK0028FailableTestsAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
-    // NSubstitute checks the calls that a substitute got: sub.Received(1).Send("a"), sub.DidNotReceive().Send("a").
-    private static bool IsReceivedCheck(string name) =>
-        name is "Received" or "ReceivedWithAnyArgs" or "DidNotReceive" or "DidNotReceiveWithAnyArgs";
-
     private static bool IsConstantOnlyAssertion(IInvocationOperation inv, KnownTypes known)
     {
         // A project's own `AssertType(true, "boolean")` runs code with its constants, and does not only compare them.
@@ -191,7 +257,7 @@ public sealed class CK0028FailableTestsAnalyzer : DiagnosticAnalyzer
         }
 
         // Assert.Fail / Assert.Skip / Throws* / NSubstitute Received* are always meaningful.
-        if (IsReceivedCheck(inv.TargetMethod.Name) ||
+        if (OperationHelpers.IsReceivedCheck(inv.TargetMethod.Name) ||
             inv.TargetMethod.Name is "Fail" or "Skip" or "Throws" or "ThrowsAsync" or "ThrowsAny" or "ThrowsAnyAsync")
         {
             return false;
