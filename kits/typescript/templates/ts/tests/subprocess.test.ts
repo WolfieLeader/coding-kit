@@ -1,11 +1,11 @@
-import { spawn, spawnSync } from "node:child_process";
+import { ChildProcess, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { join } from "node:path";
 import process from "node:process";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { ProcessScope } from "../subprocess.ts";
+import { ProcessScope, type RunWithSecretOptions, runWithSecret } from "../subprocess.ts";
 
 describe("ProcessScope", () => {
   it("tracks spawned children, stops them cleanly on dispose, and rejects post-dispose spawns", async () => {
@@ -179,5 +179,147 @@ describe("ProcessScope", () => {
       expect(await once(child, "exit")).toStrictEqual([code, signal]);
       expect(output.includes("drained")).toBe(others !== "");
     }
+  });
+});
+
+describe("runWithSecret", () => {
+  const SECRET = "s3cr3t-value";
+  const FAILED = { ok: false, error: "could not save the login" };
+  const node = (source: string, options: Partial<RunWithSecretOptions>): RunWithSecretOptions => ({
+    command: process.execPath,
+    args: ["-e", source],
+    failureMessage: FAILED.error,
+    ...options,
+  });
+  /** Prints, as JSON, what it was given: its arguments, its input and the variable. */
+  const REPORT = `
+    let input = "";
+    process.stdin.on("data", (chunk) => (input += chunk)).on("end", () => {
+      const seen = (text = "") => text === ["s3cr3t", "value"].join("-");
+      console.log(JSON.stringify({ args: process.argv.length, input: seen(input), env: seen(process.env.TOKEN) }));
+    });`;
+
+  it("gives the secret through stdin, and not as an argument", async () => {
+    const result = await runWithSecret(node(REPORT, { secretInput: SECRET }));
+    expect(result).toStrictEqual({ ok: true, stdout: '{"args":1,"input":true,"env":false}\n' });
+  });
+
+  it("gives the secret through the child's environment, and leaves ours alone", async () => {
+    const result = await runWithSecret(node(REPORT, { secretEnv: { TOKEN: SECRET } }));
+    expect(result).toStrictEqual({ ok: true, stdout: '{"args":1,"input":false,"env":true}\n' });
+    expect(process.env["TOKEN"]).toBeUndefined();
+  });
+
+  it.each([
+    ["in the arguments", { args: ["login", `--token=${SECRET}`] }],
+    ["in the command", { command: `./${SECRET}` }],
+    ["in the message for a failure", { failureMessage: `no login with ${SECRET}` }],
+  ])("refuses a secret %s before it starts anything, without naming it", async (_name, options) => {
+    const scope = new ProcessScope({ installSignalHandlers: false });
+    const spawned = vi.spyOn(scope, "spawn");
+    // With a line end, as a file or a pipe gives it.
+    const call = runWithSecret(node("", { secretInput: `${SECRET}\n`, scope, ...options }));
+    await expect(call).rejects.toThrow(/^runWithSecret: (?!.*s3cr3t)/);
+    expect(spawned).not.toHaveBeenCalled();
+  });
+
+  it("refuses an empty secret, such as a variable that isn't set", async () => {
+    await expect(runWithSecret(node("", { secretEnv: { TOKEN: " " } }))).rejects.toThrow(/^runWithSecret: .*empty/);
+  });
+
+  const LEAK = "console.log(process.env.TOKEN); console.error(process.env.TOKEN);";
+  it.each([
+    ["exits with an error", node(`${LEAK} process.exit(3);`, {})],
+    ["is stopped by a signal", node(`${LEAK} process.kill(process.pid, "SIGKILL");`, {})],
+    ["can't start", node("", { command: "no-such-command" })],
+    ["gets a value that Node refuses to pass on, and prints", node("", { secretEnv: { TOKEN: `${SECRET}\0` } })],
+  ])("says only the fixed message when the command %s", async (_name, options) => {
+    const result = await runWithSecret({ secretEnv: { TOKEN: SECRET }, ...options });
+    expect(result).toStrictEqual(FAILED);
+  });
+
+  it("stops a command that takes too long, and leaves the others of its scope", async () => {
+    await using scope = new ProcessScope({ graceMs: 300, installSignalHandlers: false });
+    const other = scope.spawn(process.execPath, ["-e", "setInterval(() => {}, 1000);"], { stdio: "ignore" });
+    const hangs = node(`${LEAK} setInterval(() => {}, 1000);`, { secretInput: SECRET, timeoutMs: 300, scope });
+    expect(await runWithSecret(hangs)).toStrictEqual(FAILED);
+    expect(scope.activeCount).toBe(1);
+    expect(other.exitCode).toBeNull();
+  });
+
+  it("takes the secret out of what a command that worked prints", async () => {
+    const source = 'console.log("saved " + process.env.TOKEN + " as " + process.env.LONGER);';
+    const secretEnv = { TOKEN: SECRET, LONGER: `${SECRET}-2` };
+    const result = await runWithSecret(node(source, { secretEnv }));
+    expect(result).toStrictEqual({ ok: true, stdout: "saved [REDACTED] as [REDACTED]\n" });
+  });
+
+  it.each([
+    ["a key with line ends", "-----BEGIN KEY-----\nAbC/+dEf==\n-----END KEY-----"],
+    ["a password with a quote and a backslash", 'pa"ss\\word'],
+  ])("takes %s out of JSON that the command prints", async (_name, secret) => {
+    const source = "console.log(JSON.stringify({ key: process.env.TOKEN })); console.log(process.env.TOKEN);";
+    const result = await runWithSecret(node(source, { secretEnv: { TOKEN: `${secret}\n` } }));
+    expect(result).toStrictEqual({ ok: true, stdout: '{"key":"[REDACTED]\\n"}\n[REDACTED]\n\n' });
+  });
+
+  it("refuses a secret that stands in the arguments as JSON", async () => {
+    const secret = 'pa"ss\\word';
+    const args = ["--data", JSON.stringify({ password: secret })];
+    await expect(runWithSecret(node("", { args, secretInput: secret }))).rejects.toThrow(/^runWithSecret: /);
+  });
+
+  it.each([Number.POSITIVE_INFINITY, Number.NaN, 0, -1, 1.5, 2 ** 31])(
+    "refuses a time limit of %s, with which Node would stop the command at once",
+    async (timeoutMs) => {
+      const scope = new ProcessScope({ installSignalHandlers: false });
+      const spawned = vi.spyOn(scope, "spawn");
+      const call = runWithSecret(node("", { secretInput: SECRET, timeoutMs, scope }));
+      await expect(call).rejects.toThrow(/^runWithSecret: .*timeoutMs/);
+      expect(spawned).not.toHaveBeenCalled();
+    },
+  );
+
+  it("says only the fixed message when it isn't allowed to stop a command that takes too long", async () => {
+    const refused = Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+    // What Node does when the command runs as another user, such as with sudo.
+    const childKilled = vi.spyOn(ChildProcess.prototype, "kill").mockImplementation(function (this: ChildProcess) {
+      this.emit("error", refused);
+      return false;
+    });
+    const killed = vi.spyOn(process, "kill").mockImplementation(() => {
+      throw refused;
+    });
+    try {
+      const result = await runWithSecret(node("setTimeout(() => {}, 700);", { secretInput: SECRET, timeoutMs: 200 }));
+      expect(result).toStrictEqual(FAILED);
+      expect(childKilled).toHaveBeenCalled();
+    } finally {
+      childKilled.mockRestore();
+      killed.mockRestore();
+    }
+  });
+
+  it("goes by the exit code when the command doesn't read its input", async () => {
+    const secretInput = SECRET.repeat(100_000);
+    expect(await runWithSecret(node("process.exit(0);", { secretInput }))).toStrictEqual({ ok: true, stdout: "" });
+    expect(await runWithSecret(node("process.exit(1);", { secretInput }))).toStrictEqual(FAILED);
+  });
+
+  it("lets nothing that the command prints reach the output of this process", () => {
+    const source = `
+      const { runWithSecret } = await import("./subprocess.ts");
+      const args = ["-e", ${JSON.stringify(`${LEAK} process.exit(1);`)}];
+      const secretEnv = { TOKEN: ["s3cr3t", "value"].join("-") };
+      console.log(await runWithSecret({ command: process.execPath, args, secretEnv, failureMessage: "no login" }));`;
+    const { status, stdout, stderr } = spawnSync(process.execPath, ["--input-type=module", "-e", source], {
+      cwd: join(import.meta.dirname, ".."),
+      encoding: "utf8",
+    });
+    expect({ status, stdout, stderr }).toStrictEqual({
+      status: 0,
+      stdout: "{ ok: false, error: 'no login' }\n",
+      stderr: "",
+    });
   });
 });

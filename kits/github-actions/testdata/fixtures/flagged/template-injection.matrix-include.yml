@@ -1,0 +1,43 @@
+name: Check
+
+on:
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  list:
+    name: List
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      dirs: ${{ steps.dirs.outputs.dirs }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: dirs
+        run: |
+          echo "dirs=$(ls services | jq -Rnc '[inputs | {dir: .}]')" >>"$GITHUB_OUTPUT"
+  check:
+    name: Check
+    needs: list
+    strategy:
+      matrix:
+        os: [linux, darwin]
+        include: ${{ fromJSON(needs.list.outputs.dirs) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make -C "services/${{ matrix.dir }}" test

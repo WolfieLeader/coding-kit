@@ -29,6 +29,7 @@ internal sealed class KnownTypes
         ExpressionTree = Resolve("System.Linq.Expressions.Expression`1");
         TimeSpan = Resolve("System.TimeSpan");
         Guid = Resolve("System.Guid");
+        Convert = Resolve("System.Convert");
         DateOnly = Resolve("System.DateOnly");
         PathString = Resolve("Microsoft.AspNetCore.Http.PathString");
         Timeout = Resolve("System.Threading.Timeout");
@@ -104,6 +105,7 @@ internal sealed class KnownTypes
         HttpClient = Resolve("System.Net.Http.HttpClient");
         HttpClientCalls = Resolve("System.Net.Http.HttpClient", "System.Net.Http.Json.HttpClientJsonExtensions");
         HttpRequestMessage = Resolve("System.Net.Http.HttpRequestMessage");
+        HttpMessageHandler = Resolve("System.Net.Http.HttpMessageHandler");
         NetworkClient = Resolve(
             "System.Net.Http.HttpClient",
             "System.Net.Http.Json.HttpClientJsonExtensions",
@@ -124,6 +126,9 @@ internal sealed class KnownTypes
             "Microsoft.AspNetCore.Http.RequestFormReaderExtensions",
             "Microsoft.AspNetCore.Http.Extensions.UriHelper");
         HttpContext = Resolve("Microsoft.AspNetCore.Http.HttpContext");
+        HostEnvironment = Resolve(
+            "Microsoft.Extensions.Hosting.HostEnvironmentEnvExtensions",
+            "Microsoft.AspNetCore.Hosting.HostingEnvironmentExtensions");
         HttpRequest = Resolve("Microsoft.AspNetCore.Http.HttpRequest");
         HttpResponse = Resolve("Microsoft.AspNetCore.Http.HttpResponse");
         ResponseWriter = Resolve(
@@ -133,6 +138,9 @@ internal sealed class KnownTypes
         ContentTypeOwner = Resolve("Microsoft.AspNetCore.Http.HttpResponse", "Microsoft.AspNetCore.Http.IHeaderDictionary");
         UriHelper = Resolve("Microsoft.AspNetCore.Http.Extensions.UriHelper");
         HeaderDictionary = Resolve("Microsoft.AspNetCore.Http.IHeaderDictionary");
+        ProxyOrCredentials = Resolve("System.Net.IWebProxy", "System.Net.ICredentials", "System.Net.ICredentialsByHost");
+        RequestCookies = Resolve("Microsoft.AspNetCore.Http.IRequestCookieCollection");
+        Dictionary = Resolve("System.Collections.Generic.IDictionary`2", "System.Collections.Generic.IReadOnlyDictionary`2");
         LoggableHeaders = Resolve("Microsoft.AspNetCore.Http.IHeaderDictionary", "System.Net.Http.Headers.HttpHeaders");
         ResponseCookies = Resolve("Microsoft.AspNetCore.Http.IResponseCookies");
         Results = Resolve("Microsoft.AspNetCore.Http.Results", "Microsoft.AspNetCore.Http.TypedResults");
@@ -209,12 +217,14 @@ internal sealed class KnownTypes
             "System.Diagnostics.Metrics.Histogram`1",
             "System.Diagnostics.Metrics.UpDownCounter`1");
         KeyValuePair = Resolve("System.Collections.Generic.KeyValuePair`2");
+        TagList = Resolve("System.Diagnostics.TagList");
         TestAttribute = Resolve(
             "Xunit.FactAttribute",
             "NUnit.Framework.TestAttribute",
             "NUnit.Framework.TestCaseAttribute",
             "NUnit.Framework.TestCaseSourceAttribute",
             "Microsoft.VisualStudio.TestTools.UnitTesting.TestMethodAttribute");
+        PropertyTestAttribute = Resolve("FsCheck.Xunit.PropertyAttribute");
         TestCaseSourceAttribute = Resolve("NUnit.Framework.TestCaseSourceAttribute");
         TestClassAttribute = Resolve(
             "NUnit.Framework.TestFixtureAttribute",
@@ -225,11 +235,20 @@ internal sealed class KnownTypes
             "NUnit.Framework.CollectionAssert",
             "NUnit.Framework.StringAssert",
             "NUnit.Framework.Legacy.ClassicAssert",
+            "NUnit.Framework.Legacy.CollectionAssert",
+            "NUnit.Framework.Legacy.StringAssert",
+            "NUnit.Framework.Legacy.FileAssert",
+            "NUnit.Framework.Legacy.DirectoryAssert",
             "Microsoft.VisualStudio.TestTools.UnitTesting.Assert",
             "Microsoft.VisualStudio.TestTools.UnitTesting.CollectionAssert",
             "Microsoft.VisualStudio.TestTools.UnitTesting.StringAssert",
             "Shouldly.Should",
+            "NSubstitute.Received",
             "VerifyXunit.Verifier");
+        BrowserAssertion = Resolve(
+            "Microsoft.Playwright.ILocatorAssertions",
+            "Microsoft.Playwright.IPageAssertions",
+            "Microsoft.Playwright.IAPIResponseAssertions");
         SubstituteAssertion = Resolve(
             "NSubstitute.SubstituteExtensions",
             "NSubstitute.ReceivedExtensions.ReceivedExtensions");
@@ -245,6 +264,7 @@ internal sealed class KnownTypes
     public TypeSet ExpressionTree { get; }
     public TypeSet TimeSpan { get; }
     public TypeSet Guid { get; }
+    public TypeSet Convert { get; }
 
     public TypeSet DateOnly { get; }
 
@@ -289,15 +309,20 @@ internal sealed class KnownTypes
     public TypeSet HttpClient { get; }
     public TypeSet HttpClientCalls { get; }
     public TypeSet HttpRequestMessage { get; }
+    public TypeSet HttpMessageHandler { get; }
     public TypeSet NetworkClient { get; }
     public TypeSet HttpInput { get; }
     public TypeSet HttpContext { get; }
+    public TypeSet HostEnvironment { get; }
     public TypeSet HttpRequest { get; }
     public TypeSet HttpResponse { get; }
     public TypeSet ResponseWriter { get; }
     public TypeSet ContentTypeOwner { get; }
     public TypeSet UriHelper { get; }
     public TypeSet HeaderDictionary { get; }
+    public TypeSet ProxyOrCredentials { get; }
+    public TypeSet RequestCookies { get; }
+    public TypeSet Dictionary { get; }
     public TypeSet LoggableHeaders { get; }
     public TypeSet ResponseCookies { get; }
     public TypeSet Results { get; }
@@ -342,10 +367,13 @@ internal sealed class KnownTypes
     public TypeSet TelemetrySpan { get; }
     public TypeSet MetricInstrument { get; }
     public TypeSet KeyValuePair { get; }
+    public TypeSet TagList { get; }
     public TypeSet TestAttribute { get; }
+    public TypeSet PropertyTestAttribute { get; }
     public TypeSet TestCaseSourceAttribute { get; }
     public TypeSet TestClassAttribute { get; }
     public TypeSet Assertion { get; }
+    public TypeSet BrowserAssertion { get; }
     public TypeSet SubstituteAssertion { get; }
 
     public static KnownTypes For(Compilation compilation) => Cache.GetValue(compilation, static c => new KnownTypes(c));

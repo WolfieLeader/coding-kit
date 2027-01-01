@@ -1,23 +1,23 @@
-# Every DL rule of hadolint v2.19.0, decided.
+# Every DL rule of hadolint v2.20.0, decided.
 #
 # A rule is on when what it reports is a bug, a leak, or a break of something the build relies on,
 # and the fix its message names is right in nearly every case it fires on. Where BuildKit's checks
 # (buildkit.yaml) report the same construct, one of the two owns it and the other is off.
 #
-#   rule    the DL code. testdata/rules/hadolint.txt lists the rules hadolint v2.19.0 has.
+#   rule    the DL code. testdata/rules/hadolint.txt lists the rules hadolint v2.20.0 has.
 #   state   on or off.
 #   why     one sentence of fact.
 #
 # hadolint's ShellCheck codes are in shellcheck.yaml. The kit's .hadolint.yaml lists every rule
 # that is off under `ignored:`, fails on every level (`failure-threshold: style`), so a rule that is
 # on always fails, and turns inline `# hadolint` comments off (`disable-ignore-pragma: true`).
-# Sources: rule files at https://github.com/hadolint/hadolint/tree/v2.19.0/src/Hadolint/Rule, and
+# Sources: rule files at https://github.com/hadolint/hadolint/tree/v2.20.0/src/Hadolint/Rule, and
 # the survey in atlases/docker/repos.md (36 repos with a hadolint config).
-hadolint: v2.19.0
+hadolint: v2.20.0
 rules:
   - rule: DL1000
     state: on
-    why: "It is hadolint's parse error: hadolint checks nothing else in a file it cannot parse, and reports it whatever its settings say (src/Hadolint/Formatter/Json.hs at v2.19.0)."
+    why: "It is hadolint's parse error: hadolint checks nothing else in a file it cannot parse, and reports it whatever its settings say (src/Hadolint/Formatter/Json.hs at v2.20.0)."
   - rule: DL1001
     state: off
     why: "The kit already refuses every # hadolint comment, the global and stage forms DL1001 misses included, and hadolint runs with disable-ignore-pragma."
@@ -41,7 +41,7 @@ rules:
     why: "The kit's pinned-image check owns it: it asks for a tag and a digest, and DL3006 passes an image pinned by digest without a tag."
   - rule: DL3007
     state: off
-    why: "The kit's pinned-image check owns it and refuses the latest tag next to a digest too."
+    why: "The kit's pinned-image check owns it: it refuses the latest tag without a digest, and with one it passes, because the digest names the image."
   - rule: DL3008
     state: off
     why: "Debian's archive keeps one version of a package per suite (trixie main, measured 2026-12-15: 68200 entries, 5 repeated names), so a pinned apt version breaks the build once it is replaced; 26 of 36 surveyed configs turn it off."
@@ -203,7 +203,7 @@ rules:
     why: "scratch and context are reserved: a stage with either name is unreachable by that name; it owns BuildKit's ReservedStageName."
   - rule: DL3064
     state: off
-    why: "BuildKit's SecretsUsedInArgOrEnv owns it: both report an ARG or ENV whose name reads as a secret, and BuildKit also passes names that carry public, file or version."
+    why: "The kit's secret-arg-env owns it: both report an ARG or ENV whose name reads as a secret, and the kit also passes names that carry public, file or version."
   - rule: DL3065
     state: off
     why: "--platform=$TARGETPLATFORM repeats the default: redundant text, not a bug."

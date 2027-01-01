@@ -1,0 +1,1 @@
+false	expo/expo/packages/expo-modules-core/android/src/main/java/expo/modules/adapters/react/apploader/RNHeadlessAppLoader.kt:13:1	Holds the context of an app without a screen, and lets go of it in invalidateApp

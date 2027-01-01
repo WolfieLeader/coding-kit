@@ -1,0 +1,4 @@
+false	duplicati/duplicati/Duplicati/Library/Main/Database/Local/LocalTestDatabase.cs:151:30	Picks the files to check, nothing secret
+false	duplicati/duplicati/Duplicati/Library/Main/Database/Local/LocalTestDatabase.cs:170:33	Picks the files to check, nothing secret
+false	duplicati/duplicati/Duplicati/Library/Main/Database/Local/LocalTestDatabase.cs:187:29	Picks the files to check, nothing secret
+false	restsharp/RestSharp/src/RestSharp/Authenticators/OAuth/OAuthTools.cs:60:69	This nonce only has to differ, and the generator gets a secure seed

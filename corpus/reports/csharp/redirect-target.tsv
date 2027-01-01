@@ -1,0 +1,2 @@
+false	jellyfin/jellyfin/Jellyfin.Api/Middleware/BaseUrlRedirectionMiddleware.cs:72:13	A relative path between two addresses of the same server
+false	oqtane/oqtane.framework/Oqtane.Server/Pages/Files.cshtml.cs:133:28	The saved address or our own host comes first, and the request only adds its query

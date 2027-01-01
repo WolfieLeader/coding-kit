@@ -48,6 +48,6 @@ def is_up() -> bool:
 
 ## Details
 
-Reads an address that is written in the code, whole or up to the end of its host, and goes into a call of `requests`, `httpx`, `aiohttp`, `urllib`, `urllib3`, `websockets` or `websocket`, or of a client that is made with one or is named `client`, `session` or `http`. It follows a variable with one value, `+`, f-strings, `%`, `.format()` and `urljoin()`, and reports `f"http://{region}.example.com"` too: every name under it is on the internet.
+Reads an address that is written in the code, whole or up to the end of its host, and goes into a call of `requests`, `httpx`, `aiohttp`, `urllib`, `urllib3`, `websockets` or `websocket`, or of a client that is made with one or is named `client`, `session` or `http`. It follows a variable with one value, a constant of the class (`self.ROOT`), a function of the same file that hands its parameter to such a call (`self._load(url)`), `+`, f-strings, `%`, `.format()` and `urljoin()`, and reports `f"http://{region}.example.com"` too: every name under it is on the internet.
 
 These pass: `localhost`, a name without a dot (`http://billing:8080`), private, link-local and carrier addresses, and names under `.internal`, `.local`, `.svc`, `.test` and the like. So do an address from the config, which is the choice of whoever runs the program, and one that no request goes to, such as an XML namespace.

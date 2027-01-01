@@ -145,6 +145,7 @@ priv fn call_method(program: Program, code: [Token], i: u64, path: str, value: V
     if r.quest.aim != .Attack && answer_by_name(method, false, r) is .Some(answer) { return answer }
     let type_name = if value.what is .Parts { name, .. } { name.clone() } else { value.type_name.clone() }
     if !type_name.is_empty() && find_name(program, r.home, "$type_name.$method") is .Some(key) { return call_own(program, key, whole, mut r)? }
+    if type_name == QUERY && query_call(method, value, args, mut r) is .Some(found) { return found }
     if type_name == "sql.Select" { return found_nothing(code, i, method) }
     for arg in args { if arg.value.type_name == "sql.Select" { return found_nothing(code, i, method) } }
     if value.what is .Parts { name, .. } && (name == "None" || name == "Err") { return missing_call(program, code, method, value, args, mut r)? }
@@ -434,6 +435,9 @@ priv fn call_known(program: Program, code: [Token], i: u64, name: str, args: Vec
     if name == "std.os.shell_quote" && settled(args) is .Some(texts) { return changed(std.os.shell_quote(texts[0]), args[0].value) }
     if name.starts_with("std.path.") && !args.is_empty() { return path_call(method, args, r) ?? text_call(program, code, method, args, mut r)? }
     if name == "std.sys.Fs.resolve" && !args.is_empty() { return path_call("resolve", args, r) ?? unknown(.Ours) }
+    if name == "std.url.QueryParams.parse" { return Value { what: .Unknown, owner: if has_bad { .Bad } else { .Theirs }, type_name: QUERY } }
+    // `std.url.QueryParams.get(params, "name")`.
+    if name.starts_with("$QUERY.") && !args.is_empty() && query_call(method, args[0].value, args[1..].to_vec(), mut r) is .Some(found) { return found }
     if (name.starts_with("std.url.") || name == "http.parse_url") && !args.is_empty() { return url_call(method, args, mut r) }
     if name == "std.json.encode" && args.len() == 1 && settled(args) is .Some(texts) && args[0].value.what is .Text(_) { return text_value(std.json.encode(texts[0]), args[0].value.owner) }
     if name.starts_with("http.Response.") { return answer_value(method, args) }
