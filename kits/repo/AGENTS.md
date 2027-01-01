@@ -13,6 +13,8 @@
 
 ## One way per job
 
+**Extend the canonical owner; never mirror or duplicate locally.** `OWNERS.md` names each owner and its entry points: look there before you add a helper.
+
 | Job | Use | Because |
 | --- | --- | --- |
 | Environment | `src/runtime/env.ts` | A missing value stops the start, and not a request an hour later |
@@ -23,7 +25,7 @@
 | Client IP | `src/runtime/client-ip.ts` | Anyone can send `X-Forwarded-For`; only the trusted proxies' part counts |
 | Shutdown | `src/runtime/lifecycle.ts` | Open work ends in reverse order, within a time limit |
 | Time and randomness | Pass in a `Clock` or an `Rng` | Tests run without waiting |
-| Test suites and parallel worktrees | `scripts/verify.ts` and `scripts/suite-lock.ts`; `planWorktreeGc` if you copied `scripts/local.ts` | Two suites on one machine fight over CPU, RAM, ports, databases and caches. The cleanup plan keeps worktrees that hold work |
+| Test suites and parallel worktrees | `scripts/verify.ts` and `scripts/suite-lock.ts`; `planWorktreeGc` if you copied `scripts/local.ts` | Two suites on one machine fight over CPU, ports and databases. The cleanup plan keeps worktrees that hold work |
 | What the product can do | One typed contract that the UI, the SDK, the CLI and `/mcp` all call | A second path drifts. An agent can run and check only what needs no screen |
 | Command-line tools | `--json` on stdout, progress on stderr, exit `0`, `1` (failed) or `2` (wrong usage) | An agent reads the answer without guessing. A tool that changes something only shows the change until it gets `--apply`, and first saves what an undo needs |
 | Flags and settings that a user can change | `features.json`, which `scripts/check-feature-map.ts` compares with the code both ways | A setting that isn't listed has no docs. One that the code stopped reading does nothing |
@@ -35,12 +37,13 @@
 - **State, races and several processes:** drive the real app with `@anomaly/tear`, and stand in only for the services of others. `--plant-bug` must fail and `--fixed` must pass; a `tpbt1_` token replays a failure. What holds for every input is a property test (`@anomaly/tear/pbt`, `tpbt2_`). CRUD and old bugs stay unit tests.
 - **A check blocks you:** fix the cause, or fix the rule and say why. `verify` stops a weaker `tsconfig.json` and a longer list of suppressed violations, and shows the reviewer each deleted test and changed check.
 - **The same mistake again** (search `git log`): make it a check, with a bad case, a good one and a near miss. Watch it fail first.
-- **A rule of `coding-kit` is wrong:** its skill says how to report that, so every repository gets the fix.
-- **Local tests** use throwaway data and reach nothing in production. Run them without asking, and fix what your change broke. They play no sound, wake no screen, reset no permission of the system and post to no live session: use a recorded file or a virtual device.
-- **No real API key** is needed to build, test or start the app on your machine. Put a fake in place of the service, and read an optional key only when its call runs.
+- **File an issue before working around repo or tooling friction,** labelled `pain`, with the command and what it printed. Then the cause gets fixed once.
+- **A rule of `coding-kit` is wrong:** its skill says how to report that.
+- **Local tests** use throwaway data and reach nothing in production. Run them without asking, and fix what your change broke. They play no sound, wake no screen, reset no system permission and post to no live session: use a recorded file or a virtual device.
+- **No real API key** is needed to build, test or start the app. Fake the service, and read an optional key only when its call runs.
 - **A write that timed out may have worked.** `writeOnceVerify` in `src/runtime/cli.ts` sends it once and reads it back; `retryRead` is for reads. Retry a write only with an idempotency key that the other side checks.
 - **A secret** reaches a process with `runWithSecret` in `src/runtime/subprocess.ts`: through stdin or the environment, never as an argument, and with a fixed message in place of its stderr.
-- **A settings file that a person edits:** read it with `parseLenientConfig`. A bad value falls back to its default alone, the app says so and starts, and the original stays in `<file>.unreadable`.
+- **A settings file that a person edits:** read it with `parseLenientConfig`. A bad value falls back to its default alone, the app says so and starts, and the original stays in `<file>.unreadable-<hash>`.
 - **An API you aren't sure of:** read the installed version. It decides what runs.
 - **A fix that failed:** try another explanation when you have one that you can test. Stop before you repeat the same approach with no new evidence, and show what you tried, what you saw and what you suspect.
 - **The third review round:** the pull request still grows, or shows the same kind of edge case again? Stop patching. Make it simpler, replace the approach, or fix the code that owns the problem.
@@ -69,4 +72,4 @@ Do what the row says, once, and **stop**. A check that passed needs no second ru
 
 ## Ask first
 
-A merge, a release, a deploy, a change to infrastructure or branch rules, a deleted database row and a message to someone can't be taken back. Hooks and permission rules stop some of them, and not all.
+A merge, a release, a deploy, a change to infrastructure or branch rules, a deleted database row and a message to someone can't be taken back. Hooks and permission rules stop only some.

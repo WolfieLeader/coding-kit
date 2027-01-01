@@ -17,6 +17,7 @@ Then only the lines whose left side matches the diff. Each came from something t
 | --- | --- | --- |
 | The shape of stored data | Rows written by the last release still load | Example: the incident or pull request |
 | A query | It is limited to one customer | |
+| A new helper, parser, wrapper or cache | `OWNERS.md` names no owner that could do it. A second copy misses the next fix | |
 | A refusal, error or count rule | Walk the screen through zero results, the toast, reload and recovery. Can someone retry and see the right count? | |
 | A write to another service, or a retry | A repeat does no harm because the other side checks a key. Without one it is sent once and read back, and a timeout says `unverified` | |
 | A secret that a process gets | It comes through stdin or the environment. No argument, log or error holds it, and the stderr of that process is replaced with a fixed message | |
