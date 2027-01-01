@@ -44,8 +44,6 @@ is_new_remote() {
 	branches=$(git ls-remote --heads "$1" </dev/null) && [ -z "$branches" ]
 }
 
-# A ref without new code: a deletion, or a name for a commit that the remote has.
-codeless=
 # A ref that the checks below read, since its commits are in HEAD.
 checked=
 # A ref with commits on top of HEAD, such as the next branch of a stack. It needs ALLOW_PUSH_AHEAD=1.
@@ -60,8 +58,8 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 		fi
 		;;
 	esac
+	# A deletion has no new code, and nor does a name for a commit that the remote has.
 	if is_none "$local_sha"; then
-		codeless=1
 		continue
 	fi
 	# An annotated tag is an object of its own, and a tag can also name a file.
@@ -70,7 +68,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 		exit 1
 	fi
 	if [ -z "$(git rev-list -1 "$commit" --not "$known")" ]; then
-		codeless=1
+		:
 	elif git merge-base --is-ancestor "$commit" HEAD; then
 		checked=1
 	elif git merge-base --is-ancestor HEAD "$commit"; then
@@ -111,7 +109,8 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 	fi
 done
 
-if [ -n "$codeless" ] && [ -z "$checked$ahead" ]; then
+# Git gives no ref at all when the remote has everything.
+if [ -z "$checked$ahead" ]; then
 	exit 0
 fi
 
