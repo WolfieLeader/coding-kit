@@ -38,6 +38,8 @@
 # the download, and matches GitHub's digest for the asset.
 # The rumdl rows were moved to 0.5.0 on 2027-01-01: each sha256 was computed from the download, and matches GitHub's
 # digest for the asset and the publisher's .sha256 file.
+# The typos-cli rows were moved to 1.54.0 on 2027-01-01, before the release was a day old and with a maintainer's
+# approval: each sha256 was computed from the download, and matches GitHub's digest (typos publishes no checksum file).
 go	go1.27.5	amd64	https://go.dev/dl/go1.27.5.linux-amd64.tar.gz	174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91	go
 go	go1.27.5	arm64	https://go.dev/dl/go1.27.5.linux-arm64.tar.gz	6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb	go
 ripgrep	16.0.0	amd64	https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz	54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0	ripgrep-16.0.0-x86_64-unknown-linux-musl/rg
@@ -70,8 +72,8 @@ checkmake	v0.3.2	amd64	https://github.com/checkmake/checkmake/releases/download/
 checkmake	v0.3.2	arm64	https://github.com/checkmake/checkmake/releases/download/v0.3.2/checkmake-v0.3.2.linux.arm64	409167c4abb99407bd232c3bbd351b8a39df57997feafde5a08bddffb0f2dcb4	
 betterleaks	v2.0.3	amd64	https://github.com/betterleaks/betterleaks/releases/download/v2.0.3/betterleaks_2.0.3_linux_x64.tar.gz	08300905d9c526a19712779ba05084a734ed9fdcc633da72a8ec4a708a6ba2ac	betterleaks
 betterleaks	v2.0.3	arm64	https://github.com/betterleaks/betterleaks/releases/download/v2.0.3/betterleaks_2.0.3_linux_arm64.tar.gz	8790663ed57553f56aa8b750773c745fc900a5bf88055a224317fea37f096927	betterleaks
-typos-cli	v1.53.0	amd64	https://github.com/crate-ci/typos/releases/download/v1.53.0/typos-v1.53.0-x86_64-unknown-linux-musl.tar.gz	e9f7ad767336661a22b4977e929bdb8fef3d3d1ddb630e0cace651058e762681	./typos
-typos-cli	v1.53.0	arm64	https://github.com/crate-ci/typos/releases/download/v1.53.0/typos-v1.53.0-aarch64-unknown-linux-musl.tar.gz	836dc050ba38f728ec8ed35ecb6d47d2959a8a6a9f22003c2dac0e08e605f7e6	./typos
+typos-cli	v1.54.0	amd64	https://github.com/crate-ci/typos/releases/download/v1.54.0/typos-v1.54.0-x86_64-unknown-linux-musl.tar.gz	12111285386a5aac0785547f4472f20d82194b95fe0db5bdf525eae20bb9c52b	./typos
+typos-cli	v1.54.0	arm64	https://github.com/crate-ci/typos/releases/download/v1.54.0/typos-v1.54.0-aarch64-unknown-linux-musl.tar.gz	a3a39e4f0c108e27ec38a984f9b0c7fab28f2beca5152b764c9df7e77b3c9242	./typos
 lychee	lychee-v0.25.0	amd64	https://github.com/lycheeverse/lychee/releases/download/lychee-v0.25.0/lychee-x86_64-unknown-linux-gnu.tar.gz	740b9737c542a8fb3f78e1c56542b72963b510c7183c2af15730d6f050d6481f	lychee-x86_64-unknown-linux-gnu/lychee
 lychee	lychee-v0.25.0	arm64	https://github.com/lycheeverse/lychee/releases/download/lychee-v0.25.0/lychee-aarch64-unknown-linux-gnu.tar.gz	1efac07014185d7e4b14e7f06348648694ecad6b52dcd0fe2478201773d70d8b	lychee-aarch64-unknown-linux-gnu/lychee
 rumdl	v0.5.0	amd64	https://github.com/rvben/rumdl/releases/download/v0.5.0/rumdl-v0.5.0-x86_64-unknown-linux-musl.tar.gz	f660601f20a11ed80117a208ecee1d63cf8a7dae5296710353e42c15cc9c52b4	rumdl
