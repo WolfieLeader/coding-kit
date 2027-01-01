@@ -6,6 +6,17 @@ packages:
 minimumReleaseAge: 1440
 minimumReleaseAgeStrict: true
 minimumReleaseAgeIgnoreMissingTime: false
+# Published on 2027-01-01 at 04:55 UTC. Delete these on 2027-01-02, when it is a day old.
+minimumReleaseAgeExclude:
+  - "tsrs@7.1.2"
+  - "@tsrs/darwin-arm64@7.1.2"
+  - "@tsrs/darwin-x64@7.1.2"
+  - "@tsrs/linux-arm64-gnu@7.1.2"
+  - "@tsrs/linux-arm64-musl@7.1.2"
+  - "@tsrs/linux-x64-gnu@7.1.2"
+  - "@tsrs/linux-x64-musl@7.1.2"
+  - "@tsrs/win32-arm64@7.1.2"
+  - "@tsrs/win32-x64@7.1.2"
 # Skills come only from skills/ and the catalog in SKILLS.md; .agents/skills and .claude/skills link to skills/.
 permissions:
   tsdown:
