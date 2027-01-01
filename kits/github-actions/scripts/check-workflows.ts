@@ -28,9 +28,9 @@
 //                    certificate check off.
 //   cancelled-deploy No job with `cancel-in-progress: true`, of its own or of its workflow, runs an
 //                    apply or a destroy of Terraform, OpenTofu or Terragrunt, changes a Helm
-//                    release or runs `pulumi up` or `destroy`. In a workflow that also runs on pull
-//                    requests, only a job with an environment or a condition on the event or the
-//                    branch counts: the others mostly test a module.
+//                    release, also through helmfile, or runs `pulumi up` or `destroy`. In a workflow
+//                    that also runs on pull requests, only a job with an environment or a condition
+//                    on the event or the branch counts: the others mostly test a module.
 //   update-bot       No .github/dependabot.y*ml: the kit's pick for update pull requests
 //                    is Renovate. One with open-pull-requests-limit: 0 in each entry passes,
 //                    since it only says how security updates look.
@@ -50,6 +50,8 @@
 // --no-exit-codes leaves the verdict to this script, also in a shell with pipefail set.
 // It drops zizmor's self-repository for a job that calls ./.github/workflows/<file>: GitHub takes that
 // one from the caller's commit, and never from the workspace.
+// It keeps zizmor's template-injection above the persona that the kit decided for a secret, which can hold a $ (the
+// run's own token can't), and for a matrix whose `include` is an expression, which zizmor takes for a static one.
 // It prints each kept finding as `file:line: audit: message` and exits 1 when it keeps any,
 // or 2 when stdin is not zizmor's JSON (as when zizmor fails and prints nothing) or holds a persona
 // it doesn't know.
@@ -543,7 +545,7 @@ const EVENT_TEXT_RE =
 const FOLDER = String.raw`(?:[^\s"'|;&]*/)?`;
 const AGENT_CLI = String.raw`["']?${FOLDER}(?:aider|claude(?:-code)?|codex(?:@\S+)?\s+(?:-\S+\s+(?:[^-\s]\S*\s+)?)*?exec|copilot\s+(?:\S+\s+)*(?:-p|--prompt)|cursor-agent|gemini(?:-cli)?|goose\s+run|llm|opencode\s+run)(?:@\S+)?["']?`;
 /** Where a command starts, also behind `sudo` or `KEY=value`. */
-const COMMAND = String.raw`(?:^|[;&|(!]|\b(?:then|do|else|if|while)\s)\s*(?:(?:sudo|env|exec|time)\s+(?:-\S+\s+)*|\w+=\S*\s+)*`;
+const COMMAND = String.raw`(?:^|[;&|(!]|\b(?:then|do|else|if|while)\s)\s*(?:(?:sudo|env|exec|time)\s+(?:-\S+\s+)*|timeout\s+(?:-\S+\s+|[\d.]+[smhd]?\s+)+|\w+=\S*\s+)*`;
 const AGENT_RUN_RE = new RegExp(
   `${COMMAND}(?:(?:bunx|npx|pnpm\\s+dlx|pnpx)\\s+(?:-\\S+\\s+)*)?${AGENT_CLI}(?:\\s|$)`,
   "m",
@@ -762,37 +764,47 @@ function checkScripts(lines: readonly string[], file: string, findings: Finding[
 // What holds a lock on its state, or leaves its release pending, until it is done.
 const DEPLOY_RE = new RegExp(
   `${COMMAND}((?:terraform|tofu)\\s+(?:-\\S+\\s+)*(?:apply|destroy)|terragrunt\\s(?:[^;&|\\n]*\\s)?(?:apply|destroy)(?:-all)?|` +
-    String.raw`helm\s(?:-\S+\s+(?:[^-\s]\S*\s+)?)*?(?:upgrade|install|rollback)|pulumi\s+(?:-\S+\s+)*(?:up|destroy))(?=\s|$)`,
-  "m",
+    String.raw`helm\s(?:-\S+\s+(?:[^-\s]\S*\s+)?)*?(?:secrets\s+)?(?:upgrade|install|rollback)|` +
+    String.raw`helmfile\s(?:-\S+\s+(?:[^-\s]\S*\s+)?)*?(?:apply|sync|destroy)|pulumi\s+(?:-\S+\s+)*(?:up|destroy))(?=\s|$)[^;&|\n]*`,
+  "gm",
 );
-const CANCELS_RE = /\bcancel-in-progress["']?:\s*["']?(?:true\b|\$\{\{\s*true\s*\}\})/;
+const CHANGES_NOTHING_RE = /\s(?:--dry-run(?:=(?:client|server|true))?|--?help|-h)(?=\s|$)/;
+const CANCELS_RE =
+  /\bcancel-in-progress["']?:\s*["']?(?:true\b|\$\{\{\s*(?:true|github\.ref(?:_name)?\s*==\s*'[^']*')\s*\}\})/;
 /** Each run has a group of its own then, and cancels none. */
-const OWN_GROUP_RE = /\bgithub\.(?:run_id|run_number|sha)\b/;
-/** A cluster that the job itself makes is gone with the job. */
+const OWN_GROUP_RE = /\bgithub\.(?:run_id|run_number|sha)\b|\bhead[._]sha\b/;
+/** Each tag has a group of its own too, when one thing starts the workflow. To publish a new tag starts `push` and every type of `release`. */
+const TAG_GROUP_RE = /\bgithub\.(?:ref|ref_name|event\.release\.tag_name)\b/;
+const ONLY_TAGS_RE = /^on:(?:push:tags(?:-ignore)?:[^:]*|release:types:-?\w+)$/;
+/** A cluster or a cloud that the job itself makes is gone with the job. */
 const OWN_CLUSTER_RE =
-  /\b(?:kind|k3d cluster|minikube) (?:create|start)\b|\/[\w-]*(?:kind|k3d|k3s|minikube)[\w-]*@|\bget\.k3s\.io\b|\bctlptl\b|\bmicrok8s\b/i;
+  /\b(?:kind|k3d cluster|minikube) (?:create|start)\b|\/[\w-]*(?:kind|k3d|k3s|minikube)[\w-]*@|\bget\.k3s\.io\b|\bctlptl\b|\bmicrok8s\b|\blocalstack start\b|\blocalstack\/[\w-]*localstack\b/i;
+/** What a pull request starts is mostly a test of the module itself. */
+const ON_PULL_RE = /\bgithub\.event_name\s*==\s*'pull_request(?:_target)?'/g;
 
 function checkDeploys(lines: readonly string[], file: string, findings: Finding[]): void {
   const top = keysBelow(lines, 0, lines.length);
-  const isOnPull = /\b(?:pull_request(?:_target)?|merge_group)\b/.test(
-    withoutComments(textOf(lines, byKey(top, "on"))),
-  );
+  const on = withoutComments(textOf(lines, byKey(top, "on")));
+  const isOnPull = /\b(?:pull_request(?:_target)?|merge_group)\b/.test(on);
+  const ownGroup = ONLY_TAGS_RE.test(on.replace(/["'\s{}[\]]/g, "")) ? [OWN_GROUP_RE, TAG_GROUP_RE] : [OWN_GROUP_RE];
   for (const { keys, steps } of readJobs(lines, top)) {
     const groups = [top, keys].map((blocks) => withoutComments(textOf(lines, byKey(blocks, "concurrency"))));
-    if (!groups.some((group) => CANCELS_RE.test(group) && !OWN_GROUP_RE.test(group))) continue;
-    const ownCluster = steps.flat().some((block) => OWN_CLUSTER_RE.test(textOf(lines, block)));
+    if (!groups.some((group) => CANCELS_RE.test(group) && !ownGroup.some((own) => own.test(group)))) continue;
+    const parts = [...steps.flat(), byKey(keys, "services")];
+    if (parts.some((block) => OWN_CLUSTER_RE.test(withoutComments(textOf(lines, block))))) continue;
     for (const step of steps) {
       const script = scriptOf(lines, byKey(step, "run"));
-      const [found, command = ""] = DEPLOY_RE.exec(script.text) ?? [];
-      if (found === undefined || (ownCluster && command.startsWith("helm"))) continue;
+      const found = [...script.text.matchAll(DEPLOY_RE)].find(([text]) => !CHANGES_NOTHING_RE.test(text));
+      if (found === undefined) continue;
+      const command = found[1]!;
       const condition = [keys, step].map((blocks) => conditionOf(lines, byKey(blocks, "if"))).join(" ");
       if (
         isOnPull &&
         !byKey(keys, "environment") &&
-        !/\bgithub\.(?:ref|event_name|base_ref)|\bmerged\b/.test(condition)
+        !/\bgithub\.(?:ref|event_name)|\bmerged\b/.test(condition.replace(ON_PULL_RE, ""))
       )
         continue;
-      const before = script.text.slice(0, script.text.indexOf(found) + found.length);
+      const before = script.text.slice(0, found.index + found[0].length);
       findings.push({
         file,
         line: script.at[before.split("\n").length - 1] ?? 0,
@@ -800,7 +812,10 @@ function checkDeploys(lines: readonly string[], file: string, findings: Finding[
         message:
           `\`${command.split(/\s/, 1)[0]!} ${/\S+$/.exec(command)![0]}\` can be cancelled by the next run halfway, which leaves ` +
           `${command.startsWith("helm") ? "the release pending" : "the state locked"}, and every later deploy fails: ` +
-          "set cancel-in-progress: false here, so that the next run waits",
+          "set cancel-in-progress: false here, so that the next run waits" +
+          (isOnPull && /\bpush\b/.test(on)
+            ? `, or \${{ github.event_name == 'pull_request' }}, which still cancels the old runs of a pull request`
+            : ""),
       });
       break;
     }
@@ -910,6 +925,24 @@ function isSecurityOnly(lines: readonly string[]): boolean {
   );
 }
 
+/**
+ * Whether a value that zizmor takes for a harmless one can hold shell code all the same: a secret with a `$` in it, or
+ * one of a matrix whose `include` is an expression, which zizmor takes for a static matrix.
+ */
+function canRunAsCode(primary: unknown): boolean {
+  const fragment = at(primary, "symbolic", "feature_kind", "Subfeature", "fragment");
+  // zizmor writes an expression with spaces as a regular expression.
+  const text = at(fragment, "Raw") ?? at(fragment, "Regex");
+  const value = typeof text === "string" ? text.replaceAll(String.raw`\s+`, " ").replace(/\\(.)/g, "$1") : "";
+  const file = at(primary, "symbolic", "key", "Local", "verbatim_path");
+  return (
+    secretsIn(value).length > 0 ||
+    (/\bmatrix\b/i.test(value) &&
+      typeof file === "string" &&
+      /\binclude["']?:\s*["']?\$\{\{/.test(readFileSync(file, "utf8")))
+  );
+}
+
 async function filterZizmor(): Promise<void> {
   let parsed: unknown;
   try {
@@ -935,12 +968,15 @@ async function filterZizmor(): Promise<void> {
       );
       process.exit(2);
     }
-    if (rank > personaRank(AUDIT_PERSONAS[audit] ?? "regular")) {
-      continue;
-    }
     const locations = at(item, "locations");
     const list: unknown[] = Array.isArray(locations) ? locations : [];
     const primary = list.find((l) => at(l, "symbolic", "kind") === "Primary") ?? list[0];
+    if (
+      rank > personaRank(AUDIT_PERSONAS[audit] ?? "regular") &&
+      !(audit === "template-injection" && canRunAsCode(primary))
+    ) {
+      continue;
+    }
     const named = at(primary, "concrete", "feature");
     if (
       audit === "self-repository" &&

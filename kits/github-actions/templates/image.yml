@@ -82,7 +82,9 @@ jobs:
           schemathesis/schemathesis:v4.36.5@sha256:99257264f68626e01d55a07478fc8a58f4f6a4a09d1899c1ddc5a98fb3239ba4
           run --origin "http://127.0.0.1:$PORT" "http://127.0.0.1:$PORT$OPENAPI_PATH"
       # A deploy sends SIGTERM and kills what still runs after 30 seconds, with its open requests.
-      # The program is process 1, which ignores SIGTERM unless it handles it.
+      # The program is process 1, which ignores SIGTERM unless it handles it. A worker with no health route
+      # needs another step before this one, which waits until `docker logs app` has the line that says it is
+      # ready: stopped sooner, it has no handler yet, and fails.
       - name: Stop the image as a deploy does
         run: |
           docker stop -t 30 app

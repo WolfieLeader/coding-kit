@@ -34,7 +34,7 @@ The script fails if it finds no workflows or actions. For a cache of source file
 
 Copy [`workflows.unit.test.ts`](../typescript/templates/testing/workflows.unit.test.ts) too. Point its import at your copy of `check-workflows.ts` and the template tests at your workflows. Pass the tracked file list, CI install selector and local check selector to `installFilterDrift` to catch a change that runs a check without its tools.
 
-`zizmor` takes one persona for all audits, so it runs at `auditor`, the most cautious, and `check-workflows.ts --zizmor` keeps each audit's findings up to the persona [`decisions.yaml`](decisions.yaml) gives it.
+`zizmor` takes one persona for all audits, so it runs at `auditor`, the most cautious, and `check-workflows.ts --zizmor` keeps each audit's findings up to the persona [`decisions.yaml`](decisions.yaml) gives it. Above that it keeps `template-injection` for a secret and for a matrix whose `include` is an expression.
 
 For scheduled or PR-gated online audits (`impostor-commit`, `known-vulnerable-actions`, `ref-confusion`, `ref-version-mismatch`), pass a GitHub token (`GH_TOKEN` or `GITHUB_TOKEN`) and omit `--offline`:
 

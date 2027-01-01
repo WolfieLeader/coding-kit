@@ -100,7 +100,7 @@ jobs:
 
 GitHub cancels a run by [stopping the step's shell and then killing what it started](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-cancellation), so an apply dies halfway. Terraform and OpenTofu leave their state locked, and Helm leaves the release in `pending-upgrade`. Then every later deploy fails, the fix for what is broken too, until somebody runs `force-unlock` or `helm rollback` by hand.
 
-`cancel-in-progress: true` is right for checks. The check reads it on the job and on the workflow, and looks for an apply or a destroy of `terraform`, `tofu` or `terragrunt`, for `helm upgrade`, `install` or `rollback`, and for `pulumi up` or `destroy`.
+`cancel-in-progress: true` is right for checks. The check reads it on the job and on the workflow, and looks for an apply or a destroy of `terraform`, `tofu` or `terragrunt`, for `helm upgrade`, `install` or `rollback`, for `helmfile apply`, `sync` or `destroy`, and for `pulumi up` or `destroy`.
 
 ❌ The second merge kills the deploy of the first one:
 
@@ -155,7 +155,13 @@ jobs:
       - run: helm upgrade --install shop ./chart --wait
 ```
 
-What it leaves out: a job in a workflow that also runs on pull requests, when it has no `environment` and no condition on the event or the branch, because that mostly tests a module, and Helm in a cluster that the job makes itself. It doesn't see a deploy that a script or an action runs.
+What it leaves out:
+
+- A job in a workflow that also runs on pull requests, when it has no `environment` and no condition on the event or the branch. That mostly tests a module.
+- A job that makes its own cluster (`kind`, `k3d`, `minikube`) or starts LocalStack.
+- Runs that never share a group: one grouped by the commit, or by `github.ref` when only a tag starts it.
+
+What it doesn't see: a deploy that a script, an action or a reusable workflow runs. GitHub cancels the called workflow with its caller, so set `cancel-in-progress: false` in the caller too.
 
 ## update-bot
 

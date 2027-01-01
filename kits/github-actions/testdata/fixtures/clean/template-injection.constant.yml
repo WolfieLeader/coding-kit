@@ -12,12 +12,18 @@ concurrency:
 jobs:
   check:
     name: Check
+    strategy:
+      matrix:
+        os: [linux, darwin]
+        exclude: ${{ fromJSON(vars.SKIPPED) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    environment: signing
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: echo "${{ github.sha }}"
+      - run: echo "${{ github.sha }} ${{ runner.temp }} ${{ matrix.os }}"
+      - run: echo "${{ secrets.GITHUB_TOKEN }} ${{ secrets.SIGNING_KEY != '' }}" | wc -c
