@@ -14,9 +14,10 @@ sh scripts/check-migrations.sh migrations
 
 What `scripts/check-migrations.sh` runs:
 
-- Runs `squawk` v2.77.0 with `--config /dev/null` and this kit's decided rules from [squawk.yaml](squawk.yaml) (`--assume-in-transaction` unless a goose file declares `-- +goose NO TRANSACTION`). A Drizzle migration (`<dir>/<timestamp>_<name>/migration.sql`) runs in a transaction, so `squawk`'s `require-concurrent-*` rules are off for it, unless [its first line takes it out](#a-drizzle-migration-outside-a-transaction). Set `PG_VERSION=19.0` once every database runs PostgreSQL 19 (default `18.0`), and `SQUAWK_REPORTER=gcc` for one line per finding.
+- Runs `squawk` v2.77.0 with `--config /dev/null` and this kit's decided rules from [squawk.yaml](squawk.yaml) (`--assume-in-transaction` unless a goose file declares `-- +goose NO TRANSACTION`). A Drizzle migration (`<dir>/<timestamp>_<name>/migration.sql`) runs in a transaction, so `squawk`'s `require-concurrent-*` rules are off for it, unless [its first line takes it out](#a-drizzle-migration-outside-a-transaction). So are they for a flat file of Drizzle 0.x, in a folder with a `meta/_journal.json`. Set `PG_VERSION=19.0` once every database runs PostgreSQL 19 (default `18.0`), and `SQUAWK_REPORTER=gcc` for one line per finding.
 - Runs the kit's own migration checks below on `squawk`'s parse of each file (`squawk --debug parse`), so a string or a comment never reads as a statement.
 - Reads the statements in a `DO` block like any other, and passes `ENABLE ROW LEVEL SECURITY`, `REVOKE` and `ENABLE ALWAYS TRIGGER` on an object the same file creates, which no client uses yet.
+- Reads a [`VALIDATE CONSTRAINT`](RULES.md#validate-under-lock) in the transaction it runs in: the file's own with goose, and everything that `BASE_REF` doesn't have yet with Drizzle.
 - Verifies migration immutability against `origin/main` (or `origin/$GITHUB_BASE_REF` in GitHub Actions, configurable via `BASE_REF`): fails if a merged migration was modified or deleted, or if a new migration sorts before the latest merged one in its folder.
 
 | Option | Variable | Does |
@@ -151,10 +152,11 @@ The kit's own checks are in [checks.yaml](checks.yaml), and [RULES.md](RULES.md)
 | [`all-rows`](RULES.md#all-rows) | a `DELETE` or an `UPDATE` with no `WHERE` of its own, also inside a `WITH` or a `DO` block. Write `WHERE true` when every row is meant |
 | [`definer-search-path`](RULES.md#definer-search-path) | a `SECURITY DEFINER` function or procedure with no `SET search_path` of its own (`SET app.search_path` is another setting). Each function is read alone, so one that has it hides no other |
 | [`grant-to-public`](RULES.md#grant-to-public) | a `GRANT ... TO PUBLIC`, also in `ALTER DEFAULT PRIVILEGES` |
-| [`truncate`](RULES.md#truncate) | `TRUNCATE` with no `CASCADE` (`squawk`'s `ban-truncate-cascade` reports the rest) |
+| [`truncate`](RULES.md#truncate) | `TRUNCATE` with no `CASCADE` (`squawk`'s `ban-truncate-cascade` reports the rest), but for a temporary table that the same file makes |
 | [`role-bypasses-rls`](RULES.md#role-bypasses-rls) | `CREATE ROLE` (or `USER`, `GROUP`) with `SUPERUSER` or `BYPASSRLS` (`squawk`'s `ban-alter-role-options` reports `ALTER ROLE`) |
 | [`open-rls-policy`](RULES.md#open-rls-policy) | a `CREATE POLICY` with `USING (true)` or `WITH CHECK (true)` for every role: no `TO`, or `TO PUBLIC`. `FOR SELECT` and `AS RESTRICTIVE` pass |
-| [`locks-whole-table`](RULES.md#locks-whole-table) | `LOCK TABLE` with no mode or in one that stops writes (`SHARE`, `SHARE ROW EXCLUSIVE`, `EXCLUSIVE`, `ACCESS EXCLUSIVE`), `ALTER TABLE ... SET LOGGED` or `SET UNLOGGED`, and `ALTER TABLE` or `ALTER INDEX ... SET TABLESPACE` |
+| [`locks-whole-table`](RULES.md#locks-whole-table) | `LOCK TABLE` with no mode or in one that stops writes (`SHARE`, `SHARE ROW EXCLUSIVE`, `EXCLUSIVE`, `ACCESS EXCLUSIVE`), `ALTER TABLE ... SET LOGGED`, `SET UNLOGGED` or `SET ACCESS METHOD`, `ALTER TABLE` or `ALTER INDEX ... SET TABLESPACE`, and on a table that the file doesn't create, `ADD COLUMN` with a `CHECK` and an `EXCLUDE` constraint |
+| [`validate-under-lock`](RULES.md#validate-under-lock) | `VALIDATE CONSTRAINT` after a statement that locks a table in the same transaction. With Drizzle, all that `BASE_REF` doesn't have yet is one transaction |
 | [`unread-sql`](RULES.md#unread-sql) | what the checks cannot read: `EXECUTE` in a `DO` block, a `DO` block in another language or in a `U&''` string, or in quotes with an `E''` string inside (write the body in `$$`), `CREATE RULE`, `CREATE MATERIALIZED VIEW` |
 
 The linters a project already runs hold the rest of the decisions, in its code:
@@ -171,6 +173,7 @@ No tool checks for `drizzle-kit push` in scripts and CI; decision 1 rules it out
 ## Calls a project may notice
 
 - **A Drizzle migration builds an index with a lock.** Drizzle's migrator runs every migration in one transaction, where `CONCURRENTLY` fails, so `require-concurrent-index-creation`, `-index-deletion`, `-partition-detach` and `-reindex` are off for Drizzle files. An index build on a large table blocks writes until it ends.
+- **Two Drizzle migrations can be safe alone and not together.** What one deploy brings runs in one transaction. Ship `NOT VALID` in one deploy and its `VALIDATE CONSTRAINT` in the next. goose needs two files and no second deploy.
 - **A materialized view fails.** It has no row-level security, and shows rows as its owner reads them. When each of its readers may see every row, list it as a [reviewed exception](#reviewed-exceptions).
 - **A concurrent build has no timeout.** For a `CONCURRENTLY` statement in a `NO TRANSACTION` file, set `lock_timeout` and `statement_timeout` to `0`: the build blocks no reads or writes, and a timeout that interrupts it leaves an `INVALID` index behind.
 - **`prefer-robust-stmts` is off.** Its fix, `IF NOT EXISTS`, keeps the `INVALID` index a failed concurrent build left, so a retry reports success with no usable index.
@@ -184,7 +187,7 @@ No tool checks for `drizzle-kit push` in scripts and CI; decision 1 rules it out
 | Write | Not | Where |
 | --- | --- | --- |
 | `id uuid PRIMARY KEY DEFAULT uuidv7()` on a new table | `gen_random_uuid()` for a key the index sorts by | 18 |
-| `ADD CONSTRAINT c NOT NULL col NOT VALID`, then `VALIDATE CONSTRAINT c` in the next migration | `SET NOT NULL` on a large table | 18 |
+| `ADD CONSTRAINT c NOT NULL col NOT VALID`, then `VALIDATE CONSTRAINT c` in the next migration, or with Drizzle in [the next deploy](RULES.md#validate-under-lock) | `SET NOT NULL` on a large table | 18 |
 | `GENERATED ALWAYS AS (expr) VIRTUAL`, the keyword written out | a bare `GENERATED ALWAYS AS (expr)`, which is virtual on 18 and a syntax error on 17 | 18 |
 | `UPDATE ... RETURNING OLD.status AS old_status, NEW.status AS new_status` | a `SELECT` before the `UPDATE`, which another request can get in between | 18 |
 | `REPACK (CONCURRENTLY) t` alone in a `NO TRANSACTION` file | `VACUUM FULL`, `CLUSTER` | 19, not where `sqlc` reads |
@@ -270,6 +273,8 @@ It tries the writes with no `WHERE`. With one, PostgreSQL applies the `SELECT` p
 ## Known limits
 
 - With `--sqlite` it does not parse SQLite's whole grammar: it splits a file into tokens, and looks for these three alone.
+- **Merged is not deployed.** `validate-under-lock` takes what `BASE_REF` has as deployed. Two Drizzle migrations that two pull requests merged, and that one deploy then runs, pass. With `SKIP_HISTORY_CHECK=1` it can't tell which migrations are new, and reads each file alone.
+- **`PRIMARY KEY USING INDEX` passes,** and scans the table under an `ACCESS EXCLUSIVE` lock when a column of the index may still be `NULL`, which no file says. Give the columns a validated `NOT NULL` first.
 - The script does not read the body of a function. It reports SQL that a `DO` block runs from a string, and a `DO` block that is not plain PL/pgSQL (`unread-sql`), and cannot check what is in them.
 - `goose`'s command line runs a `NO TRANSACTION` file's statements on a connection pool (`migration_sql.go` at v3.30.2), so a session `SET` may in theory reach a different connection than the statement after it. `goose.Provider` runs them on one connection.
 - `squawk` v2.77.0 knows PostgreSQL 19 (`prefer-repack`) and parses its syntax. What it misses: no rule checks that a statement exists in the declared release (covered for `REPACK` by `postgres-19`), and `adding-not-nullable-field` names the `CHECK` path rather than 18's `NOT NULL ... NOT VALID`.

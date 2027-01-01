@@ -60,7 +60,7 @@ rules:
     message: "PUBLIC is every role, also the ones made later: grant to the roles that need it"
   - rule: truncate
     state: on
-    why: "TRUNCATE is not subject to row-level security (PostgreSQL 18 docs, 5.9 Row Security Policies), fires no ON DELETE trigger, and holds an ACCESS EXCLUSIVE lock until the migration commits (TRUNCATE, Notes), and squawk reports it only with CASCADE (ban-truncate-cascade), which this check leaves to it."
+    why: "TRUNCATE is not subject to row-level security (PostgreSQL 18 docs, 5.9 Row Security Policies), fires no ON DELETE trigger, and holds an ACCESS EXCLUSIVE lock until the migration commits (TRUNCATE, Notes), and squawk reports it only with CASCADE (ban-truncate-cascade), which this check leaves to it; a temporary table that the migration makes holds no row of anybody, and passes."
     message: "TRUNCATE empties the table past row-level security and its DELETE triggers: write DELETE with a WHERE, or WHERE true when every row is meant"
   - rule: role-bypasses-rls
     state: on
@@ -72,8 +72,12 @@ rules:
     message: "this policy opens every row to every role, for more than reading: write the condition a row must meet, or name the one role that needs every row in TO, and write FOR SELECT when anyone may read the table"
   - rule: locks-whole-table
     state: on
-    why: "SHARE, SHARE ROW EXCLUSIVE, EXCLUSIVE and ACCESS EXCLUSIVE conflict with the ROW EXCLUSIVE lock that every INSERT, UPDATE and DELETE takes, LOCK TABLE takes the last when it names no mode, SET LOGGED and SET UNLOGGED write the whole table again under it, SET TABLESPACE copies the table or index under it, and a lock is held until the transaction ends (PostgreSQL 18 docs, 13.3.1 Table-Level Locks and ALTER TABLE); the four other modes let writes go on, and pass."
-    message: "every write to the table waits until the migration commits, and in ACCESS EXCLUSIVE mode, the default, every read too: let each statement take the lock it needs, and make an UNLOGGED table as a new one"
+    why: "SHARE, SHARE ROW EXCLUSIVE, EXCLUSIVE and ACCESS EXCLUSIVE conflict with the ROW EXCLUSIVE lock that every INSERT, UPDATE and DELETE takes, LOCK TABLE takes the last when it names no mode, SET LOGGED and SET UNLOGGED write the whole table again under it, SET TABLESPACE copies the table or index under it, and a lock is held until the transaction ends (PostgreSQL 18 docs, 13.3.1 Table-Level Locks and ALTER TABLE); SET ACCESS METHOD writes the table again under it too, ADD COLUMN with a CHECK reads every row, and an EXCLUDE builds its index, which squawk v2.77.0 passes; the four other modes let writes go on, and pass."
+    message: "every write to the table waits until the migration commits, and in ACCESS EXCLUSIVE mode, the default, every read too: let each statement take the lock it needs, add the CHECK of a new column by itself, as NOT VALID, and make an UNLOGGED table, or one with an EXCLUDE, as a new one"
+  - rule: validate-under-lock
+    state: on
+    why: "VALIDATE CONSTRAINT reads every row under a lock that lets others write, but a lock that an earlier statement took is held until the transaction ends (PostgreSQL 18 docs, 13.3.1 Table-Level Locks), and Drizzle's migrator runs every pending migration in one transaction (drizzle-orm/up-migrations/pg-program.js at 1.0.0-rc.6), so the locked table waits for the whole scan; squawk reports the pair in one file alone (constraint-missing-not-valid), which this check leaves to it."
+    message: "VALIDATE CONSTRAINT scans its table, and until the scan ends every write to the locked table waits, and after most ALTER TABLEs every read too: put it in a migration before the lock, or after it in a later deploy with Drizzle, whose migrator runs all that a deploy brings in one transaction, or in a file of its own with goose"
   - rule: unread-sql
     state: on
     why: "The checks read SQL that is written out, and EXECUTE in a DO block runs a string, a DO block in another language or in Unicode escapes is no SQL that squawk parses, an E'' string in a quoted DO block can escape a quote and hide the statement after it, a rule changes what other statements do, and a materialized view shows rows read with its owner's rights and has no row-level security."

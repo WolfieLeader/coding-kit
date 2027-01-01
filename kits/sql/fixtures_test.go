@@ -242,6 +242,92 @@ func TestDrizzleMigrations(t *testing.T) {
 	}
 }
 
+// TestDrizzleJournal holds that a folder of Drizzle 0.x, flat files beside
+// meta/_journal.json, runs as the folders of 1.0 do: in one transaction
+// (drizzle-orm/pg-core/dialect.js at 0.45.4).
+func TestDrizzleJournal(t *testing.T) {
+	t.Parallel()
+
+	const timeouts = "SET lock_timeout = '1s';\n--> statement-breakpoint\nSET statement_timeout = '5s';\n--> statement-breakpoint\n"
+
+	for sql, want := range map[string][]string{
+		"CREATE INDEX orders_at ON orders (at);\n":              nil,
+		"CREATE INDEX CONCURRENTLY orders_at ON orders (at);\n": {"drizzle-transaction"},
+	} {
+		got := runScript(t, "", map[string]string{"0001_orders.sql": timeouts + sql, "meta/_journal.json": "{}"})
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: broke %v, want %v", sql, got, want)
+		}
+	}
+}
+
+// TestValidateUnderLock holds that validate-under-lock reads a transaction as
+// the migrator runs it: all that BASE_REF does not have yet for Drizzle, one
+// file for goose. VALIDATE CONSTRAINT scans its table, so a lock that the
+// transaction took before it makes every write wait, and mostly every read.
+func TestValidateUnderLock(t *testing.T) {
+	t.Parallel()
+
+	const (
+		timeouts = "SET lock_timeout = '1s';\n--> statement-breakpoint\nSET statement_timeout = '5s';\n--> statement-breakpoint\n"
+		add      = timeouts + "ALTER TABLE orders ADD CONSTRAINT total_chk CHECK (total > 0) NOT VALID;\n"
+		validate = timeouts + "ALTER TABLE \"public\".\"orders\" VALIDATE CONSTRAINT total_chk;\n"
+		one      = "db/20260301000000_one/migration.sql"
+		two      = "db/20260302000000_two/migration.sql"
+		three    = "db/20260303000000_three/migration.sql"
+		found    = two + ":5: validate-under-lock: " + one + ":5 locks "
+	)
+
+	for _, tt := range []struct {
+		name        string
+		merged, new map[string]string
+		env         string
+		want        string // the start of the finding, "" when the script passes
+	}{
+		{name: "both new", new: map[string]string{one: add, two: validate}, want: found + "orders, and"},
+		{name: "the first one merged", merged: map[string]string{one: add}, new: map[string]string{two: validate}},
+		{name: "both merged", merged: map[string]string{one: add, two: validate}},
+		{name: "both new, goose", new: map[string]string{"db/20260301000000_add.sql": "-- +goose Up\n" + add, "db/20260302000000_validate.sql": "-- +goose Up\n" + validate}},
+		{name: "both new, a folder of Drizzle 0.x", new: map[string]string{"db/meta/_journal.json": "{}", "db/20260301000000_add.sql": add, "db/20260302000000_validate.sql": validate}, want: "db/20260302000000_validate.sql:5: validate-under-lock: db/20260301000000_add.sql:5 locks orders, and"},
+		{name: "a constraint added in a block", new: map[string]string{one: timeouts + "DO $$ BEGIN\nALTER TABLE orders ADD CONSTRAINT total_chk CHECK (total > 0) NOT VALID;\nEND $$;\n", two: validate}, want: two + ":5: validate-under-lock: " + one + ":6 locks orders, and"},
+		{name: "a foreign key", new: map[string]string{one: timeouts + "ALTER TABLE lines ADD CONSTRAINT order_fk FOREIGN KEY (order_id) REFERENCES orders (id) NOT VALID;\n", two: timeouts + "ALTER TABLE lines VALIDATE CONSTRAINT order_fk;\n"}, want: found + "lines, and"},
+		{name: "another table locked", merged: map[string]string{one: add}, new: map[string]string{two: timeouts + "ALTER TABLE users ADD COLUMN note text;\n", three: validate}, want: three + ":5: validate-under-lock: " + two + ":5 locks users, and"},
+		{name: "a table that a new one refers to", new: map[string]string{one: timeouts + "CREATE TABLE notes (id bigint PRIMARY KEY, user_id bigint REFERENCES users (id));\n", two: validate}, want: found + "users, and"},
+		{name: "an index built", new: map[string]string{one: timeouts + "CREATE INDEX users_at ON users (at);\n", two: validate}, want: found + "users, and"},
+		{name: "validated first", new: map[string]string{one: validate, two: timeouts + "ALTER TABLE orders ADD COLUMN note text;\n"}},
+		{name: "validated twice", new: map[string]string{one: validate, two: timeouts + "ALTER TABLE lines VALIDATE CONSTRAINT order_fk;\n"}},
+		{name: "new tables alone", new: map[string]string{one: timeouts + "CREATE TABLE notes (id bigint PRIMARY KEY);\nCREATE INDEX notes_id ON notes (id);\nALTER TABLE notes ADD COLUMN at timestamptz;\n", two: validate}},
+		{name: "the constraint of a new table", new: map[string]string{one: timeouts + "CREATE TABLE notes (id bigint PRIMARY KEY);\nALTER TABLE users ADD COLUMN note text;\n", two: timeouts + "ALTER TABLE notes ADD CONSTRAINT id_chk CHECK (id > 0) NOT VALID;\n", three: timeouts + "ALTER TABLE notes VALIDATE CONSTRAINT id_chk;\n"}},
+		{name: "a lock that lets others write", new: map[string]string{one: timeouts + "ALTER TABLE orders SET (fillfactor = 70), ALTER COLUMN total SET STATISTICS 500;\n", two: validate}},
+		{name: "a lock that a COMMIT let go", merged: map[string]string{one: add}, new: map[string]string{two: timeouts + "ALTER TABLE users ADD COLUMN note text;\nCOMMIT;\nALTER TABLE orders VALIDATE CONSTRAINT total_chk;\n"}, want: two + ":6:1: warning: transaction-nesting"},
+		{name: "a file that no transaction can run", merged: map[string]string{one: add}, new: map[string]string{two: timeouts + "DROP POLICY old ON users;\nCREATE INDEX CONCURRENTLY orders_at ON orders (at);\nALTER TABLE orders VALIDATE CONSTRAINT total_chk;\n", "allowed.txt": two + " | ban-drop-policy | DROP POLICY old ON users\n"}, env: "MIGRATION_EXCEPTIONS_FILE=allowed.txt", want: two + ":6: drizzle-transaction"},
+		{name: "two folders", new: map[string]string{one: add, "db/other/20260302000000_two/migration.sql": validate}},
+		{name: "an exception", new: map[string]string{one: add, two: validate, "allowed.txt": two + " | validate-under-lock | ALTER TABLE \"public\".\"orders\" VALIDATE CONSTRAINT total_chk\n"}, env: "MIGRATION_EXCEPTIONS_FILE=allowed.txt"},
+		{name: "an exception that did its work", merged: map[string]string{one: add, two: validate, "allowed.txt": two + " | validate-under-lock | ALTER TABLE \"public\".\"orders\" VALIDATE CONSTRAINT total_chk\n"}, env: "MIGRATION_EXCEPTIONS_FILE=allowed.txt"},
+		{name: "no history to tell what is new", new: map[string]string{one: add, two: validate}, env: "SKIP_HISTORY_CHECK=1"},
+		{name: "one file, no history", new: map[string]string{one: timeouts + "ALTER TABLE users ADD COLUMN note text;\n" + strings.TrimPrefix(validate, timeouts)}, env: "SKIP_HISTORY_CHECK=1", want: one + ":6: validate-under-lock: " + one + ":5 locks users, and"},
+	} {
+		root := historyRepo(t, "", "")
+		for name, content := range tt.merged {
+			write(name, content)(t, root)
+		}
+
+		write("db/20260101000000_empty/migration.sql", "")(t, root)
+		git(t, root, "add", ".")
+		git(t, root, "commit", "-q", "-m", "merged")
+		git(t, root, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+		for name, content := range tt.new {
+			write(name, content)(t, root)
+		}
+
+		out, err := scriptIn(t, root, []string{"BASE_REF=origin/main", "SQUAWK_REPORTER=gcc", tt.env}, "db")
+		if (err != nil) != (tt.want != "") || !strings.HasPrefix(out, tt.want) || strings.Count(out, "\n") > 1 {
+			t.Errorf("%s: got %v, want %q:\n%s", tt.name, err, tt.want, out)
+		}
+	}
+}
+
 // TestEmptyMigration holds that an empty file has no finding, and gives the
 // shell nothing to complain about: runScript fails on any other line.
 func TestEmptyMigration(t *testing.T) {
@@ -274,6 +360,15 @@ func TestLockModes(t *testing.T) {
 		"LOCK TABLE orders IN ROW EXCLUSIVE MODE":                             nil,
 		"LOCK TABLE ONLY orders, carts IN SHARE UPDATE EXCLUSIVE MODE NOWAIT": nil,
 		"LOCK TABLE a IN ROW SHARE MODE; LOCK TABLE b":                        blocks,
+		// Each scans the table, or writes it again, under ACCESS EXCLUSIVE.
+		"ALTER TABLE orders ADD COLUMN n bigint CHECK (n > 0)":                                                                  blocks,
+		"ALTER TABLE orders ADD COLUMN a text, ADD COLUMN n bigint NOT NULL DEFAULT 1 CONSTRAINT n_chk CHECK (n > 0)":           blocks,
+		"ALTER TABLE orders ADD CONSTRAINT no_overlap EXCLUDE USING gist (span WITH &&)":                                        blocks,
+		"ALTER TABLE orders SET ACCESS METHOD columnar":                                                                         blocks,
+		"ALTER TABLE orders ADD COLUMN n bigint CHECK (n > 0) NOT ENFORCED":                                                     nil,
+		"ALTER TABLE orders ADD COLUMN n bigint; ALTER TABLE orders ADD CONSTRAINT n_chk CHECK (n > 0) NOT VALID":               nil,
+		"CREATE TABLE notes (id bigint PRIMARY KEY); ALTER TABLE public.notes ADD COLUMN n bigint CHECK (n > 0)":                nil,
+		"CREATE TABLE notes (id bigint PRIMARY KEY, EXCLUDE USING gist (id WITH =)); ALTER TABLE notes ADD EXCLUDE (id WITH =)": nil,
 	} {
 		if got := runScript(t, "", map[string]string{"001_a.sql": "-- +goose Up\nSET LOCAL lock_timeout = '1s';\nSET LOCAL statement_timeout = '5s';\n" + sql + ";\n"}); !slices.Equal(got, want) {
 			t.Errorf("%s: broke %v, want %v", sql, got, want)
@@ -697,6 +792,9 @@ func TestCreatedHere(t *testing.T) {
 		{"a function that is replaced", "CREATE OR REPLACE " + purge + "REVOKE ALL ON FUNCTION purge() FROM PUBLIC;\n", revoke},
 		{"a role", "CREATE SCHEMA shop;\nREVOKE shop FROM app;\n", revoke},
 		{"an always-on trigger", trigger + "ALTER TABLE shop.orders ENABLE ALWAYS TRIGGER kept;\n", nil},
+		{"a temporary table emptied", "CREATE TEMP TABLE picked (id bigint);\nTRUNCATE picked;\n", nil},
+		{"a temporary table emptied beside an old one", "CREATE TEMP TABLE picked AS SELECT 1 AS id;\nTRUNCATE picked, shop.orders;\n", []string{"truncate"}},
+		{"a table emptied that may be there already", "CREATE TABLE IF NOT EXISTS shop.orders (id bigint);\nTRUNCATE shop.orders;\n", []string{"truncate"}},
 		{"an always-on trigger with row level security", table + trigger + "ALTER TABLE shop.orders ENABLE ROW LEVEL SECURITY, ENABLE ALWAYS TRIGGER \"kept\";\n", nil},
 		{"an always-on trigger on another table", trigger + "ALTER TABLE shop.users ENABLE ALWAYS TRIGGER kept;\n", always},
 		{"another trigger", trigger + "ALTER TABLE shop.orders ENABLE ALWAYS TRIGGER kept, ENABLE ALWAYS TRIGGER old;\n", always},
@@ -713,7 +811,7 @@ func TestCreatedHere(t *testing.T) {
 
 var migrationChecks = []string{
 	"squawk-ignore", "no-down", "transaction", "no-transaction", "table-rewrite", "postgres-19", "set-expression", "view-security-invoker", "all-rows",
-	"definer-search-path", "grant-to-public", "truncate", "role-bypasses-rls", "open-rls-policy", "locks-whole-table", "unread-sql",
+	"definer-search-path", "grant-to-public", "truncate", "role-bypasses-rls", "open-rls-policy", "locks-whole-table", "validate-under-lock", "unread-sql",
 }
 
 // TestMigrationHistory runs the script the way CI runs it: in a repository
@@ -1115,6 +1213,14 @@ func TestSQLiteHistory(t *testing.T) {
 func sqliteScript(t *testing.T, root, env string, args ...string) (string, error) {
 	t.Helper()
 
+	return scriptIn(t, root, []string{"PATH=/usr/bin:/bin", "BASE_REF=origin/main", env}, args...)
+}
+
+// scriptIn runs scripts/check-migrations.sh in root with the variables added to
+// the test's own, and returns what it printed.
+func scriptIn(t *testing.T, root string, env []string, args ...string) (string, error) {
+	t.Helper()
+
 	script, err := filepath.Abs(filepath.Join("scripts", "check-migrations.sh"))
 	if err != nil {
 		t.Fatal(err)
@@ -1122,7 +1228,7 @@ func sqliteScript(t *testing.T, root, env string, args ...string) (string, error
 
 	cmd := exec.CommandContext(t.Context(), "sh", append([]string{script}, args...)...)
 	cmd.Dir = root
-	cmd.Env = append([]string{"PATH=/usr/bin:/bin", "BASE_REF=origin/main"}, env)
+	cmd.Env = append(os.Environ(), env...)
 
 	out, err := cmd.CombinedOutput()
 

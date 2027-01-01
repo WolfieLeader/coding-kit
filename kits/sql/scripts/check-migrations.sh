@@ -12,7 +12,8 @@
 #      CONCURRENTLY fails, so squawk's require-concurrent-* rules are off for
 #      it, unless its first line is "-- coding-kit: no-transaction" or
 #      "-- squawk: no-transaction": your migrate job runs that file itself,
-#      outside a transaction, which Drizzle's migrator does not.
+#      outside a transaction, which Drizzle's migrator does not. So does a flat
+#      file of Drizzle 0.x, beside meta/_journal.json.
 #   2. Runs the kit's own checks (kits/sql/checks.yaml) on squawk's parse of
 #      each file: no squawk-ignore and no Down section, nothing a transaction
 #      refuses in a file that runs in one, one such statement alone in a NO
@@ -21,7 +22,9 @@
 #      rewrite before PostgreSQL 19, a search_path on every SECURITY DEFINER
 #      function, no grant to PUBLIC, no TRUNCATE, no new role with SUPERUSER
 #      or BYPASSRLS, no policy that opens every row to every role, no lock
-#      that stops every write to a table, and no SQL these checks cannot read.
+#      that stops every write to a table, no VALIDATE CONSTRAINT after a lock
+#      in the same transaction, and no SQL these checks cannot read. For
+#      Drizzle that transaction is all that BASE_REF does not have yet.
 #      TRUNCATE ... CASCADE and ALTER ROLE are squawk's to report.
 #      Both read the statements in a DO block like any other. ENABLE ROW LEVEL
 #      SECURITY, REVOKE and ENABLE ALWAYS TRIGGER pass on an object the same
@@ -90,7 +93,8 @@ grant_to_public="PUBLIC is every role, also the ones made later: grant to the ro
 truncate_message="TRUNCATE empties the table past row-level security and its DELETE triggers: write DELETE with a WHERE, or WHERE true when every row is meant"
 role_bypasses_rls="a role with SUPERUSER or BYPASSRLS reads and writes every row whatever the policies say: write a policy for the role instead"
 open_rls_policy="this policy opens every row to every role, for more than reading: write the condition a row must meet, or name the one role that needs every row in TO, and write FOR SELECT when anyone may read the table"
-locks_whole_table="every write to the table waits until the migration commits, and in ACCESS EXCLUSIVE mode, the default, every read too: let each statement take the lock it needs, and make an UNLOGGED table as a new one"
+locks_whole_table="every write to the table waits until the migration commits, and in ACCESS EXCLUSIVE mode, the default, every read too: let each statement take the lock it needs, add the CHECK of a new column by itself, as NOT VALID, and make an UNLOGGED table, or one with an EXCLUDE, as a new one"
+validate_under_lock="VALIDATE CONSTRAINT scans its table, and until the scan ends every write to the locked table waits, and after most ALTER TABLEs every read too: put it in a migration before the lock, or after it in a later deploy with Drizzle, whose migrator runs all that a deploy brings in one transaction, or in a file of its own with goose"
 unread_sql="these checks cannot see what this runs or shows: write a DO block's statements out in PL/pgSQL, with no EXECUTE and no E'' or U&'' string, a trigger instead of a rule, and a view with security_invoker = true or a table instead of a materialized view"
 sqlite_drop_table="DROP TABLE deletes the table's rows for good: take it out, or list it as a reviewed exception once nothing reads the table. A rebuild passes, in one migration and this order: CREATE TABLE new, INSERT INTO new SELECT from old, DROP TABLE old, ALTER TABLE new RENAME TO old"
 sqlite_drop_column="DROP COLUMN deletes the column's values for good, and fails the code that still reads it: take it out, or list it as a reviewed exception once nothing does"
@@ -150,6 +154,8 @@ all_files="$work/all_files.txt"
 : >"$work/entries"
 : >"$work/used"
 : >"$work/known"
+: >"$work/pending"
+: >"$work/events"
 
 for dir in "$@"; do
 	clean_dir=$dir
@@ -688,7 +694,7 @@ statements() {
 		-v m_definer="$definer_search_path" -v m_public="$grant_to_public" \
 		-v m_truncate="$truncate_message" -v m_bypass="$role_bypasses_rls" -v m_open="$open_rls_policy" \
 		-v m_locks="$locks_whole_table" -v m_unread="$unread_sql" \
-		-v dynamics="$work/dynamics" -v concurrent_file="$work/concurrent" '
+		-v dynamics="$work/dynamics" -v concurrent_file="$work/concurrent" -v events="$work/events" '
 		BEGIN {
 			while ((getline text <srcpath) > 0) {
 				lines++
@@ -751,8 +757,24 @@ statements() {
 				continue
 			return at
 		}
+		# event notes what a statement does in its transaction, for held.
+		function event(what, table) {
+			printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", file, drizzle, line, what, table, began, ended >>events
+		}
 		# leave ends each nested construct that a node this deep is not in.
 		function leave(deep, k, safe) {
+			if (name_depth && deep <= name_depth) {
+				name_depth = 0
+				if (!named) altered = name
+				sub(/^public\./, "", name)
+				if (makes) {
+					made[name] = 1
+					if (temporary) scratch[name] = 1
+					event("made", name)
+				} else {
+					table[++named] = name
+				}
+			}
 			if (opt_depth && deep <= opt_depth) {
 				if (opt_is_invoker) {
 					if (opt_mode == "view") view_invoker = opt_val
@@ -796,10 +818,22 @@ statements() {
 			for (; writes && deep <= depth[writes]; writes--)
 				if (!some[writes] && !(down && place[writes] > down)) report(place[writes], "all-rows", m_all_rows)
 		}
-		function flush(outside) {
+		function flush(outside, filled, k) {
 			if (kind == "" || (down && line > down)) {
 				kind = ""
 				return
+			}
+			for (k = 1; k <= named; k++) if (!(table[k] in scratch)) filled = 1
+			if (!notx) {
+				if (kind ~ /^(COMMIT|ROLLBACK)_TRANSACTION$/) {
+					split("", added)
+					event("end")
+				}
+				if (kind == "BEGIN") event("begin")
+				if ((alters && !concurrent) || kind ~ /^(CREATE_(TABLE|INDEX|POLICY|TRIGGER)|DROP_(POLICY|TRIGGER))$/)
+					for (k = 1; k <= named; k++) event("lock", table[k])
+				if (kind == "DROP_INDEX") event("lock", "a table")
+				if (validates) event("validate", table[1])
 			}
 			if (concurrent && kind != "REFRESH") print "1" >concurrent_file
 			outside = (concurrent && kind != "REFRESH") || (kind == "REINDEX" && whole) ||
@@ -807,6 +841,7 @@ statements() {
 				(kind == "DISCARD" && discard_all) ||
 				(kind == "ALTER_DATABASE" && tablespace) ||
 				kind ~ /^(VACUUM|CREATE_DATABASE|DROP_DATABASE|CREATE_TABLESPACE|DROP_TABLESPACE|CREATE_SUBSCRIPTION|DROP_SUBSCRIPTION|ALTER_SYSTEM)$/
+			if (!notx && outside) event("outside")
 			if (!notx && outside && drizzle) report(line, "drizzle-transaction", m_drizzle_transaction)
 			if (!notx && outside && !drizzle) report(line, "transaction", m_transaction)
 			if (notx && kind !~ /^(SET|RESET)(_|$)/) {
@@ -822,10 +857,10 @@ statements() {
 			if ((major < 19 && (kind == "CLUSTER" || (kind == "VACUUM" && full))) || (major >= 19 && kind == "REPACK" && !concurrent)) report(line, "table-rewrite", m_table_rewrite)
 			if (kind ~ /^CREATE_(FUNCTION|PROCEDURE)$/ && definer && !pinned) report(line, "definer-search-path", m_definer)
 			if (public) report(line, "grant-to-public", m_public)
-			if (kind == "TRUNCATE" && !cascade) report(line, "truncate", m_truncate)
+			if (kind == "TRUNCATE" && !cascade && filled) report(line, "truncate", m_truncate)
 			if (bypass && kind ~ /^CREATE_/) report(line, "role-bypasses-rls", m_bypass)
 			if (kind == "CREATE_POLICY" && always && everyone && !reads && !restrictive) report(line, "open-rls-policy", m_open)
-			if ((kind == "LOCK" && !shares) || (kind == "ALTER_TABLE" && (logged || enforced)) || (kind ~ /^ALTER_(TABLE|INDEX)$/ && tablespace)) report(line, "locks-whole-table", m_locks)
+			if ((kind == "LOCK" && !shares) || (kind == "ALTER_TABLE" && (logged || enforced)) || (kind == "ALTER_TABLE" && scans && !(table[1] in made)) || (kind ~ /^ALTER_(TABLE|INDEX)$/ && tablespace)) report(line, "locks-whole-table", m_locks)
 			if (kind ~ /^CREATE_(RULE|MATERIALIZED_VIEW)$/) report(line, "unread-sql", m_unread)
 			kind = ""
 		}
@@ -854,6 +889,7 @@ statements() {
 			always = reads = restrictive = 0
 			everyone = 1 # A policy with no TO is for PUBLIC.
 			concurrent = whole = full = setexpression = has_target = discard_all = 0
+			named = alters = scans = validates = temporary = 0
 			alter_invoker = previous = parameter = ""
 			if (kind == "CREATE_VIEW") {
 				view_depth = 2
@@ -921,7 +957,21 @@ statements() {
 				reidx_val_tokens = 0
 			}
 			if (kind == "ALTER_TABLE" && $1 ~ /^ENFORCED@/ && up[RLENGTH - 2] == "ALTER_CONSTRAINT") enforced = 1
+			if ($1 ~ /^(TABLE_NAME|TABLE_NAME_REF|RELATION_NAME_REF)@/ && up[RLENGTH - 2] ~ /^(CREATE_TABLE|CREATE_TABLE_AS|TABLE_RELATION_NAME|ON_TABLE|ON_RELATION|REFERENCES_CONSTRAINT|FOREIGN_KEY_CONSTRAINT|PARTITION_OF)$/) {
+				name_depth = RLENGTH
+				name = ""
+				makes = $1 ~ /^TABLE_NAME@/
+			}
 		}
+		# What an ALTER TABLE does, but for the forms that let others write (PostgreSQL 18 docs, ALTER TABLE).
+		kind == "ALTER_TABLE" && NF == 1 && (/^    [A-Z]/ || (/^      [A-Z]/ && up[4] == "ALTER_COLUMN")) && $1 !~ /^(TABLE_RELATION_NAME|IF_EXISTS|ALTER_COLUMN|COLUMN_NAME_REF|VALIDATE_CONSTRAINT|SET_STATISTICS|(RE)?SET_OPTIONS|CLUSTER_ON|SET_WITHOUT_CLUSTER|ATTACH_PARTITION)@/ { alters = 1 }
+		# The CHECK of a new column scans the table, an EXCLUDE builds its index, and another access method writes it again.
+		kind == "ALTER_TABLE" && (($1 ~ /^CHECK_CONSTRAINT@/ && up[4] == "ADD_COLUMN") || $1 ~ /^(EXCLUDE_CONSTRAINT|SET_ACCESS_METHOD)@/) { scans++ }
+		$1 ~ /^NOT_ENFORCED@/ && up[4] == "ADD_COLUMN" && up[6] == "CHECK_CONSTRAINT" { scans-- }
+		# squawk reports the VALIDATE of a constraint that the same file adds.
+		/^    ADD_CONSTRAINT@/ { constraint = "" }
+		$1 ~ /^NOT_VALID@/ { added[altered, constraint] = 1 }
+		/^    TEMP@/ { temporary = 1 }
 		$1 ~ /^SECURITY_DEFINER_FUNC_OPTION@/ { definer = 1 }
 		kind ~ /^CREATE_(FUNCTION|PROCEDURE)$/ && $1 ~ /^SET_SCHEMA_VALUE@/ { pinned = 0 }
 		kind == "ALTER_TABLE" && $1 ~ /^SET_(UN)?LOGGED@/ { logged = 1 }
@@ -947,6 +997,9 @@ statements() {
 			match($0, /^ */)
 			leave(RLENGTH)
 		}
+		name_depth { name = name ident() }
+		up[4] == "ADD_CONSTRAINT" && up[RLENGTH - 2] == "CONSTRAINT_NAME" { constraint = ident() }
+		up[4] == "VALIDATE_CONSTRAINT" && up[RLENGTH - 6] == "CONSTRAINT_NAME_REF" && !((altered, ident()) in added) { validates = 1 }
 		token[1] == "IDENT" {
 			if (up[RLENGTH - 6] == "CONFIG_PARAMETER_REF") {
 				# The end of a dotted name, app.search_path, is a setting of an application.
@@ -1415,12 +1468,14 @@ while IFS= read -r file; do
 	notx=${marks% *}
 	down=${marks#* }
 	drizzle=0
-	case $file in */migration.sql)
-		# Drizzle's migrator reads no goose annotation, and this mark is the kit's.
-		drizzle=1
-		notx=$(awk 'NR == 1 { sub(/[ \t\r]+$/, ""); marked = /^-- (coding-kit|squawk): no-transaction$/ } END { print marked + 0 }' "$path")
-		;;
+	case $file in
+	*/migration.sql) drizzle=1 ;;
+	*) if [ -f "${path%/*}/meta/_journal.json" ]; then drizzle=1; fi ;;
 	esac
+	if [ "$drizzle" -eq 1 ]; then
+		# Drizzle's migrator reads no goose annotation, and this mark is the kit's.
+		notx=$(awk 'NR == 1 { sub(/[ \t\r]+$/, ""); marked = /^-- (coding-kit|squawk): no-transaction$/ } END { print marked + 0 }' "$path")
+	fi
 	if [ "$down" -gt 0 ]; then
 		finding "$file" "$down" no-down "$no_down"
 	fi
@@ -1595,8 +1650,9 @@ check_history() {
 	# The current migrations, and the merged ones at the merge base and on
 	# BASE_REF, by their path from the root.
 	while IFS= read -r file; do
-		repo_path "$file"
-	done <"$all_files" | sort -u >"$work/current"
+		printf '%s\t%s\n' "$file" "$(repo_path "$file")"
+	done <"$all_files" >"$work/paths"
+	cut -f2 "$work/paths" | sort -u >"$work/current"
 	: >"$work/merged"
 	: >"$work/latest"
 	for dir in "$@"; do
@@ -1612,6 +1668,9 @@ check_history() {
 	cut -f1 "$work/merged" | sort -u >"$work/merged_paths"
 
 	cut -f1 "$work/merged" "$work/latest" | sort -u >"$work/known"
+	awk -F '\t' -v known="$work/known" '
+		BEGIN { while ((getline name <known) > 0) merged[name] = 1 }
+		!($2 in merged) { print $1 }' "$work/paths" >"$work/pending"
 	order <"$work/known" >"$work/merged_order"
 	: >"$work/folded"
 	if [ "$fold" = 1 ]; then
@@ -1655,6 +1714,61 @@ check_history() {
 if ! check_history "$@"; then
 	failed=1
 fi
+
+# held prints each VALIDATE CONSTRAINT that runs while its transaction holds a
+# lock that others wait for, its file first and then a finding for excuse.
+# goose runs each file in a transaction of its own (provider_run.go,
+# runIndividually, at v3.30.2), and Drizzle all that the database does not have
+# yet in one (up-migrations/pg-program.js at 1.0.0-rc.6, pg-core/dialect.js at
+# 0.45.4): what BASE_REF does not have may come with one deploy. A table that
+# the transaction makes has no reader yet. A file with a statement that no
+# transaction takes is for transaction and drizzle-transaction to report.
+held() {
+	LC_ALL=C awk -F '\t' -v pending_file="$work/pending" -v message="$validate_under_lock" '
+		BEGIN { while ((getline name <pending_file) > 0) pending[name] = 1 }
+		NR == FNR {
+			if ($4 == "outside") outside[$1] = 1
+			next
+		}
+		$1 in outside { next }
+		{
+			run = $1
+			if ($2 && $1 in pending) {
+				sub(/\/migration\.sql$/, "", run)
+				sub(/[^\/]*$/, "", run)
+			}
+		}
+		$4 == "made" { made[run, $5] = 1 }
+		$4 == "begin" { delete ended[run] }
+		$4 == "end" {
+			ended[run] = 1
+			delete lock[run]
+		}
+		(run, $5) in made { next }
+		$4 == "lock" && !(run in ended) && !(run in lock) { lock[run] = $1 ":" $3 " locks " $5 }
+		$4 == "validate" && run in lock {
+			printf "%s\t%s\t%s\tvalidate-under-lock\t%s:%d: validate-under-lock: %s, and %s\n", $1, $6, $7, $1, $3, lock[run], message
+		}' "$work/events" "$work/events"
+}
+
+held >"$work/held"
+# An exception for a migration that is merged did its work.
+awk -F '\t' -v pending_file="$work/pending" '
+	BEGIN { while ((getline name <pending_file) > 0) pending[name] = 1 }
+	$3 == "validate-under-lock" && !($2 in pending) { print $1 }' "$work/entries" >>"$work/used"
+cut -f1 "$work/held" | sort -u >"$work/held_files"
+while IFS= read -r file; do
+	case $file in
+	/*) path=$file ;;
+	*) path=./$file ;;
+	esac
+	awk -F '\t' -v file="$file" '$2 == file' "$work/entries" >"$work/allowed"
+	own=$(awk -F '\t' -v file="$file" '$1 == file' "$work/held" | cut -f2- | excuse "$path")
+	if [ -n "$own" ]; then
+		printf '%s\n' "$own"
+		failed=1
+	fi
+done <"$work/held_files"
 
 if [ "$sqlite" = 1 ]; then
 	while IFS= read -r file; do
