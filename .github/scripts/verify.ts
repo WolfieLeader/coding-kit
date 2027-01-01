@@ -60,6 +60,22 @@ go tool cover -func="$profile" | awk -v floor="$5" '
     print "the tests reach " reached "% of the code, and at least " floor "% is asked"; exit reached < floor }'
 `;
 
+// Scans a file without a word of the rules in $1. Each rule must leave it out, and run once. Opengrep reads every file for
+// a rule that has too many words, and runs a rule twice that lists `typescript` first. Only its log says so.
+const opengrepFilter = `
+dir=$(mktemp -d) || exit
+trap 'rm -rf "$dir"' EXIT
+echo 'export const one = 1;' >"$dir/one.ts"
+OPENGREP_LOG_SRCS=semgrep.interfile_timing opengrep scan --config "$1" --enable-interfile --no-rewrite-rule-ids \\
+  --verbose "$dir/one.ts" >"$dir/log" 2>&1 || { cat "$dir/log"; exit 1; }
+awk '
+  { print }
+  /: spec extraction chunk detail: / { rules++; if (seen[$5]++ || !/, 0 past the prefilter /) wrong = wrong " " $5 }
+  END { if (!rules) print "The log of Opengrep names no rule, so this checked none. Did its interfile_timing lines change?"
+    if (wrong) print "These read a file without their words, or run twice. The top of request-input.yaml says why:" wrong
+    exit (!rules || wrong != "") }' "$dir/log"
+`;
+
 function localVitestArgs(env: NodeJS.ProcessEnv = process.env): readonly string[] {
   return env["CI"] === undefined ? [`--maxWorkers=${String(localWorkerLimit())}`] : [];
 }
@@ -296,6 +312,12 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
       program: "opengrep",
       suite: true,
       args: ["test", "--timeout=30", opengrepRules],
+    });
+    steps.push({
+      name: "opengrep file filter",
+      program: "sh",
+      needs: "opengrep",
+      args: ["-c", opengrepFilter, "sh", opengrepRules],
     });
   }
   if (matches(/(?:\.[cm]?[jt]sx?$|^kits\/typescript\/coding-kit\/opengrep\/)/)) {

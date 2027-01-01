@@ -103,6 +103,26 @@ export const router = t.router({
   }),
 });
 
+// The input of a procedure, a server function and a route, under a name of its own.
+export const saveLink = t.procedure.input(Link).mutation(async ({ ctx: server, input: link }) => {
+  // ruleid: coding-kit.ssrf
+  await fetch(link.url);
+  // ok: coding-kit.ssrf
+  await fetch(server.config.hook);
+});
+
+export const importLink = createServerFn({ method: "POST" }).handler(async ({ context: server, data: link }) => {
+  // ruleid: coding-kit.ssrf
+  await fetch(link.url);
+  // ok: coding-kit.ssrf
+  await fetch(server.hook);
+});
+
+export async function HEAD(_request: Request, { params: route }: { params: Promise<{ host: string }> }) {
+  // ruleid: coding-kit.ssrf
+  return fetch(`https://${(await route).host}/status`);
+}
+
 // Other clients.
 app.get("/clients", async (c) => {
   const url = c.req.query("url") ?? "";
@@ -165,6 +185,163 @@ express.post("/parts", async (req, res) => {
   await fetch(body.url);
   res.end(hook);
 });
+
+// The name of an input can be that of a constant, and of a field in a type. A callback or a loop can use it for something else.
+const target = "https://api.example.com/items";
+
+express.post("/names", async (req, res) => {
+  const { url: target, query } = req;
+  const rows = (await loadRows()) as { query: string }[];
+  // ruleid: coding-kit.ssrf
+  await fetch(target);
+  // ruleid: coding-kit.ssrf
+  await fetch(query.url);
+  // ok: coding-kit.ssrf
+  await Promise.all(rows.map(({ query }) => fetch(query)));
+  // ok: coding-kit.ssrf
+  await Promise.all(HOOKS.map((target) => fetch(target)));
+  // ok: coding-kit.ssrf
+  await Promise.all(Object.entries(HOOKS).map(([name, target]) => fetch(target, { headers: { name } })));
+  for (const target of HOOKS) {
+    // ok: coding-kit.ssrf
+    await fetch(target);
+  }
+  res.end();
+});
+
+export const readIntro = createServerFn().handler(async ({ data }) => {
+  // ok: coding-kit.path-traversal
+  const intro = await readFile(path.join("/srv/files", "data"));
+  return intro.toString(data.encoding);
+});
+
+// A `catch`, a function and a block can use the name for something else too, up to their end.
+express.post("/scopes", async (req, res) => {
+  const { url, query } = req;
+  if (query.count) {
+    const query = "SELECT count(*) FROM links";
+    // ok: coding-kit.sql-injection
+    await pool.query(query);
+  }
+  if (query.last) {
+    let url;
+    url = HOOKS.at(-1);
+    // ok: coding-kit.ssrf
+    await fetch(url);
+  }
+  async function send(url: string) {
+    // ok: coding-kit.ssrf
+    await fetch(url);
+  }
+  await send("https://api.example.com/items");
+  // ok: coding-kit.ssrf
+  await Promise.all((await loadLinks()).map(({ url }: { url: string }) => fetch(url)));
+  // ok: coding-kit.ssrf
+  await Promise.all(Object.entries(HOOKS).map(([url, name]) => fetch(url, { headers: { name } })));
+  // ok: coding-kit.ssrf
+  await Promise.all(Object.entries(HOOKS).map(([name, url]: [string, string]) => fetch(url, { headers: { name } })));
+  // ok: coding-kit.ssrf
+  await withRetry((...url: Parameters<typeof fetch>) => fetch(...url));
+  for (const url in HOOKS) {
+    // ok: coding-kit.ssrf
+    await fetch(url);
+  }
+  try {
+    // ruleid: coding-kit.ssrf
+    await fetch(url);
+  } catch (url) {
+    // ok: coding-kit.ssrf
+    await fetch(url);
+  }
+  try {
+    await send("https://api.example.com/last");
+  } catch (url) {
+    // ok: coding-kit.ssrf
+    await fetch(url);
+  } finally {
+    // ruleid: coding-kit.ssrf
+    await fetch(url);
+  }
+  res.end();
+});
+
+export const TRACE: APIRoute = async ({ url }) => {
+  // ok: coding-kit.ssrf
+  await Promise.all(HOOKS.map((url) => fetch(url)));
+  // ruleid: coding-kit.ssrf
+  return fetch(url);
+};
+
+export const sendLink = createServerFn()
+  // ok: coding-kit.ssrf
+  .middleware([withRetry((url: string) => fetch(url))])
+  .handler(async ({ data: { url } }) => {
+    // ok: coding-kit.ssrf
+    await Promise.all(HOOKS.map((url) => fetch(url)));
+    // ruleid: coding-kit.ssrf
+    return fetch(url);
+  });
+
+export const linkHandlers = (handlers: Handlers) =>
+  handlers
+    .handle("send", async ({ payload }) => {
+      // ok: coding-kit.ssrf
+      await Promise.all(HOOKS.map((payload) => fetch(payload)));
+      // ruleid: coding-kit.ssrf
+      return fetch(payload.url);
+    })
+    .handle("sendTyped", async ({ payload }: { payload: { url: string } }) => {
+      // ok: coding-kit.ssrf
+      await Promise.all(HOOKS.map((payload) => fetch(payload)));
+      // ruleid: coding-kit.ssrf
+      return fetch(payload.url);
+    });
+
+// Only the second handler gets a `query`.
+export const reportHandlers = (handlers: Handlers) =>
+  handlers
+    .handle("count", async () => {
+      const query = "SELECT count(*) FROM links";
+      // ok: coding-kit.sql-injection
+      return pool.query(query);
+    })
+    .handle("open", async ({ query }) => {
+      // ruleid: coding-kit.ssrf
+      return fetch(query.url);
+    });
+
+// But a key and a default are still the input, and so is a name that is taken out of the request again.
+express.put("/scopes", async (req, res) => {
+  const { url } = req;
+  // ruleid: coding-kit.ssrf
+  await Promise.all((await loadLinks()).map(({ [url]: name }) => fetch(url, { headers: { name } })));
+  // ruleid: coding-kit.ssrf
+  await Promise.all((await loadLinks()).map(({ names = [url] }) => fetch(url, { headers: { name: names[0] } })));
+  if (req.secure) {
+    const { url } = req;
+    // ruleid: coding-kit.ssrf
+    await fetch(url);
+  }
+  res.end();
+});
+
+// And a wrapper can hand the input on under the same name.
+fastify.put("/typed", async (request) => {
+  const { url } = request.query as { url: string };
+  // ruleid: coding-kit.ssrf
+  return withLock(url, async (url) => fetch(url));
+});
+
+export async function OPTIONS(_request: Request, { params }: { params: Promise<{ host: string }> }) {
+  // ruleid: coding-kit.ssrf
+  return withRole({ params }, async ({ params }) => fetch(`https://${(await params).host}/status`));
+}
+
+// An API client can have a function with the name of a route, but a route gets no `query` there.
+export async function POST(url: string, options: { query: string }) {
+  // ok: coding-kit.ssrf
+  return fetch(`${url}?${options.query}`);
+}
 
 // Next.js: the `params` of a route.
 export async function GET(request: Request, { params }: { params: Promise<{ host: string }> }) {

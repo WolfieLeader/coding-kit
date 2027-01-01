@@ -6,10 +6,19 @@
 #
 #   opengrep scan --config node_modules/coding-kit/opengrep --enable-interfile --no-rewrite-rule-ids --error .
 #
-# The `request-input*.ts` files beside this one hold each rule's cases: `opengrep test` checks them.
+# The `request-input*` files beside this one hold each rule's cases: `opengrep test` checks them.
+#
+# Opengrep 2.2.0 is fast when it can leave out the files without the words of a source or a sink. `pnpm verify` fails when
+# it can't. To keep it that way:
+# - `javascript` comes before `typescript`. The other way round, Opengrep runs each rule twice on TypeScript.
+# - Each `patterns` multiplies the combinations of words by the number of its parts. Past 50,000 for the sources and sinks
+#   of a rule together, Opengrep gives up and reads every file.
+# - A `metavariable-regex` counts as words when its metavariable is a name somewhere in the rule, as `$WORD` is in
+#   `$C.req.$WORD(...)`, and when it has no lookahead. Its `\b` keeps `got` from finding `forgotten`.
+# - `pattern-sources` has one entry, because each entry goes over the file again.
 rules:
   - id: coding-kit.ssrf
-    languages: [typescript, javascript]
+    languages: [javascript, typescript]
     severity: ERROR
     message: >-
       Request input decides where this request goes (SSRF), so a caller can reach internal
@@ -27,201 +36,194 @@ rules:
       # `{ ... return ...; }` is a block that ends in a return, and not one with a return somewhere in it.
       go_deeper_stmt: false
     pattern-sources: &sources
-      # Hono: `c.req.query("url")`, `await c.req.json()`, `c.req.raw`
-      - pattern: $C.req.$M(...)
-      - pattern: $C.req.url
-      - pattern: $C.req.path
-      - pattern: $C.req.raw
-      # A web Request: `new URL(request.url).searchParams`, `await request.json()`, headers. And the parsed
-      # parts of Express and Fastify: `req.query`, `req.params`, `req.body`.
-      - patterns:
-          - pattern-either:
-              - pattern: $R.url
-              - pattern: $R.json()
-              - pattern: $R.formData()
-              - pattern: $R.text()
-              - pattern: $R.headers.get(...)
-              - pattern: $R.nextUrl
-              - pattern: $R.query
-              - pattern: $R.params
-              - pattern: $R.body
-          - metavariable-regex:
-              metavariable: $R
-              regex: ^(?:(?:Astro|c|ctx|context|event)\.)?(?:req|request)$
-      # `const { query } = req`, and `const { url } = request.query as { url: string }` of Fastify
-      - patterns:
-          - pattern-either:
+      - pattern-either:
+          # Hono: `c.req.query("url")`, `await c.req.json()`, `c.req.raw`
+          - pattern: $C.req.$WORD(...)
+          - pattern: $C.req.url
+          - pattern: $C.req.path
+          - pattern: $C.req.raw
+          # A web Request: `new URL(request.url).searchParams`, `await request.json()`, headers. And the parsed
+          # parts of Express and Fastify: `req.query`, `req.params`, `req.body`.
+          - patterns:
+              - pattern-either:
+                  - pattern: $WORD.url
+                  - pattern: $WORD.json()
+                  - pattern: $WORD.formData()
+                  - pattern: $WORD.text()
+                  - pattern: $WORD.headers.get(...)
+                  - pattern: $WORD.nextUrl
+                  - pattern: $WORD.query
+                  - pattern: $WORD.params
+                  - pattern: $WORD.body
+              # The part with `as` is for the `const` below.
+              - metavariable-regex: &request
+                  metavariable: $WORD
+                  regex: ^(?:(?:Astro|c|ctx|context|event)\.)?(?:req|request)(?:\.(?:query|params|body)\s+as\s[\s\S]*)?$
+          # Input with a name of its own: a parameter, or a part taken out of the request. It is found by that name,
+          # because Opengrep 2.2.0 mixes it up with a field of the same name in any inline type of the function, such as
+          # `const { url } = request.query as { url: string }`. `{ ... }` is any body of an arrow function, and
+          # `export function` also an `export const` with one.
+          - patterns:
               - patterns:
                   - pattern-either:
-                      - pattern-inside: |
-                          const { ..., $PART: $INPUT, ... } = $R;
-                          ...
-                      - pattern-inside: |
-                          let { ..., $PART: $INPUT, ... } = $R;
-                          ...
-                  - metavariable-regex:
-                      metavariable: $PART
-                      regex: ^(?:query|params|body|url|nextUrl)$
-                  - metavariable-regex:
-                      metavariable: $R
-                      regex: ^(?:(?:Astro|c|ctx|context|event)\.)?(?:req|request)$
-                  - pattern: $INPUT
-              # Opengrep 2.2.0 takes the `url` of an inline type for the variable, so `pattern: $INPUT` misses its uses.
-              # This finds them by name.
-              - patterns:
-                  - pattern-inside: |
-                      const { ..., $FIELD: $INPUT, ... } = $CAST;
-                      ...
-                  - metavariable-regex:
-                      metavariable: $CAST
-                      regex: ^(?:req|request)\.(?:query|params|body)\s+as\s
-                  - pattern: $USE
-                  - metavariable-regex:
-                      metavariable: $USE
-                      regex: ^\w+$
-                  - metavariable-comparison:
-                      comparison: str($USE) == str($INPUT)
-      # Next.js: the `params` of a route, `export async function GET(request, { params })`
-      - patterns:
-          - pattern-either:
-              - patterns:
-                  - pattern-either:
-                      - pattern-inside: 'export async function $METHOD($REQ, { ..., params, ... }) { ... }'
-                      - pattern-inside: 'export function $METHOD($REQ, { ..., params, ... }) { ... }'
-                      - pattern-inside: 'export const $METHOD = async ($REQ, { ..., params, ... }) => { ... }'
-                      - pattern-inside: 'export const $METHOD = ($REQ, { ..., params, ... }) => { ... }'
-                      - pattern-inside: 'export async function $METHOD($REQ, { ..., params, ... }: $TYPE) { ... }'
-                      - pattern-inside: 'export function $METHOD($REQ, { ..., params, ... }: $TYPE) { ... }'
-                      - pattern-inside: 'export const $METHOD = async ($REQ, { ..., params, ... }: $TYPE) => { ... }'
-                      - pattern-inside: 'export const $METHOD = ($REQ, { ..., params, ... }: $TYPE) => { ... }'
-                  - pattern: params
-              - patterns:
-                  - pattern-either:
-                      - pattern-inside: export async function $METHOD($REQ, $CTX) { ... }
-                      - pattern-inside: export function $METHOD($REQ, $CTX) { ... }
-                      - pattern-inside: export const $METHOD = async ($REQ, $CTX) => { ... }
-                      - pattern-inside: export const $METHOD = ($REQ, $CTX) => { ... }
-                  - pattern-either:
-                      - pattern: $CTX.params
+                      # `const { query } = req`, and any name in Fastify's `const { url } = request.query as Link`
+                      - patterns:
+                          - pattern-inside: |
+                              var { ..., $PART: $INPUT, ... } = $WORD;
+                              ...
+                          - metavariable-regex: *request
+                          - metavariable-comparison:
+                              comparison: str($PART) in ["query", "params", "body", "url", "nextUrl"] or "as" in str($WORD)
+                      # These two share their condition, since each `patterns` multiplies the combinations.
                       - patterns:
                           - pattern-either:
-                              - pattern-inside: |
-                                  const { ..., params: $INPUT, ... } = $CTX;
-                                  ...
-                              - pattern-inside: |
-                                  let { ..., params: $INPUT, ... } = $CTX;
-                                  ...
-                          - pattern: $INPUT
-          - metavariable-regex:
-              metavariable: $METHOD
-              regex: ^(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$
-      # Next.js: `(await headers()).get("host")`
-      - patterns:
-          - pattern-inside: |
-              import { ..., headers, ... } from "next/headers";
-              ...
-          - pattern: headers()
-      # Next.js Server Actions: anyone can call an exported function of a "use server" file, or one that starts
-      # with "use server", with any arguments.
-      - patterns:
-          - pattern-either:
-              - pattern: |
-                  async function $ACTION(..., $INPUT, ...) { "use server"; ... }
-              - pattern: |
-                  async (..., $INPUT, ...) => { "use server"; ... }
+                              # Next.js: the `params` of a route, `export async function GET(request, { params })`
+                              - pattern-inside: 'export function $WORD($REQ, { ..., params: $INPUT, ... }) { ... }'
+                              - pattern-inside: 'export function $WORD($REQ, { ..., params: $INPUT, ... }: $TYPE) { ... }'
+                              - patterns:
+                                  - pattern-inside: export function $WORD($REQ, $CTX) { ... }
+                                  - pattern-inside: |
+                                      var { ..., params: $INPUT, ... } = $CTX;
+                                      ...
+                              # TanStack Start: the `data` a server function's handler receives, as in
+                              # `createServerFn().inputValidator(Link).handler(({ data }) => ...)`. A validated value
+                              # is still the caller's.
+                              - pattern-inside: '$WORD.handler(({ ..., data: $INPUT, ... }) => { ... })'
+                              - pattern-inside: '$WORD.handler(({ ..., data: $INPUT, ... }: $TYPE) => { ... })'
+                              - pattern-inside: '$WORD.handler(({ ..., data: { ..., $INPUT, ... }, ... }) => { ... })'
+                          - metavariable-regex:
+                              metavariable: $WORD
+                              regex: ^(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS|createServerFn\b[\s\S]*)$
+                      # Astro: the context of an endpoint, `export const GET: APIRoute = ({ params, url }) => ...`
+                      - pattern-inside: 'const $ROUTE: APIRoute = ({ ..., params: $INPUT, ... }) => { ... }'
+                      - pattern-inside: 'const $ROUTE: APIRoute = ({ ..., url: $INPUT, ... }) => { ... }'
+                      # tRPC: the `input` of a procedure
+                      - pattern-inside: '$PROCEDURE.query(({ ..., input: $INPUT, ... }) => { ... })'
+                      - pattern-inside: '$PROCEDURE.mutation(({ ..., input: $INPUT, ... }) => { ... })'
+                      - pattern-inside: '$PROCEDURE.subscription(({ ..., input: $INPUT, ... }) => { ... })'
+                      # Effect HttpApi: what `handlers.handle("name", ({ params, query, payload }) => ...)` receives
+                      - pattern-inside: '$H.handle($ID, ({ ..., params: $INPUT, ... }) => { ... })'
+                      - pattern-inside: '$H.handle($ID, ({ ..., query: $INPUT, ... }) => { ... })'
+                      - pattern-inside: '$H.handle($ID, ({ ..., payload: $INPUT, ... }) => { ... })'
+                      - pattern-inside: '$H.handle($ID, ({ ..., headers: $INPUT, ... }) => { ... })'
+                      - pattern-inside: '$H.handle($ID, ({ ..., request: $INPUT, ... }) => { ... })'
+                      - pattern-inside: '$H.handle($ID, ({ ..., params: $INPUT, ... }: $TYPE) => { ... })'
+                      - pattern-inside: '$H.handle($ID, ({ ..., query: $INPUT, ... }: $TYPE) => { ... })'
+                      - pattern-inside: '$H.handle($ID, ({ ..., payload: $INPUT, ... }: $TYPE) => { ... })'
+                      - pattern-inside: '$H.handle($ID, ({ ..., headers: $INPUT, ... }: $TYPE) => { ... })'
+                      - pattern-inside: '$H.handle($ID, ({ ..., request: $INPUT, ... }: $TYPE) => { ... })'
+                  - pattern: $USE
+                  # Its text and not its value, because Opengrep gives a name the value of a constant with that name
+                  # elsewhere in the file. A string starts with a quote.
+                  - metavariable-regex:
+                      metavariable: $USE
+                      regex: ^(?<TEXT>[^"'`][\s\S]*)$
+              # One level up, because the conditions beside the `metavariable-regex` can't read its `$TEXT`.
+              - metavariable-comparison:
+                  comparison: str($TEXT) == str($INPUT)
+              # In a chain such as `handlers.handle(...).handle(...)`, each call has the earlier ones in its `$H`, and the names in
+              # those aren't its input.
+              - pattern-not-inside:
+                  patterns:
+                    - pattern-either:
+                        - pattern: '$H.handle($ID, ({ ..., $PART: $INPUT, ... }) => { ... })'
+                        - pattern: '$H.handle($ID, ({ ..., $PART: $INPUT, ... }: $TYPE) => { ... })'
+                        - pattern: '$H.handler(({ ..., data: { ..., $INPUT, ... }, ... }) => { ... })'
+                    - focus-metavariable: $H
+              # A callback, a loop, a `catch` or a block can take the name for something else, as in
+              # `links.map(({ url }) => fetch(url))`. Neither `const { url } = ...` nor the other forms of input are listed here,
+              # since the name can be the same input there, as in `withRole({ params }, ({ params }) => ...)`.
+              - pattern-not-inside:
+                  patterns:
+                    - patterns:
+                        - pattern-either:
+                            - pattern: (..., $NEW, ...) => { ... }
+                            - pattern: function $FN(..., $NEW, ...) { ... }
+                            # It finds `of` too.
+                            - pattern: for (var $NEW in $LIST) $DO
+                            - patterns:
+                                - pattern-either:
+                                    - pattern: try { ... } catch ($NEW) { $...CATCH }
+                                    - pattern: try { ... } catch ($NEW) { $...CATCH } finally { ... }
+                                - focus-metavariable: $...CATCH
+                            - pattern: |
+                                var $NEW = $VALUE;
+                                ...
+                            - pattern: |
+                                var $NEW;
+                                ...
+                        - metavariable-regex:
+                            metavariable: $NEW
+                            regex: ^(?<NEW_TEXT>[\s\S]*)$
+                    # The body alone, because the function that receives the input is no such callback.
+                    - pattern-inside:
+                        patterns:
+                          - pattern-either:
+                              - patterns:
+                                  - pattern: |
+                                      var { ..., $PART: $INPUT, ... } = $REQUEST;
+                                      $...BODY
+                                  - metavariable-regex:
+                                      metavariable: $REQUEST
+                                      regex: ^\w+(?:\.req(?:uest)?)?$
+                              - pattern: '({ ..., data: { ..., $INPUT, ... }, ... }) => { $...BODY }'
+                              - pattern: 'const $ROUTE: APIRoute = ({ ..., $PART: $INPUT, ... }) => { $...BODY }'
+                              - pattern: '$H.handle($ID, ({ ..., $PART: $INPUT, ... }) => { $...BODY })'
+                              - pattern: '$H.handle($ID, ({ ..., $PART: $INPUT, ... }: $TYPE) => { $...BODY })'
+                          - focus-metavariable: $...BODY
+                    # The name comes first, as in `url: string`, or it is a part, as in `{ url }`, `{ link: url }` and
+                    # `[key, url]`. The key of `{ [url]: link }` and a default after a `=` are still the input.
+                    - metavariable-comparison:
+                        comparison: >-
+                          re.match('(\\w+) (?s)(?!\\{.*\\[\\1\\]:)(?:(?:\\.{3})?\\1\\b|[{[](?:[^=]*[{,[:])?\\s*\\1\\s*[,}\\]])', f"{$INPUT} {$NEW_TEXT}")
+          # The same functions, when one name holds it all: `(ctx) => ctx.data`. Each has its own names for the parts, and
+          # `$WORD` tells which function it is.
+          - patterns:
               - patterns:
-                  - pattern-inside: |
+                  - pattern-either:
+                      - pattern-inside: export function $WORD($REQ, $CTX) { ... }
+                      - pattern-inside: $WORD.handler(($CTX) => { ... })
+                      - pattern-inside: 'const $ROUTE: $WORD = ($CTX) => { ... }'
+                      - pattern-inside: $PROCEDURE.$WORD(($CTX) => { ... })
+                      - pattern-inside: $H.$WORD($ID, ($CTX) => { ... })
+                  - metavariable-regex:
+                      metavariable: $WORD
+                      regex: ^(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS|createServerFn\b[\s\S]*|APIRoute|query|mutation|subscription|handle)$
+              - pattern: $CTX.$PART
+              - metavariable-comparison:
+                  comparison: >-
+                    (str($PART) == "params" and str($WORD) in ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+                    or (str($PART) == "data" and "createServerFn" in str($WORD))
+                    or (str($PART) in ["params", "url"] and str($WORD) == "APIRoute")
+                    or (str($PART) == "input" and str($WORD) in ["query", "mutation", "subscription"])
+                    or (str($PART) in ["params", "query", "payload", "headers", "request"] and str($WORD) == "handle")
+          # Next.js: `(await headers()).get("host")`
+          - patterns:
+              - pattern-inside: |
+                  import { ..., headers, ... } from "next/headers";
+                  ...
+              - pattern: headers()
+          # Next.js Server Actions: anyone can call an exported function of a "use server" file, or one that starts
+          # with "use server", with any arguments. The text counts as words for Opengrep's file filter, and a string doesn't.
+          - patterns:
+              - pattern-inside:
+                  pattern-regex: (?s)\A.*?use server.*
+              - pattern-either:
+                  - pattern: |
+                      async function $ACTION(..., $INPUT, ...) { "use server"; ... }
+                  - pattern: |
+                      async (..., $INPUT, ...) => { "use server"; ... }
+                  - pattern: |
                       "use server";
                       ...
-                  - pattern-either:
-                      - pattern: export async function $ACTION(..., $INPUT, ...) { ... }
-                      - pattern: export const $ACTION = async (..., $INPUT, ...) => { ... }
-          - focus-metavariable: $INPUT
-      # Astro: the context of an endpoint, `export const GET: APIRoute = ({ params, url }) => ...`
-      - pattern: Astro.url
-      - pattern: Astro.params
-      - patterns:
-          - pattern-either:
-              - pattern-inside: 'const $ROUTE: APIRoute = ({ ..., $FIELD, ... }) => $BODY'
-              - pattern-inside: 'const $ROUTE: APIRoute = ({ ..., $FIELD, ... }) => { ... }'
-              - pattern-inside: 'const $ROUTE: APIRoute = async ({ ..., $FIELD, ... }) => $BODY'
-              - pattern-inside: 'const $ROUTE: APIRoute = async ({ ..., $FIELD, ... }) => { ... }'
-          - pattern: $FIELD
-          - metavariable-regex: &astro-input
-              metavariable: $FIELD
-              regex: ^(?:params|url)$
-      - patterns:
-          - pattern-either:
-              - pattern-inside: 'const $ROUTE: APIRoute = ($CTX) => $BODY'
-              - pattern-inside: 'const $ROUTE: APIRoute = ($CTX) => { ... }'
-              - pattern-inside: 'const $ROUTE: APIRoute = async ($CTX) => $BODY'
-              - pattern-inside: 'const $ROUTE: APIRoute = async ($CTX) => { ... }'
-          - pattern: $CTX.$FIELD
-          - metavariable-regex: *astro-input
-      # tRPC: the `input` of a procedure
-      - patterns:
-          - pattern-either:
-              - pattern-inside: '$PROCEDURE.$KIND(({ ..., input, ... }) => $BODY)'
-              - pattern-inside: '$PROCEDURE.$KIND(({ ..., input, ... }) => { ... })'
-          - metavariable-regex: &procedure
-              metavariable: $KIND
-              regex: ^(?:query|mutation|subscription)$
-          - pattern: input
-      - patterns:
-          - pattern-either:
-              - pattern-inside: '$PROCEDURE.$KIND(($OPTS) => $BODY)'
-              - pattern-inside: '$PROCEDURE.$KIND(($OPTS) => { ... })'
-          - metavariable-regex: *procedure
-          - pattern: $OPTS.input
-      # TanStack Start: the `data` a server function's handler receives. A validated value is
-      # still the caller's. `=> $BODY` matches a body of one statement, and `=> { ... }` the others.
-      - patterns:
-          - pattern-either:
-              - pattern-inside: '$SF.handler(({ ..., data, ... }) => $BODY)'
-              - pattern-inside: '$SF.handler(({ ..., data, ... }) => { ... })'
-          - metavariable-regex: &server-fn
-              metavariable: $SF
-              regex: ^createServerFn\b
-          - pattern: data
-      - patterns:
-          - pattern-either:
-              - pattern-inside: '$SF.handler(({ ..., data, ... }: $TYPE) => $BODY)'
-              - pattern-inside: '$SF.handler(({ ..., data, ... }: $TYPE) => { ... })'
-          - metavariable-regex: *server-fn
-          - pattern: data
-      - patterns:
-          - pattern-either:
-              - pattern-inside: '$SF.handler(($CTX) => $BODY)'
-              - pattern-inside: '$SF.handler(($CTX) => { ... })'
-          - metavariable-regex: *server-fn
-          - pattern: $CTX.data
-      - patterns:
-          - pattern-either:
-              - pattern-inside: '$SF.handler(({ ..., data: { ..., $FIELD, ... }, ... }) => $BODY)'
-              - pattern-inside: '$SF.handler(({ ..., data: { ..., $FIELD, ... }, ... }) => { ... })'
-          - metavariable-regex: *server-fn
-          - pattern: $FIELD
-      # Effect HttpApi: what `handlers.handle("name", ({ params, query, payload }) => ...)` receives
-      - patterns:
-          - pattern-either:
-              - pattern-inside: '$H.handle($ID, ({ ..., $FIELD, ... }) => $BODY)'
-              - pattern-inside: '$H.handle($ID, ({ ..., $FIELD, ... }) => { ... })'
-          - pattern: $FIELD
-          - metavariable-regex: &endpoint-input
-              metavariable: $FIELD
-              regex: ^(?:params|query|payload|headers|request)$
-      - patterns:
-          - pattern-either:
-              - pattern-inside: '$H.handle($ID, ({ ..., $FIELD, ... }: $TYPE) => $BODY)'
-              - pattern-inside: '$H.handle($ID, ({ ..., $FIELD, ... }: $TYPE) => { ... })'
-          - pattern: $FIELD
-          - metavariable-regex: *endpoint-input
-      - patterns:
-          - pattern-either:
-              - pattern-inside: '$H.handle($ID, ($ARGS) => $BODY)'
-              - pattern-inside: '$H.handle($ID, ($ARGS) => { ... })'
-          - pattern: $ARGS.$FIELD
-          - metavariable-regex: *endpoint-input
+                      export async function $ACTION(..., $INPUT, ...) { ... }
+                  - pattern: |
+                      "use server";
+                      ...
+                      export const $ACTION = async (..., $INPUT, ...) => { ... }
+              - focus-metavariable: $INPUT
+          - pattern: Astro.url
+          - pattern: Astro.params
     pattern-sanitizers:
       # A number, and the entry of a table that the code wrote. The key can't choose what is in there.
       - &number
@@ -381,6 +383,8 @@ rules:
       # - `ALLOWED && !ALLOWED.has(host)`, which lets every host by without a list, and a loose side of `||`, such as
       #   `ALLOWED.has(host) || host.endsWith("example.com")` or `inside.startsWith("..") || (isWin && isAbsolute(inside))`.
       # - A condition that is so long that the rule passes Opengrep's limit of 5 seconds for a file.
+      # - Everything in a file where, after a check, the body of an `if`, a loop or a `try` starts with `(a as B).c = …`.
+      #   Opengrep 2.2.0 crashes on it and leaves the file out.
       # And they report two safe uses: between a second check in the same words and a third URL, and after
       # `if (a) { if (b) { url = … } if (!ALLOWED.has(url.hostname)) return }`, with the change deeper than its check.
       - patterns:
@@ -671,6 +675,18 @@ rules:
                                                     - pattern: |
                                                         while ($_) $BODY
                                                         ...
+                                                # Opengrep goes over each of these bodies on its own, which takes long, so only
+                                                # after a check. `*stops` and `*passes` ask for one of these names too.
+                                                - pattern-either: &after-check
+                                                    - pattern-inside: |
+                                                        if ($GUARD) $_
+                                                        ...
+                                                    - pattern-inside: |
+                                                        if ($GUARD) $_; else $_
+                                                        ...
+                                                - metavariable-regex: &guard
+                                                    metavariable: $GUARD
+                                                    regex: (?s)^.*\.(?:host|hostname|origin|startsWith)\b
                                                 - metavariable-regex:
                                                     metavariable: $BODY
                                                     regex: &writes (?s)^.*(?:[\w$\]]\s*=(?![=>])|\bassign\()
@@ -750,6 +766,8 @@ rules:
                                                     - pattern: |
                                                         try { $...BODY } catch ($_) { ... }
                                                         ...
+                                                - pattern-either: *after-check
+                                                - metavariable-regex: *guard
                                                 - metavariable-regex:
                                                     metavariable: $...BODY
                                                     regex: *writes
@@ -1071,7 +1089,7 @@ rules:
                           ...
                   - metavariable-regex:
                       metavariable: $MOD
-                      regex: ^(?:axios|got|ky|ofetch)$
+                      regex: ^\b(?:axios|got|ky|ofetch)\b$
                   - pattern-either:
                       - pattern: $CLIENT($U, ...)
                       - pattern: '$CLIENT({ ..., url: $U, ... }, ...)'
@@ -1106,7 +1124,7 @@ rules:
                           - pattern: $NAME($U, ...)
                   - metavariable-regex:
                       metavariable: $MOD
-                      regex: ^(?:(?:node:)?https?|undici)$
+                      regex: ^\b(?:(?:node:)?https?|undici)\b$
                   - metavariable-regex:
                       metavariable: $SEND
                       regex: ^(?:fetch|get|request|stream)$
@@ -1116,11 +1134,8 @@ rules:
                   - pattern-either:
                       - pattern: HttpClientRequest.$M($U, ...)
                       - pattern: HttpClient.$M($U, ...)
-                      - patterns:
-                          - pattern: $CLIENT.$M($U, ...)
-                          - metavariable-regex:
-                              metavariable: $CLIENT
-                              regex: ^(?:client|httpClient)$
+                      - pattern: client.$M($U, ...)
+                      - pattern: httpClient.$M($U, ...)
                   - metavariable-regex:
                       metavariable: $M
                       regex: ^(?:get|post|put|patch|del|head|options|setUrl|prependUrl)$
@@ -1130,7 +1145,7 @@ rules:
           - focus-metavariable: $U
 
   - id: coding-kit.path-traversal
-    languages: [typescript, javascript]
+    languages: [javascript, typescript]
     severity: ERROR
     message: >-
       Request input reaches this file path (path traversal), so `../` reads or writes outside
@@ -1297,7 +1312,7 @@ rules:
                           - metavariable-regex: *two-paths
           - metavariable-regex:
               metavariable: $MOD
-              regex: ^(?:node:)?fs(?:/promises)?$
+              regex: ^(?:node:)?\bfs\b(?:/promises)?$
           - metavariable-regex:
               metavariable: $F
               regex: ^(?:readFile|writeFile|appendFile|createReadStream|createWriteStream|open|opendir|readdir|rm|rmdir|unlink|stat|lstat|access|mkdir|rename|copyFile|cp|readlink|realpath|truncate|symlink|link|chmod|chown|utimes|watch)(?:Sync)?$
@@ -1309,7 +1324,7 @@ rules:
           - focus-metavariable: $P
 
   - id: coding-kit.sql-injection
-    languages: [typescript, javascript]
+    languages: [javascript, typescript]
     severity: ERROR
     message: >-
       Request input becomes part of this SQL text (SQL injection), so a caller can read or change
@@ -1398,7 +1413,7 @@ rules:
                       regex: (?i)^(?:.*\.)?(?:\w*(?:db|pool|sqlite|database)|client|conn|connection|knex|mysql|pg|tx|trx)$
                   - metavariable-regex:
                       metavariable: $RUN
-                      regex: ^(?:exec|execute|prepare|query|raw)$
+                      regex: ^\b(?:exec|execute|prepare|query|raw)\b$
               - pattern: sql.raw($Q)
               - pattern: $SQL.unsafe($Q, ...)
               - pattern: $PRISMA.$queryRawUnsafe($Q, ...)

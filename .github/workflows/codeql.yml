@@ -60,7 +60,7 @@ jobs:
           # Their mistakes are planted: the Opengrep rules are tested on them.
           config: |
             paths-ignore:
-              - kits/typescript/coding-kit/opengrep/request-input*.ts
+              - kits/typescript/coding-kit/opengrep
       # CodeQL reads the Go that a build compiles. The repository has three
       # modules, and autobuild builds only the one at the root.
       - name: Build every Go module

@@ -2,6 +2,16 @@
 
 All notable changes to `coding-kit` are documented in this file.
 
+## Unreleased
+
+### Changed
+- **The Opengrep rules are two to four times as fast.** Opengrep ran each of them twice on TypeScript, and went over every file, also one without a word of a request. On a public repository with 1,224 files, a scan with `--enable-interfile` and two cores goes from 43 to 19 seconds.
+- **They follow input under a name of its own:** `({ input: link })` in tRPC, `({ data: form })` in TanStack Start, and `{ params: route }` in Next.js.
+
+### Fixed
+- **The Opengrep rules no longer miss input that has the name of a field in an inline type,** such as `query` in `const { query } = req`, with `rows as { query: string }` further down. Opengrep 2.2.0 takes the two for one.
+- **Opengrep 2.2.0 crashed on a file with an `if`, a loop or a `try` that starts with `(a as B).c = …`,** and left all of it out. With these rules it does so only when a check of a host or a folder comes before that line.
+
 ## 0.6.0
 
 ### Highlights
