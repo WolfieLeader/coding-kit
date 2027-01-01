@@ -1448,13 +1448,17 @@ _ALWAYS_SERVER_ERRORS = frozenset(
     {"HttpResponseServerError", "HTTPInternalServerError", "InternalServerError"}
 )
 _ERROR_TEXTS = frozenset({
-    "args", "message", "msg", "reason", "orig", "stderr", "stdout", "output", "strerror", "diag", "pgerror",
+    "args", "message", "msg", "reason", "orig", "stderr", "stdout", "output", "strerror", "diag", "pgerror", "doc",
     "__cause__", "__context__",
 })  # fmt: skip
 
 
-# It gives the line and the column of a text that is no JSON.
+# Its message gives the line and the column of a text that is no JSON. These fields of it hold that whole text, and the
+# error that it came from.
 _SAYS_WHERE = frozenset({"json.JSONDecodeError", "json.decoder.JSONDecodeError"})
+_HOLDS_MORE = frozenset({"doc", "__cause__", "__context__"})
+# Marks the name of such an error, also when another name holds it: its message is safe to send.
+_WHERE = " (where)"
 _ERROR_BODIES = frozenset({
     None, "detail", "content", "data", "text", "body", "description", "response", "error", "message",
 })  # fmt: skip
@@ -1511,16 +1515,23 @@ class _Errors(_Flow):
     def caught(self, handler: ast.ExceptHandler) -> None:
         kinds = handler.type
         each = kinds.elts if isinstance(kinds, ast.Tuple) else [kinds]
-        is_safe = all(
-            one
-            and (
-                full_name(one, self.file.imports) in _SAYS_WHERE
-                or self._is_own(last_name(one) or "")
-            )
-            for one in each
+        left = [one for one in each if not (one and self._is_own(last_name(one) or ""))]
+        says_where = all(
+            one and full_name(one, self.file.imports) in _SAYS_WHERE for one in left
         )
         if handler.name:
-            self._hold(handler.name, _CLEAN if is_safe else frozenset({handler.name}))
+            name = handler.name + _WHERE * says_where
+            self._hold(handler.name, frozenset({name}) if left else _CLEAN)
+
+    def _taint(self, node: ast.expr) -> _Taint:
+        found = super()._taint(node)
+        if isinstance(node, ast.Attribute) and node.attr in _HOLDS_MORE:
+            return frozenset(name.removesuffix(_WHERE) for name in found)
+        return found
+
+    def _tells(self, nodes: Iterable[ast.expr]) -> bool:
+        """Says whether an answer with these has the text of an error."""
+        return any(not name.endswith(_WHERE) for name in self._any(nodes))
 
     def _is_own(self, name: str) -> bool:
         """Says whether the project wrote this class, and so what its message says."""
@@ -1547,7 +1558,7 @@ class _Errors(_Flow):
             return
         named = [one.value for one in node.keywords if one.arg in _ERROR_BODIES]
         told = [one for one in [*node.args, *named] if one is not status]
-        if self._any(told):
+        if self._tells(told):
             self.report(node, _ERROR_MESSAGE)
 
     def returned(self, value: ast.expr) -> None:
@@ -1555,7 +1566,7 @@ class _Errors(_Flow):
         match value:
             case ast.Tuple(elts=[body, status, *_]) if _is_server_error(
                 status
-            ) and self.taint(body):
+            ) and self._tells([body]):
                 self.report(value, _ERROR_MESSAGE)
 
 

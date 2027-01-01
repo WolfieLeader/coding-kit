@@ -1009,6 +1009,13 @@ def attempt(
         "return await self.get_by_key(key, db=session)",
         "found = await get_by_key(session, key)\nif found is None:\n    raise\nreturn found",
         "log.info('again', key)\nreturn await session.get(Pay, key)",
+        # These only have the word in their name, or roll back something else.
+        "metrics.rollback_count.inc()\nreturn await session.get(Pay, key)",
+        "other.rollback()\nreturn await session.get(Pay, key)",
+        "await write_session.rollback()\nreturn await session.get(Pay, key)",
+        "rollback_plan = None\nreturn await session.get(Pay, key)",
+        "await other.execute(sa.text('ROLLBACK'))\nreturn await session.get(Pay, key)",
+        "log_rollback(key)\nreturn await session.get(Pay, key)",
         # The rollback comes too late.
         "found = await session.get(Pay, key)\nawait session.rollback()\nreturn found",
         "async with session.begin_nested():\n    session.add(pay)",
@@ -1039,6 +1046,8 @@ def test_reports_each_statement_and_error(run: Run, statement: str, error: str) 
     [
         "await session.rollback()\nreturn await session.get(Pay, key)",
         "await self._rollback(session)\nreturn await session.get(Pay, key)",
+        "await session.get_transaction().rollback()\nreturn await session.get(Pay, key)",
+        "db = session\nawait db.rollback()\nreturn await session.get(Pay, key)",
         "await session.close()\nreturn await session.get(Pay, key)",
         "raise",
         "raise Conflict(key) from None",
@@ -1076,7 +1085,11 @@ def test_passes_a_handler_that_runs_nothing_on_it(run: Run, use: str) -> None:
         "async with session.begin():\n    await session.execute(q)",
         "async with savepoint(session):\n    await session.flush()",
         "async with Session() as session:\n    await session.flush()",
-        "nested = await session.begin_nested()\nawait session.flush()",
+        "async with self.uow.savepoint():\n    await session.flush()",
+        "async with unit_of_work(session):\n    await session.flush()",
+        "with sentry_sdk.start_transaction(op='x'):\n    async with session.begin_nested():\n        await session.flush()",
+        # What the insert leaves behind is undone, and this commit has nothing more to write.
+        "async with session.begin_nested():\n    session.add(pay)\nawait session.commit()",
         "try:\n    await session.flush()\nexcept DBAPIError:\n    await session.rollback()\n    raise",
         # Another file decides what this leaves behind: it may roll back before it raises.
         "await add_pay(session, pay)",
@@ -1089,6 +1102,44 @@ def test_passes_a_handler_that_runs_nothing_on_it(run: Run, use: str) -> None:
 def test_passes_a_statement_that_something_undoes(run: Run, statement: str) -> None:
     code = dead(attempt("return await session.get(Pay, key)", statement))
     assert lines(run, "dead-session", code) == []
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        # It closes the session only when nothing failed.
+        "await session.commit()\nawait session.close()",
+        "await session.rollback()\nawait session.flush()",
+        "with sentry_sdk.start_transaction(op='x'):\n    await session.flush()",
+        "with sentry_sdk.start_transaction(op='x') as transaction:\n    await session.flush()",
+        "rollback_plan = None\nawait session.flush()",
+        "metrics.rollback_count.inc()\nawait session.flush()",
+        # The savepoint ends with an error, and the session still waits for a rollback.
+        "nested = await session.begin_nested()\nawait session.flush()",
+        # It holds another statement.
+        "async with session.begin_nested():\n    session.add(other)\nsession.add(pay)\nawait session.flush()",
+        "async with session.begin_nested():\n    session.add(other)\nawait session.execute(q)",
+        "async with other.begin_nested():\n    log.info(key)\nawait session.flush()",
+        "try:\n    await session.flush()\nexcept DBAPIError:\n    log.info(key)\n    raise",
+        "try:\n    await session.flush()\nexcept DBAPIError:\n    await other.rollback()\n    raise",
+        "try:\n    log.info(key)\nexcept DBAPIError:\n    await session.rollback()\nawait session.flush()",
+    ],
+)
+def test_reports_a_statement_that_nothing_undoes(run: Run, statement: str) -> None:
+    code = dead(attempt("return await session.get(Pay, key)", statement))
+    assert len(lines(run, "dead-session", code)) == 1
+
+
+def test_reads_the_savepoint_that_it_rolls_back(run: Run) -> None:
+    for undo, reported in {
+        "await nested.rollback()": 0,
+        "await other.rollback()": 1,
+    }.items():
+        code = dead(
+            "nested = await session.begin_nested()\nother = make()\n"
+            + attempt(f"{undo}\nreturn await session.get(Pay, key)")
+        )
+        assert len(lines(run, "dead-session", code)) == reported, undo
 
 
 def test_passes_what_comes_after_the_handler(run: Run) -> None:
@@ -1180,6 +1231,19 @@ def f(session, key, pay):
         ("sa.create_engine('sqlite:///app.db')", 1, 0),
         ("sa.create_engine(f'mysql+pymysql://{host}/app')", 1, 0),
         ("sa.create_engine(URL, isolation_level='AUTOCOMMIT')", 1, 0),
+        ("sa.create_engine(sa.URL.create('mysql+pymysql', host=host))", 1, 0),
+        ("sa.create_engine('sqlite://' if testing else URL)", 1, 0),
+        # It says nothing about the other one.
+        (
+            "sa.create_engine(URL)\nvacuums = sa.create_engine(URL, isolation_level='AUTOCOMMIT')",
+            1,
+            1,
+        ),
+        (
+            "sa.create_engine(URL)\nvacuums = engine.execution_options(isolation_level='AUTOCOMMIT')",
+            1,
+            1,
+        ),
     ],
 )
 def test_reads_which_database_it_is(
@@ -1194,10 +1258,52 @@ def test_reads_which_database_it_is(
         assert len(found) == reported, statement
 
 
-def test_reads_a_database_from_its_address_only(run: Run) -> None:
+@pytest.mark.parametrize(
+    ("line", "reported"),
+    [
+        ("IS_LITE = engine.dialect.name == 'sqlite'", 0),
+        ("IS_OTHER = engine.dialect.name in ('mysql', 'mariadb')", 0),
+        ("IS_LITE = make_url(URL).drivername != 'sqlite'", 0),
+        ("IS_LITE = make_url(URL).get_backend_name() == 'sqlite'", 0),
+        ("IS_ONE = engine.dialect.name == 'postgresql'", 1),
+        # The word alone says nothing about the database.
+        ("price_source = 'oracle'", 1),
+        ("IS_ORACLE = price_source == 'oracle'", 1),
+        ("DIALECT = 'sqlite'", 1),
+        ("SOURCES = {'sqlite': 'sqlite:///cache.db'}", 1),
+        ("import sqlite3", 1),
+        ('"SQLite is for tests."', 1),
+    ],
+)
+def test_reads_a_database_from_its_address_or_a_question_only(
+    run: Run, line: str, reported: int
+) -> None:
     code = dead(attempt("return session.get(Pay, key)", "session.execute(q)"))
-    assert lines(run, "dead-session", f"DIALECT = 'sqlite'\n{code}") == []
-    assert len(lines(run, "dead-session", f'"""SQLite is for tests."""\n{code}')) == 1
+    assert len(lines(run, "dead-session", f"{line}\n{code}")) == reported
+
+
+def test_reads_the_autocommit_of_the_same_connection_only(run: Run) -> None:
+    add = attempt("return session.get(Pay, key)", "session.execute(q)")
+    other = "def vacuum(url):\n    engine = sa.create_engine(url, isolation_level='AUTOCOMMIT')\n"
+    assert len(lines(run, "dead-session", dead(add) + other)) == 1
+    for made, reported in {
+        "session = Session(sa.create_engine(URL, isolation_level='AUTOCOMMIT'))": 0,
+        "engine = sa.create_engine(URL, isolation_level='AUTOCOMMIT')\nsession = Session(engine)": 0,
+        "session.connection(execution_options={'isolation_level': 'AUTOCOMMIT'})": 0,
+        "other.connection(execution_options={'isolation_level': 'AUTOCOMMIT'})": 1,
+        "engine = sa.create_engine(URL)\nvacuums = sa.create_engine(URL, isolation_level='AUTOCOMMIT')\nsession = Session(engine)": 1,
+        "conn.autocommit = True": 1,
+    }.items():
+        code = dead(f"{made}\n{add}")
+        assert len(lines(run, "dead-session", code)) == reported, made
+    for made, reported in {"makers": 0, "others": 1}.items():
+        head = (
+            "engine = sa.create_engine(URL)\n"
+            "makers = sessionmaker(engine.execution_options(isolation_level='AUTOCOMMIT'))\n"
+            "others = sessionmaker(engine)\n"
+        )
+        code = dead(f"with {made}() as session:\n    " + add.replace("\n", "\n    "))
+        assert len(lines(run, "dead-session", head + code)) == reported, made
 
 
 def test_keeps_the_sessions_of_two_functions_apart(run: Run) -> None:
@@ -1319,8 +1425,13 @@ class Pays:
             return self.conn.execute("SELECT id FROM pays WHERE key = %s", (key,))
 """
     assert lines(run, "dead-session", code) == [11]
-    code = code.replace("connect(dsn)", "connect(dsn, autocommit=True)")
-    assert lines(run, "dead-session", code) == []
+    itself = code.replace("connect(dsn)", "connect(dsn, autocommit=True)")
+    assert lines(run, "dead-session", itself) == []
+    other = code.replace(
+        "connect(dsn)\n",
+        "connect(dsn)\n        self.other = psycopg.connect(dsn, autocommit=True)\n",
+    )
+    assert lines(run, "dead-session", other) == [12]
 
 
 ATOMIC = "@transaction.atomic\ndef f(self, session, key, pay):"
@@ -1382,6 +1493,43 @@ def test_reports_django_inside_atomic(
 )
 def test_passes_django_that_goes_on(run: Run, body: str) -> None:
     assert lines(run, "dead-session", dead(body, ATOMIC)) == []
+
+
+@pytest.mark.parametrize(
+    ("use", "statement"),
+    [
+        ("return Pay.objects.get(key=key)", "log_rollback(pay)\npay.save()"),
+        ("return Pay.objects.get(key=key)", "rollback_plan = None\npay.save()"),
+        (
+            "return Pay.objects.get(key=key)",
+            "sid = transaction.savepoint()\npay.save()",
+        ),
+        (
+            "return Pay.objects.get(key=key)",
+            "with start_transaction(op='x'):\n    pay.save()",
+        ),
+        (
+            "return Pay.objects.get(key=key)",
+            "with transaction.atomic():\n    log(pay)\npay.save()",
+        ),
+        ("log_rollback(pay)\nreturn Pay.objects.get(key=key)", "pay.save()"),
+        ("metrics.rollback_count.inc()\nreturn Pay.objects.get(key=key)", "pay.save()"),
+    ],
+)
+def test_reports_django_that_only_speaks_of_a_rollback(
+    run: Run, use: str, statement: str
+) -> None:
+    code = dead(attempt(use, statement, "DjangoError"), ATOMIC)
+    assert len(lines(run, "dead-session", code)) == 1
+
+
+def test_passes_a_statement_of_django_that_something_undoes(run: Run) -> None:
+    for statement in (
+        "try:\n    pay.save()\nexcept DjangoError:\n    transaction.savepoint_rollback(sid)\n    raise",
+        "with span('x'):\n    with transaction.atomic(using='x'):\n        pay.save()",
+    ):
+        code = attempt("return Pay.objects.get(key=key)", statement, "DjangoError")
+        assert lines(run, "dead-session", dead(code, ATOMIC)) == [], statement
 
 
 def test_knows_a_row_of_django(run: Run) -> None:

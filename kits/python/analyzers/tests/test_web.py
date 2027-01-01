@@ -207,6 +207,28 @@ def test_error_text(run: Run, code: str) -> None:
     [
         # This one says where the text is wrong, and names nothing of ours.
         "try:\n    run()\nexcept json.JSONDecodeError as e:\n    raise HTTPException(502, str(e))",
+        'try:\n    run()\nexcept json.JSONDecodeError as e:\n    raise HTTPException(502, f"{e.msg}: {e.lineno}, {e.colno}, {e.pos}")',
+        # It also holds the whole text, which can be a secret, and the error that it came from.
+        *(
+            f"try:\n    run()\nexcept {error} as e:\n    raise HTTPException(502, {told})  # bad"
+            for error in (
+                "json.JSONDecodeError",
+                "json.decoder.JSONDecodeError",
+                "(json.JSONDecodeError, OSError)",
+            )
+            for told in (
+                "e.doc",
+                "e.doc[:80]",
+                '{"error": str(e), "raw": e.doc}',
+                'f"{e}: {e.doc}"',
+                "e.__cause__",
+                "str(e.__context__)",
+                "repr(e.__cause__)",
+            )
+        ),
+        "try:\n    run()\nexcept json.JSONDecodeError as e:\n    raw = e.doc\n    return {'raw': raw}, 500  # bad",
+        "try:\n    run()\nexcept json.JSONDecodeError as e:\n    found = e\n    return found.doc, 500  # bad",
+        "try:\n    run()\nexcept json.JSONDecodeError as e:\n    log(e.doc)\n    return {'error': e.msg}, 500",
         # A codec of ours can say anything.
         "try:\n    found = codec.loads(text)\nexcept ValueError as e:\n    raise HTTPException(502, str(e))  # bad",
         "try:\n    found = answer.json()\nexcept ValueError as e:\n    raise HTTPException(502, str(e))  # bad",

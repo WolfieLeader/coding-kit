@@ -2093,15 +2093,22 @@ _USES = _FAILS | {"get", "get_one", "merge", "refresh", "begin_nested"}
 _FLUSHES = frozenset({"commit", "flush"})
 _RESETS = frozenset({"close", "aclose", "reset", "invalidate", "remove"})
 _ROLLBACK = re.compile(r"\s*rollback\b", re.IGNORECASE)
-# What ends with its block: a savepoint, or the whole transaction.
-_ENDS_ITSELF = frozenset({"begin", "nested", "savepoint", "atomic", "transaction"})
+# What the next flush writes.
+_WRITES_LATER = frozenset({"add", "add_all", "delete", "merge"})
+# What ends with its block, a savepoint or the whole transaction. `start_transaction` of a tracer is another thing.
+_SAVES = frozenset({"nested", "savepoint", "atomic"})
+_BEGINS = frozenset({"begin", "transaction", "in_transaction"})
+# They give a part of the same session or connection, and its rollback is that of the whole.
+_GIVES_PART = frozenset({
+    "begin", "begin_nested", "transaction", "get_transaction", "get_nested_transaction", "connection", "cursor",
+})  # fmt: skip
 # In these an error undoes only its statement, and the transaction goes on.
-_GOES_ON = re.compile(
-    r"(?:sqlite|mysql|mariadb|mssql|oracle)(?:\+\w+)?(?::.*)?", re.DOTALL
-)
-_GOES_ON_MODULES = re.compile(
-    r"(?:sqlalchemy\.dialects\.)?(?:aio)?(?:sqlite|mysql|mssql|oracle)"
-)
+_GOES_ON = r"(?:sqlite|mysql|mariadb|mssql|oracle)(?:\+\w+)?"
+_GOES_ON_NAME = re.compile(_GOES_ON)
+_GOES_ON_ADDRESS = re.compile(rf"{_GOES_ON}:.*", re.DOTALL)
+_MAKES_ENGINE = frozenset({"create_engine", "create_async_engine"})
+# What SQLAlchemy calls the name of a database: `engine.dialect.name`, `url.drivername`.
+_DIALECTS = frozenset({"drivername", "get_backend_name"})
 # The methods of a manager of Django that run at once. A queryset waits until someone reads it.
 _MANAGER_RUNS = frozenset({
     "get", "first", "last", "earliest", "latest", "exists", "count", "aggregate", "in_bulk", "create", "bulk_create",
@@ -2112,10 +2119,9 @@ _SAVE_OPTIONS = frozenset({"force_insert", "force_update", "update_fields"})
 
 @dataclass(frozen=True, slots=True)
 class _File:
-    """What a file says about its connections, and the functions that a handler can call."""
+    """Which database a file is for, and the functions that a handler can call."""
 
-    commits_itself: bool
-    # It names a database that goes on after an error.
+    # It opens a database that goes on after an error, or asks whether it has one.
     goes_on: bool
     functions: dict[str, _Names]
     # What stands beside each method in its class.
@@ -2158,19 +2164,131 @@ def _read_file(source: Source) -> _File:
         }
 
     methods: dict[int, dict[str, _Names]] = {}
-    goes_on = any(_GOES_ON_MODULES.match(name) for name in source.imports.values())
     for node in every_node(source.tree):
-        match node:
-            case ast.ClassDef(body=body):
-                beside = functions(body)
-                methods |= {id(one.scope): beside for one in beside.values()}
-            case ast.Constant(value=str(text)):
-                goes_on = goes_on or _GOES_ON.fullmatch(text) is not None
-    return _File(
-        _commits_itself(every_node(source.tree)),
-        goes_on,
-        functions(source.tree.body),
-        methods,
+        if isinstance(node, ast.ClassDef):
+            beside = functions(node.body)
+            methods |= {id(one.scope): beside for one in beside.values()}
+    goes_on = any(
+        _goes_on(node, names) for names in named.values() for node in names.nodes
+    )
+    return _File(goes_on, functions(source.tree.body), methods)
+
+
+def _origin(
+    left: list[str], places: Iterable[_Names]
+) -> tuple[set[str], list[ast.expr]]:
+    """Gives these names and what they hold, then the names in that and so on: `Session(engine)`, `create_engine(URL)`."""
+    keys: set[str] = set()
+    values: list[ast.expr] = []
+    places = [*places]
+    while left:
+        key = left.pop()
+        if key in keys:
+            continue
+        keys.add(key)
+        for place in places:
+            for given in place.given.get(key, []):
+                values.append(given.value)
+                left += _keys_in(given.value)
+    return keys, values
+
+
+def _keys_in(node: ast.expr) -> list[str]:
+    return [key for part in ast.walk(node) if (key := _key(part))]
+
+
+def _goes_on(node: ast.AST, names: _Names) -> bool:
+    """Says whether this opens a database that goes on after an error, or asks whether it is one.
+
+    The word alone says nothing: `price_source = "oracle"`.
+    """
+    match node:
+        case ast.Call(func=func) if last_name(func) in _MAKES_ENGINE:
+            url = [
+                *node.args[:1],
+                *(one.value for one in node.keywords if one.arg == "url"),
+            ]
+            keys = [key for one in url for key in _keys_in(one)]
+            _, held = _origin(keys, [names, names.module or names])
+            for part in (part for one in [*url, *held] for part in ast.walk(one)):
+                match part:
+                    case ast.Constant(value=str(text)) if _GOES_ON_ADDRESS.fullmatch(
+                        text
+                    ):
+                        return True
+                    # `URL.create("mysql+pymysql", host=host)`
+                    case ast.Call(func=ast.Attribute(attr="create")) if _has_name(part):
+                        return True
+            return False
+        case ast.Compare():
+            return _has_name(node) and any(
+                name in _DIALECTS or "dialect" in words(name)
+                for part in ast.walk(node)
+                if isinstance(part, ast.Name | ast.Attribute)
+                and (name := last_name(part))
+            )
+        case _:
+            return False
+
+
+def _has_name(node: ast.expr) -> bool:
+    return any(
+        isinstance(part, ast.Constant)
+        and isinstance(part.value, str)
+        and _GOES_ON_NAME.fullmatch(part.value)
+        for part in ast.walk(node)
+    )
+
+
+def _has_autocommit(handle: str, names: _Names, file: _File) -> bool:
+    """Says whether the code sets this connection, or the engine that it comes from, to commit each statement."""
+    module = names.module or names
+    beside = file.methods.get(id(names.scope), {}) if handle.startswith("self.") else {}
+    places = [names, *beside.values(), module]
+    keys, values = _origin([handle], places)
+    if any(_commits_itself(ast.walk(value)) for value in values) or any(
+        _turns_on_autocommit(node, keys, place)
+        for place in places
+        for node in place.nodes
+    ):
+        return True
+    if any(_opens_database(value) for value in values):
+        return False
+    # Nothing here shows its engine, so it can be any one of the module.
+    engines = [
+        given.value
+        for held in module.given.values()
+        for given in held
+        if _opens_database(given.value)
+    ]
+    return bool(engines) and all(_commits_itself(ast.walk(one)) for one in engines)
+
+
+def _opens_database(node: ast.expr) -> bool:
+    return any(
+        isinstance(part, ast.Call) and last_name(part.func) in _MAKES_POOL | {"connect"}
+        for part in ast.walk(node)
+    )
+
+
+def _turns_on_autocommit(node: ast.AST, keys: set[str], names: _Names) -> bool:
+    """Says whether this sets one of these connections: `conn.autocommit = True`, `conn.set_autocommit(True)`."""
+    match node:
+        case ast.Assign(targets=[ast.Attribute(value=owner, attr="autocommit")]):
+            pass
+        # An engine gives back another one, and stays as it is.
+        case ast.Call(func=ast.Attribute(value=owner, attr=name)) if (
+            name != "execution_options" or _kind(owner, names) is not _Kind.POOL
+        ):
+            pass
+        case _:
+            return False
+    # `sa.create_engine(...)` is a call of the library, and sets nothing on a connection that it also made.
+    library = (full_name(owner, names.source.imports) or "").partition(".")[0]
+    return (
+        _key(owner) in keys
+        and library not in _SAVEPOINTS
+        and _commits_itself(ast.walk(node))
     )
 
 
@@ -2195,7 +2313,7 @@ def _session_use(
     block: _Try, handler: ast.ExceptHandler, library: str, names: _Names, file: _File
 ) -> ast.expr | None:
     """Gives the first place of a handler that runs on the session or the connection whose statement failed."""
-    ran: list[tuple[str, str, _Kind]] = []
+    ran: list[tuple[ast.Call, str, str, _Kind]] = []
     for node in own_nodes(block):
         match node:
             case ast.Call(func=ast.Attribute(value=owner, attr=name)) if name in _FAILS:
@@ -2203,18 +2321,44 @@ def _session_use(
                 kind = _kind(owner, names)
                 # A commit that fails ends the transaction of a connection.
                 if handle and kind and (name not in _FLUSHES or kind in _HAS_FLUSH):
-                    ran.append((handle, name, kind))
+                    ran.append((node, handle, name, kind))
     # Nobody can say which of two sessions failed.
-    if len({handle for handle, _, _ in ran}) != 1:
+    if len({handle for _, handle, _, _ in ran}) != 1:
         return None
-    handle = ran[0][0]
+    handle = ran[0][1]
+    undone = _Dead(handle, names, is_flushed=False, file=file).undone(block)
+    left = [(name, kind) for node, _, name, kind in ran if id(node) not in undone]
+    is_flushed = all(name in _FLUSHES for name, _ in left)
+    if not left or (is_flushed and _is_all_undone(block, handle, names, undone)):
+        return None
+    commits_itself = _has_autocommit(handle, names, file)
     if not all(
-        _stays_dead(handle, name, kind, library, file, _items_around(block, names))
-        for _, name, kind in ran
+        _stays_dead(
+            handle,
+            name,
+            kind,
+            library,
+            _items_around(block, names),
+            goes_on=file.goes_on,
+            commits_itself=commits_itself,
+        )
+        for name, kind in left
     ):
         return None
-    dead = _Dead(handle, names, all(name in _FLUSHES for _, name, _ in ran), file)
-    return None if dead.is_undone(block) else next(dead.uses(handler), None)
+    return next(_Dead(handle, names, is_flushed, file).uses(handler), None)
+
+
+def _is_all_undone(block: _Try, handle: str, names: _Names, undone: set[int]) -> bool:
+    """Says whether all that a `try` adds to a session is in what undoes it, so a commit after that writes nothing more."""
+    added = [
+        id(node) in undone
+        for node in own_nodes(block)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr in _WRITES_LATER | _FAILS - _FLUSHES
+        and _runs_on(node.func.value, names) == handle
+    ]
+    return bool(added) and all(added)
 
 
 def _runs_on(node: ast.expr, names: _Names) -> str | None:
@@ -2238,17 +2382,19 @@ def _stays_dead(
     name: str,
     kind: _Kind,
     library: str,
-    file: _File,
     around: Iterable[ast.withitem],
+    *,
+    goes_on: bool,
+    commits_itself: bool,
 ) -> bool:
     """Says whether an error of this statement ends a transaction that nobody closes."""
     # A flush that fails leaves the session dead on every database.
     if name in _FLUSHES:
         return library in _ALCHEMY
     # A query on a pool, or on a `db` that wraps one, can have a transaction of its own.
-    if kind in {_Kind.POOL, _Kind.DATABASE} or (library in _ALCHEMY and file.goes_on):
+    if kind in {_Kind.POOL, _Kind.DATABASE} or (library in _ALCHEMY and goes_on):
         return False
-    if library != "asyncpg" and not file.commits_itself:
+    if library != "asyncpg" and not commits_itself:
         return True
     # asyncpg, and a connection in autocommit, have one only where the code opens it.
     return kind is _Kind.TRANSACTION or any(
@@ -2264,6 +2410,33 @@ def _stays_dead(
     )
 
 
+def _undone(
+    block: _Try, handle: str | None, undoes: Callable[[_Try], bool]
+) -> set[int]:
+    """Gives what runs in a `with` or an inner `try` that takes its error back before the outer `try` sees it."""
+    found: set[int] = set()
+    for node in own_nodes(block):
+        if (
+            any(_ends_with_block(item, handle) for item in node.items)
+            if isinstance(node, ast.With | ast.AsyncWith)
+            else isinstance(node, ast.Try | ast.TryStar) and undoes(node)
+        ):
+            found |= {id(one) for one in own_nodes(node)}
+    return found
+
+
+def _ends_with_block(item: ast.withitem, handle: str | None) -> bool:
+    """Says whether what begins here ends with its block: `session.begin_nested()`, `atomic()`, `Session() as session`."""
+    opened = _awaited(item.context_expr)
+    name = last_name(opened.func if isinstance(opened, ast.Call) else opened) or "_"
+    if not _SAVES.isdisjoint(words(name)) or name.strip("_") in _BEGINS:
+        return True
+    parts = [*ast.walk(opened), item.optional_vars or opened]
+    return name not in {"cursor", "no_autoflush"} and any(
+        handle is not None and _key(part) == handle for part in parts
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class _Dead:
     """A session or a connection whose statement failed, as one function names it."""
@@ -2275,26 +2448,14 @@ class _Dead:
     # None in a function that the handler calls: the rule looks into that one, and no further.
     file: _File | None
 
-    def is_undone(self, block: _Try) -> bool:
-        """Says whether something in a `try` can end what failed there before the error is caught."""
-        for node in own_nodes(block):
-            if self._ends(node):
-                return True
-            if isinstance(node, ast.Call):
-                if last_name(node.func) in {"begin_nested", "savepoint"}:
-                    return True
-            elif isinstance(node, ast.withitem):
-                opened = _awaited(node.context_expr)
-                name = last_name(
-                    opened.func if isinstance(opened, ast.Call) else opened
-                )
-                parts = [*ast.walk(opened), node.optional_vars or opened]
-                if not _ENDS_ITSELF.isdisjoint(words(name or "_")) or (
-                    name not in {"cursor", "no_autoflush"}
-                    and any(_key(part) == self.handle for part in parts)
-                ):
-                    return True
-        return False
+    def undone(self, block: _Try) -> set[int]:
+        """Gives what runs in a `try` and can't leave the session dead, because something around it takes its error back."""
+        return _undone(block, self.handle, self._undoes)
+
+    def _undoes(self, inner: _Try) -> bool:
+        return any(
+            found is None for one in inner.handlers for found in self.uses(one)
+        ) or any(self._ends(node) for one in inner.finalbody for node in ast.walk(one))
 
     def uses(self, scope: Block) -> Iterator[ast.expr | None]:
         """Gives each place that runs on it, and None for one that rolls it back, or may."""
@@ -2312,21 +2473,49 @@ class _Dead:
                     yield from self._call(node)
 
     def _ends(self, node: ast.AST) -> bool:
-        """Says whether this rolls back: `session.rollback`, also as an argument, `undo_rollback()` or SQL."""
+        """Says whether this rolls the session back: `session.rollback()`, also as an argument, or SQL."""
         match node:
-            case ast.Name(id=name) | ast.Attribute(attr=name) if "rollback" in words(
-                name
-            ):
-                return True
+            case ast.Attribute(value=owner, attr="rollback"):
+                return self._is_same(owner)
             case ast.Call(func=ast.Attribute(value=owner, attr=name)) if (
                 name in _RESETS
             ):
-                return _key(owner) == self.handle
+                return self._is_same(owner)
             case ast.Call():
                 query = _query(node, self.names)
-                return query is not None and any(
-                    _ROLLBACK.match(one.text) for one in query.texts
+                return (
+                    query is not None
+                    and query.runs_on is not None
+                    and _runs_on(query.runs_on, self.names) == self.handle
+                    and any(_ROLLBACK.match(one.text) for one in query.texts)
                 )
+            case _:
+                return False
+
+    def _known_as(self, use: ast.expr) -> list[str]:
+        """Gives the names of the session: its own, and `self.session` after `session = self.session`."""
+        held = [_key(_awaited(one.value)) for one in self.names.reach(self.handle, use)]
+        return [self.handle, *(one for one in held if one)]
+
+    def _is_same(self, node: ast.expr, seen: frozenset[int] = frozenset()) -> bool:
+        """Says whether this is the session, what holds it, such as `db` of `db.session`, or a transaction of it."""
+        node = _awaited(node)
+        if key := _key(node):
+            if any(f"{one}.".startswith(f"{key}.") for one in self._known_as(node)):
+                return True
+            # `nested = session.begin_nested()`
+            for given in self.names.reach(key, node):
+                value = given.value
+                if id(value) not in seen and self._is_same(value, seen | {id(value)}):
+                    return True
+        match node:
+            case ast.Call(func=ast.Attribute(value=owner, attr=name)) if (
+                name in _GIVES_PART
+            ):
+                return self._is_same(owner, seen)
+            # `cur.connection`
+            case ast.Attribute(value=owner, attr="connection"):
+                return _runs_on(owner, self.names) == self.handle
             case _:
                 return False
 
@@ -2352,12 +2541,13 @@ class _Dead:
         }
         called = self._function(call, is_own)
         root = self.handle.partition(".")[0]
+        of_self = [one for one in self._known_as(call) if one.startswith("self.")]
         if self._is_given(call):
             handle = _parameter(call, called, self.handle) if called else None
         # A class above has the same `self.session`, and a function of this file the same `db.session`.
-        elif (is_own and root == "self") or (
-            called and _is_global(root, self.names) and _is_global(root, called)
-        ):
+        elif is_own and of_self:
+            handle = of_self[0]
+        elif called and _is_global(root, self.names) and _is_global(root, called):
             handle = self.handle
         else:
             return
@@ -2435,22 +2625,42 @@ def _django_use(
     )
     if not any(last_name(part) == "atomic" for one in opened for part in ast.walk(one)):
         return None
-    failed = [node for node in own_nodes(block) if isinstance(node, ast.Call)]
-    if any(
-        not {"atomic", "savepoint", "rollback"}.isdisjoint(
-            words(last_name(node.func) or "_")
-        )
-        for node in failed
-    ) or not any(_django_fails(node, names) for node in failed):
+    undone = _undone(
+        block,
+        None,
+        lambda inner: any(
+            isinstance(node, ast.Call) and _django_ends(node)
+            for one in inner.handlers
+            for node in own_nodes(one)
+        ),
+    )
+    failed = [
+        node
+        for node in own_nodes(block)
+        if isinstance(node, ast.Call)
+        and id(node) not in undone
+        and _django_fails(node, names)
+    ]
+    if not failed:
         return None
     saved = {_saved(node) for node in failed} - {None}
     for node in own_nodes(handler):
         if isinstance(node, ast.Call):
-            if "rollback" in words(last_name(node.func) or "_"):
+            if _django_ends(node):
                 return None
             if _saved(node) in saved or _django_runs(node, names):
                 return node
     return None
+
+
+def _django_ends(call: ast.Call) -> bool:
+    """Says whether this rolls back: `transaction.savepoint_rollback(sid)`, and not `log_rollback(pay)`."""
+    name = last_name(call.func)
+    return name in {"set_rollback", "savepoint_rollback"} or (
+        name == "rollback"
+        and isinstance(call.func, ast.Attribute)
+        and last_name(call.func.value) in {"transaction", "connection"}
+    )
 
 
 def _saved(call: ast.Call) -> str | None:
