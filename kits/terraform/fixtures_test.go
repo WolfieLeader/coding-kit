@@ -486,6 +486,10 @@ func TestChecks(t *testing.T) {
 				"# checkov:skip=CKV_AWS_18:\n# checkov:skip=CKV_AWS_18: \n# trivy:ignore:AVD-AWS-0089 The bucket holds the access logs itself\n" +
 				"# checkov:skip=CKV_AWS_18:It holds the logs tfsec:ignore:aws-s3-enable-bucket-logging\n",
 		}, []string{"main.tf:3: inline-suppression", "main.tf:4: inline-suppression", "main.tf:5: inline-suppression", "main.tf:6: inline-suppression"}},
+		{"a Checkov skip whose reason says nothing", map[string]string{
+			"main.tf": "# checkov:skip=CKV_AWS_18:.\n# checkov:skip=CKV_AWS_19: TODO\n# checkov:skip=CKV_AWS_20:fixme: say why\n" +
+				"# checkov:skip=CKV_AWS_21:The files of the TODO app are public\n# checkov:skip=CKV_AWS_22:(the load balancer ends TLS)\n",
+		}, []string{"main.tf:1: inline-suppression", "main.tf:2: inline-suppression", "main.tf:3: inline-suppression"}},
 		{"a heredoc does not end the block", map[string]string{
 			"main.tf": "terraform {\n  backend \"s3\" {\n    key = <<EOT\n}\nEOT\n    use_lockfile = true\n  }\n}\n",
 		}, nil},
@@ -679,6 +683,18 @@ func TestPublicDatabasePort(t *testing.T) {
 	firewall := func(kind, suffix, from, to string) string {
 		return "resource \"" + kind + "\" \"db\" {\n  start_" + suffix + " = \"" + from + "\"\n  end_" + suffix + " = \"" + to + "\"\n}\n"
 	}
+	cache := func(name, public string) string {
+		return "resource \"azurerm_redis_cache\" \"" + name + "\" {\n  public_network_access_enabled = " + public + "\n}\n"
+	}
+	redis := func(here bool, name string) string {
+		if here {
+			name = "azurerm_redis_cache." + name + ".name"
+		} else {
+			name = "var." + name
+		}
+
+		return "resource \"azurerm_redis_firewall_rule\" \"db\" {\n  redis_cache_name = " + name + "\n  start_ip = \"0.0.0.0\"\n  end_ip = \"255.255.255.255\"\n}\n"
+	}
 
 	const (
 		world = "cidr_blocks = [\"0.0.0.0/0\"]"
@@ -727,6 +743,10 @@ func TestPublicDatabasePort(t *testing.T) {
 		{"Cloud SQL from the office", sql("", "203.0.113.0/24"), 0},
 		{"Cloud SQL that asks for a client certificate", sql("ssl_mode = \"TRUSTED_CLIENT_CERTIFICATE_REQUIRED\"", "0.0.0.0/0"), 0},
 		{"Cloud SQL with no public address", sql("ipv4_enabled = false", "0.0.0.0/0"), 0},
+		{"Cloud SQL with a public address where a variable says so", sql("ipv4_enabled = var.public", "0.0.0.0/0"), 0},
+		{"an Azure database with no public address, further on", redis(true, "a") + cache("a", "false"), 0},
+		{"an Azure database with a public address, beside one without", redis(true, "b") + cache("a", "false") + cache("b", "true"), 1},
+		{"an Azure database that another folder makes", redis(false, "a") + cache("a", "false"), 1},
 		{"other Azure services, which Azure writes as 0.0.0.0", firewall("azurerm_mssql_firewall_rule", "ip_address", "0.0.0.0", "0.0.0.0"), 0},
 		{"an Azure database from the office", firewall("azurerm_mssql_firewall_rule", "ip_address", "203.0.113.0", "203.0.113.255"), 0},
 		{"a network whose size starts with 1", ingress("5432", "5432", "tcp", "cidr_blocks = [\"10.0.0.0/16\"]"), 0},

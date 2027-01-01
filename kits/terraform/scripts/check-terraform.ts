@@ -112,8 +112,10 @@ const SECRET_NAME_RE =
 // it), Checkov's (checkov:, bridgecrew: and cortex:skip) and KICS's.
 const SUPPRESSION_RE =
   /tflint-ignore(?:-file)?\b|trivy:ignore|tfsec:ignore|checkov:skip|bridgecrew:skip|cortex:skip|kics-scan\b/i;
-// Checkov has a place for the reason (checkov/common/comment/enum.py). The other tools have none.
-const REASONED_SKIP_RE = /(?:checkov|bridgecrew|cortex):skip= *[\w,-]+ *:[ \t]*\S/gi;
+// Checkov has a place for the reason (checkov/common/comment/enum.py). The other tools have none. A reason has a
+// letter in it, and isn't still to be written.
+const REASONED_SKIP_RE =
+  /(?:checkov|bridgecrew|cortex):skip= *[\w,-]+ *:(?![ \t]*(?:todo|fixme|tbd)\b)(?![^\p{L}\n]*$)/gimu;
 const IDENT_RE = /[A-Za-z_][A-Za-z0-9_-]*/y;
 const NUMBER_RE = /[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
 const HEREDOC_RE = /<<-?([A-Za-z_][A-Za-z0-9_-]*)\r?\n/y;
@@ -296,9 +298,9 @@ type Dir = {
   provider: readonly [string, number] | undefined;
   // The local directories its module calls name.
   readonly calls: string[];
-  // The buckets that are public on purpose, and what opens a bucket.
-  readonly sites: Set<string>;
-  readonly opened: { readonly buckets: readonly string[]; readonly policy: string; readonly report: () => void }[];
+  // The buckets that are public on purpose and the databases with no public address, and what opens one of them.
+  readonly exempt: Set<string>;
+  readonly opened: { readonly targets: readonly string[]; readonly policy: string; readonly report: () => void }[];
   // The policies written as data that let in everyone, by their address.
   readonly publicPolicies: Set<string>;
 };
@@ -1312,10 +1314,13 @@ function openDatabase(add: Add, file: string, line: number, what: string): void 
 }
 
 // cloudSQL reports a database with a public address, which it has by default, that every address may reach. With a
-// client certificate asked for, a stranger doesn't get as far as the password.
+// client certificate asked for, a stranger doesn't get as far as the password. A variable can say that it has none.
 function cloudSQL(add: Add, file: string, what: string, body: Body): void {
   for (const { body: ip } of parts(body, "settings").flatMap((part) => parts(part.body, "ip_configuration"))) {
-    if (setting(ip, "ipv4_enabled") !== "false" && setting(ip, "ssl_mode") !== "TRUSTED_CLIENT_CERTIFICATE_REQUIRED") {
+    if (
+      !["false", UNKNOWN].includes(setting(ip, "ipv4_enabled")) &&
+      setting(ip, "ssl_mode") !== "TRUSTED_CLIENT_CERTIFICATE_REQUIRED"
+    ) {
       for (const network of parts(ip, "authorized_networks")) {
         if (PUBLIC_SOURCE_RE.test(setting(network.body, "value"))) {
           openDatabase(add, file, network.line, what);
@@ -1326,10 +1331,13 @@ function cloudSQL(add: Add, file: string, what: string, body: Body): void {
 }
 
 // exposure runs the checks of what a resource or a data source lets in.
-function exposure(add: Add, file: string, block: Block): void {
+function exposure(add: Add, file: string, block: Block, dir: Dir): void {
   const [type = "", name = ""] = block.labels;
   const what = `${type}.${name}`;
   const { body } = block;
+  if (type.startsWith("azurerm_") && setting(body, "public_network_access_enabled") === "false") {
+    dir.exempt.add(what);
+  }
   switch (type) {
     case "aws_iam_role":
       awsTrust(add, file, what, policyStatements(body.attrs.get("assume_role_policy")));
@@ -1389,7 +1397,12 @@ function exposure(add: Add, file: string, block: Block): void {
           (name) => setting(body, `${name}_address`) || setting(body, name),
         );
         if (from.startsWith("0.") && to.startsWith("255.")) {
-          openDatabase(add, file, block.line, what);
+          // The server can stand in a file that comes later.
+          dir.opened.push({
+            targets: ["server_id", "server_name", "redis_cache_name"].map((name) => resourceRef(body, name)),
+            policy: "",
+            report: () => openDatabase(add, file, block.line, what),
+          });
         }
       }
   }
@@ -1401,13 +1414,18 @@ function reference(body: Body, name: string): string {
   return /^\$\{([^{}]*)\}$/.exec(text)?.[1]?.trim() ?? text;
 }
 
+// resourceRef returns the resource that an attribute names, or "".
+function resourceRef(body: Body, name: string): string {
+  return /^(?:data\.)?[a-z]+_\w+\.[\w-]+(?:\[(?:\d+|"[^"$%]*")\])?/.exec(reference(body, name))?.[0] ?? "";
+}
+
 // bucketRef returns the bucket that an attribute names: aws_s3_bucket.site for aws_s3_bucket.site.id, with the key of
 // this["site"], and what comes from elsewhere without its last word: module.s3.site_bucket for module.s3.site_bucket_id.
 // each.key is another name in each block, so it needs what the block goes through, and is "" without it.
 function bucketRef(body: Body, name: string): string {
   const text = reference(body, name);
-  const resource = /^(?:data\.)?[a-z]+_\w+\.[\w-]+(?:\[(?:\d+|"[^"$%]*")\])?/.exec(text)?.[0];
-  if (resource !== undefined) {
+  const resource = resourceRef(body, name);
+  if (resource !== "") {
     return resource;
   }
   const bucket = text.replace(/[._](?:arn|id|name)$/, "");
@@ -1419,8 +1437,8 @@ function bucketRef(body: Body, name: string): string {
   return through === "" ? "" : `${bucket} of ${through}`;
 }
 
-// isSameBucket compares two of these. this[each.key], which has lost its key, and this can be any of the set.
-function isSameBucket(one: string, other: string): boolean {
+// isSame compares two of these. this[each.key], which has lost its key, and this can be any of the set.
+function isSame(one: string, other: string): boolean {
   return one === other || one.startsWith(`${other}[`) || other.startsWith(`${one}[`);
 }
 
@@ -1491,7 +1509,7 @@ function publicBucket(add: Add, file: string, { type: kind, labels, line, body }
     sites.push(bucketRef(body, "bucket_name"));
   }
   for (const site of sites.filter((name) => name !== "")) {
-    dir.sites.add(site);
+    dir.exempt.add(site);
   }
   // A policy written as data can stand in a file that comes later.
   const policy = /^(?:aws_s3_bucket|aws_s3_bucket_policy|google_storage_bucket_iam_policy)$/.test(type)
@@ -1502,7 +1520,7 @@ function publicBucket(add: Add, file: string, { type: kind, labels, line, body }
   // allow_nested_items_to_be_public = false too.
   if (how !== "" || policy !== "") {
     dir.opened.push({
-      buckets: [own, bucketRef(body, "bucket")],
+      targets: [own, bucketRef(body, "bucket")],
       policy: how === "" ? policy : "",
       report: () => add("public-bucket", file, line, `${own} ${how || OPEN_POLICY}`),
     });
@@ -1532,7 +1550,7 @@ function configuration(add: Add, file: string, body: Body, dir: Dir): void {
       case "data":
       case "ephemeral":
         dir.needsProviders ||= !(block.labels[0] ?? "").startsWith("terraform_");
-        exposure(add, file, block);
+        exposure(add, file, block, dir);
         publicBucket(add, file, block, dir);
         break;
       default:
@@ -1715,7 +1733,7 @@ function main(): void {
         needsProviders: false,
         provider: undefined,
         calls: [],
-        sites: new Set<string>(),
+        exempt: new Set<string>(),
         opened: [],
         publicPolicies: new Set<string>(),
       };
@@ -1726,9 +1744,9 @@ function main(): void {
 
   const called = new Set([...dirs.values()].flatMap((dir) => dir.calls));
   for (const [name, dir] of dirs) {
-    for (const { buckets, policy, report } of dir.opened) {
+    for (const { targets, policy, report } of dir.opened) {
       if (
-        !buckets.some((bucket) => [...dir.sites].some((site) => bucket !== "" && isSameBucket(bucket, site))) &&
+        !targets.some((target) => [...dir.exempt].some((one) => target !== "" && isSame(target, one))) &&
         (policy === "" || dir.publicPolicies.has(policy))
       ) {
         report();
