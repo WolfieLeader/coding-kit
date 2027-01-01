@@ -90,6 +90,40 @@ describe("judgeStrobe", () => {
     expect(held({ metric: "io.read", verdict_kind: "untested", decided: false })).toBe("proven");
   });
 
+  it.each([
+    ["memory.peak=2%", "unproven"],
+    ["2%,memory.peak=2%", "unproven"],
+    [" memory.peak = 2% ", "unproven"],
+    ["count.git", "unproven"],
+    // Without a name it is for the primary, which each case has.
+    ["2%", "proven"],
+    ["0.02", "proven"],
+    ["cpu.work=2%", "proven"],
+    ["io.read=2%", "proven"],
+    ["", "proven"],
+  ])("needs a row for each metric that `--noworse=%s` names", (noworse, result) => {
+    const shown: Row = { ...NO_WORSE, metric: "io.read" };
+    expect(judgeStrobe("no-worse", 0, experiment(NO_WORSE, {}, [shown]), noworse).result).toBe(result);
+  });
+
+  it("judges a metric that `--noworse` names, also when strobe doesn't mark it", () => {
+    const row: Row = { metric: "memory.peak", verdict_kind: "descriptive", decided: false };
+    expect(judge("faster", experiment(BETTER, {}, [row]))).toBe("proven");
+    expect(judgeStrobe("faster", 0, experiment(BETTER, {}, [row]), "memory.peak=2%").result).toBe("unproven");
+  });
+
+  it("needs that row in each case, and says which one has none", () => {
+    const held: Row = { ...NO_WORSE, metric: "memory.peak" };
+    const series = [
+      { label: "open", primary: BETTER, secondaries: [held] },
+      { label: "close", primary: BETTER, secondaries: [] },
+    ];
+    expect(judgeStrobe("faster", 0, experiment(null, { series }), "memory.peak=2%")).toStrictEqual({
+      result: "unproven",
+      message: "close: memory.peak: strobe measured nothing",
+    });
+  });
+
   it("needs each case of a bench file, and names the worst", () => {
     const series = [BETTER, { ...BETTER, verdict_kind: "unclear" }, { ...BETTER, metric: "a", verdict_kind: "worse" }];
     const stdout = experiment(null, {
@@ -249,6 +283,25 @@ describe("the command", () => {
     install(experiment(NO_WORSE), 0);
     expect(run(...SIDES, "--noworse=2%").status).toBe(0);
     expect(run(...SIDES, "--noworse=2%", "--claim=faster").status).toBe(1);
+  });
+
+  it("isn't proven when strobe didn't measure what --noworse names", () => {
+    install(experiment(NO_WORSE), 0);
+    const memory = run(...SIDES, "--noworse=memory.peak=2%");
+    expect(memory).toMatchObject({ status: 1, stdout: "" });
+    expect(memory.stderr).toContain("no-worse: unproven. memory.peak: strobe measured nothing");
+  });
+
+  it("passes on each --noworse, and takes none after the --", () => {
+    install(experiment(NO_WORSE), 0);
+    expect(run(...SIDES, "--noworse=memory.peak=2%", "--noworse=2%").status).toBe(1);
+    const args: unknown = JSON.parse(readFileSync(join(project, "args.json"), "utf8"));
+    expect(args).toContain("memory.peak=2%,2%");
+    for (const late of [["--noworse", "memory.peak=2%"], ["--noworse=memory.peak=2%"]]) {
+      const { status, stderr } = run(...SIDES, "--", ...late);
+      expect(status).toBe(2);
+      expect(stderr).toContain("before the --");
+    }
   });
 
   it.each([

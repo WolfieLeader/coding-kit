@@ -91,8 +91,19 @@ const PROOF: Readonly<Record<StrobeClaim, readonly string[]>> = {
   "no-worse": ["no_worse", "better"],
 };
 
-/** Reads what strobe printed with `--json`, and the code that it ended with. */
-export function judgeStrobe(claim: StrobeClaim, exitCode: number | null, stdout: string): StrobeJudgement {
+/** The metrics that `--noworse` names. `2%` or `0.02` alone is for the primary, which each case has. */
+function namedMetrics(noworse: string): readonly string[] {
+  const names = noworse.split(",").map((part) => part.replace(/=.*/, "").trim());
+  return names.filter((name) => name !== "" && !/^[\d.]+%?$/.test(name));
+}
+
+/** Reads what strobe printed with `--json`, and the code that it ended with. `noworse` is what it was asked to hold. */
+export function judgeStrobe(
+  claim: StrobeClaim,
+  exitCode: number | null,
+  stdout: string,
+  noworse = "",
+): StrobeJudgement {
   const report = parseRecord(stdout);
   if (typeof report?.["error"] === "string") {
     return { result: exitCode === 4 ? "refused" : "broken", message: report["error"] };
@@ -106,10 +117,18 @@ export function judgeStrobe(claim: StrobeClaim, exitCode: number | null, stdout:
 
   const cases = Array.isArray(series) ? series.filter(isRecord) : [];
   if (cases.length === 0) return unproven("no case ran");
+  const named = namedMetrics(noworse);
   const judged = cases.flatMap(({ label, primary, secondaries }) => {
-    // `--noworse` can name other metrics. strobe marks those, and the rest is only shown.
-    const held = Array.isArray(secondaries) ? secondaries.filter(isRecord).filter((row) => "noworse" in row) : [];
-    const rows = [judgeRow(primary, PROOF[claim]), ...held.map((row) => judgeRow(row, PROOF["no-worse"]))];
+    const others = Array.isArray(secondaries) ? secondaries.filter(isRecord) : [];
+    // strobe marks the metrics that `--noworse` holds, and the rest is only shown.
+    const held = others.filter((row) => "noworse" in row || named.includes(String(row["metric"])));
+    // It leaves out one that it couldn't measure.
+    const measured = new Set([primary, ...others].map((row) => (isRecord(row) ? row["metric"] : undefined)));
+    const rows = [
+      judgeRow(primary, PROOF[claim]),
+      ...held.map((row) => judgeRow(row, PROOF["no-worse"])),
+      ...named.filter((name) => !measured.has(name)).map((name) => unproven(`${name}: strobe measured nothing`)),
+    ];
     const name = cases.length === 1 ? "" : `${String(label)}: `;
     return rows.map(({ result, message }) => ({ result, message: `${name}${message}` }));
   });
@@ -174,14 +193,14 @@ function findStrobe(): string {
 function runCli(): number {
   const text = { type: "string" } as const;
   const { values, positionals } = parseArgs({
-    options: { base: text, head: text, bench: text, primary: text, noworse: text, claim: text },
+    options: { base: text, head: text, bench: text, primary: text, noworse: { ...text, multiple: true }, claim: text },
     allowPositionals: true,
   });
-  const claim = CLAIMS.find(
-    (name) => name === (values.claim ?? (values.noworse === undefined ? "faster" : "no-worse")),
-  );
+  if (positionals.some((arg) => arg.startsWith("--noworse"))) throw new Error("--noworse goes before the --");
+  const noworse = values.noworse?.join(",");
+  const claim = CLAIMS.find((name) => name === (values.claim ?? (noworse === undefined ? "faster" : "no-worse")));
   if (claim === undefined) throw new Error(`--claim is one of: ${CLAIMS.join(", ")}`);
-  const args = strobeArgs({ ...values, base: values.base ?? "", head: values.head ?? "" });
+  const args = strobeArgs({ ...values, noworse, base: values.base ?? "", head: values.head ?? "" });
 
   const { status, stdout } = spawnSync(process.execPath, [findStrobe(), ...args, ...positionals], {
     encoding: "utf8",
@@ -189,7 +208,7 @@ function runCli(): number {
     // Its progress is for the person who waits.
     stdio: ["ignore", "pipe", "inherit"],
   });
-  const { result, message } = judgeStrobe(claim, status, stdout);
+  const { result, message } = judgeStrobe(claim, status, stdout, noworse);
   const line = `${claim}: ${result}. ${message}`;
   (result === "proven" ? process.stdout : process.stderr).write(`${line}\n`);
   if (result === "broken") return 2;
