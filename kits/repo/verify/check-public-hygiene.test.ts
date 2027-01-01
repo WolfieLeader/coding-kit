@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterAll, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { auditPublicHygiene } from "./check-public-hygiene.ts";
 
@@ -42,6 +42,19 @@ describe("auditPublicHygiene", () => {
     ["the same in a string", windows("\\\\", "Users", "Alice Smith", "app"), COMPUTER],
     ["the same with slashes", windows("/", "Users", "alice", "app"), COMPUTER],
     ["the same from Linux", unix("mnt", "c", "Users", "alice", "app"), COMPUTER],
+    ["the home folder alone, in a variable", `HOME=${unix("Users", "alice")}`, COMPUTER],
+    ["the same with a longer name", `export PROJECT_ROOT="${unix("Users", "alice")}"`, COMPUTER],
+    ["the same in JSON", `{"cwd": "${unix("Users", "alice")}"}`, COMPUTER],
+    ["the same in a transcript", `{\\"cwd\\":\\"${unix("Users", "alice")}\\"}`, COMPUTER],
+    ["the same in an option", `tool --cwd ${unix("Users", "alice")} run`, COMPUTER],
+    ["the same after a command", `cd ${unix("Users", "alice")} && make`, COMPUTER],
+    ["the same on Windows", `"cwd": "${windows("\\\\", "Users", "alice")}"`, COMPUTER],
+    ["the same on Windows, with slashes", `HOME=${windows("/", "Users", "alice")}`, COMPUTER],
+    ["a folder that a compiler gets", `cc -I${unix("Users", "alice", "inc")} -c a.c`, COMPUTER],
+    ["the folder of a system's headers", `cc -isystem${unix("Users", "alice", "inc")}`, COMPUTER],
+    ["a link that opens an editor", `vscode:/${unix("file", "Users", "alice", "a.ts:3")}`, COMPUTER],
+    ["a file URL with its computer", `file://mac-1${unix("Users", "alice", "a.html")}`, COMPUTER],
+    ["a Mac's temporary folder by its short name", `TMPDIR=${unix("var", "folders", "ab/x1/T/")}`, COMPUTER],
     ["a tailnet host", `https://${tailnet("build-1", "tail1234")}/logs`, TAILNET],
     ["a session", `Done in ${session("7f3KQ9dLm2XcVb8NpRt5Zw")}`, SESSION],
   ])("reports %s", (_, line, what) => {
@@ -58,6 +71,14 @@ describe("auditPublicHygiene", () => {
     ],
     ["the same on Windows", `${windows("\\", "Users", "me", "a")} ${windows("\\", "Users", "Username", "")}`],
     ["a variable", `${unix("Users", "$USER", "app")} ${unix("Users", "{name}", "app")}`],
+    ["the same alone", `HOME=${unix("Users", "$USER")} HOME=${unix("Users", "me")} "cwd": "${unix("Users", "<you>")}"`],
+    ["names cut short", `${unix("Users", "...", "app")} ${unix("var", "folders", "...")}`],
+    ["the other prefix of a Mac", `path.startsWith("${unix("var", "folders", "")}")`],
+    ["a route that ends with the name", `GET ${unix("Users", "alice")}`],
+    ["the same in a router", `{ path: "${unix("Users", "search")}", url: "${unix("Users", "list")}" }`],
+    ["a lower-case route below another one", `root: "${unix("users", "list")}", prefix="${unix("Users", "list")}"`],
+    ["a folder of the code", `- app${unix("Users", "Handlers", "a.ts")} my-app${unix("Users", "List", "a.ts")}`],
+    ["a local web address", `http://localhost${unix("Users", "alice", "profile")}`],
     ["the home folder of GitHub's runner", unix("Users", "runner", "work/app")],
     ["the shared folder", unix("Users", "Shared", "app")],
     ["a route", `GET ${unix("scim", "v2", "Users", "42", "groups")}`],
@@ -101,6 +122,56 @@ describe("auditPublicHygiene", () => {
     ]);
   });
 
+  it("reads a name that git puts in quotes", () => {
+    const leak = unix("Users", "alice", "app");
+    const quoted = (name: string): string =>
+      [`diff --git "a/${name}" "b/${name}"`, "new file mode 100644", "--- /dev/null", `+++ "b/${name}"`].join("\n");
+    const diff = [
+      adds("src/before.ts", 1, "const clean = 1;"),
+      quoted(String.raw`src\"x.ts`),
+      "@@ -0,0 +1 @@",
+      `+${leak}`,
+      quoted(String.raw`tab\tname\\\001.ts`),
+      "@@ -0,0 +1 @@",
+      `+${leak}`,
+      quoted(String.raw`a \"b\"/HANDOFF.md`),
+      String.raw`diff --git a/plain.md "b/\"new\".md"`,
+      "similarity index 90%",
+      "rename from plain.md",
+      String.raw`rename to "\"new\".md"`,
+      "@@ -4 +4 @@",
+      "-old",
+      `+${leak}`,
+    ].join("\n");
+    expect(auditPublicHygiene(diff)).toStrictEqual([
+      { file: 'src"x.ts', line: 1, what: COMPUTER },
+      { file: "tab\tname\\\u0001.ts", line: 1, what: COMPUTER },
+      { file: 'a "b"/HANDOFF.md', line: 0, what: HANDOFF },
+      { file: '"new".md', line: 4, what: COMPUTER },
+    ]);
+  });
+
+  it("reads each commit of a log, with its message", () => {
+    const leak = unix("Users", "alice", "app");
+    const log = [
+      "commit abc1234",
+      "    fix: the path",
+      "    ",
+      `    It was ${leak}`,
+      "",
+      adds("src/a.ts", 2, "commit 9999999", `const a = "${leak}";`),
+      "commit def5678",
+      "    docs: nothing",
+      "",
+      adds("src/b.ts", 1, leak),
+    ].join("\n");
+    expect(auditPublicHygiene(log)).toStrictEqual([
+      { commit: "abc1234", file: "", line: 3, what: COMPUTER },
+      { commit: "abc1234", file: "src/a.ts", line: 3, what: COMPUTER },
+      { commit: "def5678", file: "src/b.ts", line: 1, what: COMPUTER },
+    ]);
+  });
+
   it("takes an added line that looks like a header for what it is", () => {
     const diff = adds("src/a.ts", 1, "++ b/src/other.ts", "@@ -1,0 +90,1 @@", unix("Users", "alice", "app"));
     expect(auditPublicHygiene(diff)).toStrictEqual([{ file: "src/a.ts", line: 3, what: COMPUTER }]);
@@ -134,9 +205,12 @@ describe("auditPublicHygiene", () => {
 });
 
 describe("check-public-hygiene on a repository", () => {
-  const dir = mkdtempSync(join(tmpdir(), "coding-kit-hygiene-"));
-  afterAll(() => {
-    rmSync(dir, { recursive: true, force: true });
+  let dir = "";
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "coding-kit-hygiene-"));
+    return () => {
+      rmSync(dir, { recursive: true, force: true });
+    };
   });
   const git = (...args: readonly string[]): void => {
     const identity = ["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"];
@@ -144,28 +218,36 @@ describe("check-public-hygiene on a repository", () => {
     expect(res.stderr).toBe("");
     expect(res.status).toBe(0);
   };
-  const run = (...args: readonly string[]) =>
+  const runIn = (folder: string, ...args: readonly string[]) =>
     spawnSync(process.execPath, [join(import.meta.dirname, "check-public-hygiene.ts"), ...args], {
-      cwd: dir,
+      cwd: join(dir, folder),
       encoding: "utf8",
     });
+  const run = (...args: readonly string[]) => runIn("", ...args);
+  const commit = (message: string): void => {
+    git("add", "--all");
+    git("commit", "--quiet", "--allow-empty", "-m", message);
+  };
+  const LEAK = `see ${unix("Users", "alice", "app")}\n`;
+  /** A branch beside a `main` that has an old leak. */
+  const branch = (): void => {
+    git("init", "--quiet", "--initial-branch=main");
+    writeFileSync(join(dir, "old.md"), LEAK);
+    commit("first");
+    git("switch", "--quiet", "-c", "feature");
+  };
 
   it("reads what the branch adds, committed or not, whatever git's settings are", () => {
-    const leak = `see ${unix("Users", "alice", "app")}\n`;
-    git("init", "--quiet", "--initial-branch=main");
-    writeFileSync(join(dir, "old.md"), leak);
-    git("add", "--all");
-    git("commit", "--quiet", "-m", "first");
+    branch();
     git("config", "diff.noprefix", "true");
     git("config", "color.ui", "always");
-    git("switch", "--quiet", "-c", "feature");
+    git("config", "log.decorate", "full");
     expect(run("main")).toMatchObject({ status: 0, stdout: "", stderr: "" });
 
     mkdirSync(join(dir, "fixtures"));
-    writeFileSync(join(dir, "fixtures/log.txt"), leak);
-    git("add", "--all");
-    git("commit", "--quiet", "-m", "second");
-    writeFileSync(join(dir, "old.md"), `${leak}\n${leak}`);
+    writeFileSync(join(dir, "fixtures/log.txt"), LEAK);
+    commit("second");
+    writeFileSync(join(dir, "old.md"), `${LEAK}\n${LEAK}`);
 
     const res = run("main");
     expect(res.status).toBe(1);
@@ -179,7 +261,59 @@ describe("check-public-hygiene on a repository", () => {
     expect(run("--ignore=fixtures", "--ignore=old.md", "main")).toMatchObject({ status: 0, stderr: "" });
   });
 
+  it("finds a leak that a later commit took out, and one in a message", () => {
+    branch();
+    writeFileSync(join(dir, "notes.md"), `one\n${LEAK}`);
+    writeFileSync(join(dir, "HANDOFF.md"), "For you.\n");
+    commit("add notes");
+    rmSync(join(dir, "notes.md"));
+    rmSync(join(dir, "HANDOFF.md"));
+    commit("take them out");
+    commit(`docs: nothing\n\n${LEAK}`);
+
+    const { status, stderr } = run("main");
+    expect(status).toBe(1);
+    expect(stderr).toMatch(new RegExp(String.raw`^commit [0-9a-f]{7,}, notes\.md:2: ${COMPUTER}$`, "m"));
+    expect(stderr).toMatch(new RegExp(String.raw`^commit [0-9a-f]{7,}, HANDOFF\.md: ${HANDOFF}$`, "m"));
+    expect(stderr).toMatch(new RegExp(String.raw`^commit [0-9a-f]{7,}, line 3 of its message: ${COMPUTER}$`, "m"));
+    expect(stderr).toContain("git rebase");
+    expect(stderr).not.toContain("alice");
+    expect(run("--ignore=notes.md", "main").stderr).not.toContain("notes.md");
+  });
+
+  it("reads what a merge itself changes, and not what it brings from main", () => {
+    branch();
+    writeFileSync(join(dir, "a.md"), "feature\n");
+    commit("on the branch");
+    git("switch", "--quiet", "main");
+    writeFileSync(join(dir, "b.md"), LEAK);
+    commit("another old leak");
+    git("switch", "--quiet", "feature");
+    git("merge", "--quiet", "--no-edit", "main");
+    expect(run("main")).toMatchObject({ status: 0, stderr: "" });
+
+    writeFileSync(join(dir, "a.md"), LEAK);
+    git("add", "--all");
+    git("commit", "--quiet", "--amend", "--no-edit");
+    rmSync(join(dir, "a.md"));
+    commit("take it out");
+    expect(run("main").stderr).toMatch(/^commit [0-9a-f]{7,}, a\.md:1: /m);
+  });
+
+  it("reads the whole repository from a folder of it, and names a file with a quote", () => {
+    branch();
+    git("config", "diff.relative", "true");
+    mkdirSync(join(dir, "docs"));
+    writeFileSync(join(dir, "docs/clean.md"), "clean\n");
+    writeFileSync(join(dir, 'src"x.ts'), LEAK);
+    git("add", "--all");
+    const { status, stderr } = runIn("docs", "main");
+    expect(status).toBe(1);
+    expect(stderr).toContain(`src"x.ts:1: ${COMPUTER}`);
+  });
+
   it("refuses what would check nothing and pass", () => {
+    branch();
     const res = run("no-such-branch");
     expect(res.status).toBe(2);
     expect(res.stderr).toContain("no-such-branch");
