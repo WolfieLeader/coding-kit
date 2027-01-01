@@ -121,30 +121,61 @@ rules:
               # One level up, because the conditions beside the `metavariable-regex` can't read its `$TEXT`.
               - metavariable-comparison:
                   comparison: str($TEXT) == str($INPUT)
-              # A callback or a loop can take the name for something else, as in `links.map(({ url }) => fetch(url))`. In
-              # the forms that aren't listed here it still counts, since it can be the same input, as in
-              # `withRole({ params }, ({ params }) => ...)`.
+              # In a chain such as `handlers.handle(...).handle(...)`, each call has the earlier ones in its `$H`, and the names in
+              # those aren't its input.
               - pattern-not-inside:
                   patterns:
                     - pattern-either:
-                        - pattern: (..., $USE, ...) => { ... }
-                        - pattern: '(..., { ..., $KEY: $USE, ... }, ...) => { ... }'
-                        - pattern: '(..., [$KEY, $USE], ...) => { ... }'
-                        - pattern: for (var $USE of $LIST) $DO
-                    - pattern-either:
-                        - patterns:
-                            - pattern-inside: |
-                                var { ..., $PART: $INPUT, ... } = $VALUE;
+                        - pattern: '$H.handle($ID, ({ ..., $PART: $INPUT, ... }) => { ... })'
+                        - pattern: '$H.handle($ID, ({ ..., $PART: $INPUT, ... }: $TYPE) => { ... })'
+                        - pattern: '$H.handler(({ ..., data: { ..., $INPUT, ... }, ... }) => { ... })'
+                    - focus-metavariable: $H
+              # A callback, a loop, a `catch` or a block can take the name for something else, as in
+              # `links.map(({ url }) => fetch(url))`. Neither `const { url } = ...` nor the other forms of input are listed here,
+              # since the name can be the same input there, as in `withRole({ params }, ({ params }) => ...)`.
+              - pattern-not-inside:
+                  patterns:
+                    - patterns:
+                        - pattern-either:
+                            - pattern: (..., $NEW, ...) => { ... }
+                            - pattern: function $FN(..., $NEW, ...) { ... }
+                            # It finds `of` too.
+                            - pattern: for (var $NEW in $LIST) $DO
+                            - patterns:
+                                - pattern-either:
+                                    - pattern: try { ... } catch ($NEW) { $...CATCH }
+                                    - pattern: try { ... } catch ($NEW) { $...CATCH } finally { ... }
+                                - focus-metavariable: $...CATCH
+                            - pattern: |
+                                var $NEW = $VALUE;
                                 ...
-                            - metavariable-regex:
-                                metavariable: $VALUE
-                                regex: ^\w+(?:\.req(?:uest)?)?$
-                        - pattern-inside: '({ ..., data: { ..., $INPUT, ... }, ... }) => { ... }'
-                        - pattern-inside: 'const $ROUTE: APIRoute = ({ ..., $PART: $INPUT, ... }) => { ... }'
-                        - pattern-inside: '$H.handle($ID, ({ ..., $PART: $INPUT, ... }) => { ... })'
-                        - pattern-inside: '$H.handle($ID, ({ ..., $PART: $INPUT, ... }: $TYPE) => { ... })'
-                    # The function that receives the input is no such callback.
-                    - pattern-not: '(..., { ..., $PART: $INPUT, ... }, ...) => { ... }'
+                            - pattern: |
+                                var $NEW;
+                                ...
+                        - metavariable-regex:
+                            metavariable: $NEW
+                            regex: ^(?<NEW_TEXT>[\s\S]*)$
+                    # The body alone, because the function that receives the input is no such callback.
+                    - pattern-inside:
+                        patterns:
+                          - pattern-either:
+                              - patterns:
+                                  - pattern: |
+                                      var { ..., $PART: $INPUT, ... } = $REQUEST;
+                                      $...BODY
+                                  - metavariable-regex:
+                                      metavariable: $REQUEST
+                                      regex: ^\w+(?:\.req(?:uest)?)?$
+                              - pattern: '({ ..., data: { ..., $INPUT, ... }, ... }) => { $...BODY }'
+                              - pattern: 'const $ROUTE: APIRoute = ({ ..., $PART: $INPUT, ... }) => { $...BODY }'
+                              - pattern: '$H.handle($ID, ({ ..., $PART: $INPUT, ... }) => { $...BODY })'
+                              - pattern: '$H.handle($ID, ({ ..., $PART: $INPUT, ... }: $TYPE) => { $...BODY })'
+                          - focus-metavariable: $...BODY
+                    # The name comes first, as in `url: string`, or it is a part, as in `{ url }`, `{ link: url }` and
+                    # `[key, url]`. The key of `{ [url]: link }` and a default after a `=` are still the input.
+                    - metavariable-comparison:
+                        comparison: >-
+                          re.match('(\\w+) (?s)(?!\\{.*\\[\\1\\]:)(?:(?:\\.{3})?\\1\\b|[{[](?:[^=]*[{,[:])?\\s*\\1\\s*[,}\\]])', f"{$INPUT} {$NEW_TEXT}")
           # The same functions, when one name holds it all: `(ctx) => ctx.data`. Each has its own names for the parts, and
           # `$WORD` tells which function it is.
           - patterns:

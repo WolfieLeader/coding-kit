@@ -67,11 +67,13 @@ dir=$(mktemp -d) || exit
 trap 'rm -rf "$dir"' EXIT
 echo 'export const one = 1;' >"$dir/one.ts"
 OPENGREP_LOG_SRCS=semgrep.interfile_timing opengrep scan --config "$1" --enable-interfile --no-rewrite-rule-ids \\
-  --verbose "$dir" 2>&1 | awk '
+  --verbose "$dir/one.ts" >"$dir/log" 2>&1 || { cat "$dir/log"; exit 1; }
+awk '
   { print }
   /: spec extraction chunk detail: / { rules++; if (seen[$5]++ || !/, 0 past the prefilter /) wrong = wrong " " $5 }
-  END { if (rules && !wrong) exit
-    print "These read a file without their words, or run twice. The top of request-input.yaml says why:" wrong; exit 1 }'
+  END { if (!rules) print "The log of Opengrep names no rule, so this checked none. Did its interfile_timing lines change?"
+    if (wrong) print "These read a file without their words, or run twice. The top of request-input.yaml says why:" wrong
+    exit (!rules || wrong != "") }' "$dir/log"
 `;
 
 function localVitestArgs(env: NodeJS.ProcessEnv = process.env): readonly string[] {

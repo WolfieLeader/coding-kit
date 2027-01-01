@@ -247,15 +247,16 @@ describe("selectSteps", () => {
   const ran = (rule: string, read: number): string =>
     `[00.70][INFO](semgrep.interfile_timing): [interfile timing] rule ${rule}: spec extraction chunk detail: 1 files, 0 stamped, ${String(read)} past the prefilter and matched, 0 with a source or sink`;
   it.each([
-    ["passes when each rule leaves the file out", [ran("a", 0), ran("b", 0)], 0],
-    ["fails when a rule reads the file", [ran("a", 0), ran("b", 1)], 1],
-    ["fails when a rule runs twice", [ran("a", 0), ran("b", 0), ran("a", 0)], 1],
-    ["fails when the log names no rule", ["no findings"], 1],
-  ])("opengrep file filter %s", (_, log, status) => {
+    ["passes when each rule leaves the file out", [ran("a", 0), ran("b", 0)], 0, 0],
+    ["fails when a rule reads the file", [ran("a", 0), ran("b", 1)], 0, 1],
+    ["fails when a rule runs twice", [ran("a", 0), ran("b", 0), ran("a", 0)], 0, 1],
+    ["fails when the log names no rule", ["no findings"], 0, 1],
+    ["fails when the scan fails, whatever the log says", [ran("a", 0), ran("b", 0)], 2, 1],
+  ])("opengrep file filter %s", (_, log, scan, status) => {
     const step = selectSteps(undefined).find(({ name }) => name === "opengrep file filter");
     const dir = mkdtempSync(join(tmpdir(), "filter-"));
     try {
-      const opengrep = `#!/bin/sh\nprintf '%s\\n' '${log.join("' '")}' >&2\n`;
+      const opengrep = `#!/bin/sh\nprintf '%s\\n' '${log.join("' '")}' >&2\nexit ${String(scan)}\n`;
       writeFileSync(join(dir, "opengrep"), opengrep, { mode: 0o755 });
       const env = { ...process.env, PATH: `${dir}:${String(process.env["PATH"])}` };
       expect(spawnSync("sh", [...(step?.args ?? [])], { env }).status).toBe(status);

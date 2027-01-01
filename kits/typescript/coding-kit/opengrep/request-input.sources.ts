@@ -215,7 +215,123 @@ export const readIntro = createServerFn().handler(async ({ data }) => {
   return intro.toString(data.encoding);
 });
 
-// But a wrapper can hand the input on under the same name.
+// A `catch`, a function and a block can use the name for something else too, up to their end.
+express.post("/scopes", async (req, res) => {
+  const { url, query } = req;
+  if (query.count) {
+    const query = "SELECT count(*) FROM links";
+    // ok: coding-kit.sql-injection
+    await pool.query(query);
+  }
+  if (query.last) {
+    let url;
+    url = HOOKS.at(-1);
+    // ok: coding-kit.ssrf
+    await fetch(url);
+  }
+  async function send(url: string) {
+    // ok: coding-kit.ssrf
+    await fetch(url);
+  }
+  await send("https://api.example.com/items");
+  // ok: coding-kit.ssrf
+  await Promise.all((await loadLinks()).map(({ url }: { url: string }) => fetch(url)));
+  // ok: coding-kit.ssrf
+  await Promise.all(Object.entries(HOOKS).map(([url, name]) => fetch(url, { headers: { name } })));
+  // ok: coding-kit.ssrf
+  await Promise.all(Object.entries(HOOKS).map(([name, url]: [string, string]) => fetch(url, { headers: { name } })));
+  // ok: coding-kit.ssrf
+  await withRetry((...url: Parameters<typeof fetch>) => fetch(...url));
+  for (const url in HOOKS) {
+    // ok: coding-kit.ssrf
+    await fetch(url);
+  }
+  try {
+    // ruleid: coding-kit.ssrf
+    await fetch(url);
+  } catch (url) {
+    // ok: coding-kit.ssrf
+    await fetch(url);
+  }
+  try {
+    await send("https://api.example.com/last");
+  } catch (url) {
+    // ok: coding-kit.ssrf
+    await fetch(url);
+  } finally {
+    // ruleid: coding-kit.ssrf
+    await fetch(url);
+  }
+  res.end();
+});
+
+export const TRACE: APIRoute = async ({ url }) => {
+  // ok: coding-kit.ssrf
+  await Promise.all(HOOKS.map((url) => fetch(url)));
+  // ruleid: coding-kit.ssrf
+  return fetch(url);
+};
+
+export const sendLink = createServerFn()
+  // ok: coding-kit.ssrf
+  .middleware([withRetry((url: string) => fetch(url))])
+  .handler(async ({ data: { url } }) => {
+    // ok: coding-kit.ssrf
+    await Promise.all(HOOKS.map((url) => fetch(url)));
+    // ruleid: coding-kit.ssrf
+    return fetch(url);
+  });
+
+export const linkHandlers = (handlers: Handlers) =>
+  handlers
+    .handle("send", async ({ payload }) => {
+      // ok: coding-kit.ssrf
+      await Promise.all(HOOKS.map((payload) => fetch(payload)));
+      // ruleid: coding-kit.ssrf
+      return fetch(payload.url);
+    })
+    .handle("sendTyped", async ({ payload }: { payload: { url: string } }) => {
+      // ok: coding-kit.ssrf
+      await Promise.all(HOOKS.map((payload) => fetch(payload)));
+      // ruleid: coding-kit.ssrf
+      return fetch(payload.url);
+    });
+
+// Only the second handler gets a `query`.
+export const reportHandlers = (handlers: Handlers) =>
+  handlers
+    .handle("count", async () => {
+      const query = "SELECT count(*) FROM links";
+      // ok: coding-kit.sql-injection
+      return pool.query(query);
+    })
+    .handle("open", async ({ query }) => {
+      // ruleid: coding-kit.ssrf
+      return fetch(query.url);
+    });
+
+// But a key and a default are still the input, and so is a name that is taken out of the request again.
+express.put("/scopes", async (req, res) => {
+  const { url } = req;
+  // ruleid: coding-kit.ssrf
+  await Promise.all((await loadLinks()).map(({ [url]: name }) => fetch(url, { headers: { name } })));
+  // ruleid: coding-kit.ssrf
+  await Promise.all((await loadLinks()).map(({ names = [url] }) => fetch(url, { headers: { name: names[0] } })));
+  if (req.secure) {
+    const { url } = req;
+    // ruleid: coding-kit.ssrf
+    await fetch(url);
+  }
+  res.end();
+});
+
+// And a wrapper can hand the input on under the same name.
+fastify.put("/typed", async (request) => {
+  const { url } = request.query as { url: string };
+  // ruleid: coding-kit.ssrf
+  return withLock(url, async (url) => fetch(url));
+});
+
 export async function OPTIONS(_request: Request, { params }: { params: Promise<{ host: string }> }) {
   // ruleid: coding-kit.ssrf
   return withRole({ params }, async ({ params }) => fetch(`https://${(await params).host}/status`));
