@@ -32,6 +32,8 @@
 # The zizmor, hadolint, lychee and rumdl rows were moved to their newest releases on 2026-12-30: each sha256
 # matches GitHub's digest for the asset and the download, and the publisher's checksum file (zizmor publishes
 # none). lychee 0.25.0 has no musl builds; its glibc ones need glibc 2.39, which Ubuntu 24.04 has.
+# The hadolint rows were moved to 2.20.0 on 2027-01-01: each sha256 was computed from the download, and matches
+# GitHub's digest for the asset and the publisher's checksums.sha256.
 go	go1.27.5	amd64	https://go.dev/dl/go1.27.5.linux-amd64.tar.gz	174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91	go
 go	go1.27.5	arm64	https://go.dev/dl/go1.27.5.linux-arm64.tar.gz	6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb	go
 ripgrep	16.0.0	amd64	https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz	54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0	ripgrep-16.0.0-x86_64-unknown-linux-musl/rg
@@ -58,8 +60,8 @@ shellcheck	v0.12.0	amd64	https://github.com/koalaman/shellcheck/releases/downloa
 shellcheck	v0.12.0	arm64	https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.aarch64.tar.gz	67c620344c90f87fe229844d537bc45499c9e6bb93efeb136d0ccf05b6f51aed	shellcheck-v0.12.0/shellcheck
 shfmt	v3.15.0	amd64	https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_linux_amd64	f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41	
 shfmt	v3.15.0	arm64	https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_linux_arm64	80d76b688845a088c186a33842ab92678de473535e8c4a52a8777d0c69bd435a	
-hadolint	v2.19.0	amd64	https://github.com/hadolint/hadolint/releases/download/v2.19.0/hadolint-linux-x86_64	be87c92c3ffa61ebaaa241784b133250fdc024f3c15c3b86a02137d967af599c	
-hadolint	v2.19.0	arm64	https://github.com/hadolint/hadolint/releases/download/v2.19.0/hadolint-linux-arm64	368ae353a7d9f473ec00c641b0d4940de3ee81f51396b8b6aec1e13201b7d89d	
+hadolint	v2.20.0	amd64	https://github.com/hadolint/hadolint/releases/download/v2.20.0/hadolint-linux-x86_64	dd80566ef40c34262073b2a01cef83e1d7c7aabafcc389723cc8e2d8a1688c3a	
+hadolint	v2.20.0	arm64	https://github.com/hadolint/hadolint/releases/download/v2.20.0/hadolint-linux-arm64	9c0791d5c7321fcfdf12ff0371bbda9ae21af41e64abd2b9fda2a2cc43b421f6	
 checkmake	v0.3.2	amd64	https://github.com/checkmake/checkmake/releases/download/v0.3.2/checkmake-v0.3.2.linux.amd64	e2effb876913f3ee2caef0ba35f6202c5e8a3cd55a077d8d2b9ce2034257b6af	
 checkmake	v0.3.2	arm64	https://github.com/checkmake/checkmake/releases/download/v0.3.2/checkmake-v0.3.2.linux.arm64	409167c4abb99407bd232c3bbd351b8a39df57997feafde5a08bddffb0f2dcb4	
 betterleaks	v2.0.3	amd64	https://github.com/betterleaks/betterleaks/releases/download/v2.0.3/betterleaks_2.0.3_linux_x64.tar.gz	08300905d9c526a19712779ba05084a734ed9fdcc633da72a8ec4a708a6ba2ac	betterleaks
