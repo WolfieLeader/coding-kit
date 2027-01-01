@@ -337,7 +337,7 @@ GRANT SELECT ON users TO app_user;
 
 ## truncate
 
-`TRUNCATE` asks no row-level security policy, runs no `DELETE` trigger, and locks the table until the migration ends. With `CASCADE`, squawk's `ban-truncate-cascade` reports it.
+`TRUNCATE` asks no row-level security policy, runs no `DELETE` trigger, and locks the table until the migration ends. With `CASCADE`, squawk's `ban-truncate-cascade` reports it. A temporary table that the same file makes passes, as long as it is there: after a `ROLLBACK`, a `DISCARD`, or the `COMMIT` of an `ON COMMIT DROP`, the same name is the real table again. So it is after a `DO` block that may have made one, unless you write `pg_temp.` before the name.
 
 ❌ The audit trigger on `drafts` never hears about it:
 
@@ -406,7 +406,9 @@ CREATE POLICY every_product ON products FOR SELECT USING (true);
 
 ## locks-whole-table
 
-`LOCK TABLE` stops every reader and writer until the migration ends. In `SHARE`, `SHARE ROW EXCLUSIVE` or `EXCLUSIVE` mode it stops every writer. `SET LOGGED` and `SET UNLOGGED` stop both, and write the whole table again meanwhile, and so does `SET TABLESPACE`, also on an index. The four modes that let others write pass.
+`LOCK TABLE` stops every reader and writer until the migration ends. In `SHARE`, `SHARE ROW EXCLUSIVE` or `EXCLUSIVE` mode it stops every writer. `SET LOGGED` and `SET UNLOGGED` stop both, and write the whole table again meanwhile, and so do `SET TABLESPACE`, also on an index, and `SET ACCESS METHOD`. `ADD COLUMN` with a `CHECK` reads every row meanwhile, and an `EXCLUDE` builds its index. The four modes that let others write pass.
+
+A new table has no readers yet. So a `CHECK` on a new column, an `EXCLUDE` and `SET ACCESS METHOD` pass on a table that this migration creates, or another one that `BASE_REF` doesn't have yet. `CREATE TABLE IF NOT EXISTS` doesn't count: the table may be there. Nor does one that a `ROLLBACK` took back. `LOCK TABLE`, `SET LOGGED`, `SET UNLOGGED` and `SET TABLESPACE` fail on a new table too, which needs none of them.
 
 ❌ The shop stops while this runs:
 
@@ -425,6 +427,55 @@ ALTER TABLE orders ADD COLUMN note text;
 SET LOCAL lock_timeout = '1s';
 SET LOCAL statement_timeout = '5s';
 ALTER TABLE orders ADD COLUMN note text;
+```
+
+❌ A column is added in a millisecond, but its `CHECK` reads the whole table:
+
+```sql
+-- +goose Up
+SET LOCAL lock_timeout = '1s';
+SET LOCAL statement_timeout = '5s';
+ALTER TABLE orders ADD COLUMN discount bigint CHECK (discount >= 0);
+```
+
+✅ Add the `CHECK` by itself, `NOT VALID`, and validate it in the next migration, or with Drizzle in [a later deploy](#validate-under-lock):
+
+```sql
+-- +goose Up
+SET LOCAL lock_timeout = '1s';
+SET LOCAL statement_timeout = '5s';
+ALTER TABLE orders ADD COLUMN discount bigint;
+ALTER TABLE orders ADD CONSTRAINT orders_discount_chk CHECK (discount >= 0) NOT VALID;
+```
+
+An `EXCLUDE` has no such form. Put it on a new table, or list it as a [reviewed exception](README.md#reviewed-exceptions) when the table is small.
+
+## validate-under-lock
+
+`VALIDATE CONSTRAINT` reads the whole table, and lets others read and write it meanwhile. But a transaction keeps every lock until it ends. After an `ALTER TABLE` in the same transaction, on this table or another one, everybody who needs that other table waits for the scan. `CREATE INDEX`, `REINDEX`, `CREATE OR REPLACE VIEW`, `ATTACH PARTITION`, a new trigger or policy, and a new foreign key to the table take such a lock too.
+
+**Drizzle runs every pending migration in one transaction,** so two migrations that ship together are one. `NOT VALID` in the first and `VALIDATE CONSTRAINT` in the second then stop the table as one statement would. The check reads all that `BASE_REF` doesn't have yet as one transaction, and reports the second. Ship it in a later deploy.
+
+goose runs each file in a transaction of its own, so there only the file itself counts. squawk's `constraint-missing-not-valid` reports one file that adds a constraint and validates it. A file with a statement that no transaction takes, such as `CREATE INDEX CONCURRENTLY`, fails `transaction` or `drizzle-transaction` instead.
+
+❌ Nobody can read `users` until all of `orders` is checked:
+
+```sql
+-- +goose Up
+SET LOCAL lock_timeout = '1s';
+SET LOCAL statement_timeout = '5s';
+ALTER TABLE users ADD COLUMN note text;
+ALTER TABLE orders VALIDATE CONSTRAINT orders_account_fk;
+```
+
+✅ Validate first, while the transaction holds no lock that others wait for:
+
+```sql
+-- +goose Up
+SET LOCAL lock_timeout = '1s';
+SET LOCAL statement_timeout = '5s';
+ALTER TABLE orders VALIDATE CONSTRAINT orders_account_fk;
+ALTER TABLE users ADD COLUMN note text;
 ```
 
 ## unread-sql

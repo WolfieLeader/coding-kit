@@ -209,7 +209,8 @@ test "the program exits 1 for a finding, 0 without one and 2 when it can't run" 
     }
 }
 
-/// The findings of a package with this manifest and this code.
+/// The findings of a package with this manifest and this code. The kit asks only whether a version is
+/// pinned, so the one in a test's manifest stays as it is when Blood moves.
 priv fn found_in(manifest: str, code: str) -> Vec<str> needs { std.sys.Fs } fails { Refused } {
     places(check_files([
         File { path: "app/package.blood", text: manifest.clone() },
@@ -259,7 +260,7 @@ test "a cycle cannot hide a value in a query" {
     let known = Known { fixed: Set.new(), built: Set.new() }
     assert source(tokenize(code), known, tokenize("r")) is .Holds(_)
     provide { std.sys.SystemFs } {
-        assert found_in("Package { name: \"app\" toolchain: \"0.0.28\" }", code)? == ["app/main.blood:6: sql-text"]
+        assert found_in("Package { name: \"app\" toolchain: \"0.0.19\" }", code)? == ["app/main.blood:6: sql-text"]
     }
 }
 
@@ -586,7 +587,7 @@ priv fn rules_that_are(doc: yaml.Doc, root: yaml.NodeId, state: str) -> Vec<str>
 
 test "every check and every lint rule is decided once, with a reason" {
     provide { std.sys.SystemFs } {
-        let doc = yaml.parse(std.sys.Fs.read_text("decisions.yaml")?)?
+        let doc = yaml.Doc.parse(std.sys.Fs.read_text("decisions.yaml")?)?
         let root = doc.root_id().get()?
         let checks = items_of(doc, doc.get(root, "checks"))
         assert checks.map({ c => text_of(doc, c, "id") }) == [c.0.clone() for c in CHECKS]
@@ -617,7 +618,7 @@ test "the help names each way that secret-type finds a secret" {
 
 test "every file here names the same version of Blood" {
     provide { std.sys.SystemFs } {
-        let doc = yaml.parse(std.sys.Fs.read_text("decisions.yaml")?)?
+        let doc = yaml.Doc.parse(std.sys.Fs.read_text("decisions.yaml")?)?
         let version = text_of(doc, doc.root_id().get()?, "blood")
         assert std.sys.Fs.read_text("package.blood")?.contains("toolchain: \"$version\"")
         assert std.sys.Fs.read_text("testdata/fixtures/clean/package.blood")?.contains("toolchain: \"$version\"")
