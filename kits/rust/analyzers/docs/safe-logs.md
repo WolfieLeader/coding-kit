@@ -42,7 +42,7 @@ pub fn login() {
 
 Reads the macros of `tracing` and `log`, and `println!`, `eprintln!` and `dbg!` outside command-line programs. It looks in the text, its values, nested `format!` calls and structured fields, and reports:
 
-- secrets, tokens, password hashes, one-time codes and private keys, also through `expose_secret()` and `env::var("API_KEY")`
+- secrets, tokens, the hash of a password or a PIN, one-time codes and private keys, also with the form or the source after them (`token_bytes`, `token_from_env`), also through `expose_secret()` and `env::var("API_KEY")`
 - all headers, or one such as `authorization` or `cookie`
 - a whole URI with its query, a request body, or `std::env::vars()`
 - a whole request, `Parts`, `OriginalUri` or `RawQuery` of a web framework, known by its type whatever its name is

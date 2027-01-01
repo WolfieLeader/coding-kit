@@ -2,6 +2,23 @@
 
 All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-kit/kits/go/analyzers`) are documented in this file. A tag `kits/go/analyzers/vX.Y.Z` releases the `## X.Y.Z` section.
 
+## Unreleased
+
+**Fewer false reports on code that no rule was written for.** Four public projects that the rules had never seen showed most of them.
+
+### Changed
+- **`secretequal`** and **`slogsafe`** read a name the same way: it has to end in the secret, and after it may come only its form (`tokenBytes`, `secretCurrent`) or where it is from (`tokenFromEnv`). They now also report `signingKey`, `encryptionKey`, `authorization`, `bearer`, `jwt`, `cookie`, `cardNumber`, `ssn`, `hashedPin`, and codes such as `mfaCode`, `backupCode` and `userPin`. They no longer report `maskedToken`, `encryptedPassword`, `tokenExpiry`, `secretVersion` or `passwordPolicy`.
+- **`boundedio`** reads Echo: `c.Request().Body`, `c.FormFile` and `c.MultipartForm()` are reported without a limit. `middleware.BodyLimit` counts for the routes it is registered with.
+- **`boundedio`** takes a limit only from the handler itself, from a middleware that wraps it, or from the place that registers it. Before, one middleware that nobody used could quiet the whole package. These are reported again, so set the limit in them too:
+  - a helper such as `read(r)`, also when each of its callers sets a limit;
+  - a handler in a map or behind an interface, and one that no place in the package registers;
+  - a handler whose router gets its limit in another function or package, such as in the callback of chi's `Route`.
+- **Each analyzer that leaves tests out** also leaves out a file that starts an `httptest.NewServer` and has `test`, `mock`, `fake`, `stub` or `fixture` in its path, such as a stand-in server in `api_mock.go`. A `main.go` that starts one still counts as code that ships.
+
+### Fixed
+- **`sqltext`** reported a value that a helper of your own had looked for with `==` in your list, such as `listContains(order, fields)`, what a method of a `…Config` gives, and what `ReplaceAllString` left when the pattern takes away all but letters, digits and dots.
+- **`secretequal`** reported `store.SetNX(key, token) != token`, and read the `auth` of `c.AuthToken` as the name of a caller.
+
 ## 0.6.0
 
 **Two new analyzers, and two that see more,** so a project that passed 0.5.0 can get new reports.

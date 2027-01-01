@@ -48,12 +48,13 @@ pub fn missing(token: Option<&str>) -> bool {
 
 ## Details
 
-Reports `==`, `!=`, `.eq()`, `.contains()`, `.any(|key| key == given)` and `match` guards on a password, token, API key, signature, one-time code or computed HMAC, also when it comes from a header, the environment, or a list such as `keys.split(',')`.
+Reports `==`, `!=`, `.eq()`, `.contains()`, `.any(|key| key == given)` and `match` guards on a password, token, API key, signature, one-time code or computed HMAC, also when it comes from a header, the environment, or a list such as `keys.split(',')`. The name has to end in the secret. After it may come a number (`token2`), its form or which one of two it is (`token_bytes`, `secret_hex`, `secret_previous`), and where it is from (`token_from_env`). Codes that sign someone in count, such as `otp`, `user_pin`, `mfa_code` and `backup_code`, and so does the hash of a password, a PIN or a signature.
 
 These pass, because nobody can guess with them:
 
 - `None`, an empty text and a length
 - a Diesel or SeaORM query, a lookup in a `HashSet`, and the `eq` of a `PartialEq`
+- the place of a secret, `args.token_file`
 - a name that is no secret: `token_type`, `key_id`, `next_page_token`, or the `token` of a lexer
 - a password typed twice, and two stored values (`row.token != current.token`)
 - a command-line program and test code

@@ -64,6 +64,14 @@ func isCheck(fn *types.Func) bool {
 	return checks.MatchString(fn.Name()) && fn.Pkg() != nil && !lenient.MatchString(fn.Pkg().Path())
 }
 
+// What a text can still hold after x.ReplaceAllString(text, ""), for a pattern of all but some signs.
+var (
+	// leavesName matches one that leaves letters, digits and signs that end no name: [^\w.]+.
+	leavesName = regexp.MustCompile(`^\[\^(?:\\[wd._*@]|[a-z]-[a-z]|[A-Z]-[A-Z]|[0-9]-[0-9]|[\w.*@])+\][+*]?$`)
+	// leavesNoQuote matches one that also leaves the signs of a comment, -- and #, or of a quote, $$.
+	leavesNoQuote = regexp.MustCompile(`^\[\^-?(?:\\[wd._*@\-#$]|[a-z]-[a-z]|[A-Z]-[A-Z]|[0-9]-[0-9]|[\w.*@#$])+-?\][+*]?$`)
+)
+
 func givesText(sig *types.Signature) bool {
 	return sig.Results().Len() > 0 && httpreq.IsText(sig.Results().At(0).Type())
 }

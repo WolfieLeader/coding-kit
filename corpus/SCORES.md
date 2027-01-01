@@ -136,15 +136,15 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `httpclienttimeout` | ✅ quiet | 0.8 | 13 | 12 | 16% | 2 |
 | `secretequal` | ✅ quiet | 0.6 | 12 | 12 | 33% |  |
 | `pgxrowsaffected` | ✅ quiet | 0.4 | 10 | 10 | 40% | 1 |
-| `boundedio` | ✅ quiet | 0.3 | 23 | 23 | 82% | 2 |
+| `boundedio` | ✅ quiet | 0.3 | 24 | 24 | 79% | 2 |
 | `mainrootctx` | ✅ quiet | 0.3 | 5 | 5 | 20% |  |
 | `unreadcase` | ✅ quiet | 0.2 | 22 | 22 | 86% |  |
 | `shutdown` | ✅ quiet | 0.2 | 6 | 6 | 50% |  |
 | `slogsafe` | ⚠️ quiet (0 real) | 0.2 | 3 | 3 | 0% |  |
-| `sqltext` | ⚠️ quiet (0 real) | 0.2 | 3 | 3 | 0% |  |
 | `queryloop` | ✅ quiet | 0.2 | 59 | 59 | 94% |  |
 | `unfailabletest` | ✅ quiet | 0.1 | 7 | 7 | 71% |  |
 | `scannererr` | ✅ quiet | 0.1 | 10 | 10 | 80% |  |
+| `sqltext` | ✅ quiet | 0.1 | 1 | 1 | 0% |  |
 | `connectvalidate` | ➖ no report |  | 0 | 0 |  |  |
 | `connstream` | ➖ no report |  | 0 | 0 |  |  |
 | `droppedcheck` | ➖ no report |  | 0 | 0 |  |  |
@@ -223,11 +223,10 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 
 | Rule | Verdict | False per 1,000 files | Reports | Labeled | Real | Dropped |
 | --- | --- | --- | --- | --- | --- | --- |
-| `write-needs-where` | ⚠️ noisy (0 real) | 5.5 | 17 | 17 | 0% |  |
 | `test-clock` | 🔧 noisy | 1.9 | 23 | 23 | 73% |  |
-| `safe-logs` | 🔧 noisy | 1.4 | 7 | 5 | 40% |  |
 | `error-text` | ✅ quiet | 0.96 | 11 | 11 | 72% |  |
 | `secret-compare` | ✅ quiet | 0.96 | 8 | 8 | 62% |  |
+| `safe-logs` | ✅ quiet | 0.96 | 7 | 7 | 57% |  |
 | `bounded-read` | ✅ quiet | 0.96 | 3 | 2 | 0% |  |
 | `query-in-loop` | ✅ quiet | 0.6 | 3 | 3 | 33% |  |
 | `token-check` | ✅ quiet | 0.6 | 2 | 2 | 0% |  |
@@ -257,9 +256,8 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `transaction-handle` | ➖ no report |  | 0 | 0 |  |  |
 | `unbounded-channel` | ⏸ not run |  | 0 | 0 |  |  |
 | `websocket-origin` | ➖ no report |  | 0 | 0 |  |  |
+| `write-needs-where` | ⏸ not run |  | 0 | 0 |  |  |
 
 | Noisy rule | Why it stays on |
 | --- | --- |
-| `write-needs-where` | All 17 reports are false: 8 write to a table that holds one row, such as the settings of a server, and 9 empty or rewrite a whole table on purpose, to rebuild or reset it. None of them says so with `WHERE true` or an allow comment, and the file cannot show it. A forgotten `WHERE` looks exactly the same and costs every row of the table, so the rule asks for a word instead of staying silent. |
 | `test-clock` | 3 in 4 make a test slow or flaky, and could poll, wait for a signal or move a clock. The others have nothing to wait for: they let a task queue behind a lock or block on a full pipe, pace a workload, or show that nothing more comes. |
-| `safe-logs` | 2 of 5 labeled reports are right: they write the whole URL of every request to a log, with any key in its query. The false ones run only in development, or behind a setting whose whole point is to log tokens, and the file with the log line rarely shows that. |

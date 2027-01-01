@@ -8,7 +8,9 @@ import (
 	"go/token"
 	"go/types"
 	"os"
+	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -79,9 +81,13 @@ func IsGenerated(f *ast.File) bool {
 	return true
 }
 
+// standIn matches the path of a package or a file that stands in for the real one: authtest, api_mock.go.
+var standIn = regexp.MustCompile(`(?i)(?:^|[/_.-])(?:test|mock|fake|stub|fixture)|(?:test|mock|fake|stub|fixture)s?(?:$|[/_.-])`)
+
 // IsTestFile reports whether f holds test code: a _test.go file, or a helper
-// or a stand-in server that imports testing or testify. A file that asks
-// testing.Testing() runs outside tests too.
+// or a stand-in server that imports testing or testify, or that starts one with
+// httptest and says so in its path: a command can wait on one for the browser of
+// who signs in. A file that asks testing.Testing() runs outside tests too.
 func IsTestFile(pass *analysis.Pass, f *ast.File) bool {
 	if strings.HasSuffix(pass.Fset.Position(f.Pos()).Filename, "_test.go") {
 		return true
@@ -93,7 +99,12 @@ func IsTestFile(pass *analysis.Pass, f *ast.File) bool {
 		return true
 	}
 
-	return ImportsPath(f, "testing") && !slices.ContainsFunc(f.Decls, func(d ast.Decl) bool { return asksTesting(pass.TypesInfo, d) })
+	if ImportsPath(f, "net/http/httptest") && standIn.MatchString(pass.Pkg.Path()+"/"+filepath.Base(pass.Fset.Position(f.Pos()).Filename)) &&
+		calls(pass.TypesInfo, f, "net/http/httptest", "NewServer", "NewTLSServer", "NewUnstartedServer") {
+		return true
+	}
+
+	return ImportsPath(f, "testing") && !calls(pass.TypesInfo, f, "testing", "Testing")
 }
 
 // IsTestPos reports whether pos is in a file of the pass that holds test code.
@@ -103,18 +114,18 @@ func IsTestPos(pass *analysis.Pass, pos token.Pos) bool {
 	})
 }
 
-func asksTesting(info *types.Info, decl ast.Decl) bool {
-	asks := false
-
-	ast.Inspect(decl, func(n ast.Node) bool {
+// calls reports whether f calls one of these functions of a package.
+func calls(info *types.Info, f *ast.File, pkgPath string, names ...string) bool {
+	for n := range ast.Preorder(f) {
 		if call, ok := n.(*ast.CallExpr); ok {
-			asks = asks || IsFunc(CalleeFunc(info, call), "testing", "Testing")
+			fn := CalleeFunc(info, call)
+			if slices.ContainsFunc(names, func(name string) bool { return IsFunc(fn, pkgPath, name) }) {
+				return true
+			}
 		}
+	}
 
-		return !asks
-	})
-
-	return asks
+	return false
 }
 
 // HasBuildTag reports whether f has a //go:build constraint that names any of

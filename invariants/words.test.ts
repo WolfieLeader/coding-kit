@@ -90,6 +90,8 @@ it.each([
   expect(words(plugin("sensitive-names"), name)).toEqual(names);
   expect(words(python, name)).toEqual(names);
   expect(words(rust, name)).toEqual(names);
+  expect(words(swift, goName)).toEqual(names);
+  expect(words(csharp, name)).toEqual(names);
 });
 
 // The TypeScript rules have no list of their own for these.
@@ -97,8 +99,10 @@ it.each([
   ["PASSWORDS", "passwords"],
   ["PASSWORD_HASHES", "passwordHashes"],
   ["ACTS", "acts"],
-])("keeps %s of Python and Rust in step with Go", (name, goName) => {
+])("keeps %s of Python, Rust, Swift and C# in step with Go", (name, goName) => {
   const names = words(go("internal/sensitive/sensitive"), goName);
   expect(words(python, name)).toEqual(names);
   expect(words(rust, name)).toEqual(names);
+  expect(words(swift, goName)).toEqual(names);
+  expect(words(csharp, name)).toEqual(names);
 });

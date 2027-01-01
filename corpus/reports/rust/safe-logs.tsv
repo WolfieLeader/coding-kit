@@ -1,7 +1,7 @@
 false	dani-garcia/vaultwarden/src/api/core/accounts.rs:2057:9	runs only with mail off, and then the server never checks this code
 false	rust-lang/crates.io/src/middleware/debug.rs:12:5	development only; production never adds this layer
 real	rust-lang/crates.io/src/middleware/log_request.rs:103:5	production logs the raw URL of every request, while it hashes the authorization and cookie headers beside it
--	rust-lang/crates.io/src/middleware/trace_request.rs:28:5
+real	rust-lang/crates.io/src/middleware/trace_request.rs:28:5	the span of every request carries the raw query, and with it any key that a caller put there
 real	tokio-rs/axum/examples/error-handling/src/main.rs:80:21	an example that people copy puts the whole URL, query included, on the span of every request
 false	tokio-rs/axum/examples/http-proxy/src/main.rs:103:9	the target of a CONNECT request is a host and a port, with no query, and the line is there to show the bad one
--	tokio-rs/axum/examples/http-proxy/src/main.rs:87:5
+real	tokio-rs/axum/examples/http-proxy/src/main.rs:87:5	an example that people copy writes the whole request, with the login that the client sends to the proxy

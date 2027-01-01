@@ -173,3 +173,34 @@ func elsewhere(c codec, r *http.Request, session *Session) bool {
 
 	return data.Token == session.Token // want "compare secrets in constant time"
 }
+
+type secretConfig struct{ Secret string }
+
+type collection struct {
+	AuthToken secretConfig
+	Name      string
+}
+
+// Both are our own, before and after an update. The Auth of AuthToken says nothing of who sent it.
+func refreshed(cached, updated *collection) bool {
+	return cached.AuthToken.Secret != updated.AuthToken.Secret
+}
+
+func wrongLogin(auth, stored secretConfig) bool {
+	return auth.Secret == stored.Secret // want "compare secrets in constant time"
+}
+
+type cache map[string]any
+
+func (c cache) SetNX(key string, value any) any { return value }
+
+// SetNX answers what was there before, or what it just got: that asks whether this call was the first.
+func first(c cache, token string) bool {
+	return c.SetNX("rate", token).(string) != token
+}
+
+func (c cache) Lookup(id string) string { return id }
+
+func wrongLookup(c cache, id, token string) bool {
+	return c.Lookup(id) != token // want "compare secrets in constant time"
+}

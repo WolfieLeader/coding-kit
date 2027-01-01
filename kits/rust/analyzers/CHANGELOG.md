@@ -2,6 +2,15 @@
 
 All notable changes to the crate `coding-kit` are documented in this file.
 
+## Unreleased
+
+### Changed
+- **`write-needs-where` is off by default.** None of its 17 labeled reports on public code was right: they write to a table that holds one row, or empty a whole table on purpose. Turn it on with `--enable write-needs-where`. A comment that allows one of its reports is right in both runs.
+- **`secret-compare`** and **`safe-logs`** read a name the same way: it ends in the secret, its form or where it is from: `token_bytes`, `secret_previous`, `token_from_env`. They now also know `user_pin`, `hashed_pin`, `password_digest`, `hmac_key`, and codes such as `mfa_code` and `backup_code`.
+
+### Fixed
+- **`secret-compare`** reported the place of a secret, `args.token_file`.
+
 ## 0.6.0
 
 ### Added

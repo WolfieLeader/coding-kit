@@ -7,22 +7,22 @@
 //
 // A secret is text or bytes held in a name that says so. The name is cut into
 // words at underscores and at case changes (apiToken, auth_token, HMACKey), and
-// one word must be one of secretWords, or "api", "access" or "private" followed
-// by "key". A number at the end (token2) changes nothing. A name that ends in a
-// code that signs someone in (otpCode, resetCode) is a secret too, and a
-// statusCode is not. A word that only contains a secret word does not count, so
-// plurals (formatTokens, maxTokens) and other words (tokenizer) are not secrets;
-// but in a file that a guess can reach, an item of a list with such a name is
+// it must end in a secret: one that every rule knows (internal/sensitive), or
+// one that proves who sent something (signature, accessKey). A number (token2),
+// a form (tokenBytes) and a place (tokenFromHeader) after it change nothing, and
+// any other word makes it a fact about the secret (secretName, tokenExpiry,
+// apiKeyEnv). A name that ends in a code that signs someone in (otpCode,
+// resetCode, pin) is a secret too, and a statusCode is not. So is the hash of
+// a signature, a password or a PIN, and not that of a random token.
+//
+// A word that only contains a secret word does not count, so plurals
+// (formatTokens, maxTokens) and other words (tokenizer) are not secrets; but in
+// a file that a guess can reach, an item of a list with such a name is
 // (tokens[0], slices.Contains(tokens, given)), unless strings.Split or
 // strings.Fields cut the list from a text, other than an environment variable
-// that holds secrets: strings.Split(os.Getenv("API_TOKENS"), ","). Two cases of a secret
-// word are not secrets either: a token after a word such as page, next, cursor
-// or sync says where a list goes on (nextPageToken, NextToken), and one after
-// idempotency which request this is; and a secret word followed by
-// name, type, kind or id labels a secret without holding it (secretName,
-// tokenType). So does a name that ends in a word such as path, env, usage or
-// hash (accountPasswordResetPath, apiKeyEnv), but not the hash of a signature
-// or a password.
+// that holds secrets: strings.Split(os.Getenv("API_TOKENS"), ","). A token after
+// a word such as page, next, cursor or sync says where a list goes on
+// (nextPageToken, NextToken), and one after idempotency which request this is.
 //
 // The Sum of an HMAC from hmac.New is a secret whatever its name, also when a
 // function of the package returns it (expected := signPayload(body)), and so is a
@@ -31,8 +31,9 @@
 // ("sha256="+hex.EncodeToString(mac.Sum(nil))). A plain hash's Sum is a
 // checksum anyone can compute, so it is not.
 //
-// A token is also a word of a text and a mark in a list, and a signature the
-// shape of a record. These two words count only in a file that a guess can
+// A token is also a word of a text and a mark in a list, a signature the shape of
+// a record, and a cookie a number in a packet.
+// These words count only in a file that a guess can
 // reach: one that imports a server's packages (net/http, gRPC, Connect, a
 // router) or verifies something (crypto/hmac, crypto/subtle). A token that says
 // what it grants (resetToken, refreshToken) counts everywhere.
@@ -62,39 +63,35 @@ import (
 	"golang.org/x/tools/go/ast/inspector"
 
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/httpreq"
+	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/sensitive"
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/typeutil"
 )
 
-// secretWords are the words of a name, in lower case, that mark a secret.
-var secretWords = []string{"secret", "token", "password", "passwd", "passphrase", "signature", "hmac", "apikey", "accesskey", "privatekey"}
-
-// keyWords before "key" make it a secret one.
-var keyWords = []string{"api", "access", "private"}
-
-// loginCode matches the words of a name that holds a code that signs someone in, or lets them pick a new password.
-var loginCode = regexp.MustCompile(`(?:^| )(?:[ht]?otp|passcode|(?:[ht]?otp|one time|recovery|reset|two factor|verification) code)$`)
+// proofs are what a name ends in when it proves who sent something, next to the
+// names that every rule calls secret. A previous token can be an older secret
+// that is still accepted.
+var proofs = []string{"signature", "hmac", "hmackey", "accesskey", "authheader", "previoustoken", "prevtoken"}
 
 // vagueWords have other meanings where no guess arrives.
-var vagueWords = []string{"token", "signature"}
+var vagueWords = []string{"token", "signature", "cookie"}
 
 // grantingWords before "token" say what whoever holds it may do. An access token
 // is not one: far from a server, a client looks whether its own has changed.
-var grantingWords = []string{"api", "auth", "csrf", "invite", "refresh", "reset", "session", "verification"}
+var grantingWords = []string{"admin", "api", "auth", "bearer", "csrf", "invite", "refresh", "reset", "session", "verification"}
 
-// cursorWords before "token" make it a mark of a place in a list or of a request, which is no secret.
-var cursorWords = []string{"page", "next", "continuation", "cursor", "sync", "idempotency"}
+// opensNothing before "token" make it a mark of a place in a list or of a
+// request, or a part of a text. A cancelToken is text here, so it is the link in
+// a mail, and not a way to stop a task.
+var opensNothing = []string{
+	"page", "next", "continuation", "cursor", "sync", "scroll", "idempotency",
+	"lex", "lexer", "syntax", "design", "color", "theme", "css", "prompt", "completion", "first", "last", "stop", "max", "per",
+}
 
 // labelWords after a secret word make the name a label of the secret.
 var labelWords = []string{"name", "type", "kind", "id"}
 
-// lastLabelWords do so at the end of the name, whatever stands between:
-// accountPasswordResetPath, apiKeyEnv, tokenUsage.
-var lastLabelWords = []string{
-	"usage", "count", "limit", "path", "url", "endpoint", "env", "file", "prefix", "hash", "fingerprint", "parameter",
-}
-
-// hashedWords make a name that ends in hash a secret all the same: signatureHash, passwordHash, pinHash.
-var hashedWords = []string{"signature", "hmac", "password", "passwd", "passphrase", "pin", "otp"}
+// hashed are secrets that somebody finds from their hash, or whose hash is the proof itself.
+var hashed = []string{"signature", "hmac"}
 
 // storedWords mark a value the program holds, not one the caller sent.
 var storedWords = []string{"row", "record", "stored", "existing", "current", "saved", "persisted", "previous", "prev", "prior"}
@@ -403,7 +400,7 @@ func isSecretEnv(pass *analysis.Pass, envs map[types.Object]bool, e ast.Expr) bo
 		return envs[pass.TypesInfo.Uses[e]]
 	case *ast.CallExpr:
 		if readsEnv(pass.TypesInfo, e) {
-			return secretWordsIn(typeutil.Words(strings.TrimSuffix(withoutNumber(strings.ToLower(text(pass, e.Args[0]))), "s")), true)
+			return namesSecret(strings.TrimSuffix(withoutNumber(strings.ToLower(text(pass, e.Args[0]))), "s"), true)
 		}
 
 		fn := typeutil.CalleeFunc(pass.TypesInfo, e)
@@ -491,7 +488,7 @@ func assignments(info *types.Info, insp *inspector.Inspector, record func(id *as
 func findsRow(words []string) bool {
 	last := words[len(words)-1]
 
-	return words[0] == "hash" || (last == "id" || last == "key") && !secretWordsIn(words, true)
+	return words[0] == "hash" || (last == "id" || last == "key") && !namesSecret(strings.Join(words, "_"), true)
 }
 
 // verb matches one verb of a format, or "%%". Its letter says how the text or the bytes come out.
@@ -578,7 +575,7 @@ func isMACSum(info *types.Info, macs, signs map[types.Object]bool, e ast.Expr) b
 // nor both fields of one value, and one of them a secret.
 func comparesSecret(pass *analysis.Pass, vars held, guessed bool, x, y ast.Expr) bool {
 	if constant(pass, x) || constant(pass, y) || !textual(pass.TypesInfo.TypeOf(x)) || !textual(pass.TypesInfo.TypeOf(y)) ||
-		sameValueFields(pass.TypesInfo, x, y) {
+		sameValueFields(pass.TypesInfo, x, y) || asksWhoIsFirst(x, y) || asksWhoIsFirst(y, x) {
 		return false
 	}
 
@@ -588,6 +585,29 @@ func comparesSecret(pass *analysis.Pass, vars held, guessed bool, x, y ast.Expr)
 
 	return !public(pass, x) && !public(pass, y) && !typedTwice(pass, x, y) && (secretName(pass, vars, guessed, x) || secretName(pass, vars, guessed, y)) &&
 		!storedFields(pass.TypesInfo, vars.in, x, y)
+}
+
+// keepsFirst matches a call that answers with what a key already had, or else with what it just got.
+var keepsFirst = regexp.MustCompile(`^(?i:set_?nx|load_?or_?store|get_?or_?set|put_?if_?absent)$`)
+
+// asksWhoIsFirst says whether x is such a call with y: store.SetNX(key, token).(string) != token
+// asks whether this call was the first, and whoever asks has the token.
+func asksWhoIsFirst(x, y ast.Expr) bool {
+	x = ast.Unparen(x)
+	if as, ok := x.(*ast.TypeAssertExpr); ok {
+		x = ast.Unparen(as.X)
+	}
+
+	call, ok := x.(*ast.CallExpr)
+	if _, isName := ast.Unparen(y).(*ast.Ident); !ok || !isName {
+		return false
+	}
+
+	if name := typeutil.UsedIdent(call.Fun); name == nil || !keepsFirst.MatchString(name.Name) {
+		return false
+	}
+
+	return slices.ContainsFunc(call.Args, func(arg ast.Expr) bool { return types.ExprString(arg) == types.ExprString(ast.Unparen(y)) })
 }
 
 // findsSecret says whether looking for sought in list compares it with secrets:
@@ -616,13 +636,9 @@ func listsSecrets(pass *analysis.Pass, vars held, list ast.Expr) bool {
 		return false
 	}
 
-	last := len(words) - 1
+	one, isPlural := strings.CutSuffix(strings.Join(words[max(0, len(words)-2):], "_"), "s")
 
-	one, isPlural := strings.CutSuffix(words[last], "s")
-	words[last] = one
-	isSecret := slices.Contains(secretWords, one) || one == "key" || loginCode.MatchString(strings.Join(words, " "))
-
-	return isPlural && isSecret && secretWordsIn(words[max(0, last-1):], true)
+	return isPlural && namesSecret(one, true)
 }
 
 // headerWord says whether strings.EqualFold looks for a word in a header, such
@@ -874,8 +890,18 @@ func pointed(t types.Type) types.Type {
 func sent(info *types.Info, e ast.Expr) bool {
 	names := pathWords(e)
 
-	return len(names) == 0 || containsAny(names, requestWords) || containsAny(names, sentWords) ||
+	return len(names) == 0 || containsAny(names, requestWords) || containsAny(senders(e), sentWords) ||
 		containsAny(typeutil.Words(typeutil.TypeName(info.TypeOf(e))), requestWords)
+}
+
+// senders returns the words of every name in a.b.c, without those of a last field that is a secret itself: the auth of
+// c.AuthToken sent nothing. A variable named authToken came from whoever wants in.
+func senders(e ast.Expr) []string {
+	if sel, ok := ast.Unparen(e).(*ast.SelectorExpr); ok && namesSecret(sel.Sel.Name, true) {
+		return pathWords(sel.X)
+	}
+
+	return pathWords(e)
 }
 
 func stored(e ast.Expr) bool {
@@ -963,7 +989,7 @@ func secretName(pass *analysis.Pass, vars held, guessed bool, e ast.Expr) bool {
 		return isExposed(pass.TypesInfo, e) || secretName(pass, vars, guessed, e.Fun)
 	}
 
-	return secretWordsIn(typeutil.Words(withoutNumber(name)), guessed)
+	return namesSecret(name, guessed)
 }
 
 // isExposed reports key.Expose(), with key a Secret of the kit's template templates/redacted.
@@ -978,38 +1004,41 @@ func withoutNumber(name string) string {
 	return strings.TrimRight(strings.TrimRight(name, "0123456789"), "_")
 }
 
-// secretWordsIn says whether the words of a name mark a secret, in a file that
-// a guess can reach or not.
-func secretWordsIn(ws []string, guessed bool) bool {
-	if n := len(ws); n > 1 && slices.Contains(lastLabelWords, ws[n-1]) && ws[n-2] != "from" { // not tokenFromEnv
-		return ws[n-1] == "hash" && containsAny(ws, hashedWords)
+// namesSecret says whether a name is that of a secret, in a file that a guess
+// can reach or not.
+func namesSecret(name string, guessed bool) bool {
+	isSecret := func(name string) bool { return isSecret(name, guessed) }
+	if endsInJoin.MatchString(name) {
+		name += "_it"
 	}
 
-	if loginCode.MatchString(strings.Join(ws, " ")) {
+	name = sensitive.Core(oneOfTwo.ReplaceAllString(name, "$1"), isSecret)
+
+	return isSecret(name)
+}
+
+// oneOfTwo matches the last letter of tokenA and token_b.
+var oneOfTwo = regexp.MustCompile(`([a-z])(?:[A-Z]|_[a-z])$`)
+
+// endsInJoin matches tokenIn, the token that came in, and the hashTokenWith of hashTokenWith(token, key).
+var endsInJoin = regexp.MustCompile(`[a-z](?:In|From|For|To|Of|By|With|_(?:in|from|for|to|of|by|with))$`)
+
+func isSecret(name string, guessed bool) bool {
+	words := typeutil.Words(name)
+	last, before := words[len(words)-1], ""
+
+	if len(words) > 1 {
+		before = words[len(words)-2]
+	}
+
+	isGranted := last == "token" && slices.Contains(grantingWords, before)
+
+	switch {
+	case sensitive.PickedHash(name), sensitive.HashOf(name, hashed):
 		return true
+	case last == "token" && slices.Contains(opensNothing, before), slices.Contains(vagueWords, last) && !guessed && !isGranted:
+		return false
 	}
 
-	for i, w := range ws {
-		next := i + 1
-		if slices.Contains(keyWords, w) && next < len(ws) && ws[next] == "key" {
-			w, next = "apikey", next+1
-		}
-
-		grants := w == "token" && i > 0 && slices.Contains(grantingWords, ws[i-1])
-		if !slices.Contains(secretWords, w) || !guessed && !grants && slices.Contains(vagueWords, w) {
-			continue
-		}
-
-		if w == "token" && i > 0 && slices.Contains(cursorWords, ws[i-1]) {
-			continue
-		}
-
-		if next < len(ws) && slices.Contains(labelWords, ws[next]) {
-			continue
-		}
-
-		return true
-	}
-
-	return false
+	return slices.Contains(proofs, last) || slices.Contains(proofs, before+last) || sensitive.Secret(name) || sensitive.LoginCode(name)
 }

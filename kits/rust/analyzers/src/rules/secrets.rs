@@ -17,7 +17,9 @@ use syn::{
 };
 
 use crate::macros;
-use crate::names::{ends_in, is_password, is_password_hash, is_secret, words};
+use crate::names::{
+    self, ends_in, is_hash_of, is_password, is_password_hash, is_picked_hash, is_secret, words,
+};
 use crate::scope::{
     Function, branches, full_path, functions, last_name, literal_text, member_name, name_of,
     pattern_name,
@@ -52,16 +54,9 @@ const OPEN_PEMS: &[&str] = &[
 ];
 /// Last words that say which secret is meant.
 const LABELS: &[&str] = &["name", "type", "kind", "id"];
-const HASHED_SECRETS: &[&str] = &[
-    "signature",
-    "hmac",
-    "password",
-    "passwd",
-    "passphrase",
-    "pin",
-    "otp",
-];
-const PROOFS: &[&str] = &["accesskey", "authheader", "hmac", "signature"];
+/// Last words of a key whose value is a place: `APP_SOCKET_PATH`.
+const PLACES: &[&str] = &["dir", "file", "path", "url"];
+const PROOFS: &[&str] = &["accesskey", "authheader", "hmac", "hmackey", "signature"];
 /// Words before "token" for one that opens nothing.
 #[rustfmt::skip]
 const OPENS_NOTHING: &[&str] = &[
@@ -111,28 +106,34 @@ fn endings(words: &[String]) -> (&str, String) {
     (&words[last], words[last.saturating_sub(1)..].concat())
 }
 
+/// What signs someone in: `otp`, and each word of `SIGN_IN` before `code`. A `pin` alone is as likely a leg of a chip,
+/// and a `security_code` that of a stock.
+#[rustfmt::skip]
+const CODES: &[&str] = &[
+    "otp", "hotp", "totp", "passcode", "access pin", "account pin", "card pin", "login pin", "member pin", "user pin",
+];
+#[rustfmt::skip]
+const SIGN_IN: &[&str] = &[
+    "otp", "hotp", "totp", "auth", "backup", "email", "login", "mfa", "one time", "pin", "recovery", "reset", "sms",
+    "tfa", "two factor", "verification",
+];
+
 fn is_login_code(name: &str) -> bool {
-    let words = words(strip_number(name));
-    if name.starts_with(char::is_uppercase) || is_yes_or_no(&words) {
+    !name.starts_with(char::is_uppercase) && is_code(&core(name))
+}
+
+fn is_code(name: &str) -> bool {
+    let words = words(name);
+    if is_yes_or_no(&words) {
         return false;
     }
     let text = format!(" {}", words.join(" "));
-    [
-        " otp",
-        " hotp",
-        " totp",
-        " passcode",
-        " otp code",
-        " hotp code",
-        " totp code",
-        " one time code",
-        " recovery code",
-        " reset code",
-        " two factor code",
-        " verification code",
-    ]
-    .iter()
-    .any(|code| text.ends_with(code))
+    let ends_in =
+        |all: &[&str], text: &str| all.iter().any(|one| text.ends_with(&format!(" {one}")));
+    ends_in(CODES, &text)
+        || text
+            .strip_suffix(" code")
+            .is_some_and(|kind| ends_in(SIGN_IN, kind))
 }
 
 fn is_key_pem(name: &str) -> bool {
@@ -140,20 +141,32 @@ fn is_key_pem(name: &str) -> bool {
     words.len() > 1 && words.ends_with(&["pem".to_owned()]) && !has_any(&words, OPEN_PEMS)
 }
 
+/// A name without the form of its secret, and without where that is from.
+fn core(name: &str) -> String {
+    names::core(name, |name| {
+        let words = words(name);
+        let (last, last_two) = endings(&words);
+        is_secret(name)
+            || is_code(name)
+            || is_secret_hash(name)
+            || is_key_pem(name)
+            || has(PROOFS, last)
+            || has(PROOFS, &last_two)
+    })
+}
+
 fn is_secret_hash(name: &str) -> bool {
-    let words = words(strip_number(name));
-    let (last, before) = (&words[words.len() - 1], &words[..words.len() - 1]);
-    is_password_hash(name)
-        || !is_yes_or_no(&words) && last == "hash" && has_any(before, HASHED_SECRETS)
+    is_picked_hash(name) || is_hash_of(name, &["signature", "hmac"])
 }
 
 fn is_logged_secret(name: &str) -> bool {
-    is_secret(name) || is_password_hash(name) || is_login_code(name) || is_key_pem(name)
+    let base = core(name);
+    is_secret(&base) || is_picked_hash(&base) || is_login_code(name) || is_key_pem(&base)
 }
 
 fn is_compared_secret(name: &str) -> bool {
-    let base = strip_number(name);
-    let words = words(base);
+    let base = core(name);
+    let words = words(&base);
     let (last, last_two) = endings(&words);
     let is_long = words.len() > 1;
     if is_yes_or_no(&words)
@@ -165,7 +178,7 @@ fn is_compared_secret(name: &str) -> bool {
     if has(PROOFS, last) || has(PROOFS, &last_two) {
         return words[0] != "verify";
     }
-    is_secret(base) || is_login_code(base) || is_secret_hash(base)
+    is_secret(&base) || is_login_code(name) || is_secret_hash(&base)
 }
 
 /// Whether a person typed what has this name: `password_input` does, and `db_password` is the program's own.
@@ -190,8 +203,8 @@ fn is_constant(name: &str) -> bool {
 /// Methods that give back what they are called on, in another form.
 #[rustfmt::skip]
 const SAME_TEXT: &[&str] = &[
-    "as_bytes", "as_deref", "as_mut", "as_ref", "as_slice", "as_str", "borrow", "clone", "cloned", "copied", "deref",
-    "expect", "expose_secret", "into", "into_bytes", "into_owned", "into_string", "ok", "ok_or", "ok_or_else",
+    "as_bytes", "as_deref", "as_mut", "as_ref", "as_slice", "as_str", "as_string", "borrow", "clone", "cloned", "copied",
+    "deref", "expect", "expose_secret", "into", "into_bytes", "into_owned", "into_string", "ok", "ok_or", "ok_or_else",
     "to_ascii_lowercase", "to_ascii_uppercase", "to_lowercase", "to_owned", "to_str", "to_string", "to_uppercase",
     "to_vec", "trim", "trim_end", "trim_start", "unwrap", "unwrap_or", "unwrap_or_default", "unwrap_or_else",
 ];
@@ -1457,8 +1470,9 @@ impl<'a> Logged<'a> {
 
     /// Whether a value under a key does: `password = anything` does.
     fn entry_leaks(&self, key: Option<&str>, value: &Expr) -> bool {
-        key.is_some_and(|key| is_logged_secret(key) && !self.hides(value, is_password_hash(key)))
-            || self.leaks(value)
+        key.is_some_and(|key| {
+            is_logged_secret(key) && !self.hides(value, is_picked_hash(&core(key)))
+        }) || self.leaks(value)
     }
 
     fn format_leaks(&self, format: macros::Format) -> bool {
@@ -2247,7 +2261,9 @@ impl Compared<'_> {
         let Some(name) = name else { return };
         let is_mac = self.is_mac(value);
         let is_list = self.is_list(value);
-        let is_plain = self.is_plain(value) || cuts_text(value) || is_set(value);
+        let is_place = held_name(value, self.imports)
+            .is_some_and(|name| has(PLACES, endings(&words(&name)).0));
+        let is_plain = self.is_plain(value) || cuts_text(value) || is_set(value) || is_place;
         let is_secret = self.is_secret(value);
         for names in [
             &mut self.macs,
@@ -2348,7 +2364,7 @@ impl Compared<'_> {
         }
         held_name(inner, self.imports).is_some_and(|name| {
             // The token of a lexer, and the signature of a function.
-            let is_word = self.lexes && has(&["signature", "token"], &name);
+            let is_word = self.lexes && has(&["signature", "token"], &core(&name));
             !is_word && (self.secrets.contains(&name) || is_compared_secret(&name))
         })
     }

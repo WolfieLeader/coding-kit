@@ -8,7 +8,9 @@
 package sensitive
 
 import (
+	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/WolfieLeader/coding-kit/kits/go/analyzers/internal/typeutil"
 )
@@ -49,7 +51,84 @@ var (
 	}
 	// ownMachines come before an address that is ours, and not a visitor's.
 	ownMachines = []string{"server", "host", "node", "pod"}
+
+	// forms are last words for how a secret is written, who has it, or which one of two it is: tokenBytes,
+	// signatureHeader, secretPrevious.
+	forms = []string{
+		"bytes", "string", "str", "text", "plain", "plaintext", "hex", "base64", "b64", "raw", "value", "sum", "input",
+		"encoded", "decoded", "clear", "utf8",
+		"header", "param", "given", "provided", "received", "expected", "stored", "confirm", "confirmation", "candidate",
+		"guess", "sent", "submitted", "supplied", "presented", "got", "want", "wanted", "actual",
+		"current", "previous", "prev", "old", "new", "live", "prod", "primary", "secondary",
+	}
+
+	// joins start what a name says of where a secret is from, or what it is for: tokenFromEnv, passwordToCheck.
+	joins = []string{"from", "for", "to", "of", "by", "with", "in"}
+
+	// picked are what a person picks, or a code of few digits: whoever has the hash finds it with a list of guesses.
+	picked = []string{"password", "passwd", "passphrase", "pin", "otp"}
 )
+
+// loginCode matches the words of a name that holds a code that signs someone in, or lets them pick a new password. A pin
+// alone is as likely a leg of a chip, and a security code that of a stock.
+var loginCode = regexp.MustCompile(`(?:^| )(?:[ht]?otp|passcode|(?:access|account|card|login|member|user) pin|` +
+	`(?:[ht]?otp|auth|backup|email|login|mfa|one time|pin|recovery|reset|sms|tfa|two factor|verification) code)$`)
+
+// Core returns a name without what leaves its secret as it is: a number (token2), its form (tokenBytes), and where it
+// is from (tokenFromEnv). What is left is token. A joining word counts only when a secret stands before it, and
+// something after it: signInToken is whole, and so is the tokenIn of a swap.
+func Core(name string, isSecret func(string) bool) string {
+	words := typeutil.Words(name)
+	last := len(words) - 1
+
+	for at := 1; at < last && words[last] != "id"; at++ { // tokenToID is a vocabulary
+		if words[at-1] == "sent" { // otpSentTo is an address
+			continue
+		}
+
+		if before := withoutForm(words[:at]); slices.Contains(joins, words[at]) && isSecret(before) {
+			return before
+		}
+	}
+
+	return withoutForm(words)
+}
+
+func withoutForm(words []string) string {
+	for last := len(words) - 1; last > 0; last-- {
+		isForm := slices.Contains(forms, words[last]) || strings.Trim(words[last], "0123456789") == "" || words[last-1]+words[last] == "keybase"
+		if !isForm || words[last-1]+words[last] == "authheader" {
+			break
+		}
+
+		words = words[:last]
+	}
+
+	return strings.TrimRight(strings.Join(words, "_"), "0123456789")
+}
+
+// LoginCode says whether something with this name holds a code that signs someone in: otpCode and userPin do, statusCode
+// and hasPin don't.
+func LoginCode(name string) bool {
+	words := typeutil.Words(name)
+
+	return words[0] != "has" && words[0] != "is" && loginCode.MatchString(strings.Join(words, " "))
+}
+
+// PickedHash says whether something with this name holds the hash of what a person picked, or of a short code:
+// password_hash, pinHash and hashedPin do, tokenHash doesn't.
+func PickedHash(name string) bool { return PasswordHash(name) || HashOf(name, picked) }
+
+// HashOf says whether a name is that of a hash of one of these: pinHash, passwordDigest, hashedPin.
+func HashOf(name string, secrets []string) bool {
+	words := typeutil.Words(name)
+	last := len(words) - 1
+
+	isIn := func(word string) bool { return slices.Contains(secrets, word) }
+	isHash := words[last] == "hash" || words[last] == "digest"
+
+	return words[0] != "has" && words[0] != "is" && (isHash && slices.ContainsFunc(words[:last], isIn) || words[0] == "hashed" && isIn(words[last]))
+}
 
 // Secret says whether something with this name holds a secret: auth_token and
 // x-api-key do, token_count doesn't.

@@ -401,6 +401,8 @@ func (c *checker) call(call *ast.CallExpr, result int, joined bool) source {
 		return c.text(call.Args[0], 0, joined)
 	case slices.Contains(httpreq.Packages, path), isMessage(recv):
 		return request
+	case recv != nil && len(call.Args) == 0 && settings.MatchString(typeutil.TypeName(recv.Type())):
+		return ours // a folder of the settings, made by a method
 	case strings.HasPrefix(name, "fmt.Sprint"):
 		c.format(call.Args)
 
@@ -434,6 +436,8 @@ func (c *checker) call(call *ast.CallExpr, result int, joined bool) source {
 		c.join(c.parts(call)[0], 0)
 
 		return c.most(call.Args, joined)
+	case strings.HasPrefix(name, "(*regexp.Regexp).ReplaceAll") && c.leavesPlain(c.parts(call)[0], call.Args[1]):
+		return ours
 	case handsOn.MatchString(name):
 		return c.most(c.parts(call), joined)
 	case plain.MatchString(path):
@@ -526,6 +530,26 @@ func (c *checker) opensAtVerb(format ast.Expr, i int, open byte) []byte {
 	}
 
 	return around
+}
+
+// leavesPlain reports a pattern of ours that takes all signs but those of a name out of a text, and puts none back.
+// Between quotes, a sign that starts a comment is one of a name too.
+func (c *checker) leavesPlain(pattern, with ast.Expr) bool {
+	v := c.varOf(pattern)
+	if v == nil || len(c.holds[v]) != 1 || v.Exported() {
+		return false
+	}
+
+	leaves := leavesName
+	if c.open != 0 {
+		leaves = leavesNoQuote
+	}
+
+	compiled, ok := ast.Unparen(c.holds[v][0].expr).(*ast.CallExpr)
+	to := c.pass.TypesInfo.Types[with].Value
+
+	return ok && typeutil.IsFunc(typeutil.CalleeFunc(c.pass.TypesInfo, compiled), "regexp", "MustCompile") &&
+		leaves.MatchString(c.constant(compiled.Args[0])) && to != nil && !strings.ContainsAny(c.constant(with), "'\"`$\\ ;()")
 }
 
 // replacesOpen reports a strings.NewReplacer that escapes the quote around the text: '

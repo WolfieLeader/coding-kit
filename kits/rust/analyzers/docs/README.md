@@ -59,6 +59,8 @@ Three of them are off until you name them, as in `cargo coding-kit --enable deta
 
 ## Queries and transactions
 
+`write-needs-where` is off until you name it, as in `cargo coding-kit --enable write-needs-where .`. Its page says why.
+
 | Rule | Severity | In one line |
 | --- | --- | --- |
 | [`select-columns`](select-columns.md) | 🟡 Medium | Ask the database for the columns you use. |

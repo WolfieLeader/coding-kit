@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"path"
 	"slices"
 	"testing"
 
@@ -54,27 +55,43 @@ func TestIsGenerated(t *testing.T) {
 func TestIsTestFile(t *testing.T) {
 	t.Parallel()
 
+	const starts = "package a\n\nimport \"net/http/httptest\"\n\nvar server = httptest.NewServer(nil)\n"
+
 	for _, tc := range []struct {
 		name string
+		path string // of the package and its file
 		src  string
 		want bool
 	}{
-		{"code that ships", "package a\n\nimport \"net/http\"\n", false},
-		{"a helper", "package a\n\nimport \"testing\"\n", true},
-		{"code that ships and asks whether it is tested", "package a\n\nimport \"testing\"\n\nvar quiet = testing.Testing()\n", false},
-		{"a stand-in server that compares with testify", "package a\n\nimport \"github.com/stretchr/testify/assert\"\n", true},
+		{"code that ships", "app/a.go", "package a\n\nimport \"net/http\"\n", false},
+		{"a helper", "app/a.go", "package a\n\nimport \"testing\"\n", true},
+		{"code that ships and asks whether it is tested", "app/a.go", "package a\n\nimport \"testing\"\n\nvar quiet = testing.Testing()\n", false},
+		{"a stand-in server that compares with testify", "app/a.go", "package a\n\nimport \"github.com/stretchr/testify/assert\"\n", true},
+		{"a stand-in server", "app/api_mock.go", starts, true},
+		{"a stand-in server in a package of its own", "app/authtest/server.go", starts, true},
+		{"a command that waits for the browser of who signs in", "app/main.go", starts, false},
+		{"a name that only holds the letters", "app/attestation/latestversion.go", starts, false},
+		{"code that ships and keeps an answer", "app/api_mock.go", "package a\n\nimport \"net/http/httptest\"\n\nvar answer = httptest.NewRecorder()\n", false},
 	} {
-		f := parse(t, tc.src)
+		fset := token.NewFileSet()
+
+		f, err := parser.ParseFile(fset, "/home/test/"+tc.path, tc.src, parser.ParseComments)
+		if err != nil {
+			t.Fatal(err)
+		}
+
 		info := &types.Info{Uses: map[*ast.Ident]types.Object{}}
 		ast.Inspect(f, func(n ast.Node) bool {
 			if sel, ok := n.(*ast.SelectorExpr); ok {
-				pkg := types.NewPackage("testing", "testing")
+				name := sel.X.(*ast.Ident).Name
+				pkg := types.NewPackage(map[string]string{"testing": "testing", "httptest": "net/http/httptest"}[name], name)
 				info.Uses[sel.Sel] = types.NewFunc(token.NoPos, pkg, sel.Sel.Name, types.NewSignatureType(nil, nil, nil, nil, nil, false))
 			}
 
 			return true
 		})
-		if got := typeutil.IsTestFile(&analysis.Pass{Fset: token.NewFileSet(), TypesInfo: info}, f); got != tc.want {
+		pass := &analysis.Pass{Fset: fset, TypesInfo: info, Pkg: types.NewPackage(path.Dir(tc.path), "a")}
+		if got := typeutil.IsTestFile(pass, f); got != tc.want {
 			t.Errorf("%s: IsTestFile = %v, want %v", tc.name, got, tc.want)
 		}
 	}
