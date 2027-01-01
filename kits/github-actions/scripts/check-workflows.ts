@@ -8,9 +8,8 @@
 // It reads .github/workflows/*.y*ml, .github/actions/**/action.y*ml and
 // .github/dependabot.y*ml, prints each finding as `file:line: rule: message`,
 // and exits 1 when it finds any:
-//   pin-parity       Every remote `uses: owner/repo[/path]@<ref>` is pinned to a full
-//                    commit SHA, and every use of one `owner/repo` has the same SHA and
-//                    version comment. Every literal toolchain version input in a step's
+//   pin-parity       Every use of one `owner/repo` that is pinned to a commit has the same
+//                    commit. Every literal toolchain version input in a step's
 //                    `with:` (`go-version`, `node-version`, or `version` on a setup
 //                    action) is the same for that action and input, and every literal
 //                    container image is the same for that image repository.
@@ -27,6 +26,11 @@
 //                    other than the key of the model.
 //   unchecked-download No `run:` pipes curl or wget into an interpreter, or turns their
 //                    certificate check off.
+//   cancelled-deploy No job with `cancel-in-progress: true`, of its own or of its workflow, runs an
+//                    apply or a destroy of Terraform, OpenTofu or Terragrunt, changes a Helm
+//                    release or runs `pulumi up` or `destroy`. In a workflow that also runs on pull
+//                    requests, only a job with an environment or a condition on the event or the
+//                    branch counts: the others mostly test a module.
 //   update-bot       No .github/dependabot.y*ml: the kit's pick for update pull requests
 //                    is Renovate. One with open-pull-requests-limit: 0 in each entry passes,
 //                    since it only says how security updates look.
@@ -44,6 +48,8 @@
 //   zizmor --offline --config zizmor.yml --persona=auditor --no-ignores --strict-collection \
 //     --no-exit-codes --format=json .github | node scripts/check-workflows.ts --zizmor
 // --no-exit-codes leaves the verdict to this script, also in a shell with pipefail set.
+// It drops zizmor's self-repository for a job that calls ./.github/workflows/<file>: GitHub takes that
+// one from the caller's commit, and never from the workspace.
 // It prints each kept finding as `file:line: audit: message` and exits 1 when it keeps any,
 // or 2 when stdin is not zizmor's JSON (as when zizmor fails and prints nothing) or holds a persona
 // it doesn't know.
@@ -83,7 +89,6 @@ const AUDIT_PERSONAS: Readonly<Record<string, string>> = {
   "excessive-permissions": "auditor",
   "ref-version-mismatch": "pedantic",
   "secrets-outside-env": "auditor",
-  "template-injection": "auditor",
   "unpinned-images": "auditor",
 };
 
@@ -180,13 +185,12 @@ function imageRepo(ref: string): string {
   return withoutDigest;
 }
 
-// recordUses records what one `uses:` line pins, and reports a remote action that is not
-// pinned to a commit. It returns that action, whose inputs may pin a version too.
+// recordUses records the commit that one `uses:` line pins; zizmor's unpinned-uses reports one without.
+// It returns the remote action, whose inputs may pin a version too.
 function recordUses(
-  { value: ref, comment }: Entry,
+  ref: string,
   place: { readonly file: string; readonly line: number },
   pins: Map<string, Occurrence[]>,
-  findings: Finding[],
 ): string {
   if (ref.startsWith("./") || ref.startsWith("$/")) {
     return "";
@@ -196,26 +200,9 @@ function recordUses(
     return "";
   }
 
-  const at = ref.lastIndexOf("@");
-  if (at < 0) {
-    findings.push({ ...place, rule: "pin-parity", message: `remote uses "${ref}" has no @<sha> pin` });
-    return "";
-  }
-
-  const target = ref.slice(0, at);
-  const pin = ref.slice(at + 1);
-  const repo = target.split("/", 2).join("/");
-  if (!COMMIT_SHA_RE.test(pin)) {
-    findings.push({
-      ...place,
-      rule: "pin-parity",
-      message: `action "${target}" is pinned to "${pin}", not a full commit SHA`,
-    });
-  }
-  record(pins, `the commit of ${repo}`, { ...place, value: pin.toLowerCase() });
-  const versionTag = comment.split(/\s/, 1)[0] ?? "";
-  if (versionTag !== "") {
-    record(pins, `the version comment of ${repo}`, { ...place, value: versionTag });
+  const [target = "", pin = ""] = ref.split("@", 2);
+  if (COMMIT_SHA_RE.test(pin)) {
+    record(pins, `the commit of ${target.split("/", 2).join("/")}`, { ...place, value: pin.toLowerCase() });
   }
   return target;
 }
@@ -254,8 +241,8 @@ function stepKeys(lines: readonly string[], at: number, indent: number): readonl
 }
 
 // parsePins records each pin of a file under what it pins, such as "the commit of
-// actions/checkout", and reports each remote action that is not pinned to a commit.
-function parsePins(lines: readonly string[], file: string, pins: Map<string, Occurrence[]>, findings: Finding[]): void {
+// actions/checkout".
+function parsePins(lines: readonly string[], file: string, pins: Map<string, Occurrence[]>): void {
   // The action of the step being read, the step's indent, and the indent of its `with:`.
   let action = "";
   let stepIndent = -1;
@@ -298,7 +285,7 @@ function parsePins(lines: readonly string[], file: string, pins: Map<string, Occ
     } else if (value === "") {
       continue;
     } else if (key === "uses") {
-      action = recordUses(entry, place, pins, findings);
+      action = recordUses(value, place, pins);
       stepIndent = entry.isItem ? indent : Math.max(0, indent - 2);
       withIndent = -1;
     } else if (
@@ -772,6 +759,47 @@ function checkScripts(lines: readonly string[], file: string, findings: Finding[
   }
 }
 
+// What holds a lock on its state, or leaves its release pending, until it is done.
+const DEPLOY_RE = new RegExp(
+  `${COMMAND}((?:terraform|tofu)\\s+(?:-\\S+\\s+)*(?:apply|destroy)|terragrunt\\s(?:[^;&|\\n]*\\s)?(?:apply|destroy)(?:-all)?|` +
+    String.raw`helm\s(?:-\S+\s+(?:[^-\s]\S*\s+)?)*?(?:upgrade|install|rollback)|pulumi\s+(?:-\S+\s+)*(?:up|destroy))(?=\s|$)`,
+  "m",
+);
+const CANCELS_RE = /\bcancel-in-progress["']?:\s*["']?(?:true\b|\$\{\{\s*true\s*\}\})/;
+/** Each run has a group of its own then, and cancels none. */
+const OWN_GROUP_RE = /\bgithub\.(?:run_id|run_number|sha)\b/;
+/** A cluster that the job itself makes is gone with the job. */
+const OWN_CLUSTER_RE = /\b(?:kind|k3d cluster|minikube) (?:create|start)\b|\/[\w-]*(?:kind|k3d|k3s|minikube)[\w-]*@|\bget\.k3s\.io\b|\bctlptl\b|\bmicrok8s\b/i;
+
+function checkDeploys(lines: readonly string[], file: string, findings: Finding[]): void {
+  const top = keysBelow(lines, 0, lines.length);
+  const isOnPull = /\b(?:pull_request(?:_target)?|merge_group)\b/.test(withoutComments(textOf(lines, byKey(top, "on"))));
+  for (const { keys, steps } of readJobs(lines, top)) {
+    const groups = [top, keys].map((blocks) => withoutComments(textOf(lines, byKey(blocks, "concurrency"))));
+    if (!groups.some((group) => CANCELS_RE.test(group) && !OWN_GROUP_RE.test(group))) continue;
+    const ownCluster = steps.flat().some((block) => OWN_CLUSTER_RE.test(textOf(lines, block)));
+    for (const step of steps) {
+      const script = scriptOf(lines, byKey(step, "run"));
+      const [found, command = ""] = DEPLOY_RE.exec(script.text) ?? [];
+      if (found === undefined || (ownCluster && command.startsWith("helm"))) continue;
+      const condition = [keys, step].map((blocks) => conditionOf(lines, byKey(blocks, "if"))).join(" ");
+      if (isOnPull && !byKey(keys, "environment") && !/\bgithub\.(?:ref|event_name|base_ref)|\bmerged\b/.test(condition))
+        continue;
+      const before = script.text.slice(0, script.text.indexOf(found) + found.length);
+      findings.push({
+        file,
+        line: script.at[before.split("\n").length - 1] ?? 0,
+        rule: "cancelled-deploy",
+        message:
+          `\`${command.split(/\s/, 1)[0]!} ${/\S+$/.exec(command)![0]}\` can be cancelled by the next run halfway, which leaves ` +
+          `${command.startsWith("helm") ? "the release pending" : "the state locked"}, and every later deploy fails: ` +
+          "set cancel-in-progress: false here, so that the next run waits",
+      });
+      break;
+    }
+  }
+}
+
 /** Local calls are resolved only against files already collected, never paths read from YAML. */
 export function workflowContracts(
   sources: ReadonlyMap<string, string>,
@@ -786,6 +814,7 @@ export function workflowContracts(
     checkCache(lines, file, findings, sourceCache);
     checkScripts(lines, file, findings);
     checkJobSecrets(lines, file, findings);
+    checkDeploys(lines, file, findings);
     const jobs = workflowJobs(lines);
     checkAgents(lines, file, jobs, findings);
     workflows.set(file, jobs);
@@ -905,6 +934,10 @@ async function filterZizmor(): Promise<void> {
     const locations = at(item, "locations");
     const list: unknown[] = Array.isArray(locations) ? locations : [];
     const primary = list.find((l) => at(l, "symbolic", "kind") === "Primary") ?? list[0];
+    const named = at(primary, "concrete", "feature");
+    if (audit === "self-repository" && typeof named === "string" && /^\.\/\.github\/workflows\//.test(named)) {
+      continue;
+    }
     const file = at(primary, "symbolic", "key", "Local", "verbatim_path");
     const row = at(primary, "concrete", "location", "start_point", "row");
     const desc = at(item, "desc");
@@ -962,7 +995,7 @@ async function main(): Promise<void> {
   for (const file of files) {
     const text = readFileSync(file, "utf8");
     const lines = text.split(/\r?\n/);
-    parsePins(lines, display(file), pins, findings);
+    parsePins(lines, display(file), pins);
     if (dirname(file) === join(targetDir, "workflows")) {
       workflows.set(display(file), text);
     } else {

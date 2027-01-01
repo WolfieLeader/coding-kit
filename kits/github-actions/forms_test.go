@@ -40,6 +40,13 @@ func action(uses, with string) string {
 	return step("issue_comment", canWrite, "      - uses: "+uses+"@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          "+with)
 }
 
+const jobCancels = "    concurrency:\n      group: preview\n      cancel-in-progress: true\n"
+
+func deploys(event, cancel, job, script string) string {
+	return "concurrency:\n  group: ${{ github.ref }}\n  " + cancel + "\n" +
+		step(event, job, "      - run: |\n          "+strings.ReplaceAll(script, "\n", "\n          "))
+}
+
 // TestForms reads what a script, a condition and a list can also look like. A rule says how many findings
 // each workflow gets.
 func TestForms(t *testing.T) {
@@ -84,6 +91,28 @@ func TestForms(t *testing.T) {
 			runs("curl -k https://kubernetes.default.svc/api"):                                               0,
 			runs("bash count.sh <(curl -fsSL https://example.com/names.txt)"):                                0,
 			runs("bash <(curl -fsSL https://example.com/i.sh) --yes"):                                        1,
+		},
+		"cancelled-deploy": {
+			deploys("push", "cancel-in-progress: true", "", "terraform apply -auto-approve"):                                                  1,
+			deploys("push", "cancel-in-progress: 'true'", "", "tofu -chdir=live/prod destroy -auto-approve"):                                  1,
+			deploys("push", "cancel-in-progress: ${{ true }}", "", "cd live && terragrunt run --all apply"):                                   1,
+			deploys("workflow_dispatch", "cancel-in-progress: true", "", "pulumi up --yes"):                                                   1,
+			deploys("push", "cancel-in-progress: true", "", "if ! helm -n shop upgrade shop ./chart; then\n  helm -n shop rollback shop\nfi"): 1,
+			deploys("pull_request", "cancel-in-progress: true", "    environment: preview\n", "terraform apply"):                              1,
+			deploys("pull_request", "cancel-in-progress: true", "    if: github.event.pull_request.merged\n", "terraform apply"):              1,
+			deploys("pull_request", "cancel-in-progress: false", jobCancels+"    environment: preview\n", "terraform apply"):                  1,
+			// On a pull request an apply is mostly a test of the module itself.
+			deploys("pull_request", "cancel-in-progress: true", "", "terraform apply"):                                    0,
+			deploys("push", "cancel-in-progress: false", "", "terraform apply"):                                           0,
+			deploys("push", "cancel-in-progress: ${{ github.event_name == 'pull_request' }}", "", "terraform apply"):      0,
+			deploys("push", "cancel-in-progress: true # one run each\n  group: ${{ github.sha }}", "", "terraform apply"): 0,
+			deploys("push", "cancel-in-progress: false # not true", "", "terraform apply"):                                0,
+			deploys("push", "cancel-in-progress: true", "", "terraform plan -destroy"):                                    0,
+			deploys("push", "cancel-in-progress: true", "", "terraform output apply"):                                     0,
+			deploys("push", "cancel-in-progress: true", "", "echo terraform apply"):                                       0,
+			deploys("push", "cancel-in-progress: true", "", "helm template shop ./chart\nhelm plugin install x"):          0,
+			deploys("push", "cancel-in-progress: true", "", "k3d cluster create\nhelm install shop ./chart\nhelm test shop"):              0,
+			deploys("push", "cancel-in-progress: true", "", "kind create cluster\nterraform apply"):                       1,
 		},
 		"cache-key-arch": {
 			step("push", "", "      - with:\n          path: ~/.cache\n          key: tools-${{ runner.os }}\n        uses: "+cache):                        1,

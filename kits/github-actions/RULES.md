@@ -6,7 +6,7 @@ Each check of [`check-workflows.ts`](scripts/check-workflows.ts): why it's there
 
 ## pin-parity
 
-A tag can move, so an action is pinned to its commit. Two workflows that use two versions of it, or of Node, test one thing and ship another.
+Two workflows that use two commits of one action, or two versions of Node, test one thing and ship another. An action with no commit at all is for zizmor's `unpinned-uses`.
 
 ❌ CI tests with Node 26, and the release builds with Node 24:
 
@@ -95,6 +95,67 @@ jobs:
     steps:
       - run: make test
 ```
+
+## cancelled-deploy
+
+GitHub cancels a run by [stopping the step's shell and then killing what it started](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-cancellation), so an apply dies halfway. Terraform and OpenTofu leave their state locked, and Helm leaves the release in `pending-upgrade`. Then every later deploy fails, the fix for what is broken too, until somebody runs `force-unlock` or `helm rollback` by hand.
+
+`cancel-in-progress: true` is right for checks. The check reads it on the job and on the workflow, and looks for an apply or a destroy of `terraform`, `tofu` or `terragrunt`, for `helm upgrade`, `install` or `rollback`, and for `pulumi up` or `destroy`.
+
+❌ The second merge kills the deploy of the first one:
+
+```yaml
+on:
+  push:
+    branches: [main]
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: tofu -chdir=live/prod apply -input=false -auto-approve
+```
+
+✅ The second one waits:
+
+```yaml
+on:
+  push:
+    branches: [main]
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: tofu -chdir=live/prod apply -input=false -auto-approve
+```
+
+✅ In one workflow with the checks, cancel only what a pull request started:
+
+```yaml
+on:
+  pull_request:
+  push:
+    branches: [main]
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  deploy:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: helm upgrade --install shop ./chart --wait
+```
+
+What it leaves out: a job in a workflow that also runs on pull requests, when it has no `environment` and no condition on the event or the branch, because that mostly tests a module, and Helm in a cluster that the job makes itself. It doesn't see a deploy that a script or an action runs.
 
 ## update-bot
 
