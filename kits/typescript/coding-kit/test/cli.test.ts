@@ -37,7 +37,9 @@ describe("coding-kit", () => {
   it.each([["--help"], ["-h"], ["zod-prebuild --help"], ["effect-prebuild -h"]])("prints its usage for %s", (args) => {
     expect(run(args.split(" "))).toStrictEqual({
       status: 0,
-      stdout: expect.stringMatching(/^usage: coding-kit zod-prebuild .*\nusage: coding-kit effect-prebuild .*\n$/),
+      stdout: expect.stringMatching(
+        /^usage: coding-kit zod-prebuild .*\nusage: coding-kit effect-prebuild .*\nusage: coding-kit ratchet-diff .*\n$/,
+      ),
       stderr: "",
     });
   });
@@ -92,5 +94,52 @@ describe("coding-kit", () => {
     const { status, stderr } = prebuild("zod", `import "./sub/${file}";`);
     expect({ status, stderr }).toStrictEqual({ status: 2, stderr: expect.stringContaining(says) });
     expect(stderr).not.toMatch(/^\s+at /m);
+  });
+
+  describe("ratchet-diff", () => {
+    const git = (...args: readonly string[]): void => {
+      expect(spawnSync("git", args, { cwd: dir, encoding: "utf8" })).toMatchObject({ status: 0 });
+    };
+    /** A branch that turns one suppression into this many. */
+    const branchWith = (count: number): void => {
+      const write = (times: number): void => {
+        fs.writeFileSync(path.join(dir, "a.ts"), "// oxlint-disable-next-line no-console -- why\n".repeat(times));
+      };
+      git("init", "-q", "-b", "main");
+      git("config", "user.name", "Test");
+      git("config", "user.email", "test@example.com");
+      write(1);
+      git("add", ".");
+      git("commit", "-q", "--no-verify", "-m", "a");
+      git("checkout", "-q", "-b", "topic");
+      write(count);
+    };
+
+    it.each([
+      ["passes a count that stays", 1, [], 0, "no count went up"],
+      ["fails one that goes up", 2, [], 1, "error: a.ts: suppressions 1 -> 2 (+1)\n"],
+      ["only reports it with --shadow", 2, ["--shadow"], 0, "shadow: a.ts: suppressions 1 -> 2 (+1)\n"],
+      ["prints JSON with --json", 2, ["--json"], 1, '"delta":1'],
+    ])("%s", (_, count, args, status, says) => {
+      branchWith(count);
+      expect(run(["ratchet-diff", "--base", "main", ...args])).toStrictEqual({
+        status,
+        stdout: expect.stringContaining(says),
+        stderr: "",
+      });
+    });
+
+    it("explains its options, and exits 2 when it can't compare", () => {
+      expect(run(["ratchet-diff", "--help"])).toStrictEqual({
+        status: 0,
+        stdout: expect.stringMatching(/^usage: coding-kit ratchet-diff .*\n[\s\S]* {2}--shadow /),
+        stderr: "",
+      });
+      expect(run(["ratchet-diff", "--base", "main"])).toStrictEqual({
+        status: 2,
+        stdout: "",
+        stderr: expect.stringMatching(/^coding-kit ratchet-diff: .*not a git repository/),
+      });
+    });
   });
 });

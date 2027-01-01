@@ -2,6 +2,15 @@
 
 All notable changes to `coding-kit` are documented in this file.
 
+## Unreleased
+
+### Added
+- **`coding-kit ratchet-diff`** compares the files that a branch touches with where the branch started, and fails when it adds suppressions (`oxlint-disable`, `@ts-expect-error`, `noqa`, `nolint`, `#[allow(…)]`) or `TODO` and `FIXME` markers. Old ones stop nobody: 3 to 3 passes, 3 to 4 fails. With `--command` it counts each rule that a linter reports, and `--shadow` reports without failing, to try a stricter rule on real pull requests first.
+- **The same check as a script and as a workflow to copy:** `repo/verify/ratchet-diff.ts`, and `github-actions/templates/ratchet-diff.yml` with one job that stops a pull request and one that only reports.
+
+### Changed
+- **`repo/verify/check-diff-integrity.ts` lists changes to `scripts/ratchet-diff.ts`,** as it does for the other scripts that decide what passes.
+
 ## 0.6.1
 
 ### Changed

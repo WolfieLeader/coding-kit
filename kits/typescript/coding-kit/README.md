@@ -25,6 +25,7 @@
 - **Reason-enforced exceptions** — `defineCodingKitConfig()` enforces `override({ files, rules, reason })` and `ignorePatterns: [{ files, reason }]`, records exceptions in `settings["coding-kit"].exceptions`, and ships `checkEffectiveConfig()` to verify `oxlint --print-config`
 - **One stack, named keys** — say where code runs (`runtime`), how it is written (`style: "plain" | "effect"`), and what it uses (`frontend`, `framework`, `server`, `schema`); the kit bans every second way. A monorepo lists its `packages` by folder in one root config
 - **Prebuilt zod parsers and Effect decoders** — `coding-kit zod-prebuild` and `coding-kit effect-prebuild` write compiled validators to a source file at build time, so they run without `new Function` on Cloudflare Workers and fast in `bun compile` executables
+- **A ratchet for old code** — `coding-kit ratchet-diff` fails when a branch adds suppressions, `TODO`s or a linter's findings to the files that it touches, and `--shadow` tries a stricter rule without stopping anyone
 - **Peer version ranges** — tracks the newest stable toolchain releases while letting you install only the optional tools you actually use
 - **Vendor-friendly** — use `"coding-kit/plugin"` directly or copy rules together with `src/plugin/ast.ts` into a local plugin
 
@@ -487,6 +488,30 @@ const decodeUser = Schema.decodeUnknownSync(User);
 - Build parsers such as `Schema.decodeUnknownSync(User)` in modules that import from the generated file. A parser built before the file loads, such as one in the schemas module itself, keeps Effect's interpreter.
 - Effect marks `SchemaAOTCompiler` unstable. Run the command again after you change a schema or upgrade effect; the file records the effect version it was built with.
 - The default lint and format configs ignore `*.effect.gen.js` and `*.effect.gen.d.ts`, and `cloudflare-workers` and `bun-compile` ban importing `SchemaJITCompiler`.
+
+## Ratchet what a branch adds 📉
+
+A strict rule in an old repository finds hundreds of old problems. `coding-kit ratchet-diff` lets them be, and stops new ones. It counts in the files that a branch touches, now and where the branch started: 3 → 3 and 3 → 2 pass, 3 → 4 and a new file with 1 fail.
+
+```bash
+# Suppressions (oxlint-disable, @ts-expect-error, noqa, nolint, #[allow(…)]) and TODO or FIXME markers
+pnpm exec coding-kit ratchet-diff --base origin/main
+# Each rule of a stricter config, as a trial: it says what it would stop, and exits 0
+pnpm exec coding-kit ratchet-diff --shadow --config oxlint.shadow.config.ts \
+  --command "oxlint --config=oxlint.shadow.config.ts --format=json"
+```
+
+```text
+error: src/cart.ts: suppressions 3 -> 4 (+1)
+ratchet-diff: suppressions 3 -> 4 (+1) in the files that this branch touches, against origin/main. Fix the code, or turn the rule off for the file in the linter's config and say why there.
+```
+
+- **Code can move.** Each count is the sum over the touched files, so a renamed file or one that is split in two passes. It lists what moved.
+- **`--command`** runs your linter in the working tree and in a copy of the files where the branch started, without a shell. It reads the JSON of Oxlint, Ruff and golangci-lint, or a map that you print: `{ "src/a.ts": { "no-console": 2 } }`. Name the files that the linter reads and this branch adds or changes with `--config`. Then both runs have the same rules, and a rule that you turn on stops only what is new.
+- **`--metrics overrides`** counts the rules that an Oxlint, ESLint, Biome or html-validate config turns off. It isn't counted unless you ask, since a config can say why.
+- **Not counted:** generated, vendored and minified files, fixtures, and `@ts-expect-error` in a test, which asserts that code doesn't compile. It reads text, and no syntax, so a suppression inside a template string counts.
+- **Exit codes:** `1` when a count went up, `2` when it could not compare, also with `--shadow`. `--json` prints the counts. In a GitHub job, what went up is also in the summary of the run.
+- **In CI,** copy [`ratchet-diff.yml`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/github-actions/templates/ratchet-diff.yml): one job that stops a pull request, and one that only reports. A repository without npm copies [the same code as a script](https://github.com/WolfieLeader/coding-kit/blob/main/kits/repo/verify/ratchet-diff.ts).
 
 ## Compiled Bun services 🥟
 

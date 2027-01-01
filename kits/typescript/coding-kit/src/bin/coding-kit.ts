@@ -5,6 +5,8 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
+import { ratchetDiff, ratchetUsage } from "./ratchet-diff.ts";
+
 interface Generated {
   readonly js: string;
   readonly dts: string;
@@ -51,12 +53,15 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   },
 };
 
-const USAGE = Object.entries(COMMANDS)
-  .map(([name, { suffix, canAssertOnly }]) => {
+const RATCHET = "coding-kit ratchet-diff";
+
+const USAGE = [
+  ...Object.entries(COMMANDS).map(([name, { suffix, canAssertOnly }]) => {
     const flags = canAssertOnly === true ? "[--assert-only] [--check]" : "[--check]";
     return `usage: coding-kit ${name} <schemas-module> --out <file>${suffix} ${flags}`;
-  })
-  .join("\n");
+  }),
+  ratchetUsage(RATCHET),
+].join("\n");
 
 function fail(message: string, code: number): never {
   process.stderr.write(`${message}\n`);
@@ -176,8 +181,20 @@ async function prebuild(name: string, command: Command, args: readonly string[])
   process.stdout.write(`${result.report(path.relative(process.cwd(), jsFile))}\n`);
 }
 
+function ratchet(args: readonly string[]): void {
+  const { code, stdout, stderr } = ratchetDiff(RATCHET, args, { cwd: process.cwd(), env: process.env });
+  process.stdout.write(stdout);
+  process.stderr.write(stderr);
+  // An exit here could cut off a long answer on its way through a pipe.
+  process.exitCode = code;
+}
+
 const [name, ...rest] = process.argv.slice(2);
 if (name === "--help" || name === "-h") help();
-const command = name !== undefined && Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
-if (name === undefined || command === undefined) fail(USAGE, 2);
-await prebuild(name, command, rest);
+if (name === "ratchet-diff") {
+  ratchet(rest);
+} else {
+  const command = name !== undefined && Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
+  if (name === undefined || command === undefined) fail(USAGE, 2);
+  await prebuild(name, command, rest);
+}

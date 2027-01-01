@@ -290,4 +290,5 @@ A copied config drifts. Somebody turns a check off in the copy, and at the next 
 ## Other checks
 
 - [`code-shape.ts`](verify/code-shape.ts) warns about a file of more than 800 lines, and fails above 1,500. A repository that has longer ones writes them down once with `node scripts/code-shape.ts --update-exceptions`, and their limits only go down.
+- [`ratchet-diff.ts`](verify/ratchet-diff.ts) fails when a branch adds suppressions (`oxlint-disable`, `noqa`, `nolint`) or `TODO` and `FIXME` markers to the files that it touches: 3 to 3 passes, and 3 to 4 fails. With `--command` it counts what a linter reports, and with `--shadow` it only says what it would stop. The workflow [`ratchet-diff.yml`](../github-actions/templates/ratchet-diff.yml) runs both ways.
 - [`betterleaks.toml`](betterleaks.toml) finds secrets, and says beside each rule what it finds and where it stays silent.
