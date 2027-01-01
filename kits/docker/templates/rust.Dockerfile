@@ -10,7 +10,7 @@ COPY src ./src
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/src/target,sharing=locked \
-    find src -type f -exec touch {} + \
+    find . -path ./target -prune -o -type f -exec touch {} + \
     && cargo build --release --locked \
     && cp /src/target/release/app /out-app
 

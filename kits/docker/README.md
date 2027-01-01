@@ -43,7 +43,7 @@ node scripts/check-docker.ts --vulnerabilities <image> <osv.json
 
 Copy the Dockerfile next to `go.mod`, `package.json` or `pyproject.toml` as `Dockerfile` and the ignore file as `.dockerignore`, then set the Go package path, the Node or Bun entry point or the Python module. [kits/github-actions/templates/image.yml](../github-actions/templates/image.yml) builds the image in CI, runs step 4 on it, starts it read-only to check that it comes up, fuzzes its OpenAPI operations, and on `main` pushes and signs it. It also stops the image as a deploy does.
 
-**Handle `SIGTERM` in the program.** It runs as process 1, and Linux drops a signal that process 1 has no handler for. Without one, each deploy and each node drain waits for the grace period, then kills the program with its open requests. So on `SIGTERM` stop taking requests, finish the open ones and exit.
+**Handle `SIGTERM` in the program.** It runs as process 1, and Linux drops a signal that process 1 has no handler for. Without one, each deploy and each node drain waits for the grace period, then kills the program with its open requests. Go's runtime has a handler, which exits at once with 143: that passes the step in `image.yml`, and drops the open requests too. So on `SIGTERM` stop taking requests, finish the open ones and exit.
 
 ## Decided rules
 
