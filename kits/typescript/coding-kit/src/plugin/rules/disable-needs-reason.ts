@@ -1,4 +1,6 @@
+import { normalizeMeaningfulReason } from "../../oxlint/reason.ts";
 import type { AstComment, AstSourceLocation, RuleModule, RuleSourceCode } from "../ast.ts";
+import { type ExpiryLimits, expiryProblem, MAX_EXCEPTION_WINDOW_DAYS, takeIssue } from "../expiry.ts";
 import { textLength } from "../reason-text.ts";
 
 // Oxlint reads a directive with Rust's `char::is_whitespace`, which is `\p{White_Space}`. `\s` differs from it in U+FEFF
@@ -14,6 +16,11 @@ const RULE_LIST_END = /--|(?<!\P{White_Space})-(?=\p{White_Space})/u;
 /** The long name of a plugin: `eslint-plugin-react/no-danger` is `react/no-danger`. */
 const PLUGIN_PREFIX = /^(?:eslint|oxlint)-plugin-/;
 const REASON_SEPARATOR = /\p{White_Space}--\p{White_Space}+/u;
+/**
+ * `expires:` and what stands for its date. `Expires: 0` is a header and `{ expires: 0 }` a cookie's option, so a capital
+ * letter needs a year behind it, and neither a quote nor a brace may stand before it.
+ */
+const EXPIRES = /(?<!["'`{]\s?|[\p{L}\p{N}_-])(?:expires|(?i:expires)(?=:\s*\d{4})):\s*([^\s(),;]*)/u;
 const MIN_REASON_ALNUM = 6;
 const PLACEHOLDER_REASON_RE =
   /^(?:todo|fixme|fix\s+later|wip|temp|temporary|ignore|ignored|none|n\/a|na|tbd|later|placeholder|ok|because|reason|needed|required|legacy|hack|xxx|test|testing)$/i;
@@ -72,7 +79,17 @@ export const DEFAULT_LOCKED_RULES: readonly string[] = [
 interface DisableNeedsReasonOptions {
   readonly lockedRules?: readonly string[];
   readonly disallowNonDirectiveComments?: boolean;
+  readonly maxExpiryDays?: number;
+  readonly today?: string;
 }
+
+type Finding =
+  | { readonly kind: "self" | "locked" | "blanket" | "restOfFile" | "missingReason"; readonly rule?: string }
+  | {
+      readonly kind: "expiry";
+      readonly messageId: "invalidExpiry" | "missingExpiryMetadata" | "expiryTooFar" | "expiredDisable";
+      readonly data: Readonly<Record<string, string>>;
+    };
 
 function parseDisabledRuleNames(rulePart: string): string[] {
   return rulePart
@@ -94,6 +111,41 @@ function explainsNextLine(above: AstComment | undefined, comment: AstComment): b
     !isAllowedDirectiveComment(above) &&
     !isPlaceholderReason(above.value)
   );
+}
+
+/** The comment above a disable, with the `//` lines that lead to it: a sentence that wraps may name its date on any. */
+function explanationAbove(index: number, comments: readonly AstComment[]): string {
+  let first = index - 1;
+  for (let above = comments[first - 1]; above !== undefined; above = comments[first - 1]) {
+    const isSameText =
+      above.type === "Line" &&
+      comments[first]?.type === "Line" &&
+      above.loc?.end.line === (comments[first]?.loc?.start.line ?? 0) - 1 &&
+      !isAllowedDirectiveComment(above);
+    if (!isSameText) break;
+    first -= 1;
+  }
+  const texts = comments.slice(first, index).map(({ value }) => value.replaceAll(/\n[\s*]*/g, " ").trim());
+  return texts.join(" ");
+}
+
+/** What is wrong with the end date in a reason. A reason without `expires:` is for a permanent exception. */
+function inspectExpiry(reason: string, limits: ExpiryLimits): Finding | undefined {
+  const match = EXPIRES.exec(reason);
+  if (match === null) return undefined;
+  const expires = match[1] ?? "";
+  const problem = expiryProblem(expires, limits);
+  if (problem === "invalid") return { kind: "expiry", messageId: "invalidExpiry", data: { expires } };
+
+  const rest = reason.slice(match.index + match[0].length).trim();
+  if (normalizeMeaningfulReason(takeIssue(rest)?.rest) === undefined) {
+    return { kind: "expiry", messageId: "missingExpiryMetadata", data: { expires } };
+  }
+  if (problem === undefined) return undefined;
+  const maxDays = String(limits.maxDays ?? MAX_EXCEPTION_WINDOW_DAYS);
+  return problem === "expired"
+    ? { kind: "expiry", messageId: "expiredDisable", data: { expires, rest, maxDays } }
+    : { kind: "expiry", messageId: "expiryTooFar", data: { expires, maxDays } };
 }
 
 /** `eslint-enable` further down, for every one of these rules or for all. */
@@ -120,9 +172,8 @@ function inspectDisableComment(
   index: number,
   comments: readonly AstComment[],
   locked: ReadonlySet<string>,
-):
-  | { readonly kind: "self" | "locked" | "blanket" | "restOfFile" | "missingReason"; readonly rule?: string }
-  | undefined {
+  limits: ExpiryLimits,
+): Finding | undefined {
   const { value } = comment;
   const match = DISABLE_DIRECTIVE.exec(value);
   if (match === null) return undefined;
@@ -147,11 +198,13 @@ function inspectDisableComment(
   const rest = list.trim();
   const sepMatch = REASON_SEPARATOR.exec(` ${rest}`);
   if (sepMatch === null) {
-    return explainsNextLine(comments[index - 1], comment) ? undefined : { kind: "missingReason" };
+    return explainsNextLine(comments[index - 1], comment)
+      ? inspectExpiry(explanationAbove(index, comments), limits)
+      : { kind: "missingReason" };
   }
 
   const reason = rest.slice(sepMatch.index - 1 + sepMatch[0].length).trim();
-  return isPlaceholderReason(reason) ? { kind: "missingReason" } : undefined;
+  return isPlaceholderReason(reason) ? { kind: "missingReason" } : inspectExpiry(reason, limits);
 }
 
 export const disableNeedsReason: RuleModule = {
@@ -159,7 +212,7 @@ export const disableNeedsReason: RuleModule = {
     type: "problem",
     docs: {
       description:
-        "Require explicit single-line rule names and `-- <reason>` on lint disables, refuse suppressing locked security rules, and optionally enforce directive-only comments.",
+        "Require explicit single-line rule names and `-- <reason>` on lint disables, end the ones whose reason has an `expires:` date, refuse suppressing locked security rules, and optionally enforce directive-only comments.",
       recommended: true,
     },
     schema: [
@@ -172,6 +225,14 @@ export const disableNeedsReason: RuleModule = {
           },
           disallowNonDirectiveComments: {
             type: "boolean",
+          },
+          maxExpiryDays: {
+            type: "integer",
+            minimum: 1,
+          },
+          today: {
+            type: "string",
+            pattern: String.raw`^\d{4}-\d{2}-\d{2}$`,
           },
         },
         additionalProperties: false,
@@ -188,6 +249,14 @@ export const disableNeedsReason: RuleModule = {
         "Do not suppress `coding-kit/disable-needs-reason` (line {{line}}). Fix the underlying issue or document the exception reason with ` -- <reason>`.",
       lockedRule:
         "`{{rule}}` guards a security or data-integrity invariant and cannot be silenced with an inline disable comment. Fix the underlying code instead.",
+      invalidExpiry:
+        "`expires: {{expires}}` is not a real calendar date, so this exception would never end. Write `expires: YYYY-MM-DD (#N) <deletion trigger>`, or leave `expires:` out if the exception is permanent.",
+      missingExpiryMetadata:
+        "`expires: {{expires}}` needs an issue and a deletion trigger behind it. Write `expires: YYYY-MM-DD (#N) <deletion trigger>`, such as `expires: {{expires}} (#42) remove once the v1 API is gone`.",
+      expiryTooFar:
+        "`expires: {{expires}}` is more than {{maxDays}} days ahead. Choose a nearer date and renew it if the work slips, or leave `expires:` out if the exception is permanent.",
+      expiredDisable:
+        'This lint disable (line {{line}}) expired on {{expires}}: "{{rest}}". Delete it and fix what it hid, or renew the date for at most {{maxDays}} days.',
       nonDirectiveComment:
         "Only tool directives belong in TypeScript comments when `disallowNonDirectiveComments` is enabled; move rationale into code names, test titles, or docs.",
     },
@@ -196,6 +265,7 @@ export const disableNeedsReason: RuleModule = {
     const options = (context.options?.[0] ?? {}) as DisableNeedsReasonOptions;
     const locked = new Set<string>(options.lockedRules ?? DEFAULT_LOCKED_RULES);
     const disallowNonDirective = options.disallowNonDirectiveComments === true;
+    const limits: ExpiryLimits = { today: options.today, maxDays: options.maxExpiryDays };
 
     return {
       Program() {
@@ -203,7 +273,7 @@ export const disableNeedsReason: RuleModule = {
         /** The line of the last comment that hides this rule's reports on everything after it. */
         let hiddenAfter: number | undefined;
         for (const [index, comment] of comments.entries()) {
-          const issue = inspectDisableComment(comment, index, comments, locked);
+          const issue = inspectDisableComment(comment, index, comments, locked, limits);
           if (issue !== undefined) {
             if (issue.kind === "self" || issue.kind === "blanket") {
               const line = comment.loc?.start.line ?? 1;
@@ -225,6 +295,9 @@ export const disableNeedsReason: RuleModule = {
               context.report({ node: comment, messageId: "lockedRule", data: { rule: issue.rule ?? "" } });
             } else if (issue.kind === "restOfFile") {
               context.report({ node: comment, messageId: "restOfFileDisable" });
+            } else if (issue.kind === "expiry") {
+              const line = String(comment.loc?.start.line ?? 1);
+              context.report({ node: comment, messageId: issue.messageId, data: { ...issue.data, line } });
             } else {
               context.report({ node: comment, messageId: "missingReason" });
             }

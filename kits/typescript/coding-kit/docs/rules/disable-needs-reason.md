@@ -22,6 +22,13 @@ This also turns the rule off for code that nobody has written yet.
 console.log(banner);
 ```
 
+This one was for a while, and its while is over.
+
+```ts
+// oxlint-disable-next-line no-console -- expires: 2026-12-01 (#42) remove once the CLI has its own logger
+console.log(banner);
+```
+
 ## ✅ Good
 
 ```ts
@@ -36,5 +43,24 @@ Require a reason on every lint disable comment, after ` -- ` or in a comment on 
 A disable that names no rule, such as `/* oxlint-disable */` or `// oxlint-disable-line`, turns every rule off, this one too. So its report stands on the comment's own text, which that comment doesn't cover. Two of them on one line can hide each other's report, and then the rule stops the run with an error that no comment turns off. List generated files in `ignorePatterns`.
 
 A rule counts under its plugin's long name too: `eslint-plugin-coding-kit/no-shell-exec` is `coding-kit/no-shell-exec`.
+
+### An exception that ends
+
+Without `expires:` an exception is permanent. With it, the rule reports the comment from the day after the date, in UTC:
+
+```text
+-- expires: YYYY-MM-DD (#N) <deletion trigger>
+-- temporary shim; expires: 2027-01-20 (#42) delete when the legacy API is gone
+```
+
+- **The date** is a real day, at most 30 days ahead. `maxExpiryDays: 14` sets another limit.
+- **The issue** is `#N`, `owner/repo#N` or an `https://` link with a number in its path.
+- **The deletion trigger** says what has to happen first, in at least 10 characters and 2 words. It stands behind the date.
+
+The date counts in the reason itself. When the comment above is the reason, it counts there, on any line of it. `Expires: 0`, `{ expires: 0 }` and a quoted `expires:` are no dates.
+
+`today: "2027-01-02"` stops the clock for a test of your setup. `checkEffectiveConfig()` refuses it in a config.
+
+### Locked rules
 
 `lockedRules: ["no-debugger"]` replaces the list of rules that no comment may turn off. `checkEffectiveConfig()` refuses a list that leaves out a built-in one, so start from the exported `LOCKED_KIT_RULES`: `lockedRules: [...LOCKED_KIT_RULES, "no-debugger"]`.

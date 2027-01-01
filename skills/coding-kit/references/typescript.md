@@ -57,4 +57,4 @@ When a repository keeps its own linter config and wants specific custom rules:
 
 - Turn `coding-kit` on package by package in a monorepo, new packages first.
 - Run `pnpm exec oxlint --suppress-all` once and commit `oxlint-suppressions.json`. It holds the violations of that day, so only new ones fail. Fix the locked rules' violations first: the diff guard (section 4 of `SKILL.md`) refuses them there. Run `pnpm exec oxlint --prune-suppressions` after each fix; the guard fails when the file grows.
-- Narrow each temporary exception with `override({ files, rules, reason })` naming when it goes, never with broad `disable` comments.
+- Narrow each temporary exception with `override({ files, rules, reason, expires, issue, deleteWhen })`, which throws once its date has passed (at most 30 days ahead), never with broad `disable` comments.

@@ -81,6 +81,11 @@ describe("checkEffectiveConfig()", () => {
       "setting `lockedRules: []`",
     ],
     [
+      "a day that never ends, so that no disable comment expires",
+      rootRule("coding-kit/disable-needs-reason", ["error", { today: "2020-01-01" }]),
+      "setting `today`",
+    ],
+    [
       "one text of a secret accepted everywhere",
       rootRule("coding-kit/no-plain-secret-compare", ["error", { allowLiterals: ["dev"] }]),
       "globally with `allowLiterals`",

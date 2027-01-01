@@ -1,6 +1,6 @@
 import type { DummyRuleMap, ExternalPluginEntry, OxlintConfig, OxlintOverride } from "oxlint";
 
-import type { AttachedBoundaryPolicy, boundaryPolicySymbol, overrideReason } from "./reason.ts";
+import type { AttachedBoundaryPolicy, boundaryPolicySymbol, overrideReason, temporaryException } from "./reason.ts";
 import type {
   CodingKitNativeModules,
   CodingKitSchema,
@@ -200,7 +200,17 @@ export interface LayerSpec {
   readonly bans?: readonly BanSpec[];
 }
 
-export interface OverrideInput {
+/** When an exception ends. Without `expires` it is permanent. With it, `issue` and `deleteWhen` are required. */
+export interface TemporaryException {
+  /** The last day it holds, as `YYYY-MM-DD` in UTC, at most 30 days ahead. From the day after, the config throws. */
+  readonly expires?: string;
+  /** The issue that tracks its end: `#123`, `owner/repo#123` or an `https://` link. */
+  readonly issue?: string;
+  /** What has to happen before it goes: `"Remove once the v1 API is gone"`. */
+  readonly deleteWhen?: string;
+}
+
+export interface OverrideInput extends TemporaryException {
   readonly files: readonly string[];
   readonly rules: DummyRuleMap;
   readonly reason: string;
@@ -208,7 +218,7 @@ export interface OverrideInput {
 }
 
 /** Files Oxlint skips, with why: an ignore turns off every rule there, locked ones included. */
-export interface ReasonedIgnore {
+export interface ReasonedIgnore extends TemporaryException {
   readonly files: readonly string[];
   readonly reason: string;
 }
@@ -216,6 +226,7 @@ export interface ReasonedIgnore {
 export interface ReasonedOverride extends OxlintOverride {
   readonly [overrideReason]: string;
   readonly [boundaryPolicySymbol]?: AttachedBoundaryPolicy;
+  readonly [temporaryException]?: TemporaryException;
 }
 
 /** One folder of a monorepo, keyed by its path in `packages`. Inherits the root's `style` and `schema`. */
@@ -238,7 +249,7 @@ export interface CodingKitPaths {
   readonly dom?: readonly string[];
 }
 
-export interface CodingKitExceptionRecord {
+export interface CodingKitExceptionRecord extends TemporaryException {
   readonly files: readonly string[];
   readonly rules: readonly string[];
   readonly reason: string;
