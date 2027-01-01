@@ -19,6 +19,9 @@ Then only the lines whose left side matches the diff. Each came from something t
 | A query | It is limited to one customer | |
 | A refusal, error or count rule | Walk the screen through zero results, the toast, reload and recovery. Can someone retry and see the right count? | |
 | A content filter or parser | Run the same representative real inputs on the default branch and this diff. Compare side by side for good inputs newly rejected and bad inputs newly accepted. Keep private examples local. | |
+| A feature that is new or unproven | With its flag off nothing starts: the worker, the handler or the job reads it, and not only the UI | |
+| What a person or an agent can do | The UI, the SDK, the CLI and `/mcp` call one typed contract, and it runs without a screen: `--json`, or a fixture scene | |
+| A claim that something is faster, or no slower | The pull request shows a verdict from base and head run in alternating pairs (`strobe` with `--require-verdict` or `--noworse`). One run of each, or `unclear`, proves nothing | |
 | An alert or retry clock | Step through repeated retries past the alert deadline. Prove the alert fires even if each retry updates its timestamp. | |
 
 ## Report
@@ -28,6 +31,7 @@ Then only the lines whose left side matches the diff. Each came from something t
 - **Severity:** *important* can lead to the worst failure, lose data or break a caller. Style and names are a *nit*: five at most, because each one costs a commit and another look.
 - **The same problem in many places** is one finding that lists them all, so every place gets the fix.
 - **One round:** the first review holds every finding. A second look reads the fixes, and not the whole change again.
+- **A third round is the finding:** when the change still grows, or shows the same kind of edge case again, ask for a simpler approach or a fix in the code that owns the problem. Ask for no more patches.
 
 ## Leave out
 
