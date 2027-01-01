@@ -1,4 +1,6 @@
-# flags: LegacyKeyValueFormat
+# clean: utc-timezone
+# An empty TZ is UTC, and the build says which zone this one is.
 FROM registry.example.com/base:1.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-ENV MODE production
+ARG TZ
+ENV TZ=$TZ
 USER 65532:65532

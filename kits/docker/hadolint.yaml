@@ -203,7 +203,7 @@ rules:
     why: "scratch and context are reserved: a stage with either name is unreachable by that name; it owns BuildKit's ReservedStageName."
   - rule: DL3064
     state: off
-    why: "BuildKit's SecretsUsedInArgOrEnv owns it: both report an ARG or ENV whose name reads as a secret, and BuildKit also passes names that carry public, file or version."
+    why: "The kit's secret-arg-env owns it: both report an ARG or ENV whose name reads as a secret, and the kit also passes names that carry public, file or version."
   - rule: DL3065
     state: off
     why: "--platform=$TARGETPLATFORM repeats the default: redundant text, not a bug."

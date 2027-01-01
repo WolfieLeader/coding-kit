@@ -13,8 +13,7 @@
 // the Dockerfile a Compose service builds is read too. It prints each finding as
 // `file:line: rule: message`, exits 1 when it finds any and 2 on a usage error:
 //   pinned-image               Every image a Dockerfile pulls (FROM, COPY --from, RUN --mount
-//                              from= and the # syntax= line) names a tag other than latest and a
-//                              digest.
+//                              from= and the # syntax= line) names a tag and a digest.
 //   final-user                 Every deployed stage runs as USER <uid>[:<gid>], uid a number
 //                              other than 0, set in it or in a stage it builds on. The deployed
 //                              stages are the last, each --target, and the build.target of each
@@ -24,11 +23,13 @@
 //   dockerignore               Every build reads an ignore file that excludes .git and .env:
 //                              <Dockerfile>.dockerignore beside the Dockerfile, or a .dockerignore
 //                              in its folder or one above up to the current folder (for a Compose
-//                              service, at the top of its build context).
+//                              service, at the top of its build context). A file that many builds
+//                              read is reported at the first.
 //   inline-suppression         No # check= comment or # hadolint pragma (ignore=, global ignore=,
 //                              stage ignore=, shell=) outside heredoc bodies.
 //   secret-arg-env             No ARG or ENV with a secret-like name (pass secrets via
-//                              RUN --mount=type=secret).
+//                              RUN --mount=type=secret). An ENV set to nothing and a true or false
+//                              hold no secret.
 //   compose-schema             `docker compose config` loads the file.
 //   compose-privileged         No privileged service or hook, or cap_add granting ALL or
 //                              host-escape capabilities (SYS_ADMIN, SYS_MODULE, SYS_PTRACE,
@@ -97,7 +98,7 @@ const COMPOSE_NAME_RE = /^(?:docker-)?compose(?:[.-][\w.-]+)?\.ya?ml$/;
 const DEFAULT_FILES = ["Dockerfile", "compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"];
 // distribution/reference's grammar: an optional domain, lowercase path components, a tag and a digest.
 const PINNED_RE =
-  /^(?:(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*|\[[0-9A-Fa-f:]+\])(?::\d+)?\/)?[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:\/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*:(\w[\w.-]{0,127})@(?:sha256:[a-f0-9]{64}|sha384:[a-f0-9]{96}|sha512:[a-f0-9]{128})$/;
+  /^(?:(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*|\[[0-9A-Fa-f:]+\])(?::\d+)?\/)?[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:\/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*:\w[\w.-]{0,127}@(?:sha256:[a-f0-9]{64}|sha384:[a-f0-9]{96}|sha512:[a-f0-9]{128})$/;
 const DIRECTIVE_RE = /^#\s*([A-Za-z]+)\s*=(.*)$/;
 // hadolint's own pragmas (Pragma.hs): a comment that only names hadolint is prose.
 const INLINE_SUPPRESSION_RE = /^\s*#\s*(?:check\s*=|hadolint\s+(?:(?:global|stage)\s+)?(?:ignore|shell)\s*=)/i;
@@ -112,7 +113,7 @@ const HEREDOC_RE = /^\d*<<(-?)([^<-][^<]*)$/;
 const NAME_RE = /^[A-Za-z_]\w*/;
 const KEY_RE = /^(\s*)["']?([^"'\s:#]+)["']?:(?:\s|$)/;
 const PRIVILEGED_CAP_RE = /^(?:CAP_)?(?:ALL|BPF|DAC_(?:OVERRIDE|READ_SEARCH)|SYS_(?:ADMIN|MODULE|PTRACE|RAWIO))$/i;
-const DATABASE_PORTS = [3306, 4222, 5432, 6379, 9092, 9200, 11211, 27017];
+const DATABASE_PORTS = [1433, 1521, 2379, 3306, 4222, 5432, 5672, 5984, 6379, 9042, 9092, 9200, 11211, 27017];
 // A variable of a Compose file, also with one more in its default.
 const VARIABLE_RE = /\$\{(?:[^{}]|\$\{[^{}]*\})*\}/g;
 const UNCONFINED_RE = /^(?:(?:seccomp|apparmor)[:=]unconfined|label[:=]disable|systempaths[:=]unconfined)$/;
@@ -141,8 +142,7 @@ function finding(file: string, line: number, rule: Rule, what: string): Finding 
 }
 
 function pinned(ref: string): boolean {
-  const m = PINNED_RE.exec(ref);
-  return m !== null && m[1] !== "latest";
+  return PINNED_RE.test(ref);
 }
 
 // --- Dockerfiles ---
@@ -617,7 +617,8 @@ function deployedFindings(df: Dockerfile, targets: readonly string[]): Finding[]
       cmd.kind === "env" ? cmd.pairs.findLast(([key]) => expand(key, vars(), df.escape) === "TZ")?.[1] : undefined,
     );
     const zone = tz && expand(tz.found, tz.vars, df.escape).trim();
-    if (tz && zone !== undefined && !UTC_ZONES.has(zone.replace(/^:/, "").toUpperCase())) {
+    // An empty TZ is UTC. That of a build argument with no default is not known.
+    if (tz && zone && !UTC_ZONES.has(zone.replace(/^:/, "").toUpperCase())) {
       out.push(finding(df.file, tz.line, "utc-timezone", `${what} sets ENV TZ=${zone}`));
     }
   }
@@ -630,21 +631,29 @@ function isSecretKey(key: string): boolean {
 
 function secretFindings(df: Dockerfile): Finding[] {
   const out: Finding[] = [];
-  const check = (kind: string, raw: string, line: number, vars: ReadonlyMap<string, string>): void => {
+  const check = (
+    kind: string,
+    [raw, value]: readonly [string, string | undefined],
+    line: number,
+    vars: ReadonlyMap<string, string>,
+  ): void => {
     const key = expand(raw, vars, df.escape);
-    if (isSecretKey(key)) {
+    // The value of an ARG with no default comes from outside, and so does an ENV's that holds a variable.
+    const literal = value?.replace(/^(["'])(.*)\1$/, "$2") ?? "?";
+    const isHarmless = /^(?:true|false)$/i.test(literal) || (kind === "ENV" && literal === "");
+    if (isSecretKey(key) && !isHarmless) {
       out.push(finding(df.file, line, "secret-arg-env", `${kind} ${key}`));
     }
   };
   for (const { line, key } of df.globalArgs) {
-    check("ARG", key, line, df.globals);
+    check("ARG", [key, undefined], line, df.globals);
   }
   df.stages.forEach((stage, i) => {
     stage.commands.forEach((cmd, n) => {
       if (cmd.kind === "arg" || cmd.kind === "env") {
         const vars = env(df, i, n);
-        for (const [key] of cmd.pairs) {
-          check(cmd.kind.toUpperCase(), key, cmd.line, vars);
+        for (const entry of cmd.pairs) {
+          check(cmd.kind.toUpperCase(), entry, cmd.line, vars);
         }
       }
     });
@@ -748,6 +757,17 @@ function displayPath(top: string, path: string): string {
   return isInside(top, path) ? relative(top, path) || basename(path) : path;
 }
 
+// What is fixed once is reported once: the ignore file, or the folder that has none.
+const reportedIgnores = new Set<string>();
+
+function once(place: string, found: Finding): Finding[] {
+  if (reportedIgnores.has(place)) {
+    return [];
+  }
+  reportedIgnores.add(place);
+  return [found];
+}
+
 // ignoreFileFindings reports a Dockerfile with no <Dockerfile>.dockerignore beside it and no
 // .dockerignore in its folder or one above (bounded at the current working directory), or one
 // that does not exclude .git and .env.
@@ -771,11 +791,14 @@ function ignoreFileFindings(file: string): Finding[] {
     }
   }
   if (found === undefined) {
-    return [finding(file, 1, "dockerignore", "no .dockerignore for its build")];
+    return once(resolve(dirname(file)), finding(file, 1, "dockerignore", "no .dockerignore for its build"));
   }
   const missing = missingDockerignoreEntries(found);
   if (missing.length > 0) {
-    return [finding(file, 1, "dockerignore", `${displayPath(top, found)} does not exclude ${missing.join(" and ")}`)];
+    return once(
+      found,
+      finding(file, 1, "dockerignore", `${displayPath(top, found)} does not exclude ${missing.join(" and ")}`),
+    );
   }
   return [];
 }
@@ -1011,13 +1034,19 @@ function checkCompose(file: string): { findings: Finding[]; builds: Map<string, 
         : undefined;
     if (ignoreFile === undefined) {
       findings.push(
-        at("build", "dockerignore", `no .dockerignore in its build context ${relative(top, context) || "."}`),
+        ...once(
+          resolve(context),
+          at("build", "dockerignore", `no .dockerignore in its build context ${relative(top, context) || "."}`),
+        ),
       );
     } else {
       const missing = missingDockerignoreEntries(ignoreFile);
       if (missing.length > 0) {
         findings.push(
-          at("build", "dockerignore", `${displayPath(top, ignoreFile)} does not exclude ${missing.join(" and ")}`),
+          ...once(
+            resolve(ignoreFile),
+            at("build", "dockerignore", `${displayPath(top, ignoreFile)} does not exclude ${missing.join(" and ")}`),
+          ),
         );
       }
     }

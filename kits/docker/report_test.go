@@ -71,14 +71,13 @@ func TestCheckDockerReport(t *testing.T) {
 			},
 		},
 		{
-			"images: a tag other than latest and a digest",
+			"images: a tag and a digest",
 			map[string]string{"Dockerfile": refs.String(), ".dockerignore": "*\n"},
 			nil,
 			1,
 			[]string{
 				"Dockerfile:4: pinned-image: golang:1.27.5" + pinMessage,
 				"Dockerfile:5: pinned-image: golang" + sum + pinMessage,
-				"Dockerfile:6: pinned-image: golang:latest" + sum + pinMessage,
 				"Dockerfile:7: pinned-image: golang:1.27.5@sha256:0123" + pinMessage,
 				"Dockerfile:8: pinned-image: localhost:5000/app" + sum + pinMessage,
 				"Dockerfile:9: pinned-image: registry.example.com:443/app:v2" + pinMessage,
@@ -174,6 +173,20 @@ func TestCheckDockerReport(t *testing.T) {
 				"Dockerfile:14: secret-arg-env: ENV URL_SIGNING_SECRET" + secretMsg,
 				"Dockerfile:15: secret-arg-env: ENV API_TOKEN" + secretMsg,
 				"Dockerfile:16: secret-arg-env: ARG DB_TOKEN" + secretMsg,
+			},
+		},
+		{
+			"secret arg/env: an empty default and a switch hold no secret, and a value from outside can",
+			map[string]string{
+				"Dockerfile":    "FROM scratch\nARG DB_PASSWORD= API_TOKEN=\"\" USE_AUTH=true\nENV ADMIN_PASSWORD='' METRICS_AUTH=\"\" USE_AUTH_PLUGIN=True\nENV DB_PASSWORD=$DB_PASSWORD\nUSER 65532\n",
+				".dockerignore": "*\n",
+			},
+			nil,
+			1,
+			[]string{
+				"Dockerfile:2: secret-arg-env: ARG API_TOKEN" + secretMsg,
+				"Dockerfile:2: secret-arg-env: ARG DB_PASSWORD" + secretMsg,
+				"Dockerfile:4: secret-arg-env: ENV DB_PASSWORD" + secretMsg,
 			},
 		},
 		{
@@ -397,6 +410,22 @@ func TestCheckDockerReport(t *testing.T) {
 			},
 		},
 		{
+			"ignore file: one that many builds read is reported once",
+			map[string]string{
+				"compose.yaml":     "services:\n  api:\n    build: .\n  job:\n    build: .\n  web:\n    build: ./web\n",
+				"Dockerfile":       "FROM scratch\nUSER 1\n",
+				".dockerignore":    "node_modules\n",
+				"web/Dockerfile":   "FROM scratch\nUSER 1\n",
+				"other.Dockerfile": "FROM scratch\nUSER 1\n",
+			},
+			[]string{"compose.yaml", "Dockerfile", "other.Dockerfile"},
+			1,
+			[]string{
+				"compose.yaml:3: dockerignore: service api: .dockerignore does not exclude .git and .env" + ignored,
+				"compose.yaml:7: dockerignore: service web: no .dockerignore in its build context web" + ignored,
+			},
+		},
+		{
 			"compose: an include the repository does not have",
 			map[string]string{"compose.yaml": "include:\n  - deploy/missing.yml\nservices:\n  app:\n    image: " + base + "\n"},
 			nil,
@@ -521,8 +550,8 @@ var dockerCases = []struct {
 	want    []string
 	err     string
 }{
-	{"no setting", map[string]string{"Dockerfile": "FROM scratch AS Build\nENV MODE production\n"}, false, []string{"LegacyKeyValueFormat", "StageNameCasing"}, ""},
-	{"setting skips the off check", map[string]string{"Dockerfile": "FROM scratch AS Build\nENV MODE production\n"}, true, []string{"LegacyKeyValueFormat"}, ""},
+	{"no setting", map[string]string{"Dockerfile": "FROM scratch AS Build\nWORKDIR app\n"}, false, []string{"StageNameCasing", "WorkdirRelativePath"}, ""},
+	{"setting skips the off check", map[string]string{"Dockerfile": "FROM scratch AS Build\nWORKDIR app\n"}, true, []string{"WorkdirRelativePath"}, ""},
 	{"wildcard copy of ignored files", map[string]string{"Dockerfile": "FROM scratch\nCOPY *.env /app/\n", ".dockerignore": "*.env\n", "a.env": ""}, true, []string{"CopyIgnoredFile"}, ""},
 	{"misspelled variable", map[string]string{"Dockerfile": "FROM scratch\nENV PATH=/app/bin:$PATHH\n"}, true, []string{"UndefinedVar"}, ""},
 	{"blank base name", map[string]string{"Dockerfile": "ARG IMAGE\nFROM ${IMAGE}\n"}, true, nil, "base name (${IMAGE}) should not be blank"},

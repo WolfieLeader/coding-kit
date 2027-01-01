@@ -1,9 +1,11 @@
 # Rules the kit turns off: unpinned apt and apk packages (DL3008, DL3018), recommended packages
 # (DL3015), apt lists (DL3009), consecutive RUN steps (DL3059), cd (DL3003), a named user and
-# root in a build stage (DL3066, DL3002), and single-quoted dollars (SC2016).
+# root in a build stage (DL3066, DL3002), single-quoted dollars (SC2016), and ENV with a space
+# (LegacyKeyValueFormat).
 FROM registry.example.com/base:1.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef AS tools
 RUN apt-get update && apt-get install -y curl
 RUN apk add curl
+ENV MODE production
 RUN cd /tmp && echo 'export PATH=$PATH:/opt/bin' >> /etc/profile
 USER builder
 RUN echo built

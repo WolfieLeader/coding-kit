@@ -13,7 +13,7 @@ Copy [.hadolint.yaml](.hadolint.yaml) to the top of your repository and [scripts
 hadolint --config .hadolint.yaml Dockerfile
 
 # 2. BuildKit's checks, less those the kit turns off, without running a build step
-docker buildx build --check --build-arg BUILDKIT_DOCKERFILE_CHECK=skip=ConsistentInstructionCasing,DuplicateStageName,ExposeProtoCasing,FromAsCasing,InvalidBaseImagePlatform,InvalidDefaultArgInFrom,InvalidDefinitionDescription,JSONArgsRecommended,MaintainerDeprecated,MultipleInstructionsDisallowed,RedundantTargetPlatform,ReservedStageName,StageNameCasing .
+docker buildx build --check --build-arg BUILDKIT_DOCKERFILE_CHECK=skip=ConsistentInstructionCasing,DuplicateStageName,ExposeProtoCasing,FromAsCasing,InvalidBaseImagePlatform,InvalidDefaultArgInFrom,InvalidDefinitionDescription,JSONArgsRecommended,LegacyKeyValueFormat,MaintainerDeprecated,MultipleInstructionsDisallowed,RedundantTargetPlatform,ReservedStageName,SecretsUsedInArgOrEnv,StageNameCasing .
 
 # 3. The kit's own checks (Node 26+; Compose files through docker compose config)
 node scripts/check-docker.ts Dockerfile compose.yaml
@@ -41,7 +41,9 @@ node scripts/check-docker.ts --vulnerabilities <image> <osv.json
 | Bun service compiled by `bun compile` | [templates/bun.Dockerfile](templates/bun.Dockerfile) | [templates/bun.Dockerfile.dockerignore](templates/bun.Dockerfile.dockerignore) | `gcr.io/distroless/cc-debian13:nonroot` (`libgcc_s` for native add-ons) |
 | Python service with uv | [templates/python.Dockerfile](templates/python.Dockerfile) | [templates/python.Dockerfile.dockerignore](templates/python.Dockerfile.dockerignore) | `gcr.io/distroless/cc-debian13:nonroot` (the Python that uv installs needs glibc) |
 
-Copy the Dockerfile next to `go.mod`, `package.json` or `pyproject.toml` as `Dockerfile` and the ignore file as `.dockerignore`, then set the Go package path, the Node or Bun entry point or the Python module. [kits/github-actions/templates/image.yml](../github-actions/templates/image.yml) builds the image in CI, runs step 4 on it, starts it read-only to check that it comes up, fuzzes its OpenAPI operations, and on `main` pushes and signs it.
+Copy the Dockerfile next to `go.mod`, `package.json` or `pyproject.toml` as `Dockerfile` and the ignore file as `.dockerignore`, then set the Go package path, the Node or Bun entry point or the Python module. [kits/github-actions/templates/image.yml](../github-actions/templates/image.yml) builds the image in CI, runs step 4 on it, starts it read-only to check that it comes up, fuzzes its OpenAPI operations, and on `main` pushes and signs it. It also stops the image as a deploy does.
+
+**Handle `SIGTERM` in the program.** It runs as process 1, and Linux drops a signal that process 1 has no handler for. Without one, each deploy and each node drain waits for the grace period, then kills the program with its open requests. So on `SIGTERM` stop taking requests, finish the open ones and exit.
 
 ## Decided rules
 
@@ -50,14 +52,14 @@ Every rule across all four sources is decided with a factual reason and verified
 | Part | What it covers | Decided in |
 | --- | --- | --- |
 | `hadolint` v2.19.0 | Dockerfile instructions and embedded `RUN` shell scripts via ShellCheck 0.12.0 | [hadolint.yaml](hadolint.yaml) (75 rules), [shellcheck.yaml](shellcheck.yaml) (515 codes) |
-| BuildKit v0.35.2 checks | Dockerfile frontend static checks (`SecretsUsedInArgOrEnv`, `UndefinedArgInFrom`, etc.) | [buildkit.yaml](buildkit.yaml) (22 checks) |
+| BuildKit v0.35.2 checks | Dockerfile frontend static checks (`UndefinedVar`, `UndefinedArgInFrom`, etc.) | [buildkit.yaml](buildkit.yaml) (22 checks) |
 | Kit checks | Pinning, non-root deployed stages, UTC, `.dockerignore`, inline suppressions, `ARG`/`ENV` secrets, and Compose security, run by [scripts/check-docker.ts](scripts/check-docker.ts) | [checks.yaml](checks.yaml) (14 checks) |
 
 The kit's own checks. [RULES.md](RULES.md) shows bad and good code for each, and where other tools explain theirs:
 
 | Check | Fails on |
 | --- | --- |
-| [`pinned-image`](RULES.md#pinned-image) | a `FROM`, `COPY --from`, `RUN --mount=from=`, or `# syntax=` image without both a tag and a `@sha256:` digest, or using `latest` |
+| [`pinned-image`](RULES.md#pinned-image) | a `FROM`, `COPY --from`, `RUN --mount=from=`, or `# syntax=` image without both a tag and a `@sha256:` digest |
 | [`final-user`](RULES.md#final-user) | a deployed stage that ends with no `USER` or with a non-numeric / root (`0`) user, or a Compose service that builds one and sets a root `user:` over it |
 | [`utc-timezone`](RULES.md#utc-timezone) | a deployed stage that sets `ENV TZ` to a timezone other than UTC |
 | [`dockerignore`](RULES.md#dockerignore) | a build with no `.dockerignore` or `<Dockerfile>.dockerignore`, or one that does not exclude `.git` and `.env` |
