@@ -813,7 +813,7 @@ const OTHER_CLUSTER = [
 ].join("|");
 const OTHER_CLUSTER_ACTION_RE = /^["']?(?:azure\/(?:aks|k8s)-set-context|google-github-actions\/get-gke-credentials)@/i;
 const OTHER_CLUSTER_FLAG_RE = new RegExp(
-  String.raw`(?:--kube-?config|--kube-context|\bKUBECONFIG)[\s=]+["']?(?!\$(?!\{\{)|[^\s"']*(?<![a-z])${LOCAL_CLUSTER})\S`,
+  String.raw`(?:--kube-?config|--kube-context|\bKUBECONFIG)(?:=|\s+)["']?(?!\$(?!\{\{)|[^\s"']*(?<![a-z])${LOCAL_CLUSTER})\S`,
 );
 const CLUSTER_SECRET_RE = /\bsecrets\.\w*KUBE|\bKUBE\w*["']?\s*[:=].*\bsecrets\b/i;
 const CLOUD_LOGIN_RE = /^["']?(?:aws-actions\/configure-aws-credentials|azure\/login|google-github-actions\/auth)@/i;

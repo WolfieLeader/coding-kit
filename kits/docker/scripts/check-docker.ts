@@ -642,7 +642,7 @@ function secretFindings(df: Dockerfile): Finding[] {
     const key = expand(raw, vars, df.escape);
     // What an ENV says is its value. An ARG only says its default: a build can give it a real token.
     const literal = value?.replace(/^(["'])(.*)\1$/, "$2") ?? "?";
-    const isHarmless = kind === "ENV" && /^(?:true|false|)$/i.test(literal);
+    const isHarmless = kind === "ENV" && /^(?:true|false)?$/i.test(literal);
     if (isSecretKey(key) && !isHarmless) {
       out.push(finding(df.file, line, "secret-arg-env", `${kind} ${key}`));
     }

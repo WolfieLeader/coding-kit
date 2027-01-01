@@ -1336,6 +1336,26 @@ function cloudSQL(add: Add, file: string, what: string, body: Body): void {
   }
 }
 
+// azureDatabase reports a firewall rule of a database on Azure that lets in half of the internet or more, like the /1
+// of PUBLIC_SOURCE_RE. Azure reads 0.0.0.0 as every service on Azure, also of other customers
+// (https://learn.microsoft.com/azure/azure-sql/database/firewall-configure#connections-from-inside-azure). Its Redis,
+// whose setting is start_ip, doesn't.
+function azureDatabase(add: Add, file: string, what: string, { line, body }: Block, dir: Dir): void {
+  const [from = "", to = ""] = ["start_ip", "end_ip"].map(
+    (name) => setting(body, `${name}_address`) || setting(body, name),
+  );
+  const isAzure = setting(body, "start_ip_address") === "0.0.0.0" && to === "0.0.0.0";
+  if (isAzure || addressNumber(to) - addressNumber(from) + 1 >= 2 ** 31) {
+    // The server can stand in a file that comes later.
+    dir.opened.push({
+      targets: ["server_id", "server_name", "redis_cache_name"].map((name) => resourceRef(body, name)),
+      policy: "",
+      report: () =>
+        openDatabase(add, file, line, what, isAzure ? "every service on Azure, also of other customers," : undefined),
+    });
+  }
+}
+
 // exposure runs the checks of what a resource or a data source lets in.
 function exposure(add: Add, file: string, block: Block, dir: Dir): void {
   const [type = "", name = ""] = block.labels;
@@ -1399,29 +1419,7 @@ function exposure(add: Add, file: string, block: Block, dir: Dir): void {
       if (AZURE_CREDENTIALS.includes(type)) {
         azureTrust(add, file, what, block);
       } else if (AZURE_DATABASE_RE.test(type)) {
-        const [from = "", to = ""] = ["start_ip", "end_ip"].map(
-          (name) => setting(body, `${name}_address`) || setting(body, name),
-        );
-        // Azure reads 0.0.0.0 as every service on Azure, also of other customers
-        // (https://learn.microsoft.com/azure/azure-sql/database/firewall-configure#connections-from-inside-azure).
-        // Its Redis, whose setting is start_ip, doesn't.
-        const isAzure = setting(body, "start_ip_address") === "0.0.0.0" && to === "0.0.0.0";
-        // Half of the internet, like the /1 of PUBLIC_SOURCE_RE.
-        if (isAzure || addressNumber(to) - addressNumber(from) + 1 >= 2 ** 31) {
-          // The server can stand in a file that comes later.
-          dir.opened.push({
-            targets: ["server_id", "server_name", "redis_cache_name"].map((name) => resourceRef(body, name)),
-            policy: "",
-            report: () =>
-              openDatabase(
-                add,
-                file,
-                block.line,
-                what,
-                isAzure ? "every service on Azure, also of other customers," : undefined,
-              ),
-          });
-        }
+        azureDatabase(add, file, what, block, dir);
       }
   }
 }
