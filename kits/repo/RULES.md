@@ -289,5 +289,5 @@ A copied config drifts. Somebody turns a check off in the copy, and at the next 
 
 ## Other checks
 
-- [`code-shape.ts`](verify/code-shape.ts) warns about a file of more than 800 lines, and fails above 1,500. A repository that has longer ones writes them down once with `node scripts/code-shape.ts --update-exceptions`, and their limits only go down.
+- [`code-shape.ts`](verify/code-shape.ts) warns about a file of more than 800 lines, and fails above 1,500, without the lines that Rust builds only for tests (`#[cfg(test)]`). It warns about a folder of more than 40 source files, and fails above 60. It also warns about `order.rs` beside two or more `order_*.rs`, which want a folder `order/`; not in Go, where a folder is a package. A repository that is over a limit writes that down once with `node scripts/code-shape.ts --update-exceptions --allow-raise`, in `scripts/file-size-exceptions.txt` and `scripts/folder-shape-exceptions.txt`. Without `--allow-raise`, the numbers only go down.
 - [`betterleaks.toml`](betterleaks.toml) finds secrets, and says beside each rule what it finds and where it stays silent.
