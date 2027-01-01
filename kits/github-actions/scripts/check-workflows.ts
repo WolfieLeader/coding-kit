@@ -942,7 +942,11 @@ async function filterZizmor(): Promise<void> {
     const list: unknown[] = Array.isArray(locations) ? locations : [];
     const primary = list.find((l) => at(l, "symbolic", "kind") === "Primary") ?? list[0];
     const named = at(primary, "concrete", "feature");
-    if (audit === "self-repository" && typeof named === "string" && /^\.\/\.github\/workflows\//.test(named)) {
+    if (
+      audit === "self-repository" &&
+      typeof named === "string" &&
+      /^\.\/\.github\/workflows\/[^/]+\.ya?ml$/.test(named)
+    ) {
       continue;
     }
     const file = at(primary, "symbolic", "key", "Local", "verbatim_path");
