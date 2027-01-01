@@ -1,0 +1,14 @@
+false	bitwarden/android/app/src/main/kotlin/com/x8bit/bitwarden/data/platform/datasource/disk/legacy/LegacySecureStorageImpl.kt:149:41	Turns a key into the name of a setting
+false	bitwarden/android/app/src/main/kotlin/com/x8bit/bitwarden/data/platform/datasource/disk/legacy/LegacySecureStorageImpl.kt:290:29	Reads and writes what older versions stored with this padding, on the phone itself
+false	bitwarden/android/app/src/main/kotlin/com/x8bit/bitwarden/data/platform/datasource/disk/legacy/LegacySecureStorageImpl.kt:296:29	Reads and writes what older versions stored with this padding, on the phone itself
+false	bitwarden/android/network/src/main/kotlin/com/bitwarden/network/service/HaveIBeenPwnedServiceImpl.kt:15:14	Looks a password up in a public list, which keeps SHA-1 hashes
+false	expo/expo/packages/expo-asset/android/src/main/java/expo/modules/asset/AssetModule.kt:50:28	Turns an address into the name of a cached file
+false	expo/expo/packages/expo-asset/android/src/main/java/expo/modules/asset/FileUtils.kt:9:32	Compares a cached file with the checksum of its build
+false	expo/expo/packages/expo-file-system/android/src/main/java/expo/modules/filesystem/FileSystemFile.kt:192:30	The caller chooses the hash of a file, and some servers still give this one
+false	expo/expo/packages/expo-file-system/android/src/main/java/expo/modules/filesystem/FileSystemFile.kt:193:32	The caller chooses the hash of a file, and some servers still give this one
+false	expo/expo/packages/expo-file-system/android/src/main/java/expo/modules/filesystem/legacy/FileSystemLegacyModule.kt:1008:32	The checksum of a file, for a caller that asks for it
+false	expo/expo/packages/expo-modules-autolinking/android/expo-gradle-plugin/expo-autolinking-plugin-shared/src/main/kotlin/expo/modules/plugin/ExpoGradleExtension.kt:39:30	Tells whether a configuration changed between two builds
+false	expo/expo/packages/expo-modules-core/android/src/main/java/expo/modules/kotlin/uuidv5/Uuidv5.kt:8:28	The standard of a version 5 UUID prescribes SHA-1
+false	mobile-dev-inc/Maestro/maestro-cli/src/main/java/maestro/cli/util/Unpacker.kt:117:25	Compares an unpacked file with the one in the program
+false	mobile-dev-inc/Maestro/maestro-cli/src/main/java/maestro/cli/util/Unpacker.kt:117:58	Compares an unpacked file with the one in the program
+false	tolgee/tolgee-platform/backend/data/src/main/kotlin/io/tolgee/component/machineTranslation/providers/BaiduApiService.kt:111:49	The provider's protocol prescribes MD5

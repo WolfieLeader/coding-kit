@@ -1,0 +1,4 @@
+real	expo/expo/packages/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt:127:25	A left-to-right mark in a text, which nobody sees; \u200E shows it
+real	lysine-dev/okhttp/okhttp/src/jvmTest/kotlin/okhttp3/HttpUrlTest.kt:499:25	A comment holds a soft hyphen that nobody sees, and the line below writes \u00ad
+real	lysine-dev/okhttp/okhttp/src/jvmTest/kotlin/okhttp3/internal/tls/HostnameVerifierTest.kt:173:26	A comment with a garbled name holds a soft hyphen
+real	lysine-dev/okhttp/okhttp/src/jvmTest/kotlin/okhttp3/internal/tls/HostnameVerifierTest.kt:392:30	A comment with a garbled name holds a soft hyphen

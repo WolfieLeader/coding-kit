@@ -11,7 +11,8 @@ internal static class HttpHelpers
     public static bool IsHttpHandlerMethod(IMethodSymbol method, KnownTypes known)
     {
         var type = method.ContainingType;
-        if (known.Controller.Matches(type) || known.ApiControllerAttribute.MatchesAnyAttribute(type) || HasHandlerTypeName(type.Name))
+        if (known.Controller.Matches(type) || known.ApiControllerAttribute.MatchesAnyAttribute(type) ||
+            (HasHandlerTypeName(type.Name) && !known.HttpMessageHandler.Matches(type)))
         {
             return true;
         }
@@ -284,7 +285,7 @@ internal static class HttpHelpers
     /// A number, a date, a bool, an enum or a Guid: whatever the request sends, it has no dot segment, quote or scheme in
     /// it. It can still be a host, because <c>http://2130706433/</c> is 127.0.0.1, so <see cref="UrlHost"/> looks at that.
     /// </summary>
-    private static bool HoldsNoText(ITypeSymbol? type, KnownTypes known)
+    public static bool HoldsNoText(ITypeSymbol? type, KnownTypes known)
     {
         type = WithoutNullable(type);
         return type is { TypeKind: TypeKind.Enum } ||
@@ -296,11 +297,10 @@ internal static class HttpHelpers
                IsGuidOrBool(type, known);
     }
 
-    private static bool IsGuidOrBool(ITypeSymbol? type, KnownTypes known)
-    {
-        type = WithoutNullable(type);
-        return type?.SpecialType == SpecialType.System_Boolean || known.Guid.IsExactly(type);
-    }
+    private static bool IsGuidOrBool(ITypeSymbol? type, KnownTypes known) =>
+        IsBool(type) || known.Guid.IsExactly(WithoutNullable(type));
+
+    public static bool IsBool(ITypeSymbol? type) => WithoutNullable(type)?.SpecialType == SpecialType.System_Boolean;
 
     private static ITypeSymbol? WithoutNullable(ITypeSymbol? type) =>
         type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable ? nullable.TypeArguments[0] : type;

@@ -177,7 +177,7 @@ func TestArchitectureTemplateIsLintClean(t *testing.T) {
 		t.Fatalf("resolve the configuration: %v", err)
 	}
 
-	if said := golangciLint(t, writeLayered(t, nil), "run", "--config", config, "."); len(said) > 0 && !strings.HasPrefix(string(said), "0 issues") {
+	if said := golangciLint(t, writeLayered(t, nil), "run", "--allow-parallel-runners", "--config", config, "."); len(said) > 0 && !strings.HasPrefix(string(said), "0 issues") {
 		t.Errorf("golangci-lint reports the template:\n%s", said)
 	}
 }

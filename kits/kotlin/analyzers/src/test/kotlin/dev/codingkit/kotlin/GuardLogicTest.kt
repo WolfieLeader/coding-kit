@@ -36,13 +36,13 @@ class GuardLogicTest {
             "redirect-target",
             "exit on ||" to redirect("if (next !in ALLOWED || !valid) return; $go"),
             "require of &&" to redirect("require(next in ALLOWED && valid); $go"),
-            "both halves of || are safe" to redirect("""require(next in ALLOWED || (next.startsWith("/") && !next.startsWith("//"))); $go"""),
+            "both halves of || are safe" to redirect("""require(next in ALLOWED || (next.startsWith("/") && !next.startsWith("//") && next.none { it == '\\' || it.isISOControl() })); $go"""),
             "negated && of safe halves" to redirect("if (!(next in ALLOWED && valid)) return; $go"),
-            "two exits" to redirect("""if (!next.startsWith("/")) return; if (next.startsWith("//")) return; $go"""),
+            "two exits" to redirect("""if (!next.startsWith("/")) return; if (next.startsWith("//") || next.any { it == '\\' || it.isISOControl() }) return; $go"""),
             "allowed or relative, then no double slash" to
-                redirect("""if (next !in ALLOWED && !next.startsWith("/")) return; if (next.startsWith("//")) return; $go"""),
+                redirect("""if (next !in ALLOWED && !next.startsWith("/")) return; if (next.startsWith("//") || next.any { it == '\\' || it.isISOControl() }) return; $go"""),
             "no host" to redirect("""if (URI(next).host != null || !next.startsWith("/")) return; $go"""),
-            "safe call compared with true" to redirect("""if (next?.startsWith("/") == true && next.startsWith("//") != true) $go"""),
+            "safe call compared with true" to redirect("""if (next?.startsWith("/") == true && next.startsWith("//") != true && next.none { it == '\\' || it.isISOControl() }) $go"""),
             "null or allowed" to """
                 suspend fun handle(call: Any) {
                     val next = call.parameters["next"]
@@ -350,7 +350,7 @@ class GuardLogicTest {
             "unless null" to target("if (next != null) target = next"),
             "unless null, through a copy" to target("val raw = next\n if (raw != null) target = raw"),
             "inverted allowlist" to target("if (next !in ALLOWED) target = next!!"),
-            "inverted slashes" to target("""if (!next!!.startsWith("/") || next.startsWith("//")) target = next"""),
+            "inverted slashes" to target("""if (!next!!.startsWith("/") || next.startsWith("//") || next.any { it == '\\' || it.isISOControl() }) target = next"""),
             "unless empty" to target("""if (next != "") target = next!!"""),
             "with an else" to target("""if (next != null) { target = next } else { target = "/" }"""),
             "in the else" to target("""if (next == null) { target = "/" } else { target = next }"""),

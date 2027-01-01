@@ -1,0 +1,1 @@
+real	polarsource/polar/server/polar/transaction/service/payment.py:112:42	the handler queries the session whose flush just failed, and SQLAlchemy refuses that until a rollback

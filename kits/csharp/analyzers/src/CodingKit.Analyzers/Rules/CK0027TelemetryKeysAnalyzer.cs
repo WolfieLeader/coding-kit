@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using CodingKit.Analyzers.Diagnostics;
 using CodingKit.Analyzers.Helpers;
 using Microsoft.CodeAnalysis;
@@ -29,6 +31,8 @@ public sealed class CK0027TelemetryKeysAnalyzer : DiagnosticAnalyzer
     {
         foreach (var block in context.OperationBlocks)
         {
+            // Two metrics can share one `TagList`.
+            var reported = new HashSet<IOperation>();
             foreach (var op in block.DescendantsAndSelf())
             {
                 if (op is not IInvocationOperation inv)
@@ -56,35 +60,59 @@ public sealed class CK0027TelemetryKeysAnalyzer : DiagnosticAnalyzer
                 // 2. Metric instruments: Counter<T>.Add, Histogram<T>.Record, UpDownCounter<T>.Add.
                 if (IsMetricInstrumentMethod(inv.TargetMethod, known))
                 {
-                    CheckMetricTags(context, inv, known);
+                    CheckMetricTags(context, block, inv, known, reported);
                 }
             }
         }
     }
 
-    private static void CheckMetricTags(OperationBlockAnalysisContext context, IInvocationOperation inv, KnownTypes known)
+    private static void CheckMetricTags(
+        OperationBlockAnalysisContext context,
+        IOperation block,
+        IInvocationOperation inv,
+        KnownTypes known,
+        HashSet<IOperation> reported)
     {
         foreach (var arg in inv.Arguments)
         {
-            foreach (var node in arg.Value.DescendantsAndSelf())
+            foreach (var node in TagSources(block, arg.Value, known))
             {
-                if (node is IObjectCreationOperation creation &&
-                    known.KeyValuePair.IsExactly(creation.Type) &&
-                    creation.Arguments.Length >= 1)
+                var arguments = node switch
                 {
-                    var keyArg = OperationHelpers.GetArgument(creation.Arguments, "key", 0);
+                    IObjectCreationOperation creation when known.KeyValuePair.IsExactly(creation.Type) => creation.Arguments,
+                    IInvocationOperation { TargetMethod.Name: "Add" } add when known.TagList.IsExactly(add.TargetMethod.ContainingType) => add.Arguments,
+                    _ => [],
+                };
+                if (arguments.Length >= 1)
+                {
+                    var keyArg = OperationHelpers.GetArgument(arguments, "key", 0);
                     var key = OperationHelpers.GetConstantString(keyArg);
-                    if (key is not null && SensitiveNames.IsHighCardinalityMetricKey(key))
+                    if (key is not null && SensitiveNames.IsHighCardinalityMetricKey(key) && reported.Add(node))
                     {
                         context.ReportDiagnostic(Diagnostic.Create(
                             DiagnosticDescriptors.CK0027TelemetryKeys,
-                            creation.Syntax.GetLocation(),
+                            node.Syntax.GetLocation(),
                             key,
                             "high-cardinality IDs and personal data explode metric time series"));
                     }
                 }
             }
         }
+    }
+
+    /// <summary>The argument itself or, for a <c>TagList</c> in a local, all that the method puts in it.</summary>
+    private static IEnumerable<IOperation> TagSources(IOperation block, IOperation argument, KnownTypes known)
+    {
+        if (OperationHelpers.Unwrap(argument) is not ILocalReferenceOperation { Local: var tags } || !known.TagList.IsExactly(tags.Type))
+        {
+            return argument.DescendantsAndSelf();
+        }
+
+        return OperationHelpers.AssignmentsOf(OperationHelpers.BuildLocalAssignmentMap(block), tags)
+            .SelectMany(static value => value.DescendantsAndSelf())
+            .Concat(block.DescendantsAndSelf().Where(node =>
+                node is IInvocationOperation { Instance: ILocalReferenceOperation target } &&
+                SymbolEqualityComparer.Default.Equals(target.Local, tags)));
     }
 
     private static bool IsSpanTagMethod(IMethodSymbol method, KnownTypes known) =>

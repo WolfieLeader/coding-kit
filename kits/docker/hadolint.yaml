@@ -41,7 +41,7 @@ rules:
     why: "The kit's pinned-image check owns it: it asks for a tag and a digest, and DL3006 passes an image pinned by digest without a tag."
   - rule: DL3007
     state: off
-    why: "The kit's pinned-image check owns it and refuses the latest tag next to a digest too."
+    why: "The kit's pinned-image check owns it: it refuses the latest tag without a digest, and with one it passes, because the digest names the image."
   - rule: DL3008
     state: off
     why: "Debian's archive keeps one version of a package per suite (trixie main, measured 2026-12-15: 68200 entries, 5 repeated names), so a pinned apt version breaks the build once it is replaced; 26 of 36 surveyed configs turn it off."
@@ -203,7 +203,7 @@ rules:
     why: "scratch and context are reserved: a stage with either name is unreachable by that name; it owns BuildKit's ReservedStageName."
   - rule: DL3064
     state: off
-    why: "BuildKit's SecretsUsedInArgOrEnv owns it: both report an ARG or ENV whose name reads as a secret, and BuildKit also passes names that carry public, file or version."
+    why: "The kit's secret-arg-env owns it: both report an ARG or ENV whose name reads as a secret, and the kit also passes names that carry public, file or version."
   - rule: DL3065
     state: off
     why: "--platform=$TARGETPLATFORM repeats the default: redundant text, not a bug."

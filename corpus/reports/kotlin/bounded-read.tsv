@@ -1,0 +1,5 @@
+false	mobile-dev-inc/Maestro/maestro-cli/src/main/java/maestro/cli/mcp/viewer/McpViewerServer.kt:182:84	A viewer on this computer reads what its own page sends
+false	mobile-dev-inc/Maestro/maestro-cli/src/main/java/maestro/cli/mcp/viewer/McpViewerServer.kt:196:41	A viewer on this computer reads what its own page sends
+false	tolgee/tolgee-platform/backend/api/src/main/kotlin/io/tolgee/api/v2/controllers/dataImport/SingleStepImportController.kt:83:65	An upload, whose size Spring limits
+false	tolgee/tolgee-platform/backend/api/src/main/kotlin/io/tolgee/api/v2/controllers/dataImport/V2ImportController.kt:90:65	An upload, whose size Spring limits
+false	tolgee/tolgee-platform/backend/testing/src/main/kotlin/io/tolgee/fixtures/BranchModificationTestBase.kt:195:40	A picture that belongs to the tests

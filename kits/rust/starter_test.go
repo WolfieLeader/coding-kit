@@ -132,27 +132,31 @@ func TestMakefileDoctest(t *testing.T) {
 // analyzerBinDir returns a folder with `cargo-coding-kit` in it: the real binary built from
 // `analyzers` when online or when Cargo already has its crates, or a tiny stand-in when an
 // offline runner has an empty Cargo cache (proving `make coding-kit` runs `cargo coding-kit .`
-// and forwards its exit code).
+// and forwards its exit code). It builds in the crate's own target folder, so Cargo compiles the
+// crates once and not for each test.
 func analyzerBinDir(t *testing.T) string {
 	t.Helper()
 
-	bin := t.TempDir()
+	target, err := filepath.Abs(filepath.Join("analyzers", "target"))
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	args := []string{"build", "--quiet", "--locked", "--target-dir", bin}
+	args := []string{"build", "--quiet", "--locked", "--target-dir", target}
 	if os.Getenv("KIT_ONLINE") == "" {
 		args = append(args, "--offline")
 	}
 
 	out, err := runIn(t, "analyzers", "cargo", args...)
 	if err == nil {
-		return filepath.Join(bin, "debug")
+		return filepath.Join(target, "debug")
 	}
 
 	if os.Getenv("KIT_ONLINE") != "" || !strings.Contains(out, "--offline") {
 		t.Fatalf("build the analyzers: %v\n%s", err, out)
 	}
 
-	stubDir := filepath.Join(bin, "stub")
+	stubDir := t.TempDir()
 	stub := filepath.Join(stubDir, "cargo-coding-kit")
 	script := "#!/bin/sh\nset -eu\n" +
 		"if [ \"${1:-}\" != \"coding-kit\" ] || [ \"${2:-}\" != \".\" ]; then\n" +
@@ -193,6 +197,13 @@ func TestMakefileCodingKit(t *testing.T) {
 
 	system := filepath.Dir(cargo) + ":/usr/bin:/bin"
 
+	// Cargo looks in the home folder for a `cargo-coding-kit` before it looks in PATH, so each case has an empty one.
+	// rustup looks there for its toolchains, and would download a whole one when it finds none.
+	rustup := os.Getenv("RUSTUP_HOME")
+	if rustup == "" {
+		rustup = filepath.Join(os.Getenv("HOME"), ".rustup")
+	}
+
 	for _, tc := range []struct {
 		name, path, code, want string
 		ci, fails              bool
@@ -211,7 +222,7 @@ func TestMakefileCodingKit(t *testing.T) {
 			cmd := exec.CommandContext(t.Context(), "make", "-f", makefile, "coding-kit")
 			cmd.Dir = dir
 
-			env := []string{"PATH=" + tc.path, "HOME=" + dir}
+			env := []string{"PATH=" + tc.path, "HOME=" + dir, "RUSTUP_HOME=" + rustup, "RUSTUP_AUTO_INSTALL=0"}
 			if tc.ci {
 				env = append(env, "CI=1")
 			}

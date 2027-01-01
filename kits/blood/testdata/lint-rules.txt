@@ -1,4 +1,4 @@
-# blood 0.0.28
+# blood 0.0.30
 ambient_libc warning
 assertless_test warning
 banned_knob_name advice
@@ -18,6 +18,7 @@ clone_in_loop warning
 clone_then_clear advice
 conditional_assert warning
 dead_provide_arena advice
+default_boilerplate advice
 derive_output_concat warning
 discarded_allocating_call advice
 diverging_binary_operand warning
@@ -25,9 +26,12 @@ duplicate_match_arm warning
 eager_front_compact advice
 empty_catch_swallow warning
 endian_suffix_missing advice
+enum_none_variant advice
 error_other_variant advice
 feature_other warning
+forwarding_twin advice
 indexed_for_mut advice
+into_param_order advice
 irrefutable_let_assert warning
 is_and_fallthrough warning
 large_copy_struct advice
@@ -36,25 +40,36 @@ lex_make_constructor advice
 lex_of_prefix advice
 lex_stutter_error warning
 lex_stutter_type advice
+lex_try_parse advice
 loop_transient_buffer advice
 manual_for_else advice
 map_double_probe advice
+mixed_namespace_dir advice
 multi_letter_generic advice
+multi_namespace_file advice
 needless_clone warning
 needless_get_cloned advice
+omitted_default_field advice
 redundant_is_before_match advice
 redundant_overflow_wrap advice
 redundant_self_copy warning
 remove_front_in_loop advice
+result_str_return advice
+retired_codename_prefix advice
 retired_std_alias advice
 reverse_pop_drain advice
 shadowed_param advice
+shared_core_fan_in advice
 silent_catch warning
 silent_try_discard advice
 silent_vec_append advice
 sleep_in_test warning
+str_to_bytes_forwarder advice
 swappable_str_params advice
 todo_left_in_prod warning
+too_many_params advice
+trivial_alias advice
+trivial_is_predicate advice
 ui_empty_button_box advice
 ui_hoisted_style advice
 ui_paired_open_end advice

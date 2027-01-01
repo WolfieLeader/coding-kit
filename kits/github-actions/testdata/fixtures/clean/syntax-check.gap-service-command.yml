@@ -16,8 +16,13 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+    services:
+      valkey:
+        image: valkey/valkey:9.0@sha256:0000000000000000000000000000000000000000000000000000000000000000
+        entrypoint: valkey-server
+        command: --save "" --appendonly no
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: echo "${{ github.sha }}"
+      - run: make test

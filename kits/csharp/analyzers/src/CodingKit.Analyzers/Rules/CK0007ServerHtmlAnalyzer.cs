@@ -129,7 +129,9 @@ public sealed class CK0007ServerHtmlAnalyzer : DiagnosticAnalyzer
         HashSet<ISymbol>? visited = null)
     {
         var op = OperationHelpers.Unwrap(expr);
-        if (OperationHelpers.IsConstantOrLiteral(op, localMap) || IsEncodedExpression(op, known))
+        if (OperationHelpers.IsConstantOrLiteral(op, localMap) ||
+            IsEncodedExpression(op, known) ||
+            HttpHelpers.HoldsNoText(op.Type, known))
         {
             return false;
         }
@@ -183,6 +185,10 @@ public sealed class CK0007ServerHtmlAnalyzer : DiagnosticAnalyzer
 
     // HtmlEncoder inherits Encode from TextEncoder, so the receiver decides, not the declaring type.
     private static bool IsEncodedExpression(IOperation op, KnownTypes known) =>
-        op is IInvocationOperation { TargetMethod.Name: "Encode" or "HtmlEncode" } inv &&
-        known.HtmlEncoder.Matches(inv.Instance?.Type ?? inv.TargetMethod.ContainingType);
+        op is IInvocationOperation inv && inv.TargetMethod.Name switch
+        {
+            "Encode" or "HtmlEncode" => known.HtmlEncoder.Matches(inv.Instance?.Type ?? inv.TargetMethod.ContainingType),
+            "ToBase64String" => known.Convert.IsExactly(inv.TargetMethod.ContainingType),
+            _ => false,
+        };
 }

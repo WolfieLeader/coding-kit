@@ -23,7 +23,7 @@ All **34** custom rules implemented by [`coding-kit-kotlin`](../README.md). Each
 | [`token-check`](token-check.md) | 🔴 Critical | Requires signature verification on JWT decodes and an `exp` claim when signing JWTs. |
 | [`weak-crypto`](weak-crypto.md) | 🔴 Critical | Rejects `MD5`, `SHA-1`, `DES`, `RC4`, and `ECB` / bare `"AES"` cipher transforms. |
 
-## Server (`service`; SQL rules also run in `mobile`)
+## Server (`service`; `select-columns` also runs in `mobile`)
 
 | Rule | Severity | In one line |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ All **34** custom rules implemented by [`coding-kit-kotlin`](../README.md). Each
 | [`pooled-session`](pooled-session.md) | 🟠 High | Rejects session-scoped `SET`, advisory locks, `LISTEN`, and un-dropped temp tables on pooled connections. |
 | [`redirect-target`](redirect-target.md) | 🟠 High | Prevents open redirects from unvalidated request parameters. |
 | [`secret-answer`](secret-answer.md) | 🔴 Critical | Rejects returning passwords, password hashes, or bare secrets in HTTP responses. |
-| [`select-columns`](select-columns.md) | 🟡 Medium | Rejects `SELECT *`, `SELECT t.*`, and `RETURNING *` in JDBC, Exposed, and Room `@Query` SQL. |
+| [`select-columns`](select-columns.md) | 🟡 Medium | Rejects `SELECT *`, `SELECT t.*`, and `RETURNING *` in JDBC, Exposed, and a `@Query` without a typed row. |
 | [`server-html`](server-html.md) | 🟠 High | Rejects unescaped dynamic HTML responses and `kotlinx.html` `unsafe { ... }` blocks. |
 | [`session-cookie`](session-cookie.md) | 🟠 High | Requires `httpOnly = true`, `secure = true`, and safe `SameSite` on session cookies. |
 | [`shared-cache`](shared-cache.md) | 🟠 High | Rejects `Cache-Control: public` or non-zero `s-maxage` on authenticated or cookie-setting responses. |
@@ -42,7 +42,7 @@ All **34** custom rules implemented by [`coding-kit-kotlin`](../README.md). Each
 | [`stop-signal`](stop-signal.md) | 🟡 Medium | Requires handling `SIGTERM` alongside `SIGINT` for graceful container shutdown. |
 | [`transaction-handle`](transaction-handle.md) | 🟠 High | Flags queries on the outer DB/pool handle inside a transaction block. |
 | [`websocket-origin`](websocket-origin.md) | 🟠 High | Requires explicit `Origin` allowlist checks on WebSocket server routes. |
-| [`write-needs-where`](write-needs-where.md) | 🔴 Critical | Rejects `UPDATE` and `DELETE` SQL statements without a `WHERE` or `LIMIT` clause. |
+| [`write-needs-where`](write-needs-where.md) | 🔴 Critical | **Off by default.** Rejects `UPDATE` and `DELETE` SQL statements without a `WHERE` or `LIMIT` clause. |
 
 ## Mobile and Native Modules (`mobile` / `native-module`)
 

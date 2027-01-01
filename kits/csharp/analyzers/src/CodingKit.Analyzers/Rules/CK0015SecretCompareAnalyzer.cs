@@ -13,6 +13,9 @@ namespace CodingKit.Analyzers.Rules;
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class CK0015SecretCompareAnalyzer : DiagnosticAnalyzer
 {
+    // Only here: a log line may name such a hash, and nobody guesses it from there.
+    private static readonly string[] HASHES = ["pinhash", "otphash"];
+
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
         ImmutableArray.Create(DiagnosticDescriptors.CK0015SecretCompare);
 
@@ -113,8 +116,8 @@ public sealed class CK0015SecretCompareAnalyzer : DiagnosticAnalyzer
         KnownTypes known,
         Dictionary<ILocalSymbol, List<IOperation>> localMap)
     {
-        var left = OperationHelpers.Unwrap(leftOp);
-        var right = OperationHelpers.Unwrap(rightOp);
+        var left = UnwrapWholeView(leftOp, known);
+        var right = UnwrapWholeView(rightOp, known);
 
         if (!HoldsSecretContent(left.Type, known) && !HoldsSecretContent(right.Type, known))
         {
@@ -136,8 +139,9 @@ public sealed class CK0015SecretCompareAnalyzer : DiagnosticAnalyzer
         var leftName = OperationHelpers.GetSymbolName(left);
         var rightName = OperationHelpers.GetSymbolName(right);
 
-        // Exempt password confirmation checks (password == passwordConfirm, password1 == password2).
-        if (IsPasswordConfirmationPair(leftName, rightName))
+        // Exempt password confirmation checks (password == passwordConfirm, password1 == password2),
+        // and the words of HTTP itself (header.Name == KnownHeaders.Authorization, which is "Authorization").
+        if (IsPasswordConfirmationPair(leftName, rightName) || IsHttpWord(left, leftName) || IsHttpWord(right, rightName))
         {
             return;
         }
@@ -176,6 +180,19 @@ public sealed class CK0015SecretCompareAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
+    // `Password = "Password"` can be a default password, so a constant that spells its own name isn't enough.
+    private static bool IsHttpWord(IOperation constant, string? name) =>
+        constant.ConstantValue is { HasValue: true, Value: "Authorization" or "Bearer" or "Cookie" } value && string.Equals((string)value.Value, name, StringComparison.Ordinal);
+
+    /// <summary><c>token.AsSpan()</c> is the token, and <c>token.AsSpan(0, 3)</c> is only its public prefix.</summary>
+    private static IOperation UnwrapWholeView(IOperation expr, KnownTypes known) =>
+        OperationHelpers.Unwrap(expr) switch
+        {
+            IInvocationOperation { TargetMethod.Name: "AsSpan" or "AsMemory" or "Slice" } view when view.Arguments.Length > (view.Instance is null ? 1 : 0) => view,
+            IObjectCreationOperation { Arguments.Length: > 1 } view => view,
+            _ => OperationHelpers.UnwrapSpanView(expr, known),
+        };
+
     private static bool IsPasswordConfirmationPair(string? left, string? right)
     {
         if (left is null || right is null)
@@ -212,7 +229,7 @@ public sealed class CK0015SecretCompareAnalyzer : DiagnosticAnalyzer
         KnownTypes known,
         Dictionary<ILocalSymbol, List<IOperation>> localMap)
     {
-        if (name is not null && SensitiveNames.IsSecretOrPasscode(name) && !IsErrorCode(op))
+        if (name is not null && (SensitiveNames.IsSecretOrPasscode(name) || SensitiveNames.EndsIn(name, HASHES)) && !IsErrorCode(op))
         {
             return name;
         }
