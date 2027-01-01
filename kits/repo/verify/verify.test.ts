@@ -1605,7 +1605,7 @@ describe("copied checks", { timeout: 30_000 }, () => {
       const { status, said } = runTf('variable "unused" {\n  type = string\n}\n');
       expect(status, said).toBe(2);
       expect(said).toMatch(/FAIL {2}tflint /);
-      expect(said).toContain("terraform_documented_variables");
+      expect(said).toContain("terraform_unused_declarations");
     });
 
     it("catches check-terraform.ts violations alongside fmt and tflint", () => {
