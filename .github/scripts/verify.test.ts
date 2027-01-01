@@ -393,8 +393,11 @@ describe("selectSteps", () => {
   it("runs every TypeScript test that it has, and runs each one when it changes", () => {
     const needsDatabase = ["kits/sql/templates/drizzle-schema-drift.test.ts"];
     // The npm package's own config finds its tests, and scaffolds.test.ts runs the last one.
-    const isElsewhere = /^kits\/typescript\/coding-kit\/|\/testdata\/|\/db-posture\.test\.ts$/;
-    const tests = tracked.filter((file) => /\.test\.[cm]?tsx?$/.test(file) && !isElsewhere.test(file));
+    const isElsewhere = (file: string) =>
+      file.startsWith("kits/typescript/coding-kit/") ||
+      file.includes("/testdata/") ||
+      file.endsWith("/db-posture.test.ts");
+    const tests = tracked.filter((file) => /\.test\.[cm]?tsx?$/.test(file) && !isElsewhere(file));
     const runs = (test: string) =>
       selectSteps([test]).some(
         ({ program, args }) =>

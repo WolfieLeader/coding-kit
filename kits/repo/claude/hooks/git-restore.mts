@@ -931,7 +931,9 @@ function lossOfGh(args: readonly string[]): Loss | undefined {
 /** Whether `--dry-run` is on: npm and pnpm also read `--dry-run false`. The last one counts. */
 function isDryRun(args: readonly string[]): boolean {
   const last = args.findLastIndex((arg) => /^--(?:no-)?dry-run(?:=|$)/.test(arg));
-  return last !== -1 && !/^--no-|=false$/.test(args[last] ?? "") && args[last + 1] !== "false";
+  const option = args[last];
+  if (option === undefined || option.startsWith("--no-") || option.endsWith("=false")) return false;
+  return args[last + 1] !== "false";
 }
 
 /**
