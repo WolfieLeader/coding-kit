@@ -5,17 +5,17 @@ All notable changes to `coding-kit` are documented in this file.
 ## Unreleased
 
 ### Added
-- **`no-stale-write` reports a one-time thing that two requests can spend.** A function looks up a code, a token or an invitation as unused (`usedAt: null`, `used: false`, `isNull(codes.usedAt)`), and then marks it by its ID alone. Two requests at once both find it. Put the condition in the `where` of the write, and go on only when a row changed. It reads Prisma and Drizzle.
+- **`no-stale-write` reports a one-time thing that two requests can spend.** A function looks up a code, a token or an invitation as unused (`usedAt: null`, `used: false`, `isNull(codes.usedAt)`), and then marks it by its ID alone. Two requests at once both find it. Put the condition in the `where` of the write, and go on only when a row changed. It reads Prisma and Drizzle, and takes `return true`, `res.json(…)` and `res.cookie(…)` for an answer.
 
 ### Fixed
-- **`no-stale-write`** no longer takes Prisma's `isolationLevel: "ReadCommitted"` for a stricter transaction. It passes a read and a write that stand together in a lock helper (`withLock(key, …)`, `redlock.using(…)`), and a stricter level that stands in a const.
+- **`no-stale-write`** no longer takes Prisma's `isolationLevel: "ReadCommitted"` for a stricter transaction. It passes a read and a write that stand together in a lock helper (`withLock(key, …)`, `redlock.using(…)`), an `await lock.acquire(key)` before the read, and a stricter level that stands in a const.
 - **The loudest rules make fewer false reports**, measured on the public code in `corpus/`. One report that was labeled as real there is gone: a wait that shows that no socket opens.
 - **`no-real-time-wait-in-tests`** passes a function that calls itself again until something changes, `setTimeout(resolve)` without a time, the same check right before and after the wait, and a timer that is cleared or `unref()`'d when something else ends the promise.
 - **`require-fetch-deadline`** passes an address that starts at `location.origin` or `location.pathname`, and a service worker that hands on `event.request`. An address with two forms passes only when each is the site's own.
 - **`no-unfailable-test`** takes `screen.getByText("Paid");` of Testing Library and `cy.get("li");` of Cypress for a check, when it is the whole statement.
 - **`env-only-in-config`** passes what the system and npm say about themselves (`APPDATA`, `npm_execpath`), and Next.js's `NEXT_RUNTIME`.
 - **`no-plain-secret-compare`** passes a count (`const token = ++latest`) and the `skipToken` of TanStack Query.
-- **`no-sensitive-output`** passes an error of your own class that the code makes there of fixed texts.
+- **`no-sensitive-output`** passes an error of your own class that the code makes there of fixed texts, and that no later line changes. It now reports an error of your own class that gets another text later (`error.message = e.message`).
 - **`no-shell-exec`** passes the `pid` of Node's own `process` and of a program that the file started.
 - **`no-raw-sql-sinks`** passes the `randomUUID()` of `node:crypto`, **`safe-redirect`** a cache whose key the request made, and **`structured-logs`** the `log` of `@clack/prompts`.
 

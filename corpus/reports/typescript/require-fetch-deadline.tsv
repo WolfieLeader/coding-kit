@@ -149,7 +149,7 @@ real	midday-ai/midday/packages/cli/src/client/api.ts:56:26	every CLI command wai
 real	midday-ai/midday/packages/health/src/probes.ts:65:25	a redirect would carry the service key to another host
 -	midday-ai/midday/packages/inbox/src/providers/outlook.ts:123:30
 -	midday-ai/midday/packages/inbox/src/providers/outlook.ts:264:30
-real	midday-ai/midday/packages/invoice/src/utils/logo.ts:31:28	the host is checked, and a redirect leads to another
+-	midday-ai/midday/packages/invoice/src/utils/logo.ts:31:28
 -	midday-ai/midday/packages/trpc/src/fetch-with-retry.ts:45:20
 -	midday-ai/midday/packages/ui/src/components/animations/chat-demo-animation.tsx:87:3
 false	midday-ai/midday/packages/ui/src/components/animations/chat-demo-animation.tsx:94:3	browser preloads a decorative sound file and nothing waits for it

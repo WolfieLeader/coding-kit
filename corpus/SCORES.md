@@ -11,7 +11,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `env-only-in-config` | 🔧 noisy | 10.0 | 643 | 27 | 81% |  |
 | `no-real-time-wait-in-tests` | 🔧 noisy | 6.2 | 343 | 46 | 78% | 3 |
 | `require-catch-binding` | 🔧 noisy | 4.4 | 293 | 28 | 82% | 12 |
-| `require-fetch-deadline` | 🔧 noisy | 4.2 | 156 | 37 | 67% | 3 |
+| `require-fetch-deadline` | 🔧 noisy | 4.4 | 156 | 36 | 66% | 3 |
 | `no-pending-disabled` | 🔧 noisy | 3.1 | 206 | 36 | 91% | 1 |
 | `require-select-columns` | 🔧 noisy | 2.9 | 167 | 86 | 79% | 2 |
 | `design-system-footguns` | 🔧 noisy | 1.6 | 76 | 58 | 87% | 8 |

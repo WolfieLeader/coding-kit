@@ -229,6 +229,17 @@ function sendsKeptSecret(context: RuleContext, init: AstNode | undefined): boole
   );
 }
 
+/**
+ * Whether `self` in `self.location.href` is the one of the browser. A parameter can be named `document`, and a
+ * `const self = this` is an object of this file. `declare const self: ServiceWorkerGlobalScope` only gives it a type.
+ */
+function startsGlobal(context: RuleContext, node: AstNode): boolean {
+  let root = unwrapExpression(node);
+  while (root?.type === "MemberExpression") root = unwrapExpression(root.object);
+  const defs = root?.type === "Identifier" ? (findVariable(root, context)?.defs ?? []) : undefined;
+  return defs?.every((def) => def.node?.parent?.declare === true) === true;
+}
+
 const OWN_BASE = /(?:^|\.)(?:location(?:\.(?:href|origin))?|baseURI|(?:req|request)\.url)$|^import\.meta\.url$/;
 /** What a page and its service worker say about themselves. */
 const OWN_START =
@@ -285,8 +296,7 @@ function startsOf(
       return made === undefined ? [""] : returnedValues(made).flatMap(starts);
     }
     default:
-      // A parameter can be named `location` too.
-      return [OWN_START.test(getText(target)) && !isShadowedIdentifier(context, target, "location") ? "/" : ""];
+      return [OWN_START.test(getText(target)) && startsGlobal(context, target) ? "/" : ""];
   }
 }
 
@@ -306,7 +316,12 @@ function isPageRequest(context: RuleContext, arg: AstNode | undefined): boolean 
   const event = picked?.key === "request" ? picked.owner : getMemberPropertyName(value) === "request" && value?.object;
   const handler = isAstNode(event) ? findVariable(event, context)?.defs?.[0]?.node : undefined;
   const { callee, arguments: given } = handler?.parent ?? {};
-  return nameOf(callee) === "addEventListener" && getStringValue(given?.[0]) === "fetch" && given?.[1] === handler;
+  const listen = unwrapExpression(callee);
+  if (listen === undefined || getStringValue(given?.[0]) !== "fetch" || given?.[1] !== handler) return false;
+  // `const worker = self as unknown as ServiceWorkerGlobalScope`. Another object's `fetch` event is none of a page.
+  const on = listen.type === "MemberExpression" ? resolveConstExpr(listen.object, context) : undefined;
+  const isOnWorker = on === undefined || /^(?:globalThis|self)$/.test(getIdentifierName(on) ?? "");
+  return isOnWorker && nameOf(listen) === "addEventListener" && startsGlobal(context, on ?? listen);
 }
 
 /**

@@ -196,21 +196,55 @@ const SET_CODE = "db.update(codes).set({ usedAt: new Date() }).where(eq(codes.id
 const redeemIn = (open: string, close = ")"): string =>
   `export const redeem = (userId, hash) => ${open}async (tx) => { const code = await ${FIND_CODE.replace("db", "tx")}; if (!code) return false; await ${MARK_CODE.replace("db", "tx")}; return true; }${close};`;
 
+/** The same in a route of Express, which answers by a call. */
+const redeemAt = (answer: string, more = ""): string =>
+  `app.post("/redeem", async (req, res) => { const { userId, hash } = req.body; const code = await ${FIND_CODE}; if (!code) { res.status(404).json({ error: "Gone" }); return; } ${more}await ${MARK_CODE}; ${answer} });`;
+
 /** The same for a number that was read before. */
 const payIn = (open: string, close = ")"): string =>
   `export const pay = (id, amount) => ${open}async (tx) => { const account = await tx.account.findFirst({ where: { id } }); await tx.account.update({ where: { id }, data: { balance: account.balance - amount } }); }${close};`;
+const NO_LOCKS = [
+  'lockRouter.post("/pay", ',
+  'exclusiveOffers.on("accepted", ',
+  "lock.map(",
+  'app.lock("/pay", ',
+  "lockDb.transaction(",
+  "withWakeLock(",
+  "withoutLock(",
+];
 tester.run("no-stale-write (what lets one wait for the other)", getRule("no-stale-write"), {
   valid: [
     payIn("withLock(id, "),
     payIn("redlock.using([id], 5000, "),
     `const STRICT = { isolationLevel: "Serializable" }; ${payIn("db.$transaction(", ", STRICT)")}`,
     payIn("db.$transaction(", ', { isolationLevel: "RepeatableRead" })'),
+    ...[
+      "withRedisLock(id, ",
+      "withRedlock(id, ",
+      "db.withAdvisoryLock(id, ",
+      "runWithLock(id, ",
+      "lock.acquire(id, ",
+    ].map((open) => payIn(open)),
+    // The lock is there before the row is read.
+    "async function pay(id, amount) { await lock.acquire(id); const account = await db.account.findFirst({ where: { id } }); await db.account.update({ where: { id }, data: { balance: account.balance - amount } }); }",
+    "async function pay(id, amount) { let account; await lock.acquire(id); [account] = await db.select().from(accounts).where(eq(accounts.id, id)); await db.update(accounts).set({ balance: account.balance - amount }).where(eq(accounts.id, id)); }",
+    "async function pay(id, amount) { let account; await accountLock.acquire(id); account = await db.account.findFirst({ where: { id } }); await db.account.update({ where: { id }, data: { balance: account.balance - amount } }); }",
   ],
   invalid: reported("staleWrite", [
     payIn("db.$transaction("),
     payIn("db.$transaction(", ', { isolationLevel: "ReadCommitted" })'),
     payIn("db.$transaction(", ", { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted })"),
     payIn("withBlock(id, "),
+    // A route, a listener and a list that are named for a lock hold none.
+    ...NO_LOCKS.map((open) => payIn(open)),
+    // The row was read before the lock.
+    "async function pay(id, amount) { const account = await db.account.findFirst({ where: { id } }); await lock.acquire(id); await db.account.update({ where: { id }, data: { balance: account.balance - amount } }); }",
+    "async function pay(id, amount) { const account = await db.account.findFirst({ where: { id } }); await lock.acquire(id); const { balance } = account; await db.account.update({ where: { id }, data: { balance: balance - amount } }); }",
+    "async function pay(account, amount) { await lock.acquire(account.id); await db.account.update({ where: { id: account.id }, data: { balance: account.balance - amount } }); }",
+    // This lock is let go again before the row is read, or another function takes it.
+    "async function pay(id, amount) { await lock.acquire(id, async () => await ping()); const account = await db.account.findFirst({ where: { id } }); await db.account.update({ where: { id }, data: { balance: account.balance - amount } }); }",
+    "export function store(db) { const reserve = async (id) => { await lock.acquire(id); }; const pay = async (id, amount) => { const account = await db.account.findFirst({ where: { id } }); await db.account.update({ where: { id }, data: { balance: account.balance - amount } }); }; return { pay, reserve }; }",
+    "async function pay(id, amount) { await wakeLock.acquire(); const account = await db.account.findFirst({ where: { id } }); await db.account.update({ where: { id }, data: { balance: account.balance - amount } }); }",
   ]),
 });
 
@@ -240,6 +274,8 @@ tester.run("no-stale-write (a one-time thing that two requests spend)", getRule(
     redeemIn("redlock.using([`code:${userId}`], 5000, "),
     redeemIn("this.mutex.runExclusive("),
     spend(FIND_CODE, MARK_CODE, "const held = await redlock.acquire([userId], 5000); "),
+    redeemIn("lock.acquire(userId, "),
+    redeemIn("withCodeLock(userId, "),
     // It looks up any code, another table, or another column.
     spend("db.recoveryCode.findFirst({ where: { userId, code: hash } })", MARK_CODE),
     spend(FIND_CODE.replace("recoveryCode", "backupCode"), MARK_CODE),
@@ -262,6 +298,17 @@ tester.run("no-stale-write (a one-time thing that two requests spend)", getRule(
     "export async function resend(userId) { const old = await db.code.findMany({ where: { userId, usedAt: null } }); await db.code.updateMany({ where: { userId }, data: { usedAt: new Date() } }); return old.length; }",
     "export async function clean() { const rows = await db.importRow.findMany({ where: { consumedAt: null }, take: 100 }); for (const row of rows) { await handle(row); await db.importRow.update({ where: { id: row.id }, data: { consumedAt: new Date() } }); } return rows.length; }",
     'export async function open(kind, id) { if (kind === "list") return db.invite.findMany({ where: { usedAt: null } }); await db.invite.update({ where: { id }, data: { usedAt: new Date() } }); return true; }',
+    // The answer says that it failed, or there is none.
+    redeemAt(""),
+    redeemAt("if (isLate) res.status(409).json({ error: 'Late' });"),
+    redeemAt("if (isLate) { res.json({ isLate }); return; }"),
+    redeemAt("if (isLate) res.sendStatus(410);"),
+    `app.post("/used", async (req, res) => { const { userId, hash } = req.body; try { const code = await ${FIND_CODE}; if (!code) return; await ${MARK_CODE}; } catch { res.json({ error: "Not saved" }); } });`,
+    redeemAt(
+      "res.json({ ok: true });",
+      "await db.member.upsert({ where: { userId }, create: { userId, teamId: code.teamId }, update: {} }); ",
+    ),
+    redeemAt("res.json({ ok: true });").replace("{ id: code.id }", "{ id: code.id, usedAt: null }"),
     // It gives the code back.
     spend(FIND_CODE, MARK_CODE.replace("new Date()", "null")),
     // Two functions, and nothing says that one runs after the other.
@@ -292,6 +339,21 @@ tester.run("no-stale-write (a one-time thing that two requests spend)", getRule(
     redeemIn("retryOnDeadlock("),
     redeemIn("clock.run("),
     redeemIn("unlock("),
+    ...NO_LOCKS.map((open) => redeemIn(open)),
+    spend(FIND_CODE, MARK_CODE, "await wakeLock.acquire(); "),
+    // The lock comes after the look-up, when both have found the code.
+    spend(FIND_CODE, `${MARK_CODE}; await lock.acquire([userId])`),
+    spend(FIND_CODE, `lock.acquire([userId]); await ${MARK_CODE}`),
+    // The second request gets the cookie too.
+    redeemAt('res.cookie("sid", sign(userId)); res.json({ ok: true });'),
+    redeemAt('res.cookie("sid", sign(userId)); next();'),
+    ...[
+      "res.json({ ok: true });",
+      "res.status(201).json({ ok: true });",
+      'res.redirect("/app");',
+      "res.sendStatus(204);",
+    ].map((answer) => redeemAt(answer)),
+    redeemAt("reply.code(200).send({ ok: true });").replace("(req, res)", "(req, reply)"),
     ...["used", "isUsed", "redeemed", "consumed", "claimed", "accepted"].map((flag) =>
       spend(
         FIND_CODE.replace("usedAt: null", `${flag}: false`),

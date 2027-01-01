@@ -15,7 +15,6 @@ import {
   resolveConstExpr,
   resolveStaticString,
   someNode,
-  splitWords,
   unwrapExpression,
   walkAst,
   type AstNode,
@@ -31,8 +30,11 @@ const HOLDS_IN_SQL =
   /\bFOR\s+(?:NO\s+KEY\s+)?UPDATE\b|\bSERIALIZABLE\b|\bREPEATABLE\s+READ\b|\bpg_(?:try_)?advisory_(?:xact_)?lock\b/i;
 /** The levels that refuse the second of two writers: `"repeatable read"` of Drizzle, `"RepeatableRead"` of Prisma. */
 const STRICT_LEVEL = /^(?:repeatable[ _]?read|serializable|snapshot)$/i;
-/** What a helper is named for when one waits for the other: `withLock(key, work)`, `mutex.runExclusive(work)`. */
-const LOCKS = new Set(["exclusive", "lock", "mutex", "redlock", "serializable"]);
+/** Helpers that run one piece of work after the other: `withLock(key, work)`, `mutex.runExclusive(work)`. */
+const RUNS_ALONE =
+  /^(?:(?:runW|w)ith(?!(?:No|Pointer|Screen|Scroll|Wake)Lock$)(?:[A-Z]\w*)?(?:Locks?|Mutex|Redlock)|runExclusive|serializable)$/;
+/** What `redlock.using(keys, ttl, work)` and `lock.acquire(key)` are called on. A `wakeLock` keeps a screen on. */
+const LOCK = /^(?!(?:pointer|screen|scroll|wake)Lock$)(?:locks?|mutex|redlock|[a-z]\w*(?:Lock|Mutex|Redlock))$/;
 const READS_TABLE = /^(?:from|(?:cross|full|inner|left|right)Join)$/;
 /**
  * One worker took this very row, and no other gets it until it is done: `claimed.attempts`, `claimedJob.attempts`. A
@@ -67,11 +69,21 @@ function rowOf(old: AstNode, context: RuleContext): AstNode | undefined {
   return old.type === "MemberExpression" ? (old.object ?? undefined) : takenFrom(old, /./, context);
 }
 
-/** Where the row of `row.balance` was read. */
-function readOf(old: AstNode, context: RuleContext): AstNode {
+/** Where the row of `row.balance` was read, also when `const { balance } = row` took it out of there. */
+function readOf(old: AstNode, context: RuleContext, seen = new Set<ScopeVariable>()): AstNode {
   let root = old;
   while (root.type === "MemberExpression" && root.object != null) root = root.object;
-  return findVariable(root, context)?.defs?.[0]?.node ?? old;
+  const variable = findVariable(root, context);
+  if (variable === undefined || seen.has(variable)) return old;
+  seen.add(variable);
+  // `let row; row = await load();`
+  const written = variable.references.findLast(
+    (ref) => ref.isWrite?.() === true && ref.identifier.range[0] < old.range[0],
+  );
+  const isHolder = ({ type }: AstNode): boolean => type === "AssignmentExpression" || type === "VariableDeclarator";
+  const read = closest(written?.identifier, isHolder) ?? variable.defs?.[0]?.node ?? old;
+  const from = unwrapExpression(read.type === "AssignmentExpression" ? read.right : read.init);
+  return from?.type === "Identifier" || from?.type === "MemberExpression" ? readOf(from, context, seen) : read;
 }
 
 /** `row.balance` in `row.balance - amount`, `(row.balance ?? 0) + 1` and `Math.max(0, row.balance - 1)`. */
@@ -205,10 +217,10 @@ function isInside(node: AstNode, outer: AstNode): boolean {
   return node.range[0] >= outer.range[0] && node.range[1] <= outer.range[1];
 }
 
-/** `withLock`, `redlock.using` and `this.mutex.runExclusive`. A `withBlock` and an `unlock` hold nothing. */
-function isLock(call: AstNode): boolean {
-  const callee = unwrapExpression(call.callee);
-  return splitWords(`${nameOf(callee?.object) ?? ""} ${nameOf(callee) ?? ""}`).some((word) => LOCKS.has(word));
+/** `lock.acquire(key)`, with the work as an argument too, and `redlock.using(keys, ttl, work)`. */
+function takesLock(call: AstNode): boolean {
+  const isTaking = isMethod(call, "acquire") || isMethod(call, "using");
+  return isTaking && LOCK.test(nameOf(unwrapExpression(call.callee)?.object) ?? "");
 }
 
 /** Whether `read` and `write` stand in one function that a lock runs, or a transaction with strict options. */
@@ -219,20 +231,32 @@ function runsAlone(write: AstNode, read: AstNode, context: RuleContext): boolean
     const isStrict = (call.arguments ?? []).some((option) =>
       (resolveConstExpr(option, context)?.properties ?? []).some((property) => asksStrict(property, context)),
     );
-    return isInside(read, node) && (isStrict || isLock(call));
+    return isInside(read, node) && (isStrict || takesLock(call) || RUNS_ALONE.test(nameOf(call.callee) ?? ""));
   });
   return work !== undefined;
 }
 
+/** `await lock.acquire(key)` in the function of the read, and before it. With its work as an argument, it ends with that work. */
+function isLockedBefore(read: AstNode, call: AstNode): boolean {
+  const own = enclosingFunction(call);
+  const runsWork = (call.arguments ?? []).some(({ type }) => FUNCTION_TYPES.has(type));
+  const isFirst = call.range[1] <= read.range[0] && own !== undefined && isInside(read, own);
+  return isFirst && !runsWork && isMethod(call, "acquire") && takesLock(call);
+}
+
 /** Whether something in this code makes the second of two writers wait, or fail. */
-function holdsRow(within: AstNode | undefined, table: string | undefined, context: RuleContext): boolean {
+function holdsRow(
+  within: AstNode | undefined,
+  read: AstNode,
+  table: string | undefined,
+  context: RuleContext,
+): boolean {
   return someNode([within], (node) => {
     if (node.type === "TemplateElement") return HOLDS_IN_SQL.test(context.sourceCode.getText(node));
     if (node.type === "Literal") return HOLDS_IN_SQL.test(getStringValue(node) ?? "");
     if (node.type === "Property") return asksStrict(node, context);
-    return (
-      node.type === "CallExpression" && (locksRow(node, table, context) || (isMethod(node, "acquire") && isLock(node)))
-    );
+    if (node.type !== "CallExpression") return false;
+    return locksRow(node, table, context) || isLockedBefore(read, node);
   });
 }
 
@@ -365,6 +389,20 @@ function takenOut(holder: AstNode | undefined, context: RuleContext, rows = new 
   return rows;
 }
 
+const RESPONDS = /^(?:cookie|end|jsonp?|redirect|render|send(?:File|Status)?|setCookie)$/;
+
+/** `res.json({ ok: true });` and `reply.code(201).send(row);`, each as a statement. `res.status(409).end();` refuses. */
+function respondsWell(node: AstNode): boolean {
+  if (node.parent?.type !== "ExpressionStatement" || !RESPONDS.test(nameOf(node.callee) ?? "")) return false;
+  let on: AstNode | undefined = node;
+  while (on?.type === "CallExpression") {
+    const isStatus = /^(?:code|sendStatus|status)$/.test(nameOf(on.callee) ?? "");
+    if (isStatus && Number(on.arguments?.[0]?.value) >= 400) return false;
+    on = unwrapExpression(unwrapExpression(on.callee)?.object);
+  }
+  return /^(?:reply|res|response)$/.test(nameOf(on) ?? "");
+}
+
 /**
  * Whether the second request gets something too: the code does more than look at the row and mark it, or answers with a
  * value. An upload that is marked as used twice is as good as once, and so is a member that an `upsert` writes.
@@ -415,10 +453,15 @@ function paysTwice(lookup: AstNode, write: AstNode, where: AstNode, context: Rul
     const isRun = node.type === "CallExpression" && /^(?:Array|Await)Expression$/.test(node.parent?.type ?? "");
     return isRun && node.range[0] > lookup.range[1] && !isInside(write, node) && isMore(node) && !isRepeatable(node);
   });
+  const isInCatch = (node: AstNode): boolean =>
+    closest(node, (part) => part.type === "CatchClause" && !isInside(write, part)) !== undefined;
   // `return true`, and not `return null`. A member that an `upsert` writes is all that there is to get.
-  const answers = someNode([own], ({ type, argument, range }) => {
-    const answer = type === "ReturnStatement" ? unwrapExpression(argument) : undefined;
-    return answer !== undefined && range[1] > write.range[0] && !isUnused(answer) && !isNullishOrEmpty(answer);
+  const answers = someNode([own], (node) => {
+    const answer = node.type === "ReturnStatement" ? unwrapExpression(node.argument) : undefined;
+    if (answer === undefined) {
+      return node.range[0] > write.range[1] && respondsWell(node) && !isAside(node) && !isInCatch(node);
+    }
+    return node.range[1] > write.range[0] && !isUnused(answer) && !isNullishOrEmpty(answer);
   });
   return doesMore || (answers && uses.length === 0);
 }
@@ -427,7 +470,12 @@ function paysTwice(lookup: AstNode, write: AstNode, where: AstNode, context: Rul
  * The column of a one-time thing that `call` marks by its key alone, after the same function looked it up as unused. Two
  * requests at once both find it, and both spend it.
  */
-function spentColumn(call: AstNode, values: AstNode, context: RuleContext): string | undefined {
+function spentColumn(
+  call: AstNode,
+  values: AstNode,
+  within: AstNode | undefined,
+  context: RuleContext,
+): string | undefined {
   const marked = (values.properties ?? []).flatMap(({ type, key, value }) => {
     const name = type === "Property" ? (getPropertyName(key) ?? "") : "";
     return SPENT.test(name) && isAstNode(value) && !isUnused(value) ? [name] : [];
@@ -444,6 +492,7 @@ function spentColumn(call: AstNode, values: AstNode, context: RuleContext): stri
         return (
           asksUnused(lookupCondition(node, table, context), name, context) &&
           !runsAlone(call, node, context) &&
+          !holdsRow(within, node, writtenTable(call, context), context) &&
           paysTwice(node, call, where, context)
         );
       }),
@@ -474,15 +523,13 @@ export const noStaleWrite: RuleModule = {
         const values = writtenValues(node, context);
         if (values?.type !== "ObjectExpression") return;
         const within = enclosingFunction(enclosingFunction(node)) ?? enclosingFunction(node);
-        const column = spentColumn(node, values, context);
-        if (column !== undefined && !holdsRow(within, writtenTable(node, context), context)) {
-          context.report({ node, messageId: "spentTwice", data: { column } });
-        }
+        const column = spentColumn(node, values, within, context);
+        if (column !== undefined) context.report({ node, messageId: "spentTwice", data: { column } });
         for (const property of values.properties ?? []) {
           const old = property.type === "Property" ? readBefore(property, context) : undefined;
           if (old === undefined || isCompared(node, old, context) || isClaimed(rowOf(old, context), context)) continue;
-          if (runsAlone(node, readOf(old, context), context)) continue;
-          if (holdsRow(within, writtenTable(node, context), context)) continue;
+          const read = readOf(old, context);
+          if (runsAlone(node, read, context) || holdsRow(within, read, writtenTable(node, context), context)) continue;
           const column = getPropertyName(property.key) ?? "";
           context.report({
             node: property,

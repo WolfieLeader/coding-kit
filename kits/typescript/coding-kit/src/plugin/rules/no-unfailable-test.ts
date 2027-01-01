@@ -8,6 +8,7 @@ import {
   getMemberPropertyName,
   getRootIdentifierName,
   getStringValue,
+  importedName,
   isAstNode,
   isConstantLiteral,
   nameOf,
@@ -333,7 +334,10 @@ function isQuery(call: AstNode, context: RuleContext): boolean {
   if (!THROWS_WHEN_MISSING.test(name)) return false;
   const made = owner === undefined ? pickedFrom(callee, context)?.owner : resolveConstExpr(owner, context);
   const maker = resolveConstExpr(made, context)?.callee;
-  return getIdentifierName(owner) === "screen" || /^(?:render|within)/.test(nameOf(maker) ?? "");
+  if (/^(?:render|within)/.test(nameOf(maker) ?? "")) return true;
+  if (owner === undefined || getIdentifierName(owner) !== "screen") return false;
+  // `const screen = page.locator("#orders")` is something else.
+  return findVariable(owner, context) === undefined || importedName(owner, context) !== undefined;
 }
 
 /** Looks inside the functions of this file that the test calls too; `seen` ends a recursion. */

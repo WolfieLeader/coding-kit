@@ -2271,6 +2271,13 @@ tester.run("require-fetch-deadline (a page's own files)", getRule("require-fetch
     'self.addEventListener("fetch", (event) => { event.respondWith(fetch(event.request)); });',
     'self.addEventListener("fetch", (event) => { const { request } = event; event.respondWith((async () => await fetch(request))()); });',
     'self.addEventListener("fetch", (event) => { const request = event.request; event.respondWith(fetch(request)); });',
+    'addEventListener("fetch", (event) => { event.respondWith(fetch(event.request)); });',
+    // A `declare` gives the worker's own `self` a type, and no other value.
+    'declare const self: ServiceWorkerGlobalScope; self.addEventListener("fetch", (event) => { event.respondWith(fetch(event.request)); });',
+    'const worker = self as unknown as ServiceWorkerGlobalScope; worker.addEventListener("fetch", (event) => { event.respondWith(fetch(event.request)); });',
+    `declare const self: ServiceWorkerGlobalScope; ${INSTALLED} await fetch(new URL("app.wasm", scope));`,
+    "await fetch(document.location.href);",
+    'await fetch(self.location.origin + "/users");',
   ],
   invalid: [
     `const scope = new URL(API_URL); await fetch(new URL("users", scope));`,
@@ -2281,6 +2288,10 @@ tester.run("require-fetch-deadline (a page's own files)", getRule("require-fetch
     "await fetch(`${host}${location.pathname}`);",
     "await fetch(hook.location.href);",
     "export const call = async (location: Place) => await fetch(location.href);",
+    "export const call = async (document: Place) => await fetch(document.location.href);",
+    "export const call = async (window: Frame) => await fetch(window.location.pathname);",
+    'class Shop { async list() { const self = this; return await fetch(self.location.origin + "/orders"); } }',
+    "class Shop { async list() { const self = this; return await fetch(new URL('orders.json', self.registration.scope)); } }",
     "await fetch(new URL('users', hook.registration.scope));",
     // The visitor picks the base.
     "const base = new URL(target, location.href); await fetch(new URL('users', base));",
@@ -2302,6 +2313,9 @@ tester.run("require-fetch-deadline (a page's own files)", getRule("require-fetch
     'await fetch(apiUrl("/files"));',
     'await fetch(formatPath("/api/files"));',
     'app.on("fetch", (event) => fetch(event.request));',
+    'bus.addEventListener("fetch", (event) => fetch(event.request));',
+    'class Bus { start() { const self = this; self.addEventListener("fetch", (event) => fetch(event.request)); } }',
+    'import { addEventListener } from "./bus"; addEventListener("fetch", (event) => fetch(event.request));',
     'self.addEventListener("message", (event) => { event.waitUntil(fetch(event.data.url)); });',
     // On a server, a stalled request that nobody waits for keeps its socket.
     "export function warm(url) { void fetch(url); }",
@@ -2690,12 +2704,15 @@ tester.run("no-unfailable-test (a query that throws)", getRule("no-unfailable-te
     'it("lists what is paid", () => { const { getByText } = render(<Orders />); getByText("First order"); });',
     'it("lists what is paid", () => { const view = render(<Orders />); view.getByLabelText("Status"); });',
     'it("opens an order", () => { cy.contains("First order"); });',
+    'import { screen } from "@testing-library/react"; it("lists what is paid", () => { open(); screen.getByText("First order"); });',
+    'it("lists what is paid", () => { const screen = render(<Orders />); screen.getByText("First order"); });',
   ],
   invalid: [
     'it("lists what is paid", () => { render(<Orders />); screen.queryByText("First order"); });',
     'it("lists what is paid", () => { render(<Orders />); screen.debug(); });',
     // Playwright's locator asks nothing by itself.
     'test("lists what is paid", ({ page }) => { page.getByText("First order"); });',
+    'test("lists what is paid", ({ page }) => { const screen = page.locator("#orders"); screen.getByText("First order"); });',
     'it("opens an order", () => { cy.intercept("/orders"); cy.viewport(320, 480); cy.log("open"); });',
     'test("takes a number", () => {\n  // @ts-ignore\n  load("one");\n});',
     // The comment is about one argument, and nothing looks at the basket.
@@ -2748,6 +2765,9 @@ tester.run("no-sensitive-output (an error of our own)", getRule("no-sensitive-ou
   valid: [
     'app.use((req, res) => { const error = new SessionEndedError("Sign in again."); res.status(401).json({ error: error.message }); });',
     "app.use((req, res) => { const error = new SessionEndedError(401, `Sign in again.`); res.status(401).json(error); });",
+    // What changes is no part of the answer.
+    'app.use((req, res) => { const error = new SessionEndedError("Sign in again."); error.status = 401; res.status(401).json({ error: error.message }); });',
+    'export const POST = async (c) => { try { await save(); } catch (err) { if (!(err instanceof AppError)) throw err; err.requestId = c.get("requestId"); return c.json({ error: err.message }, 400); } };',
   ],
   invalid: [
     {
@@ -2763,6 +2783,17 @@ tester.run("no-sensitive-output (an error of our own)", getRule("no-sensitive-ou
       "catch (err) { const error = new AppError({ details: JSON.stringify(err) }); return c.json(error, 500); }",
       'catch (err) { const error = new AppError("Not saved", { cause: err }); return c.json({ error }, 500); }',
       'catch (error) { if (typeof error === "string") return c.json({ error }, 500); throw error; }',
+      // It starts with a fixed text, and gets the one of the database later.
+      'catch (e) { const err = new AppError("Not saved"); err.message = e.message; return c.json({ error: err.message }, 500); }',
+      'catch (e) { const err = new AppError("Not saved"); err.message += e.message; return c.json({ error: err.message }, 500); }',
+      'catch (e) { const err = new AppError("Not saved"); (err as Error).message = e.message; return c.json(err, 500); }',
+      'catch (e) { const err = new AppError("Not saved"); Object.assign(err, e); return c.json({ error: err.message }, 500); }',
+      'catch (e) { const err = new AppError("Not saved"); Object.defineProperty(err, "message", { value: e.message }); return c.json(err, 500); }',
+      'catch (e) { const err = new AppError("Not saved"); err.cause = e; return c.json({ error: err.cause.message }, 500); }',
+      'catch (e) { const err = new AppError("Not saved"); err.cause = e; return c.json(err, 500); }',
+      'catch (e) { const err = new AppError("Not saved"); const same = err; same.message = e.message; return c.json({ error: err.message }, 500); }',
+      'catch (e) { const made = new AppError("Not saved"); made.message = e.message; const err = made; return c.json({ error: err.message }, 500); }',
+      'catch (e) { const err: AppError = new AppError("Not saved"); err.message = e.message; return c.json({ error: err.message }, 500); }',
     ].map((caught) => ({
       code: `import { AppError, errorMessage, HttpError } from "./errors"; export const POST = async (c) => { try { await save(); } ${caught} };`,
       errors: [{ messageId: "errorResponse" }],
