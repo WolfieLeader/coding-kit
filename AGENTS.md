@@ -15,6 +15,7 @@ This repository is public (`WolfieLeader/coding-kit`, npm package `coding-kit`).
   1. It catches a real bug, security hole, leak, unfinished work, or broken tool contract.
   2. Acting on its report is nearly always right. [`corpus/`](corpus/README.md) measures that on public code.
   3. No compiler, linter or test catches it already. Extend an existing check before you add one.
+- **An exemption needs proof in the code at hand:** the value, the body or the declaration that makes a report wrong, in the same function or file. A name, a comment, a base class or code somewhere else proves nothing, and the next bug hides behind it. When the proof takes more than a few lines, delete the exemption: a false report costs a minute, and a hidden bug ships. A helper that is named for a lock, such as `withLock`, is the one fair exception.
 - **Red before green, once:** see each new check, rule, guard and bug test fail one time before it passes. One that never failed may check nothing. The [proof budget](#proof-budget) says when to stop.
 - **Look it up:** read the installed code or its current docs, and cite `file:line` or a URL. The rules here copy how other tools behave, and that changes between versions.
 - **Rules run on every file that a user has.** Use `createOnce` with a sound `before()` that leaves files out early, and compile no `RegExp` per file.
