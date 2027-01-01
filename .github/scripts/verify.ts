@@ -344,7 +344,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
 
   if (
     existsSync(".github/scripts/check-skills.ts") &&
-    matches(/^(?:skills\/|agents\/|\.github\/scripts\/check-skills(?:\.test)?\.ts$)/)
+    matches(/^(?:skills\/|agents\/|SKILLS\.md$|\.github\/scripts\/check-skills(?:\.test)?\.ts$)/)
   ) {
     steps.push(
       {
@@ -384,7 +384,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
 
   if (
     matches(
-      /^(?:corpus\/|invariants\/|kits\/(?:blood\/src|go\/analyzers|(?:python|rust)\/analyzers\/src|typescript\/coding-kit\/src)\/)/,
+      /^(?:corpus\/|invariants\/|kits\/(?:blood\/src|go\/analyzers|(?:python|rust)\/analyzers\/src|typescript\/coding-kit\/src)\/|kits\/(?:swift|kotlin|csharp)\/analyzers\/.*Names\.(?:swift|kt|cs)$)/,
     )
   ) {
     steps.push({
@@ -500,7 +500,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
 
   if (
     matches(
-      /^(?:(?:corpus|invariants|evals)\/(?:[^/]+\/)?[^/]+\.ts$|kits\/(?:repo|typescript\/templates|go\/templates\/proto|github-actions\/templates|docker\/templates|terraform\/tflint)\/|kits\/docker\/\.hadolint\.yaml$|\.github\/scripts\/|kits\/[^/]+\/scripts\/|\.claude\/settings\.json$|(?:oxlint\.config\.ts|tsconfig\.json|package\.json|pnpm-workspace\.yaml|pnpm-lock\.yaml)$)/,
+      /^(?:(?:corpus|invariants|evals)\/(?:[^/]+\/)?[^/]+\.ts$|kits\/(?:repo|typescript\/templates|go\/templates\/proto|github-actions\/templates|docker\/templates|terraform\/tflint)\/|kits\/docker\/\.hadolint\.yaml$|\.github\/scripts\/|kits\/[^/]+\/scripts\/|\.claude\/(?:hooks|settings\.json)$|(?:oxlint\.config\.ts|tsconfig\.json|package\.json|pnpm-workspace\.yaml|pnpm-lock\.yaml)$)/,
     )
   ) {
     // Every workflow template, so a new one can't skip the checks.
@@ -531,25 +531,10 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
           "kits/typescript/templates/formal/verify-tla.test.ts",
           "kits/typescript/templates/testing",
           "kits/typescript/templates/verification/verify-cli.test.ts",
-          "kits/repo/rules.test.ts",
-          "kits/repo/verify/verify.test.ts",
-          "kits/repo/verify/code-shape.test.ts",
-          "kits/repo/verify/entry.test.ts",
-          "kits/repo/verify/suite-lock.test.ts",
-          "kits/repo/verify/check-dist.test.ts",
-          "kits/repo/verify/check-unicode.test.ts",
-          "kits/repo/verify/check-deps.test.ts",
-          "kits/repo/verify/profile-typecheck.test.ts",
-          "kits/repo/verify/check-peer-ranges.test.ts",
-          "kits/repo/verify/check-mcp.test.ts",
-          "kits/repo/verify/check-diff-integrity.test.ts",
-          "kits/repo/verify/check-drift.test.ts",
+          "kits/repo",
           "kits/typescript/templates/evals/decoy-harness.test.ts",
           "kits/typescript/templates/dev/local.test.ts",
           "kits/typescript/templates/native-modules",
-          "kits/repo/claude/settings.test.ts",
-          "kits/repo/githooks/hooks.test.ts",
-          "kits/repo/tools/ubuntu.test.ts",
           "kits/rust/scripts/install-rust.test.ts",
           "kits/swift/scripts/check-apple-config.test.ts",
         ],

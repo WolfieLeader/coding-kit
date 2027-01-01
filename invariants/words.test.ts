@@ -90,6 +90,9 @@ it.each([
   expect(words(plugin("sensitive-names"), name)).toEqual(names);
   expect(words(python, name)).toEqual(names);
   expect(words(rust, name)).toEqual(names);
+  expect(words(swift, goName)).toEqual(names);
+  expect(words(kotlin, name)).toEqual(names);
+  expect(words(csharp, name)).toEqual(names);
 });
 
 // The TypeScript rules have no list of their own for these.
@@ -97,8 +100,26 @@ it.each([
   ["PASSWORDS", "passwords"],
   ["PASSWORD_HASHES", "passwordHashes"],
   ["ACTS", "acts"],
-])("keeps %s of Python and Rust in step with Go", (name, goName) => {
+])("keeps %s of Python, Rust, Swift, Kotlin and C# in step with Go", (name, goName) => {
   const names = words(go("internal/sensitive/sensitive"), goName);
   expect(words(python, name)).toEqual(names);
   expect(words(rust, name)).toEqual(names);
+  expect(words(swift, goName)).toEqual(names);
+  // Kotlin lets nothing pass for what an act is named.
+  if (name !== "ACTS") expect(words(kotlin, name)).toEqual(names);
+  expect(words(csharp, name)).toEqual(names);
+});
+
+// Only Go and Rust read a name without the form of its secret, and the hash of what a person picked.
+it.each([
+  ["JOINS", "joins"],
+  ["PICKED", "picked"],
+])("keeps %s of Rust in step with Go", (name, goName) => {
+  expect(words(rust, name)).toEqual(words(go("internal/sensitive/sensitive"), goName));
+});
+
+it("keeps FORMS of Rust in step with Go", () => {
+  // Without types, `token_sent` is as likely a flag.
+  const forms = [...words(rust, "FORMS"), "sent", "submitted"].sort();
+  expect(forms).toEqual(words(go("internal/sensitive/sensitive"), "forms"));
 });

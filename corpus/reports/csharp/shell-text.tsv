@@ -1,0 +1,6 @@
+false	duplicati/duplicati/Duplicati/UnitTest/FinalPathWindowsTests.cs:99:37	The command line of a test, or paths that the test made itself
+false	duplicati/duplicati/Duplicati/UnitTest/RestoreJunctionTests.cs:131:37	The command line of a test, or paths that the test made itself
+false	duplicati/duplicati/Duplicati/UnitTest/RestorePathLinkTests.cs:78:41	The command line of a test, or paths that the test made itself
+false	duplicati/duplicati/Duplicati/UnitTest/ServerApiIntegrationTests.cs:226:37	The command line of a test, or paths that the test made itself
+false	duplicati/duplicati/Duplicati/UnitTest/TestFolderCleanupTests.cs:51:38	The command line of a test, or paths that the test made itself
+false	duplicati/duplicati/Duplicati/UnitTest/UnreadableSourceTests.cs:73:42	The command line of a test, or paths that the test made itself

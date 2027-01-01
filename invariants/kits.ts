@@ -300,6 +300,8 @@ export async function rust(dir: string): Promise<Found[]> {
     "--manifest-path",
     join(rustKit, "analyzers/Cargo.toml"),
     "--",
+    // Off by default.
+    "--enable=write-needs-where",
     ...caseFolders,
   ];
   // Clippy creates temporary `target*` directories while `cargo-coding-kit` and Opengrep walk `dir` in parallel.

@@ -160,7 +160,7 @@ zizmor-audits:
   - name: self-repository
     state: on
     persona: regular
-    why: "uses: ./path loads whatever sits at that path in the runner's workspace, which an earlier step can change, while uses: $/path (GitHub, 2026-07-30) loads the action or workflow from the repository at the running commit with no checkout; actionlint v1.7.12 rejects $/, so the kit drops that finding (actionlint-gaps)."
+    why: "uses: ./path loads whatever sits at that path in the runner's workspace, which an earlier step can change, while uses: $/path (GitHub, 2026-07-30) loads the action or workflow from the repository at the running commit with no checkout; actionlint v1.7.12 rejects $/, so the kit drops that finding (actionlint-gaps). The kit also drops zizmor's finding for a job that calls ./.github/workflows/<file>, which GitHub takes from the caller's commit and never from the workspace (workflow-syntax, jobs.<job_id>.uses)."
   - name: stale-action-refs
     state: off
     why: "It reports a pinned hash that no tag points at, which is also a fix taken before its release; the version comment, which ref-version-mismatch checks, already says what runs."
@@ -170,8 +170,8 @@ zizmor-audits:
     why: "Each action it names does what a tool on GitHub's runner images already does (gh, git, rustup, docker, jq), so it adds a third party's code and runtime dependencies to the job for nothing."
   - name: template-injection
     state: on
-    persona: auditor
-    why: "A ${{ }} expansion inside a run script is pasted into the script before the shell reads it, so a value an attacker sets runs as code; the auditor persona reports every expansion, also ones no attacker sets such as matrix values, so the env: form is the only one agents see and copy."
+    persona: regular
+    why: "A ${{ }} expansion inside a run script is pasted into the script before the shell reads it, so a value an attacker sets runs as code; the auditor persona also reports values that no attacker sets, such as runner.temp or the number of a pull request, which were 90 of 247 reports on twelve public repositories. check-workflows.ts keeps two of its reports: a secret, also one that an expression names or all of them at once, where the shell expands a $ in the value, and a matrix whose include is an expression, which zizmor 1.34.0 takes for a static one."
   - name: typosquat-uses
     state: on
     persona: regular
@@ -294,6 +294,9 @@ actionlint-gaps:
   - check: syntax-check
     match: 'unexpected key "queue" for "concurrency" section\. .*'
     why: "concurrency.queue lets up to 100 runs wait in a concurrency group instead of one (workflow-syntax, concurrency); actionlint issue #657."
+  - check: syntax-check
+    match: 'unexpected key "(command|entrypoint)" for "services" section\. .*'
+    why: "command and entrypoint replace those of a service container's image (workflow-syntax, jobs.<job_id>.services.<service_id>.command)."
   - check: runner-label
     match: 'label "ubuntu-26\.04(-arm)?" is unknown\. .*'
     why: "ubuntu-26.04 and ubuntu-26.04-arm are GitHub-hosted runner labels (docs.github.com/en/actions/reference/runners/github-hosted-runners); actionlint issue #682."
@@ -305,7 +308,7 @@ actionlint-gaps:
 kit-checks:
   - name: pin-parity
     state: on
-    why: "Two pins of one action, toolchain or image drift apart when an update reaches some workflows and misses others, and zizmor checks each pin alone; a remote action pinned to anything but a full commit hash has no commit to compare, so it is reported too."
+    why: "Two pins of one action, toolchain or image drift apart when an update reaches some workflows and misses others, and zizmor checks each pin alone."
   - name: timeout-minutes
     state: on
     why: "A job without timeout-minutes runs for up to 360 minutes when a step hangs, holding a runner and the pull request's status; 36.8% of 6,860 surveyed jobs set one, and no linter above checks it."
@@ -327,6 +330,9 @@ kit-checks:
   - name: agent-event-text
     state: on
     why: "A stranger's issue or comment can tell an agent what to do, and the agent then does it with the job's write permissions and secrets; zizmor's template-injection reads scripts and not prompts."
+  - name: cancelled-deploy
+    state: on
+    why: "GitHub cancels a run by stopping the step's shell and then killing what it started, so an apply or a helm upgrade dies halfway: the state stays locked or the release pending, and every later deploy fails until someone clears it by hand. Of 177 public repositories with terraform apply and cancel-in-progress: true in one workflow, 76 have an apply that the next run cancels; zizmor's concurrency-limits asks for a group and its docs for that very setting."
   - name: unchecked-download
     state: on
     why: "A script that goes from curl straight into a shell runs whatever the server sends that day, and a download without a certificate check is whatever the network sends; zizmor, actionlint and ShellCheck pass both."

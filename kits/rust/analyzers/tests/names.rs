@@ -1,6 +1,8 @@
 //! The cases of the Go kit's `sensitive_test.go`, which every kit must answer the same.
 
-use coding_kit::names::{is_password, is_password_hash, is_personal, is_secret, words};
+use coding_kit::names::{
+    core, is_password, is_password_hash, is_personal, is_picked_hash, is_secret, words,
+};
 
 #[test]
 fn cuts_a_name_into_words() {
@@ -86,5 +88,69 @@ fn knows_the_hash_of_a_password() {
         "",
     ] {
         assert!(!is_password_hash(name), "{name}");
+    }
+}
+
+#[test]
+fn takes_a_name_to_its_secret() {
+    for (name, left) in [
+        ("token", "token"),
+        ("token2", "token"),
+        ("api_key_2", "api_key"),
+        ("tokenBytes", "token"),
+        ("signatureHexHeader", "signature"),
+        ("secretB64", "secret"),
+        ("authHeader", "auth_header"),
+        ("tokenFromEnv", "token"),
+        ("passwordToCheck", "password"),
+        ("fromToken", "from_token"),
+        ("tokenCount", "token_count"),
+        ("value", "value"),
+        ("2", ""),
+        ("", ""),
+        ("_", "_"),
+        // A joining word in the middle of a name that holds the secret at its end, and one that nothing follows.
+        ("signInToken", "sign_in_token"),
+        ("linkedInClientSecret", "linked_in_client_secret"),
+        ("optInToken", "opt_in_token"),
+        ("proofOfPossessionToken", "proof_of_possession_token"),
+        ("signInTokenFromEnv", "sign_in_token"),
+        ("tokenIn", "token_in"),
+        ("token_from", "token_from"),
+        ("tokenToId", "token_to_id"),
+        // A yes or no, and a price.
+        ("token_in_use", "token_in_use"),
+        ("password_in_keychain", "password_in_keychain"),
+        ("token_to_usd", "token_to_usd"),
+        ("token_in_header", "token"),
+        ("token_to_use", "token"),
+        // Which one of two it is, and how old.
+        ("secretCurrent", "secret"),
+        ("secretPrevious", "secret"),
+        ("apiKeyProd", "api_key"),
+        ("tokenSupplied", "token"),
+        ("passwordOld", "password"),
+        ("passwordUtf8", "password"),
+        // A variable that holds it, and what the program made to compare with.
+        ("secretVal", "secret"),
+        ("tokenVal", "token"),
+        ("tokenBuf", "token"),
+        ("tokenHdr", "token"),
+        ("signatureComputed", "signature"),
+        ("hmacComputed", "hmac"),
+        ("secretKeyBase", "secret_key"),
+        ("tokenBase", "token_base"),
+    ] {
+        assert_eq!(core(name, is_secret), left, "{name}");
+    }
+}
+
+#[test]
+fn knows_the_hash_of_what_a_person_picked() {
+    for name in ["password_hash", "pinHash", "hashedPin", "passwordDigest"] {
+        assert!(is_picked_hash(name), "{name}");
+    }
+    for name in ["tokenHash", "hash", "hasPinHash", ""] {
+        assert!(!is_picked_hash(name), "{name}");
     }
 }

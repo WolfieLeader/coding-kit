@@ -911,6 +911,11 @@ fn bounded_read_of_a_written_decoder_and_a_zip() {
         &[
             "use flate2::write::GzDecoder;\nfn a(packed: &[u8]) -> R {\nlet mut decoder = GzDecoder::new(Vec::new());\ndecoder.write_all(packed)?; // bad\ndecoder.finish()\n}",
             "fn a(packed: &[u8]) -> R {\nlet mut out = Vec::new();\nlet mut decoder = flate2::write::ZlibDecoder::new(&mut out);\ndecoder.write_all(packed)?; // bad\nOk(out)\n}",
+            // A number that a writer is made with can be where it goes to the disk, its speed, or the size of a part.
+            "use flate2::read::GzDecoder;\nfn a(packed: &[u8]) -> R {\nlet mut out = SpooledTempFile::new(MAX_IN_MEMORY);\nio::copy(&mut GzDecoder::new(packed), &mut out)?; // bad\nOk(out)\n}",
+            "use flate2::read::GzDecoder;\nfn a(packed: &[u8], file: File) -> R {\nlet mut out = Throttled::new(file, rate_limit);\nio::copy(&mut GzDecoder::new(packed), &mut out)?; // bad\nOk(out)\n}",
+            "use flate2::read::GzDecoder;\nfn a(packed: &[u8], file: File) -> R {\nlet mut out = ChunkWriter::new(file, MAX_CHUNK);\nio::copy(&mut GzDecoder::new(packed), &mut out)?; // bad\nOk(out)\n}",
+            "use flate2::read::GzDecoder;\nfn a(packed: &[u8], max_size: usize) -> R {\nlet mut out = Vec::with_capacity(max_size);\nio::copy(&mut GzDecoder::new(packed), &mut out)?; // bad\nOk(out)\n}",
             "use flate2::write::GzDecoder;\nfn a(mut packed: impl Read) -> R {\nlet mut decoder = GzDecoder::new(vec![]);\nio::copy(&mut packed, &mut decoder)?; // bad\ndecoder.finish()\n}",
             "use flate2::write::GzDecoder;\nfn a(packed: &[u8], file: File) -> R {\nlet mut decoder = GzDecoder::new(file);\ndecoder.write_all(packed)?;\ndecoder.finish()\n}",
             "use flate2::write::GzDecoder;\nfn a(packed: &[u8]) -> R {\nlet mut decoder = GzDecoder::new(Vec::new());\nfor chunk in packed.chunks(1024) {\ndecoder.write_all(chunk)?;\nif decoder.get_ref().len() > MAX_UNPACKED { return Err(TooLarge); }\n}\ndecoder.finish()\n}",

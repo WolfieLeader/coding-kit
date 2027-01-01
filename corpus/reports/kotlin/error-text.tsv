@@ -1,0 +1,1 @@
+false	tolgee/tolgee-platform/backend/development/src/main/kotlin/io/tolgee/controllers/internal/e2eData/AbstractE2eDataController.kt:78:89	A controller for end-to-end tests, which only the development build has

@@ -829,6 +829,10 @@ _BINDS = frozenset({
     "structlog.contextvars.bind_contextvars", "structlog.contextvars.bound_contextvars",
     "structlog.threadlocal.bind_threadlocal", "structlog.threadlocal.bound_threadlocal",
 })  # fmt: skip
+# A field of a text that `str.format` fills in: `{0.access_token}` or `{api.user.password!r}`.
+_FORMAT_FIELD = re.compile(r"\{(\w+)(?:\.\w+)*\.(\w+)[!:}]")
+# Their loggers fill in `%s`, or nothing.
+_NO_FORMAT = frozenset({"logging", "structlog"})
 _MASKS = frozenset({"mask", "masked", "redact", "redacted"})
 _HASHES = frozenset({"digest", "hash", "hashed", "sha256"})
 _DESCRIBES = _LABELS | {"len", "length", "count"}
@@ -1020,6 +1024,19 @@ class _Logged:
         return self.leaks(value)
 
 
+def _formats_secret(call: ast.Call) -> bool:
+    """Says whether the text of a log line reads a secret from what the call gives it: `"{0.access_token}"`."""
+    text = _text(call.args[0]) if call.args else None
+    given = {
+        *map(str, range(len(call.args) - 1)),
+        *(one.arg for one in call.keywords),
+    }
+    return text is not None and any(
+        of in given and _is_logged_secret(name)
+        for of, name in _FORMAT_FIELD.findall(text)
+    )
+
+
 def _is_logger(node: ast.expr, imported: dict[str, str]) -> bool:
     """`logger`, `self.log`, `logger.bind(...)` and `logging.getLogger(...)`."""
     if isinstance(node, ast.Call):
@@ -1053,6 +1070,7 @@ def _is_log_call(source: Source, call: ast.Call, loggers: set[str]) -> bool:
 
 def _check_safe_logs(source: Source) -> Iterator[Report]:
     is_script = _is_script(source)
+    formats = not _imports_one_of(source, _NO_FORMAT)
     loggers = {
         name
         for node in own_nodes(source.tree)
@@ -1085,6 +1103,7 @@ def _check_safe_logs(source: Source) -> Iterator[Report]:
             ) and (
                 any(map(logged.leaks, node.args))
                 or any(logged.entry_leaks(kw.arg, kw.value) for kw in node.keywords)
+                or (formats and _formats_secret(node))
             ):
                 yield source.at(node, _SAFE_LOGS)
 
@@ -1510,8 +1529,9 @@ class _Compared:
     plain: set[str] = field(default_factory=set)
     caller: set[str] = field(default_factory=set)
     verified: set[str] = field(default_factory=set)
-    # What was in a token whose signature was checked.
+    # What was in a token whose signature was checked, and one value of it.
     claims: set[str] = field(default_factory=set)
+    claimed: set[str] = field(default_factory=set)
 
     def bind(self, name: str, value: ast.expr | None) -> None:
         for names in (
@@ -1522,12 +1542,15 @@ class _Compared:
             self.caller,
             self.verified,
             self.claims,
+            self.claimed,
         ):
             names.discard(name)
         if value is None:
             return
         if self.is_caller_value(value):
             self.caller.add(name)
+        if self.is_claim(value):
+            self.claimed.add(name)
         if self.is_mac(value):
             self.macs.add(name)
         elif self.is_list(value):
@@ -1564,6 +1587,8 @@ class _Compared:
     def is_claim(self, node: ast.AST) -> bool:
         """Says whether this was read from a token whose signature was checked: `claims["jti"]`."""
         match node:
+            case ast.Name(id=name):
+                return name in self.claimed
             case (
                 ast.Subscript(value=ast.Name(id=name))
                 | ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr="get"))

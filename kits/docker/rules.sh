@@ -12,7 +12,7 @@
 # checks are the rules of frontend/dockerfile/linter/ruleset.go in the module go.mod pins.
 set -eu
 
-hadolint=v2.19.0
+hadolint=v2.20.0
 shellcheck=v0.12.0
 
 kit=$(cd "$(dirname "$0")" && pwd)
@@ -25,7 +25,7 @@ curl -fsSL "https://raw.githubusercontent.com/hadolint/hadolint/$hadolint/src/Ha
 curl -fsSL "https://raw.githubusercontent.com/hadolint/hadolint/$hadolint/src/Hadolint/Formatter/Json.hs" >"$work/Json.hs"
 {
 	grep -o '"DL1000"' "$work/Json.hs" | tr -d '"'
-	sed -n 's/^import qualified Hadolint\.Rule\.\(DL[0-9]*\)$/\1/p' "$work/Process.hs"
+	sed -n 's/^import Hadolint\.Rule\.\(DL[0-9]*\) qualified$/\1/p' "$work/Process.hs"
 } | sort -u >"$out/hadolint.txt"
 
 curl -fsSL "https://codeload.github.com/koalaman/shellcheck/tar.gz/refs/tags/$shellcheck" | tar -xz -C "$work"

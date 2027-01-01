@@ -8,9 +8,8 @@
 // It reads .github/workflows/*.y*ml, .github/actions/**/action.y*ml and
 // .github/dependabot.y*ml, prints each finding as `file:line: rule: message`,
 // and exits 1 when it finds any:
-//   pin-parity       Every remote `uses: owner/repo[/path]@<ref>` is pinned to a full
-//                    commit SHA, and every use of one `owner/repo` has the same SHA and
-//                    version comment. Every literal toolchain version input in a step's
+//   pin-parity       Every use of one `owner/repo` that is pinned to a commit has the same
+//                    commit. Every literal toolchain version input in a step's
 //                    `with:` (`go-version`, `node-version`, or `version` on a setup
 //                    action) is the same for that action and input, and every literal
 //                    container image is the same for that image repository.
@@ -27,6 +26,11 @@
 //                    other than the key of the model.
 //   unchecked-download No `run:` pipes curl or wget into an interpreter, or turns their
 //                    certificate check off.
+//   cancelled-deploy No job with `cancel-in-progress: true`, of its own or of its workflow, runs an
+//                    apply or a destroy of Terraform, OpenTofu or Terragrunt, changes a Helm
+//                    release, also through helmfile, or runs `pulumi up` or `destroy`. In a workflow
+//                    that also runs on pull requests, only a job with an environment or a condition
+//                    on the event or the branch counts: the others mostly test a module.
 //   update-bot       No .github/dependabot.y*ml: the kit's pick for update pull requests
 //                    is Renovate. One with open-pull-requests-limit: 0 in each entry passes,
 //                    since it only says how security updates look.
@@ -44,6 +48,10 @@
 //   zizmor --offline --config zizmor.yml --persona=auditor --no-ignores --strict-collection \
 //     --no-exit-codes --format=json .github | node scripts/check-workflows.ts --zizmor
 // --no-exit-codes leaves the verdict to this script, also in a shell with pipefail set.
+// It drops zizmor's self-repository for a job that calls ./.github/workflows/<file>: GitHub takes that
+// one from the caller's commit, and never from the workspace.
+// It keeps zizmor's template-injection above the persona that the kit decided for a secret, which can hold a $ (the
+// run's own token can't), and for a matrix whose `include` is an expression, which zizmor takes for a static one.
 // It prints each kept finding as `file:line: audit: message` and exits 1 when it keeps any,
 // or 2 when stdin is not zizmor's JSON (as when zizmor fails and prints nothing) or holds a persona
 // it doesn't know.
@@ -76,6 +84,8 @@ type Finding = {
 
 // The audits the kit keeps above zizmor's default persona (kits/github-actions/decisions.yaml);
 // every other audit keeps only what zizmor shows by default.
+/** Any use of a secret, also of `secrets[matrix.name]` and of all in `toJSON(secrets)`. */
+const USES_SECRET_RE = /(?<![.\w-])secrets\b(?!(?:\.|\[['"])GITHUB_TOKEN\b)/i;
 const PERSONAS = ["regular", "pedantic", "auditor"];
 const AUDIT_PERSONAS: Readonly<Record<string, string>> = {
   artipacked: "auditor",
@@ -83,7 +93,6 @@ const AUDIT_PERSONAS: Readonly<Record<string, string>> = {
   "excessive-permissions": "auditor",
   "ref-version-mismatch": "pedantic",
   "secrets-outside-env": "auditor",
-  "template-injection": "auditor",
   "unpinned-images": "auditor",
 };
 
@@ -180,13 +189,12 @@ function imageRepo(ref: string): string {
   return withoutDigest;
 }
 
-// recordUses records what one `uses:` line pins, and reports a remote action that is not
-// pinned to a commit. It returns that action, whose inputs may pin a version too.
+// recordUses records the commit that one `uses:` line pins; zizmor's unpinned-uses reports one without.
+// It returns the remote action, whose inputs may pin a version too.
 function recordUses(
-  { value: ref, comment }: Entry,
+  ref: string,
   place: { readonly file: string; readonly line: number },
   pins: Map<string, Occurrence[]>,
-  findings: Finding[],
 ): string {
   if (ref.startsWith("./") || ref.startsWith("$/")) {
     return "";
@@ -196,26 +204,9 @@ function recordUses(
     return "";
   }
 
-  const at = ref.lastIndexOf("@");
-  if (at < 0) {
-    findings.push({ ...place, rule: "pin-parity", message: `remote uses "${ref}" has no @<sha> pin` });
-    return "";
-  }
-
-  const target = ref.slice(0, at);
-  const pin = ref.slice(at + 1);
-  const repo = target.split("/", 2).join("/");
-  if (!COMMIT_SHA_RE.test(pin)) {
-    findings.push({
-      ...place,
-      rule: "pin-parity",
-      message: `action "${target}" is pinned to "${pin}", not a full commit SHA`,
-    });
-  }
-  record(pins, `the commit of ${repo}`, { ...place, value: pin.toLowerCase() });
-  const versionTag = comment.split(/\s/, 1)[0] ?? "";
-  if (versionTag !== "") {
-    record(pins, `the version comment of ${repo}`, { ...place, value: versionTag });
+  const [target = "", pin = ""] = ref.split("@", 2);
+  if (COMMIT_SHA_RE.test(pin)) {
+    record(pins, `the commit of ${target.split("/", 2).join("/")}`, { ...place, value: pin.toLowerCase() });
   }
   return target;
 }
@@ -254,8 +245,8 @@ function stepKeys(lines: readonly string[], at: number, indent: number): readonl
 }
 
 // parsePins records each pin of a file under what it pins, such as "the commit of
-// actions/checkout", and reports each remote action that is not pinned to a commit.
-function parsePins(lines: readonly string[], file: string, pins: Map<string, Occurrence[]>, findings: Finding[]): void {
+// actions/checkout".
+function parsePins(lines: readonly string[], file: string, pins: Map<string, Occurrence[]>): void {
   // The action of the step being read, the step's indent, and the indent of its `with:`.
   let action = "";
   let stepIndent = -1;
@@ -298,7 +289,7 @@ function parsePins(lines: readonly string[], file: string, pins: Map<string, Occ
     } else if (value === "") {
       continue;
     } else if (key === "uses") {
-      action = recordUses(entry, place, pins, findings);
+      action = recordUses(value, place, pins);
       stepIndent = entry.isItem ? indent : Math.max(0, indent - 2);
       withIndent = -1;
     } else if (
@@ -516,13 +507,16 @@ function readJobs(lines: readonly string[], top: readonly Block[]): readonly Rea
   });
 }
 
-/** The secrets whose value a text takes. `secrets.KEY != ''` and `'' != secrets.KEY` only ask whether there is one. */
-function secretsIn(text: string): readonly string[] {
-  const values = withoutComments(text).replace(
+/** `secrets.KEY != ''` and `'' != secrets.KEY` only ask whether there is one. */
+const withoutAsking = (text: string): string =>
+  withoutComments(text).replace(
     /\bsecrets(?:\.\w+|\['\w+'\])\s*[!=]=|'[^'\n]*'\s*[!=]=\s*secrets(?:\.\w+|\['\w+'\])/gi,
     "",
   );
-  return [...values.matchAll(/\bsecrets(?:\.(\w+)|\[['"](\w+)['"]\])/gi)]
+
+/** The names of the secrets whose value a text takes. */
+function secretsIn(text: string): readonly string[] {
+  return [...withoutAsking(text).matchAll(/\bsecrets(?:\.(\w+)|\[['"](\w+)['"]\])/gi)]
     .map((match) => (match[1] ?? match[2])!)
     .filter((name) => name.toUpperCase() !== "GITHUB_TOKEN");
 }
@@ -556,7 +550,7 @@ const EVENT_TEXT_RE =
 const FOLDER = String.raw`(?:[^\s"'|;&]*/)?`;
 const AGENT_CLI = String.raw`["']?${FOLDER}(?:aider|claude(?:-code)?|codex(?:@\S+)?\s+(?:-\S+\s+(?:[^-\s]\S*\s+)?)*?exec|copilot\s+(?:\S+\s+)*(?:-p|--prompt)|cursor-agent|gemini(?:-cli)?|goose\s+run|llm|opencode\s+run)(?:@\S+)?["']?`;
 /** Where a command starts, also behind `sudo` or `KEY=value`. */
-const COMMAND = String.raw`(?:^|[;&|(!]|\b(?:then|do|else|if|while)\s)\s*(?:(?:sudo|env|exec|time)\s+(?:-\S+\s+)*|\w+=\S*\s+)*`;
+const COMMAND = String.raw`(?:^|[;&|(!]|\b(?:then|do|else|if|while)\s)\s*(?:(?:sudo|env|exec|time)\s+(?:-\S+\s+)*|timeout\s+(?:-\S+\s+|[\d.]+[smhd]?\s+)+|\w+=\S*\s+)*`;
 const AGENT_RUN_RE = new RegExp(
   `${COMMAND}(?:(?:bunx|npx|pnpm\\s+dlx|pnpx)\\s+(?:-\\S+\\s+)*)?${AGENT_CLI}(?:\\s|$)`,
   "m",
@@ -772,6 +766,174 @@ function checkScripts(lines: readonly string[], file: string, findings: Finding[
   }
 }
 
+/** `aws-vault exec prod --` and `op run --` run the command behind them. */
+const WRAPPER = String.raw`(?:[\w./-]+\s[^;&|\n]*?\b(?:exec|run)\s(?:[^;&|\n]*?\s)?--\s+)?`;
+// What holds a lock on its state, or leaves its release pending, until it is done.
+const DEPLOY = [
+  String.raw`(?:terraform|tofu)\s+(?:-\S+\s+)*(?:apply|destroy)`,
+  String.raw`terragrunt\s(?:[^;&|\n]*\s)?(?:apply|destroy)(?:-all)?`,
+  String.raw`helm\s(?:-\S+\s+(?:[^-\s]\S*\s+)?)*?(?:secrets\s+)?(?:upgrade|install|rollback)`,
+  String.raw`helmfile\s(?:-\S+\s+(?:[^-\s]\S*\s+)?)*?(?:apply|sync|destroy)`,
+  String.raw`pulumi\s(?:-\S+\s+(?:[^-\s]\S*\s+)?)*?(?:up(?:date)?|destroy)`,
+].join("|");
+const CHANGES_NOTHING_RE = /\s(?:--dry-run(?:=(?:client|server|true))?|--?help|-h)(?=\s|$)/;
+
+const CANCEL_RE = /\bcancel-in-progress["']?:\s*["']?(?:(true)\b|\$\{\{([\s\S]*?)\}\})/;
+/** What holds for the run of a push to `main`, of a tag or of a button, and so for a deploy. */
+const ON_DEPLOY_RE =
+  /^(?:true|github\.ref(?:_name)?\s*==\s*'[^']*'|startsWith\(\s*github\.ref(?:_name)?\s*,\s*'(?!refs\/pull)[^']*'\s*\)|github\.event_name\s*(?:==\s*'(?!pull_request|merge_group)\w+'|!=\s*'(?:pull_request(?:_target)?|merge_group)'))$/i;
+/** Each run has a group of its own then, and cancels none. */
+const OWN_GROUP_RE = /\bgithub\.(?:run_id|run_number|sha)\b|\bhead[._]sha\b/;
+/** Each tag has a group of its own too, when one thing starts the workflow. To publish a new tag starts `push` and every type of `release`. */
+const TAG_GROUP_RE = /\bgithub\.(?:ref|ref_name|event\.release\.tag_name)\b/;
+const ONLY_TAGS_RE = /^on:(?:push:tags(?:-ignore)?:[^:]*|release:types:-?\w+)$/;
+
+const LOCAL_CLUSTER = "(?:kind|k3[ds]|localstack|microk8s|minikube)";
+/** `helm/kind-action` and `medyagh/setup-minikube`, and not `acme/mankind-notify`. */
+const OWN_CLUSTER_ACTION_RE = new RegExp(
+  String.raw`^["']?[\w.-]+/(?=[^@]*(?:action|cluster|setup))(?:[\w.]+-)*${LOCAL_CLUSTER}(?:-[\w.]+)*(?:/[^@]*)?@`,
+  "i",
+);
+const OWN_CLUSTER_SERVICE_RE = /\bimage:\s*["']?(?:[\w.-]+\/)*(?:localstack\/localstack|rancher\/k3s)/;
+const OWN_CLUSTER = [
+  String.raw`${FOLDER}kind\s+(?:-\S+\s+)*create\s+cluster`,
+  String.raw`${FOLDER}k3d\s+cluster\s+(?:create|start)`,
+  String.raw`${FOLDER}minikube\s+(?:-\S+\s+)*start`,
+  String.raw`ctlptl\s+(?:apply|create)`,
+  String.raw`localstack\s+start`,
+  String.raw`(?:snap\s+install\s+)?microk8s\b`,
+  String.raw`(?:docker|podman)\s[^;&|\n]*\blocalstack/localstack`,
+  String.raw`curl\s[^;&|\n]*\bget\.k3s\.io`,
+].join("|");
+/** What turns to a cluster that stays. That of a shell variable is not known. */
+const OTHER_CLUSTER = [
+  String.raw`(?:aws|az|doctl|gcloud)\s[^;&|\n]*\b(?:update-kubeconfig|get-credentials|kubeconfig\s+save)`,
+  String.raw`kubectl\s+config\s+use-context\s+(?!["']?(?:${LOCAL_CLUSTER}|\$(?!\{\{)))`,
+  String.raw`${FOLDER}(?:kind|k3d|minikube)\s+(?:cluster\s+)?(?:delete|stop)`,
+].join("|");
+const OTHER_CLUSTER_ACTION_RE = /^["']?(?:azure\/(?:aks|k8s)-set-context|google-github-actions\/get-gke-credentials)@/i;
+const OTHER_CLUSTER_FLAG_RE = new RegExp(
+  String.raw`(?:--kube-?config|--kube-context|\bKUBECONFIG)(?:=|\s+)["']?(?!\$(?!\{\{)|[^\s"']*(?<![a-z])${LOCAL_CLUSTER})\S`,
+);
+const CLUSTER_SECRET_RE = /\bsecrets\.\w*KUBE|\bKUBE\w*["']?\s*[:=].*\bsecrets\b/i;
+const CLOUD_LOGIN_RE = /^["']?(?:aws-actions\/configure-aws-credentials|azure\/login|google-github-actions\/auth)@/i;
+const DEPLOYS_RE = new RegExp(
+  `${COMMAND}(?:(?<own>${OWN_CLUSTER})|(?<other>${OTHER_CLUSTER})|${WRAPPER}(?<deploy>${DEPLOY})(?=\\s|$)[^;&|\\n]*)`,
+  "gm",
+);
+
+/** What a pull request starts is mostly a test of the module itself. */
+const ON_PULL = String.raw`github\.event_name\s*(?:==\s*'pull_request(?:_target)?'|!=\s*'push')`;
+const ON_PULL_RE = new RegExp(String.raw`\b${ON_PULL}`, "g");
+// For a push these fields are null. That equals '' and false, and differs from every name.
+const PULL_FIELD = String.raw`github\.(?:base_ref|head_ref|event\.pull_request)\b`;
+const ONLY_ON_PULL_RE = new RegExp(
+  String.raw`^(?:${ON_PULL}|[^!]*\b${PULL_FIELD}(?:(?!''|\b(?:false|null)\b)[^!])*|${PULL_FIELD}[\w.]*\s*!=\s*(?:''|null))$`,
+);
+
+/** Whether a condition is never true for a push. */
+function isOnlyOnPull(condition: string): boolean {
+  return splitAt(condition, "||").every((one) =>
+    splitAt(one, "&&").some((part) => {
+      const inner = /^\((.+)\)$/.exec(part)?.[1];
+      return inner === undefined ? ONLY_ON_PULL_RE.test(part) : isOnlyOnPull(inner);
+    }),
+  );
+}
+
+/** Whether the run of a push, which deploys, cancels the one before it. */
+function cancelsDeploys(concurrency: string): boolean {
+  const [, always, condition = ""] = CANCEL_RE.exec(concurrency) ?? [];
+  return splitAt(always ?? condition, "||").some((one) => splitAt(one, "&&").every((part) => ON_DEPLOY_RE.test(part)));
+}
+
+/** A script without the text that it writes to a file or prints. What a shell reads stays, and so does each line's number. */
+function withoutHeredocs(script: string): string {
+  const lines = script.split("\n");
+  for (let i = 0; i < lines.length; i += 1) {
+    const mark = /(?<!<)<<-?\s*(["']?)([A-Za-z_]\w*)\1/.exec(lines[i]!)?.[2];
+    const end = mark === undefined ? -1 : lines.indexOf(mark, i + 1);
+    if (end < 0) continue;
+    if (!/(?<![\w.-])(?:ba|da|k|s|z)?sh(?=\s|$)/.test(lines[i]!)) lines.fill("", i + 1, end);
+    i = end;
+  }
+  return lines.join("\n");
+}
+
+/**
+ * The first command of a job that the next run must not cancel. A cluster or a cloud that the job makes itself is gone
+ * with the job, until a step turns to another one. A login to a cloud says where `terraform` goes, and not where `helm` does.
+ */
+function deployOf(
+  lines: readonly string[],
+  services: string,
+  steps: readonly (readonly Block[])[],
+  isTest: (step: readonly Block[]) => boolean,
+): { readonly command: string; readonly line: number } | undefined {
+  let isOwnCluster = OWN_CLUSTER_SERVICE_RE.test(services);
+  let hasCloud = false;
+  for (const step of steps) {
+    const uses = byKey(step, "uses")?.value ?? "";
+    if (OWN_CLUSTER_ACTION_RE.test(uses)) isOwnCluster = true;
+    if (
+      OTHER_CLUSTER_ACTION_RE.test(uses) ||
+      step.some((block) => CLUSTER_SECRET_RE.test(withoutComments(textOf(lines, block))))
+    )
+      isOwnCluster = false;
+    hasCloud ||= CLOUD_LOGIN_RE.test(uses);
+
+    const script = scriptOf(lines, byKey(step, "run"));
+    for (const { 0: text, index, groups = {} } of withoutHeredocs(script.text).matchAll(DEPLOYS_RE)) {
+      const command = groups["deploy"];
+      if (command === undefined) {
+        isOwnCluster = groups["own"] !== undefined;
+        continue;
+      }
+      const isElsewhere = /^helm/.test(command) ? OTHER_CLUSTER_FLAG_RE.test(text) : hasCloud;
+      if (CHANGES_NOTHING_RE.test(text) || (isOwnCluster && !isElsewhere) || isTest(step)) continue;
+      const before = script.text.slice(0, index + text.length);
+      return { command, line: script.at[before.split("\n").length - 1] ?? 0 };
+    }
+  }
+  return undefined;
+}
+
+function checkDeploys(lines: readonly string[], file: string, findings: Finding[]): void {
+  const top = keysBelow(lines, 0, lines.length);
+  const on = withoutComments(textOf(lines, byKey(top, "on")));
+  const isOnPull = /\b(?:pull_request(?:_target)?|merge_group)\b/.test(on);
+  const isOnPush = /\bpush\b/.test(on);
+  const ownGroup = ONLY_TAGS_RE.test(on.replace(/["'\s{}[\]]/g, "")) ? [OWN_GROUP_RE, TAG_GROUP_RE] : [OWN_GROUP_RE];
+  for (const { keys, steps } of readJobs(lines, top)) {
+    const groups = [top, keys].map((blocks) => withoutComments(textOf(lines, byKey(blocks, "concurrency"))));
+    if (!groups.some((group) => cancelsDeploys(group) && !ownGroup.some((own) => own.test(group)))) continue;
+    const isTest = (step: readonly Block[]): boolean => {
+      const conditions = [keys, step].map((blocks) => conditionOf(lines, byKey(blocks, "if")));
+      return (
+        isOnPull &&
+        (!isOnPush || conditions.some(isOnlyOnPull)) &&
+        !byKey(keys, "environment") &&
+        !/\bgithub\.(?:ref|event_name)|\bmerged\b/.test(conditions.join(" ").replace(ON_PULL_RE, ""))
+      );
+    };
+    const found = deployOf(lines, withoutComments(textOf(lines, byKey(keys, "services"))), steps, isTest);
+    if (found === undefined) continue;
+    const { command, line } = found;
+    findings.push({
+      file,
+      line,
+      rule: "cancelled-deploy",
+      message:
+        `\`${command.split(/\s/, 1)[0]!} ${/\S+$/.exec(command)![0]}\` can be cancelled by the next run halfway, which leaves ` +
+        `${command.startsWith("helm") ? "the release pending" : "the state locked"}, and every later deploy fails: ` +
+        "set cancel-in-progress: false here, so that the next run waits" +
+        (isOnPull && isOnPush
+          ? `, or \${{ github.event_name == 'pull_request' }}, which still cancels the old runs of a pull request`
+          : ""),
+    });
+  }
+}
+
 /** Local calls are resolved only against files already collected, never paths read from YAML. */
 export function workflowContracts(
   sources: ReadonlyMap<string, string>,
@@ -786,6 +948,7 @@ export function workflowContracts(
     checkCache(lines, file, findings, sourceCache);
     checkScripts(lines, file, findings);
     checkJobSecrets(lines, file, findings);
+    checkDeploys(lines, file, findings);
     const jobs = workflowJobs(lines);
     checkAgents(lines, file, jobs, findings);
     workflows.set(file, jobs);
@@ -874,6 +1037,24 @@ function isSecurityOnly(lines: readonly string[]): boolean {
   );
 }
 
+/**
+ * Whether a value that zizmor takes for a harmless one can hold shell code all the same: a secret with a `$` in it, or
+ * one of a matrix whose `include` is an expression, which zizmor takes for a static matrix.
+ */
+function canRunAsCode(primary: unknown): boolean {
+  const fragment = at(primary, "symbolic", "feature_kind", "Subfeature", "fragment");
+  // zizmor writes an expression with spaces as a regular expression.
+  const text = at(fragment, "Raw") ?? at(fragment, "Regex");
+  const value = typeof text === "string" ? text.replaceAll(String.raw`\s+`, " ").replace(/\\(.)/g, "$1") : "";
+  const file = at(primary, "symbolic", "key", "Local", "verbatim_path");
+  return (
+    USES_SECRET_RE.test(withoutAsking(value)) ||
+    (/\bmatrix\b/i.test(value) &&
+      typeof file === "string" &&
+      /\binclude["']?:\s*["']?\$\{\{/.test(readFileSync(file, "utf8")))
+  );
+}
+
 async function filterZizmor(): Promise<void> {
   let parsed: unknown;
   try {
@@ -899,12 +1080,23 @@ async function filterZizmor(): Promise<void> {
       );
       process.exit(2);
     }
-    if (rank > personaRank(AUDIT_PERSONAS[audit] ?? "regular")) {
-      continue;
-    }
     const locations = at(item, "locations");
     const list: unknown[] = Array.isArray(locations) ? locations : [];
     const primary = list.find((l) => at(l, "symbolic", "kind") === "Primary") ?? list[0];
+    if (
+      rank > personaRank(AUDIT_PERSONAS[audit] ?? "regular") &&
+      !(audit === "template-injection" && canRunAsCode(primary))
+    ) {
+      continue;
+    }
+    const named = at(primary, "concrete", "feature");
+    if (
+      audit === "self-repository" &&
+      typeof named === "string" &&
+      /^\.\/\.github\/workflows\/[^/]+\.ya?ml$/.test(named)
+    ) {
+      continue;
+    }
     const file = at(primary, "symbolic", "key", "Local", "verbatim_path");
     const row = at(primary, "concrete", "location", "start_point", "row");
     const desc = at(item, "desc");
@@ -962,7 +1154,7 @@ async function main(): Promise<void> {
   for (const file of files) {
     const text = readFileSync(file, "utf8");
     const lines = text.split(/\r?\n/);
-    parsePins(lines, display(file), pins, findings);
+    parsePins(lines, display(file), pins);
     if (dirname(file) === join(targetDir, "workflows")) {
       workflows.set(display(file), text);
     } else {

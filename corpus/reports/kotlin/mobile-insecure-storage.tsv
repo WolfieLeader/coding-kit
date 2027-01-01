@@ -1,0 +1,2 @@
+false	bitwarden/android/app/src/main/kotlin/com/x8bit/bitwarden/data/platform/datasource/disk/PushDiskSourceImpl.kt:23:13	A push token is the address that messages go to, and opens nothing
+false	home-assistant/android/app/src/full/kotlin/io/homeassistant/companion/android/settings/wear/SettingsWearViewModel.kt:286:21	A message to the paired watch, which only the same app reads

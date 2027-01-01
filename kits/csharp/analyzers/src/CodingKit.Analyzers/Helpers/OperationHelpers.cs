@@ -40,6 +40,38 @@ internal static class OperationHelpers
     }
 
     /// <summary>
+    /// Unwraps Span/Memory view adapters such as <c>nonce.AsSpan()</c>, <c>nonce.AsMemory()</c>,
+    /// <c>nonce.Slice(...)</c>, or <c>new Span&lt;byte&gt;(nonce)</c> to reach the underlying buffer.
+    /// </summary>
+    public static IOperation UnwrapSpanView(IOperation expr, KnownTypes known)
+    {
+        var op = Unwrap(expr);
+        while (true)
+        {
+            if (op is IInvocationOperation inv &&
+                inv.TargetMethod.Name is "AsSpan" or "AsMemory" or "Slice")
+            {
+                var target = inv.Instance ?? (inv.Arguments.Length > 0 ? inv.Arguments[0].Value : null);
+                if (target is not null)
+                {
+                    op = Unwrap(target);
+                    continue;
+                }
+            }
+
+            if (op is IObjectCreationOperation creation &&
+                known.ByteBuffer.IsExactly(creation.Type) &&
+                creation.Arguments.Length > 0)
+            {
+                op = Unwrap(creation.Arguments[0].Value);
+                continue;
+            }
+
+            return op;
+        }
+    }
+
+    /// <summary>
     /// Resolves an argument safely even when callers use C# named arguments in arbitrary order.
     /// </summary>
     public static IOperation? GetArgument(ImmutableArray<IArgumentOperation> args, string? paramName, int ordinal)
@@ -472,7 +504,11 @@ internal static class OperationHelpers
         return parent;
     }
 
-    private static bool IsBefore(IOperation first, IOperation second) => first.Syntax.SpanStart < second.Syntax.SpanStart;
+    /// <summary>True when <paramref name="op"/> can't be skipped on the way to <paramref name="use"/>, as in a branch, a <c>catch</c> or after it.</summary>
+    public static bool AlwaysRunsBefore(IOperation op, ILocalSymbol local, IOperation use) =>
+        IsBefore(op, use) && FindCertainWrite(op, local, use) is not null;
+
+    public static bool IsBefore(IOperation first, IOperation second) => first.Syntax.SpanStart < second.Syntax.SpanStart;
 
     /// <summary>
     /// The write itself, or the <c>if</c> around it whose other branch writes or leaves too, when it always runs before
@@ -1025,9 +1061,9 @@ internal static class OperationHelpers
     /// inherits tests. The name of a class says nothing, because <c>LabTests</c> can hold the results of a laboratory, and
     /// neither does a folder, because the whole repository can stand in one named <c>tests</c>.
     /// </summary>
-    public static bool IsTestCode(ISymbol symbol, Compilation compilation, KnownTypes known)
+    public static bool IsTestCode(ISymbol symbol, KnownTypes known)
     {
-        if (compilation.AssemblyName?.Split('.').Any(IsTestMarker) == true ||
+        if (symbol.ContainingAssembly.Name.Split('.').Any(IsTestMarker) ||
             symbol.Locations.Any(static location => IsTestMarker(Path.GetExtension(Path.GetFileNameWithoutExtension(location.SourceTree?.FilePath)))))
         {
             return true;
@@ -1046,6 +1082,42 @@ internal static class OperationHelpers
 
         return false;
     }
+
+    /// <summary>
+    /// NSubstitute checks the calls that a substitute got: <c>sub.Received(1).Send("a")</c>, <c>sub.DidNotReceive().Send("a")</c>.
+    /// </summary>
+    public static bool IsReceivedCheck(string name) =>
+        name is "Received" or "ReceivedWithAnyArgs" or "DidNotReceive" or "DidNotReceiveWithAnyArgs";
+
+    public static bool IsSubstituteCheck(IOperation? receiver, KnownTypes known) =>
+        receiver is not null &&
+        Unwrap(receiver) is IInvocationOperation call &&
+        known.SubstituteAssertion.IsExactly(call.TargetMethod.ContainingType) &&
+        IsReceivedCheck(call.TargetMethod.Name);
+
+    public static string? RootNamespace(ISymbol? symbol)
+    {
+        var space = symbol?.ContainingNamespace;
+        while (space?.ContainingNamespace is { IsGlobalNamespace: false } outer)
+        {
+            space = outer;
+        }
+
+        return space?.Name;
+    }
+
+    /// <summary>
+    /// True for a method of this project or of another one in the solution. The build gives a project as the file in its
+    /// <c>obj</c> or <c>bin</c> folder, and a package as one in the folder of all packages. An editor gives a compilation.
+    /// </summary>
+    public static bool IsFromSolution(IMethodSymbol method, Compilation compilation) =>
+        SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, compilation.Assembly) ||
+        compilation.GetMetadataReference(method.ContainingAssembly) switch
+        {
+            CompilationReference => true,
+            PortableExecutableReference { FilePath: { } path } => path.Split('/', '\\').Any(static folder => folder is "bin" or "obj"),
+            _ => false,
+        };
 
     private static bool IsTestMarker(string? part) => part is not null && TestMarkerRe.IsMatch(part);
 
@@ -1090,6 +1162,10 @@ internal static class OperationHelpers
 
         return false;
     }
+
+    /// <summary>True for what <c>new CancellationTokenSource(limit)</c> and <c>CancelAfter(limit)</c> take to end by time.</summary>
+    public static bool IsTimeLimit(IOperation limit, KnownTypes known) =>
+        limit.ConstantValue is not { HasValue: true, Value: <= 0 } && !IsNonPositiveOrInfiniteTimeSpan(limit, known);
 
     private static bool TryAsDouble(object? value, out double number)
     {

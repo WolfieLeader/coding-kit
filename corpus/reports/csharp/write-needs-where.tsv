@@ -1,0 +1,50 @@
+false	btcpayserver/btcpayserver/BTCPayServer.Tests/PluginDbContextTests.cs:84:31	The test empties its own table, and counts the rows
+false	duplicati/duplicati/Duplicati/Library/Main/Database/Sync/LocalSyncDatabase.cs:119:9	Empties the table on purpose before it fills it again
+false	duplicati/duplicati/Duplicati/UnitTest/DatabaseUpgraderTests.cs:130:17	The test empties its own tables
+false	duplicati/duplicati/Duplicati/UnitTest/DatabaseUpgraderTests.cs:286:13	The test empties its own tables
+false	duplicati/duplicati/Duplicati/UnitTest/OperationTypeTests.cs:313:17	The test empties its own tables
+false	duplicati/duplicati/Duplicati/UnitTest/RestoreWindowsPathsToOriginalLocationTests.cs:69:9	The test empties its own tables
+false	jellyfin/jellyfin/Emby.Server.Implementations/ScheduledTasks/Tasks/PeopleValidationTask.cs:146:31	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server.Implementations/Item/ItemPersistenceService.cs:129:9	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server.Implementations/Item/ItemPersistenceService.cs:134:9	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server.Implementations/Item/ItemPersistenceService.cs:135:9	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server.Implementations/Item/ItemPersistenceService.cs:136:9	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server.Implementations/Item/ItemPersistenceService.cs:137:9	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server.Implementations/Item/ItemPersistenceService.cs:138:9	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server.Implementations/Item/ItemPersistenceService.cs:139:9	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server.Implementations/Item/ItemPersistenceService.cs:140:9	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server.Implementations/Item/ItemPersistenceService.cs:141:9	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server.Implementations/Item/ItemPersistenceService.cs:142:9	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server.Implementations/Item/ItemPersistenceService.cs:143:9	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server.Implementations/Item/ItemPersistenceService.cs:144:9	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server.Implementations/Item/ItemPersistenceService.cs:145:9	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server.Implementations/Item/ItemPersistenceService.cs:146:9	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server.Implementations/Item/ItemPersistenceService.cs:148:9	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server.Implementations/Item/ItemPersistenceService.cs:150:9	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server.Implementations/Item/ItemPersistenceService.cs:151:9	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server.Implementations/Item/ItemPersistenceService.cs:152:9	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server.Implementations/Item/ItemPersistenceService.cs:153:9	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server.Implementations/Item/ItemPersistenceService.cs:155:9	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server.Implementations/Item/ItemPersistenceService.cs:487:13	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server.Implementations/Item/ItemPersistenceService.cs:488:13	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server.Implementations/Item/ItemPersistenceService.cs:489:13	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server/Migrations/Routines/20250420200000_MigrateLibraryDb.cs:91:13	The migration empties each table, and fills it again below
+false	jellyfin/jellyfin/Jellyfin.Server/Migrations/Routines/20250420200000_MigrateLibraryDb.cs:92:13	The migration empties each table, and fills it again below
+false	jellyfin/jellyfin/Jellyfin.Server/Migrations/Routines/20250420200000_MigrateLibraryDb.cs:93:13	The migration empties each table, and fills it again below
+false	jellyfin/jellyfin/Jellyfin.Server/Migrations/Routines/20250420200000_MigrateLibraryDb.cs:94:13	The migration empties each table, and fills it again below
+false	jellyfin/jellyfin/Jellyfin.Server/Migrations/Routines/20250420200000_MigrateLibraryDb.cs:95:13	The migration empties each table, and fills it again below
+false	jellyfin/jellyfin/Jellyfin.Server/Migrations/Routines/20250420200000_MigrateLibraryDb.cs:96:13	The migration empties each table, and fills it again below
+false	jellyfin/jellyfin/Jellyfin.Server/Migrations/Routines/20250420200000_MigrateLibraryDb.cs:97:13	The migration empties each table, and fills it again below
+false	jellyfin/jellyfin/Jellyfin.Server/Migrations/Routines/20250420200000_MigrateLibraryDb.cs:98:13	The migration empties each table, and fills it again below
+false	jellyfin/jellyfin/Jellyfin.Server/Migrations/Routines/20250420200000_MigrateLibraryDb.cs:99:13	The migration empties each table, and fills it again below
+false	jellyfin/jellyfin/Jellyfin.Server/Migrations/Routines/20250421000000_MigrateKeyframeData.cs:71:9	The migration empties the table, and fills it again below
+false	jellyfin/jellyfin/Jellyfin.Server/Migrations/Routines/20260825200000_ConsolidateLocalizedUserViews.cs:162:15	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server/Migrations/Routines/20260825200000_ConsolidateLocalizedUserViews.cs:189:15	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server/Migrations/Routines/20260825200000_ConsolidateLocalizedUserViews.cs:194:15	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server/Migrations/Routines/20260825200000_ConsolidateLocalizedUserViews.cs:237:19	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server/Migrations/Routines/20260825200000_ConsolidateLocalizedUserViews.cs:242:19	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server/Migrations/Routines/20260825200000_ConsolidateLocalizedUserViews.cs:247:19	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server/Migrations/Routines/20260825200000_ConsolidateLocalizedUserViews.cs:255:19	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server/Migrations/Routines/20260825200000_ConsolidateLocalizedUserViews.cs:256:19	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server/Migrations/Routines/20260825200000_ConsolidateLocalizedUserViews.cs:257:19	WhereOneOrMany of the project filters by the keys
+false	jellyfin/jellyfin/Jellyfin.Server/Migrations/Routines/20260825200000_ConsolidateLocalizedUserViews.cs:332:15	WhereOneOrMany of the project filters by the keys

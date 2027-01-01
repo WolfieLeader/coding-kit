@@ -2,7 +2,7 @@
 
 Each check of [`opengrep/request-input.yaml`](opengrep/request-input.yaml): its [severity](../README.md#severity), why it is there, what it reports, and what to write instead. [Rules of other tools](#rules-of-other-tools) (`rustc`, Clippy, and `cargo-deny`) are at the end.
 
-`go test ./kits/rust/` runs every example below against Opengrep 2.2.0 and fails unless every bad example triggers its own rule alone and every good example stays silent.
+`go test ./kits/rust/` runs every example below against Opengrep 2.3.0 and fails unless every bad example triggers its own rule alone and every good example stays silent.
 
 ## rust-sql-injection
 

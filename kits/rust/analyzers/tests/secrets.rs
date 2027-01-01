@@ -172,6 +172,12 @@ fn safe_logs_reports_leaks() {
         "fn f(password: &str) { println!(\"{password}\"); }",
         "fn f(api_key: &str) { eprintln!(\"key={}\", api_key); }",
         "fn f(password: &str) { log::info!(\"pw={password}\"); }",
+        "fn f(sign_in_token: &str) { log::info!(\"{sign_in_token}\"); }",
+        "fn f(c: &C) { log::info!(\"{}\", c.linked_in_client_secret); }",
+        "fn f(opt_in_token: &str) { log::info!(\"{opt_in_token}\"); }",
+        "fn f(c: &C) { log::info!(\"{}\", c.proof_of_possession_token); }",
+        r#"fn f(password_to_check: &str) { tracing::info!(password_to_check, "seen"); }"#,
+        r#"fn f(token_in_header: &str) { tracing::info!(token_in_header, "seen"); }"#,
         "fn f(user: &User) { tracing::info!(v = user.password.as_str(), \"u\"); }",
         "fn f(password_hash: &str) { tracing::info!(password_hash = hash_it(password_hash), \"u\"); }",
         "fn f(req: &Request<()>) { tracing::info!(q = ?req.uri().query(), \"req\"); }",
@@ -202,6 +208,12 @@ fn safe_logs_reports_leaks() {
 #[test]
 fn safe_logs_passes_safe_calls() {
     for code in [
+        "struct Led { pin: u8 } impl Led { fn f(&self) { log::info!(\"{}\", self.pin); } }",
+        "fn f(security_code: &str) { log::info!(\"{security_code}\"); }",
+        "fn f(token_in: &str, token_from: &str) { log::info!(\"{token_in} {token_from}\"); }",
+        r#"fn f(s: &Store) { let token_in_use = s.lookup(); tracing::info!(token_in_use, "seen"); }"#,
+        r#"fn f(s: &Store) { let password_in_keychain = s.lookup(); tracing::info!(password_in_keychain, "seen"); }"#,
+        r#"fn f(s: &Store) { tracing::info!(rate = s.token_to_usd, "seen"); }"#,
         "use clap::Parser; fn f(password: &str) { println!(\"{password}\"); }",
         "fn f(password_hash: &str) { tracing::info!(password_hash = redact(password_hash), \"ok\"); }",
         "fn f(secret: &str) { tracing::info!(secret = secret.len(), \"ok\"); }",
@@ -295,6 +307,12 @@ fn secret_compare_reports_plain_comparisons() {
         "fn f(token: &str, given: &str) -> bool { vec![token].contains(&given) }",
         "fn f(api_key: &str, given: &str) -> bool { api_key.as_bytes() == given.as_bytes() }",
         "fn f(otp: &str, given: &str) -> bool { otp == given }",
+        r#"fn f(form: &Form, kept: &str) -> bool { let user_pin = form.get("code").and_then(Value::as_str); user_pin == Some(kept) }"#,
+        "fn f(sign_in_token: &str, given: &str) -> bool { sign_in_token == given }",
+        "fn f(c: &C, given: &str) -> bool { c.linked_in_client_secret == given }",
+        "fn f(opt_in_token: &str, given: &str) -> bool { opt_in_token == given }",
+        "fn f(proof_of_possession_token: &str, given: &str) -> bool { proof_of_possession_token == given }",
+        "fn f(c: &C, given: &str) -> bool { c.secret_previous == given }",
         r#"fn f(a: &User, given: &str) -> bool { a.api_key.eq(given) }"#,
         r#"fn f(api_key: &str, given: &str) -> bool { api_key.eq_ignore_ascii_case(given) }"#,
         r#"fn f(api_key: &str, given: &str) -> bool { api_key.trim() == given.to_string() }"#,
@@ -313,10 +331,28 @@ fn secret_compare_reports_plain_comparisons() {
         r#"fn f(body: &[u8], sig: &str) -> bool { let mut mac = Hmac::<Sha256>::new_from_slice(b"k").unwrap(); mac.update(body); hex::encode(mac.finalize().into_bytes()) == sig }"#,
         r#"fn f(token: &str, given: &str) -> bool { assert!(token == given); true }"#,
         r#"fn f(given: &str) -> bool { given == TOKEN }"#,
+        // The path of a request is what a caller sent, and here it is a guess.
+        r#"fn f(req: &Request, bot_token: &str) -> bool { let path = req.uri().path(); path == format!("/{}", bot_token) }"#,
+        r#"fn f(req: &Request, bot_token: &str) -> bool { let url = req.url(); url == format!("/{bot_token}") }"#,
+        r#"fn f(req: &Request, bot_token: &str) -> bool { let path = req.path.clone(); path == format!("/{bot_token}") }"#,
     ] {
         let found = reports("main.rs", code);
         assert_eq!(found.len(), 1, "{code}: {found:?}");
         assert_eq!(found[0].1, "secret-compare", "{code}");
+    }
+}
+
+#[test]
+fn secret_compare_knows_the_words_of_a_lexer() {
+    // A file of tokens can be one of a lexer, and one of sign-ins.
+    for name in ["token_value", "token_raw", "auth_token"] {
+        let code = format!("fn f({name}: &str, stored: &str) -> bool {{ {name} == stored }}");
+        let found = reports("src/auth/tokens.rs", &code);
+        assert_eq!(found, [(1, "secret-compare".to_owned())], "{code}");
+    }
+    for name in ["token", "token_text", "signature_str"] {
+        let code = format!("fn f({name}: &str, other: &str) -> bool {{ {name} == other }}");
+        assert_eq!(reports("src/lexer.rs", &code), [], "{code}");
     }
 }
 
@@ -332,6 +368,12 @@ fn secret_compare_exclusions() {
         "fn f(password: &str, password_confirm: &str) -> bool { password == password_confirm }",
         "fn f(cursor_token: &str, other: &str) -> bool { cursor_token == other }",
         "fn f(token_count: usize, n: usize) -> bool { token_count == n }",
+        "fn f(led_pin: u8, pin: u8) -> bool { led_pin == pin }",
+        "fn f(security_code: &str, other: &str) -> bool { security_code == other }",
+        "fn f(token_in: &str, token_out: &str) -> bool { token_in == token_out }",
+        r#"fn f(other: &str) -> bool { let token = std::env::var("TOKEN_FILE").unwrap(); token == other }"#,
+        "fn f(args: &Args, other: &str) -> bool { let token = args.token_file.clone(); token == other }",
+        "fn f(config: &Config, other: &str) -> bool { let token = config.token_path(); token == other }",
         "fn f(has_signature: bool, flag: bool) -> bool { has_signature == flag }",
         r#"fn f(token: Token) -> bool { token == Token::Punct('.') }"#,
         r#"fn f(token: &str) -> bool { token == "," || token == "--" || token == "fn" }"#,

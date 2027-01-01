@@ -171,7 +171,7 @@ picks:
 
   - id: testing
     job: Testing and coverage
-    use: xunit.v3 4.0.4 with coverlet.MTP 10.1.1 (and Verify.XunitV3 33.9.4 for snapshots)
+    use: xunit.v3 4.0.4 with coverlet.MTP 10.1.1
     why: xunit.v3 runs on Microsoft.Testing.Platform with native async lifecycle support and clean integration with Coverlet coverage thresholds.
     layers: [service, library, cli]
 

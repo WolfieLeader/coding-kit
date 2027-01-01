@@ -29,12 +29,7 @@ func TestDocs(t *testing.T) {
 
 			got := script(t, dir)
 			if file, has := e.Files["Dockerfile"]; has {
-				bk := buildKit(t, "Dockerfile", []byte(file))
-				// secret-arg-env intentionally mirrors BuildKit's SecretsUsedInArgOrEnv statically.
-				if e.Rule == "secret-arg-env" && len(e.Want) > 0 {
-					bk = slices.DeleteFunc(bk, func(f finding) bool { return f.rule == "SecretsUsedInArgOrEnv" })
-				}
-				got = slices.Concat(got, hadolint(t, dir, "Dockerfile"), bk)
+				got = slices.Concat(got, hadolint(t, dir, "Dockerfile"), buildKit(t, "Dockerfile", []byte(file)))
 			}
 
 			if !slices.Equal(rules(got), e.Want) {
