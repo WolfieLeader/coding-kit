@@ -140,6 +140,8 @@ A number always passes, because a container also listens on ports that it doesn'
 
 `spec.replicas` and an autoscaler both set the number of pods. Each `kubectl apply`, `helm upgrade` or sync sets it back to the number in the file. At peak load, a deploy then takes 40 pods down to 2, and the 2 get all the traffic. The [Kubernetes docs](https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/#migrating-deployments-and-statefulsets-to-horizontal-autoscaling) recommend to remove the field. The check reads a `HorizontalPodAutoscaler` and KEDA's `ScaledObject`.
 
+`replicas: 0` passes beside a `HorizontalPodAutoscaler` whose `minReplicas` is higher, because that [pauses the autoscaler](https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/#implicit-maintenance-mode-deactivation). It is reported beside a `ScaledObject`: KEDA [scales it up to its `minReplicaCount`](https://github.com/kedacore/keda/blob/v2.21.2/pkg/scaling/executor/scale_scaledobjects.go) again.
+
 ❌ Every deploy goes back to 2 pods:
 
 ```yaml

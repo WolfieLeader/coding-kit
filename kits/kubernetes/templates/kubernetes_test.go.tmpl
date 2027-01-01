@@ -830,7 +830,8 @@ func probePorts(t *testing.T, p pod) {
 }
 
 // autoscaledReplicas reports an object that sets its number of pods, and that an autoscaler scales too: each apply
-// sets the number in the file again.
+// sets the number in the file again. At 0 it pauses a HorizontalPodAutoscaler, unless that one may scale to 0 itself
+// (concepts/workloads/autoscaling/horizontal-pod-autoscale, Implicit maintenance-mode deactivation). KEDA's scales it up.
 func autoscaledReplicas(t *testing.T, objects []object) {
 	t.Helper()
 
@@ -843,10 +844,13 @@ func autoscaledReplicas(t *testing.T, objects []object) {
 		target := lookup(scaler.data, "spec", "scaleTargetRef")
 		// KEDA scales a Deployment when it names no kind.
 		kind := cmp.Or(str(target, "kind"), "Deployment")
+		least := lookup(scaler.data, "spec", "minReplicas")
+		canPause := !isKEDA && (least == nil || fmt.Sprint(least) != "0")
 
 		for _, o := range objects {
 			replicas := lookup(o.data, "spec", "replicas")
-			if replicas == nil || o.kind() != kind || o.name() != str(target, "name") || o.namespace() != scaler.namespace() {
+			if replicas == nil || o.kind() != kind || o.name() != str(target, "name") ||
+				cmp.Or(o.namespace(), "default") != cmp.Or(scaler.namespace(), "default") || canPause && fmt.Sprint(replicas) == "0" {
 				continue
 			}
 

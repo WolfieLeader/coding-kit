@@ -674,3 +674,66 @@ func TestUnread(t *testing.T) {
 		})
 	}
 }
+
+// TestAutoscaledReplicas holds when an autoscaler and spec.replicas disagree. A Deployment at 0 pauses a
+// HorizontalPodAutoscaler whose minimum is higher (concepts/workloads/autoscaling/horizontal-pod-autoscale, Implicit
+// maintenance-mode deactivation). KEDA scales it up to its own minimum again. An object with no namespace is in default.
+func TestAutoscaledReplicas(t *testing.T) {
+	t.Parallel()
+
+	const (
+		deployment = "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: %s%s}\nspec:\n  replicas: %d\n  selector: {matchLabels: {app: a}}\n" +
+			"  template: {metadata: {labels: {app: a}}, spec: {containers: [{name: app}]}}\n"
+		target = "metadata: {name: %[1]s%[2]s}\nspec: {scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: %[1]s}, %[3]smaxReplica"
+		hpa    = "apiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\n" + target + "s: 9}\n"
+		keda   = "apiVersion: keda.sh/v1alpha1\nkind: ScaledObject\n" + target + "Count: 9, triggers: []}\n"
+		shop   = ", namespace: shop"
+		home   = ", namespace: default"
+	)
+
+	dir := project(t, "clean")
+
+	var objects, want []string
+
+	for name, tc := range map[string]struct {
+		replicas                     int
+		at, scaler, scalerAt, limits string
+		isFlagged                    bool
+	}{
+		"set":             {2, "", hpa, "", "minReplicas: 4, ", true},
+		"scales-to-zero":  {0, "", hpa, "", "minReplicas: 0, ", true},
+		"keda-at-zero":    {0, "", keda, "", "minReplicaCount: 2, ", true},
+		"scaler-says":     {2, "", hpa, home, "", true},
+		"deployment-says": {2, home, hpa, "", "", true},
+
+		"ok-paused":           {0, "", hpa, "", "minReplicas: 4, ", false},
+		"ok-paused-at-one":    {0, "", hpa, "", "", false},
+		"ok-other-namespace":  {2, "", hpa, shop, "", false},
+		"ok-other-namespaces": {2, home, hpa, shop, "", false},
+	} {
+		objects = append(objects, fmt.Sprintf(deployment, name, tc.at, tc.replicas), fmt.Sprintf(tc.scaler, name, tc.scalerAt, tc.limits))
+
+		if tc.isFlagged {
+			want = append(want, name)
+		}
+	}
+
+	ruledocs.Example{Files: map[string]string{"manifests/scaled.yaml": strings.Join(objects, "---\n")}}.Write(t, filepath.Join(dir, "deploy"))
+
+	var got []string
+
+	for _, line := range goTest(t, dir) {
+		if m := scaledFinding.FindStringSubmatch(line); m != nil {
+			got = append(got, m[1])
+		}
+	}
+
+	slices.Sort(want)
+	slices.Sort(got)
+
+	if !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+var scaledFinding = regexp.MustCompile(`manifests/scaled\.yaml: Deployment/(?:default/)?(\S+): autoscaled-replicas: `)
