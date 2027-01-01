@@ -92,6 +92,48 @@ spec:
             httpGet: { path: /ready, port: 8080 }
 ```
 
+## probe-port
+
+**Severity:** 🟠 High
+
+The kubelet looks up the name of a probe's port in the `ports` of the same container. When it isn't there, the kubelet drops the result: a liveness probe then never restarts a container that hangs, and a readiness or startup probe never lets a pod get ready. The API server and every schema take the misspelt name.
+
+❌ The liveness probe never runs, and nothing says so but an event:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: worker
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: worker
+      image: ghcr.io/acme/worker:1.4.0
+      ports: [{ name: http, containerPort: 8080 }]
+      livenessProbe:
+        httpGet: { path: /health, port: htpp }
+```
+
+✅ The name is in `ports`:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: worker
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: worker
+      image: ghcr.io/acme/worker:1.4.0
+      ports: [{ name: http, containerPort: 8080 }]
+      livenessProbe:
+        httpGet: { path: /health, port: http }
+```
+
+A number always passes, because a container also listens on ports that it doesn't list: NGINX's ingress controller, CoreDNS and most operators serve their health there. So try a number before you ship it. A wrong one in a liveness probe restarts a healthy container in a loop.
+
 ## autoscaled-replicas
 
 **Severity:** 🟠 High

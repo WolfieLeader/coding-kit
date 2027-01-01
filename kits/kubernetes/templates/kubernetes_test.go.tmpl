@@ -18,6 +18,7 @@
 //	                          Polaris, Kubescape, Checkov or Trivy
 //	service-readiness-probe   a container a Service sends traffic to has no
 //	                          readinessProbe
+//	probe-port                a probe asks a port name that its container does not have
 //	autoscaled-replicas       an object sets spec.replicas, and an autoscaler scales it
 //	service-account-token     neither the pod nor its ServiceAccount sets
 //	                          automountServiceAccountToken
@@ -73,6 +74,7 @@ import (
 	"go.yaml.in/yaml/v4"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/pod-security-admission/api"
 	"k8s.io/pod-security-admission/policy"
 )
@@ -618,6 +620,7 @@ func checkObjects(t *testing.T, objects []object, podSecurity map[string]policy.
 		}
 
 		serviceAccountToken(t, p, objects)
+		probePorts(t, p)
 	}
 
 	serviceReadiness(t, objects, pods)
@@ -798,6 +801,34 @@ func serviceReadiness(t *testing.T, objects []object, pods []pod) {
 	}
 }
 
+// probePorts reports a probe of a port name that its container does not have: the kubelet then drops the probe's result.
+// A number says nothing, since a container also listens on ports that it does not list.
+func probePorts(t *testing.T, p pod) {
+	t.Helper()
+
+	for _, c := range slices.Concat(p.spec.InitContainers, p.spec.Containers) {
+		for _, probe := range []struct {
+			name string
+			spec *corev1.Probe
+		}{{"livenessProbe", c.LivenessProbe}, {"readinessProbe", c.ReadinessProbe}, {"startupProbe", c.StartupProbe}} {
+			var port intstr.IntOrString
+
+			switch {
+			case probe.spec == nil:
+			case probe.spec.HTTPGet != nil:
+				port = probe.spec.HTTPGet.Port
+			case probe.spec.TCPSocket != nil:
+				port = probe.spec.TCPSocket.Port
+			}
+
+			if port.Type == intstr.String && !slices.ContainsFunc(c.Ports, func(listed corev1.ContainerPort) bool { return listed.Name == port.StrVal }) {
+				report(t, p.workload.at(), "probe-port", fmt.Sprintf("the %s asks port %q, and container %q has no port of that name, so it never runs: "+
+					"use a name from the container's ports", probe.name, port.StrVal, c.Name))
+			}
+		}
+	}
+}
+
 // autoscaledReplicas reports an object that sets its number of pods, and that an autoscaler scales too: each apply
 // sets the number in the file again.
 func autoscaledReplicas(t *testing.T, objects []object) {
@@ -820,7 +851,8 @@ func autoscaledReplicas(t *testing.T, objects []object) {
 			}
 
 			report(t, o.at(), "autoscaled-replicas", fmt.Sprintf("%s %s scales it, and each apply sets it back to replicas: %v, whatever the load: "+
-				"remove replicas, and on a live one first from kubectl apply edit-last-applied, or the next apply starts from 1 pod", scaler.kind(), scaler.name(), replicas))
+				"remove replicas; the next apply then starts from 1 pod, unless you first do what "+
+				"https://github.com/WolfieLeader/coding-kit/blob/main/kits/kubernetes/RULES.md#autoscaled-replicas says", scaler.kind(), scaler.name(), replicas))
 		}
 	}
 }

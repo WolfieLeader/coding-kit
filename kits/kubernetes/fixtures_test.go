@@ -509,6 +509,58 @@ func TestMovingCharts(t *testing.T) {
 	}
 }
 
+// TestProbePorts holds that the name a probe asks is one of its own container's ports. A number can be a port that the
+// container doesn't list.
+func TestProbePorts(t *testing.T) {
+	t.Parallel()
+
+	const (
+		lists  = "ports: [{name: http, containerPort: 8080}], "
+		beside = "}, {name: proxy, ports: [{name: admin, containerPort: 9901}]"
+	)
+
+	dir := project(t, "clean")
+
+	var pods, want []string
+
+	for name, tc := range map[string]struct{ container, want string }{
+		"misspelt":    {lists + "livenessProbe: {httpGet: {port: htpp}}", `livenessProbe asks port "htpp"`},
+		"none-listed": {"readinessProbe: {tcpSocket: {port: http}}", `readinessProbe asks port "http"`},
+		"of-another":  {lists + "startupProbe: {httpGet: {port: admin}}" + beside, `startupProbe asks port "admin"`},
+
+		"ok-name":        {lists + "startupProbe: {httpGet: {port: http}}", ""},
+		"ok-number":      {lists + "livenessProbe: {httpGet: {port: 10254}}", ""},
+		"ok-none-listed": {"livenessProbe: {tcpSocket: {port: 9090}}", ""},
+		"ok-grpc":        {lists + "livenessProbe: {grpc: {port: 9090}}", ""},
+		"ok-command":     {lists + "livenessProbe: {exec: {command: [/health]}}", ""},
+	} {
+		pods = append(pods, "apiVersion: v1\nkind: Pod\nmetadata: {name: "+name+"}\nspec: {containers: [{name: app, "+tc.container+"}]}\n")
+
+		if tc.want != "" {
+			want = append(want, name+": "+tc.want)
+		}
+	}
+
+	ruledocs.Example{Files: map[string]string{"manifests/probes.yaml": strings.Join(pods, "---\n")}}.Write(t, filepath.Join(dir, "deploy"))
+
+	var got []string
+
+	for _, line := range goTest(t, dir) {
+		if m := probeFinding.FindStringSubmatch(line); m != nil {
+			got = append(got, m[1]+": "+m[2])
+		}
+	}
+
+	slices.Sort(want)
+	slices.Sort(got)
+
+	if !slices.Equal(got, want) {
+		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+var probeFinding = regexp.MustCompile(`Pod/(\S+): probe-port: the (\w+ asks port "\w+")`)
+
 // TestValuesFilesAreRendered holds that a listed file goes to Helm: the chart's schema refuses its key.
 func TestValuesFilesAreRendered(t *testing.T) {
 	t.Parallel()

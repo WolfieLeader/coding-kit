@@ -29,7 +29,7 @@ spec:
           livenessProbe:
             httpGet:
               path: /
-              port: 9090
+              port: htpp
           startupProbe:
             httpGet:
               path: /
