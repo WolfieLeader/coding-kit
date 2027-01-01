@@ -1,6 +1,7 @@
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { setTimeout as wait } from "node:timers/promises";
 import { isatty } from "node:tty";
 
 import { type EnvSource, isCi } from "./env.ts";
@@ -188,4 +189,147 @@ export function recordUndoEntry(journalPath: string, entry: Omit<UndoEntry, "tim
   mkdirSync(path.dirname(journalPath), { recursive: true });
   appendFileSync(journalPath, `${JSON.stringify(fullEntry)}\n`, "utf8");
   return fullEntry;
+}
+
+export type WriteOutcome<T> =
+  /** `value` is what the read back found. */
+  | { readonly ok: true; readonly value: T }
+  | {
+      readonly ok: false;
+      readonly stage: "write" | "verify";
+      /** True when nobody knows if the write landed. False when the read back found another value. */
+      readonly unverified: boolean;
+      readonly error: unknown;
+    };
+
+export type WriteOnceOptions<T> = {
+  /** Makes the change, and returns what it meant to store. */
+  readonly write: () => T | Promise<T>;
+  /** Asks the other side what it has now. This is a read, so it can go through `retryRead`. */
+  readonly readBack: (written: T) => T | Promise<T>;
+  readonly equals: (written: T, stored: T) => boolean;
+};
+
+/**
+ * Make a change once, and believe it only when it reads back.
+ *
+ * A write that timed out may have landed, so a second one can charge twice. This never sends it again, and a failure
+ * is a value and no exception: a retry around it has nothing to catch. Look before you run the command again.
+ * For a write that has to be retried, send an idempotency key that the other side checks.
+ */
+export async function writeOnceVerify<T>(options: WriteOnceOptions<T>): Promise<WriteOutcome<T>> {
+  let written: T;
+  try {
+    written = await options.write();
+  } catch (error) {
+    return { ok: false, stage: "write", unverified: true, error };
+  }
+  try {
+    const value = await options.readBack(written);
+    if (options.equals(written, value)) return { ok: true, value };
+    const error = new Error("the value that was read back is not the one that was written");
+    return { ok: false, stage: "verify", unverified: false, error };
+  } catch (error) {
+    return { ok: false, stage: "verify", unverified: true, error };
+  }
+}
+
+const MAX_RETRY_DELAY_MS = 5_000;
+
+export type RetryReadOptions = {
+  /** Attempts, the first one included (default: 3). */
+  readonly maxAttempts?: number;
+  /** The first wait (default: 250). Each one after it is twice as long, up to five seconds. */
+  readonly baseDelayMs?: number;
+  /** Custom sleep implementation for deterministic tests. */
+  readonly sleep?: (ms: number) => Promise<unknown>;
+};
+
+/** Try a read again when it fails. Only a read: a change goes through `writeOnceVerify`. */
+export async function retryRead<T>(read: () => Promise<T>, options: RetryReadOptions = {}): Promise<T> {
+  const { maxAttempts = 3, baseDelayMs = 250, sleep = wait } = options;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await read();
+    } catch (error) {
+      if (!(attempt < maxAttempts)) throw error;
+      await sleep(Math.min(MAX_RETRY_DELAY_MS, baseDelayMs * 2 ** (attempt - 1)));
+    }
+  }
+}
+
+export type ConfigSchema<T extends object> = {
+  readonly defaults: T;
+  /** One for each key. It returns the value, or throws: `z.number().parse` fits. */
+  readonly parse: { readonly [K in keyof T]-?: (value: unknown) => T[K] };
+};
+
+export type LenientConfig<T> = {
+  readonly config: T;
+  /** Keys of the file that `config` leaves out: a bad value, or a name that the schema doesn't know. */
+  readonly droppedKeys: readonly string[];
+  /** False when the text is no JSON object, and `config` is all defaults. */
+  readonly readable: boolean;
+  /** The copy of the original, when something was lost. Without one, a save would erase it. */
+  readonly backup: string | undefined;
+};
+
+/**
+ * Read a settings file that a person edits. A bad value costs that setting and not the start: it gets its default,
+ * and `droppedKeys` says so. Show that, or the person wonders why the setting does nothing.
+ *
+ * When something is lost and you pass `configPath`, the original goes to `<configPath>.unreadable`, over an older one.
+ * For the environment of a server use `env.ts`, which does stop the start.
+ */
+export function parseLenientConfig<T extends object>(
+  raw: string,
+  schema: ConfigSchema<T>,
+  configPath?: string,
+): LenientConfig<T> {
+  const config: T = { ...schema.defaults };
+  const values = parseJsonObject(raw);
+  const droppedKeys: string[] = [];
+  for (const [key, value] of Object.entries(values ?? {})) {
+    if (!takeKey(config, schema, key, value)) droppedKeys.push(key);
+  }
+  const readable = values !== undefined;
+  const isWhole = readable && droppedKeys.length === 0;
+  return { config, droppedKeys, readable, backup: isWhole ? undefined : backUp(raw, configPath) };
+}
+
+function parseJsonObject(raw: string): object | undefined {
+  try {
+    // Some editors on Windows start a file with a mark that is no JSON.
+    const value: unknown = JSON.parse(raw.replace(/^\uFEFF/, ""));
+    return typeof value === "object" && value !== null && !Array.isArray(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Puts one setting of the file into the config, and says if it could. */
+function takeKey<T extends object>(config: T, { parse }: ConfigSchema<T>, key: string, value: unknown): boolean {
+  if (!isKeyOf(parse, key)) return false;
+  try {
+    Object.assign(config, { [key]: parse[key](value) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isKeyOf<T extends object>(of: T, key: PropertyKey): key is keyof T {
+  return Object.hasOwn(of, key);
+}
+
+function backUp(raw: string, configPath: string | undefined): string | undefined {
+  if (configPath === undefined) return undefined;
+  const backup = `${configPath}.unreadable`;
+  try {
+    // For its owner only: settings can hold a token.
+    writeFileSync(backup, raw, { encoding: "utf8", mode: 0o600 });
+    return backup;
+  } catch {
+    return undefined;
+  }
 }
