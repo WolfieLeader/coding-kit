@@ -271,6 +271,21 @@ priv fn url_value(url: std.url.Url, owner: Owner) -> Value {
     case_value("Url", [url_part("text", url.text, owner), url_part("scheme", url.scheme, owner), url_part("userinfo", url.userinfo, owner), url_part("host", url.host, owner), ("port", port), url_part("path", url.path, owner), url_part("target", url.path, owner), url_part("query", url.query ?? "", owner), url_part("fragment", url.fragment ?? "", owner)])
 }
 
+priv const QUERY: str = "std.url.QueryParams"
+
+/// What a method reads from a query. Each name and each value in it is the caller's.
+priv fn query_call(method: str, query: Value, r: Run) -> Option<Value> {
+    let text = if is_bad(query) { bad_text(r) } else { unknown(query.owner) }
+    match method {
+        "get" => .Some(text)
+        "get_all" => .Some(Value { what: .Items([text]), owner: query.owner })
+        "entries" => .Some(Value { what: .Items([case_value("Param", [("key", text.clone()), ("value", text)])]), owner: query.owner })
+        // What is encoded has no `/`, and no name of a site.
+        "to_str" | "contains" | "is_empty" | "len" => .Some(unknown(.Ours))
+        _ => .None
+    }
+}
+
 /// A function of std.url.
 priv fn url_call(method: str, args: Vec<Argument>, mut r: Run) -> Value {
     let owner = if args.any({ a => is_bad(a.value) }) { Owner.Bad } else { args[0].value.owner }

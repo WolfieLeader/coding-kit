@@ -392,3 +392,32 @@ pub fn fo26(req: http.Request) -> http.Response needs { std.sys.Fs } fails { std
         _ => http.Response.ok(std.sys.Fs.read_text("/srv/files/$name")?)
     }
 }
+
+// ---- std.url.QueryParams, since Blood 0.0.29
+pub fn qp1(req: http.Request) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let params = std.url.QueryParams.parse(std.bytes.to_str(req.query()) ?? "")?
+    std.sys.Fs.read("/srv/files/${params.get("name") ?? ""}")? // want file-path
+}
+pub fn qp2(req: http.Request) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let params = std.url.QueryParams.parse(std.bytes.to_str(req.query()) ?? "")?
+    let names = params.get_all("name")
+    std.sys.Fs.read("/srv/files/${if names.is_empty() { "a.txt" } else { names[0] }}")? // want file-path
+}
+pub fn qp3(req: http.Request) -> u64 needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let params = std.url.QueryParams.parse(std.bytes.to_str(req.query()) ?? "")?
+    let size: u64 = 0
+    for param in params.entries() {
+        size += std.sys.Fs.read("/srv/files/${param.value}")?.len() // want file-path
+    }
+    size
+}
+pub fn ok_qp4(req: http.Request) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let params = std.url.QueryParams.parse(std.bytes.to_str(req.query()) ?? "")?
+    std.sys.Fs.read(if params.contains("small") { "/srv/files/small.txt" } else { "/srv/files/big.txt" })?
+}
+pub fn ok_qp5(req: http.Request) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let params = std.url.QueryParams.parse(std.bytes.to_str(req.query()) ?? "")?
+    let name = if params.get("name") is .Some(given) { given.to_owned() } else { "a.txt" }
+    if name.contains("/") || name.contains("..") || name.contains("\\") { return [] }
+    std.sys.Fs.read("/srv/files/$name")?
+}
