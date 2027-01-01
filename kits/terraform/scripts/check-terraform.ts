@@ -838,7 +838,9 @@ function terraformBlock(add: Add, file: string, body: Body, dir: Dir): void {
       for (const [name, expr] of block.body.attrs) {
         dir.needsProviders = true;
         // Beside the pin, configuration_aliases names the providers that a module is handed.
-        const pins = ["source", "version"].flatMap((key) => parts(block.body, name).flatMap(({ body }) => body.attrs.get(key) ?? []));
+        const pins = ["source", "version"].flatMap((key) =>
+          parts(block.body, name).flatMap(({ body }) => body.attrs.get(key) ?? []),
+        );
         for (const pin of pins.length > 0 ? pins : [expr]) {
           literal(add, file, pin, `the requirement of provider ${name}`);
         }
@@ -1383,7 +1385,9 @@ function exposure(add: Add, file: string, block: Block): void {
       if (AZURE_CREDENTIALS.includes(type)) {
         azureTrust(add, file, what, block);
       } else if (AZURE_DATABASE_RE.test(type)) {
-        const [from = "", to = ""] = ["start_ip", "end_ip"].map((name) => setting(body, `${name}_address`) || setting(body, name));
+        const [from = "", to = ""] = ["start_ip", "end_ip"].map(
+          (name) => setting(body, `${name}_address`) || setting(body, name),
+        );
         if (from.startsWith("0.") && to.startsWith("255.")) {
           openDatabase(add, file, block.line, what);
         }

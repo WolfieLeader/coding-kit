@@ -171,7 +171,7 @@ zizmor-audits:
   - name: template-injection
     state: on
     persona: regular
-    why: "A ${{ }} expansion inside a run script is pasted into the script before the shell reads it, so a value an attacker sets runs as code; the auditor persona also reports values that no attacker sets, such as runner.temp, a secret or the number of a pull request, which were 135 of 247 reports on twelve public repositories."
+    why: "A ${{ }} expansion inside a run script is pasted into the script before the shell reads it, so a value an attacker sets runs as code; the auditor persona also reports values that no attacker sets, such as runner.temp, a secret or the number of a pull request, which were 109 of 247 reports on twelve public repositories."
   - name: typosquat-uses
     state: on
     persona: regular

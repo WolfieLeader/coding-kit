@@ -769,11 +769,14 @@ const CANCELS_RE = /\bcancel-in-progress["']?:\s*["']?(?:true\b|\$\{\{\s*true\s*
 /** Each run has a group of its own then, and cancels none. */
 const OWN_GROUP_RE = /\bgithub\.(?:run_id|run_number|sha)\b/;
 /** A cluster that the job itself makes is gone with the job. */
-const OWN_CLUSTER_RE = /\b(?:kind|k3d cluster|minikube) (?:create|start)\b|\/[\w-]*(?:kind|k3d|k3s|minikube)[\w-]*@|\bget\.k3s\.io\b|\bctlptl\b|\bmicrok8s\b/i;
+const OWN_CLUSTER_RE =
+  /\b(?:kind|k3d cluster|minikube) (?:create|start)\b|\/[\w-]*(?:kind|k3d|k3s|minikube)[\w-]*@|\bget\.k3s\.io\b|\bctlptl\b|\bmicrok8s\b/i;
 
 function checkDeploys(lines: readonly string[], file: string, findings: Finding[]): void {
   const top = keysBelow(lines, 0, lines.length);
-  const isOnPull = /\b(?:pull_request(?:_target)?|merge_group)\b/.test(withoutComments(textOf(lines, byKey(top, "on"))));
+  const isOnPull = /\b(?:pull_request(?:_target)?|merge_group)\b/.test(
+    withoutComments(textOf(lines, byKey(top, "on"))),
+  );
   for (const { keys, steps } of readJobs(lines, top)) {
     const groups = [top, keys].map((blocks) => withoutComments(textOf(lines, byKey(blocks, "concurrency"))));
     if (!groups.some((group) => CANCELS_RE.test(group) && !OWN_GROUP_RE.test(group))) continue;
@@ -783,7 +786,11 @@ function checkDeploys(lines: readonly string[], file: string, findings: Finding[
       const [found, command = ""] = DEPLOY_RE.exec(script.text) ?? [];
       if (found === undefined || (ownCluster && command.startsWith("helm"))) continue;
       const condition = [keys, step].map((blocks) => conditionOf(lines, byKey(blocks, "if"))).join(" ");
-      if (isOnPull && !byKey(keys, "environment") && !/\bgithub\.(?:ref|event_name|base_ref)|\bmerged\b/.test(condition))
+      if (
+        isOnPull &&
+        !byKey(keys, "environment") &&
+        !/\bgithub\.(?:ref|event_name|base_ref)|\bmerged\b/.test(condition)
+      )
         continue;
       const before = script.text.slice(0, script.text.indexOf(found) + found.length);
       findings.push({
