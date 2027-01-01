@@ -5,6 +5,7 @@
     "pr": "",
     "sessionUrl": false
   },
+  "disableAllHooks": false,
   "hooks": {
     "PreToolUse": [
       {
@@ -138,6 +139,7 @@
       "Bash(git push *--tags*)",
       "Bash(git push *--follow-tags*)",
       "Bash(git push *refs/tags/*)",
+      "Bash(git push * kits/*/v*.*.*)",
       "Bash(gh release create *)",
       "Bash(gh release new *)",
       "Bash(gh release upload *)",
@@ -150,10 +152,15 @@
       "Bash(gh release -* delete-asset *)",
       "Bash(gh workflow run *)",
       "Bash(gh workflow -* run *)",
+      "Bash(gh api */dispatches)",
+      "Bash(gh api */dispatches *)",
+      "Bash(gh api */releases * tag_name=*)",
       "Bash(twine upload *)",
       "Bash(dotnet nuget push *)",
       "Bash(nuget push *)",
       "Bash(npm publish)",
+      "Bash(npm publish --access public)",
+      "Bash(npm publish --access restricted)",
       "Bash(pnpm publish)",
       "Bash(bun publish)",
       "Bash(uv publish)",

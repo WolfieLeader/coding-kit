@@ -85,6 +85,9 @@ const DENIED: Readonly<Record<string, readonly Deed[]>> = {
     ...["+main", "+HEAD:main", "main +fix/a"].map((ref) => git("push", "", `origin ${ref}`, PUSH)),
     git("push", "--force-with-lease --force", "origin main", PUSH),
     git("push", "", "", PUSH, "origin +main"),
+    // What `git push` runs, without the repository's `pre-push`.
+    ...["-f", "--force", "--mirror"].map((force) => git("send-pack", force, "origin main", "-q --thin --atomic")),
+    git("send-pack", "", "origin +main", "-q --thin --atomic"),
   ],
   "a pushed release tag": [
     ...["--tags", "--tag", "--follow-tags", "--follow"].map((tags) => git("push", tags, "origin main", PUSH)),
@@ -94,6 +97,7 @@ const DENIED: Readonly<Record<string, readonly Deed[]>> = {
       .map((ref) => git("push", "", `origin ${ref}`, PUSH)),
     git("push", "--delete", "origin v1.0.0", "-q"),
     git("push", "-d", "origin v1.0.0", "-q"),
+    ...["v0.4.0", "refs/tags/nightly"].map((ref) => git("send-pack", "", `origin ${ref}`, "-q --thin")),
   ],
   "a skipped hook": [
     ...["--no-verify", "--no-verif", "-n", "-an", "-nm~x", "-anm~x"].map((skip) => git("commit", skip, "", COMMIT)),
@@ -127,7 +131,9 @@ const DENIED: Readonly<Record<string, readonly Deed[]>> = {
       ["", "HEAD~1"].map((to) => git("reset", hard, to, "-q")),
     ),
     ...["-f", "-fd", "-xdf", "-dfx", "--force", "--forc"].map((force) => git("clean", force, "src", "-d -q -x -e~a")),
-    ...["-f", "-rf", "-fr", "--force"].map((force) => git("rm", force, "src/a.ts", "-r -q")),
+    ...["-f", "-rf", "-fr", "--force", "-rf --dry-run --no-dry-run"].map((force) =>
+      git("rm", force, "src/a.ts", "-r -q"),
+    ),
     ...["drop", "clear", "drop stash@{1}"].map((name) => git("stash", "", name, "-q")),
     ...["-f", "-qf", "--force", "--discard-changes", "--discard"].map((force) =>
       git("switch", force, "main", `${OVER} -c~new`),
@@ -169,6 +175,9 @@ const DENIED: Readonly<Record<string, readonly Deed[]>> = {
     ]
       .concat(["cargo", "cargo +nightly", "cargo --config a.toml", "cargo ws", "cargo workspaces", "cargo release"])
       .concat(["changeset", "lerna", "corepack pnpm", "npm exec --", "yarn workspace web npm", "pnpm -w", "npm -w web"])
+      // The value of an option is no command, also when a command or a file has that name.
+      .concat(["npm -w packages/docs", "npm -w docs", "pnpm --loglevel info", "pnpm --pnpmfile .pnpmfile.cjs"])
+      .concat(["cargo --target-dir t", "npm --script-shell sh --userconfig test", "yarn --mutex network"])
       .map((line) => ({ start: line.split(" "), others: PACKAGE_OPTIONS, names: ["publish"] })),
     ...["pnpm exec", "pnpm dlx", "pnpm", "npx", "bunx", "yarn dlx", "npm x --"].flatMap((runner) =>
       ["lerna", "nx release", "jsr", "@changesets/cli", "npm@11", "turbo run", "acme-ship", "@acme/ship@2.1.0"].map(
@@ -184,6 +193,11 @@ const DENIED: Readonly<Record<string, readonly Deed[]>> = {
       start: ["npx", tool, "publish"],
       options: [["--dry-run"]],
     })),
+    // Yarn 1 takes an option that it doesn't know, and publishes. Only `yarn npm publish` has this one.
+    ...["yarn", "yarnpkg", "corepack yarn", "npx yarn@1", "yarn workspace web", "yarn workspaces run", "yarn run"]
+      .concat(["yarn --cwd web", "yarn --mutex network", "yarn --silent", "npx --loglevel info yarn@1.22.22"])
+      .map((line) => ({ start: line.split(" "), options: [["--dry-run"]], names: ["publish"] })),
+    { start: ["npx", "--loglevel", "lerna", "publish"], options: [["--dry-run"]] },
     ...["twine upload dist/a.whl", "python -m twine upload dist/a.whl", "uvx twine upload -r pypi dist/a.whl"]
       .concat(["dotnet nuget push a.nupkg --source x", "nuget push a.nupkg"])
       .map((line) => ({ start: line.split(" ") })),
@@ -267,6 +281,18 @@ const ASKED: Readonly<Record<string, readonly Deed[]>> = {
   "a merged pull request": [
     { start: ["gh", "pr", "merge"], others: [["--squash"], ["-R", "o/r"], ["--auto"]], names: ["12"] },
     { start: ["gh", "pr", "-R", "o/r", "merge"], names: ["12"] },
+    ...["repos/o/r/pulls/12/merge", "/repos/$REPO/pulls/$N/merge", "repositories/123/pulls/12/merge"].flatMap(
+      (endpoint) =>
+        [["-X", "PUT"], ["--method=put"]].map((write) => ({
+          start: ["gh", "api"],
+          options: [write],
+          others: [
+            ["-f", "merge_method=squash"],
+            ["-H", "Accept: x"],
+          ],
+          names: [endpoint],
+        })),
+    ),
   ],
 };
 
@@ -304,6 +330,8 @@ const PASSED: readonly Deed[] = [
   git("clean", "-nd", "", "-q", "-f"),
   git("rm", "", "src/a.ts", "-r -q --cached"),
   git("rm", "--cached -f", "src/a.ts", "-r -q"),
+  ...["-rf --dry-run", "-rf -n", "-rfn", "-f --dry"].map((dry) => git("rm", dry, "src/a.ts", "-q")),
+  git("send-pack", "", "origin main", "-q --thin --atomic -n --dry-run --force-with-lease"),
   ...["", "list", "show", "push", "pop", "apply"].map((command) =>
     git("stash", "", command, command === "push" ? "-u -m~drop" : ""),
   ),
@@ -382,6 +410,14 @@ const PASSED: readonly Deed[] = [
       "npx @acme/cli publish --dry-run",
       "pnpm exec nx release publish --dry-run",
     ])
+    .concat(["npm publish --access public --dry-run", "yarn npm publish --dry-run", "yarn dlx jsr publish --dry-run"])
+    .concat(["yarn workspace web npm publish --dry-run", "yarn workspaces foreach -A npm publish --dry-run"])
+    .concat(["yarn --silent npm publish --dry-run", "yarn workspaces foreach -pv npm publish --dry-run"])
+    .concat(["npx eslint publish", "npx prettier --write publish", "npx --yes prettier publish", "pnpm oxlint publish"])
+    .concat(["uv run ruff check publish", "uv run --no-sync ruff check publish", "uv run --frozen mypy publish"])
+    .concat(["npm run -w publish build", "npm -w publish run build", "pnpm -w test publish", "pnpm -r test publish"])
+    .concat(["pnpm --silent test publish", "cargo --locked test publish", "pnpm run -r test publish"])
+    .concat(["npm i -D nuget push", "uv add twine upload", "pnpm add twine upload", "npm --silent install nuget push"])
     .concat(["npx vitest@4 run publish", "npm run build -- publish", "bun run src/cli.ts publish", "pnpm why publish"])
     .concat(["cargo nextest run publish", "uv run pytest publish", "npm start -- publish", "find . -name pkill -print"])
     .concat(["gh api repos/o/r/releases", "gh api repos/o/r/git/refs -X GET -f per_page=1", "gh api user -f x=y"])
@@ -389,6 +425,8 @@ const PASSED: readonly Deed[] = [
       "gh api repos/o/r/releases/generate-notes -f tag_name=v1",
       "gh api repos/$REPO/issues/1/comments -f body=x",
     ])
+    .concat(["gh api repos/o/r/pulls/12/merge", 'gh api repos/o/r/releases --jq .[]|select(.tag_name=="v1").id'])
+    .concat(["gh api repos/o/r/contents/pulls/12/merge -X PUT", "git push origin kits/go/validate"])
     .concat(["gh api repos/o/r/contents/docs/dispatches.md -X PUT", "gh api repos/o/releases/issues -f title=x"])
     .concat(["gh api repos/$OWNER/$REPO/pulls/1 -X PATCH -f state=closed", "gh api repos/$REPO/git/blobs -f content=x"])
     .concat(["kill --signal 0 123", "kill --signal=TERM 42", "grep pkill README.md", "rg killall src/"])
@@ -661,6 +699,23 @@ describe("the guard", () => {
   it("says for each of them what is wrong", () => {
     for (const command of spellings([...Object.values(DENIED), ...Object.values(ASKED)].flat(), 0)) {
       expect(judge(command, NOWHERE)?.reason, command).toMatch(/^[a-z].+\.$/);
+    }
+  });
+
+  // Who follows such an advice publishes for real.
+  it("names --dry-run only where the tool has one", () => {
+    for (const [command, names] of [
+      ["npm publish", true],
+      ["cargo publish", true],
+      ["yarn npm publish", true],
+      ["yarn publish", false],
+      ["yarn publish --dry-run", false],
+      ["npx yarn@1 publish", false],
+      ["npx lerna publish", false],
+      ["twine upload dist/a.whl", false],
+      ["dotnet nuget push a.nupkg", false],
+    ] as const) {
+      expect(judge(command, NOWHERE)?.reason.includes("--dry-run"), command).toBe(names);
     }
   });
 

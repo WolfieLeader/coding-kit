@@ -27,13 +27,20 @@ if ! printf '%s\n' "$subject" | grep -Eq '^((feat|fix|docs|style|refactor|perf|t
 	exit 1
 fi
 
-# Strip comment lines and git commit -v scissors diff before checking trailers. A line about the commit itself is
-# attribution, and "show summaries generated with AI" is what a product does. Claude is a person's name too, so in front
+# Strip comment lines and git commit -v scissors diff before checking trailers. Claude is a person's name too, so in front
 # of an email it needs a second sign: nothing beside it, or a word or a version of the tool.
 body=$(awk '/^# ------------------------ >8 ------------------------$/ { exit } !/^#/ { print }' "$msg_file")
 by='^(co-authored|assisted|generated)-by:'
-if printf '%s\n' "$body" | grep -Eiq \
-	-e '(^|[.!?(])[^[:alnum:]]*((parts? of )?(the |this )?(this|it|code|commit|changes?)([a-z ]* (is|are|was|were|been))? )?(([a-z]+ly|auto|[0-9]+%)[ -])?generated with \[?(claude|ai|copilot|codex|gemini)([^a-z]|$)' \
+# "Generated with" and a tool is attribution, whatever was made: tests, a patch, these changes. Two kinds of sentences say
+# what a product does, so they are taken out first: "show summaries generated with AI", and "are generated with Gemini in
+# the build". Only the words of that sentence go, and the rest of the line still counts.
+tool='\[?(claude( code)?|ai|copilot|codex|gemini)'
+shows='(detect|display|flag|hide|label|mark|refuse|reject|render|show)s?'
+when='(in|at|during|on) (the |a |an |each |every )?(build|deploy|install|request|run ?time|startup)'
+said=$(printf '%s\n' "$body" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C sed -E \
+	-e "s/(^|[^a-z])$shows ([a-z-]+ ){1,5}generated with $tool([^a-z]|\$)/\1/g" \
+	-e "s/(is|are) generated with $tool $when([^a-z]|\$)//g")
+if printf '%s\n' "$said" | grep -Eq "generated with $tool([^a-z]|\$)" || printf '%s\n' "$body" | grep -Eiq \
 	-e "$by.*(anthropic|openai|codex|copilot|gemini|cursor|gpt|\[bot\])" \
 	-e "$by(([^<]*[^[:alnum:]<])?(&|and|via|with)[[:space:]])?[^[:alnum:]<]*claude[[:punct:][:space:]]*(<|\$)" \
 	-e "$by([^<]*[^a-z<-])?claude([^[:alnum:]<]+v?[0-9]|[^[:alnum:]<]*(agent|ai|code|desktop|fable|haiku|mythos|opus|sonnet|via)([^a-z]|\$))" \

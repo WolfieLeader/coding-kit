@@ -259,8 +259,39 @@ describe("Claude Code settings template", () => {
           "gh workflow run publish.yml",
           "gh workflow -R o/r run publish.yml",
         ])
-        .concat(["twine upload dist/a.whl", "dotnet nuget push a.nupkg", "nuget push a.nupkg"]);
+        .concat(["twine upload dist/a.whl", "dotnet nuget push a.nupkg", "nuget push a.nupkg"])
+        .concat(
+          ["go/analyzers", "go/validate", "blood", "python/analyzers", "rust/analyzers", "csharp/analyzers"]
+            .concat(["swift/analyzers", "kotlin/analyzers"])
+            .map((module) => `git push origin kits/${module}/v0.4.0`),
+        )
+        .concat(["public", "restricted"].map((access) => `npm publish --access ${access}`))
+        .concat([
+          "gh api -X POST repos/o/r/dispatches -f event_type=release",
+          "gh api --method POST repos/o/r/dispatches",
+          "gh api repos/o/r/actions/workflows/publish.yml/dispatches -f ref=main",
+          "gh api repos/o/r/releases -f tag_name=v1.0.0",
+          "gh api -X POST repos/o/r/releases -F draft=false -f tag_name=v1.0.0",
+        ]);
       expect(plain.filter((command) => ruled(settings, command) !== "deny")).toStrictEqual([]);
+    });
+
+    it("lets what only looks like one of them pass by its text", () => {
+      const harmless = ["git push origin kits/go/validate", "git push -u origin kits/blood/verify-fix"]
+        .concat(["npm publish --dry-run", "npm publish --access public --dry-run"])
+        .concat(["gh api repos/o/r/releases", "gh api repos/o/r/releases/latest --jq .tag_name"])
+        .concat([`gh api repos/o/r/releases --jq '.[] | select(.tag_name=="v1.0.0")'`])
+        .concat(["gh api repos/o/r/releases/generate-notes -f tag_name=v1.0.0"])
+        .concat([
+          "gh api repos/o/r/contents/docs/dispatches.md",
+          "gh api repos/o/r/actions/runs?event=workflow_dispatch",
+        ]);
+      expect(harmless.filter((command) => ruled(settings, command) !== "neither")).toStrictEqual([]);
+    });
+
+    // A project's `false` beats the `true` of a person: https://code.claude.com/docs/en/hooks ("Disable or remove hooks").
+    it("keeps the hooks on for who turned them off everywhere", () => {
+      expect(settings).toHaveProperty("disableAllHooks", false);
     });
 
     // `bypassPermissions` promises a question for a rule, and not for a hook:

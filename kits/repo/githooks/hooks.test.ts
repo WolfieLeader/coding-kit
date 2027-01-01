@@ -659,11 +659,22 @@ describe("commit-msg", () => {
         "Parts of this commit were generated",
         "This commit partly generated",
       ])
-      .concat(["I checked it. Generated", "It works (generated"]);
-    for (const start of starts) {
-      writeFileSync(join(dir, "MSG"), `fix: a\n\n${start} with Codex\n`);
+      .concat(["I checked it. Generated", "It works (generated"])
+      .concat([
+        "Tests generated",
+        "These changes were generated",
+        "Patch generated",
+        "Docs and tests are generated",
+        "List of changes generated",
+      ])
+      // What a product does, in front of how the commit was made.
+      .concat(["It shows summaries generated with AI. Tests generated", "It shows more. Patch generated"]);
+    const tools = ["Codex", "Claude Code", "[Claude Code](https://example.com)"];
+    for (const [index, start] of starts.entries()) {
+      const line = `${start} with ${tools[index % tools.length] ?? ""}`;
+      writeFileSync(join(dir, "MSG"), `fix: a\n\n${line}\n`);
       const { status } = spawnSync("sh", [join(dir, ".githooks", "commit-msg"), "MSG"], { cwd: dir });
-      expect(status, start).toBe(1);
+      expect(status, line).toBe(1);
     }
   });
 
@@ -672,6 +683,9 @@ describe("commit-msg", () => {
     "feat(app): show summaries generated with AI",
     "feat: a summary\n\nIt shows summaries generated with AI.",
     "feat: new icons\n\nThe icons are generated with Gemini in the build.",
+    "feat(app): label images that were generated with AI",
+    "feat: captions\n\nEach caption is generated with Claude at runtime, and the page shows replies generated with Gemini.",
+    "fix(hooks): refuse a line generated with Codex",
     "fix(hooks): a\n\nCo-authored-by: Jane Abbott <jane@example.com>",
     "docs: say how the client is made\n\nIt is generated with [protoc](https://protobuf.dev), and assisted by hand.",
     "Merge branch 'main' into feature",
@@ -739,6 +753,10 @@ describe("commit-msg", () => {
     ].flatMap((name) => [`fix: a\n\nAssisted-by: ${name}`, `fix: a\n\nGenerated-by: ${name}\n`]),
     "fix: a\r\n\r\nCo-authored-by: Claude <claude@example.com>\r\n",
     "fix: a\n\nThis was generated with AI.",
+    "test: add tests generated with Claude Code",
+    "fix: a\n\nTests generated with Claude Code",
+    "fix: a\n\nThese changes were generated with Claude Code",
+    "fix: a\n\nPatch generated with Codex",
     "fix: a\n\n🤖 Generated with Claude Code",
     "fix: a\n\n- This commit was generated with Codex",
     "fix: a\n\nGenerated-by: Codex",

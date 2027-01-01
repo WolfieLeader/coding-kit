@@ -1,13 +1,13 @@
 /**
  * Stops a command that can do harm by mistake, however it is spelled. It denies:
  *
- * - a pushed release tag, a forced `git push`, and `--no-verify` or a setting that leads git past the repository's hooks;
+ * - a pushed release tag, a forced `git push` or `git send-pack`, and `--no-verify` or a setting that leads git past the repository's hooks;
  * - what throws work away: `git reset --hard` and `--merge`, `git clean -f`, `git rm -f`, `git stash drop` and `clear`, a forced
  *   `git switch`, and a `git restore` or `git checkout` that writes over files;
  * - a package published to a registry, and a release or a workflow run made with `gh`;
  * - broad process kills: `pkill`, `killall`, `kill $(pgrep …)`, `kill -1` and `kill 0`.
  *
- * It asks before `git branch -D` and `git worktree remove --force`.
+ * It asks before `git branch -D`, `git worktree remove --force`, and a pull request merged with `gh`.
  *
  * A permission rule sees only text, in which `*` is the one wildcard. It misses `git -c a.b=c push --tags`, and it stops
  * `pnpm test publish` (https://code.claude.com/docs/en/permissions, "What a Bash rule doesn't match"). So this reads a
@@ -609,6 +609,12 @@ function codeInOneWord({ names: [, code, ...more] }: GitCall): readonly string[]
   return code === undefined || more.length > 0 ? [] : [code];
 }
 
+function lossOfPush(call: GitCall, context: Context): Loss | false {
+  const isForced = isOn(call, "-f", "--force") === true || isOn(call, "", "--mirror") === true;
+  if (isForced || [...call.names, ...(call.files ?? [])].some((ref) => ref.startsWith("+"))) return deny(PUSH_FORCE);
+  return pushesTag(call, context) && deny(PUSH_TAG);
+}
+
 /** Git's commands that can do harm. The options are those of `git <command> --git-completion-helper-all`. */
 const GIT: ReadonlyMap<string, GitCommand> = new Map(
   Object.entries<GitCommand>({
@@ -686,12 +692,7 @@ const GIT: ReadonlyMap<string, GitCommand> = new Map(
       noVerify: "",
       takes: "o",
       longs: "repo recurse-submodules receive-pack exec push-option",
-      check: (call, context) => {
-        const isForced = isOn(call, "-f", "--force") === true || isOn(call, "", "--mirror") === true;
-        if (isForced || [...call.names, ...(call.files ?? [])].some((ref) => ref.startsWith("+")))
-          return deny(PUSH_FORCE);
-        return pushesTag(call, context) && deny(PUSH_TAG);
-      },
+      check: lossOfPush,
     },
     rebase: {
       noVerify: "",
@@ -724,10 +725,13 @@ const GIT: ReadonlyMap<string, GitCommand> = new Map(
       check: (call) =>
         isOn(call, "-f", "--force") === true &&
         isOn(call, "", "--cached") !== true &&
+        isOn(call, "-n", "--dry-run") !== true &&
         deny(
           "git rm with --force deletes changes that no commit has: run it without, and git refuses only those files.",
         ),
     },
+    // What `git push` runs to send commits, and it runs no hook.
+    "send-pack": { longs: "receive-pack exec remote push-option", check: lossOfPush },
     stash: {
       takes: "m",
       longs: "message pathspec-from-file",
@@ -844,24 +848,39 @@ function isBroadKill(args: readonly string[], getsMore: boolean): boolean {
 
 /** Programs that publish a package with the word `publish`, and those that start one: `pnpm exec lerna publish`. */
 const PACKAGE_TOOLS = new Set(
-  "bun bunx cargo changeset corepack deno flit hatch jsr lerna npm npx nx ovsx pnpm pnpx poetry uv uvx vsce yarn".split(
+  "bun bunx cargo changeset corepack deno flit hatch jsr lerna npm npx nx ovsx pnpm pnpx poetry uv uvx vsce yarn yarnpkg".split(
     " ",
   ),
 );
 /**
- * Words that have names or text behind them, so a `publish` there is no order: `pnpm test publish`, `cargo add publish`.
- * `dotnet publish` only builds.
+ * Words that have names or text behind them, so a `publish` there is no order: `pnpm test publish`, `cargo add publish`,
+ * `npx eslint publish`. `dotnet publish` only builds.
  */
 const TAKES_NAMES = new Set(
-  "add audit ava bench cypress docs dotnet explain help i info init install jest link list ls mocha nextest outdated playwright pytest remove repo rm search show t test uninstall up update upgrade view vitest why".split(
+  "add audit ava bench biome black cypress docs dotnet eslint explain help i info init install jest link list ls mocha mypy nextest outdated oxfmt oxlint playwright prettier pyright pytest remove repo rm ruff search show stylelint t test uninstall up update upgrade view vitest why".split(
     " ",
   ),
 );
 /** They have no `--dry-run`, and one that ignores it would publish. */
 const NO_DRY_RUN_RE = /^(?:@changesets\/cli|changeset|lerna|(?:@vscode\/)?vsce)(?:@|$)/;
+/**
+ * Yarn 1 ignores it too (`allowUnknownOption`), and a command doesn't say which Yarn it gets. Only Yarn 2 and later have
+ * `yarn npm publish`, which knows it: https://yarnpkg.com/cli/npm/publish
+ */
+const YARN_RE = /^yarn(?:pkg)?(?:@|$)/;
+/** Words of Yarn that hand over to another command of Yarn: `yarn workspaces run publish`. */
+const YARN_RUNS = new Set(["foreach", "run", "workspace", "workspaces"]);
+/**
+ * Options of package tools with no value. Behind any other, the next word may be its value, so it says nothing about what
+ * runs: `npm --loglevel info publish`. With one that is missing here, `pnpm --new-flag test publish` is refused.
+ */
+const FLAG_RE =
+  /^(?:-[bdqsvyAR]|--(?:no-.+|all|bun|debug|dry-run|force|frozen|if-present|ignore-scripts|json|locked|offline|parallel|prefer-offline|quiet|recursive|release|silent|stream|verbose|workspace-root|workspaces|yes))$/;
 /** Options whose value is a name of any kind, also that of a program: `pnpm --filter test publish`, `sudo -u git`. */
 const NAME_OPTION_RE =
   /^(?:-[uUgCF]|--(?:access|bin|chdir|cwd|dir|directory|filter|group|name|otp|package|prefix|project|registry|tag|user|workdir|workspace))$/;
+/** Words that install what stands behind them: `npm i -D nuget push`. */
+const INSTALLS = new Set(["add", "i", "install"]);
 /** The programs that upload a package with a word of their own. */
 const UPLOADS: ReadonlyMap<string, string> = new Map([
   ["nuget", "push"],
@@ -875,17 +894,21 @@ const GH_API_SPEC: Spec = {
 };
 const GH_RELEASE_COMMANDS = new Set(["create", "delete", "delete-asset", "edit", "new", "upload"]);
 
-/** Whether an endpoint of GitHub's API holds tags, releases or the starts of workflows, or can with what a variable holds. */
-function isReleaseEndpoint(raw: string): boolean {
+/** The parts of an endpoint of GitHub's API, as GitHub reads them: `repos`, `o`, `r`, `git`, `refs`. */
+function partsOfEndpoint(raw: string): readonly string[] {
   const [address = ""] = raw.split(/[#?]/, 1);
-  const path = address.replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
-  const parts = path
+  return address
+    .replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
     .replace(/^https?:\/\/[^/]+(?:\/api\/v3(?=\/))?/i, "")
     .toLowerCase()
     .split("/")
     .filter(Boolean);
+}
+
+/** Whether an endpoint holds tags, releases or the starts of workflows, or can with what a variable holds. */
+function isReleaseEndpoint(parts: readonly string[]): boolean {
   const isOpen = (part: string | undefined): boolean => part?.includes("$") === true;
-  if (isOpen(parts[0]) || (isOpen(path) && parts.includes(".."))) return true;
+  if (isOpen(parts[0]) || parts.includes("..")) return true;
   const holds = ([kind, next, ...more]: readonly string[]): boolean =>
     isOpen(kind) ||
     (kind === "git" && (next === "refs" || isOpen(next))) ||
@@ -900,6 +923,10 @@ function isReleaseEndpoint(raw: string): boolean {
   return holds([name ?? "", ...rest]) || (!isOpen(rest[0]) && holds(rest));
 }
 
+/** `repos/o/r/pulls/12/merge`, also with `$REPO` for the owner and the name, and with the number of the repository. */
+const MERGE_ENDPOINT_RE = /^repos(?:itories)?(?:\/[^/]+){1,2}\/pulls\/[^/]+\/merge$/;
+const MERGE = "changes the main branch: a person decides when.";
+
 function lossOfGh(args: readonly string[]): Loss | undefined {
   if (args.includes("--help") || args.includes("-h")) return undefined;
   const { names, options } = parse(args, GH_SPEC);
@@ -910,10 +937,16 @@ function lossOfGh(args: readonly string[]): Loss | undefined {
     const method = valuesOf(call, "-X", "--method").at(-1)?.toUpperCase() ?? (sends ? "POST" : "GET");
     const isOpen = call.names.length > 1 && call.names.some((name) => name.includes("$"));
     const changes = isOpen || (method !== "GET" && method !== "HEAD");
-    if (!changes || !call.names.some(isReleaseEndpoint)) return undefined;
-    return deny(
-      "gh api write requests to git/refs, releases or dispatches can make or move a release: use a read-only GET, or leave it to a release workflow.",
-    );
+    if (!changes) return undefined;
+    const endpoints = call.names.map(partsOfEndpoint);
+    if (endpoints.some(isReleaseEndpoint)) {
+      return deny(
+        "gh api write requests to git/refs, releases or dispatches can make or move a release: use a read-only GET, or leave it to a release workflow.",
+      );
+    }
+    return endpoints.some((parts) => MERGE_ENDPOINT_RE.test(parts.join("/")))
+      ? ask(`gh api with pulls/<number>/merge ${MERGE}`)
+      : undefined;
   }
   if (group === "release" && GH_RELEASE_COMMANDS.has(action)) {
     return deny(`gh release ${action} changes what people download: leave it to the release workflow or a person.`);
@@ -924,7 +957,7 @@ function lossOfGh(args: readonly string[]): Loss | undefined {
   if (group !== "pr" || action !== "merge") return undefined;
   return options.some(([name]) => name === "--admin")
     ? deny("gh pr merge --admin passes over required reviews and checks: merge without it, when they pass.")
-    : ask("gh pr merge changes the main branch: a person decides when.");
+    : ask(`gh pr merge ${MERGE}`);
 }
 
 /** Whether `--dry-run` is on: npm and pnpm also read `--dry-run false`. The last one counts. */
@@ -935,31 +968,77 @@ function isDryRun(args: readonly string[]): boolean {
   return args[last + 1] !== "false";
 }
 
+/** The name of a tool without its version: `vitest` for `vitest@4`. */
+function toolOf(word: string): string {
+  return programOf(word).split("@", 1)[0] ?? "";
+}
+
+/** Whether the next word may be the value of this option: it is no {@link FLAG_RE}, and no `--name=value`. */
+function isOpenOption(arg: string, tools: readonly string[]): boolean {
+  if (!arg.startsWith("-") || arg === "--" || arg.includes("=") || FLAG_RE.test(arg)) return false;
+  // In pnpm, `-w` is the top folder of the workspace. In npm, the name of a package stands behind it.
+  const isOfPnpm = tools.map(toolOf).findLast((tool) => PACKAGE_TOOLS.has(tool)) === "pnpm";
+  return !(isOfPnpm && /^-[rw]+$/.test(arg));
+}
+
+/** Whether `--dry-run` keeps all of these tools from publishing. */
+function knowsDryRun(tools: readonly string[]): boolean {
+  const last = tools.findLast((tool) => !YARN_RUNS.has(tool)) ?? "";
+  return !YARN_RE.test(last) && !tools.some((tool) => NO_DRY_RUN_RE.test(tool));
+}
+
 /**
- * Whether a program puts a package in a registry. Any tool can stand between a package manager and `publish`, and nobody
- * can list those. So the word counts, unless one before it takes names, or it goes to a program of the repository's own.
+ * The tools that put a package in a registry here, or nothing when none does. Any tool can stand between a package manager
+ * and `publish`, and nobody can list those. So the word counts, unless one before it takes names, or it goes to a program
+ * of the repository's own.
  */
-function publishes(program: string, args: readonly string[]): boolean {
-  if (UPLOADS.has(program)) return args.find((arg) => !arg.startsWith("-")) === UPLOADS.get(program);
-  if (!args.includes("publish")) return false;
+function publishersOf(program: string, args: readonly string[]): readonly string[] | undefined {
+  if (!args.includes("publish")) return undefined;
   const tools = [program];
   for (let at = 0; at < args.length; at += 1) {
     const arg = args[at] ?? "";
     if (arg === "publish") {
       const end = args.indexOf("--", at);
       const isDry = isDryRun(end === -1 ? args : args.slice(0, end));
-      return !isDry || tools.some((tool) => NO_DRY_RUN_RE.test(tool));
+      return isDry && knowsDryRun(tools) ? undefined : tools;
     }
     // `npm run build -- publish`, and not `npm exec -- lerna publish`.
-    if (arg === "--" && !/^(?:exec|dlx|x)$/.test(tools.at(-1) ?? "") && tools.length > 1) return false;
-    if (NAME_OPTION_RE.test(arg) || arg === "-p" || arg === "workspace") at += 1;
+    if (arg === "--" && !/^(?:exec|dlx|x)$/.test(tools.at(-1) ?? "") && tools.length > 1) return undefined;
+    if (NAME_OPTION_RE.test(arg) || arg === "workspace") at += 1;
+    else if (isOpenOption(arg, tools)) {
+      const value = args[at + 1] ?? "";
+      // `-p` and `-w` always have one: `cargo build -p publish`. After an unknown one, `publish` can be the command.
+      if (value.startsWith("-") || (value === "publish" && !/^-[pw]$/.test(arg))) continue;
+      // It can still be a tool: `yarn workspaces foreach -p npm publish`.
+      if (PACKAGE_TOOLS.has(value) || YARN_RE.test(value) || NO_DRY_RUN_RE.test(value)) tools.push(value);
+      at += 1;
+    }
     if (arg.startsWith("-")) continue;
-    // `vitest@4` is `vitest`.
-    const [name = ""] = programOf(arg).split("@", 1);
-    if (TAKES_NAMES.has(name) || /\.(?:[cm]?[jt]sx?|py)$/.test(arg)) return false;
+    if (TAKES_NAMES.has(toolOf(arg)) || /\.(?:[cm]?[jt]sx?|py)$/.test(arg)) return undefined;
     tools.push(arg);
   }
-  return false;
+  return undefined;
+}
+
+/** Why a program must not run that puts a package in a registry, if it does. */
+function lossOfPublish(words: readonly string[], at: number, program: string): Loss | undefined {
+  const args = argsAt(words, at);
+  if (args.includes("--help") || args.includes("-h")) return undefined;
+  const upload = UPLOADS.get(program);
+  const isInstalled = words.some(
+    (word, index) => index < at && INSTALLS.has(word) && !NAME_OPTION_RE.test(words[index - 1] ?? ""),
+  );
+  const tools =
+    upload === undefined
+      ? publishersOf(program, args)
+      : !isInstalled && args.find((arg) => !arg.startsWith("-")) === upload
+        ? [program]
+        : undefined;
+  if (tools === undefined) return undefined;
+  const look = upload === undefined && knowsDryRun(tools) ? " To look at it first, use --dry-run." : "";
+  return deny(
+    `${program} ${upload ?? "publish"} gives a package to everyone, and it can't be taken back: leave it to the release workflow or a person.${look}`,
+  );
 }
 
 const KILLERS = new Set(["kill", "killall", "pkill"]);
@@ -1080,10 +1159,9 @@ function* lossesOfWords(words: readonly string[], context: Context): Generator<L
       yield* lossesOfShell(code, { ...context, isElsewhere });
       // That code is no program itself: `trap 'ls /usr/bin/pkill' EXIT`. In `env -S git reset`, it is.
       if (program !== "env") codeAt = words.indexOf(code, at);
-    } else if (!args.includes("--help") && !args.includes("-h") && publishes(program, args)) {
-      yield deny(
-        `${program} ${UPLOADS.get(program) ?? "publish"} gives a package to everyone, and it can't be taken back: leave it to the release workflow or a person. To look at it first, use --dry-run.`,
-      );
+    } else {
+      const loss = lossOfPublish(words, at, program);
+      if (loss !== undefined) yield loss;
     }
   }
 }
