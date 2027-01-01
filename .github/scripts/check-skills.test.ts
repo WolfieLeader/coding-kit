@@ -240,12 +240,12 @@ describe("repository agents, skill, and SKILLS.md alignment", () => {
     expect(content).toMatch(/7-character/i);
     expect(content).toMatch(/40-character/i);
 
-    // Stacks with no recommended external skill include all six.
+    // Stacks with no recommended external skill include all five.
     const noPickLine = content
       .split("\n")
       .find((line) => line.includes("have no pick yet") || line.includes("have no recommended"));
     expect(noPickLine).toBeDefined();
-    for (const stack of ["Go", "TanStack Start", "PostgreSQL", "Rust", "Python", "Kubernetes"]) {
+    for (const stack of ["Go", "TanStack Start", "Rust", "Python", "Kubernetes"]) {
       expect(noPickLine).toContain(stack);
     }
 
