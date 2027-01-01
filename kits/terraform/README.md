@@ -70,11 +70,11 @@ In addition to the TFLint rulesets in [`rules/`](rules), [`check-terraform.ts`](
 | [`literal-pins`](RULES.md#literal-pins) | Variables, locals, or functions in module `source`/`version`, provider requirements, or `required_version`. |
 | [`secret-variables`](RULES.md#secret-variables) | A `sensitive` or `ephemeral` variable with a default other than `null` or an empty one, or a variable named like a secret (`password`, `token`, `api_key`, …) marked as neither. A `bool` holds no secret. |
 | [`state-in-git`](RULES.md#state-in-git) | Tracked state files, state backups, or anything under `.terraform/`. |
-| [`inline-suppression`](RULES.md#inline-suppression) | `tflint-ignore`, `trivy:ignore`, `tfsec:ignore`, `checkov:skip`, `bridgecrew:skip`, `cortex:skip`, and `kics-scan` comments. |
+| [`inline-suppression`](RULES.md#inline-suppression) | `tflint-ignore`, `trivy:ignore`, `tfsec:ignore`, `checkov:skip`, `bridgecrew:skip`, `cortex:skip`, and `kics-scan` comments. Checkov's pass with a reason: `checkov:skip=CKV_AWS_18:why`. |
 | [`tofu-files`](RULES.md#tofu-files) | `.tofu`, `.tofu.json`, and `.tofutest.hcl` files, which `tflint` does not read. |
 | [`oidc-wildcard-sub`](RULES.md#oidc-wildcard-sub) | A role that trusts GitHub Actions (`token.actions.githubusercontent.com`) on AWS, Google Cloud or Azure with no condition on the token's `sub`, or with one that another repository matches: `repo:acme/*`, `repo:acme/api*`. A condition on `repository`, `repository_id` or `job_workflow_ref` counts too. A subject of an owner alone (`repository_owner:acme:*`) doesn't, and on Google Cloud each side of an `\|\|` has to name one, with both `^` and `$` in a `matches()`. |
-| [`public-database-port`](RULES.md#public-database-port) | A firewall rule of AWS, Google Cloud or Azure that opens the port of a database or a message broker to `0.0.0.0/0`, `::/0` or `*`, by itself or in a range. A `/1`, which is half of the internet, counts too. |
-| [`public-bucket`](RULES.md#public-bucket) | A bucket that everyone can read: a public S3 ACL, grant or policy, an `aws_s3_bucket_public_access_block` with a setting that is off or left out, `allUsers` on Google Cloud, or public blobs on Azure. A bucket that is a website, or that is called `public`, passes. |
+| [`public-database-port`](RULES.md#public-database-port) | A firewall rule of AWS, Google Cloud or Azure that opens the port of a database or a message broker to `0.0.0.0/0`, `::/0` or `*`, by itself or in a range. A `/1`, which is half of the internet, counts too. So does a Cloud SQL network or an Azure database firewall rule that lets in every address. |
+| [`public-bucket`](RULES.md#public-bucket) | A bucket that everyone can read: a public S3 ACL, grant or policy, an `aws_s3_bucket_public_access_block` with a setting that is off or left out, `allUsers` on Google Cloud, or public blobs on Azure. A bucket that is a website passes. |
 
 The engine's own `validate` (quick start step 4) fails on errors and warnings. It needs `init`'s providers, so it runs beside the script, not in it.
 
@@ -101,7 +101,7 @@ No IaC posture scanner currently meets the bar of offline execution, complete ru
 | `trivy config` v0.77.0 | Checks come from an untagged `trivy-checks` pseudo-version updated at runtime; remote modules download unconditionally; project release pipeline was compromised in March 2026 (GHSA-69fq-xp46-6x23). |
 | `tfsec`, Terrascan, Regula | Deprecated into Trivy or archived. |
 
-The `inline-suppression` check already bans all candidate suppression comments (`checkov:skip`, `bridgecrew:skip`, `cortex:skip`, `trivy:ignore`, `tfsec:ignore`, `kics-scan`).
+The `inline-suppression` check already bans all candidate suppression comments (`checkov:skip`, `bridgecrew:skip` and `cortex:skip` with no reason, `trivy:ignore`, `tfsec:ignore`, `kics-scan`).
 
 ## Known limits
 
@@ -113,6 +113,7 @@ The `inline-suppression` check already bans all candidate suppression comments (
 - `oidc-wildcard-sub` and `public-database-port` read what the resource says, and pass over a variable, a local and what a module gets. A Google Cloud condition on `repository_owner` alone passes, because the bindings of the service account can still name the repository: check those yourself. AWS itself refuses a role that trusts GitHub with no `sub`.
 - `public-bucket` reads a policy that stands in the resource, or in a data source of the same folder. One that a module, a `local` or `source_policy_documents` puts together is not followed.
 - `public-database-port` leaves `aws_network_acl` and `aws_network_acl_rule` alone. A network ACL keeps no state, so it has to let the answers in on ports 1024 to 65535, which holds every database port: the security group is what closes them. It also doesn't add up ranges smaller than a `/1`.
+- Nothing here reads a plan, so nothing stops one that deletes a database. Set `deletion_protection = true` and keep the final snapshot on each database you can't lose, and read the `destroy` lines before you apply.
 - A folder with no `backend`, `cloud` or `provider` block reads as a module: one that you apply with a provider set up from the environment alone is not reported.
 - `terraform test` / `tofu test` is not run by static checks because real providers create infrastructure.
 

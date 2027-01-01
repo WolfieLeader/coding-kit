@@ -32,7 +32,8 @@
 //                       A bool holds no secret, and null and an empty default give none away.
 //   state-in-git        No state file, state backup, or file under .terraform/ is tracked.
 //   inline-suppression  No tflint-ignore, trivy:ignore, tfsec:ignore, checkov:skip,
-//                       bridgecrew:skip, cortex:skip or kics-scan comment.
+//                       bridgecrew:skip, cortex:skip or kics-scan comment. Checkov's three may stay
+//                       with a reason behind the check's ID: checkov:skip=CKV_AWS_18:why.
 //   tofu-files          No .tofu, .tofu.json, .tofutest.hcl or .tofutest.json file: TFLint does
 //                       not read them.
 //   oidc-wildcard-sub   A role that trusts GitHub Actions (token.actions.githubusercontent.com), on
@@ -41,11 +42,12 @@
 //                       repo:acme/api* let another repository in. So does a condition on Google Cloud
 //                       with one side of an || that names no repository or owner.
 //   public-database-port  No firewall rule of AWS, Google Cloud or Azure opens the port of a database
-//                       or a message broker to every address, by itself or in a range.
+//                       or a message broker to every address, by itself or in a range, nor does the
+//                       firewall of a managed database on Google Cloud or Azure let in every address.
 //   public-bucket       No bucket is open to everyone: by a public ACL, by a public access block that
 //                       leaves one of its settings off, by allUsers on Google Cloud, or by a public
 //                       container on Azure. One passes when the same directory makes it
-//                       a website, or when its name says public.
+//                       a website.
 // To turn a check off, remove it from CHECKS in your copy and say why beside it.
 //
 // It reads HCL with its own small reader: comments, quoted strings with their escapes and ${...}
@@ -110,6 +112,8 @@ const SECRET_NAME_RE =
 // it), Checkov's (checkov:, bridgecrew: and cortex:skip) and KICS's.
 const SUPPRESSION_RE =
   /tflint-ignore(?:-file)?\b|trivy:ignore|tfsec:ignore|checkov:skip|bridgecrew:skip|cortex:skip|kics-scan\b/i;
+// Checkov has a place for the reason (checkov/common/comment/enum.py). The other tools have none.
+const REASONED_SKIP_RE = /(?:checkov|bridgecrew|cortex):skip= *[\w,-]+ *:[ \t]*\S/gi;
 const IDENT_RE = /[A-Za-z_][A-Za-z0-9_-]*/y;
 const NUMBER_RE = /[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
 const HEREDOC_RE = /<<-?([A-Za-z_][A-Za-z0-9_-]*)\r?\n/y;
@@ -211,11 +215,20 @@ const DATABASE_PORTS: readonly (readonly [number, string])[] = [
   [6379, "Redis or Valkey"],
   [27017, "MongoDB"],
   [1433, "SQL Server"],
+  [1521, "Oracle"],
+  [5439, "Redshift"],
+  [5984, "CouchDB"],
+  [9042, "Cassandra"],
+  [2379, "etcd"],
   [9092, "Kafka"],
   [4222, "NATS"],
+  [5672, "RabbitMQ"],
   [9200, "OpenSearch or Elasticsearch"],
   [11211, "Memcached"],
 ];
+// The firewall rules of Azure's databases: azurerm_mssql_firewall_rule, azurerm_redis_firewall_rule. From 0.0.0.0 to
+// 0.0.0.0 is how Azure writes its own services.
+const AZURE_DATABASE_RE = /^azurerm_\w+_firewall_rule$/;
 // Two /1 ranges are the whole internet, and one is half of it.
 const PUBLIC_SOURCE_RE = /^(?:.*\/[01]|\*|any|internet)$/i;
 
@@ -223,9 +236,6 @@ const BLOCK_SETTINGS = ["block_public_acls", "block_public_policy", "ignore_publ
 // Anyone on the internet, and anyone with a Google account, also as READER:allUsers.
 const EVERYONE_RE = /(?:^|:)all(?:Authenticated)?Users$/;
 const OPEN_POLICY = "has a policy that lets in everyone: name who reads it, or sign a URL for each file";
-// A bucket called public_assets is public on purpose. A grant called that says nothing about its bucket.
-const PUBLIC_NAME_RE =
-  /^(?:aws_s3_bucket|google_storage_bucket|azurerm_storage_(?:account|container))\.(?!no[nt]?[_-]|.*[_-]no[nt]?[_-]public)(?:.*[_-])?public(?:[[_-]|$)/;
 // S3's own names for anyone on the internet, and anyone with an AWS account.
 const EVERYONE_URI_RE = /\/global\/(?:AllUsers|AuthenticatedUsers)$/;
 // Whoever asks decides these, so a policy with no other condition still lets in everyone.
@@ -827,7 +837,11 @@ function terraformBlock(add: Add, file: string, body: Body, dir: Dir): void {
     if (block.type === "required_providers") {
       for (const [name, expr] of block.body.attrs) {
         dir.needsProviders = true;
-        literal(add, file, expr, `the requirement of provider ${name}`);
+        // Beside the pin, configuration_aliases names the providers that a module is handed.
+        const pins = ["source", "version"].flatMap((key) => parts(block.body, name).flatMap(({ body }) => body.attrs.get(key) ?? []));
+        for (const pin of pins.length > 0 ? pins : [expr]) {
+          literal(add, file, pin, `the requirement of provider ${name}`);
+        }
       }
     } else if (block.type === "backend") {
       backend(add, file, block, dir);
@@ -1286,6 +1300,29 @@ function azurePorts(add: Add, file: string, what: string, { line, body }: Part):
   }
 }
 
+function openDatabase(add: Add, file: string, line: number, what: string): void {
+  add(
+    "public-database-port",
+    file,
+    line,
+    `${what} lets every address reach the database: allow the network range of what connects to it, or give it a private address`,
+  );
+}
+
+// cloudSQL reports a database with a public address, which it has by default, that every address may reach. With a
+// client certificate asked for, a stranger doesn't get as far as the password.
+function cloudSQL(add: Add, file: string, what: string, body: Body): void {
+  for (const { body: ip } of parts(body, "settings").flatMap((part) => parts(part.body, "ip_configuration"))) {
+    if (setting(ip, "ipv4_enabled") !== "false" && setting(ip, "ssl_mode") !== "TRUSTED_CLIENT_CERTIFICATE_REQUIRED") {
+      for (const network of parts(ip, "authorized_networks")) {
+        if (PUBLIC_SOURCE_RE.test(setting(network.body, "value"))) {
+          openDatabase(add, file, network.line, what);
+        }
+      }
+    }
+  }
+}
+
 // exposure runs the checks of what a resource or a data source lets in.
 function exposure(add: Add, file: string, block: Block): void {
   const [type = "", name = ""] = block.labels;
@@ -1339,9 +1376,17 @@ function exposure(add: Add, file: string, block: Block): void {
         azurePorts(add, file, what, rule);
       }
       break;
+    case "google_sql_database_instance":
+      cloudSQL(add, file, what, body);
+      break;
     default:
       if (AZURE_CREDENTIALS.includes(type)) {
         azureTrust(add, file, what, block);
+      } else if (AZURE_DATABASE_RE.test(type)) {
+        const [from = "", to = ""] = ["start_ip", "end_ip"].map((name) => setting(body, `${name}_address`) || setting(body, name));
+        if (from.startsWith("0.") && to.startsWith("255.")) {
+          openDatabase(add, file, block.line, what);
+        }
       }
   }
 }
@@ -1449,13 +1494,11 @@ function publicBucket(add: Add, file: string, { type: kind, labels, line, body }
     ? policyRef(body)
     : "";
   const how = openTo(type, body);
-  const buckets = [own, bucketRef(body, "bucket")];
-  // A container has the name of its account in front of its own. A website on Azure opens neither: its own container
-  // $web is public with allow_nested_items_to_be_public = false too.
-  const names = [...buckets, bucketRef(body, "storage_account_id"), bucketRef(body, "storage_account_name")];
-  if ((how !== "" || policy !== "") && !names.some((bucket) => PUBLIC_NAME_RE.test(bucket))) {
+  // A website on Azure needs no public container: its own one, $web, is public with
+  // allow_nested_items_to_be_public = false too.
+  if (how !== "" || policy !== "") {
     dir.opened.push({
-      buckets,
+      buckets: [own, bucketRef(body, "bucket")],
       policy: how === "" ? policy : "",
       report: () => add("public-bucket", file, line, `${own} ${how || OPEN_POLICY}`),
     });
@@ -1520,13 +1563,13 @@ function pathChecks(add: Add, file: string): void {
 
 function suppressions(add: Add, file: string, tokens: readonly Token[]): void {
   for (const t of tokens) {
-    const m = t.kind === "comment" ? SUPPRESSION_RE.exec(t.text) : null;
+    const m = t.kind === "comment" ? SUPPRESSION_RE.exec(t.text.replaceAll(REASONED_SKIP_RE, "")) : null;
     if (m) {
       add(
         "inline-suppression",
         file,
         t.line,
-        `inline ${m[0]} comment hides a finding in the code: fix it, or turn the rule off in the project's configuration and say why there`,
+        `inline ${m[0]} comment hides a finding in the code: fix it, or turn the rule off in the project's configuration and say why there${/skip$/i.test(m[0]) ? `, or give the reason here: ${m[0]}=<ID>:<reason>` : ""}`,
       );
     }
   }

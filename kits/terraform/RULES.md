@@ -218,7 +218,7 @@ The state is plain text, with every password that a resource returned.
 
 **Severity:** 🟡 Medium
 
-A comment hides a report from everyone who reads the file later. A rule that is wrong for you goes off in your `.tflint.hcl`, with the reason.
+A comment hides a report from everyone who reads the file later. A rule that is wrong for you goes off in your `.tflint.hcl`, with the reason. Checkov has a place for the reason behind the ID of its check, so a `checkov:skip` with one passes.
 
 ❌ Nobody knows why this one is fine:
 
@@ -234,6 +234,15 @@ resource "aws_instance" "api" {
 ```hcl
 resource "aws_instance" "api" {
   instance_type = "t4g.micro"
+}
+```
+
+✅ Or, for Checkov, say why not:
+
+```hcl
+# checkov:skip=CKV_AWS_18:This bucket holds the access logs of the others
+resource "aws_s3_bucket" "logs" {
+  bucket = "acme-logs"
 }
 ```
 
@@ -397,7 +406,7 @@ resource "google_iam_workload_identity_pool_provider" "github" {
 
 **Severity:** 🔴 Critical
 
-A database that every address reaches has one password, or one missing patch, between a stranger and your data. The check knows the ports of PostgreSQL (5432), MySQL (3306), Redis and Valkey (6379), MongoDB (27017), SQL Server (1433), Kafka (9092), NATS (4222), OpenSearch and Elasticsearch (9200) and Memcached (11211), also inside a range. It leaves 80, 443, 8080, 8123 and 9000 alone, where many other servers listen.
+A database that every address reaches has one password, or one missing patch, between a stranger and your data. The check knows the ports of PostgreSQL (5432), MySQL (3306), Redis and Valkey (6379), MongoDB (27017), SQL Server (1433), Oracle (1521), Redshift (5439), CouchDB (5984), Cassandra (9042), etcd (2379), Kafka (9092), NATS (4222), RabbitMQ (5672), OpenSearch and Elasticsearch (9200) and Memcached (11211), also inside a range. It leaves 80, 443, 8080, 8123 and 9000 alone, where many other servers listen.
 
 ❌ The whole internet reaches PostgreSQL:
 
@@ -442,6 +451,36 @@ resource "azurerm_network_security_rule" "orders" {
 }
 ```
 
+❌ A managed database has a firewall of its own. This one lets in everybody too:
+
+```hcl
+resource "google_sql_database_instance" "orders" {
+  database_version = "POSTGRES_18"
+  region           = "europe-west1"
+
+  settings {
+    tier = "db-custom-2-8192"
+
+    ip_configuration {
+      authorized_networks {
+        value = "0.0.0.0/0"
+      }
+    }
+  }
+}
+```
+
+❌ And this one, on Azure:
+
+```hcl
+resource "azurerm_postgresql_flexible_server_firewall_rule" "orders" {
+  name             = "orders"
+  server_id        = azurerm_postgresql_flexible_server.orders.id
+  start_ip_address = "0.0.0.0"
+  end_ip_address   = "255.255.255.255"
+}
+```
+
 ✅ Let in only what connects to it:
 
 ```hcl
@@ -464,7 +503,7 @@ A public bucket gives its files to whoever finds the name, and scanners look for
 - **Google Cloud:** `allUsers` or `allAuthenticatedUsers`, which is anyone with a Google account, also in the `google_iam_policy` that a bucket gets.
 - **Azure:** `allow_nested_items_to_be_public = true` on the account, or a container with `blob` or `container` access.
 
-A bucket that is a website, or that a Google load balancer serves (`google_compute_backend_bucket`), passes when the same folder says so. With `this["site"]` that is only the one with this key, and with `each.key` those of a block with the same `for_each`. An account on Azure doesn't pass: its website [works with `allow_nested_items_to_be_public = false`](https://learn.microsoft.com/en-us/azure/storage/blobs/anonymous-read-access-prevent) too. So does one whose name in the code says `public`, such as `aws_s3_bucket.public_assets`, and a container in an account with such a name: whoever reads it knows what may go in. A policy with a condition of its own, such as `aws:SourceVpce`, passes too. One that only asks for TLS, a referer or a browser lets in everyone.
+A bucket that is a website, or that a Google load balancer serves (`google_compute_backend_bucket`), passes when the same folder says so. With `this["site"]` that is only the one with this key, and with `each.key` those of a block with the same `for_each`. An account on Azure doesn't pass: its website [works with `allow_nested_items_to_be_public = false`](https://learn.microsoft.com/en-us/azure/storage/blobs/anonymous-read-access-prevent) too. A name such as `public_assets` proves nothing about what somebody puts in later. For files that everyone may read, keep the bucket private and [let CloudFront serve it](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-s3.html). A policy with a condition of its own, such as `aws:SourceVpce`, passes too. One that only asks for TLS, a referer or a browser lets in everyone.
 
 ❌ `restrict_public_buckets` is missing, so it's off:
 

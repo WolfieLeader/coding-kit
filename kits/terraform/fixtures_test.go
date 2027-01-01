@@ -396,7 +396,11 @@ func TestChecks(t *testing.T) {
 		{"variables in provider requirements and required_version", map[string]string{
 			"main.tf": "terraform {\n  required_version = var.v\n  required_providers {\n    aws = {\n      source  = \"hashicorp/aws\"\n      version = var.aws\n    }\n" +
 				"    null = {\n      source  = \"hashicorp/null\"\n      version = \"3.2.4\" # var.null\n    }\n  }\n}\n",
-		}, []string{"main.tf:2: literal-pins", "main.tf:4: literal-pins"}},
+		}, []string{"main.tf:2: literal-pins", "main.tf:6: literal-pins"}},
+		{"the providers a module is handed are no pin", map[string]string{
+			"main.tf": "terraform {\n  required_providers {\n    aws = {\n      source                = \"hashicorp/aws\"\n      version               = \"6.0.0\"\n" +
+				"      configuration_aliases = [aws.east]\n    }\n    null = \"3.2.4\"\n    random = var.random\n  }\n}\n",
+		}, []string{"main.tf:9: literal-pins"}},
 		{"interpolation, a function and a local in pins", map[string]string{
 			"main.tf": "module \"a\" {\n  source  = \"org/a/aws\"\n  version = \"${local.v}\"\n}\nmodule \"b\" {\n  source  = format(\"%s\", \"org/b/aws\")\n  version = \"1.0.0\"\n}\n" +
 				"module \"c\" {\n  source  = \"org/c/aws\"\n  version = \"$${not_interpolated}\"\n}\n",
@@ -477,6 +481,11 @@ func TestChecks(t *testing.T) {
 			"main.tf:2: inline-suppression", "main.tf:3: inline-suppression", "main.tf:4: inline-suppression", "main.tf:11: inline-suppression",
 			"test.tftest.hcl:1: inline-suppression", "x.tfvars:1: inline-suppression", "x.tfvars:2: inline-suppression",
 		}},
+		{"a Checkov skip with its reason is a written decision", map[string]string{
+			"main.tf": "#checkov:skip=CKV_AWS_18 :The bucket holds the access logs itself\n# bridgecrew:skip=CKV2_AWS_5: Attached in the module that takes it\n" +
+				"# checkov:skip=CKV_AWS_18:\n# checkov:skip=CKV_AWS_18: \n# trivy:ignore:AVD-AWS-0089 The bucket holds the access logs itself\n" +
+				"# checkov:skip=CKV_AWS_18:It holds the logs tfsec:ignore:aws-s3-enable-bucket-logging\n",
+		}, []string{"main.tf:3: inline-suppression", "main.tf:4: inline-suppression", "main.tf:5: inline-suppression", "main.tf:6: inline-suppression"}},
 		{"a heredoc does not end the block", map[string]string{
 			"main.tf": "terraform {\n  backend \"s3\" {\n    key = <<EOT\n}\nEOT\n    use_lockfile = true\n  }\n}\n",
 		}, nil},
@@ -664,6 +673,13 @@ func TestPublicDatabasePort(t *testing.T) {
 		return "resource \"azurerm_network_security_rule\" \"db\" {\n  direction = \"Inbound\"\n  access = \"" + access + "\"\n  protocol = \"Tcp\"\n  " + port + "\n  " + source + "\n}\n"
 	}
 
+	sql := func(address, network string) string {
+		return "resource \"google_sql_database_instance\" \"db\" {\n  settings {\n    ip_configuration {\n      " + address + "\n\n      authorized_networks {\n        value = \"" + network + "\"\n      }\n    }\n  }\n}\n"
+	}
+	firewall := func(kind, suffix, from, to string) string {
+		return "resource \"" + kind + "\" \"db\" {\n  start_" + suffix + " = \"" + from + "\"\n  end_" + suffix + " = \"" + to + "\"\n}\n"
+	}
+
 	const (
 		world = "cidr_blocks = [\"0.0.0.0/0\"]"
 		any6  = "ipv6_cidr_blocks = [\"::/0\"]"
@@ -691,9 +707,28 @@ func TestPublicDatabasePort(t *testing.T) {
 		{"Azure from the internet, in a range", azure("Allow", "destination_port_ranges = [\"443\", \"5000-6000\"]", "source_address_prefix = \"Internet\""), 1},
 		{"Azure inline", "resource \"azurerm_network_security_group\" \"db\" {\n  security_rule {\n    direction = \"Inbound\"\n    access = \"Allow\"\n    protocol = \"*\"\n    destination_port_range = \"*\"\n    source_address_prefix = \"0.0.0.0/0\"\n  }\n}\n", 2},
 
+		{"Redshift", rule("ingress", "5439", world), 1},
+		{"etcd, which holds a cluster's secrets", ingress("2379", "2380", "tcp", world), 2},
+		{"RabbitMQ", rule("ingress", "5672", world), 1},
+		{"Oracle", rule("ingress", "1521", world), 1},
+		{"CouchDB", rule("ingress", "5984", world), 1},
+		{"Cassandra", rule("ingress", "9042", world), 1},
+		{"Cloud SQL", sql("ipv4_enabled = true", "0.0.0.0/0"), 6},
+		{"Cloud SQL with a public address by default", sql("", "0.0.0.0/0"), 6},
+		{"Cloud SQL from half of the internet, in a dynamic block", "resource \"google_sql_database_instance\" \"db\" {\n  settings {\n    ip_configuration {\n      dynamic \"authorized_networks\" {\n" +
+			"        for_each = var.halves\n        content {\n          value = \"128.0.0.0/1\"\n        }\n      }\n    }\n  }\n}\n", 6},
+		{"an Azure database from every address", firewall("azurerm_postgresql_flexible_server_firewall_rule", "ip_address", "0.0.0.0", "255.255.255.255"), 1},
+		{"an Azure database from all but the first address", firewall("azurerm_mssql_firewall_rule", "ip_address", "0.0.0.1", "255.255.255.255"), 1},
+		{"Azure's Redis, which names them otherwise", firewall("azurerm_redis_firewall_rule", "ip", "0.0.0.0", "255.255.255.255"), 1},
+
 		{"half of the internet, twice", ingress("5432", "5432", "tcp", "cidr_blocks = [\"0.0.0.0/1\", \"128.0.0.0/1\"]"), 2},
 		{"half of the internet over IPv6", ingress("5432", "5432", "tcp", "ipv6_cidr_blocks = [\"8000::/1\"]"), 2},
 
+		{"Cloud SQL from the office", sql("", "203.0.113.0/24"), 0},
+		{"Cloud SQL that asks for a client certificate", sql("ssl_mode = \"TRUSTED_CLIENT_CERTIFICATE_REQUIRED\"", "0.0.0.0/0"), 0},
+		{"Cloud SQL with no public address", sql("ipv4_enabled = false", "0.0.0.0/0"), 0},
+		{"other Azure services, which Azure writes as 0.0.0.0", firewall("azurerm_mssql_firewall_rule", "ip_address", "0.0.0.0", "0.0.0.0"), 0},
+		{"an Azure database from the office", firewall("azurerm_mssql_firewall_rule", "ip_address", "203.0.113.0", "203.0.113.255"), 0},
 		{"a network whose size starts with 1", ingress("5432", "5432", "tcp", "cidr_blocks = [\"10.0.0.0/16\"]"), 0},
 		{"a web server", ingress("443", "443", "tcp", world), 0},
 		{"ports that many other servers use", inline("  ingress {\n    from_port = 8080\n    to_port = 8123\n    protocol = \"tcp\"\n    " + world + "\n  }\n  ingress {\n    from_port = 9000\n    to_port = 9000\n    protocol = \"tcp\"\n    " + world + "\n  }\n  ingress {\n    from_port = 80\n    to_port = 80\n    protocol = \"tcp\"\n    " + world + "\n  }\n"), 0},
@@ -802,6 +837,9 @@ func TestPublicBucket(t *testing.T) {
 		{"another variable is the website", []string{beside("\"${var.site}\"", "\"${var.invoices}\"")}, true},
 		{"a website that names no bucket", []string{block("aws_s3_bucket_website_configuration", "a", "index_document {; }") + block("aws_s3_account_public_access_block", "a", "block_public_acls = true")}, true},
 		{"a name that says in its middle it is not public", []string{block("azurerm_storage_container", "internal_non_public", "container_access_type = \"blob\"")}, true},
+		{"a bucket that is only called public", []string{block("aws_s3_bucket_public_access_block", "assets", "bucket = aws_s3_bucket.public_assets.id; block_public_policy = false")}, true},
+		{"a container that is only called public", []string{block("azurerm_storage_container", "public", "container_access_type = \"blob\"")}, true},
+		{"a container of an account called public", []string{block("azurerm_storage_container", "images", "storage_account_id = azurerm_storage_account.public_assets.id; container_access_type = \"blob\"")}, true},
 		{"a container beside a website", []string{block("azurerm_storage_account", "a", "static_website {; }") + block("azurerm_storage_container", "invoices", "storage_account_id = azurerm_storage_account.a.id; container_access_type = \"blob\"")}, true},
 
 		{"another one of the set is the website", []string{beside("aws_s3_bucket.this[\"site\"].id", "aws_s3_bucket.this[\"invoices\"].id")}, true},
@@ -836,7 +874,6 @@ func TestPublicBucket(t *testing.T) {
 		{"a website with a count", []string{block("aws_s3_bucket", "a", "count = 1; acl = \"public-read\"") + block("aws_s3_bucket_website_configuration", "a", "bucket = aws_s3_bucket.a[0].id")}, false},
 		{"each of the same buckets", []string{beside("each.key; for_each = local.sites", "each.key; for_each = local.sites")}, false},
 		{"one of the website's buckets", []string{beside("aws_s3_bucket.site[0].id", "aws_s3_bucket.site[each.key].bucket")}, false},
-		{"a container of a public account", []string{block("azurerm_storage_container", "images", "storage_account_id = azurerm_storage_account.public_assets.id; container_access_type = \"blob\"")}, false},
 		{"every setting is on", []string{block("aws_s3_bucket_public_access_block", "a", private+"restrict_public_buckets = true")}, false},
 		{"a new bucket is private", []string{block("aws_s3_bucket", "a", "bucket = \"files\"")}, false},
 		{"a private ACL", []string{block("aws_s3_bucket_acl", "a", "acl = \"private\"")}, false},
@@ -845,9 +882,6 @@ func TestPublicBucket(t *testing.T) {
 		{"a public service that is no bucket", []string{block("google_cloud_run_v2_service_iam_member", "a", "member = \"allUsers\"")}, false},
 		{"private on Azure", []string{block("azurerm_storage_account", "a", "allow_nested_items_to_be_public = false") + block("azurerm_storage_container", "a", "container_access_type = \"private\"")}, false},
 		{"a website on S3, in another file", []string{block("aws_s3_bucket_public_access_block", "a", open), block("aws_s3_bucket_website_configuration", "a", "bucket = aws_s3_bucket.a.id")}, false},
-		{"a bucket whose name says so", []string{block("aws_s3_bucket_public_access_block", "assets", "bucket = aws_s3_bucket.public_assets.id; block_public_policy = false")}, false},
-		{"one of the buckets whose name says so", []string{block("aws_s3_bucket_public_access_block", "assets", "bucket = aws_s3_bucket.public[0].id; block_public_policy = false")}, false},
-		{"a container whose name says so", []string{block("azurerm_storage_container", "public", "container_access_type = \"blob\"")}, false},
 		{"a website with its own ACL", []string{block("aws_s3_bucket", "a", "bucket = \"shop-site\"; acl = \"public-read\"; website {; index_document = \"index.html\"; }")}, false},
 		{"a website on Google Cloud", []string{block("google_storage_bucket", "a", "website {; main_page_suffix = \"index.html\"; }") + block("google_storage_bucket_iam_member", "a", site)}, false},
 		{"files behind a load balancer", []string{block("google_compute_backend_bucket", "a", "bucket_name = google_storage_bucket.a.name") + block("google_storage_bucket_iam_member", "a", site)}, false},
