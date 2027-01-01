@@ -64,6 +64,9 @@ public struct Rule: Sendable {
   public let summary: String
   public let profiles: Set<Profile>
   public let scope: RuleScope
+  /// True for a rule about what a caller learns. Nobody else can call the code of an app, unless
+  /// the file opens a listener.
+  public let needsCaller: Bool
   public let check: @Sendable (SourceFile) -> [Report]
 
   public init(
@@ -71,12 +74,14 @@ public struct Rule: Sendable {
     summary: String,
     profiles: Set<Profile>,
     scope: RuleScope = .outsideTests,
+    needsCaller: Bool = false,
     check: @escaping @Sendable (SourceFile) -> [Report]
   ) {
     self.name = name
     self.summary = summary
     self.profiles = profiles
     self.scope = scope
+    self.needsCaller = needsCaller
     self.check = check
   }
 
@@ -93,6 +98,12 @@ public struct Rule: Sendable {
 
   public func applies(to profile: Profile) -> Bool {
     profile == .all || profiles.contains(profile)
+  }
+
+  /// Says whether the rule reads a file under a profile.
+  func applies(to profile: Profile, _ source: SourceFile) -> Bool {
+    let hasCaller = !RuleRegistry.appleMobileProfiles.contains(profile) || source.opensListener
+    return applies(to: profile) && (!needsCaller || hasCaller)
   }
 }
 
@@ -151,6 +162,14 @@ public struct SourceFile: @unchecked Sendable {
       isTest: isTestPath(projectPath ?? path) || importsTests(tree),
       imports: imports
     )
+  }
+
+  /// True for a file that takes connections from other machines.
+  var opensListener: Bool {
+    text.contains("Listener")
+      && tree.tokens(viewMode: .sourceAccurate).contains {
+        ["NWListener", "NetworkListener"].contains($0.text)
+      }
   }
 
   public func location(of position: AbsolutePosition) -> (line: Int, column: Int) {

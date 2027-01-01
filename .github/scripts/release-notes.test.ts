@@ -430,7 +430,7 @@ describe(".github/scripts/release-notes.ts", () => {
   it.each(["swift", "kotlin", "csharp"])("prints the notes of the %s analyzers' own version", (kit) => {
     const dir = `kits/${kit}/analyzers`;
     const notes = readFileSync(resolve(root, dir, "CHANGELOG.md"), "utf8");
-    const version = /^## (\S+)$/m.exec(notes)?.[1] ?? "";
+    const version = /^## (\d+\.\d+\.\d+)$/m.exec(notes)?.[1] ?? "";
     const run = spawnSync("node", [".github/scripts/release-notes.ts", `${dir}/v${version}`], {
       cwd: root,
       encoding: "utf8",

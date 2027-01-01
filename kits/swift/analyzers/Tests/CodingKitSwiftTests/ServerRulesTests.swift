@@ -116,14 +116,17 @@ struct ServerRulesTests {
       func finish(next: String) -> Response {
         return Response.redirect(to: next)
       }
+      func finishHere(next: String) -> Response {
+        // A browser reads `/\\evil.example` as `//evil.example`.
+        guard next.hasPrefix("/") && !next.hasPrefix("//") else { return .bad }
+        return Response.redirect(to: next)
+      }
       """
-    #expect(check("redirect-target", bad).count == 1)
+    #expect(check("redirect-target", bad).count == 2)
 
     let good = """
       func finishSafe(next: String) -> Response {
-        guard next.hasPrefix("/") && !next.hasPrefix("//") else {
-          return Response.redirect(to: "/")
-        }
+        guard next.hasPrefix("/orders/") else { return Response.redirect(to: "/") }
         return Response.redirect(to: next)
       }
       """

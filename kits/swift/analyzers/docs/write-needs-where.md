@@ -21,3 +21,5 @@ try db.execute(sql: "DELETE FROM users WHERE id = ?", arguments: [id])
 ## Details
 
 A `WHERE` in a subquery filters only the subquery.
+
+Covers `User.deleteAll(db)` of GRDB, and `.delete()` and `.set(...).update()` on a query of Fluent that has no filter. A query on a relation (`user.$posts.query(on: db)`) passes, because it only reaches the rows of its owner.

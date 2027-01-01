@@ -18,3 +18,7 @@ return Response(status: .internalServerError, body: .init(byteBuffer: .init(stri
 logger.error("request failed: \(error)")
 return Response(status: .internalServerError, body: .init(byteBuffer: .init(string: "internal server error")))
 ```
+
+## Details
+
+Follows a name of the text into `.init(string: text)`. A function in between, such as `publicMessage(for: error)`, chooses the text, and passes.

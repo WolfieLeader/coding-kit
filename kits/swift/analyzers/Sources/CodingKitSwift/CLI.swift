@@ -55,7 +55,7 @@ public enum CLI {
       if !onlyRules.isEmpty {
         return onlyRules.contains(rule.name)
       }
-      return rule.applies(to: profile)
+      return rule.applies(to: profile, source)
     }
 
     var found = Set<Report>()

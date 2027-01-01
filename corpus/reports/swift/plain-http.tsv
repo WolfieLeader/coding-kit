@@ -1,0 +1,3 @@
+false	nextcloud/ios/iOSClient/Media/NCMediaNavigationController.swift:319:41	The example in a text field, which nobody loads
+false	vapor/vapor/Sources/Development/routes.swift:182:49	A public test address in a program that maintainers start by hand; no data goes out
+false	vapor/vapor/Sources/Development/routes.swift:193:49	A public test address in a program that maintainers start by hand; no data goes out

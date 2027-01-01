@@ -362,24 +362,13 @@ enum Flow {
     return !trustWords.isDisjoint(with: words)
   }
 
-  /// What a condition proves about a value on the path to the code after it.
-  private struct Facts: OptionSet {
-    let rawValue: Int
-    static let allowed = Facts(rawValue: 1)
-    static let startsWithSlash = Facts(rawValue: 2)
-    static let noDoubleSlash = Facts(rawValue: 4)
-    static let relativePath: Facts = [.startsWithSlash, .noDoubleSlash]
-
-    var isEnough: Bool { contains(.allowed) || contains(.relativePath) }
-  }
-
   /// True when code that runs before `sink` compared `value` with a list or a value of ours.
   ///
   /// Walks back from the sink. `subject` holds the names that stand for the value at each step: a
   /// write or a declaration that the walk passes takes its name out, and with it every older check.
   static func isChecked(_ value: ExprSyntax, before sink: some SyntaxProtocol) -> Bool {
     var subject = keys(value, from: Syntax(sink))
-    var facts: Facts = []
+    var isProven = false
     var child = Syntax(sink)
 
     while !subject.isEmpty, let parent = child.parent {
@@ -388,31 +377,31 @@ enum Flow {
         let isDeclared = child.as(CodeBlockItemSyntax.self)?.item.is(DeclSyntax.self) ?? false
         if isDeclared, list.parent?.is(SourceFileSyntax.self) ?? false { return false }
         for item in list.prefix(while: { $0.id != child.id }).reversed() {
-          stepBack(over: item, &subject, &facts)
+          stepBack(over: item, &subject, &isProven)
         }
       } else if let list = parent.as(ConditionElementListSyntax.self) {
-        facts.formUnion(proven(by: Array(list.prefix { $0.id != child.id }), &subject))
+        isProven = proven(by: Array(list.prefix { $0.id != child.id }), &subject) || isProven
       } else if let branch = parent.as(IfExprSyntax.self), child.id != branch.conditions.id {
         if child.id == branch.body.id {
-          facts.formUnion(proven(by: Array(branch.conditions), &subject))
+          isProven = proven(by: Array(branch.conditions), &subject) || isProven
         } else {
-          facts.formUnion(refuted(branch.conditions, about: subject))
+          isProven = refuted(branch.conditions, about: subject) || isProven
         }
       } else if let branch = parent.as(SwitchCaseSyntax.self) {
-        facts.formUnion(answered(by: branch, about: subject))
-        facts.formUnion(proven(by: branch, &subject))
+        isProven = answered(by: branch, about: subject) || isProven
+        isProven = proven(by: branch, &subject) || isProven
       } else if parent.is(UnresolvedTernaryExprSyntax.self),
         let sequence = parent.parent?.parent?.as(SequenceExprSyntax.self)
       {
         // `allowed.contains(next) ? next : "/"`
         let before = sequence.elements.prefix { $0.id != parent.as(ExprSyntax.self)?.id }
         if let condition = SyntaxHelpers.split(Array(before), at: ["="]).last {
-          facts.formUnion(factsOf(condition, holds: true, about: subject))
+          isProven = proves(condition, holds: true, about: subject) || isProven
         }
       } else {
-        enter(parent, from: child, &subject, &facts)
+        enter(parent, from: child, &subject, &isProven)
       }
-      if facts.isEnough { return true }
+      if isProven { return true }
       child = parent
     }
     return false
@@ -420,12 +409,12 @@ enum Flow {
 
   /// Leaves the body of a loop, a closure, or a function, whose names mean nothing outside.
   private static func enter(
-    _ parent: Syntax, from child: Syntax, _ subject: inout Set<String>, _ facts: inout Facts
+    _ parent: Syntax, from child: Syntax, _ subject: inout Set<String>, _ isProven: inout Bool
   ) {
     if let loop = parent.as(ForStmtSyntax.self), child.id == loop.body.id {
       subject.subtract(Scopes.names(in: loop.pattern))
     } else if let loop = parent.as(WhileStmtSyntax.self), child.id == loop.body.id {
-      facts.formUnion(proven(by: Array(loop.conditions), &subject))
+      isProven = proven(by: Array(loop.conditions), &subject) || isProven
     } else if let closure = parent.as(ClosureExprSyntax.self) {
       subject.subtract(SyntaxHelpers.parameterNames(closure))
       if closure.signature?.parameterClause == nil { subject = subject.filter { $0.first != "$" } }
@@ -444,10 +433,10 @@ enum Flow {
   }
 
   private static func stepBack(
-    over item: CodeBlockItemSyntax, _ subject: inout Set<String>, _ facts: inout Facts
+    over item: CodeBlockItemSyntax, _ subject: inout Set<String>, _ isProven: inout Bool
   ) {
     if let check = item.item.as(GuardStmtSyntax.self) {
-      facts.formUnion(proven(by: Array(check.conditions), &subject))
+      isProven = proven(by: Array(check.conditions), &subject) || isProven
     } else if let variable = item.item.as(VariableDeclSyntax.self) {
       for binding in variable.bindings.reversed() {
         rename(Scopes.names(in: binding.pattern), to: binding.initializer?.value, &subject)
@@ -455,7 +444,7 @@ enum Flow {
     } else if !item.item.is(DeclSyntax.self) {
       // A function or a type that the code declares runs nothing here.
       forgetWrites(in: Syntax(item), &subject)
-      facts.formUnion(factsAfter(item, about: subject))
+      isProven = provenAfter(item, about: subject) || isProven
     }
   }
 
@@ -492,7 +481,7 @@ enum Flow {
     }
   }
 
-  private static func factsAfter(_ item: CodeBlockItemSyntax, about subject: Set<String>) -> Facts {
+  private static func provenAfter(_ item: CodeBlockItemSyntax, about subject: Set<String>) -> Bool {
     let expression =
       item.item.as(ExpressionStmtSyntax.self)?.expression ?? item.item.as(ExprSyntax.self)
     if let branch = expression?.as(IfExprSyntax.self),
@@ -501,9 +490,9 @@ enum Flow {
       return refuted(branch.conditions, about: subject)
     }
     if let attempt = expression?.as(TryExprSyntax.self), attempt.questionOrExclamationMark == nil {
-      return factsOf(attempt.expression, holds: true, about: subject)
+      return proves(attempt.expression, holds: true, about: subject)
     }
-    return []
+    return false
   }
 
   /// True for `{ next = "/" }`, which ends with a value of ours.
@@ -524,11 +513,11 @@ enum Flow {
   /// What conditions prove where all of them hold, from the last one back.
   private static func proven(
     by conditions: [ConditionElementSyntax], _ subject: inout Set<String>
-  ) -> Facts {
-    var facts: Facts = []
+  ) -> Bool {
+    var isProven = false
     for element in conditions.reversed() {
       if let expression = element.condition.as(ExprSyntax.self) {
-        facts.formUnion(factsOf(expression, holds: true, about: subject))
+        isProven = proves(expression, holds: true, about: subject) || isProven
       } else if let optional = element.condition.as(OptionalBindingConditionSyntax.self),
         let value = optional.initializer?.value
       {
@@ -537,11 +526,11 @@ enum Flow {
         rename(Scopes.names(in: match.pattern), to: match.initializer.value, &subject)
       }
     }
-    return facts
+    return isProven
   }
 
   /// What `case true:` proves in `switch allowed.contains(next)`, and `default:` after `case false:`.
-  private static func answered(by branch: SwitchCaseSyntax, about subject: Set<String>) -> Facts {
+  private static func answered(by branch: SwitchCaseSyntax, about subject: Set<String>) -> Bool {
     func literal(_ one: SwitchCaseSyntax) -> Bool? {
       guard let items = one.label.as(SwitchCaseLabelSyntax.self)?.caseItems, items.count == 1,
         let pattern = items.first?.pattern.as(ExpressionPatternSyntax.self),
@@ -551,54 +540,51 @@ enum Flow {
     }
     guard let list = branch.parent?.as(SwitchCaseListSyntax.self),
       let choice = list.parent?.as(SwitchExprSyntax.self)
-    else { return [] }
+    else { return false }
     let isDefault = branch.label.is(SwitchDefaultLabelSyntax.self)
     let others = list.compactMap { $0.as(SwitchCaseSyntax.self).flatMap(literal) }
-    guard let holds = isDefault ? others.first.map({ !$0 }) : literal(branch) else { return [] }
-    return factsOf(choice.subject, holds: holds, about: subject)
+    guard let holds = isDefault ? others.first.map({ !$0 }) : literal(branch) else { return false }
+    return proves(choice.subject, holds: holds, about: subject)
   }
 
   /// What a case proves: `case "a", "b":` names every value, and `case let other:` none.
-  private static func proven(by branch: SwitchCaseSyntax, _ subject: inout Set<String>) -> Facts {
+  private static func proven(by branch: SwitchCaseSyntax, _ subject: inout Set<String>) -> Bool {
     guard let label = branch.label.as(SwitchCaseLabelSyntax.self),
       let choice = branch.parent?.parent?.as(SwitchExprSyntax.self)
-    else { return [] }
-    var facts: Facts = []
+    else { return false }
+    var isProven = false
     if label.caseItems.count == 1, let condition = label.caseItems.first?.whereClause?.condition {
-      facts = factsOf(condition, holds: true, about: subject)
+      isProven = proves(condition, holds: true, about: subject)
     }
     rename(Scopes.names(in: label), to: choice.subject, &subject)
     let namesValues = label.caseItems.allSatisfy { item in
       item.pattern.is(ExpressionPatternSyntax.self) && Scopes.names(in: item.pattern).isEmpty
         && SyntaxHelpers.nodes(DiscardAssignmentExprSyntax.self, in: item.pattern).isEmpty
     }
-    if namesValues, !answers(choice.subject), isSubject(choice.subject, subject) {
-      facts.insert(.allowed)
-    }
-    return facts
+    return isProven
+      || (namesValues && !answers(choice.subject) && isSubject(choice.subject, subject))
   }
 
   /// What conditions prove where they don't hold. One of several may have failed.
   private static func refuted(
     _ conditions: ConditionElementListSyntax, about subject: Set<String>
-  ) -> Facts {
+  ) -> Bool {
     guard conditions.count == 1, let only = conditions.first?.condition.as(ExprSyntax.self) else {
-      return []
+      return false
     }
-    return factsOf(only, holds: false, about: subject)
+    return proves(only, holds: false, about: subject)
   }
 
-  private static func factsOf(_ expr: ExprSyntax, holds: Bool, about subject: Set<String>) -> Facts
-  {
+  private static func proves(_ expr: ExprSyntax, holds: Bool, about subject: Set<String>) -> Bool {
     let node = SyntaxHelpers.unwrapEffects(expr)
     if let not = node.as(PrefixOperatorExprSyntax.self), not.operator.text == "!" {
-      return factsOf(not.expression, holds: !holds, about: subject)
+      return proves(not.expression, holds: !holds, about: subject)
     }
     if let sequence = node.as(SequenceExprSyntax.self) {
-      return factsOf(Array(sequence.elements), holds: holds, about: subject)
+      return proves(Array(sequence.elements), holds: holds, about: subject)
     }
     if let call = node.as(FunctionCallExprSyntax.self) {
-      return factsOf(call, holds: holds, about: subject)
+      return proves(call, holds: holds, about: subject)
     }
     // `let isOurs = allowed.contains(next)`, when `next` still is what it was there.
     if node.is(DeclReferenceExprSyntax.self), let binding = Scopes.resolve(node, from: expr),
@@ -606,27 +592,27 @@ enum Flow {
       Scopes.writes(to: SyntaxHelpers.calleeLeafName(node), binding).isEmpty,
       subject.allSatisfy({ isSame($0, at: Syntax(value), and: Syntax(expr)) })
     {
-      return factsOf(value, holds: holds, about: subject)
+      return proves(value, holds: holds, about: subject)
     }
-    return []
+    return false
   }
 
-  private static func factsOf(_ elements: [ExprSyntax], holds: Bool, about subject: Set<String>)
-    -> Facts
+  private static func proves(_ elements: [ExprSyntax], holds: Bool, about subject: Set<String>)
+    -> Bool
   {
     for (operatorText, isUnion) in [("||", !holds), ("&&", holds)] {
       let parts = SyntaxHelpers.split(elements, at: [operatorText])
       guard parts.count > 1 else { continue }
-      let each = parts.map { factsOf($0, holds: holds, about: subject) }
+      let each = parts.map { proves($0, holds: holds, about: subject) }
       return isUnion
-        ? each.reduce([]) { $0.union($1) }
-        : each.dropFirst().reduce(each[0]) { $0.intersection($1) }
+        ? each.contains(true)
+        : each.allSatisfy(\.self)
     }
-    if elements.count == 1 { return factsOf(elements[0], holds: holds, about: subject) }
+    if elements.count == 1 { return proves(elements[0], holds: holds, about: subject) }
     guard let comparison = SyntaxHelpers.comparisons(in: elements).first,
       ["==", "!="].contains(comparison.operatorText),
       let left = comparison.left.first, let right = comparison.right.first
-    else { return [] }
+    else { return false }
     let isEqual = (comparison.operatorText == "==") == holds
     for (sides, other) in [(comparison.left, right), (comparison.right, left)] {
       // `blocked.contains(next) == false` says the same as `!blocked.contains(next)`.
@@ -635,8 +621,8 @@ enum Flow {
         let mayBeNil = sides.contains {
           !SyntaxHelpers.nodes(OptionalChainingExprSyntax.self, in: $0).isEmpty
         }
-        if !isEqual && mayBeNil { return [] }
-        return factsOf(sides, holds: literal == isEqual, about: subject)
+        if !isEqual && mayBeNil { return false }
+        return proves(sides, holds: literal == isEqual, about: subject)
       }
     }
     for (side, other) in [(left, right), (right, left)] {
@@ -646,15 +632,15 @@ enum Flow {
           let lookup = SyntaxHelpers.unwrapEffects(side).as(SubscriptCallExprSyntax.self),
           let key = lookup.arguments.first?.expression, isSubject(key, subject)
         {
-          return .allowed
+          return true
         }
-      } else if isEqual, let part = firstCharacter(of: side, comparedWith: other) {
-        if part.text == "/", isSubject(part.base, subject) { return .startsWithSlash }
-      } else if isEqual, !answers(side), isSubject(side, subject), isOursAlone([other]) {
-        return .allowed
+      } else if isEqual, !isFirstCharacter(side, comparedWith: other), !answers(side),
+        isSubject(side, subject), isOursAlone([other])
+      {
+        return true
       }
     }
-    return []
+    return false
   }
 
   private static let answerWords: Set<String> = ["contains", "has", "is", "satisfy"]
@@ -667,22 +653,18 @@ enum Flow {
     } ?? false
   }
 
-  /// `next` and `"/"` for `next.first == "/"` and `next.prefix(1) == "/"`, which prove one character.
-  private static func firstCharacter(of side: ExprSyntax, comparedWith other: ExprSyntax)
-    -> (base: ExprSyntax, text: String)?
-  {
+  /// True for `next.first == "/"` and `next.prefix(1) == "/"`. A slash there proves nothing about the
+  /// host: a browser reads `/\evil.example` as `//evil.example`.
+  private static func isFirstCharacter(_ side: ExprSyntax, comparedWith other: ExprSyntax) -> Bool {
     let node = SyntaxHelpers.unwrapEffects(side)
     let callee = node.as(FunctionCallExprSyntax.self)?.calledExpression ?? node
-    guard let member = callee.as(MemberAccessExprSyntax.self), let base = member.base,
-      ["first", "prefix"].contains(member.declName.baseName.text),
-      let text = SyntaxHelpers.literalText(other), text.count == 1
-    else { return nil }
-    return (base, text)
+    return ["first", "prefix"].contains(SyntaxHelpers.memberName(callee))
+      && SyntaxHelpers.literalText(other)?.count == 1
   }
 
-  private static func factsOf(
+  private static func proves(
     _ call: FunctionCallExprSyntax, holds: Bool, about subject: Set<String>
-  ) -> Facts {
+  ) -> Bool {
     let leaf = SyntaxHelpers.calleeLeafName(call.calledExpression)
     let base = call.calledExpression.as(MemberAccessExprSyntax.self)?.base
     let argument = call.arguments.first?.expression
@@ -690,25 +672,25 @@ enum Flow {
     if leaf == "hasPrefix", let base, isSubject(base, subject),
       let prefix = SyntaxHelpers.literalText(argument)
     {
-      if prefix == "//" { return holds ? [] : .noDoubleSlash }
-      guard holds else { return [] }
-      if prefix == "/" { return .startsWithSlash }
+      guard holds else { return false }
       let path = prefix.split(separator: "/", omittingEmptySubsequences: false)
       // `/app/` or `https://example.com/`: the host is ours, and a slash ends it.
-      let isPath = prefix.hasPrefix("/") && prefix.count > 1
-      return isPath || (path.count > 3 && path[1].isEmpty && !path[2].isEmpty) ? .allowed : []
+      let isPath =
+        prefix.hasPrefix("/") && prefix.count > 1
+        && !["/", "\\"].contains(prefix.dropFirst().first)
+      return isPath || (path.count > 3 && path[1].isEmpty && !path[2].isEmpty)
     }
-    guard holds else { return [] }
+    guard holds else { return false }
     if leaf == "contains" {
-      if let base, isSubject(base, subject) { return [] }
-      if let argument, isSubject(argument, subject) { return .allowed }
+      if let base, isSubject(base, subject) { return false }
+      if let argument, isSubject(argument, subject) { return true }
       let mentions = SyntaxHelpers.closures(of: call).contains { closure in
         !subject.isDisjoint(with: SyntaxHelpers.referencedNames(in: closure))
       }
-      return mentions ? .allowed : []
+      return mentions
     }
     let given = call.arguments.map(\.expression) + [base].compactMap(\.self)
-    return isTrusting(call) && given.contains { isSubject($0, subject) } ? .allowed : []
+    return isTrusting(call) && given.contains { isSubject($0, subject) }
   }
 
   /// True for the value itself or for its host. `next.count` and `url.scheme` prove nothing.

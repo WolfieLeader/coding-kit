@@ -81,10 +81,8 @@ struct ProbeTests {
       "func isAllowed(u: String) -> Bool { if case .failure = check(u) { return true }; return false }"
     ),
 
-    Probe(
-      "failable-tests",
-      "@Test func a() { let e = expectation(description: \"never awaited\"); _ = e }"),
-    Probe("failable-tests", "@Test func a() { /* #expect(true) */ run() }"),
+    Probe("failable-tests", "@Test func a() { /* #expect(a == b) */ }"),
+    Probe("failable-tests", "@Test func a() { run(); sleep(1) /* #expect(a == b) */ }"),
 
     Probe("guessable-token", "let apiKey = String(drand48())"),
     Probe("guessable-token", "let otpCode = Int(rand())"),
@@ -142,8 +140,8 @@ struct ProbeTests {
     Probe("token-check", #"let h = JWTHeader(alg: "None")"#),
 
     Probe("weak-crypto", "let a = kCCAlgorithm3DES"),
-    Probe("weak-crypto", "func f(h: Insecure.SHA1) {}"),
-    Probe("weak-crypto", "CC_SHA1_Init(&ctx)"),
+    Probe("weak-crypto", "func sign(h: Insecure.SHA1) {}"),
+    Probe("weak-crypto", "func sign() { CC_SHA1_Init(&ctx) }"),
 
     Probe("bounded-read", "let b = try await req.body.collect(max: nil)"),
   ]
