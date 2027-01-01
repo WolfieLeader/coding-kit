@@ -952,6 +952,8 @@ func TestIndexesTemplate(t *testing.T) {
 		slowOne  = "shop.notes has no index that finds rows by (order_id), so a delete from shop.orders can read all of it: shop.notes.fk ON DELETE CASCADE"
 		slowBoth = "shop.notes has no index that finds rows by (account_id, order_id), so a delete from shop.orders can read all of it: shop.notes.fk ON DELETE CASCADE"
 
+		tags = "CREATE TABLE shop.tags (code text CONSTRAINT fk REFERENCES shop.codes ON DELETE CASCADE); "
+
 		// visits and the events it points to both have partitions.
 		visits     = "CREATE TABLE shop.visits (event_id bigint, event_at timestamptz, at timestamptz) PARTITION BY RANGE (at); CREATE TABLE shop.visits_1 PARTITION OF shop.visits FOR VALUES FROM ('2026-01-01') TO ('2027-01-01'); CREATE TABLE shop.visits_2 PARTITION OF shop.visits FOR VALUES FROM ('2027-01-01') TO ('2028-01-01'); "
 		visitsKey  = visits + "ALTER TABLE shop.visits ADD CONSTRAINT fk FOREIGN KEY (event_id, event_at) REFERENCES shop.events ON DELETE CASCADE; "
@@ -1039,6 +1041,17 @@ func TestIndexesTemplate(t *testing.T) {
 				{"partitions on both sides, once", visitsKey, "", "shop.visits" + slowVisits + "shop.visits.fk ON DELETE CASCADE"},
 				{"partitions on both sides, and an index", visitsKey + "CREATE INDEX extra ON shop.visits (event_id, event_at)", "", ""},
 				{"the key of one partition", visits + "ALTER TABLE shop.visits_1 ADD CONSTRAINT fk FOREIGN KEY (event_id, event_at) REFERENCES shop.events ON DELETE CASCADE", "", "shop.visits_1" + slowVisits + "shop.visits_1.fk ON DELETE CASCADE"},
+				{"partitions with an index each", visitsKey + "CREATE INDEX extra1 ON shop.visits_1 (event_id, event_at); CREATE INDEX extra2 ON shop.visits_2 (event_id, event_at)", "", ""},
+				{"partitions, and one without an index", visitsKey + "CREATE INDEX extra ON shop.visits_2 (event_id, event_at)", "", "shop.visits" + slowVisits + "shop.visits.fk ON DELETE CASCADE"},
+				{
+					"a partition with its columns in another order",
+					visitsKey + "CREATE TABLE shop.visits_3 (at timestamptz, event_at timestamptz, event_id bigint); ALTER TABLE shop.visits ATTACH PARTITION shop.visits_3 FOR VALUES FROM ('2028-01-01') TO ('2029-01-01'); " +
+						"CREATE INDEX ON shop.visits_1 (event_id, event_at); CREATE INDEX ON shop.visits_2 (event_id, event_at); CREATE INDEX ON shop.visits_3 (event_id, event_at)", "", "",
+				},
+				{"a partitioned table with no partition yet", "CREATE TABLE shop.visits (event_id bigint, event_at timestamptz, CONSTRAINT fk FOREIGN KEY (event_id, event_at) REFERENCES shop.events ON DELETE CASCADE) PARTITION BY RANGE (event_at)", "", "shop.visits" + slowVisits + "shop.visits.fk ON DELETE CASCADE"},
+				{"an index with another collation", tags + "CREATE INDEX extra ON shop.tags (code COLLATE \"C\")", "", "shop.tags has no index that finds rows by (code), so a delete from shop.codes can read all of it: shop.tags.fk ON DELETE CASCADE"},
+				{"an index for LIKE, which has the same =", tags + "CREATE INDEX extra ON shop.tags (code text_pattern_ops)", "", ""},
+				{"ON UPDATE CASCADE alone", notes + "ALTER TABLE shop.notes ADD FOREIGN KEY (order_id) REFERENCES shop.orders ON UPDATE CASCADE", "", ""},
 				{"a slow delete that is allowed", one, "shop.notes.fk", ""},
 				{"a slow delete that is allowed and has its index", one + "CREATE INDEX extra ON shop.notes (order_id)", "shop.notes.fk", "kit.allowed_indexes names what is no finding: shop.notes.fk"},
 			} {

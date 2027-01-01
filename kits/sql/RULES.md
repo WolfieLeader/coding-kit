@@ -406,7 +406,9 @@ CREATE POLICY every_product ON products FOR SELECT USING (true);
 
 ## locks-whole-table
 
-`LOCK TABLE` stops every reader and writer until the migration ends. In `SHARE`, `SHARE ROW EXCLUSIVE` or `EXCLUSIVE` mode it stops every writer. `SET LOGGED` and `SET UNLOGGED` stop both, and write the whole table again meanwhile, and so do `SET TABLESPACE`, also on an index, and `SET ACCESS METHOD`. `ADD COLUMN` with a `CHECK` reads every row meanwhile, and an `EXCLUDE` builds its index. The four modes that let others write pass, and so does a table that the same file creates.
+`LOCK TABLE` stops every reader and writer until the migration ends. In `SHARE`, `SHARE ROW EXCLUSIVE` or `EXCLUSIVE` mode it stops every writer. `SET LOGGED` and `SET UNLOGGED` stop both, and write the whole table again meanwhile, and so do `SET TABLESPACE`, also on an index, and `SET ACCESS METHOD`. `ADD COLUMN` with a `CHECK` reads every row meanwhile, and an `EXCLUDE` builds its index. The four modes that let others write pass.
+
+A new table has no readers yet. So a `CHECK` on a new column, an `EXCLUDE` and `SET ACCESS METHOD` pass on a table that this migration creates, or another one that `BASE_REF` doesn't have yet. `CREATE TABLE IF NOT EXISTS` doesn't count: the table may be there. `LOCK TABLE`, `SET LOGGED`, `SET UNLOGGED` and `SET TABLESPACE` fail on a new table too, which needs none of them.
 
 ❌ The shop stops while this runs:
 
@@ -450,7 +452,7 @@ An `EXCLUDE` has no such form. Put it on a new table, or list it as a [reviewed 
 
 ## validate-under-lock
 
-`VALIDATE CONSTRAINT` reads the whole table, and lets others read and write it meanwhile. But a transaction keeps every lock until it ends. After an `ALTER TABLE` in the same transaction, on this table or another one, everybody who needs that other table waits for the scan.
+`VALIDATE CONSTRAINT` reads the whole table, and lets others read and write it meanwhile. But a transaction keeps every lock until it ends. After an `ALTER TABLE` in the same transaction, on this table or another one, everybody who needs that other table waits for the scan. `CREATE INDEX`, `REINDEX`, `CREATE OR REPLACE VIEW`, `ATTACH PARTITION`, a new trigger or policy, and a new foreign key to the table take such a lock too.
 
 **Drizzle runs every pending migration in one transaction,** so two migrations that ship together are one. `NOT VALID` in the first and `VALIDATE CONSTRAINT` in the second then stop the table as one statement would. The check reads all that `BASE_REF` doesn't have yet as one transaction, and reports the second. Ship it in a later deploy.
 

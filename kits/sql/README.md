@@ -14,7 +14,7 @@ sh scripts/check-migrations.sh migrations
 
 What `scripts/check-migrations.sh` runs:
 
-- Runs `squawk` v2.77.0 with `--config /dev/null` and this kit's decided rules from [squawk.yaml](squawk.yaml) (`--assume-in-transaction` unless a goose file declares `-- +goose NO TRANSACTION`). A Drizzle migration (`<dir>/<timestamp>_<name>/migration.sql`) runs in a transaction, so `squawk`'s `require-concurrent-*` rules are off for it, unless [its first line takes it out](#a-drizzle-migration-outside-a-transaction). So are they for a flat file of Drizzle 0.x, in a folder with a `meta/_journal.json`. Set `PG_VERSION=19.0` once every database runs PostgreSQL 19 (default `18.0`), and `SQUAWK_REPORTER=gcc` for one line per finding.
+- Runs `squawk` v2.77.0 with `--config /dev/null` and this kit's decided rules from [squawk.yaml](squawk.yaml) (`--assume-in-transaction` unless a goose file declares `-- +goose NO TRANSACTION`). A Drizzle migration (`<dir>/<timestamp>_<name>/migration.sql`) runs in a transaction, so `squawk`'s `require-concurrent-*` rules are off for it, unless [its first line takes it out](#a-drizzle-migration-outside-a-transaction). So are they for a flat file of Drizzle 0.x, in a folder with a `meta/_journal.json`, unless the file has a goose annotation. Set `PG_VERSION=19.0` once every database runs PostgreSQL 19 (default `18.0`), and `SQUAWK_REPORTER=gcc` for one line per finding.
 - Runs the kit's own migration checks below on `squawk`'s parse of each file (`squawk --debug parse`), so a string or a comment never reads as a statement.
 - Reads the statements in a `DO` block like any other, and passes `ENABLE ROW LEVEL SECURITY`, `REVOKE` and `ENABLE ALWAYS TRIGGER` on an object the same file creates, which no client uses yet.
 - Reads a [`VALIDATE CONSTRAINT`](RULES.md#validate-under-lock) in the transaction it runs in: the file's own with goose, and everything that `BASE_REF` doesn't have yet with Drizzle.
@@ -155,7 +155,7 @@ The kit's own checks are in [checks.yaml](checks.yaml), and [RULES.md](RULES.md)
 | [`truncate`](RULES.md#truncate) | `TRUNCATE` with no `CASCADE` (`squawk`'s `ban-truncate-cascade` reports the rest), but for a temporary table that the same file makes |
 | [`role-bypasses-rls`](RULES.md#role-bypasses-rls) | `CREATE ROLE` (or `USER`, `GROUP`) with `SUPERUSER` or `BYPASSRLS` (`squawk`'s `ban-alter-role-options` reports `ALTER ROLE`) |
 | [`open-rls-policy`](RULES.md#open-rls-policy) | a `CREATE POLICY` with `USING (true)` or `WITH CHECK (true)` for every role: no `TO`, or `TO PUBLIC`. `FOR SELECT` and `AS RESTRICTIVE` pass |
-| [`locks-whole-table`](RULES.md#locks-whole-table) | `LOCK TABLE` with no mode or in one that stops writes (`SHARE`, `SHARE ROW EXCLUSIVE`, `EXCLUSIVE`, `ACCESS EXCLUSIVE`), `ALTER TABLE ... SET LOGGED`, `SET UNLOGGED` or `SET ACCESS METHOD`, `ALTER TABLE` or `ALTER INDEX ... SET TABLESPACE`, and on a table that the file doesn't create, `ADD COLUMN` with a `CHECK` and an `EXCLUDE` constraint |
+| [`locks-whole-table`](RULES.md#locks-whole-table) | `LOCK TABLE` with no mode or in one that stops writes (`SHARE`, `SHARE ROW EXCLUSIVE`, `EXCLUSIVE`, `ACCESS EXCLUSIVE`), `ALTER TABLE ... SET LOGGED` or `SET UNLOGGED`, `ALTER TABLE` or `ALTER INDEX ... SET TABLESPACE`, and on a table that no new migration creates, `SET ACCESS METHOD`, `ADD COLUMN` with a `CHECK`, and an `EXCLUDE` constraint |
 | [`validate-under-lock`](RULES.md#validate-under-lock) | `VALIDATE CONSTRAINT` after a statement that locks a table in the same transaction. With Drizzle, all that `BASE_REF` doesn't have yet is one transaction |
 | [`unread-sql`](RULES.md#unread-sql) | what the checks cannot read: `EXECUTE` in a `DO` block, a `DO` block in another language or in a `U&''` string, or in quotes with an `E''` string inside (write the body in `$$`), `CREATE RULE`, `CREATE MATERIALIZED VIEW` |
 
@@ -262,9 +262,9 @@ Which index serves `FOREIGN KEY (account_id, order_id) REFERENCES orders (accoun
 | `(account_id, order_id)`, `(order_id, account_id)`, and either with more columns after it | `(created_at, order_id)`, `(account_id, created_at, order_id)`, `(created_at) INCLUDE (order_id)` |
 | `(order_id)`, when `orders (id)` is unique | `(account_id)`, which finds every row of the account |
 | `WHERE order_id IS NOT NULL` | any other `WHERE`, such as `deleted_at IS NULL`: the delete looks for the other rows too |
-| `USING hash (order_id)`, or an `EXCLUDE` that starts with it | a block range index, one of an expression, or one left `INVALID` |
+| `USING hash (order_id)`, or an `EXCLUDE` that starts with it | a block range index, one of an expression, one with another collation than the column, or one left `INVALID` |
 
-`NO ACTION` and `RESTRICT` pass without one: a project that never deletes the parent can leave the index out on purpose. A partitioned table is reported once, and not once for each partition.
+`NO ACTION` and `RESTRICT` pass without one: a project that never deletes the parent can leave the index out on purpose. A partitioned table is reported once, and passes when each partition has an index of its own. `ON UPDATE CASCADE` needs the index too when a parent's key changes, and the check says nothing about it: few projects ever change one.
 
 ### Drizzle verification
 
@@ -285,7 +285,8 @@ It tries the writes with no `WHERE`. With one, PostgreSQL applies the `SELECT` p
 ## Known limits
 
 - With `--sqlite` it does not parse SQLite's whole grammar: it splits a file into tokens, and looks for these three alone.
-- **Merged is not deployed.** `validate-under-lock` takes what `BASE_REF` has as deployed. Two Drizzle migrations that two pull requests merged, and that one deploy then runs, pass. With `SKIP_HISTORY_CHECK=1` it can't tell which migrations are new, and reads each file alone.
+- **Merged is not deployed.** `validate-under-lock` takes what `BASE_REF` has as deployed. Two Drizzle migrations that two pull requests merged, and that one deploy then runs, pass. With `SKIP_HISTORY_CHECK=1` it can't tell which migrations are new, and reads each file alone. It reports nothing in a migration that `BASE_REF` has, and `locks-whole-table` reports no `CHECK` or `EXCLUDE` there: both ran already.
+- **`DROP TABLE` counts as no lock** for `validate-under-lock`. It also locks each table that its foreign keys point to, and the file doesn't say which.
 - **`PRIMARY KEY USING INDEX` passes,** and scans the table under an `ACCESS EXCLUSIVE` lock when a column of the index may still be `NULL`, which no file says. Give the columns a validated `NOT NULL` first.
 - The script does not read the body of a function. It reports SQL that a `DO` block runs from a string, and a `DO` block that is not plain PL/pgSQL (`unread-sql`), and cannot check what is in them.
 - `goose`'s command line runs a `NO TRANSACTION` file's statements on a connection pool (`migration_sql.go` at v3.30.2), so a session `SET` may in theory reach a different connection than the statement after it. `goose.Provider` runs them on one connection.

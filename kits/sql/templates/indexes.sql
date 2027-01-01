@@ -1,8 +1,9 @@
 -- The index test: no table has the same index twice, no unique index holds the
--- whole primary key, where its uniqueness is redundant, and a foreign key that
--- deletes or changes its rows with their parent has an index to find them. Each
+-- whole primary key, where its uniqueness is redundant, and a foreign key with
+-- ON DELETE CASCADE, SET NULL or SET DEFAULT has an index to find its rows. Each
 -- index costs every write, and room in memory. Without that one, each delete of
--- a parent reads the whole table.
+-- a parent reads the whole table. ON UPDATE CASCADE does too when a parent gets
+-- another key, and is not checked: few projects ever change one.
 --
 -- Copy it into the project's database tests and run it after the migrations, on
 -- a test database, as a role that may create a schema and temporary objects:
@@ -49,14 +50,15 @@
 -- order: with all of them, or with enough to tell one parent from another. With
 -- orders (id) unique, (order_id) is enough for (account_id, order_id). A partial
 -- index does when it leaves out only the rows where such a column is NULL. BRIN
--- and bloom read their whole index each time. NO ACTION and RESTRICT look too, but
+-- and bloom read their whole index each time. Partitions do with an index each,
+-- or with one that the table has for all. NO ACTION and RESTRICT look too, but
 -- a project can drop their index on purpose, when it never deletes the parent.
 --
 -- jit is off because PostgreSQL 18 compiles this query for over a second, and
 -- then runs it in milliseconds.
 CREATE FUNCTION pg_temp.kit_index_problems() RETURNS TABLE (problem text, names text[])
 LANGUAGE sql SET jit = off AS $$
-    WITH tables AS (
+    WITH RECURSIVE tables AS (
         SELECT t.oid, n.nspname, format('%I.%I', n.nspname, t.relname) AS name
         FROM pg_class AS t
         JOIN pg_namespace AS n ON n.oid = t.relnamespace
@@ -76,6 +78,14 @@ LANGUAGE sql SET jit = off AS $$
         FROM pg_index AS i
         JOIN pg_class AS c ON c.oid = i.indexrelid
         JOIN tables AS t ON t.oid = i.indrelid
+    ), keys AS (
+        -- Each such foreign key, and the copy of it that each partition has.
+        SELECT f.oid, f.oid AS root, f.conrelid, f.confrelid, f.conkey, f.confkey, f.conpfeqop
+        FROM pg_constraint AS f
+        WHERE f.contype = 'f' AND f.confdeltype IN ('c', 'n', 'd') AND f.conenforced AND f.conparentid = 0
+        UNION ALL
+        SELECT f.oid, k.root, f.conrelid, f.confrelid, f.conkey, f.confkey, f.conpfeqop
+        FROM keys AS k JOIN pg_constraint AS f ON f.conparentid = k.oid
     )
     SELECT format('%s and %s on %s are the same index', a.name, b.name, a.table_name), ARRAY[a.name, b.name]
     FROM indexes AS a JOIN indexes AS b ON a.indrelid = b.indrelid AND a.definition IS NOT DISTINCT FROM b.definition AND a.name < b.name
@@ -95,29 +105,33 @@ LANGUAGE sql SET jit = off AS $$
     SELECT format('%s has no index that finds rows by (%s), so a delete from %s can read all of it: %s ON DELETE %s', t.name,
                   (SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY k)
                    FROM unnest(f.conkey) WITH ORDINALITY AS c (attnum, k) JOIN pg_attribute AS a ON a.attrelid = f.conrelid AND a.attnum = c.attnum),
-                  parent.name, f.name, CASE f.confdeltype WHEN 'c' THEN 'CASCADE' WHEN 'n' THEN 'SET NULL' ELSE 'SET DEFAULT' END), ARRAY[f.name]
-    FROM tables AS t
-    JOIN LATERAL (SELECT *, format('%s.%I', t.name, conname) AS name FROM pg_constraint WHERE conrelid = t.oid) AS f
-      ON f.contype = 'f' AND f.confdeltype IN ('c', 'n', 'd') AND f.conenforced AND f.conparentid = 0
+                  parent.name, key.name, CASE f.confdeltype WHEN 'c' THEN 'CASCADE' WHEN 'n' THEN 'SET NULL' ELSE 'SET DEFAULT' END), ARRAY[key.name]
+    FROM pg_constraint AS f
+    JOIN tables AS t ON t.oid = f.conrelid
     JOIN tables AS parent ON parent.oid = f.confrelid
-    WHERE NOT EXISTS (
-        -- keys counts from 1, and indclass from 0.
-        SELECT FROM indexes AS i
-        JOIN pg_am AS am ON am.oid = i.relam AND am.amname NOT IN ('brin', 'bloom')
-        JOIN indexes AS u ON u.indrelid = f.confrelid AND u.indisunique AND u.indisvalid AND u.indpred IS NULL
-        CROSS JOIN generate_series(1, i.indnkeyatts) AS last
-        WHERE i.indrelid = f.conrelid AND i.indisvalid AND i.keys[1:last] <@ f.conkey
-          AND u.keys <@ ARRAY(SELECT f.confkey[k] FROM generate_subscripts(f.conkey, 1) AS k WHERE f.conkey[k] = ANY (i.keys[1:last]))
-          AND NOT EXISTS (
-              SELECT FROM generate_series(1, last) AS j
-              WHERE NOT EXISTS (
-                  SELECT FROM pg_operator AS eq
-                  JOIN pg_amop AS op ON op.amopopr = eq.oprcom
-                  JOIN pg_opclass AS class ON class.opcfamily = op.amopfamily
-                  WHERE class.oid = i.indclass[j - 1] AND eq.oid = f.conpfeqop[array_position(f.conkey, i.keys[j])]))
-          AND NOT EXISTS (
-              SELECT FROM regexp_split_to_table(translate(pg_get_expr(i.indpred, i.indrelid), '()', ''), ' AND ') AS part
-              WHERE part NOT IN (SELECT format('%I IS NOT NULL', attname) FROM pg_attribute WHERE attrelid = f.conrelid AND attnum = ANY (f.conkey))))
+    CROSS JOIN format('%s.%I', t.name, f.conname) AS key (name)
+    WHERE f.oid IN (
+        SELECT k.root FROM keys AS k
+        JOIN pg_class AS c ON c.oid = k.conrelid AND (c.relkind <> 'p' OR NOT c.relhassubclass)
+        WHERE NOT EXISTS (
+            -- keys counts from 1, and indclass and indcollation from 0.
+            SELECT FROM indexes AS i
+            JOIN pg_am AS am ON am.oid = i.relam AND am.amname NOT IN ('brin', 'bloom')
+            JOIN indexes AS u ON u.indrelid = k.confrelid AND u.indisunique AND u.indisvalid AND u.indpred IS NULL
+            CROSS JOIN generate_series(1, i.indnkeyatts) AS last
+            WHERE i.indrelid = k.conrelid AND i.indisvalid AND i.keys[1:last] <@ k.conkey
+              AND u.keys <@ ARRAY(SELECT k.confkey[n] FROM generate_subscripts(k.conkey, 1) AS n WHERE k.conkey[n] = ANY (i.keys[1:last]))
+              AND NOT EXISTS (
+                  SELECT FROM generate_series(1, last) AS j
+                  WHERE NOT EXISTS (
+                      SELECT FROM pg_operator AS eq
+                      JOIN pg_amop AS op ON op.amopopr = eq.oprcom
+                      JOIN pg_opclass AS class ON class.opcfamily = op.amopfamily
+                      JOIN pg_attribute AS a ON a.attrelid = k.conrelid AND a.attnum = i.keys[j] AND a.attcollation = i.indcollation[j - 1]
+                      WHERE class.oid = i.indclass[j - 1] AND eq.oid = k.conpfeqop[array_position(k.conkey, i.keys[j])]))
+              AND NOT EXISTS (
+                  SELECT FROM regexp_split_to_table(translate(pg_get_expr(i.indpred, i.indrelid), '()', ''), ' AND ') AS part
+                  WHERE part NOT IN (SELECT format('%I IS NOT NULL', attname) FROM pg_attribute WHERE attrelid = k.conrelid AND attnum = ANY (k.conkey)))))
     ORDER BY 1
 $$;
 
