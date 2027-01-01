@@ -2,6 +2,11 @@
 
 All notable changes to the Go analyzers module (`github.com/WolfieLeader/coding-kit/kits/go/analyzers`) are documented in this file. A tag `kits/go/analyzers/vX.Y.Z` releases the `## X.Y.Z` section.
 
+## Unreleased
+
+### Changed
+- **A second run takes about a twentieth of the time.** `coding-kit` keeps what it found of each package in Go's cache, and reads a package again only when something that it read has changed. Over the eight public repositories of the corpus, a run goes from 579 to 32 CPU seconds, with the same reports byte for byte, and the largest needs 0.2 GB instead of 9. A first run costs about the same in total, and up to three times as much on a small project with many dependencies: in a CI that keeps no cache, `coding-kit -test ./...` still reads everything from source in one process. The [README](https://github.com/WolfieLeader/coding-kit/blob/main/kits/go/analyzers/README.md#it-keeps-what-it-found) says what makes it read again.
+
 ## 0.6.0
 
 **Two new analyzers, and two that see more,** so a project that passed 0.5.0 can get new reports.

@@ -51,15 +51,29 @@ var (
 	once = regexp.MustCompile(`(?i)(?:^|[/_-])(?:backfill|migrat\w*|schema|scripts?|seeds?)(?:[/_.-]|$)`)
 )
 
+// opensSqlite marks a package that imports a driver of SQLite, so it or its caller works on a file of the program.
+// It is a fact, because the types of an imported package don't always list what that one imports.
+type opensSqlite struct{}
+
+func (*opensSqlite) AFact() {}
+
+func (*opensSqlite) String() string { return "opensSqlite" }
+
 // Analyzer reports a query that runs once for each item of a list.
 var Analyzer = &analysis.Analyzer{
-	Name: "queryloop",
-	Doc:  "report a database query that a loop sends once for each item of a list or each row of another query",
-	Run:  run,
+	Name:      "queryloop",
+	Doc:       "report a database query that a loop sends once for each item of a list or each row of another query",
+	Run:       run,
+	FactTypes: []analysis.Fact{new(opensSqlite)},
 }
 
 func run(pass *analysis.Pass) (any, error) {
-	isLocal := opensSqlite(pass.Pkg) || slices.ContainsFunc(pass.Pkg.Imports(), opensSqlite)
+	isLocal := slices.ContainsFunc(pass.Pkg.Imports(), func(imp *types.Package) bool { return sqlite.MatchString(imp.Path()) })
+	if isLocal {
+		pass.ExportPackageFact(new(opensSqlite))
+	}
+
+	isLocal = isLocal || slices.ContainsFunc(pass.Pkg.Imports(), func(imp *types.Package) bool { return pass.ImportPackageFact(imp, new(opensSqlite)) })
 
 	httpreq.Decls(pass, func(s *httpreq.Scope) {
 		file := pass.Fset.Position(s.Decl.Pos()).Filename
@@ -88,11 +102,6 @@ func run(pass *analysis.Pass) (any, error) {
 	})
 
 	return nil, nil
-}
-
-// opensSqlite reports a package that imports a driver of SQLite, so it or its caller works on a file of the program.
-func opensSqlite(pkg *types.Package) bool {
-	return slices.ContainsFunc(pkg.Imports(), func(imp *types.Package) bool { return sqlite.MatchString(imp.Path()) })
 }
 
 // isQuery reports a method that sends a query: of database/sql, pgx, sqlx, an interface over one of them, or sqlc's Queries.

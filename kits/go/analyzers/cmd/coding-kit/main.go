@@ -10,6 +10,7 @@
 package main
 
 import (
+	"os"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
@@ -22,6 +23,10 @@ func main() {
 	all := analyzers.All()
 	for i, a := range all {
 		all[i] = named(a)
+	}
+
+	if code, ok := runUnits(os.Args[1:], all); ok {
+		os.Exit(code)
 	}
 
 	multichecker.Main(all...)
