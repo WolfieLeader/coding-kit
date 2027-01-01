@@ -223,7 +223,7 @@ Drizzle 1.0.0-rc.6 has no helper for three of them:
 | [roles.sql](templates/roles.sql) | a superuser in CI, and any role with `TEMPORARY` on a live database, with `PGOPTIONS='-c kit.runtime_role=<role>'` | the role can do more than read and write rows, or the database gives a way around its privileges ([below](#what-rolessql-checks)) |
 | [query-plans.sql](templates/query-plans.sql) | **the application's role**, directly or with `SET ROLE` | a listed query's generic plan, with sequential scans off, does not use the index named for it |
 | [query-plans-cost.sql](templates/query-plans-cost.sql) | an administrator, with `PGOPTIONS='-c kit.runtime_role=<role>'`; the queries run as that role | a listed query reads too many rows or pages for a tenant of 50,000 rows, returns far more rows than the planner expected, or is compiled with JIT |
-| [indexes.sql](templates/indexes.sql) | a role that may make a schema and temporary objects | a table has the same index twice, or a unique index holds the whole primary key ([below](#what-indexessql-reports)) |
+| [indexes.sql](templates/indexes.sql) | a role that may make a schema and temporary objects | a table has the same index twice, a unique index holds the whole primary key, or a foreign key with `ON DELETE CASCADE`, `SET NULL` or `SET DEFAULT` has no index ([below](#what-indexessql-reports)) |
 | [drizzle-schema-drift.test.ts](templates/drizzle-schema-drift.test.ts) | a role that may make databases, on a test server | the database that the migrations build is not the one that the Drizzle schema describes |
 
 `KIT_POSTGRES=1 go test -run 'TestTemplates|TestIndexesTemplate' ./kits/sql/` tests the five SQL files against PostgreSQL 18.7 and 19.0 in Docker (images pinned by digest).
@@ -251,8 +251,20 @@ It reads `pg_roles`, so the role that migrates can run it on a live database. Su
 
 - **The same index twice:** one table, access method and `WHERE`, and the same columns or expressions in the same order, with the same operator classes, collations and directions. Storage options such as `fillfactor`, `fastupdate` and `pages_per_range` make no difference: they change an index's size and speed, and not the rows it finds. Every write pays for both. One of them may do more, by being unique for example: keep that one.
 - **A unique index with the whole primary key in it,** such as `UNIQUE (status, id)` beside `PRIMARY KEY (id)`. Its uniqueness is redundant with the primary key: no two rows have the same `id` anyway. One that a foreign key or the replica identity uses passes.
+- **A foreign key with no index to find its rows,** when it says `ON DELETE CASCADE`, `SET NULL` or `SET DEFAULT`. Each `DELETE` of a parent looks for its rows. With 3 million child rows, ten deletes took 545 ms without an index and 0.5 ms with one (PostgreSQL 18.7).
 
-⚠️ **That is no order to drop the index.** It may serve reads, where a plain index does the same, or an `ON CONFLICT (status, id)` may name it. List each one that you keep, by schema and name: `PGOPTIONS='-c kit.allowed_indexes=shop.orders_status_id_key'`. A name that excuses nothing fails.
+⚠️ **That is no order to drop the index.** It may serve reads, where a plain index does the same, or an `ON CONFLICT (status, id)` may name it. And a foreign key needs none when its table stays small, or when nobody deletes the parent. List each one that you keep, an index by schema and name, and a foreign key by schema, table and name: `PGOPTIONS='-c kit.allowed_indexes=shop.orders_status_id_key,shop.orders.orders_plan_id_fkey'`. A name that excuses nothing fails.
+
+Which index serves `FOREIGN KEY (account_id, order_id) REFERENCES orders (account_id, id)`:
+
+| ✅ Passes | ❌ Does not |
+| --- | --- |
+| `(account_id, order_id)`, `(order_id, account_id)`, and either with more columns after it | `(created_at, order_id)`, `(account_id, created_at, order_id)`, `(created_at) INCLUDE (order_id)` |
+| `(order_id)`, when `orders (id)` is unique | `(account_id)`, which finds every row of the account |
+| `WHERE order_id IS NOT NULL` | any other `WHERE`, such as `deleted_at IS NULL`: the delete looks for the other rows too |
+| `USING hash (order_id)`, or an `EXCLUDE` that starts with it | a block range index, one of an expression, or one left `INVALID` |
+
+`NO ACTION` and `RESTRICT` pass without one: a project that never deletes the parent can leave the index out on purpose. A partitioned table is reported once, and not once for each partition.
 
 ### Drizzle verification
 

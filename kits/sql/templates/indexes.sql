@@ -1,6 +1,8 @@
--- The index test: no table has the same index twice, and no unique index holds
--- the whole primary key, where its uniqueness is redundant. Each index costs
--- every write, and room in memory.
+-- The index test: no table has the same index twice, no unique index holds the
+-- whole primary key, where its uniqueness is redundant, and a foreign key that
+-- deletes or changes its rows with their parent has an index to find them. Each
+-- index costs every write, and room in memory. Without that one, each delete of
+-- a parent reads the whole table.
 --
 -- Copy it into the project's database tests and run it after the migrations, on
 -- a test database, as a role that may create a schema and temporary objects:
@@ -9,9 +11,11 @@
 --
 -- A finding is no order to drop the index. It may serve reads that no other
 -- index serves, where a plain index does the same, or be the one an ON CONFLICT
--- names. List those you keep by schema and name, with a comma between them:
+-- names. A foreign key needs no index when its table stays small, or when nobody
+-- deletes the parent. List those you keep by schema and name, and a foreign key
+-- by schema, table and name, with a comma between them:
 --
---   PGOPTIONS='-c kit.allowed_indexes=shop.orders_id_status_key,shop.orders_at_idx2' psql ...
+--   PGOPTIONS='-c kit.allowed_indexes=shop.orders_id_status_key,shop.orders.orders_plan_id_fkey' psql ...
 --
 -- A name in that list that excuses nothing fails, so the list never goes stale.
 --
@@ -20,8 +24,9 @@
 -- KIT01 with the indexes; a check that missed its planted violation, or
 -- reported another index, raises KIT02. PostgreSQL 18 and 19.
 
--- kit_index_problems names each redundant index outside the system schemas and
--- the tables of extensions, and the indexes that a list can excuse it by.
+-- kit_index_problems names each redundant index and each slow foreign key
+-- outside the system schemas and the tables of extensions, and the names that a
+-- list can excuse it by.
 --
 -- Two indexes are the same when they have one table, access method and
 -- predicate, and the same columns and expressions in the same order, with the
@@ -37,10 +42,29 @@
 -- stricter than the primary key: no two codes that differ by case alone.
 --
 -- Each partition has a copy of its table's indexes, so the table's alone count.
+--
+-- ON DELETE CASCADE, SET NULL and SET DEFAULT look for the rows of each parent
+-- that goes, with the = of the foreign key. An index finds them when it is valid,
+-- its operator classes have that =, and it starts with columns of the key, in any
+-- order: with all of them, or with enough to tell one parent from another. With
+-- orders (id) unique, (order_id) is enough for (account_id, order_id). A partial
+-- index does when it leaves out only the rows where such a column is NULL. BRIN
+-- and bloom read their whole index each time. NO ACTION and RESTRICT look too, but
+-- a project can drop their index on purpose, when it never deletes the parent.
+--
+-- jit is off because PostgreSQL 18 compiles this query for over a second, and
+-- then runs it in milliseconds.
 CREATE FUNCTION pg_temp.kit_index_problems() RETURNS TABLE (problem text, names text[])
-LANGUAGE sql AS $$
-    WITH indexes AS (
-        SELECT i.*, c.relam, c.relispartition AS is_copy, format('%I.%I', n.nspname, c.relname) AS name, format('%I.%I', n.nspname, t.relname) AS table_name,
+LANGUAGE sql SET jit = off AS $$
+    WITH tables AS (
+        SELECT t.oid, n.nspname, format('%I.%I', n.nspname, t.relname) AS name
+        FROM pg_class AS t
+        JOIN pg_namespace AS n ON n.oid = t.relnamespace
+        WHERE n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'
+          AND NOT EXISTS (SELECT FROM pg_depend AS d WHERE d.classid = 'pg_class'::regclass AND d.objid = t.oid AND d.deptype = 'e')
+    ), indexes AS (
+        SELECT i.*, c.relam, c.relispartition AS is_copy, format('%I.%I', t.nspname, c.relname) AS name, t.name AS table_name,
+               (i.indkey::int2[])[0:i.indnkeyatts - 1] AS keys,
                ROW(c.relam, i.indnkeyatts, i.indkey::text, i.indclass::text, i.indcollation::text, i.indoption::text,
                    pg_get_expr(i.indexprs, i.indrelid), pg_get_expr(i.indpred, i.indrelid),
                    (SELECT array_agg(opt ORDER BY opt) FROM unnest(c.reloptions) AS opt
@@ -51,10 +75,7 @@ LANGUAGE sql AS $$
                     WHERE a.attrelid = i.indexrelid AND a.attnum > 0 AND NOT a.attisdropped)::text) AS definition
         FROM pg_index AS i
         JOIN pg_class AS c ON c.oid = i.indexrelid
-        JOIN pg_class AS t ON t.oid = i.indrelid
-        JOIN pg_namespace AS n ON n.oid = t.relnamespace
-        WHERE n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'
-          AND NOT EXISTS (SELECT FROM pg_depend AS d WHERE d.classid = 'pg_class'::regclass AND d.objid = t.oid AND d.deptype = 'e')
+        JOIN tables AS t ON t.oid = i.indrelid
     )
     SELECT format('%s and %s on %s are the same index', a.name, b.name, a.table_name), ARRAY[a.name, b.name]
     FROM indexes AS a JOIN indexes AS b ON a.indrelid = b.indrelid AND a.definition IS NOT DISTINCT FROM b.definition AND a.name < b.name
@@ -70,13 +91,41 @@ LANGUAGE sql AS $$
           WHERE NOT EXISTS (
               SELECT FROM generate_series(0, u.indnkeyatts - 1) AS j
               WHERE u.indkey[j] = p.indkey[k] AND u.indclass[j] = p.indclass[k] AND u.indcollation[j] = p.indcollation[k]))
+    UNION ALL
+    SELECT format('%s has no index that finds rows by (%s), so a delete from %s can read all of it: %s ON DELETE %s', t.name,
+                  (SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY k)
+                   FROM unnest(f.conkey) WITH ORDINALITY AS c (attnum, k) JOIN pg_attribute AS a ON a.attrelid = f.conrelid AND a.attnum = c.attnum),
+                  parent.name, f.name, CASE f.confdeltype WHEN 'c' THEN 'CASCADE' WHEN 'n' THEN 'SET NULL' ELSE 'SET DEFAULT' END), ARRAY[f.name]
+    FROM tables AS t
+    JOIN LATERAL (SELECT *, format('%s.%I', t.name, conname) AS name FROM pg_constraint WHERE conrelid = t.oid) AS f
+      ON f.contype = 'f' AND f.confdeltype IN ('c', 'n', 'd') AND f.conenforced AND f.conparentid = 0
+    JOIN tables AS parent ON parent.oid = f.confrelid
+    WHERE NOT EXISTS (
+        -- keys counts from 1, and indclass from 0.
+        SELECT FROM indexes AS i
+        JOIN pg_am AS am ON am.oid = i.relam AND am.amname NOT IN ('brin', 'bloom')
+        JOIN indexes AS u ON u.indrelid = f.confrelid AND u.indisunique AND u.indisvalid AND u.indpred IS NULL
+        CROSS JOIN generate_series(1, i.indnkeyatts) AS last
+        WHERE i.indrelid = f.conrelid AND i.indisvalid AND i.keys[1:last] <@ f.conkey
+          AND u.keys <@ ARRAY(SELECT f.confkey[k] FROM generate_subscripts(f.conkey, 1) AS k WHERE f.conkey[k] = ANY (i.keys[1:last]))
+          AND NOT EXISTS (
+              SELECT FROM generate_series(1, last) AS j
+              WHERE NOT EXISTS (
+                  SELECT FROM pg_operator AS eq
+                  JOIN pg_amop AS op ON op.amopopr = eq.oprcom
+                  JOIN pg_opclass AS class ON class.opcfamily = op.amopfamily
+                  WHERE class.oid = i.indclass[j - 1] AND eq.oid = f.conpfeqop[array_position(f.conkey, i.keys[j])]))
+          AND NOT EXISTS (
+              SELECT FROM regexp_split_to_table(translate(pg_get_expr(i.indpred, i.indrelid), '()', ''), ' AND ') AS part
+              WHERE part NOT IN (SELECT format('%I IS NOT NULL', attname) FROM pg_attribute WHERE attrelid = f.conrelid AND attnum = ANY (f.conkey))))
     ORDER BY 1
 $$;
 
--- Each planted, and indexes that must pass: the check must name the first alone.
+-- Each planted, and what must pass: the check must name the first alone.
 DO $$
 DECLARE
     want text[] := ARRAY[
+        'kit_planted_indexes.drafts has no index that finds rows by (note_id), so a delete from kit_planted_indexes.notes can read all of it: kit_planted_indexes.drafts.drafts_note_id_fkey ON DELETE CASCADE',
         'kit_planted_indexes.notes_at_idx and kit_planted_indexes.notes_at_idx2 on kit_planted_indexes.notes are the same index',
         'kit_planted_indexes.notes_id_kind_key on kit_planted_indexes.notes holds the whole primary key: its uniqueness is redundant with the primary key',
         'kit_planted_indexes.notes_packed_idx and kit_planted_indexes.notes_packed_idx2 on kit_planted_indexes.notes are the same index'
@@ -91,6 +140,8 @@ BEGIN
         CREATE INDEX notes_packed_idx ON kit_planted_indexes.notes (kind) WITH (fillfactor = 70);
         CREATE INDEX notes_packed_idx2 ON kit_planted_indexes.notes (kind) WITH (fillfactor = 90);
         CREATE UNIQUE INDEX notes_id_kind_key ON kit_planted_indexes.notes (kind, id);
+        CREATE TABLE kit_planted_indexes.drafts (note_id bigint REFERENCES kit_planted_indexes.notes ON DELETE CASCADE, open boolean);
+        CREATE INDEX drafts_note_idx ON kit_planted_indexes.drafts (note_id) WHERE open;
 
         CREATE INDEX notes_new_idx ON kit_planted_indexes.notes (at) WHERE kind = 'new';
         CREATE INDEX notes_old_idx ON kit_planted_indexes.notes (at) WHERE kind = 'old';
@@ -99,6 +150,8 @@ BEGIN
         ALTER TABLE kit_planted_indexes.notes ADD CONSTRAINT notes_account_key UNIQUE (account_id, id);
         CREATE TABLE kit_planted_indexes.replies (
             note_id bigint, account_id bigint, FOREIGN KEY (account_id, note_id) REFERENCES kit_planted_indexes.notes (account_id, id));
+        CREATE TABLE kit_planted_indexes.stars (note_id bigint REFERENCES kit_planted_indexes.notes ON DELETE SET NULL);
+        CREATE INDEX stars_note_idx ON kit_planted_indexes.stars (note_id) WHERE note_id IS NOT NULL;
 
         SELECT array_agg(problem ORDER BY problem) INTO got
         FROM pg_temp.kit_index_problems() WHERE names[1] LIKE 'kit\_planted\_indexes.%';
@@ -122,14 +175,14 @@ BEGIN
     SELECT string_agg(problem, '; ' ORDER BY problem) INTO hits FROM pg_temp.kit_index_problems() WHERE NOT names && allowed;
     IF hits IS NOT NULL THEN
         RAISE EXCEPTION USING ERRCODE = 'KIT01', MESSAGE = hits,
-            HINT = 'see what reads the index, and what an ON CONFLICT names, before you drop one, make it a plain index, or list it in kit.allowed_indexes';
+            HINT = 'see what reads the index, and what an ON CONFLICT names, before you drop one or make it a plain index. Give a foreign key its index, and build it CONCURRENTLY. List what you keep in kit.allowed_indexes';
     END IF;
 
     SELECT string_agg(name, ', ' ORDER BY name) INTO hits
     FROM unnest(allowed) AS name
     WHERE name <> '' AND NOT EXISTS (SELECT FROM pg_temp.kit_index_problems() WHERE name = ANY (names));
     IF hits IS NOT NULL THEN
-        RAISE EXCEPTION USING ERRCODE = 'KIT01', MESSAGE = format('kit.allowed_indexes names what is not redundant: %s', hits);
+        RAISE EXCEPTION USING ERRCODE = 'KIT01', MESSAGE = format('kit.allowed_indexes names what is no finding: %s', hits);
     END IF;
 END
 $$;
