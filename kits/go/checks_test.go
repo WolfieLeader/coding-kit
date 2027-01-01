@@ -48,7 +48,7 @@ func debugged(t *testing.T, config string) string {
 		t.Fatalf("resolve the configuration: %v", err)
 	}
 
-	cmd := exec.CommandContext(t.Context(), "golangci-lint", "run", "--config", config)
+	cmd := exec.CommandContext(t.Context(), "golangci-lint", "run", "--allow-parallel-runners", "--config", config)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GL_DEBUG="+strings.Join(slices.Sorted(maps.Keys(debugLists)), ","), "GOLANGCI_LINT_CACHE="+t.TempDir())
 

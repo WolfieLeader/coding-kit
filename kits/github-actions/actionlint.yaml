@@ -20,5 +20,6 @@ paths:
       - '^(?:reusable workflow call "\$/\.github/workflows/[^"]*" at "uses" is not following the format .*)$' # workflow-call
       - '^(?:unexpected key "cache-mode" for "(workflow|job)" section\. .*)$' # syntax-check
       - '^(?:unexpected key "queue" for "concurrency" section\. .*)$' # syntax-check
+      - '^(?:unexpected key "(command|entrypoint)" for "services" section\. .*)$' # syntax-check
       - '^(?:label "ubuntu-26\.04(-arm)?" is unknown\. .*)$' # runner-label
       - '^(?:property "workflow_(ref|sha|repository|file_path)" is not defined in object type \{check_run_id: .*)$' # expression

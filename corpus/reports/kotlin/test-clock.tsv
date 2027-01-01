@@ -1,0 +1,57 @@
+real	expo/expo/packages/expo-modules-core/android/src/test/java/expo/modules/core/logging/LoggerTest.kt:58:12	300 ms so that a timer shows a duration; the timer could take a clock
+false	expo/expo/packages/expo-observe/android/src/test/java/expo/modules/observe/shared/utils/TimeUtilsTest.kt:162:12	10 ms so that two times of day differ, which is what it checks
+false	expo/expo/packages/expo-sharing/android/src/test/java/expo/modules/sharing/SharingModuleTest.kt:161:12	Shows that the call is still waiting, which no signal can say
+false	expo/expo/packages/expo-updates/android/src/test/java/expo/modules/updates/loader/FileDownloaderManifestParsingTest.kt:782:12	Shows that a log entry never comes, which no signal can say
+real	expo/expo/packages/expo-updates/android/src/test/java/expo/modules/updates/statemachine/UpdatesStateMachineTest.kt:68:12	500 ms for a log file that is written later; polling it is faster and sure
+real	lysine-dev/okhttp/okhttp-testing-support/src/test/kotlin/okhttp3/sockets/FakeNetworkTest.kt:245:12	100 ms and the hope that three clients fill the backlog first
+real	lysine-dev/okhttp/okhttp/src/jvmTest/kotlin/okhttp3/CallKotlinTest.kt:221:12	250 ms and the hope that the socket is closed by then
+false	lysine-dev/okhttp/okhttp/src/jvmTest/kotlin/okhttp3/CallTest.kt:1873:12	10 ms so that two timestamps differ
+false	lysine-dev/okhttp/okhttp/src/jvmTest/kotlin/okhttp3/CallTest.kt:1962:12	10 ms so that two timestamps differ
+false	lysine-dev/okhttp/okhttp/src/jvmTest/kotlin/okhttp3/CallTest.kt:2077:12	10 ms so that two timestamps differ
+real	lysine-dev/okhttp/okhttp/src/jvmTest/kotlin/okhttp3/CallTest.kt:3027:12	100 ms and the hope that the call is in flight; an event listener says so
+real	lysine-dev/okhttp/okhttp/src/jvmTest/kotlin/okhttp3/CallTest.kt:4767:12	The comment says that the delay hides some flakiness
+real	lysine-dev/okhttp/okhttp/src/jvmTest/kotlin/okhttp3/ConnectionReuseTest.kt:231:12	500 ms and the hope that the pool evicted the connection
+real	lysine-dev/okhttp/okhttp/src/jvmTest/kotlin/okhttp3/URLConnectionTest.kt:1637:12	500 ms and the hope that the server disconnected
+real	lysine-dev/okhttp/okhttp/src/jvmTest/kotlin/okhttp3/URLConnectionTest.kt:4290:12	500 ms and the hope that the frame was read
+real	lysine-dev/okhttp/okhttp/src/jvmTest/kotlin/okhttp3/URLConnectionTest.kt:735:12	500 ms and the hope that the server disconnected
+real	lysine-dev/okhttp/okhttp/src/jvmTest/kotlin/okhttp3/WholeOperationTimeoutTest.kt:219:12	Real time passes until a timeout of 250 ms, which a fake clock could pass
+real	lysine-dev/okhttp/okhttp/src/jvmTest/kotlin/okhttp3/WholeOperationTimeoutTest.kt:260:20	Real time passes until a timeout, which a fake clock could pass
+false	lysine-dev/okhttp/okhttp/src/jvmTest/kotlin/okhttp3/WholeOperationTimeoutTest.kt:384:12	Shows that a slow reader stays inside the timeout of the whole call
+real	lysine-dev/okhttp/okhttp/src/jvmTest/kotlin/okhttp3/internal/connection/ConnectionPoolTest.kt:223:12	100 ms in a check that the comment above calls racy
+real	lysine-dev/okhttp/okhttp/src/jvmTest/kotlin/okhttp3/internal/connection/ConnectionPoolTest.kt:227:12	100 ms and the hope that the interrupted threads are done; joining them is sure
+real	lysine-dev/okhttp/okhttp/src/jvmTest/kotlin/okhttp3/internal/http2/Http2ConnectionTest.kt:1788:12	Waits for a whole timeout in real time, which a fake clock could pass
+real	lysine-dev/okhttp/okhttp/src/jvmTest/kotlin/okhttp3/internal/http2/HttpOverHttp2Test.kt:1602:12	Waits for a whole timeout in real time, which a fake clock could pass
+false	lysine-dev/okhttp/okhttp/src/jvmTest/kotlin/okhttp3/internal/http2/HttpOverHttp2Test.kt:1645:12	Longer than the timeout on purpose, to show that it doesn't count here
+false	lysine-dev/okhttp/okhttp/src/jvmTest/kotlin/okhttp3/internal/ws/WebSocketHttpTest.kt:1004:12	Longer than the timeout on purpose, to show that it doesn't count here
+false	lysine-dev/okhttp/okhttp/src/jvmTest/kotlin/okhttp3/internal/ws/WebSocketHttpTest.kt:797:12	Longer than the read timeout on purpose, to show that it doesn't count here
+false	lysine-dev/okhttp/okhttp/src/jvmTest/kotlin/okhttp3/internal/ws/WebSocketHttpTest.kt:851:12	Shows that no ping comes, which no signal can say
+false	mobile-dev-inc/Maestro/maestro-client/src/test/java/maestro/drivers/AndroidDriverScreenRecordingTest.kt:146:20	A fake recorder that is slow on purpose
+real	mobile-dev-inc/Maestro/maestro-test/src/test/kotlin/maestro/test/GraalJsEngineTest.kt:131:16	100 ms and the hope that the garbage collector is done
+real	mobile-dev-inc/Maestro/maestro-test/src/test/kotlin/maestro/test/GraalJsEngineTest.kt:142:16	100 ms and the hope that the garbage collector is done
+real	mobile-dev-inc/Maestro/maestro-test/src/test/kotlin/maestro/test/IntegrationTest.kt:3886:13	100 ms and the hope that the flow has started before the pause
+real	mobile-dev-inc/Maestro/maestro-test/src/test/kotlin/maestro/test/IntegrationTest.kt:3950:13	100 ms and the hope that exactly two commands ran before the pause
+real	tolgee/tolgee-platform/backend/app/src/test/kotlin/io/tolgee/api/v2/controllers/UserMfaControllerTest.kt:281:14	A second so that the token is older, in a test that has a clock to move
+real	tolgee/tolgee-platform/backend/app/src/test/kotlin/io/tolgee/api/v2/controllers/UserMfaControllerTest.kt:296:14	A second so that the token is older, in a test that has a clock to move
+real	tolgee/tolgee-platform/backend/app/src/test/kotlin/io/tolgee/api/v2/controllers/V2UserControllerTest.kt:302:12	Two seconds so that the token is older, in a test that has a clock to move
+real	tolgee/tolgee-platform/backend/app/src/test/kotlin/io/tolgee/automation/AutomationIntegrationTest.kt:72:12	A second and the hope that the first call came, which a later check would count
+false	tolgee/tolgee-platform/backend/app/src/test/kotlin/io/tolgee/batch/AbstractBatchJobsGeneralTest.kt:240:12	Shows that a locked job doesn't start
+real	tolgee/tolgee-platform/backend/app/src/test/kotlin/io/tolgee/batch/AbstractBatchJobsGeneralTest.kt:337:12	The clock is moved already, and 500 ms more hope that the job saw it
+real	tolgee/tolgee-platform/backend/app/src/test/kotlin/io/tolgee/batch/AbstractBatchJobsGeneralTest.kt:359:12	The clock is moved already, and 500 ms more hope that the job saw it
+real	tolgee/tolgee-platform/backend/app/src/test/kotlin/io/tolgee/controllers/MarketingEmailingTest.kt:123:12	100 ms for a call that comes later; Mockito's timeout() waits for it
+real	tolgee/tolgee-platform/backend/app/src/test/kotlin/io/tolgee/controllers/MarketingEmailingTest.kt:99:12	100 ms for a call that comes later; Mockito's timeout() waits for it
+false	tolgee/tolgee-platform/backend/app/src/test/kotlin/io/tolgee/security/session/SessionRevocationTest.kt:162:12	Shows that a late write changes nothing
+false	tolgee/tolgee-platform/backend/app/src/test/kotlin/io/tolgee/security/session/UserSessionLifecycleTest.kt:220:12	Shows that nothing is written, which no signal can say
+real	tolgee/tolgee-platform/backend/app/src/test/kotlin/io/tolgee/service/ImageUploadServiceTest.kt:40:12	A second so that one image is older, in a test that has a clock to set
+false	tolgee/tolgee-platform/backend/app/src/test/kotlin/io/tolgee/service/TelemetryServiceTest.kt:53:16	Shows that no report is sent, which no signal can say
+false	tolgee/tolgee-platform/backend/app/src/test/kotlin/io/tolgee/unit/component/SimpleLockingProviderTest.kt:29:33	Makes two threads meet, which is what the lock has to stop
+real	tolgee/tolgee-platform/backend/app/src/test/kotlin/io/tolgee/websocket/ErrorFrameFlushingSessionDecoratorTest.kt:86:14	Waits for a whole time limit in real time
+false	tolgee/tolgee-platform/ee/backend/tests/src/test/kotlin/io/tolgee/ee/aiReview/ReviewPlaygroundPreviewTest.kt:96:12	Shows that no result comes, which no signal can say
+false	tolgee/tolgee-platform/ee/backend/tests/src/test/kotlin/io/tolgee/ee/aiReview/SourceChangeBehaviourTest.kt:132:12	Shows that a text stays as it is, which no signal can say
+false	tolgee/tolgee-platform/ee/backend/tests/src/test/kotlin/io/tolgee/ee/aiReview/SourceChangeBehaviourTest.kt:242:12	Shows that a text stays as it is, which no signal can say
+false	tolgee/tolgee-platform/ee/backend/tests/src/test/kotlin/io/tolgee/ee/aiReview/SourceChangeBehaviourTest.kt:269:12	Shows that a text stays as it is, which no signal can say
+false	tolgee/tolgee-platform/ee/backend/tests/src/test/kotlin/io/tolgee/ee/aiReview/SourceChangeBehaviourTest.kt:298:12	Shows that a text stays as it is, which no signal can say
+false	tolgee/tolgee-platform/ee/backend/tests/src/test/kotlin/io/tolgee/ee/aiReview/SourceChangeBehaviourTest.kt:313:12	Shows that a text stays as it is, which no signal can say
+false	tolgee/tolgee-platform/ee/backend/tests/src/test/kotlin/io/tolgee/ee/aiReview/SourceChangeBehaviourTest.kt:377:12	Shows that a text stays as it is, which no signal can say
+false	tolgee/tolgee-platform/ee/backend/tests/src/test/kotlin/io/tolgee/ee/api/v2/controllers/qa/QaSettingsControllerTest.kt:145:12	Shows that no job starts, which no signal can say
+false	tolgee/tolgee-platform/ee/backend/tests/src/test/kotlin/io/tolgee/ee/service/qa/QaEventListenerTest.kt:396:12	Shows that no job starts, which no signal can say
+false	tolgee/tolgee-platform/ee/backend/tests/src/test/kotlin/io/tolgee/ee/service/qa/QaStaleFlowTest.kt:212:12	Shows that no job starts, which no signal can say

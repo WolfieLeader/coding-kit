@@ -2,6 +2,21 @@
 
 All notable changes to the Python package `coding-kit` are documented in this file.
 
+## Unreleased
+
+### Added
+- **`dead-session`:** After a failed statement, roll back before you use the session again. It reports an `except IntegrityError:` that goes on with the session or the transaction that the error ended, in SQLAlchemy, SQLModel, asyncpg, psycopg, and in Django inside `atomic()`.
+
+### Changed
+- **`plain-http`** follows an address through a constant of the class, `self.ROOT`, and into a function or a method of the file that hands it to a client, `self._load(url)`.
+- **`safe-logs`** reads the fields that a format text takes from the call, `"{0.access_token}"`.
+- **`secret-compare`** passes one value of a checked JWT also through a name.
+- **`error-text`** passes the message of `json.JSONDecodeError`, which only gives a line and a column. It reports the `doc` of one, which is the whole text, and its `__cause__` and `__context__`.
+- **`bounded-read`** passes data that goes straight into `pickle.loads`.
+- **`select-columns`** passes `SELECT {table}.* FROM ({found}) {table}`.
+- **`test-clock`** passes a wait right between `before = stream.reads` and `assert stream.reads == before`.
+- **`pooled-session`** also reads `ISOLATION_LEVEL_AUTOCOMMIT` of psycopg2.
+
 ## 0.6.0
 
 ### Changed

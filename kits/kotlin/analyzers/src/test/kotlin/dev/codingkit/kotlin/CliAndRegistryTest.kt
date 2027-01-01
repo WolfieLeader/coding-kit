@@ -17,11 +17,29 @@ class CliAndRegistryTest {
         assertEquals(34, RuleRegistry.all.size)
         assertEquals(34, RuleRegistry.byName.size)
         assertNull(RuleRegistry.byName["check-answer"], "check-answer is owned by kotlinc 2.5 -Xreturn-value-checker=full")
-        assertEquals(30, RuleRegistry.forProfile(Profile.SERVICE).size)
-        assertEquals(18, RuleRegistry.forProfile(Profile.MOBILE).size)
+        assertEquals(29, RuleRegistry.forProfile(Profile.SERVICE).size)
+        assertEquals(17, RuleRegistry.forProfile(Profile.MOBILE).size)
         assertEquals(18, RuleRegistry.forProfile(Profile.NATIVE_MODULE).size)
         assertEquals(14, RuleRegistry.forProfile(Profile.LIBRARY).size)
         assertEquals(14, RuleRegistry.forProfile(Profile.CLI).size)
+    }
+
+    /** A forgotten `WHERE` and a write to the whole table look the same, so a project has to ask for this rule. */
+    @Test
+    fun aRuleThatIsOffByDefaultRunsByItsName(@TempDir tempDir: Path) {
+        val off = RuleRegistry.all.filter { it.profiles.isEmpty() }.map(RuleSpec::name)
+        assertEquals(listOf("write-needs-where"), off)
+        Files.writeString(tempDir.resolve("App.kt"), "fun a(c: java.sql.Connection) = c.prepareStatement(\"DELETE FROM sessions\")\n")
+        fun output(vararg args: String): Pair<Int, String> {
+            val out = StringWriter()
+            return Cli.run(args.toList(), PrintWriter(out), PrintWriter(StringWriter()), tempDir) to out.toString().trim()
+        }
+        for (profile in Profile.entries) assertEquals(0 to "", output("--profile", profile.cliName, "."), "on for $profile")
+        val (code, found) = output("--rule", "write-needs-where", ".")
+        assertEquals(1, code)
+        assertTrue(found.startsWith("App.kt:1:") && "write-needs-where: " in found, found)
+        val listed = output("--list-rules").second.lines().single { it.startsWith("write-needs-where ") }
+        assertTrue(listed.startsWith("write-needs-where [off by default]: "), listed)
     }
 
     @Test
@@ -160,5 +178,31 @@ class CliAndRegistryTest {
         assertFalse(KotlinSource.parse("SpeedTest.kt", "fun run() {}").isTest)
         assertTrue(KotlinSource.parse("AppTest.kt", "@Test fun run() {}").isTest)
         assertFalse(isTestPath("src/main/kotlin/App.kt"))
+    }
+
+    /** The cases of the Go kit's `sensitive_test.go`, and what only this kit knows. */
+    @Test
+    fun namesAreReadAsInTheOtherKits() {
+        val secrets = listOf(
+            "jwt", "userJwt", "cvv", "cardCvv", "ssn", "creditCard", "card.number", "accesstoken", "refreshtoken",
+            "user_accesstoken", "sessiontoken", "x-api-key", "token_value", "http.request.header.authorization", "KEY_REFRESH_TOKEN",
+            "pwd", "accessKey",
+        )
+        assertEquals(emptyList<String>(), secrets.filterNot(Names::isSecret), "secrets")
+        val open = listOf(
+            "tokenCount", "nextPageToken", "time_to_first_token", "password_reset", "password.length", "secret.name",
+            "tokenAddress", "token_number", "hashed_token", "hasPassword", "shouldShowToken", "encryptedAccessToken", "KEY_ENCRYPTED_TOKEN", "syncToken", "tokens",
+        )
+        assertEquals(emptyList<String>(), open.filter(Names::isSecret), "opens nothing")
+        val personal = listOf(
+            "user.email", "userEmail", "customer.phone_number", "iban", "birthdate", "user.ip", "ip", "client.address", "remote_ip",
+            "customer_ip", "visitor.ip", "url.full", "url.query", "session_cookie", "session.id", "user.mobile", "card.pan", "home_address", "jwt", "password_hash", "otp_code", "dateOfBirth",
+        )
+        assertEquals(emptyList<String>(), personal.filterNot(Names::isPersonalKey), "personal data")
+        val facts = listOf(
+            "user.id", "email.verified", "email.domain", "email_hash", "hashed_email", "server.ip_address", "server.ip", "pod_ip", "server.address",
+            "token.address", "next_page_token", "token_count",
+        )
+        assertEquals(emptyList<String>(), facts.filter(Names::isPersonalKey), "facts about it")
     }
 }

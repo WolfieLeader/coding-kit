@@ -37,7 +37,7 @@ Set up each kit whose files the repository has, and follow its `## Quick start`:
 | `.blood` files | `kits/blood/README.md` |
 | A program being rewritten in another language | "Rewriting a program" in `kits/blood/README.md` |
 
-Python (30 rules) and Rust (34) also have analyzers, for mistakes that the language's own tools accept. Run them beside the kit:
+Python (31 rules) and Rust (34) also have analyzers, for mistakes that the language's own tools accept. Run them beside the kit:
 
 ```sh
 uv add --dev coding-kit && uv run coding-kit .                       # Python
@@ -58,7 +58,7 @@ Run each kit's checks in the verify script and in CI. Keep the copied configs as
    git config core.hooksPath .githooks
    ```
 
-4. **Agent setup:** copy `kits/repo/AGENTS.md`, `kits/repo/REVIEW.md` and `kits/repo/CLAUDE.md` to the root, `settings.json` and `hooks/` from `kits/repo/claude/` to `.claude/`, and the reviewer prompts (`agents/*.md`, except `README.md`) to `.claude/agents/`. Fill in what the repository has, and delete the lines that don't apply: each one costs every session.
+4. **Agent setup:** copy `kits/repo/AGENTS.md`, `kits/repo/OWNERS.md`, `kits/repo/REVIEW.md` and `kits/repo/CLAUDE.md` to the root, `settings.json` and `hooks/` from `kits/repo/claude/` to `.claude/`, and the reviewer prompts (`agents/*.md`, except `README.md`) to `.claude/agents/`. Fill in what the repository has, and delete the lines that don't apply: each one costs every session.
 5. **CI parity:** run `pnpm verify --full` (or `make full` in Go) in CI with the same tool versions as local runs. Put no condition on the job: GitHub counts a skipped required check as passed.
 6. **Parallel worktrees:** when several agents or people work in worktrees on one computer, also copy `kits/typescript/templates/dev/local.ts` to `scripts/` and `kits/typescript/templates/ts/subprocess.ts` to `src/runtime/`, and follow [Many worktrees on one computer](https://github.com/WolfieLeader/coding-kit/blob/main/kits/repo/README.md#many-worktrees-on-one-computer).
 

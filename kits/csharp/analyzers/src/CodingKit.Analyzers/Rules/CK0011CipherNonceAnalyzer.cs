@@ -64,9 +64,9 @@ public sealed class CK0011CipherNonceAnalyzer : DiagnosticAnalyzer
         KnownTypes known,
         Dictionary<ILocalSymbol, List<IOperation>> localMap)
     {
-        var op = UnwrapSpanView(nonceArg, known);
+        var op = OperationHelpers.UnwrapSpanView(nonceArg, known);
 
-        // Inline zero/constant buffer: new byte[12], stackalloc byte[12], [0, 0, ...], Encoding.UTF8.GetBytes("...")
+        // Inline zero/constant buffer: new byte[12], stackalloc byte[12], [0, 0, ...], "..."u8, Encoding.UTF8.GetBytes("...")
         if (IsConstantOrZeroBuffer(op, known))
         {
             return true;
@@ -88,7 +88,7 @@ public sealed class CK0011CipherNonceAnalyzer : DiagnosticAnalyzer
             var assigns = OperationHelpers.AssignmentsOf(localMap, localRef.Local);
             foreach (var assign in assigns)
             {
-                var u = UnwrapSpanView(assign, known);
+                var u = OperationHelpers.UnwrapSpanView(assign, known);
                 if (IsSecureRandomCall(u, known))
                 {
                     return false;
@@ -104,41 +104,9 @@ public sealed class CK0011CipherNonceAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
-    /// <summary>
-    /// Unwraps Span/Memory view adapters such as <c>nonce.AsSpan()</c>, <c>nonce.AsMemory()</c>,
-    /// <c>nonce.Slice(...)</c>, or <c>new Span&lt;byte&gt;(nonce)</c> to reach the underlying buffer.
-    /// </summary>
-    private static IOperation UnwrapSpanView(IOperation expr, KnownTypes known)
-    {
-        var op = OperationHelpers.Unwrap(expr);
-        while (true)
-        {
-            if (op is IInvocationOperation inv &&
-                inv.TargetMethod.Name is "AsSpan" or "AsMemory" or "Slice")
-            {
-                var target = inv.Instance ?? (inv.Arguments.Length > 0 ? inv.Arguments[0].Value : null);
-                if (target is not null)
-                {
-                    op = OperationHelpers.Unwrap(target);
-                    continue;
-                }
-            }
-
-            if (op is IObjectCreationOperation creation &&
-                known.ByteBuffer.IsExactly(creation.Type) &&
-                creation.Arguments.Length > 0)
-            {
-                op = OperationHelpers.Unwrap(creation.Arguments[0].Value);
-                continue;
-            }
-
-            return op;
-        }
-    }
-
     private static bool IsConstantOrZeroBuffer(IOperation op, KnownTypes known)
     {
-        if (op is IArrayCreationOperation or ICollectionExpressionOperation)
+        if (op is IArrayCreationOperation or ICollectionExpressionOperation or IUtf8StringOperation)
         {
             return true;
         }
@@ -179,7 +147,7 @@ public sealed class CK0011CipherNonceAnalyzer : DiagnosticAnalyzer
             {
                 foreach (var arg in inv.Arguments)
                 {
-                    var underlying = UnwrapSpanView(arg.Value, known);
+                    var underlying = OperationHelpers.UnwrapSpanView(arg.Value, known);
                     if (SymbolEqualityComparer.Default.Equals(OperationHelpers.GetReferencedSymbol(underlying), target))
                     {
                         return true;

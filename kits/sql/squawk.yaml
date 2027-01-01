@@ -241,7 +241,7 @@ rules:
   - rule: constraint-missing-not-valid
     default: on
     state: on
-    why: "A new constraint scans the table while it blocks writes; added NOT VALID and validated in a later statement, the scan takes only a SHARE UPDATE EXCLUSIVE lock (PostgreSQL 19 docs, ALTER TABLE)."
+    why: "A new constraint scans the table while it blocks writes; added NOT VALID and validated in a later transaction, the scan takes only a SHARE UPDATE EXCLUSIVE lock (PostgreSQL 19 docs, ALTER TABLE)."
   - rule: disallowed-unique-constraint
     default: on
     state: on

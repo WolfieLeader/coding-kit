@@ -4,7 +4,7 @@ use common::Folder;
 
 /// The lines that get a report of this rule.
 fn lines_of(path: &str, rule: &str, code: &str) -> Vec<usize> {
-    let (_, out, err) = Folder::new(&[(path, code)]).run(&[]);
+    let (_, out, err) = Folder::new(&[(path, code)]).run(&["--enable", rule]);
     assert!(err.is_empty(), "{err:?}: {code}");
     let marker = format!(": {rule}: ");
     out.iter()

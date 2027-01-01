@@ -1,4 +1,4 @@
-# Security rules for Rust services, libraries, and CLIs enforced via Opengrep 2.2.0.
+# Security rules for Rust services, libraries, and CLIs enforced via Opengrep 2.3.0.
 #
 #   opengrep scan --config kits/rust/opengrep/request-input.yaml --enable-interfile --no-rewrite-rule-ids --error .
 rules:

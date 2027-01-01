@@ -4,6 +4,8 @@
 
 MD5, SHA-1, DES, RC4, and ECB mode (including JCA's bare `"AES"` default) have practical attacks and lack authenticated encryption. Use SHA-256, HMAC-SHA-256, and AES-GCM or ChaCha20-Poly1305.
 
+MD5 and SHA-1 are reported wherever they run, because the code around a digest doesn't show who trusts it. For a checksum or a protocol that prescribes one, say so: `// coding-kit: allow[weak-crypto] -- reason`. The `ECB` in the name of RSA means nothing, but its padding does: only OAEP passes.
+
 ❌ Broken hash and ECB cipher mode:
 
 ```kotlin

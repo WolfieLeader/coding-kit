@@ -383,7 +383,7 @@ func TestFlagged(t *testing.T) {
 
 			got := f.check(t)
 			// rules removes repeats. Check each capability and port in these fixtures.
-			counts := map[string]int{"capabilities.compose.yaml.in": 4, "database-ports.compose.yaml.in": 12, "raw-ports.compose.yaml.in": 11}
+			counts := map[string]int{"capabilities.compose.yaml.in": 4, "database-ports.compose.yaml.in": 18, "raw-ports.compose.yaml.in": 11}
 			if n := counts[f.name]; n > 0 && len(got) != n {
 				t.Errorf("got %d findings, want %d", len(got), n)
 			}
@@ -475,5 +475,29 @@ func TestTemplates(t *testing.T) {
 
 	if found := script(t, "templates", files...); len(found) > 0 {
 		t.Errorf("check-docker.ts: %v", found)
+	}
+}
+
+var rustBuild = regexp.MustCompile(`(?s)--mount=type=cache,id=cargo-target-([\w-]+),target=/src/target,sharing=locked .*` +
+	`&& rm -f target/release/([\w-]+) .*&& cargo build --release --locked .*&& cp /src/target/release/([\w-]+) `)
+
+// TestRustCache: each project that copies the Dockerfile has a target folder of its own on a shared builder. A cache
+// mount with no id takes its path for one, which is the same in every copy. And a package that has another name now
+// fails the build: without the rm, cp finds the binary that an earlier build left there.
+func TestRustCache(t *testing.T) {
+	t.Parallel()
+
+	data, err := os.ReadFile(filepath.Join("templates", "rust.Dockerfile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	names := rustBuild.FindStringSubmatch(string(data))
+	if names == nil {
+		t.Fatalf("the build has no cache id of its own, or doesn't remove the old binary first:\n%s", data)
+	}
+
+	if names[1] != names[2] || names[2] != names[3] {
+		t.Errorf("the cache id, the removed binary and the copied one have three names: %v", names[1:])
 	}
 }
