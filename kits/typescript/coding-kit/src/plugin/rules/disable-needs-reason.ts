@@ -1,6 +1,6 @@
 import { normalizeMeaningfulReason } from "../../oxlint/reason.ts";
 import type { AstComment, AstSourceLocation, RuleModule, RuleSourceCode } from "../ast.ts";
-import { type ExpiryLimits, expiryProblem, MAX_EXCEPTION_WINDOW_DAYS, takeIssue } from "../expiry.ts";
+import { type ExpiryLimits, expiryProblem, findEndDate, MAX_EXCEPTION_WINDOW_DAYS, takeIssue } from "../expiry.ts";
 import { textLength } from "../reason-text.ts";
 
 // Oxlint reads a directive with Rust's `char::is_whitespace`, which is `\p{White_Space}`. `\s` differs from it in U+FEFF
@@ -16,11 +16,6 @@ const RULE_LIST_END = /--|(?<!\P{White_Space})-(?=\p{White_Space})/u;
 /** The long name of a plugin: `eslint-plugin-react/no-danger` is `react/no-danger`. */
 const PLUGIN_PREFIX = /^(?:eslint|oxlint)-plugin-/;
 const REASON_SEPARATOR = /\p{White_Space}--\p{White_Space}+/u;
-/**
- * `expires:` and what stands for its date. `Expires: 0` is a header and `{ expires: 0 }` a cookie's option, so a capital
- * letter needs a year behind it, and neither a quote nor a brace may stand before it.
- */
-const EXPIRES = /(?<!["'`{]\s?|[\p{L}\p{N}_-])(?:expires|(?i:expires)(?=:\s*\d{4})):\s*([^\s(),;]*)/u;
 const MIN_REASON_ALNUM = 6;
 const PLACEHOLDER_REASON_RE =
   /^(?:todo|fixme|fix\s+later|wip|temp|temporary|ignore|ignored|none|n\/a|na|tbd|later|placeholder|ok|because|reason|needed|required|legacy|hack|xxx|test|testing)$/i;
@@ -113,31 +108,36 @@ function explainsNextLine(above: AstComment | undefined, comment: AstComment): b
   );
 }
 
-/** The comment above a disable, with the `//` lines that lead to it: a sentence that wraps may name its date on any. */
-function explanationAbove(index: number, comments: readonly AstComment[]): string {
-  let first = index - 1;
-  for (let above = comments[first - 1]; above !== undefined; above = comments[first - 1]) {
-    const isSameText =
-      above.type === "Line" &&
-      comments[first]?.type === "Line" &&
-      above.loc?.end.line === (comments[first]?.loc?.start.line ?? 0) - 1 &&
-      !isAllowedDirectiveComment(above);
-    if (!isSameText) break;
-    first -= 1;
+/**
+ * The comment above a disable, with the `//` lines that lead to it: a sentence that wraps may name its date on any. A
+ * comment behind code is about that code.
+ */
+function explanationAbove(index: number, comments: readonly AstComment[], text: string): string {
+  const lines: string[] = [];
+  let below = comments[index];
+  for (let at = index - 1; at >= 0; at -= 1) {
+    const above = comments[at];
+    if (above === undefined) break;
+    const start = above.range[0];
+    const isJoined =
+      above.loc?.end.line === (below?.loc?.start.line ?? 0) - 1 &&
+      text.slice(text.lastIndexOf("\n", start - 1) + 1, start).trim() === "" &&
+      !isAllowedDirectiveComment(above) &&
+      (lines.length === 0 || (above.type === "Line" && below?.type === "Line"));
+    if (!isJoined) break;
+    lines.push(above.value.replaceAll(/\n[\s*]*/g, " ").trim());
+    below = above;
   }
-  const texts = comments.slice(first, index).map(({ value }) => value.replaceAll(/\n[\s*]*/g, " ").trim());
-  return texts.join(" ");
+  return lines.toReversed().join(" ");
 }
 
-/** What is wrong with the end date in a reason. A reason without `expires:` is for a permanent exception. */
+/** What is wrong with the end date in a reason. A reason without one is for a permanent exception. */
 function inspectExpiry(reason: string, limits: ExpiryLimits): Finding | undefined {
-  const match = EXPIRES.exec(reason);
-  if (match === null) return undefined;
-  const expires = match[1] ?? "";
+  const found = findEndDate(reason);
+  if (found === undefined) return undefined;
+  const { expires, rest } = found;
   const problem = expiryProblem(expires, limits);
   if (problem === "invalid") return { kind: "expiry", messageId: "invalidExpiry", data: { expires } };
-
-  const rest = reason.slice(match.index + match[0].length).trim();
   if (normalizeMeaningfulReason(takeIssue(rest)?.rest) === undefined) {
     return { kind: "expiry", messageId: "missingExpiryMetadata", data: { expires } };
   }
@@ -171,8 +171,8 @@ function inspectDisableComment(
   comment: AstComment,
   index: number,
   comments: readonly AstComment[],
-  locked: ReadonlySet<string>,
-  limits: ExpiryLimits,
+  text: string,
+  { locked, limits }: { readonly locked: ReadonlySet<string>; readonly limits: ExpiryLimits },
 ): Finding | undefined {
   const { value } = comment;
   const match = DISABLE_DIRECTIVE.exec(value);
@@ -199,7 +199,7 @@ function inspectDisableComment(
   const sepMatch = REASON_SEPARATOR.exec(` ${rest}`);
   if (sepMatch === null) {
     return explainsNextLine(comments[index - 1], comment)
-      ? inspectExpiry(explanationAbove(index, comments), limits)
+      ? inspectExpiry(explanationAbove(index, comments, text), limits)
       : { kind: "missingReason" };
   }
 
@@ -273,7 +273,7 @@ export const disableNeedsReason: RuleModule = {
         /** The line of the last comment that hides this rule's reports on everything after it. */
         let hiddenAfter: number | undefined;
         for (const [index, comment] of comments.entries()) {
-          const issue = inspectDisableComment(comment, index, comments, locked, limits);
+          const issue = inspectDisableComment(comment, index, comments, context.sourceCode.text, { locked, limits });
           if (issue !== undefined) {
             if (issue.kind === "self" || issue.kind === "blanket") {
               const line = comment.loc?.start.line ?? 1;

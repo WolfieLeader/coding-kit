@@ -1,11 +1,12 @@
 import { posix } from "node:path";
 
+import { MAX_EXCEPTION_WINDOW_DAYS } from "../plugin/expiry.ts";
 import { DEFAULT_LOCKED_RULES } from "../plugin/rules/disable-needs-reason.ts";
 import { DEFAULT_SENSITIVE_WORDS } from "../plugin/rules/no-sensitive-output.ts";
 import { layerSpecs } from "./layers.ts";
 import { normalizeMeaningfulReason } from "./reason.ts";
 import { canonicalizeOxlintRuleName } from "./rule-names.ts";
-import { exceptionPlace, temporaryExceptionProblem } from "./temporary-exception.ts";
+import { exceptionEndProblem, exceptionPlace, expiredProblem } from "./temporary-exception.ts";
 import type { CodingKitExceptionRecord } from "./types.ts";
 
 /**
@@ -435,7 +436,7 @@ function extractKitSettings(printedConfig: Record<string, unknown>): {
       invalidReasonCount += 1;
       continue;
     }
-    const problem = temporaryExceptionProblem(rec);
+    const problem = exceptionEndProblem(rec) ?? expiredProblem(rec);
     if (problem !== undefined) expiryProblems.push(`${exceptionPlace(files, rules)}: ${problem}`);
     result.push({ files, rules, reason: normalizedReason, isBan: rec["isBan"] === true });
   }
@@ -495,6 +496,12 @@ function checkSecurityRuleOptions(
     if (opt["today"] !== undefined) {
       violations.push(
         `${location} weakens '${ruleName}' by setting \`today\`: its clock stops, and no disable comment expires.`,
+      );
+    }
+    const maxDays = opt["maxExpiryDays"];
+    if (typeof maxDays === "number" && maxDays > MAX_EXCEPTION_WINDOW_DAYS) {
+      violations.push(
+        `${location} weakens '${ruleName}' by setting \`maxExpiryDays: ${String(maxDays)}\`: a temporary exception lasts at most ${String(MAX_EXCEPTION_WINDOW_DAYS)} days.`,
       );
     }
   } else if (ruleName === "coding-kit/no-plain-secret-compare") {

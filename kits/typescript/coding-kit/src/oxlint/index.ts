@@ -26,7 +26,7 @@ import {
 import { canonicalizeOxlintRuleName } from "./rule-names.ts";
 import { assertNoLegacyKeys, packageFolder, resolveStack } from "./stack.ts";
 import type { CodingKitNativeModules, ResolvedStack, StackChoices } from "./stack.ts";
-import { exceptionPlace, validateTemporaryException } from "./temporary-exception.ts";
+import { checkedExceptionEnd, exceptionPlace, expiredProblem } from "./temporary-exception.ts";
 import type {
   BanSpec,
   BuiltinOxlintPlugin,
@@ -40,6 +40,7 @@ import type {
   ReasonedIgnore,
   ReasonedOverride,
   RuleDecision,
+  TemporaryException,
 } from "./types.ts";
 
 export { boundaries, coreOnlyImports, domainPurity } from "./boundaries.ts";
@@ -887,8 +888,9 @@ function buildConfigForLayers(
     readonly units?: readonly ConfigUnit[];
     readonly extraPlugins?: readonly BuiltinOxlintPlugin[];
     readonly extraJsPlugins?: readonly ExternalPluginEntry[];
-    readonly extraIgnores?: readonly ReasonedIgnore[];
-    readonly extraOverrides?: readonly OxlintOverride[];
+    readonly extraIgnores?: readonly CodingKitExceptionRecord[];
+    readonly expired?: ExpiredExceptions;
+    readonly extraOverrides?: readonly ReasonedOverride[];
     readonly extraRules?: DummyRuleMap;
     readonly extraSettings?: Record<string, unknown>;
   },
@@ -1015,9 +1017,23 @@ function buildConfigForLayers(
   // What the root refuses and a package's own stack allows, so checkEffectiveConfig() can tell it from a dropped ban:
   // imports, and module state in a package that runs only in browsers.
   const packageLifts: { files: string[]; lifts: string[] }[] = [];
+  /** Whether an exception is past its date. It changes nothing then, and stays on the record. */
+  const isExpired = (
+    what: string,
+    files: readonly string[],
+    rules: readonly string[],
+    end: Partial<TemporaryException> = {},
+  ): boolean => {
+    const problem = expiredProblem(end);
+    if (problem !== undefined && options.expired !== "leave out") {
+      throw new Error(`coding-kit ${what} ${exceptionPlace(files, rules)}: ${problem}`);
+    }
+    return problem !== undefined;
+  };
   for (const ignore of options.extraIgnores ?? []) {
+    declaredExceptions.push(ignore);
+    if (isExpired("ignorePatterns", ignore.files, ["every rule"], ignore)) continue;
     for (const pattern of ignore.files) addIgnore(pattern);
-    declaredExceptions.push({ ...ignore, files: [...ignore.files], rules: ["*"] });
   }
   const recordException = (entry: OxlintOverride & Partial<ReasonedOverride>, reason: string, isBan = false): void => {
     const ruleNames = Object.keys(entry.rules ?? {});
@@ -1139,6 +1155,10 @@ function buildConfigForLayers(
     for (const unitOv of unit.overrides ?? []) {
       const ov = canonicalRestrictionKeys(unitOv);
       const reason = reasonOf(ov, "a package's `overrides`");
+      if (isExpired("override()", ov.files, Object.keys(ov.rules ?? {}), ov[temporaryException])) {
+        recordException(ov, reason);
+        continue;
+      }
       const policy = getBoundaryPolicy(ov);
       if (policy !== undefined) {
         boundaryPolicies.push({
@@ -1259,6 +1279,10 @@ function buildConfigForLayers(
   for (const extraOv of options.extraOverrides ?? []) {
     const extra = canonicalRestrictionKeys(extraOv);
     const reason = reasonOf(extra, "`overrides`");
+    if (isExpired("override()", extra.files, Object.keys(extra.rules ?? {}), extra[temporaryException])) {
+      recordException(extra, reason);
+      continue;
+    }
     const policy = getBoundaryPolicy(extra);
     if (policy !== undefined) {
       boundaryPolicies.push(policy);
@@ -1352,10 +1376,7 @@ export function codingKitPlugin(specifier: string = DEFAULT_PLUGIN_SPECIFIER): E
   return specifier;
 }
 
-/**
- * Changes rules for some files, and says why. With `expires`, `issue` and `deleteWhen` it is temporary, and throws from
- * the day after its date.
- */
+/** Changes rules for some files, and says why. With `expires`, `issue` and `deleteWhen` it is temporary. */
 export function override(input: OverrideInput): ReasonedOverride {
   const trimmedReason = normalizeMeaningfulReason(input.reason);
   if (trimmedReason === undefined) {
@@ -1366,10 +1387,7 @@ export function override(input: OverrideInput): ReasonedOverride {
   if (input.files.length === 0) {
     throw new Error("coding-kit override() requires at least one file glob pattern in `files`.");
   }
-  const temporary = validateTemporaryException(
-    input,
-    `override() ${exceptionPlace(input.files, Object.keys(input.rules))}`,
-  );
+  const temporary = checkedExceptionEnd(input, `override() ${exceptionPlace(input.files, Object.keys(input.rules))}`);
 
   const result: ReasonedOverride = {
     files: [...input.files],
@@ -1469,7 +1487,7 @@ function overrideInFolder(ov: ReasonedOverride, folder: string, where: string): 
   };
 }
 
-function reasonedIgnore(ignore: ReasonedIgnore): ReasonedIgnore {
+function reasonedIgnore(ignore: ReasonedIgnore): CodingKitExceptionRecord {
   const reason = normalizeMeaningfulReason(ignore.reason);
   if (reason === undefined) {
     throw new Error(
@@ -1479,14 +1497,18 @@ function reasonedIgnore(ignore: ReasonedIgnore): ReasonedIgnore {
   if (ignore.files.length === 0) {
     throw new Error("coding-kit ignorePatterns requires at least one file glob in `files`.");
   }
-  const temporary = validateTemporaryException(
-    ignore,
-    `ignorePatterns ${exceptionPlace(ignore.files, ["every rule"])}`,
-  );
-  return { files: [...ignore.files], reason, ...temporary };
+  const temporary = checkedExceptionEnd(ignore, `ignorePatterns ${exceptionPlace(ignore.files, ["every rule"])}`);
+  return { files: [...ignore.files], rules: ["*"], reason, ...temporary };
 }
 
+/** What becomes of an exception that is past its date. */
+type ExpiredExceptions = "throw" | "leave out";
+
 export function defineCodingKitConfig(options: CodingKitConfigOptions): OxlintConfig {
+  return buildCodingKitConfig(options, "throw");
+}
+
+export function buildCodingKitConfig(options: CodingKitConfigOptions, expired: ExpiredExceptions): OxlintConfig {
   assertNoLegacyKeys(options);
   const root = resolveStack(options, {}, "the root config");
 
@@ -1517,6 +1539,7 @@ export function defineCodingKitConfig(options: CodingKitConfigOptions): OxlintCo
     extraPlugins: [...(options.plugins ?? [])],
     extraJsPlugins: [...(options.jsPlugins ?? [])],
     extraIgnores: (options.ignorePatterns ?? []).map(reasonedIgnore),
+    expired,
     extraOverrides: options.overrides ?? [],
     extraRules: mergedExtraRules,
     extraSettings: mergedExtraSettings,

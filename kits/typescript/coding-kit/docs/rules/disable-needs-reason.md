@@ -53,11 +53,21 @@ Without `expires:` an exception is permanent. With it, the rule reports the comm
 -- temporary shim; expires: 2027-01-20 (#42) delete when the legacy API is gone
 ```
 
-- **The date** is a real day, at most 30 days ahead. `maxExpiryDays: 14` sets another limit.
+- **The date** is a real day, at most 30 days ahead. `maxExpiryDays: 14` makes that shorter, and `checkEffectiveConfig()` refuses more than 30.
 - **The issue** is `#N`, `owner/repo#N` or an `https://` link with a number in its path.
 - **The deletion trigger** says what has to happen first, in at least 10 characters and 2 words. It stands behind the date.
 
-The date counts in the reason itself. When the comment above is the reason, it counts there, on any line of it. `Expires: 0`, `{ expires: 0 }` and a quoted `expires:` are no dates.
+The date counts in the reason itself. When the comment above is the reason, it counts there, on any line of it. A comment behind code is about that code, so a date in it doesn't count.
+
+A reason may also say that a cookie or a token expires, so the place of the word decides:
+
+| Where | What counts as an end date |
+| --- | --- |
+| First in the reason, or after `;`, `(` or a full stop | `expires:` with anything behind it, so `expires: soon` is reported. An amount such as `expires: 0` or `expires: 30d` counts only with a `#` further on |
+| Anywhere else | `expires:` with a year behind it. `{ path: "/", expires: 0 }` and `prints expires: Thu, 01 Jan 1970` are no dates |
+| In quotes, first in `{ }`, or in a name such as `cookie.expires` | Nothing |
+
+`expires = 2027-01-20`, `expires : 2027-01-20`, `expires 2027-01-20` and `expiry: 2027-01-20` count too: first in the reason or after `;`, `(` or a full stop, and elsewhere with the issue right behind the date.
 
 `today: "2027-01-02"` stops the clock for a test of your setup. `checkEffectiveConfig()` refuses it in a config.
 

@@ -20,6 +20,10 @@ tester.run("disable-needs-reason (an end date that still runs)", getRule("disabl
     `expires:2027-01-20, #42, ${TRIGGER}`,
     `expires: 2027-01-20 ${TRIGGER} (#42)`,
     "expires: 2027-01-20 remove once #42 lands",
+    "expires: 2027-01-20. Remove once #42 lands",
+    // Spelled in another way, it ends all the same.
+    `expires = 2027-01-20 (#42) ${TRIGGER}`,
+    `a shim whose expiry: 2027-01-20 (#42) ${TRIGGER}`,
     "expires: 2027-01-20 (#42) 移行が終わったら消す",
     // It holds until its day is over, and the last day it may name is 30 days ahead.
     `expires: ${TODAY} (#42) ${TRIGGER}`,
@@ -45,6 +49,26 @@ tester.run("disable-needs-reason (a permanent exception)", getRule("disable-need
     "prints `expires: 0` as the library does",
     "prints { expires: 0 } as the library does",
     "prints cookie-expires: 0 as the library does",
+    "clears the cookie with { path: '/', expires: 0 }",
+    "matches { maxAge: 0, expires: new Date(0) }",
+    "prints expires: Thu, 01 Jan 1970 00:00:00 GMT as sent",
+    "the JWT payload is sub: 1, expires: 3600",
+    "columns id: uuid, expires: timestamptz",
+    "@param expires: seconds until the token ends",
+    "before the inbox expires: 60 seconds to 30 days",
+    // A number is no date, wherever it stands.
+    "clears the cookie (expires: 0) before the redirect",
+    "expires: 3600 is what the gateway sends",
+    "a cached answer; expires: 30d in the fixture",
+    "the proxy sends a dead cookie (expires: 0.)",
+    "the token expires: 2000 ms after the login",
+    // A name of the code, a flag, and prose.
+    "the type says cookie.expires: undefined here",
+    "passes --expires=2020-01-01 to the command",
+    "Expires after the session, as the browser does",
+    "expiry: the gateway checks it",
+    "expires = now + ttl, as the library writes it",
+    "the token expires 2020-01-01 in this fixture, see #42",
   ]
     .flatMap((reason) => [disable(reason), below(`// ${reason}`)])
     .concat(
@@ -52,6 +76,10 @@ tester.run("disable-needs-reason (a permanent exception)", getRule("disable-need
       below("// expires: 2020-01-01\n\n// The CLI prints its banner to stdout."),
       `// expires: 2020-01-01\n${disable("the CLI prints its banner to stdout")}`,
       "// expires: 2020-01-01\nconsole.log(1);",
+      below("/**\n * @param id: the user\n * @param expires: seconds until the token ends\n */"),
+      // What stands behind code is about that code.
+      below("const ttl = 0; // expires: 2020-01-01 is the default of the library"),
+      below("const ttl = 0; // expires: 2020-01-01 is the default\n// The CLI prints its banner to stdout."),
     )
     .map((code) => ({ code, options })),
   invalid: [],
@@ -121,6 +149,28 @@ tester.run("disable-needs-reason (an end date alone)", getRule("disable-needs-re
     // Without them nobody knows what an expired one waits for either.
     "expires: 2027-01-01",
   ].map((reason) => ({ code: disable(reason), options, errors: [{ messageId: "missingExpiryMetadata" }] })),
+});
+
+tester.run("disable-needs-reason (an end date in another spelling)", getRule("disable-needs-reason"), {
+  valid: [],
+  invalid: [
+    ...["expires : 2026-12-01", "expires=2026-12-01", "expiry: 2026-12-01", "expires 2026-12-01"].flatMap((date) => [
+      { code: disable(date), messageId: "missingExpiryMetadata" },
+      { code: disable(`temporary shim; ${date}`), messageId: "missingExpiryMetadata" },
+      { code: disable(`a shim that ${date} (#42) ${TRIGGER}`), messageId: "expiredDisable" },
+      { code: below(`// ${date} (#42) ${TRIGGER}`), messageId: "expiredDisable" },
+    ]),
+    { code: disable("a shim that expires: 2026-12-01"), messageId: "missingExpiryMetadata" },
+    { code: disable("Expires: soon"), messageId: "invalidExpiry" },
+    { code: disable("Expires: 01-12-2026"), messageId: "invalidExpiry" },
+    { code: disable("A shim. Expires: soon"), messageId: "invalidExpiry" },
+    { code: disable("a shim (expires: soon)"), messageId: "invalidExpiry" },
+    { code: disable(`expires: 30 days (#42) ${TRIGGER}`), messageId: "invalidExpiry" },
+    { code: disable("a shim that expires: 2026/12/01"), messageId: "invalidExpiry" },
+    { code: disable(`a shim for the old expiry expires: 2026-12-01 (#42) ${TRIGGER}`), messageId: "expiredDisable" },
+    // The first one is about a cookie.
+    { code: disable(`sends expires: 0; expires: 2026-12-01 (#42) ${TRIGGER}`), messageId: "expiredDisable" },
+  ].map(({ code, messageId }) => ({ code, options, errors: [{ messageId }] })),
 });
 
 const inMarch = disable(`expires: 2027-03-01 (#42) ${TRIGGER}`);

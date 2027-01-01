@@ -200,33 +200,41 @@ export interface LayerSpec {
   readonly bans?: readonly BanSpec[];
 }
 
-/** When an exception ends. Without `expires` it is permanent. With it, `issue` and `deleteWhen` are required. */
+/** When an exception ends. One with `expires` needs the other two as well. */
 export interface TemporaryException {
-  /** The last day it holds, as `YYYY-MM-DD` in UTC, at most 30 days ahead. From the day after, the config throws. */
-  readonly expires?: string;
+  /**
+   * The last day it holds, as `YYYY-MM-DD` in UTC, at most 30 days ahead. From the day after, `defineCodingKitConfig()`
+   * throws, and `defineVitePlusCodingKit()` leaves the exception out.
+   */
+  readonly expires: string;
   /** The issue that tracks its end: `#123`, `owner/repo#123` or an `https://` link. */
-  readonly issue?: string;
+  readonly issue: string;
   /** What has to happen before it goes: `"Remove once the v1 API is gone"`. */
-  readonly deleteWhen?: string;
+  readonly deleteWhen: string;
 }
 
-export interface OverrideInput extends TemporaryException {
+/** Without `expires` an exception is permanent, and may still name its issue and what ends it. */
+type ExceptionEnd =
+  | TemporaryException
+  | { readonly expires?: never; readonly issue?: string; readonly deleteWhen?: string };
+
+export type OverrideInput = ExceptionEnd & {
   readonly files: readonly string[];
   readonly rules: DummyRuleMap;
   readonly reason: string;
   readonly excludeFiles?: readonly string[];
-}
+};
 
 /** Files Oxlint skips, with why: an ignore turns off every rule there, locked ones included. */
-export interface ReasonedIgnore extends TemporaryException {
+export type ReasonedIgnore = ExceptionEnd & {
   readonly files: readonly string[];
   readonly reason: string;
-}
+};
 
 export interface ReasonedOverride extends OxlintOverride {
   readonly [overrideReason]: string;
   readonly [boundaryPolicySymbol]?: AttachedBoundaryPolicy;
-  readonly [temporaryException]?: TemporaryException;
+  readonly [temporaryException]?: Partial<TemporaryException>;
 }
 
 /** One folder of a monorepo, keyed by its path in `packages`. Inherits the root's `style` and `schema`. */
@@ -249,7 +257,7 @@ export interface CodingKitPaths {
   readonly dom?: readonly string[];
 }
 
-export interface CodingKitExceptionRecord extends TemporaryException {
+export interface CodingKitExceptionRecord extends Partial<TemporaryException> {
   readonly files: readonly string[];
   readonly rules: readonly string[];
   readonly reason: string;

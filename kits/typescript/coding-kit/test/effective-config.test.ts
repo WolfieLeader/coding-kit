@@ -86,6 +86,11 @@ describe("checkEffectiveConfig()", () => {
       "setting `today`",
     ],
     [
+      "disable comments that may last longer than 30 days",
+      rootRule("coding-kit/disable-needs-reason", ["error", { maxExpiryDays: 31 }]),
+      "setting `maxExpiryDays: 31`",
+    ],
+    [
       "one text of a secret accepted everywhere",
       rootRule("coding-kit/no-plain-secret-compare", ["error", { allowLiterals: ["dev"] }]),
       "globally with `allowLiterals`",
@@ -115,6 +120,11 @@ describe("checkEffectiveConfig()", () => {
     const sensitiveWords = [...DEFAULT_SENSITIVE_WORDS, "phone"];
     expect(violationsAfter(rootRule("coding-kit/disable-needs-reason", ["error", { lockedRules }]))).toBe("");
     expect(violationsAfter(rootRule("coding-kit/no-sensitive-output", ["error", { sensitiveWords }]))).toBe("");
+  });
+
+  it("accepts disable comments that last less than 30 days", () => {
+    const shorter = rootRule("coding-kit/disable-needs-reason", ["error", { maxExpiryDays: 14 }]);
+    expect(violationsAfter(shorter)).toBe("");
   });
 
   it("accepts a folder of the code as an allowed path", () => {

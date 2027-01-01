@@ -79,7 +79,7 @@ export default defineCodingKitConfig({
 });
 ```
 
-An `override()` or an ignore is permanent unless you give it an end. With `expires`, the config throws from the day after that date, and names the files, the rules, the issue and what it waited for:
+An `override()` or an ignore is permanent unless you give it an end. With `expires`, `defineCodingKitConfig()` throws from the day after that date, and names the files, the rules, the issue and what it waited for. `expires` needs `issue` and `deleteWhen` beside it:
 
 ```typescript
 override({
@@ -190,6 +190,8 @@ import { defineConfig } from "vite-plus";
 
 export default defineConfig(defineVitePlusCodingKit({ lint: { runtime: ["node"], style: "plain" } }));
 ```
+
+`vp build` reads that file too, so an exception that is past its `expires` doesn't throw there, and an old release still builds. `defineVitePlusCodingKit()` leaves the exception out instead: `vp check` reports what it hid, and `checkEffectiveConfig()` names the exception. `defineCodingKitConfig()` throws in every file, so keep it out of `vite.config.ts`.
 
 ## Stack 🧩
 
