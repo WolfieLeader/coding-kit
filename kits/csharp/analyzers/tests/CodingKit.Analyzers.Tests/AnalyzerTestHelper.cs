@@ -91,6 +91,11 @@ internal static class AnalyzerTestHelper
             }
         }
 
+        namespace FsCheck.Xunit
+        {
+            public sealed class PropertyAttribute : FactAttribute { }
+        }
+
         namespace Microsoft.Extensions.Time.Testing
         {
             public sealed class FakeTimeProvider : System.TimeProvider { }

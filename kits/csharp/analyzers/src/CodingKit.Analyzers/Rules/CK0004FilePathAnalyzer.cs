@@ -88,22 +88,54 @@ public sealed class CK0004FilePathAnalyzer : DiagnosticAnalyzer
         object gate)
     {
         var method = HttpHelpers.EnclosingMethod(sinkOp, context.OwningSymbol);
-        if (pathArgs.Any(path => IsUnsafePath(block, path, sinkOp, method, known, localMap, assumeMethodIsHttpHandler: false)))
+        var action = method is not null && IsCalledByAspNet(method, known) ? method : null;
+        bool IsUnsafe(IMethodSymbol? handler, bool isMapped) =>
+            pathArgs.Any(path => IsUnsafePath(block, path, sinkOp, handler, known, localMap, assumeMethodIsHttpHandler: isMapped)) &&
+            !IsPassedToOwnFunction(block, pathArgs, localMap);
+
+        if (IsUnsafe(action, isMapped: false))
         {
             context.ReportDiagnostic(Diagnostic.Create(
                 DiagnosticDescriptors.CK0004FilePath,
                 sinkOp.Syntax.GetLocation(),
                 sinkName));
         }
-        else if (method is not null &&
-                 !HttpHelpers.IsHttpHandlerMethod(method, known) &&
-                 pathArgs.Any(path => IsUnsafePath(block, path, sinkOp, method, known, localMap, assumeMethodIsHttpHandler: true)))
+        else if (method is not null && action is null && IsUnsafe(method, isMapped: true))
         {
             lock (gate)
             {
                 pending.Add((method, sinkOp.Syntax.GetLocation(), sinkName));
             }
         }
+    }
+
+    // A private helper, and a class that is only named `RestoreHandler`, get a path from their own code.
+    private static bool IsCalledByAspNet(IMethodSymbol method, KnownTypes known) =>
+        (method.DeclaredAccessibility == Accessibility.Public &&
+            (known.Controller.Matches(method.ContainingType) || known.ApiControllerAttribute.MatchesAnyAttribute(method.ContainingType))) ||
+        known.RouteAttribute.MatchesAnyAttribute(method) ||
+        method.Parameters.Any(parameter => known.HttpInput.Matches(parameter.Type) || known.BindingAttribute.MatchesAnyAttribute(parameter));
+
+    /// <summary><c>if (!names.IsValidPath(name)) return NotFound();</c>: a function of the project got the value, and can check it.</summary>
+    private static bool IsPassedToOwnFunction(IOperation block, List<IOperation> paths, Dictionary<ILocalSymbol, List<IOperation>> localMap)
+    {
+        var values = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        var pending = new Stack<IOperation>(paths);
+        while (pending.Count > 0)
+        {
+            foreach (var op in pending.Pop().DescendantsAndSelf())
+            {
+                if (OperationHelpers.GetReferencedSymbol(op) is { } value and (ILocalSymbol or IParameterSymbol) && values.Add(value) && value is ILocalSymbol local)
+                {
+                    OperationHelpers.AssignmentsOf(localMap, local).ForEach(pending.Push);
+                }
+            }
+        }
+
+        return block.Descendants().Any(op => op is IInvocationOperation call &&
+            OperationHelpers.RootNamespace(call.TargetMethod) is not ("System" or "Microsoft") &&
+            call.Arguments.SelectMany(static argument => argument.Value.DescendantsAndSelf())
+                .Any(part => OperationHelpers.GetReferencedSymbol(part) is { } used && values.Contains(used)));
     }
 
     private static bool IsUnsafePath(

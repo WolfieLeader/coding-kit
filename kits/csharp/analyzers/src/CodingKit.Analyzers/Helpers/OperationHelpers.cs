@@ -40,6 +40,38 @@ internal static class OperationHelpers
     }
 
     /// <summary>
+    /// Unwraps Span/Memory view adapters such as <c>nonce.AsSpan()</c>, <c>nonce.AsMemory()</c>,
+    /// <c>nonce.Slice(...)</c>, or <c>new Span&lt;byte&gt;(nonce)</c> to reach the underlying buffer.
+    /// </summary>
+    public static IOperation UnwrapSpanView(IOperation expr, KnownTypes known)
+    {
+        var op = Unwrap(expr);
+        while (true)
+        {
+            if (op is IInvocationOperation inv &&
+                inv.TargetMethod.Name is "AsSpan" or "AsMemory" or "Slice")
+            {
+                var target = inv.Instance ?? (inv.Arguments.Length > 0 ? inv.Arguments[0].Value : null);
+                if (target is not null)
+                {
+                    op = Unwrap(target);
+                    continue;
+                }
+            }
+
+            if (op is IObjectCreationOperation creation &&
+                known.ByteBuffer.IsExactly(creation.Type) &&
+                creation.Arguments.Length > 0)
+            {
+                op = Unwrap(creation.Arguments[0].Value);
+                continue;
+            }
+
+            return op;
+        }
+    }
+
+    /// <summary>
     /// Resolves an argument safely even when callers use C# named arguments in arbitrary order.
     /// </summary>
     public static IOperation? GetArgument(ImmutableArray<IArgumentOperation> args, string? paramName, int ordinal)
@@ -1045,6 +1077,29 @@ internal static class OperationHelpers
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// NSubstitute checks the calls that a substitute got: <c>sub.Received(1).Send("a")</c>, <c>sub.DidNotReceive().Send("a")</c>.
+    /// </summary>
+    public static bool IsReceivedCheck(string name) =>
+        name is "Received" or "ReceivedWithAnyArgs" or "DidNotReceive" or "DidNotReceiveWithAnyArgs";
+
+    public static bool IsSubstituteCheck(IOperation? receiver, KnownTypes known) =>
+        receiver is not null &&
+        Unwrap(receiver) is IInvocationOperation call &&
+        known.SubstituteAssertion.IsExactly(call.TargetMethod.ContainingType) &&
+        IsReceivedCheck(call.TargetMethod.Name);
+
+    public static string RootNamespace(IMethodSymbol method)
+    {
+        var space = method.ContainingNamespace;
+        while (space.ContainingNamespace is { IsGlobalNamespace: false } outer)
+        {
+            space = outer;
+        }
+
+        return space.Name;
     }
 
     private static bool IsTestMarker(string? part) => part is not null && TestMarkerRe.IsMatch(part);

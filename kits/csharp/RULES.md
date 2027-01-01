@@ -28,6 +28,8 @@ Interpolating or concatenating values into the SQL text of a Dapper call allows 
 
 A helper that passes its own `sql` parameter on unchanged is clean, and each call of it in the same project is checked instead, in generated code too. A request handler, a hub method, a view component, and a method with an attribute are never such a helper, because a framework calls them with input. Neither is a method whose interface or base names the parameter differently (`Run(string text)`), or one used as a delegate.
 
+The name of a stored procedure is clean when only the constructor sets each part of it: `$"[{Schema}].[User_Update]"` with `CommandType.StoredProcedure`, where `Schema` has a `private set` and holds a literal, `typeof(T).Name`, or a parameter of the constructor.
+
 **Not seen:** a call from another project. When `Shop.Data` has a public `Run(string sql)`, a value that `Shop.Web` pastes into its text is not reported, so keep such a helper `internal` or let it take the values as parameters.
 
 ❌ Value interpolated into Dapper SQL text:
@@ -46,7 +48,7 @@ await db.ExecuteAsync("DELETE FROM users WHERE name = @name", new { name });
 
 **ID:** `CK0002` · **Severity:** 🔴 Critical · **Replaces:** `CA3006`
 
-Passing dynamic strings to `sh -c`, `bash -lc`, `cmd /c`, or `powershell -Command` enables command injection even when `UseShellExecute = false` beside `MA0161`–`MA0163`. Start the target executable directly and pass arguments via `ArgumentList`.
+Passing dynamic strings to `sh -c`, `bash -lc`, `cmd /c`, or `powershell -Command` enables command injection even when `UseShellExecute = false` beside `MA0161`–`MA0163`. Start the target executable directly and pass arguments via `ArgumentList`. A fixed script, `["-c", "ls | wc -l"]`, stays clean.
 
 ❌ Dynamic command string executed through a shell:
 
@@ -91,6 +93,10 @@ app.MapGet("/rate", async (string baseCurrency, HttpClient client) =>
 **ID:** `CK0004` · **Severity:** 🟠 High · **Replaces:** `CA3003`
 
 Joining request input to a filesystem path lets `../` segments escape the intended directory beside `CA5389` (Zip Slip). Use `Path.GetFileName` or canonicalize with `Path.GetFullPath` and verify `StartsWith(root + Path.DirectorySeparatorChar)`.
+
+It looks at the public actions of a controller, at the handler of a route, and at `Request` itself. A private helper, or a class that is only named `RestoreHandler`, gets its path from your own code.
+
+**Not seen:** a path that the action also gives to a function of your project, such as `names.IsValid(name)`. The check can stand there, so read that function in a review.
 
 ❌ Unvalidated route parameter joined to root directory:
 
@@ -141,7 +147,7 @@ app.MapGet("/plugin", (string name) =>
 
 **ID:** `CK0006` · **Severity:** 🟠 High · **Replaces:** `CA3004`
 
-Returning `ex.Message`, `ex.ToString()`, or `ex.StackTrace` in HTTP 5xx responses leaks SQL schemas, hostnames, and internal paths. Log the exception server-side and return a generic problem detail.
+Returning `ex.Message`, `ex.ToString()`, or `ex.StackTrace` in HTTP 5xx responses leaks SQL schemas, hostnames, and internal paths. Log the exception server-side and return a generic problem detail. The branch of `environment.IsDevelopment()` stays clean.
 
 ❌ Raw exception text returned to client:
 
@@ -165,7 +171,7 @@ catch (Exception ex)
 
 **ID:** `CK0007` · **Severity:** 🔴 Critical · **Replaces:** `CA3002`
 
-Interpolating dynamic values directly into `text/html` responses, `HtmlString`, `MarkupString`, or `Html.Raw` enables cross-site scripting (XSS). Encode values with `HtmlEncoder.Default.Encode` or `WebUtility.HtmlEncode`.
+Interpolating dynamic values directly into `text/html` responses, `HtmlString`, `MarkupString`, or `Html.Raw` enables cross-site scripting (XSS). Encode values with `HtmlEncoder.Default.Encode` or `WebUtility.HtmlEncode`. A value that can't hold markup stays clean: a whole number, a `DateOnly`, a `bool`, an enum, a `Guid`, and the answer of `Convert.ToBase64String`.
 
 ❌ Unescaped user value interpolated into HTML response:
 
@@ -230,7 +236,7 @@ response.Cookies.Append("session", token, new CookieOptions
 
 **ID:** `CK0010` · **Severity:** 🔴 Critical
 
-Discarding the boolean return value of `CryptographicOperations.FixedTimeEquals` or signature/authentication verification calls lets execution continue after a failed check beside `CA1806`, `MA0060`, and `MA0134`.
+Discarding the boolean return value of `CryptographicOperations.FixedTimeEquals` or signature/authentication verification calls lets execution continue after a failed check beside `CA1806`, `MA0060`, and `MA0134`. `mock.Received().Verify(...)` of NSubstitute asks nothing of the code, and stays clean.
 
 ❌ Result of `FixedTimeEquals` ignored:
 
@@ -251,7 +257,7 @@ ShipOrder();
 
 **ID:** `CK0011` · **Severity:** 🔴 Critical
 
-Encrypting with `AesGcm` or `ChaCha20Poly1305` using a zero-filled, static, or uninitialized `stackalloc` nonce destroys confidentiality and authenticity on nonce reuse. Always generate a fresh nonce with `RandomNumberGenerator`.
+Encrypting with `AesGcm` or `ChaCha20Poly1305` using a zero-filled, constant (`"abcdefghijkl"u8`), static, or uninitialized `stackalloc` nonce destroys confidentiality and authenticity on nonce reuse. Always generate a fresh nonce with `RandomNumberGenerator`.
 
 ❌ Zero-initialized nonce passed to `AesGcm.Encrypt`:
 
@@ -290,7 +296,7 @@ var digest = Rfc2898DeriveBytes.Pbkdf2(password, salt, 600_000, HashAlgorithmNam
 
 **ID:** `CK0013` · **Severity:** 🟠 High
 
-Logging raw `Request.Headers`, full URLs with query strings, raw request bodies, `Environment.GetEnvironmentVariables()`, or unredacted secrets leaks working credentials into log pipelines beside `MA0153` and `CA2254`.
+Logging raw `Request.Headers`, full URLs with query strings, raw request bodies, `Environment.GetEnvironmentVariables()`, `Request.Cookies`, or unredacted secrets leaks working credentials into log pipelines beside `MA0153` and `CA2254`. A one-time code, the hash of a password, a private key as PEM text, and a list of accounts with passwords count too. So does a secret under another name (`var text = password;`) or under a key (`fields["token"]`). A `bool` such as `UseResetPassword` holds no secret.
 
 ❌ Raw headers or password passed to `ILogger`:
 
@@ -326,7 +332,7 @@ public string CreateResetToken() => Convert.ToHexStringLower(RandomNumberGenerat
 
 **ID:** `CK0015` · **Severity:** 🟠 High
 
-Comparing API keys, passwords, password hashes, one-time codes, or HMAC digests with `==`, `string.Equals`, or `SequenceEqual` leaks prefix length via timing. Use `CryptographicOperations.FixedTimeEquals`. A comparison inside an EF Core query stays clean, because the database runs it. So does one with an error code, such as `PostgresErrorCodes.InvalidPassword`.
+Comparing API keys, passwords, password hashes, one-time codes, or HMAC digests with `==`, `string.Equals`, or `SequenceEqual` leaks prefix length via timing. Use `CryptographicOperations.FixedTimeEquals`. A comparison inside an EF Core query stays clean, because the database runs it. So does one with an error code, such as `PostgresErrorCodes.InvalidPassword`, and one with a constant that only spells its own name: `header == KnownHeaders.Authorization`, which is `"Authorization"`.
 
 ❌ Non-constant-time comparison of an API key:
 
@@ -365,7 +371,16 @@ var descriptor = new SecurityTokenDescriptor { Subject = identity, Expires = clo
 
 **ID:** `CK0017` · **Severity:** 🟠 High
 
-An `HttpClient` created with default unconfigured timeout or `Timeout.InfiniteTimeSpan` can stall tasks and sockets indefinitely when an upstream stalls. Set an explicit `Timeout` or register `AddStandardResilienceHandler`.
+With `Timeout.InfiniteTimeSpan`, a server that never answers holds the request, its socket and its caller forever. Set a `Timeout`, and add `AddStandardResilienceHandler` when a request should be tried again.
+
+`new HttpClient()` stays clean: [its deadline is 100 seconds](https://learn.microsoft.com/en-us/dotnet/api/system.net.http.httpclient.timeout). A switched-off one is reported, unless the code shows that each request ends by itself. That takes three things: the client is a local or a private field, the class hands it to nobody, and each request has the token of a source that gets its limit in the same function:
+
+```csharp
+using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+await client.GetStreamAsync(url, limit.Token);
+```
+
+The token of a caller, of a field or of a linked source without `CancelAfter` shows no limit, so the client is reported.
 
 ❌ `HttpClient` with infinite timeout:
 
@@ -403,7 +418,7 @@ var read = gz.Read(buffer, 0, buffer.Length);
 
 **ID:** `CK0019` · **Severity:** 🔴 Critical
 
-Returning bare secrets as plain text responses or serializing DTOs/dictionaries with unignored `Password` or `PasswordHash` properties exposes credentials to clients.
+Returning bare secrets as plain text responses (`Results.Text(apiKey)`, `response.WriteAsync(apiKey)`) or serializing DTOs/dictionaries with unignored `Password` or `PasswordHash` properties exposes credentials to clients.
 
 ❌ Returning user model containing password hash:
 
@@ -527,7 +542,7 @@ await ctx.WebSockets.AcceptWebSocketAsync();
 
 **ID:** `CK0025` · **Severity:** 🟠 High
 
-Hardcoded `http://` or `ws://` URLs to remote hosts transmit credentials and data in cleartext. Use `https://` or `wss://` (loopback `localhost`/`127.0.0.1` and `.svc.cluster.local` are allowed).
+Hardcoded `http://` or `ws://` URLs to remote hosts transmit credentials and data in cleartext. Use `https://` or `wss://` (loopback `localhost`/`127.0.0.1` and `.svc.cluster.local` are allowed, and so is `.onion`, because Tor encrypts the whole way). An address that only goes to an assertion, `proxy.IsBypassed(...)` or `credentials.GetCredential(...)` stays clean, because nothing is sent to it.
 
 ❌ Hardcoded cleartext `http://` call to external host:
 
@@ -564,7 +579,7 @@ using var sigterm = PosixSignalRegistration.Create(PosixSignal.SIGTERM, _ => Shu
 
 **ID:** `CK0027` · **Severity:** 🟠 High
 
-Personal data and secrets on OpenTelemetry `Activity` spans leak sensitive data to trace viewers, while unbounded IDs (`user_id`, `orderId`, `device.id`) on `Meter` instruments explode metric cardinality.
+Personal data and secrets on OpenTelemetry `Activity` spans leak sensitive data to trace viewers, while unbounded IDs (`user_id`, `orderId`, `device.id`) on `Meter` instruments explode metric cardinality. The tags in a `TagList` count too.
 
 ❌ Email on span and user ID on metric counter:
 
@@ -584,7 +599,11 @@ requests.Add(1, new KeyValuePair<string, object?>("route", "/orders/{id}"));
 
 **ID:** `CK0028` · **Severity:** 🟡 Medium
 
-Empty test methods, constant-vs-constant assertions, and tests that execute code without asserting anything always pass and mask regressions. An NUnit test that returns a value is clean when it has an `ExpectedResult` or a `TestCaseSource`, because NUnit compares the two.
+Empty test methods, constant-vs-constant assertions, and tests that execute code without asserting anything always pass and mask regressions.
+
+- **Without an assertion, one kind of test is clean:** it ends in a call that has no answer to check, such as `cache.Dispose();` or `await queue.StopAsync();`, so it fails when that call throws. It is reported all the same when it waits with `Task.Delay`, catches an error, or sets up a substitute, because then a check is missing.
+- **A test that returns a value** is clean in NUnit when it has an `ExpectedResult` or a `TestCaseSource`, because NUnit compares the two. So is a `[Property]` of FsCheck that returns its condition, because [FsCheck checks it](https://fscheck.github.io/FsCheck/RunningTests.html).
+- **`Assert.Ignore`, `Assert.Inconclusive`, `Assert.Pass` and `Assert.Warn`** check nothing.
 
 ❌ Empty or constant-only test:
 
@@ -605,6 +624,10 @@ public void AddsOrder() => Assert.Equal(1, Orders.Add("book"));
 **ID:** `CK0029` · **Severity:** 🟡 Medium
 
 Fixed `Thread.Sleep`, `Task.Delay`, or `PeriodicTimer` waits in tests flake under CI load and slow down feedback loops. Use `FakeTimeProvider` (`TimeProvider`) or poll an explicit completion condition.
+
+Stays clean: the pause inside a loop that asks again each time, such as `while (!work.IsCompleted)`, and a limit beside the work in `Task.WhenAny`. A loop that compares a number or a time, such as `while (turns < 5)`, only counts or reads the clock, and is reported.
+
+Reported although nothing better exists: a wait for a clock that the test can't move, such as the second that a backup needs for a new timestamp, and `Task.Delay(Timeout.Infinite, token)`, because the token can end by time.
 
 ❌ Fixed sleep inside a test:
 
@@ -634,7 +657,7 @@ public async Task Expires()
 
 **ID:** `CK0030` · **Severity:** 🟡 Medium
 
-`SELECT *`, `SELECT alias.*`, and `RETURNING *` fetch unnecessary data and silently expose future sensitive columns such as `password_hash`. Name the required columns explicitly (`COUNT(*)` and `EXISTS (SELECT * ...)` remain allowed). Test code is not checked: a project such as `Shop.Tests` or `Shop.UnitTests`, a file such as `Orders.Tests.cs`, and a class that holds tests. The name of a class doesn't make it a test, so `LabTests` is checked. Neither does a project name without the dot: in `ShopTests`, a helper class that holds no tests is checked, so name the project `Shop.Tests`.
+`SELECT *`, `SELECT alias.*`, and `RETURNING *` fetch unnecessary data and silently expose future sensitive columns such as `password_hash`. Name the required columns explicitly (`COUNT(*)` and `EXISTS (SELECT * ...)` remain allowed). `FromSql("SELECT * FROM orders ...")` stays clean while it reads one table, because [EF Core needs each column of the entity](https://learn.microsoft.com/en-us/ef/core/querying/sql-queries#limitations), and a join brings the columns of another table too. So does `SELECT TOP 0 *`, which reads no row. Test code is not checked: a project such as `Shop.Tests` or `Shop.UnitTests`, a file such as `Orders.Tests.cs`, and a class that holds tests. The name of a class doesn't make it a test, so `LabTests` is checked. Neither does a project name without the dot: in `ShopTests`, a helper class that holds no tests is checked, so name the project `Shop.Tests`.
 
 ❌ Wildcard column projection:
 
@@ -652,7 +675,7 @@ var rows = await db.QueryAsync<User>("SELECT id, name FROM users ORDER BY id LIM
 
 **ID:** `CK0031` · **Severity:** 🟠 High
 
-An `UPDATE` or `DELETE` without `WHERE`, or an EF Core `DbSet.ExecuteDeleteAsync()` / `ExecuteUpdateAsync()` call without a preceding `.Where(...)`, silently mutates every row in the table.
+An `UPDATE` or `DELETE` without `WHERE`, or an EF Core `DbSet.ExecuteDeleteAsync()` / `ExecuteUpdateAsync()` call without a preceding `.Where(...)`, silently mutates every row in the table. A filter of your own, such as `WhereIf(...)`, doesn't count, because it may filter nothing.
 
 ❌ Unfiltered SQL delete or EF Core bulk delete:
 

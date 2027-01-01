@@ -46,7 +46,7 @@ public sealed class CK0030SelectColumnsAnalyzer : DiagnosticAnalyzer
                         }
 
                         var sql = SqlHelpers.ResolveSqlText(arg.Value, known, localMap);
-                        if (sql is not null && SqlHelpers.HasWildcardColumn(sql))
+                        if (sql is not null && SqlHelpers.HasWildcardColumn(sql) && !(inv.TargetMethod.Name.StartsWith("FromSql", StringComparison.Ordinal) && SqlHelpers.ReadsOneTable(sql)))
                         {
                             Report(context, inv, sql, known);
                             break;

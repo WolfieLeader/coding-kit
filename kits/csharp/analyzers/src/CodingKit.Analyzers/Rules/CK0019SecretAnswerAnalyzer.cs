@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Immutable;
+using System.Linq;
 using CodingKit.Analyzers.Diagnostics;
 using CodingKit.Analyzers.Helpers;
 using Microsoft.CodeAnalysis;
@@ -36,16 +37,15 @@ public sealed class CK0019SecretAnswerAnalyzer : DiagnosticAnalyzer
                     continue;
                 }
 
-                var rawPayload = OperationHelpers.GetArgument(inv.Arguments, "value", 0)
-                    ?? OperationHelpers.GetArgument(inv.Arguments, "data", 0)
-                    ?? OperationHelpers.GetArgument(inv.Arguments, "content", 0)
-                    ?? OperationHelpers.GetArgument(inv.Arguments, "text", 0)
-                    ?? inv.Arguments[0].Value;
+                // The first argument of `WriteAsync` is the response itself.
+                var rawPayload = inv.Arguments.FirstOrDefault(static argument =>
+                    argument.Parameter?.Name is "value" or "data" or "content" or "text")?.Value ?? inv.Arguments[0].Value;
                 var payload = OperationHelpers.Unwrap(rawPayload);
                 var methodName = inv.TargetMethod.Name;
 
                 // 1. Bare secret returned as plain text/content response (e.g. Results.Text(accessToken), Response.WriteAsync(apiKey)).
-                if (methodName is "Text" or "Content" or "WriteAsync")
+                // `foreach (var token in model) await response.WriteAsync(token)` sends the words of a text.
+                if (methodName is "Text" or "Content" || methodName is "WriteAsync" && payload is not ILocalReferenceOperation { Local.IsForEach: true })
                 {
                     var name = OperationHelpers.GetSymbolName(payload);
                     if (name is not null && !SensitiveNames.IsCsrfName(name) && SensitiveNames.IsSecret(name))
@@ -134,6 +134,7 @@ public sealed class CK0019SecretAnswerAnalyzer : DiagnosticAnalyzer
                 if (member is IPropertySymbol prop &&
                     prop.DeclaredAccessibility == Accessibility.Public &&
                     !prop.IsStatic &&
+                    !HttpHelpers.IsBool(prop.Type) &&
                     (SensitiveNames.IsPassword(prop.Name) || SensitiveNames.IsPasswordHash(prop.Name)) &&
                     !known.JsonIgnoreAttribute.MatchesAnyAttribute(prop))
                 {

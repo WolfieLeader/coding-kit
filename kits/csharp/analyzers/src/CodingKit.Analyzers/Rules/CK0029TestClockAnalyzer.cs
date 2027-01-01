@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using CodingKit.Analyzers.Diagnostics;
 using CodingKit.Analyzers.Helpers;
 using Microsoft.CodeAnalysis;
@@ -91,8 +93,8 @@ public sealed class CK0029TestClockAnalyzer : DiagnosticAnalyzer
 
     private static bool IsExemptWait(IOperation block, IInvocationOperation waitCall, KnownTypes known)
     {
-        // 1. Timeout deadline race: Task.WhenAny(work, Task.Delay(...))
-        if (IsInsideTaskWhenAny(waitCall, known))
+        // 1. Timeout deadline race: Task.WhenAny(work, Task.Delay(...)).
+        if (IsInsideTaskWhenAny(waitCall, known) || IsLimitOfWhenAny(block, waitCall, known))
         {
             return true;
         }
@@ -131,6 +133,42 @@ public sealed class CK0029TestClockAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
+    /// <summary>
+    /// <c>var limit = Task.Delay(5000); await Task.WhenAny(work, limit);</c>. A pause among pauses only, or one that is awaited
+    /// too, is a plain wait.
+    /// </summary>
+    private static bool IsLimitOfWhenAny(IOperation block, IInvocationOperation waitCall, KnownTypes known)
+    {
+        if (waitCall.Parent is not IVariableInitializerOperation { Parent: IVariableDeclaratorOperation limit })
+        {
+            return false;
+        }
+
+        bool IsLimit(IOperation op) => op is ILocalReferenceOperation use && SymbolEqualityComparer.Default.Equals(use.Local, limit.Symbol);
+
+        bool IsOnlyRead(IOperation? user) => user switch
+        {
+            IConversionOperation or IArgumentOperation => IsOnlyRead(user.Parent),
+            IInvocationOperation check => known.Assertion.IsExactly(check.TargetMethod.ContainingType),
+            _ => user is IBinaryOperation,
+        };
+
+        return block.Descendants().Where(IsLimit).All(use => IsInsideTaskWhenAny(use, known) || IsOnlyRead(use.Parent)) &&
+               block.Descendants().Any(op => op is IInvocationOperation { TargetMethod.Name: "WhenAny" } race &&
+                   race.Descendants().Any(IsLimit) &&
+                   race.Descendants().Any(other => known.Task.Matches(other.Type) && other is not IConversionOperation && !IsPause(block, other, known)));
+    }
+
+    private static bool IsPause(IOperation block, IOperation task, KnownTypes known) => task switch
+    {
+        IInvocationOperation call => IsRealTimeWait(call.TargetMethod, known),
+        ILocalReferenceOperation { Local: var local } => block.Descendants().Any(op =>
+            op is IVariableDeclaratorOperation { Initializer.Value: IInvocationOperation value } declared &&
+            SymbolEqualityComparer.Default.Equals(declared.Symbol, local) &&
+            IsRealTimeWait(value.TargetMethod, known)),
+        _ => false,
+    };
+
     private static ILoopOperation? FindEnclosingLoop(IOperation op)
     {
         var parent = op.Parent;
@@ -163,6 +201,11 @@ public sealed class CK0029TestClockAnalyzer : DiagnosticAnalyzer
                 return true;
             }
 
+            if (WaitsForOtherCode(whileLoop, waitCall, known))
+            {
+                return true;
+            }
+
             // while (!isUp) where isUp is refreshed inside the loop body.
             if (whileLoop.Condition is IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } ||
                 whileLoop.Condition is ILocalReferenceOperation)
@@ -187,6 +230,41 @@ public sealed class CK0029TestClockAnalyzer : DiagnosticAnalyzer
 
         return false;
     }
+
+    /// <summary>
+    /// <c>while (!started)</c>, <c>while (!work.IsCompleted)</c> and <c>while (row == null) { row = Find(); }</c> wait for other
+    /// code. A comparison like <c>turns &lt; 5</c> counts turns or reads a clock, and so may a loop that touches the value or
+    /// calls something.
+    /// </summary>
+    private static bool WaitsForOtherCode(IWhileLoopOperation loop, IInvocationOperation waitCall, KnownTypes known) =>
+        PartsOf(loop.Condition!).Any(part => ValueThatEndsIt(part) switch
+        {
+            ILocalReferenceOperation value => loop.Body.Descendants().Any(op =>
+                op is ISimpleAssignmentOperation assign &&
+                SymbolEqualityComparer.Default.Equals(OperationHelpers.GetReferencedSymbol(assign.Target), value.Local) &&
+                ContainsCallOtherThanClockOrWait(assign.Value, waitCall, known)),
+            IPropertyReferenceOperation { Property: var property } when known.Task.Matches(property.ContainingType) => true,
+            IMemberReferenceOperation { Member: var member } =>
+                !known.ClockOrWait.IsExactly(member.ContainingType) &&
+                !ContainsCallOtherThanClockOrWait(loop.Body, waitCall, known) &&
+                !loop.Body.Descendants().Any(op => SymbolEqualityComparer.Default.Equals(OperationHelpers.GetReferencedSymbol(op), member)),
+            _ => false,
+        });
+
+    private static IEnumerable<IOperation> PartsOf(IOperation condition) =>
+        condition is IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } both
+            ? PartsOf(both.LeftOperand).Concat(PartsOf(both.RightOperand))
+            : [condition];
+
+    private static IOperation? ValueThatEndsIt(IOperation part) => part switch
+    {
+        IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not => OperationHelpers.Unwrap(not.Operand),
+        IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals, RightOperand.ConstantValue.HasValue: true } equals =>
+            OperationHelpers.Unwrap(equals.LeftOperand),
+        IIsPatternOperation { Pattern: IConstantPatternOperation or INegatedPatternOperation { Pattern: IConstantPatternOperation } } matches =>
+            OperationHelpers.Unwrap(matches.Value),
+        _ => part,
+    };
 
     private static bool ContainsCallOtherThanClockOrWait(IOperation root, IInvocationOperation waitCall, KnownTypes known)
     {

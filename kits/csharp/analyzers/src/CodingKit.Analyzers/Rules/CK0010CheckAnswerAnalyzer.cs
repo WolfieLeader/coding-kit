@@ -54,7 +54,7 @@ public sealed class CK0010CheckAnswerAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        if (!ReturnsBool(inv.TargetMethod.ReturnType, known))
+        if (!ReturnsBool(inv.TargetMethod.ReturnType, known) || OperationHelpers.IsSubstituteCheck(inv.Instance, known))
         {
             return;
         }
