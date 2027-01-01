@@ -2,6 +2,13 @@
 
 All notable changes to `coding-kit` are documented in this file.
 
+## Unreleased
+
+### Added
+- **`coding-kit pr-stats`** writes the size part of a pull request's description from `git diff --numstat`: lines of code, tests and docs, a ten-block bar, a table by folder, and the files to read first. It warns above 500 lines of code (`--max-app-lines`), and `--json` prints the same for a script.
+- **A pull request template, `repo/pull_request_template.md`,** that a reviewer reads in ten seconds: what changes for people, the size, before and after, confidence, risk, and the checks with their commit. Copy it to `.github/`.
+- **`repo/verify/check-pr.ts`** refuses a title that is no Conventional Commit or names two scopes, and warns about the size, or fails with `--strict-size`. `--release-brief` drafts the description of a release, with each `Breaking:` line of its commits.
+
 ## 0.6.1
 
 ### Changed
