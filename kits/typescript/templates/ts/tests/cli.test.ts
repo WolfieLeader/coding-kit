@@ -1,4 +1,15 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -254,6 +265,9 @@ describe("parseLenientConfig", () => {
     },
   };
   const whole = { droppedKeys: [], readable: true, backup: undefined };
+  const BROKEN = '{ "theme": "dark", ';
+  const backupOf = (file: string, raw: string): string =>
+    `${file}.unreadable-${createHash("sha256").update(raw).digest("hex").slice(0, 12)}`;
 
   function inFolder<T>(use: (file: string) => T): T {
     const dir = mkdtempSync(path.join(tmpdir(), "coding-kit-config-"));
@@ -271,7 +285,7 @@ describe("parseLenientConfig", () => {
         ...whole,
         config: { theme: "dark", retentionDays: 7 },
       });
-      expect(existsSync(`${file}.unreadable`)).toBe(false);
+      expect(readdirSync(path.dirname(file))).toStrictEqual([]);
     });
   });
 
@@ -282,24 +296,79 @@ describe("parseLenientConfig", () => {
         config: { theme: "dark", retentionDays: 7 },
         droppedKeys: ["retentionDays", "them", "__proto__"],
         readable: true,
-        backup: `${file}.unreadable`,
+        backup: backupOf(file, raw),
       });
-      expect(readFileSync(`${file}.unreadable`, "utf8")).toBe(raw);
+      expect(readFileSync(backupOf(file, raw), "utf8")).toBe(raw);
     });
   });
 
-  it.each(['{ "theme": "dark", ', "", "[]", "null", '"dark"'])("starts with the defaults on %j", (raw) => {
+  it.each([BROKEN, "", "[]", "null", '"dark"'])("starts with the defaults on %j", (raw) => {
     inFolder((file) => {
       expect(parseLenientConfig(raw, schema, file)).toStrictEqual({
         config: schema.defaults,
         droppedKeys: [],
         readable: false,
-        backup: `${file}.unreadable`,
+        backup: backupOf(file, raw),
       });
-      expect(readFileSync(`${file}.unreadable`, "utf8")).toBe(raw);
+      expect(readFileSync(backupOf(file, raw), "utf8")).toBe(raw);
       // It may hold a token, so it is for its owner only.
-      const othersMay = process.platform === "win32" ? 0 : statSync(`${file}.unreadable`).mode & 0o077;
+      const othersMay = process.platform === "win32" ? 0 : statSync(backupOf(file, raw)).mode & 0o077;
       expect(othersMay).toBe(0);
+    });
+  });
+
+  it("keeps the only copy when a save broke off after it and left the file empty", () => {
+    inFolder((file) => {
+      const first = parseLenientConfig(BROKEN, schema, file).backup;
+      const second = parseLenientConfig("", schema, file).backup;
+      expect(second).toBe(`${file}.unreadable-e3b0c44298fc`);
+      expect(readFileSync(first ?? "", "utf8")).toBe(BROKEN);
+    });
+  });
+
+  it("keeps one copy of a file that stays broken", () => {
+    inFolder((file) => {
+      const starts = [1, 2, 3].map(() => parseLenientConfig(BROKEN, schema, file).backup);
+      expect(starts).toStrictEqual(Array.from(starts, () => backupOf(file, BROKEN)));
+      expect(readdirSync(path.dirname(file))).toHaveLength(1);
+    });
+  });
+
+  it.runIf(process.platform !== "win32").each([
+    [
+      "a link to another file",
+      (at: string, other: string) => {
+        symlinkSync(other, at);
+      },
+    ],
+    [
+      "a link to nothing",
+      (at: string, other: string) => {
+        symlinkSync(`${other}-gone`, at);
+      },
+    ],
+    [
+      "a folder",
+      (at: string) => {
+        mkdirSync(at);
+      },
+    ],
+    [
+      "a copy that broke off",
+      (at: string) => {
+        writeFileSync(at, BROKEN.slice(0, 4));
+      },
+    ],
+  ])("doesn't call it saved when %s has the name of the copy", (_name, plant) => {
+    inFolder((file) => {
+      const other = path.join(path.dirname(file), "other.txt");
+      writeFileSync(other, BROKEN);
+      plant(backupOf(file, BROKEN), other);
+      const before = lstatSync(backupOf(file, BROKEN)).ino;
+      expect(parseLenientConfig(BROKEN, schema, file).backup).toBeUndefined();
+      expect(lstatSync(backupOf(file, BROKEN)).ino).toBe(before);
+      expect(readFileSync(other, "utf8")).toBe(BROKEN);
+      expect(readdirSync(path.dirname(file))).toHaveLength(2);
     });
   });
 
@@ -316,8 +385,25 @@ describe("parseLenientConfig", () => {
     expect(parseLenientConfig(raw, schema)).toStrictEqual({ ...whole, config: { theme: "light", retentionDays: 30 } });
   });
 
-  it("leaves the defaults as they were", () => {
+  it("leaves the defaults as they were, at any depth", () => {
     parseLenientConfig('{ "theme": "dark" }', schema);
     expect(schema.defaults.theme).toBe("light");
+
+    const nested: ConfigSchema<{ window: { width: number } }> = {
+      defaults: { window: { width: 800 } },
+      parse: { window: () => ({ width: 1 }) },
+    };
+    parseLenientConfig("{}", nested).config.window.width = 5;
+    expect(parseLenientConfig("{}", nested).config.window.width).toBe(800);
+  });
+
+  it("loses nothing with the line that tells an editor the schema", () => {
+    inFolder((file) => {
+      const raw = JSON.stringify({ $schema: "https://example.com/config.json", theme: "dark" });
+      expect(parseLenientConfig(raw, schema, file)).toStrictEqual({
+        ...whole,
+        config: { theme: "dark", retentionDays: 7 },
+      });
+    });
   });
 });

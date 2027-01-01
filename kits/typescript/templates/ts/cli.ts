@@ -1,4 +1,5 @@
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { setTimeout as wait } from "node:timers/promises";
@@ -259,6 +260,7 @@ export async function retryRead<T>(read: () => Promise<T>, options: RetryReadOpt
 }
 
 export type ConfigSchema<T extends object> = {
+  /** Plain data: each read gets a copy of its own. */
   readonly defaults: T;
   /** One for each key. It returns the value, or throws: `z.number().parse` fits. */
   readonly parse: { readonly [K in keyof T]-?: (value: unknown) => T[K] };
@@ -278,7 +280,8 @@ export type LenientConfig<T> = {
  * Read a settings file that a person edits. A bad value costs that setting and not the start: it gets its default,
  * and `droppedKeys` says so. Show that, or the person wonders why the setting does nothing.
  *
- * When something is lost and you pass `configPath`, the original goes to `<configPath>.unreadable`, over an older one.
+ * When something is lost and you pass `configPath`, the original goes to a file beside it, `<configPath>.unreadable-`
+ * and a number made from its text. So no copy replaces another one, and a file that stays broken has one copy.
  * For the environment of a server use `env.ts`, which does stop the start.
  */
 export function parseLenientConfig<T extends object>(
@@ -286,11 +289,12 @@ export function parseLenientConfig<T extends object>(
   schema: ConfigSchema<T>,
   configPath?: string,
 ): LenientConfig<T> {
-  const config: T = { ...schema.defaults };
+  const config = structuredClone(schema.defaults);
   const values = parseJsonObject(raw);
   const droppedKeys: string[] = [];
   for (const [key, value] of Object.entries(values ?? {})) {
-    if (!takeKey(config, schema, key, value)) droppedKeys.push(key);
+    // An editor reads `$schema`, and not the app.
+    if (!takeKey(config, schema, key, value) && key !== "$schema") droppedKeys.push(key);
   }
   const readable = values !== undefined;
   const isWhole = readable && droppedKeys.length === 0;
@@ -324,12 +328,25 @@ function isKeyOf<T extends object>(of: T, key: PropertyKey): key is keyof T {
 
 function backUp(raw: string, configPath: string | undefined): string | undefined {
   if (configPath === undefined) return undefined;
-  const backup = `${configPath}.unreadable`;
+  const backup = `${configPath}.unreadable-${createHash("sha256").update(raw).digest("hex").slice(0, 12)}`;
+  return writeNew(backup, raw) || isSaved(raw, backup) ? backup : undefined;
+}
+
+/** Never over a file or a link that is there. For its owner only: settings can hold a token. */
+function writeNew(file: string, text: string): boolean {
   try {
-    // For its owner only: settings can hold a token.
-    writeFileSync(backup, raw, { encoding: "utf8", mode: 0o600 });
-    return backup;
+    writeFileSync(file, text, { encoding: "utf8", flag: "wx", mode: 0o600 });
+    return true;
   } catch {
-    return undefined;
+    return false;
+  }
+}
+
+/** An earlier start wrote the same copy, all of it. */
+function isSaved(raw: string, backup: string): boolean {
+  try {
+    return lstatSync(backup).isFile() && readFileSync(backup, "utf8") === raw;
+  } catch {
+    return false;
   }
 }
