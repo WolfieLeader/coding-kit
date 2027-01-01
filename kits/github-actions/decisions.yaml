@@ -171,7 +171,7 @@ zizmor-audits:
   - name: template-injection
     state: on
     persona: regular
-    why: "A ${{ }} expansion inside a run script is pasted into the script before the shell reads it, so a value an attacker sets runs as code; the auditor persona also reports values that no attacker sets, such as runner.temp or the number of a pull request, which were 90 of 247 reports on twelve public repositories. check-workflows.ts keeps two of its reports: a secret, where the shell expands a $ in the value, and a matrix whose include is an expression, which zizmor 1.34.0 takes for a static one."
+    why: "A ${{ }} expansion inside a run script is pasted into the script before the shell reads it, so a value an attacker sets runs as code; the auditor persona also reports values that no attacker sets, such as runner.temp or the number of a pull request, which were 90 of 247 reports on twelve public repositories. check-workflows.ts keeps two of its reports: a secret, also one that an expression names or all of them at once, where the shell expands a $ in the value, and a matrix whose include is an expression, which zizmor 1.34.0 takes for a static one."
   - name: typosquat-uses
     state: on
     persona: regular

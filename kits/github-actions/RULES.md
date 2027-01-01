@@ -100,7 +100,9 @@ jobs:
 
 GitHub cancels a run by [stopping the step's shell and then killing what it started](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-cancellation), so an apply dies halfway. Terraform and OpenTofu leave their state locked, and Helm leaves the release in `pending-upgrade`. Then every later deploy fails, the fix for what is broken too, until somebody runs `force-unlock` or `helm rollback` by hand.
 
-`cancel-in-progress: true` is right for checks. The check reads it on the job and on the workflow, and looks for an apply or a destroy of `terraform`, `tofu` or `terragrunt`, for `helm upgrade`, `install` or `rollback`, for `helmfile apply`, `sync` or `destroy`, and for `pulumi up` or `destroy`.
+`cancel-in-progress: true` is right for checks. The check reads it on the job and on the workflow, and looks for an apply or a destroy of `terraform`, `tofu` or `terragrunt`, for `helm upgrade`, `install` or `rollback`, for `helmfile apply`, `sync` or `destroy`, and for `pulumi up`, `update` or `destroy`, also behind `aws-vault exec prod --` or `op run --`.
+
+A condition counts as `true` when it holds for a deploy: `github.event_name == 'push'`, `github.event_name != 'pull_request'`, `github.ref == 'refs/heads/main'` or `startsWith(github.ref, 'refs/heads/')`.
 
 ❌ The second merge kills the deploy of the first one:
 
@@ -157,8 +159,9 @@ jobs:
 
 What it leaves out:
 
-- A job in a workflow that also runs on pull requests, when it has no `environment` and no condition on the event or the branch. That mostly tests a module.
-- A job that makes its own cluster (`kind`, `k3d`, `minikube`) or starts LocalStack.
+- A job that only a pull request starts, when it has no `environment` and no condition on the event or the branch. That mostly tests a module. When a push starts the workflow too, the job needs a condition such as `github.event_name == 'pull_request'`. A check inside the script, or the output of another job, doesn't count.
+- What goes to a cluster that the job makes before it (`kind create cluster`, `helm/kind-action`, `k3d`, `minikube`) or to LocalStack. A `helm upgrade` with another `--kube-context`, or after `aws eks update-kubeconfig`, is a deploy again. So is a `terraform apply` in a job that logs in to a cloud.
+- A file that the script writes with `cat <<EOF`. What `bash <<EOF` or `ssh … <<EOF` reads is checked.
 - Runs that never share a group: one grouped by the commit, or by `github.ref` when only a tag starts it.
 
 What it doesn't see: a deploy that a script, an action or a reusable workflow runs. GitHub cancels the called workflow with its caller, so set `cancel-in-progress: false` in the caller too.

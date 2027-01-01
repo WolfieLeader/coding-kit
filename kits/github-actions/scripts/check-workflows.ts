@@ -84,6 +84,8 @@ type Finding = {
 
 // The audits the kit keeps above zizmor's default persona (kits/github-actions/decisions.yaml);
 // every other audit keeps only what zizmor shows by default.
+/** Any use of a secret, also of `secrets[matrix.name]` and of all in `toJSON(secrets)`. */
+const USES_SECRET_RE = /(?<![.\w-])secrets\b(?!(?:\.|\[['"])GITHUB_TOKEN\b)/i;
 const PERSONAS = ["regular", "pedantic", "auditor"];
 const AUDIT_PERSONAS: Readonly<Record<string, string>> = {
   artipacked: "auditor",
@@ -505,13 +507,16 @@ function readJobs(lines: readonly string[], top: readonly Block[]): readonly Rea
   });
 }
 
-/** The secrets whose value a text takes. `secrets.KEY != ''` and `'' != secrets.KEY` only ask whether there is one. */
-function secretsIn(text: string): readonly string[] {
-  const values = withoutComments(text).replace(
+/** `secrets.KEY != ''` and `'' != secrets.KEY` only ask whether there is one. */
+const withoutAsking = (text: string): string =>
+  withoutComments(text).replace(
     /\bsecrets(?:\.\w+|\['\w+'\])\s*[!=]=|'[^'\n]*'\s*[!=]=\s*secrets(?:\.\w+|\['\w+'\])/gi,
     "",
   );
-  return [...values.matchAll(/\bsecrets(?:\.(\w+)|\[['"](\w+)['"]\])/gi)]
+
+/** The names of the secrets whose value a text takes. */
+function secretsIn(text: string): readonly string[] {
+  return [...withoutAsking(text).matchAll(/\bsecrets(?:\.(\w+)|\[['"](\w+)['"]\])/gi)]
     .map((match) => (match[1] ?? match[2])!)
     .filter((name) => name.toUpperCase() !== "GITHUB_TOKEN");
 }
@@ -761,64 +766,171 @@ function checkScripts(lines: readonly string[], file: string, findings: Finding[
   }
 }
 
+/** `aws-vault exec prod --` and `op run --` run the command behind them. */
+const WRAPPER = String.raw`(?:[\w./-]+\s[^;&|\n]*?\b(?:exec|run)\s(?:[^;&|\n]*?\s)?--\s+)?`;
 // What holds a lock on its state, or leaves its release pending, until it is done.
-const DEPLOY_RE = new RegExp(
-  `${COMMAND}((?:terraform|tofu)\\s+(?:-\\S+\\s+)*(?:apply|destroy)|terragrunt\\s(?:[^;&|\\n]*\\s)?(?:apply|destroy)(?:-all)?|` +
-    String.raw`helm\s(?:-\S+\s+(?:[^-\s]\S*\s+)?)*?(?:secrets\s+)?(?:upgrade|install|rollback)|` +
-    String.raw`helmfile\s(?:-\S+\s+(?:[^-\s]\S*\s+)?)*?(?:apply|sync|destroy)|pulumi\s+(?:-\S+\s+)*(?:up|destroy))(?=\s|$)[^;&|\n]*`,
-  "gm",
-);
+const DEPLOY = [
+  String.raw`(?:terraform|tofu)\s+(?:-\S+\s+)*(?:apply|destroy)`,
+  String.raw`terragrunt\s(?:[^;&|\n]*\s)?(?:apply|destroy)(?:-all)?`,
+  String.raw`helm\s(?:-\S+\s+(?:[^-\s]\S*\s+)?)*?(?:secrets\s+)?(?:upgrade|install|rollback)`,
+  String.raw`helmfile\s(?:-\S+\s+(?:[^-\s]\S*\s+)?)*?(?:apply|sync|destroy)`,
+  String.raw`pulumi\s(?:-\S+\s+(?:[^-\s]\S*\s+)?)*?(?:up(?:date)?|destroy)`,
+].join("|");
 const CHANGES_NOTHING_RE = /\s(?:--dry-run(?:=(?:client|server|true))?|--?help|-h)(?=\s|$)/;
-const CANCELS_RE =
-  /\bcancel-in-progress["']?:\s*["']?(?:true\b|\$\{\{\s*(?:true|github\.ref(?:_name)?\s*==\s*'[^']*')\s*\}\})/;
+
+const CANCEL_RE = /\bcancel-in-progress["']?:\s*["']?(?:(true)\b|\$\{\{([\s\S]*?)\}\})/;
+/** What holds for the run of a push to `main`, of a tag or of a button, and so for a deploy. */
+const ON_DEPLOY_RE =
+  /^(?:true|github\.ref(?:_name)?\s*==\s*'[^']*'|startsWith\(\s*github\.ref(?:_name)?\s*,\s*'(?!refs\/pull)[^']*'\s*\)|github\.event_name\s*(?:==\s*'(?!pull_request|merge_group)\w+'|!=\s*'(?:pull_request(?:_target)?|merge_group)'))$/i;
 /** Each run has a group of its own then, and cancels none. */
 const OWN_GROUP_RE = /\bgithub\.(?:run_id|run_number|sha)\b|\bhead[._]sha\b/;
 /** Each tag has a group of its own too, when one thing starts the workflow. To publish a new tag starts `push` and every type of `release`. */
 const TAG_GROUP_RE = /\bgithub\.(?:ref|ref_name|event\.release\.tag_name)\b/;
 const ONLY_TAGS_RE = /^on:(?:push:tags(?:-ignore)?:[^:]*|release:types:-?\w+)$/;
-/** A cluster or a cloud that the job itself makes is gone with the job. */
-const OWN_CLUSTER_RE =
-  /\b(?:kind|k3d cluster|minikube) (?:create|start)\b|\/[\w-]*(?:kind|k3d|k3s|minikube)[\w-]*@|\bget\.k3s\.io\b|\bctlptl\b|\bmicrok8s\b|\blocalstack start\b|\blocalstack\/[\w-]*localstack\b/i;
+
+const LOCAL_CLUSTER = "(?:kind|k3[ds]|localstack|microk8s|minikube)";
+/** `helm/kind-action` and `medyagh/setup-minikube`, and not `acme/mankind-notify`. */
+const OWN_CLUSTER_ACTION_RE = new RegExp(
+  String.raw`^["']?[\w.-]+/(?=[^@]*(?:action|cluster|setup))(?:[\w.]+-)*${LOCAL_CLUSTER}(?:-[\w.]+)*(?:/[^@]*)?@`,
+  "i",
+);
+const OWN_CLUSTER_SERVICE_RE = /\bimage:\s*["']?(?:[\w.-]+\/)*(?:localstack\/localstack|rancher\/k3s)/;
+const OWN_CLUSTER = [
+  String.raw`${FOLDER}kind\s+(?:-\S+\s+)*create\s+cluster`,
+  String.raw`${FOLDER}k3d\s+cluster\s+(?:create|start)`,
+  String.raw`${FOLDER}minikube\s+(?:-\S+\s+)*start`,
+  String.raw`ctlptl\s+(?:apply|create)`,
+  String.raw`localstack\s+start`,
+  String.raw`(?:snap\s+install\s+)?microk8s\b`,
+  String.raw`(?:docker|podman)\s[^;&|\n]*\blocalstack/localstack`,
+  String.raw`curl\s[^;&|\n]*\bget\.k3s\.io`,
+].join("|");
+/** What turns to a cluster that stays. That of a shell variable is not known. */
+const OTHER_CLUSTER = [
+  String.raw`(?:aws|az|doctl|gcloud)\s[^;&|\n]*\b(?:update-kubeconfig|get-credentials|kubeconfig\s+save)`,
+  String.raw`kubectl\s+config\s+use-context\s+(?!["']?(?:${LOCAL_CLUSTER}|\$(?!\{\{)))`,
+  String.raw`${FOLDER}(?:kind|k3d|minikube)\s+(?:cluster\s+)?(?:delete|stop)`,
+].join("|");
+const OTHER_CLUSTER_ACTION_RE = /^["']?(?:azure\/(?:aks|k8s)-set-context|google-github-actions\/get-gke-credentials)@/i;
+const OTHER_CLUSTER_FLAG_RE = new RegExp(
+  String.raw`(?:--kube-?config|--kube-context|\bKUBECONFIG)[\s=]+["']?(?!\$(?!\{\{)|[^\s"']*(?<![a-z])${LOCAL_CLUSTER})\S`,
+);
+const CLUSTER_SECRET_RE = /\bsecrets\.\w*KUBE|\bKUBE\w*["']?\s*[:=].*\bsecrets\b/i;
+const CLOUD_LOGIN_RE = /^["']?(?:aws-actions\/configure-aws-credentials|azure\/login|google-github-actions\/auth)@/i;
+const DEPLOYS_RE = new RegExp(
+  `${COMMAND}(?:(?<own>${OWN_CLUSTER})|(?<other>${OTHER_CLUSTER})|${WRAPPER}(?<deploy>${DEPLOY})(?=\\s|$)[^;&|\\n]*)`,
+  "gm",
+);
+
 /** What a pull request starts is mostly a test of the module itself. */
-const ON_PULL_RE = /\bgithub\.event_name\s*==\s*'pull_request(?:_target)?'/g;
+const ON_PULL = String.raw`github\.event_name\s*(?:==\s*'pull_request(?:_target)?'|!=\s*'push')`;
+const ON_PULL_RE = new RegExp(String.raw`\b${ON_PULL}`, "g");
+// For a push these fields are null. That equals '' and false, and differs from every name.
+const PULL_FIELD = String.raw`github\.(?:base_ref|head_ref|event\.pull_request)\b`;
+const ONLY_ON_PULL_RE = new RegExp(
+  String.raw`^(?:${ON_PULL}|[^!]*\b${PULL_FIELD}(?:(?!''|\b(?:false|null)\b)[^!])*|${PULL_FIELD}[\w.]*\s*!=\s*(?:''|null))$`,
+);
+
+/** Whether a condition is never true for a push. */
+function isOnlyOnPull(condition: string): boolean {
+  return splitAt(condition, "||").every((one) =>
+    splitAt(one, "&&").some((part) => {
+      const inner = /^\((.+)\)$/.exec(part)?.[1];
+      return inner === undefined ? ONLY_ON_PULL_RE.test(part) : isOnlyOnPull(inner);
+    }),
+  );
+}
+
+/** Whether the run of a push, which deploys, cancels the one before it. */
+function cancelsDeploys(concurrency: string): boolean {
+  const [, always, condition = ""] = CANCEL_RE.exec(concurrency) ?? [];
+  return splitAt(always ?? condition, "||").some((one) => splitAt(one, "&&").every((part) => ON_DEPLOY_RE.test(part)));
+}
+
+/** A script without the text that it writes to a file or prints. What a shell reads stays, and so does each line's number. */
+function withoutHeredocs(script: string): string {
+  const lines = script.split("\n");
+  for (let i = 0; i < lines.length; i += 1) {
+    const mark = /(?<!<)<<-?\s*(["']?)([A-Za-z_]\w*)\1/.exec(lines[i]!)?.[2];
+    const end = mark === undefined ? -1 : lines.indexOf(mark, i + 1);
+    if (end < 0) continue;
+    if (!/(?<![\w.-])(?:ba|da|k|s|z)?sh(?=\s|$)/.test(lines[i]!)) lines.fill("", i + 1, end);
+    i = end;
+  }
+  return lines.join("\n");
+}
+
+/**
+ * The first command of a job that the next run must not cancel. A cluster or a cloud that the job makes itself is gone
+ * with the job, until a step turns to another one. A login to a cloud says where `terraform` goes, and not where `helm` does.
+ */
+function deployOf(
+  lines: readonly string[],
+  services: string,
+  steps: readonly (readonly Block[])[],
+  isTest: (step: readonly Block[]) => boolean,
+): { readonly command: string; readonly line: number } | undefined {
+  let isOwnCluster = OWN_CLUSTER_SERVICE_RE.test(services);
+  let hasCloud = false;
+  for (const step of steps) {
+    const uses = byKey(step, "uses")?.value ?? "";
+    if (OWN_CLUSTER_ACTION_RE.test(uses)) isOwnCluster = true;
+    if (
+      OTHER_CLUSTER_ACTION_RE.test(uses) ||
+      step.some((block) => CLUSTER_SECRET_RE.test(withoutComments(textOf(lines, block))))
+    )
+      isOwnCluster = false;
+    hasCloud ||= CLOUD_LOGIN_RE.test(uses);
+
+    const script = scriptOf(lines, byKey(step, "run"));
+    for (const { 0: text, index, groups = {} } of withoutHeredocs(script.text).matchAll(DEPLOYS_RE)) {
+      const command = groups["deploy"];
+      if (command === undefined) {
+        isOwnCluster = groups["own"] !== undefined;
+        continue;
+      }
+      const isElsewhere = /^helm/.test(command) ? OTHER_CLUSTER_FLAG_RE.test(text) : hasCloud;
+      if (CHANGES_NOTHING_RE.test(text) || (isOwnCluster && !isElsewhere) || isTest(step)) continue;
+      const before = script.text.slice(0, index + text.length);
+      return { command, line: script.at[before.split("\n").length - 1] ?? 0 };
+    }
+  }
+  return undefined;
+}
 
 function checkDeploys(lines: readonly string[], file: string, findings: Finding[]): void {
   const top = keysBelow(lines, 0, lines.length);
   const on = withoutComments(textOf(lines, byKey(top, "on")));
   const isOnPull = /\b(?:pull_request(?:_target)?|merge_group)\b/.test(on);
+  const isOnPush = /\bpush\b/.test(on);
   const ownGroup = ONLY_TAGS_RE.test(on.replace(/["'\s{}[\]]/g, "")) ? [OWN_GROUP_RE, TAG_GROUP_RE] : [OWN_GROUP_RE];
   for (const { keys, steps } of readJobs(lines, top)) {
     const groups = [top, keys].map((blocks) => withoutComments(textOf(lines, byKey(blocks, "concurrency"))));
-    if (!groups.some((group) => CANCELS_RE.test(group) && !ownGroup.some((own) => own.test(group)))) continue;
-    const parts = [...steps.flat(), byKey(keys, "services")];
-    if (parts.some((block) => OWN_CLUSTER_RE.test(withoutComments(textOf(lines, block))))) continue;
-    for (const step of steps) {
-      const script = scriptOf(lines, byKey(step, "run"));
-      const found = [...script.text.matchAll(DEPLOY_RE)].find(([text]) => !CHANGES_NOTHING_RE.test(text));
-      if (found === undefined) continue;
-      const command = found[1]!;
-      const condition = [keys, step].map((blocks) => conditionOf(lines, byKey(blocks, "if"))).join(" ");
-      if (
+    if (!groups.some((group) => cancelsDeploys(group) && !ownGroup.some((own) => own.test(group)))) continue;
+    const isTest = (step: readonly Block[]): boolean => {
+      const conditions = [keys, step].map((blocks) => conditionOf(lines, byKey(blocks, "if")));
+      return (
         isOnPull &&
+        (!isOnPush || conditions.some(isOnlyOnPull)) &&
         !byKey(keys, "environment") &&
-        !/\bgithub\.(?:ref|event_name)|\bmerged\b/.test(condition.replace(ON_PULL_RE, ""))
-      )
-        continue;
-      const before = script.text.slice(0, found.index + found[0].length);
-      findings.push({
-        file,
-        line: script.at[before.split("\n").length - 1] ?? 0,
-        rule: "cancelled-deploy",
-        message:
-          `\`${command.split(/\s/, 1)[0]!} ${/\S+$/.exec(command)![0]}\` can be cancelled by the next run halfway, which leaves ` +
-          `${command.startsWith("helm") ? "the release pending" : "the state locked"}, and every later deploy fails: ` +
-          "set cancel-in-progress: false here, so that the next run waits" +
-          (isOnPull && /\bpush\b/.test(on)
-            ? `, or \${{ github.event_name == 'pull_request' }}, which still cancels the old runs of a pull request`
-            : ""),
-      });
-      break;
-    }
+        !/\bgithub\.(?:ref|event_name)|\bmerged\b/.test(conditions.join(" ").replace(ON_PULL_RE, ""))
+      );
+    };
+    const found = deployOf(lines, withoutComments(textOf(lines, byKey(keys, "services"))), steps, isTest);
+    if (found === undefined) continue;
+    const { command, line } = found;
+    findings.push({
+      file,
+      line,
+      rule: "cancelled-deploy",
+      message:
+        `\`${command.split(/\s/, 1)[0]!} ${/\S+$/.exec(command)![0]}\` can be cancelled by the next run halfway, which leaves ` +
+        `${command.startsWith("helm") ? "the release pending" : "the state locked"}, and every later deploy fails: ` +
+        "set cancel-in-progress: false here, so that the next run waits" +
+        (isOnPull && isOnPush
+          ? `, or \${{ github.event_name == 'pull_request' }}, which still cancels the old runs of a pull request`
+          : ""),
+    });
   }
 }
 
@@ -936,7 +1048,7 @@ function canRunAsCode(primary: unknown): boolean {
   const value = typeof text === "string" ? text.replaceAll(String.raw`\s+`, " ").replace(/\\(.)/g, "$1") : "";
   const file = at(primary, "symbolic", "key", "Local", "verbatim_path");
   return (
-    secretsIn(value).length > 0 ||
+    USES_SECRET_RE.test(withoutAsking(value)) ||
     (/\bmatrix\b/i.test(value) &&
       typeof file === "string" &&
       /\binclude["']?:\s*["']?\$\{\{/.test(readFileSync(file, "utf8")))
