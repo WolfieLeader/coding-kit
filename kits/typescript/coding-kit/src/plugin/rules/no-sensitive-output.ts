@@ -9,6 +9,7 @@ import {
   getPropertyName,
   getStringValue,
   importedName,
+  isConstantLiteral,
   isAstNode,
   isGlobalOrBareIdentifier,
   nameOf,
@@ -390,8 +391,12 @@ function tellsError(text: AstNode, context: RuleContext): boolean {
   return tells;
 }
 
-/** An error of the project's own class, by its declared type or by the `instanceof` around the read. */
+/** An error of the project's own class: made here of fixed texts, by its declared type or by the `instanceof` around the read. */
 function isOwnError(node: AstNode, name: string, context: RuleContext): boolean {
+  const made = resolveConstExpr(node, context);
+  const texts = made?.type === "NewExpression" ? (made.arguments ?? []) : [];
+  if (texts.length > 0 && texts.every(isConstantLiteral) && isOwnErrorType(nameOf(made?.callee) ?? "Error"))
+    return true;
   const type = findVariable(node, context)?.defs?.[0]?.name?.typeAnnotation?.typeAnnotation;
   // `error: "expired" | "used"`, and `error: string` when no caller in this file passes on what it caught.
   const choices = type?.type === "TSUnionType" ? (type.types ?? []) : [type];

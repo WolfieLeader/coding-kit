@@ -8,6 +8,7 @@ import {
   getObjectProperty,
   getRootIdentifierName,
   getStringValue,
+  importedName,
   isAstNode,
   isNullishOrEmpty,
   isTestFile,
@@ -379,10 +380,14 @@ function readsEnv(node: AstNode | undefined, context: RuleContext): boolean {
   return value !== undefined && /\bprocess\.env\b/.test(context.sourceCode.getText(value));
 }
 
-/** An object or symbol made to be compared by identity, or bytes written out as numbers (`Buffer.from([0x89, 0x50])`). */
+/**
+ * An object or symbol made to be compared by identity, such as TanStack Query's `skipToken`, a count (`++latest`), or
+ * bytes written out as numbers (`Buffer.from([0x89, 0x50])`).
+ */
 function isIdentityOrFixedBytes(node: AstNode | undefined, context: RuleContext): boolean {
+  if (nameOf(node) === "skipToken" && importedName(node, context)?.from.startsWith("@tanstack/") === true) return true;
   const value = resolveConstExpr(node, context);
-  if (value?.type === "ObjectExpression") return true;
+  if (value?.type === "ObjectExpression" || value?.type === "UpdateExpression") return true;
   if (value?.type !== "CallExpression" && value?.type !== "NewExpression") return false;
   const callee = unwrapExpression(value.callee);
   const maker = getIdentifierName(callee?.type === "MemberExpression" ? unwrapExpression(callee.object) : callee);

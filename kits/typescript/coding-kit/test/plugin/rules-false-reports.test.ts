@@ -2191,6 +2191,198 @@ tester.run("no-real-time-wait-in-tests (a stand-in that takes a while)", getRule
   ].map((code) => ({ code, errors: 1 })),
 });
 
+const PAUSE = "await new Promise((resolve) => setTimeout(resolve, 50));";
+const inTest = (body: string): string => `test("runs", async () => { ${body} });`;
+tester.run("no-real-time-wait-in-tests (waits that end for a reason)", getRule("no-real-time-wait-in-tests"), {
+  valid: [
+    // A generator runs `Effect.promise` in place, so the pause is a part of the loop around it.
+    'import { Effect } from "effect"; const ready = Effect.gen(function* () { while (!server.isUp()) yield* Effect.promise(() => Bun.sleep(1)); });',
+    'import { Effect } from "effect"; const ready = Effect.gen(function* () { for (let n = 0; n < 99; n++) { if (yield* check) return; yield* Effect.promise(() => Bun.sleep(1)); } });',
+    // A function that calls itself again after the pause is a loop.
+    "async function remove(dir, tries = 30) { try { await rm(dir); } catch (error) { if (tries === 0) throw error; await Bun.sleep(100); return remove(dir, tries - 1); } }",
+    "const fire = async (n) => { const row = await find(n); if (row.ok) return; await Bun.sleep(100); return fire(n + 1); };",
+    'import { Effect } from "effect"; const settle = (done, left = 200) => Effect.suspend(() => { if (done()) return Effect.void; if (left === 0) return Effect.fail("late"); return Effect.promise(() => Bun.sleep(10)).pipe(Effect.andThen(settle(done, left - 1))); });',
+    // It goes round only while the answer is to come back later.
+    "async function api() { for (let n = 0; n < 3; n++) { const res = await fetch(url); if (res.status === 429) { if (n < 2) { await Bun.sleep(2000); continue; } throw new Error('busy'); } return res; } }",
+    // A timer that someone clears, or that keeps nothing running, ends what took too long.
+    "setTimeout(() => child.kill(), 5000).unref();",
+    "const timer = setTimeout(() => child.kill(), 5000); const code = await child.exited; clearTimeout(timer);",
+    'await new Promise((resolve) => { const timer = setTimeout(() => { child.kill("SIGKILL"); resolve(); }, 2000); child.once("exit", () => { clearTimeout(timer); resolve(); }); });',
+    // A stand-in of `node:test`.
+    inTest(`t.mock.method(client, "query", async (text) => { ${PAUSE} return query(text); }); await run();`),
+    // Nothing came in the meantime, or nothing ran between the two looks.
+    inTest(`const before = app.requests.length; stop(); ${PAUSE} expect(app.requests).toHaveLength(before);`),
+    inTest(`const before = calls.length; ${PAUSE} assert.equal(calls.length, before, "No call.");`),
+    inTest(`stop(); expect(sent).toEqual([clear]); ${PAUSE} expect(sent).toEqual([clear]);`),
+    inTest(`${PAUSE} assert.equal(settled, false);`),
+    // Each call of the file's own sleep has one of these reasons.
+    "const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms)); async function ready() { while (!(await isUp())) await pause(50); }",
+    "function sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); } const isLate = (work) => Promise.race([work.then(() => false), sleep(500).then(() => true)]);",
+  ],
+  invalid: [
+    'import { Effect } from "effect"; const ready = Effect.gen(function* () { for (let n = 0; n < 9; n++) { yield* Effect.promise(() => Bun.sleep(1)); } });',
+    "async function wait() { for (let n = 0; n < 3; n++) { if (n < 2) { await Bun.sleep(2000); continue; } return; } }",
+    // It counts its calls, and asks nothing.
+    "async function wait(left) { if (left === 0) return; await Bun.sleep(100); return wait(left - 1); }",
+    "const timer = setTimeout(() => child.kill(), 5000); await child.exited;",
+    // The test goes on when the timer runs. Stopping it in the end only tidies up.
+    inTest(
+      "const timer = setTimeout(() => job.finish(), 500); try { await job.isDone; } finally { clearTimeout(timer); }",
+    ),
+    "let timer; afterEach(() => clearTimeout(timer)); test('runs', async () => { timer = setTimeout(() => job.finish(), 500); await job.isDone; });",
+    // Who gives up early still waited for the clock.
+    'await new Promise((resolve, reject) => { const timer = setTimeout(resolve, 1500); signal.addEventListener("abort", () => { clearTimeout(timer); reject(); }); });',
+    // A fixture is a part of the test.
+    `const it = test.extend({ page: async ({ page }, use) => { ${PAUSE} await use(page); } });`,
+    `exports.settle = async () => { ${PAUSE} };`,
+    // Nothing here shows who calls it, or what the test looks at afterwards.
+    inTest(`chrome.tabs.get = async (id) => { ${PAUSE} return get(id); }; await run();`),
+    inTest(`await runJobs({ "mail.send": async () => { ${PAUSE} sent += 1; } });`),
+    inTest(`client.method("query", async () => { ${PAUSE} return rows; }); await run();`),
+    `test.each([{ name: "a", check: async () => { ${PAUSE} expect(job.isDone).toBe(true); } }])("$name", async ({ check }) => { job.start(); await check(); });`,
+    // It was open, and has to open again.
+    inTest(`expect(link.isOpen).toBe(true); link.drop(); ${PAUSE} expect(link.isOpen).toBe(true);`),
+    inTest(`const before = link.isOpen; link.drop(); ${PAUSE} expect(link.isOpen).toBe(before);`),
+    inTest(`job.start(); ${PAUSE} assert(!job.isRunning);`),
+    // The time has a part that is always there.
+    inTest("job.start(); await Bun.sleep(1000 + Math.random() * 100); expect(job.isDone).toBe(true);"),
+    // `unref()` lets the process end. Whoever awaits the timer still waits for it.
+    inTest("job.start(); await new Promise((done) => setTimeout(done, 500).unref()); expect(job.isDone).toBe(true);"),
+    "const pause = (ms) => new Promise((done) => setTimeout(done, ms).unref()); test('runs', async () => { job.start(); await pause(500); expect(job.isDone).toBe(true); });",
+    inTest(`expect(state).toBe("idle"); start(); ${PAUSE} expect(state).toBe("done");`),
+    inTest(`const before = calls.length; ${PAUSE} expect(calls.length).toBe(before + 1);`),
+    inTest(`const wanted = names.length; ${PAUSE} expect(calls.length).toBe(wanted);`),
+    inTest(`${PAUSE} assert.equal(calls.length, 1);`),
+    "const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms)); async function ready() { while (!(await isUp())) await pause(50); await pause(200); }",
+    "export const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms)); async function ready() { while (!(await isUp())) await pause(50); }",
+    "const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms)); use(pause);",
+  ].map((code) => ({ code, errors: 1 })),
+});
+
+const INSTALLED = "const scope = new URL(self.registration.scope);";
+const MANUAL = [{ requireManualRedirect: true }];
+tester.run("require-fetch-deadline (a page's own files)", getRule("require-fetch-deadline"), {
+  valid: [
+    `${INSTALLED} const WASM = new URL(\`app.wasm?v=\${build}\`, scope); await fetch(WASM);`,
+    `${INSTALLED} const pageUrl = (isFresh) => isFresh ? new URL("index.html?b=1", scope) : new URL("index.html", scope); await fetch(pageUrl(true));`,
+    "const url = build ? `i18n/${id}.json?b=${build}` : `i18n/${id}.json`; await fetch(url);",
+    'await fetch(location.pathname, { headers: { Accept: "text/markdown" } });',
+    // A service worker hands on what the page asked for.
+    'self.addEventListener("fetch", (event) => { event.respondWith(fetch(event.request)); });',
+    'self.addEventListener("fetch", (event) => { const { request } = event; event.respondWith((async () => await fetch(request))()); });',
+    'self.addEventListener("fetch", (event) => { const request = event.request; event.respondWith(fetch(request)); });',
+  ],
+  invalid: [
+    `const scope = new URL(API_URL); await fetch(new URL("users", scope));`,
+    // The caller's text can be a whole address.
+    `${INSTALLED} const assetUrl = (path) => new URL(path, scope); await fetch(assetUrl(given));`,
+    `${INSTALLED} const assetUrl = (path) => path ? new URL(path, scope) : API_URL; await fetch(assetUrl("a"));`,
+    "const url = build ? `i18n/${id}.json` : API_URL; await fetch(url);",
+    "await fetch(`${host}${location.pathname}`);",
+    "await fetch(hook.location.href);",
+    "export const call = async (location: Place) => await fetch(location.href);",
+    "await fetch(new URL('users', hook.registration.scope));",
+    // The visitor picks the base.
+    "const base = new URL(target, location.href); await fetch(new URL('users', base));",
+    // A name proves no address. A server can't even ask for a path, so these are other hosts.
+    'import { apiPath } from "./config"; await fetch(apiPath);',
+    'await fetch(buildPath("/users", id));',
+    "export async function charge(basePath: string, id: string) { return await fetch(`${basePath}/charges/${id}`, { method: 'POST' }); }",
+    "class Orders { constructor(private readonly basePath: string) {} async list() { const { basePath } = this; return await fetch(`${basePath}/orders`); } }",
+    // Something on the page waits for the answer.
+    '"use client"; export function Orders({ api }) { const [orders, setOrders] = useState(null); useEffect(() => { fetch(`${api}/orders`).then((answer) => answer.json()).then(setOrders); }, [api]); return orders === null ? <Spinner /> : <List orders={orders} />; }',
+    '"use client"; export function save(url) { setBusy(true); fetch(url).finally(() => setBusy(false)); }',
+    'if (typeof window !== "undefined") { fetch(SOUND).then((answer) => answer.arrayBuffer()).then(play); }',
+    // No one shows that the library has a deadline, or that a library calls it.
+    { code: "const tools = { fetch: (url: string, init: RequestInit) => fetch(url, init) };", options: MANUAL },
+    {
+      code: 'import { createClient } from "some-database"; export const db = createClient(URL, { fetch: (url: string, init: RequestInit) => fetch(url, init) });',
+      options: MANUAL,
+    },
+    'await fetch(apiUrl("/files"));',
+    'await fetch(formatPath("/api/files"));',
+    'app.on("fetch", (event) => fetch(event.request));',
+    'self.addEventListener("message", (event) => { event.waitUntil(fetch(event.data.url)); });',
+    // On a server, a stalled request that nobody waits for keeps its socket.
+    "export function warm(url) { void fetch(url); }",
+    'if (typeof window !== "undefined") { void fetch(SOUND).catch(() => {}); }',
+    '"use client"; export async function load(url) { const answer = await fetch(url); return answer.json(); }',
+    '"use client"; export function load(url) { return fetch(url); }',
+    {
+      code: "export async function call(url: string, init: RequestInit) { return await fetch(url, init); }",
+      options: MANUAL,
+    },
+    {
+      code: "const call = (url: string, init: RequestInit) => fetch(url, init); await call(link, {}); export const options = { fetch: call };",
+      options: MANUAL,
+    },
+    {
+      code: "export const client = createClient({ fetch: async (url, init) => await fetch(url, { headers: init.headers }) });",
+      options: MANUAL,
+    },
+  ].map((one) => ({ ...(typeof one === "string" ? { code: one } : one), errors: [{ messageId: "missingSignal" }] })),
+});
+
+tester.run("env-only-in-config (what no config module can hold)", getRule("env-only-in-config"), {
+  valid: [
+    ...["APPDATA", "LOCALAPPDATA", "ProgramFiles", "SystemRoot", "windir", "COMSPEC", "PathExt"],
+    ...[
+      "DISPLAY",
+      "WAYLAND_DISPLAY",
+      "SSH_TTY",
+      "SSH_CONNECTION",
+      "npm_execpath",
+      "npm_config_user_agent",
+      "TEMP",
+      "PWD",
+    ],
+    // Next.js replaces it where it stands.
+    "NEXT_RUNTIME",
+  ]
+    .map((key) => `export const value = process.env.${key};`)
+    .concat(['const programs = process.env["ProgramFiles(x86)"];']),
+  invalid: [
+    // A switch of the project: `!process.env.CI` turns a check off.
+    "export const isChecked = () => !process.env.CI;",
+    "export const value = process.env.CI_TOKEN;",
+    // The caller of a handler is a visitor, and a service has its settings in one place.
+    "export const list = (req, res) => { const limit = req.query.limit ?? process.env.DEFAULT_LIMIT; res.json({ limit }); };",
+    "export function connect(options) { return open(options.token ?? process.env.VENDOR_TOKEN); }",
+    "export function connect(url = '') { return open(url || process.env.DATABASE_URL); }",
+    "export const found = (method) => method.names.filter((name) => process.env[name]);",
+    "export const value = process.env.SSH_KEY;",
+    "export const value = process.env.NEXT_RUNTIME_URL;",
+    "const saved = load(); export const token = saved.token ?? process.env.VENDOR_TOKEN;",
+    "export const token = process.env.VENDOR_TOKEN ?? 'none';",
+    "export function connect(options) { return open(process.env.VENDOR_TOKEN ?? options.token); }",
+    "export function connect(options) { return options.isLive ? process.env.LIVE_TOKEN : process.env.TEST_TOKEN2; }",
+    "export const need = (name) => { const value = process.env[name]; if (!value) throw new Error(name); return value; };",
+    "export const found = ['A_KEY', 'B_KEY'].filter((name) => process.env[name]);",
+    "const NAMES = ['A_KEY', 'B_KEY']; export const found = NAMES.filter((name) => process.env[name]);",
+  ].map((code) => ({ code, errors: code.includes("TEST_TOKEN2") ? 2 : 1 })),
+});
+
+tester.run("no-shell-exec (the number of a process)", getRule("no-shell-exec"), {
+  valid: [
+    "import { exec, spawn } from 'node:child_process'; const child = spawn(program, args); exec(`taskkill /pid ${child.pid} /T /F`);",
+    "import { execSync } from 'node:child_process'; execSync(`ps -o rss= -p ${process.pid}`);",
+    "import { execSync } from 'node:child_process'; execSync(`ps -o rss= -p ${globalThis.process.pid}`);",
+    "import process from 'node:process'; import { execSync } from 'node:child_process'; execSync(`ps -o rss= -p ${process.pid}`);",
+  ],
+  invalid: [
+    "import { exec } from 'node:child_process'; app.post('/stop', (req) => { exec(`taskkill /pid ${req.body.pid} /T`); });",
+    "import { exec } from 'node:child_process'; export const stop = (job: Job) => { exec(`taskkill /pid ${job.pid} /T`); };",
+    // A name that someone else fills.
+    "import { execSync } from 'node:child_process'; export async function POST(req) { const { process } = await req.json(); execSync(`kill -9 ${process.pid}`); }",
+    "import { execSync } from 'node:child_process'; export async function POST(req) { const process = await req.json(); execSync(`kill -9 ${process.pid}`); }",
+    "import { execSync } from 'node:child_process'; export function stopAll(processes) { for (const process of processes) execSync(`kill -9 ${process.pid}`); }",
+    "import { execSync } from 'node:child_process'; export const stop = (process: { pid: string }) => execSync(`kill ${process.pid}`);",
+    "import { execSync } from 'node:child_process'; import type { ChildProcess } from './schema'; export const stop = (child: ChildProcess) => execSync(`kill ${child.pid}`);",
+    "import { exec, spawn } from 'node:child_process'; const child = spawn(program, args); exec(`taskkill /pid ${child.pid} ${flags}`);",
+    "import { exec, spawn } from 'node:child_process'; const child = spawn(program, args); exec(`echo ${child.spawnfile}`);",
+  ].map((code) => ({ code, errors: 1 })),
+});
+
 const envRead = (code: string, source: string) => ({ code, errors: [{ messageId: "envAccess", data: { source } }] });
 tester.run("env-only-in-config (one report for one read)", getRule("env-only-in-config"), {
   valid: [
@@ -2266,6 +2458,19 @@ tester.run("use-tanstack-query-stable-client (a server renders it once)", queryC
   invalid: reported("unstableClient", [
     "export default function Page() { const client = new QueryClient(); return <Posts client={client} />; }",
     // The function inside is async, and the component isn't.
+  ]),
+});
+
+const REUSED =
+  "const reads = new Map(); async function read(key, load) { const hit = reads.get(key); if (hit) { reads.set(key, hit); return hit.value; } const value = await load(); reads.set(key, { value }); return value; }";
+tester.run("safe-redirect (a cache whose key the request made)", getRule("safe-redirect"), {
+  valid: [
+    `${REUSED} export async function GET(request) { const id = new URL(request.url).searchParams.get("id"); const row = await read(id, () => db.prepare(ONE).bind(id).first()); return Response.redirect(row.url); }`,
+  ],
+  invalid: reported("unsafeRedirect", [
+    `${REUSED} export async function GET(request) { const next = new URL(request.url).searchParams.get("next"); const row = await read("next", () => ({ url: next })); return Response.redirect(row.url); }`,
+    'const seen = new Map(); export function GET(request) { const next = new URL(request.url).searchParams.get("next"); seen.set(next, seen.get(next)); const [first] = seen.keys(); return Response.redirect(first); }',
+    'const seen = new Map(); export function GET(request) { const next = new URL(request.url).searchParams.get("next"); seen.set("a", next); seen.set("a", seen.get("a")); return Response.redirect(seen.get("a")); }',
   ]),
 });
 
@@ -2475,5 +2680,165 @@ tester.run("effect-error-channel (a runner at the end of a pipe)", getRule("effe
       `${PIPE} const run = Effect.gen(function* () { return Effect.succeed(1).pipe(Effect.runPromise); });`,
       `${PIPE} const run = Effect.gen(function* () { Effect.succeed(1).pipe(Effect.runFork); });`,
     ]),
+  ],
+});
+
+tester.run("no-unfailable-test (a query that throws)", getRule("no-unfailable-test"), {
+  valid: [
+    'it("lists what is paid", () => { render(<Orders status="paid" />); screen.getByText("First order"); });',
+    'it("lists what is paid", () => { render(<Orders />); within(screen.getByRole("list")).getAllByRole("listitem"); });',
+    'it("lists what is paid", () => { const { getByText } = render(<Orders />); getByText("First order"); });',
+    'it("lists what is paid", () => { const view = render(<Orders />); view.getByLabelText("Status"); });',
+    'it("opens an order", () => { cy.contains("First order"); });',
+  ],
+  invalid: [
+    'it("lists what is paid", () => { render(<Orders />); screen.queryByText("First order"); });',
+    'it("lists what is paid", () => { render(<Orders />); screen.debug(); });',
+    // Playwright's locator asks nothing by itself.
+    'test("lists what is paid", ({ page }) => { page.getByText("First order"); });',
+    'it("opens an order", () => { cy.intercept("/orders"); cy.viewport(320, 480); cy.log("open"); });',
+    'test("takes a number", () => {\n  // @ts-ignore\n  load("one");\n});',
+    // The comment is about one argument, and nothing looks at the basket.
+    'test("adds the item", () => { const basket = new Basket();\n  // @ts-expect-error a part of the item is enough\n  basket.add({ id: 1 });\n});',
+    'test("empties the basket", () => { const basket = new Basket();\n  // @ts-expect-error private\n  basket.items = [1, 2];\n  basket.clear();\n});',
+    // It finds the button, and never asks what the click did.
+    'test("deletes the order", () => { const onDelete = vi.fn(); render(<Order onDelete={onDelete} />); fireEvent.click(screen.getByText("Delete")); });',
+    'test("sends the form", () => { const { getByRole } = render(<Order />); fireEvent.click(getByRole("button")); });',
+  ].map((code) => ({ code, errors: noAssertion })),
+});
+
+const LATEST = "const latest = useRef(0);";
+tester.run("no-plain-secret-compare (a count, and a mark of a library)", getRule("no-plain-secret-compare"), {
+  valid: [
+    `${LATEST} async function open(load: () => Promise<Order>) { const token = ++latest.current; const order = await load(); if (token !== latest.current) return; show(order); }`,
+    `${LATEST} async function open() { latest.current += 1; const token = latest.current; await wait(); if (token === latest.current) done(); }`,
+    'import { skipToken } from "@tanstack/react-query"; export const isOn = (input: unknown) => input !== skipToken;',
+    'import * as query from "@tanstack/query-core"; export const isOn = (input: unknown) => input !== query.skipToken;',
+  ],
+  invalid: reported("plainCompare", [
+    "export function check(token: string) { return token !== store.token; }",
+    // Whoever holds this token skips a check.
+    'export const isFree = (req: Request) => req.headers.get("x-skip-token") === process.env.RATE_LIMIT_SKIP_TOKEN;',
+    'import { env } from "./env"; export const isFree = (req: Request) => req.headers.get("x-skip-token") === env.CAPTCHA_SKIP_TOKEN;',
+    'import { skipToken } from "./tokens"; export const isFree = (req: Request) => req.headers.get("x-skip-token") === skipToken;',
+    // The guess is replaced, and not the secret.
+    "export async function renew(req: Request, session: Session) { let refreshToken = (await req.json()).refreshToken; if (refreshToken !== session.refreshToken) { refreshToken = session.refreshToken; throw new Denied(); } return sign(session); }",
+    "class Chat { connect(accessToken: string) { if (this.accessToken !== accessToken) { this.failures += 1; throw new Denied(); } return this.client; } }",
+    "class Chat { connect(accessToken: string) { if (this.accessToken === accessToken) { this.accessToken = accessToken; } return this.client; } }",
+  ]),
+});
+
+tester.run("no-raw-sql-sinks (a random ID)", getRule("no-raw-sql-sinks"), {
+  valid: [
+    "import { randomUUID } from \"node:crypto\"; export function up(db) { const id = randomUUID(); db.query(`INSERT INTO settings (id) VALUES ('${id}')`); }",
+    "export function up(db) { db.query(`INSERT INTO settings (id) VALUES ('${crypto.randomUUID()}')`); }",
+  ],
+  invalid: [
+    "import { nextId } from \"./ids\"; export function up(db) { const id = nextId(); db.query(`INSERT INTO settings (id) VALUES ('${id}')`); }",
+    "import plan from \"./plan\"; export function up(db) { db.query(`INSERT INTO plans (name) VALUES ('${plan.name}')`); }",
+    "const plan = require(file); exports.up = (db) => db.query(`DELETE FROM plans WHERE name = '${plan.name}'`);",
+    "import { randomUUID } from \"./ids\"; export function up(db) { const id = randomUUID(); db.query(`INSERT INTO settings (id) VALUES ('${id}')`); }",
+    // Another part of the program can write the file.
+    'import { writeFileSync } from "node:fs"; export async function POST(req) { writeFileSync("./view.json", await req.text()); } export const load = (db) => { const view = require("./view.json"); return db.execute(sql.raw(`SELECT * FROM ${view.table}`)); };',
+    "export async function POST(req) { const { process } = await req.json(); return pool.query(`SELECT pg_terminate_backend(${process.pid})`); }",
+  ].map((code) => ({ code, errors: 1 })),
+});
+
+tester.run("no-sensitive-output (an error of our own)", getRule("no-sensitive-output"), {
+  valid: [
+    'app.use((req, res) => { const error = new SessionEndedError("Sign in again."); res.status(401).json({ error: error.message }); });',
+    "app.use((req, res) => { const error = new SessionEndedError(401, `Sign in again.`); res.status(401).json(error); });",
+  ],
+  invalid: [
+    {
+      code: "const tokenMessage = await load(); logger.warn(tokenMessage);",
+      errors: [{ messageId: "sensitiveValue" }],
+    },
+    { code: 'const secretText = "abc"; logger.warn(secretText);', errors: [{ messageId: "sensitiveValue" }] },
+    // The error of the database, in a class of our own.
+    ...[
+      "catch (err) { const error = new AppError(err); return c.json({ error: error.message }, 500); }",
+      "catch (err) { const error = new HttpError(500, err); return c.json({ error: error.message }, 500); }",
+      "catch (err) { const error = new AppError(errorMessage(err)); return c.json({ error: error.message }, 500); }",
+      "catch (err) { const error = new AppError({ details: JSON.stringify(err) }); return c.json(error, 500); }",
+      'catch (err) { const error = new AppError("Not saved", { cause: err }); return c.json({ error }, 500); }',
+      'catch (error) { if (typeof error === "string") return c.json({ error }, 500); throw error; }',
+    ].map((caught) => ({
+      code: `import { AppError, errorMessage, HttpError } from "./errors"; export const POST = async (c) => { try { await save(); } ${caught} };`,
+      errors: [{ messageId: "errorResponse" }],
+    })),
+    {
+      code: 'import { AppError } from "./errors"; export const POST = (c) => save().catch((err) => { const error = new AppError(`Not saved: ${err}`); return c.json({ error: error.message }, 500); });',
+      errors: [{ messageId: "errorResponse" }],
+    },
+    // What a program printed.
+    {
+      code: 'export const POST = async (c) => { const { error } = await run("psql"); if (typeof error === "string") return c.json({ error }, 500); return c.json({ ok: true }); };',
+      errors: [{ messageId: "errorResponse" }],
+    },
+    {
+      code: "app.use((req, res) => { const error = new Error(reason); res.status(401).json(error); });",
+      errors: [{ messageId: "errorResponse" }],
+    },
+    {
+      code: "app.get('/orders', async (req, res) => { try { await load(); } catch (cause) { const error = new LoadError(`Failed: ${cause}`); res.status(500).json(error); } });",
+      errors: [{ messageId: "errorResponse" }],
+    },
+    {
+      code: 'function fail(error?: unknown) { return Response.json({ message: typeof error === "string" ? error : "Server error" }); } export async function get() { try { return await load(); } catch (cause) { return fail(String(cause)); } }',
+      errors: [{ messageId: "errorResponse" }],
+    },
+  ],
+});
+
+tester.run("require-catch-binding (the name of a call proves nothing)", getRule("require-catch-binding"), {
+  valid: [],
+  invalid: reported("missingBinding", [
+    'import { parseAndSaveOrder } from "./orders"; export async function POST(c) { const body = await c.req.text(); try { await parseAndSaveOrder(body); } catch { return c.json({ error: "Something went wrong" }, 500); } return c.json({ ok: true }); }',
+    'import { parseFeed } from "./feed"; export async function rows(url: string) { try { return await parseFeed(url); } catch { return []; } }',
+    "export async function rows(answer: Rows) { try { return await answer.json(); } catch { return []; } }",
+    'import { ShortUrl } from "./models"; export function make(text: string) { try { return new ShortUrl(text); } catch { return {}; } }',
+    "async function store(row) { try { await save(row); return true; } catch { await removeCustomer(row); return false; } }",
+    // It asks who may do this, and lets everyone through.
+    'import { acl } from "./acl"; export async function guard(c, next) { try { await acl.access(c.user, "admin"); } catch { return next(); } return c.text("no", 403); }',
+  ]),
+});
+
+const SLOW = "await new Promise((resolve) => setTimeout(resolve, 5));";
+tester.run("no-real-time-wait-in-tests (no time, and a look before)", getRule("no-real-time-wait-in-tests"), {
+  valid: [
+    "const nextTurn = () => new Promise((resolve) => setTimeout(resolve));",
+    'test("sends", async () => { setTimeout(() => emit(1)); await once(feed, "event"); });',
+  ],
+  invalid: [
+    `test("sends once", async () => { send(); await vi.waitFor(() => expect(sent()).toEqual([])); ${SLOW} expect(sent()).toEqual([first]); });`,
+    `test("saves", async () => { ${SLOW} return read(); });`,
+    `test("closes", async () => { relay.on("set", () => { throw new Error("unknown"); }); relay.close(); ${SLOW} });`,
+    `test("saves", async () => { await act(async () => { ${SLOW} }); expect(saved()).toBe(true); });`,
+    `test("sends", async () => { const sent = await withServer(async (server) => { server.add("a"); ${SLOW} return server.sent; }); expect(sent).toEqual(["a"]); });`,
+    `test("shares a call", async () => { const load = share(async () => { calls += 1; ${SLOW} return "done"; }); await Promise.all([load(), load()]); expect(calls).toBe(1); });`,
+    `test("saves", async () => { const rows = await withStore(async (store) => { await store.save(one); ${SLOW} return store.rows(); }); expect(rows).toEqual([one]); });`,
+    `test("saves", async () => { await withStore(async (store) => { ${SLOW} expect(store.rows()).toEqual([one]); return true; }); });`,
+    `test("saves", async () => { const rows = await Promise.all(ids.map(async (id) => { ${SLOW} return read(id); })); expect(rows).toEqual([one]); });`,
+    `test("saves", async () => { const settle = async () => { ${SLOW} return read(); }; expect(await settle()).toEqual([one]); });`,
+  ].map((code) => ({ code, errors: realTimeWait })),
+});
+
+tester.run("structured-logs (what a command prints)", getRule("structured-logs"), {
+  valid: [
+    'import { log } from "@clack/prompts"; log.info(`Uninstalling ${name}`);',
+    'import * as prompts from "@clack/prompts"; prompts.log.error(`Could not install ${name}`);',
+  ],
+  invalid: [
+    {
+      code: 'import { log } from "./log"; log.info(`Uninstalling ${name}`);',
+      errors: [{ messageId: "interpolatedLog" }],
+    },
+    { code: "console.log(`Loaded ${name}`);", filename: "/repo/src/config.ts", errors: [{ messageId: "noConsole" }] },
+    {
+      code: 'export const authConfig = { callbacks: { async signIn({ user, account }) { console.log("signIn", user, account); return true; } } };',
+      filename: "/repo/src/auth.config.ts",
+      errors: [{ messageId: "noConsole" }],
+    },
   ],
 });

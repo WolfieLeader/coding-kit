@@ -10,7 +10,9 @@ import {
   getStringValue,
   isAstNode,
   isConstantLiteral,
+  nameOf,
   onlyReturnedValue,
+  pickedFrom,
   resolveConstExpr,
   unwrapExpression,
   walkAst,
@@ -313,6 +315,27 @@ function isCaught(node: AstNode, test: AstNode): boolean {
   return caught !== undefined && caught !== test;
 }
 
+/** Testing Library's queries that throw when nothing is there. `queryByText` gives back `null`. */
+const THROWS_WHEN_MISSING =
+  /^(?:get|getAll)By(?:AltText|DisplayValue|LabelText|PlaceholderText|Role|TestId|Text|Title)$/;
+
+/**
+ * `screen.getByText("Paid");`, `within(list).getByRole("link");`, `getByText` and `view.getByText` out of `render(…)`, and
+ * Cypress's `cy.contains("Paid");`, each as a whole statement: it is there to throw. In `click(screen.getByText("Pay"))`
+ * it only finds the button. Playwright's `page.getByText("Paid")` looks for nothing until something uses it.
+ */
+function isQuery(call: AstNode, context: RuleContext): boolean {
+  if (call.parent?.type !== "ExpressionStatement") return false;
+  const callee = unwrapExpression(call.callee);
+  const name = nameOf(callee) ?? "";
+  const owner = callee?.type === "MemberExpression" ? unwrapExpression(callee.object) : undefined;
+  if (getIdentifierName(owner) === "cy") return name === "contains" || name === "get";
+  if (!THROWS_WHEN_MISSING.test(name)) return false;
+  const made = owner === undefined ? pickedFrom(callee, context)?.owner : resolveConstExpr(owner, context);
+  const maker = resolveConstExpr(made, context)?.callee;
+  return getIdentifierName(owner) === "screen" || /^(?:render|within)/.test(nameOf(maker) ?? "");
+}
+
 /** Looks inside the functions of this file that the test calls too; `seen` ends a recursion. */
 function hasAnyAssertionOrHelper(
   callback: AstNode,
@@ -339,7 +362,7 @@ function hasAnyAssertionOrHelper(
         namesCheck(root, extraAssertNames) ||
         namesCheck(method, extraAssertNames) ||
         ((method ?? root) === "waitUntil" && current.parent?.type === "AwaitExpression") ||
-        (THROWS_ON_FAILURE.has(method ?? root ?? "") && !isCaught(current, callback))
+        ((isQuery(current, context) || THROWS_ON_FAILURE.has(method ?? root ?? "")) && !isCaught(current, callback))
       ) {
         found = true;
         return false;

@@ -11,6 +11,7 @@ import {
   getStringValue,
   importedName,
   isAstNode,
+  isGlobalOrBareIdentifier,
   nameOf,
   onlyReturnedValue,
   resolveConstExpr,
@@ -130,6 +131,7 @@ const SCHEMA_FUNCTIONS = new Set(["getColumns", "getTableColumns", "getTableName
 const PLAIN_OBJECTS = new Set(["Date", "Math", "Number", "crypto"]);
 /** `z.NEVER` is what a transform returns after it refused the value. */
 const PLAIN_MEMBERS = new Set(["NEVER", "byteLength", "length"]);
+const STARTS_PROGRAM = /(?:^|\.)(?:exec|execFile|fork|spawn)$/;
 const PLAIN_METHODS = new Set([
   "charCodeAt",
   "codePointAt",
@@ -287,6 +289,24 @@ export function declaredType(node: AstNode, context: RuleContext, depth = 0): As
   const owner =
     pattern.typeAnnotation?.typeAnnotation ?? (init === undefined ? undefined : declaredType(init, context, depth + 1));
   return typeOfMember(owner, getPropertyName(property?.key, property?.computed), context);
+}
+
+/** The `process` of Node, and `spawn("ls")`. The system gives each of them a number, its `pid`. */
+function isProgram(node: AstNode | null | undefined, context: RuleContext): boolean {
+  const made = resolveConstExpr(node, context);
+  const from = importedName(made?.type === "CallExpression" ? made.callee : made, context);
+  if (made?.type === "CallExpression") {
+    return /^(?:node:)?child_process$/.test(from?.from ?? "") && STARTS_PROGRAM.test(from?.name ?? "");
+  }
+  // `const { process } = await req.json()` is someone else's.
+  const isNamed = made?.type === "Identifier" && findVariable(made, context)?.defs?.[0] !== undefined;
+  return isNamed ? /^(?:node:)?process$/.test(from?.from ?? "") : isGlobalOrBareIdentifier(made, "process");
+}
+
+/** The `randomUUID` of `node:crypto`. Another function with that name can return anything. */
+function isRandomId(callee: AstNode, context: RuleContext): boolean {
+  const { from, name } = importedName(callee, context) ?? {};
+  return name === "randomUUID" && /^(?:node:)?crypto$/.test(from ?? "");
 }
 
 /** `number`, `"asc" | "desc"`, `keyof Row`, and lists of them. */
@@ -1177,7 +1197,13 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
     const { node: defined, name: definedAs } = findVariable(fn, context)?.defs?.[0] ?? {};
     const source = defined?.parent?.type === "ImportDeclaration" ? getStringValue(defined.parent.source) : undefined;
     const isForSql = trust !== "sql" || !NO_SQL_PACKAGE.test(source ?? "");
-    if (PLAIN_FUNCTIONS.has(name) || SCHEMA_FUNCTIONS.has(name) || (isEscape(name) && isForSql)) return "fixed";
+    if (
+      isRandomId(fn, context) ||
+      PLAIN_FUNCTIONS.has(name) ||
+      SCHEMA_FUNCTIONS.has(name) ||
+      (isEscape(name) && isForSql)
+    )
+      return "fixed";
     const isNamed = definedAs !== undefined && definedAs === defined?.id;
     const body = FUNCTION_TYPES.has(fn.type) ? fn : isNamed ? functionIn(defined) : undefined;
     if (body === undefined) return "unknown";
@@ -1563,7 +1589,9 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
   const ofUses = (variable: ScopeVariable, path: Path, declared: (at: Path) => Origin): Origin => {
     const { known, open } = frame;
     const isOpen = open.has(variable);
-    const at = isOpen ? [] : hasMoved(variable) ? withoutPositions(path) : path;
+    // `cache.set(key, cache.get(key))` leads back to the value of an entry, and never to its key.
+    const entry = path[0] === "" && /^[01]$/.test(path[1] ?? "") ? path.slice(0, 2) : [];
+    const at = isOpen ? entry : hasMoved(variable) ? withoutPositions(path) : path;
     const key = keyOf(at);
     const answers = known.get(variable) ?? new Map<string, Origin>();
     const found = answers.get(key);
@@ -1614,6 +1642,7 @@ export function originOf(node: AstNode | null | undefined, context: RuleContext,
     // The `size` of a set, and not the one in `?size=20`.
     const isCount = name === "size" && resolveConstExpr(target.object, context)?.type === "NewExpression";
     if (PLAIN_MEMBERS.has(name) || isCount || (name === "origin" && isOwnAddress(target.object))) return "fixed";
+    if (name === "pid" && isProgram(target.object, context)) return "fixed";
     // `location.origin`: no link changes the site that a page is on.
     const isPage = /^(?:(?:document|globalThis|self|window)\.)?location$/.test(textOf(target.object, context));
     if (isPage && OWN_SITE.has(name) && rootVariable(target, context) === undefined) return "fixed";
