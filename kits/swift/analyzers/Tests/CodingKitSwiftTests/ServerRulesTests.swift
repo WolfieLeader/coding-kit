@@ -122,7 +122,14 @@ struct ServerRulesTests {
         return Response.redirect(to: next)
       }
       """
-    #expect(check("redirect-target", bad).count == 2)
+    let reports = check("redirect-target", bad)
+    #expect(reports.count == 2)
+    // The advice has to pass the rule, and a check for one slash doesn't.
+    for message in reports.map(\.message) {
+      #expect(message.contains("list of your own paths") && message.contains("`/orders/`"))
+      #expect(message.contains("backslash") && message.contains("control character"))
+      #expect(!message.contains("leading `/`"))
+    }
 
     let good = """
       func finishSafe(next: String) -> Response {

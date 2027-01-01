@@ -1,3 +1,7 @@
+false	expo/expo/apps/expo-go/ios/Client/SwiftUI/Services/NetworkUtilities.swift:35:25	A development server that was found on the local network, and it has no certificate
+false	expo/expo/apps/expo-go/ios/Client/SwiftUI/Utils/UrlUtils.swift:50:22	A developer types the address of a development server without a scheme
+false	expo/expo/packages/expo-dev-launcher/ios/EXDevLauncher/SwiftUI/DevServersView.swift:15:20	A developer types the address of a development server without a scheme
+false	expo/expo/packages/expo-dev-launcher/ios/EXDevLauncher/SwiftUI/NetworkUtilities.swift:30:25	A development server that was found on the local network, and it has no certificate
 false	nextcloud/ios/iOSClient/Media/NCMediaNavigationController.swift:319:41	The example in a text field, which nobody loads
 false	vapor/vapor/Sources/Development/routes.swift:182:49	A public test address in a program that maintainers start by hand; no data goes out
 false	vapor/vapor/Sources/Development/routes.swift:193:49	A public test address in a program that maintainers start by hand; no data goes out

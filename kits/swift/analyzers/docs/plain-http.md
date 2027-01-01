@@ -20,6 +20,6 @@ let url = URL(string: "https://payments.example.com/charge")!
 
 ## Details
 
-An address whose whole host is a value (`"http://\(host)/"`) passes when a parameter, a setting, or another device gives it, because whoever gave it chose it. The rule follows the constants of the file, so `let host = "api.example.com"` is reported, also as one side of a ternary or of `??`. So is a constant of another type, such as `Config.apiHost`, and an address with a password in it.
+An address whose whole host is a value (`"http://\(host)/"`) passes only when the file shows that it is this machine: `let host = "localhost"`, also through a ternary or a `switch` whose every side is local. A parameter, `config.host` and the answer of a server can name any machine, so they are reported, and so is `given ?? "localhost"`. For a server that its owner runs on the same network, say so: `// coding-kit: allow[plain-http] -- reason`.
 
 The names of XML namespaces pass by their address, such as `http://purl.org/dc/`. A name such as `NamespaceClient` or `placeholderURL` proves nothing.

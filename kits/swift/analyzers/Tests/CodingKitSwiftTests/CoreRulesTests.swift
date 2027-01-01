@@ -262,7 +262,7 @@ struct CoreRulesTests {
       let d = "http://127.0.0.1.evil.com/pay"
       let e = "http://localhost@evil.com/pay"
       let f = "http://schemas.evil.com/pay"
-      let g = "http://\\(region).evil.com/pay"
+      let g = "http://\\(host)/pay"
       """
     #expect(check("plain-http", bad).count == 7)
 
@@ -420,6 +420,7 @@ struct CoreRulesTests {
 
   @Test func weakCrypto() {
     let bad = """
+      typealias LegacyHash = Insecure.MD5
       func sign(_ data: Data, key: SymmetricKey) {
         _ = Crypto.Insecure.MD5.hash(data: data)
         _ = Insecure.SHA1.hash(data: data)
@@ -428,7 +429,7 @@ struct CoreRulesTests {
         CC_MD5(nil, 0, nil)
       }
       """
-    #expect(check("weak-crypto", bad).count == 5)
+    #expect(check("weak-crypto", bad).count == 6)
 
     let good = """
       func sign(_ data: Data, key: SymmetricKey) {

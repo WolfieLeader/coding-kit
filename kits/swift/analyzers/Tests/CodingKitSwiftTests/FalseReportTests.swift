@@ -379,18 +379,9 @@ struct FalseReportTests {
   // MARK: - The other rules
 
   static let otherLookalikes: [Case] = [
-    // A checksum, a cache key, and the hash that a format or the caller asks for.
-    Case("weak-crypto", "let key = Insecure.MD5.hash(data: Data(url.utf8))"),
-    Case("weak-crypto", "func uuid5(name: Data) { CC_SHA1(name.bytes, count, &digest) }"),
-    Case("weak-crypto", #"func f(a: String) { switch a { case "MD5": add(Insecure.MD5()) } }"#),
     // A SHA-1 inside an HMAC isn't broken, and one-time codes and OAuth 1 ask for it.
     Case("weak-crypto", "let code = HMAC<Insecure.SHA1>.authenticationCode(for: a, using: key)"),
-    Case(
-      "weak-crypto", "func digest(_ kind: Kind) -> Digest { kind == .old ? CC_MD5 : CC_SHA256 }"),
 
-    // Whoever set the host chose the address, such as a server on the same network.
-    Case("plain-http", #"let u = "http://\(host):\(port)""#),
-    Case("plain-http", #"if !text.contains("://") { text = "http://" + text }"#),
     // These write to no log.
     Case("safe-logs", "let bits = log2(token.count) + naturalLog(token.count)"),
     Case("safe-logs", #"let a = catalog("\(user.email)")"#),
@@ -465,6 +456,8 @@ struct FalseReportTests {
     Case("weak-crypto", "func f(otp: String) { save(Insecure.MD5.hash(data: Data(otp.utf8))) }"),
     Case("weak-crypto", "let hash = Insecure.SHA1.hash(data: Data(resetCode.utf8))"),
     Case("weak-crypto", "let signature = Insecure.SHA1.hash(data: body)"),
+    Case(
+      "weak-crypto", "func digest(_ kind: Kind) -> Digest { kind == .old ? CC_MD5 : CC_SHA256 }"),
     Case("weak-crypto", "func sign(_ body: Data) { CC_MD5(body.bytes, count, &digest) }"),
     Case(
       "weak-crypto",
@@ -474,6 +467,8 @@ struct FalseReportTests {
     Case("weak-crypto", "let code = HMAC<Insecure.MD5>.authenticationCode(for: a, using: key)"),
 
     Case("plain-http", #"let u = "http://\(region).example.com/pay""#),
+    Case("plain-http", #"let u = "http://\(host):\(port)""#),
+    Case("plain-http", #"if !text.contains("://") { text = "http://" + text }"#),
     Case("plain-http", #"func f() { field.address = "http://media.example.com/a.mkv" }"#),
 
     Case(

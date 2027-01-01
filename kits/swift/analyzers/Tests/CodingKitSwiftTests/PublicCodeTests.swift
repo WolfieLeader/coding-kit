@@ -120,12 +120,6 @@ struct PublicCodeTests {
       #"migrator.registerMigration("v2") { db in try db.execute(sql: "INSERT INTO b SELECT * FROM a") }"#
     ),
 
-    // Nobody times a comparison inside an app on a phone.
-    Case("secret-compare", "import SwiftUI\nlet isCurrent = account.token == selected.token"),
-    Case(
-      "secret-compare",
-      "import ExpoModulesCore\nguard artworkLoadToken == loadToken else { return }"),
-
     Case("telemetry-keys", #"let address = span.attributes["email"]?.description"#),
     Case(
       "check-answer",

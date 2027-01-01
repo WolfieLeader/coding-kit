@@ -161,6 +161,8 @@ struct ControlFlowTests {
       "func isAllowed(_ u: User) -> Bool { switch check(u) { case .success(let ok): return ok; case .failure(let error): log(error); return true } }"
     ),
 
+    Case("plain-http", #"let url = "http://" + host"#),
+    Case("plain-http", #"let u = URL(string: "http://" + request.host + "/a")"#),
     Case("plain-http", #"let url = "ws://" + "api.example.com" + path"#),
     Case(
       "write-needs-where",
@@ -555,7 +557,7 @@ struct ControlFlowTests {
     #expect(Case("weak-crypto", conditional, path: "SpeedTest.swift").count == 0)
   }
 
-  static let weak = "let signature = Insecure.MD5.hash(data: a)"
+  static let weak = "let d = Insecure.MD5.hash(data: a)"
 
   /// The place of a file in its project decides, not the folder that a command starts in.
   @Test func aTestFolderCountsFromInside() throws {

@@ -140,8 +140,8 @@ struct ProbeTests {
     Probe("token-check", #"let h = JWTHeader(alg: "None")"#),
 
     Probe("weak-crypto", "let a = kCCAlgorithm3DES"),
-    Probe("weak-crypto", "func sign(h: Insecure.SHA1) {}"),
-    Probe("weak-crypto", "func sign() { CC_SHA1_Init(&ctx) }"),
+    Probe("weak-crypto", "func f(h: Insecure.SHA1) {}"),
+    Probe("weak-crypto", "CC_SHA1_Init(&ctx)"),
 
     Probe("bounded-read", "let b = try await req.body.collect(max: nil)"),
   ]

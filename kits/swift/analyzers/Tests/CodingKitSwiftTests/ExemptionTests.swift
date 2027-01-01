@@ -60,6 +60,16 @@ struct ExemptionTests {
       test("queue.asyncAfter(deadline: .now() + 1) { gate.signal() }; gate.wait(); #expect(a)"),
       test(
         "try await Task.sleep(for: .microseconds(Int.random(in: 0..<9))); #expect(calls == [1])"),
+      // A check for nothing waits for a change, or for something that may come later.
+      test("enqueue(job); \(nap); #expect(queue.isEmpty)"),
+      test("session.logout(); \(nap); #expect(store.token == nil)"),
+      test("timer.cancel(); \(nap); #expect(calls.isEmpty)"),
+      test("timer.cancel(); \(nap); #expect(source.openCount == 0); #expect(calls == [])"),
+      test("timer.cancel(); \(nap); XCTAssertNil(last); XCTAssertEqual(calls.count, 0)"),
+      test("timer.cancel(); \(nap); let calls = try await seen(); #expect(calls.isEmpty)"),
+      test(
+        "var calls: [Int] = []; job.onRun = { calls.append(1) }; \(nap); #expect(calls.isEmpty)"),
+      test("let value = try await load(); \(nap); #expect(calls.count == 0); #expect(value == 42)"),
       // A type that conforms to something holds the helpers of a test too.
       Case(
         "test-clock", "final class Robot: NSObject { func settle() { sleep(2) } }",
@@ -69,21 +79,15 @@ struct ExemptionTests {
         path: PublicCodeTests.test),
     ],
     lookalikes: [
-      // No signal says that nothing came.
-      test("timer.cancel(); \(nap); #expect(calls.isEmpty)"),
-      test("timer.cancel(); \(nap); #expect(source.openCount == 0); #expect(calls == [])"),
-      test("timer.cancel(); \(nap); XCTAssertNil(last); XCTAssertEqual(calls.count, 0)"),
-      test("timer.cancel(); \(nap); let calls = try await seen(); #expect(calls.isEmpty)"),
-      test(
-        "var calls: [Int] = []; job.onRun = { calls.append(1) }; \(nap); #expect(calls.isEmpty)"),
-      test("let a = Fake(); run(a.open); \(nap); #expect(a.calls.isEmpty)"),
-      // The test had this answer before it waited.
-      test("let value = try await load(); \(nap); #expect(calls.count == 0); #expect(value == 42)"),
-      test("let value = try await load(); \(nap); #expect(value == 42); #expect(calls.count == 0)"),
       // Nothing stands between the old value and the wait.
       test("let old = a.time; \(nap); #expect(a.time == old)"),
       test("let old = rows(); \(nap); let new = rows(); XCTAssertEqual(new, old)"),
       test("#expect(log == [1]); \(nap); #expect(log == [1])"),
+      test("timer.cancel(); #expect(calls.isEmpty); \(nap); #expect(calls.isEmpty)"),
+      // The test had this answer before it waited.
+      test(
+        "let value = try await load(); let old = a.time; \(nap); #expect(a.time == old); #expect(value == 42)"
+      ),
       // A sleep of no time only lets another task run.
       test("try await Task.sleep(nanoseconds: 0); #expect(calls.count == 1)"),
       test("try await Task.sleep(for: .zero); #expect(calls.count == 1)"),
@@ -97,88 +101,28 @@ struct ExemptionTests {
 
   private static let crypto: Cases = (
     bugs: [
-      weak("let a = Insecure.SHA1.hash(data: Data(pin.utf8))"),
-      weak("let a = Insecure.SHA1.hash(data: Data(pwd.utf8))"),
-      weak("let a = Insecure.MD5.hash(data: Data(nonce.utf8))"),
-      weak("let a = Insecure.MD5.hash(data: Data(activationCode.utf8))"),
-      weak("let a = Insecure.MD5.hash(data: Data(confirmationCode.utf8))"),
-      weak("let a = Insecure.MD5.hash(data: Data(backupCode.utf8))"),
-      weak("let invite = Insecure.MD5.hash(data: Data(seed.utf8))"),
-      weak("let csrf = Insecure.MD5.hash(data: Data(seed.utf8))"),
-      weak("let session = Insecure.MD5.hash(data: Data(seed.utf8))"),
-      weak(
-        "func make() -> String { let sessionID = Insecure.MD5.hash(data: seed); return hex(sessionID) }"
-      ),
-      weak(
-        "func f(email: String, code: String) { save(Insecure.MD5.hash(data: Data(code.utf8))) }"),
-      weak("func save(pin: String) { let a = Insecure.SHA1.hash(data: Data(pin.utf8)); put(a) }"),
-      weak(
-        "func hash(_ a: String, salt: String) -> Digest { Insecure.SHA1.hash(data: Data((salt + a).utf8)) }"
-      ),
-      weak("func isLicensed(_ a: Data) -> Bool { Insecure.MD5.hash(data: a) == wanted }"),
-      weak(
-        "func lock(_ a: Data) { let key = SymmetricKey(data: Insecure.MD5.hash(data: a)); seal(key) }"
-      ),
-
-      // The line before says what goes in.
-      weak(
-        "func f(form: Form) { let a = Data(form.password.utf8); let b = Insecure.MD5.hash(data: a); find(b) }"
-      ),
-      weak(
-        "func f(form: Form) { let password = form.text; let a = Data(password.utf8); send(Insecure.MD5.hash(data: a)) }"
-      ),
-      weak(
-        "func f(form: Form) { var a = Insecure.MD5(); a.update(data: Data(form.password.utf8)); send(a.finalize()) }"
-      ),
-      weak(
-        "func f(all: [Form]) { let b = all.map { one in let a = Data(one.password.utf8); return Insecure.MD5.hash(data: a) } }"
-      ),
-      // The code around it has the name.
-      weak(
-        "struct User { init(name: String, password: String) { let a = Data(password.utf8); digest = Insecure.MD5.hash(data: a) } }"
-      ),
-      weak(
-        "struct Call { var signature: String { let a = Insecure.MD5.hash(data: body); return hex(a) } }"
-      ),
-      weak(
-        "let sign: (Data) -> String = { body in let a = Insecure.MD5.hash(data: body); return hex(a) }"
-      ),
-
-      // The helper has a plain name, and the file hashes a password with it.
-      weak(
-        "extension String { var md5: String { hex(Insecure.MD5.hash(data: Data(utf8))) } }\nfunc login(password: String) { send(password.md5) }"
-      ),
-      weak(
-        "func md5(_ a: String) -> String { hex(Insecure.MD5.hash(data: Data(a.utf8))) }\nfunc add(password: String) { save(md5(password)) }"
-      ),
-      weak(
-        "enum Hash { static func md5(_ a: Data) -> String { hex(Insecure.MD5.hash(data: a)) } }\nfunc add(password: String) { save(Hash.md5(Data(password.utf8))) }"
-      ),
-      weak(
-        "extension String { func sha1() -> String { var out = a; Data(utf8).withUnsafeBytes { _ = CC_SHA1($0.baseAddress, 9, &out) }; return hex(out) } }\nfunc check(_ password: String) -> Bool { user.hash == password.sha1() }"
-      ),
-      weak(
-        "func md5(_ a: Data) -> String { hex(Insecure.MD5.hash(data: a)) }\nfunc add(form: Form) { let a = Data(form.password.utf8); save(md5(a)) }"
-      ),
-    ],
-    lookalikes: [
-      weak(
-        "func isComplete(_ file: Data, md5: String) -> Bool { Insecure.MD5.hash(data: file).description == md5 }"
-      ),
+      // The pin of a certificate, the check of an update, and a signature that others can make.
+      weak("func isPinned(_ a: Data) -> Bool { Insecure.SHA1.hash(data: a).hex == pinned }"),
+      weak("func isComplete(_ a: Data) -> Bool { Insecure.MD5.hash(data: a).hex == checksum }"),
+      weak("let a = Insecure.MD5.hash(data: key + body).hex"),
+      // The code around a hash doesn't show who trusts it.
       weak("let etag = Insecure.MD5.hash(data: body).description"),
       weak(
         "func cachePath(for url: URL) -> String { hex(Insecure.MD5.hash(data: Data(url.path.utf8))) }"
       ),
-      weak("func imageIdentity(_ image: Data) -> String { hex(Insecure.MD5.hash(data: image)) }"),
-      weak("let a = Insecure.MD5.hash(data: Data(presetCode.utf8))"),
-      // `URLSession` is no session of a user.
+      weak("func uuid5(name: Data) { CC_SHA1(name.bytes, count, &digest) }"),
+      weak(#"func f(a: String) { switch a { case "MD5": add(Insecure.MD5()); default: stop() } }"#),
       weak(
-        "func put(_ a: Data, session: URLSession) { session.send(a, md5: Insecure.MD5.hash(data: a)) }"
+        "extension String { var md5: String { hex(Insecure.MD5.hash(data: Data(utf8))) } }\nfunc login(password: String) { send(password.md5) }"
       ),
-      // The helper hashes an address, and another line has the password.
-      weak(
-        "func md5(_ a: String) -> String { hex(Insecure.MD5.hash(data: Data(a.utf8))) }\nfunc add(password: String, url: URL) { check(password); save(md5(url.path)) }"
-      ),
+      weak("let a = HMAC<Insecure.MD5>.authenticationCode(for: body, using: key)"),
+      weak("let a = HMAC<SHA256>.authenticationCode(for: Insecure.SHA1.hash(data: b), using: key)"),
+    ],
+    lookalikes: [
+      // No attack on SHA-1 reaches it inside an HMAC, and one-time codes ask for it.
+      weak("let a = HMAC<Insecure.SHA1>.authenticationCode(for: body, using: key)"),
+      weak("let a = Crypto.HMAC<Insecure.SHA1>(key: key)"),
+      weak("func send(_ code: HMAC<Insecure.SHA1>.MAC) { put(code) }"),
     ]
   )
 
@@ -219,6 +163,22 @@ struct ExemptionTests {
       address(#"func f() { go("http://\(ProcessInfo.processInfo.environment["API_HOST"]!)/a") }"#),
       address(#"func f() { go("http://\(user):\(password)@\(host)/a") }"#),
 
+      // Nothing here says that the host is this machine.
+      address(#"func f(host: String) { go("http://\(host)/login") }"#),
+      address(#"func f() { go("http://\(config.host)/login") }"#),
+      address(#"func f() async { let reply = await find(); go("http://\(reply.host)/login") }"#),
+      address(#"struct A { let host: String; func f() { go("http://\(host)/login") } }"#),
+      address(#"struct A { var host = "localhost"; func f() { go("http://\(host)/login") } }"#),
+      address(#"func f(host: String?) { go("http://\(host ?? "localhost")/login") }"#),
+      address(#"func f() { let host = "localhost" + suffix; go("http://\(host)/login") }"#),
+      address(
+        #"func f() { var host = "localhost"; if isLive { host = given }; go("http://" + host) }"#),
+      address(#"let a = device.map { "http://\($0):\(port)" }"#),
+      address(#"func f() { go("http://\(server.address)/a") }"#),
+      address(
+        #"func f(_ text: String) { var a = text; if a.first == "@" { a = "app://app.example.com/" + a } else { a = "http://" + a } }"#
+      ),
+
       // These load what the address names.
       address(
         #"func f() { config.placeholderImageURL = URL(string: "http://cdn.example.com/p.png") }"#),
@@ -232,14 +192,12 @@ struct ExemptionTests {
       address(#"let a = "http://www.itunes.com/a.zip""#),
     ],
     lookalikes: [
-      // Whoever gave the host chose the address.
-      address(#"func f(host: String) { go("http://\(host)/login") }"#),
-      address(#"struct A { let host: String; func f() { go("http://\(host)/login") } }"#),
-      address(#"let a = device.map { "http://\($0):\(port)" }"#),
-      address(#"func f() { go("http://\(server.address)/a") }"#),
+      // The file shows that the host is this machine.
       address(#"func f() { let apiHost = "localhost"; go("http://\(apiHost)/login") }"#),
+      address(#"struct A { let host = "127.0.0.1"; func f() { go("http://\(host):\(port)/a") } }"#),
+      address(#"func f() { let host = isIPv6 ? "[::1]" : "localhost"; go("http://" + host) }"#),
       address(
-        #"func f(_ text: String) { var a = text; if a.first == "@" { a = "app://app.example.com/" + a } else { a = "http://" + a } }"#
+        #"enum A { case b, c; var host: String { switch self { case .b: "127.0.0.1"; case .c: "localhost" } }; func f() { go("http://\(host)/v1") } }"#
       ),
       // The names of formats, which nobody loads.
       address(
@@ -255,6 +213,13 @@ struct ExemptionTests {
   private static func redirect(_ target: String) -> Case {
     Case("redirect-target", "func f(req: Request) -> Response { req.redirect(to: \(target)) }")
   }
+
+  /// A redirect after a helper of the same file said yes.
+  private static func helper(_ declaration: String, _ call: String) -> String {
+    "\(declaration)\nfunc f(req: Request) -> Response { let next = req.query.next; guard \(call) else { return .bad }; return req.redirect(to: next) }"
+  }
+  private static let slashes =
+    #"func isLocalPath(_ a: String) -> Bool { a.hasPrefix("/") && !a.hasPrefix("//") }"#
 
   private static func check(_ call: String) -> Case {
     Case("check-answer", "func f(req: Request) { req.\(call); go() }")
@@ -290,10 +255,84 @@ struct ExemptionTests {
         "redirect-target",
         #"func f(req: Request) -> Response { let next = req.query.next; guard next.hasPrefix("/\\") else { return .bad }; return req.redirect(to: next) }"#
       ),
+      Case("redirect-target", helper(slashes, "isLocalPath(next)")),
+      Case("redirect-target", helper(slashes, "isLocalPath(next) == true")),
+      Case(
+        "redirect-target",
+        helper("func isSafeRedirect(_ a: String) -> Bool { true }", "isSafeRedirect(next)")),
+      Case(
+        "redirect-target",
+        helper("func isValidPath(_ a: String) -> Bool { !a.isEmpty }", "isValidPath(next)")),
+      Case(
+        "redirect-target",
+        helper(
+          #"func isValidPath(_ a: String) -> Bool { if a == "/" { return true }; return a.hasPrefix("/") }"#,
+          "isValidPath(next)")),
+      // It checks another value than the one that the redirect gets.
+      Case(
+        "redirect-target",
+        helper(
+          "func isSafe(_ a: String, for b: String) -> Bool { allowed.contains(b) }",
+          "isSafe(next, for: user)")),
+      Case(
+        "redirect-target",
+        helper(
+          #"let isLocalPath = { (a: String) in a.hasPrefix("/") && !a.hasPrefix("//") }"#,
+          "isLocalPath(next)")),
+      Case(
+        "redirect-target",
+        helper(
+          #"extension String { func isLocalPath() -> Bool { hasPrefix("/") && !hasPrefix("//") } }"#,
+          "next.isLocalPath()")),
+      // A tab between two slashes goes away, so a helper has to refuse it too.
+      Case(
+        "redirect-target",
+        helper(
+          #"func isLocalPath(_ a: String) -> Bool { a.hasPrefix("/") && !a.hasPrefix("//") && !a.contains("\\") }"#,
+          "isLocalPath(next)")),
+      // A helper that throws, and one that gives back the address.
+      Case(
+        "redirect-target",
+        #"func validate(_ a: String) throws { guard a.hasPrefix("/") else { throw Abort(.badRequest) } }; func f(req: Request) throws -> Response { let next = req.query.next; try validate(next); return req.redirect(to: next) }"#
+      ),
+      Case(
+        "redirect-target",
+        #"func isValid(_ a: String) throws -> Bool { allowed.contains(a) }; func f(req: Request) throws -> Response { let next = req.query.next; try isValid(next); return req.redirect(to: next) }"#
+      ),
+      Case(
+        "redirect-target",
+        #"func safePath(_ a: String) -> String { a.hasPrefix("/") && !a.hasPrefix("//") ? a : "/" }; func f(req: Request) -> Response { req.redirect(to: safePath(req.query.next)) }"#
+      ),
+      Case(
+        "redirect-target",
+        #"extension String { func safePath() -> String { hasPrefix("/") ? self : "/" } }; func f(req: Request) -> Response { let next = req.query.next; return req.redirect(to: next.safePath()) }"#
+      ),
+      Case(
+        "redirect-target",
+        helper(
+          #"func isLocalPath(_ a: String) -> Bool { a.hasPrefix("/orders/") || a.hasPrefix("/") }"#,
+          "isLocalPath(next)")),
+      // This looks for anything but a backslash.
+      Case(
+        "redirect-target",
+        helper(
+          "",
+          #"next.hasPrefix("/"), !next.hasPrefix("//"), !next.contains(where: { $0 != "\\" && !$0.isWhitespace })"#
+        )),
+      // It asks itself, and never a list.
+      Case(
+        "redirect-target", helper("func isSafe(_ a: String) -> Bool { isSafe(a) }", "isSafe(next)")),
+
+      // The other rules that count a check read the helper too.
+      Case(
+        "code-from-input",
+        "func isSafeName(_ a: String) -> Bool { !a.isEmpty }\nfunc f(req: Request) { let name = req.query.plugin; guard isSafeName(name) else { return }; dlopen(name, 1) }"
+      ),
       // A helper of the project, and not the function of zlib.
       Case("bounded-read", "func f(req: Request) throws { let body = try inflate(req.packed) }"),
       Case("bounded-read", "extension Data { func f() throws -> Data { try inflate() } }"),
       Case("bounded-read", "func f(req: Request) throws { try inflate(req.packed, options) }"),
+      Case("bounded-read", "func f(data: Data) throws { try inflate(data, Z_NO_FLUSH) }"),
       Case(
         "bounded-read",
         "import Hummingbird\nfunc f(request: Request) async throws { try await request.body.collect() }"
@@ -303,6 +342,11 @@ struct ExemptionTests {
       Case(
         "secret-compare",
         "func f(a: Data, k: Key) -> Bool { Data(HMAC<SHA256>.authenticationCode(for: a, using: k)).base64EncodedString() == header }"
+      ),
+      // `$0` is the first value of a closure, and no relation.
+      Case(
+        "write-needs-where",
+        "func f(db: Database) async throws { [User.self, Post.self].asyncForEach { try await $0.query(on: db).delete() } }"
       ),
       session(
         "app.sessions.configuration.cookieFactory = { id in var a = HTTPCookies.Value(string: id.string); a.isSecure = true; return a }"
@@ -320,7 +364,61 @@ struct ExemptionTests {
     lookalikes: [
       Case("bounded-read", "func f() { let a = inflate(&stream, Z_NO_FLUSH) }"),
       Case("bounded-read", "func f() { let a = inflate(&self.stream, Z_FINISH) }"),
-      Case("bounded-read", "func f() { with(&z) { p in let a = inflate(p, Z_SYNC_FLUSH) } }"),
+      Case(
+        "bounded-read",
+        "import zlib\nfunc f() { with(&z) { p in let a = inflate(p, Z_SYNC_FLUSH) } }"),
+      Case(
+        "bounded-read",
+        "#if Compression\nimport CServerZlib\n#endif\nfunc f() { let a = unsafe inflate(self.stream, Z_NO_FLUSH) }"
+      ),
+
+      // The body of the helper compares with a list, or with the start of a path of ours.
+      Case(
+        "redirect-target",
+        helper(
+          "func isSafeRedirect(_ a: String) -> Bool { allowed.contains(a) }", "isSafeRedirect(next)"
+        )),
+      Case(
+        "redirect-target",
+        helper(
+          #"func isLocalPath(path: String) -> Bool { path.hasPrefix("/orders/") }"#,
+          "isLocalPath(path: next)")),
+      Case(
+        "redirect-target",
+        helper(
+          #"func isValidPath(_ a: String) -> Bool { guard let url = URL(string: a) else { return false }; return url.host == "app.example.com" }"#,
+          "isValidPath(next)")),
+      Case(
+        "redirect-target",
+        helper(
+          #"extension String { func isLocalPath() -> Bool { hasPrefix("/orders/") } }"#,
+          "next.isLocalPath()")),
+      // Slashes, backslashes and the characters that a browser drops.
+      Case(
+        "redirect-target",
+        helper(
+          #"func isLocalPath(_ a: String) -> Bool { a.hasPrefix("/") && !a.hasPrefix("//") && !a.contains("\\") && a.rangeOfCharacter(from: .controlCharacters) == nil }"#,
+          "isLocalPath(next)")),
+      Case(
+        "redirect-target",
+        helper(
+          "",
+          #"next.hasPrefix("/"), !next.hasPrefix("//"), !next.contains(where: { $0 == "\\" || $0.isWhitespace })"#
+        )),
+      Case(
+        "redirect-target",
+        #"func validate(_ a: String) throws { guard allowed.contains(a) else { throw Abort(.badRequest) } }; func f(req: Request) throws -> Response { let next = req.query.next; try validate(next); return req.redirect(to: next) }"#
+      ),
+      Case(
+        "redirect-target",
+        #"func safePath(_ a: String) -> String { guard allowed.contains(a) else { return "/" }; return a }; func f(req: Request) -> Response { req.redirect(to: safePath(req.query.next)) }"#
+      ),
+      Case(
+        "code-from-input",
+        "func isSafeName(_ a: String) -> Bool { allowed.contains(a) }\nfunc f(req: Request) { let name = req.query.plugin; guard isSafeName(name) else { return }; dlopen(name, 1) }"
+      ),
+      // Its body is in another file, so only the name is there to read.
+      Case("redirect-target", helper("", "isLocalPath(next)")),
       Case(
         "bounded-read",
         "import Vapor\nfunc f(req: Request) async throws { try await req.body.collect() }"),
@@ -350,6 +448,9 @@ struct ExemptionTests {
         "write-needs-where",
         "func f(db: Database) { user.$posts.query(on: db).set(\\.$isOld, to: true).update() }"),
       Case("write-needs-where", "func f(db: Database) { user.$tokens.query(on: db).delete() }"),
+      Case(
+        "write-needs-where",
+        "func f(db: Database) { users.forEach { $0.$tokens.query(on: db).delete() } }"),
 
       // A function between the error and the answer chooses the text.
       Case(
@@ -412,18 +513,18 @@ struct ExemptionTests {
     ]
   )
 
-  /// Nobody can time a comparison on the device of its owner, unless the app opens a listener.
-  @Test(arguments: [Profile.mobile, .nativeModule])
-  func anAppThatListensComparesInConstantTime(_ profile: Profile) {
-    func count(_ code: String, _ profile: Profile) -> Int {
-      let source = SourceFile.parse(path: "Sources/App/Pairing.swift", text: code)
-      return CLI.analyze(source: source, profile: profile).filter { $0.rule == "secret-compare" }
-        .count
-    }
-    let check = "func accept(_ request: Pairing) -> Bool { request.token == pairingToken }"
-    #expect(count("struct A { \(check) }", profile) == 0)
-    #expect(count("struct A { \(check) }", .library) == 1)
-    #expect(count("struct A { let listener: NWListener; \(check) }", profile) == 1)
-    #expect(count("import UIKit\nstruct A { let listener: NWListener; \(check) }", profile) == 1)
+  /// An app can open a port too, in this file or in another one.
+  @Test(
+    arguments: [Profile.mobile, .nativeModule],
+    [
+      "", "import GCDWebServer", "import Vapor", "import Network", "import UIKit", "import SwiftUI",
+      "import ExpoModulesCore", "class Helper: NSObject, NSXPCListenerDelegate {}",
+    ])
+  func anAppCanBeAServerToo(_ profile: Profile, _ start: String) {
+    let code =
+      "\(start)\nstruct A { func accept(_ request: Pairing) -> Bool { request.token == pairingToken } }"
+    let source = SourceFile.parse(path: "Sources/App/Pairing.swift", text: code)
+    let found = CLI.analyze(source: source, profile: profile).filter { $0.rule == "secret-compare" }
+    #expect(found.count == 1)
   }
 }

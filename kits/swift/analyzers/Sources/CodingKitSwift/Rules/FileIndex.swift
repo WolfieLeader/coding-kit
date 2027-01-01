@@ -23,6 +23,29 @@ final class FileIndex: @unchecked Sendable {
     let depth: Int
   }
 
+  /// A function or a closure of the file that a name can call.
+  struct Helper {
+    /// The name that the body has for each parameter.
+    let names: [String]
+    /// The label of each parameter, and `nil` for a closure, which has none.
+    let labels: [String?]?
+    let body: CodeBlockItemListSyntax
+
+    /// Its `return` statements, without those of a closure or a function inside it.
+    var returns: [ReturnStmtSyntax] {
+      SyntaxHelpers.nodes(ReturnStmtSyntax.self, in: body) {
+        $0.is(ClosureExprSyntax.self) || $0.is(FunctionDeclSyntax.self)
+      }
+    }
+  }
+
+  /// One question about what a helper proves: of which name, and by its answer or by not throwing.
+  struct Question: Hashable {
+    let helper: SyntaxIdentifier
+    let name: String
+    let answers: Bool
+  }
+
   /// The properties of each type, by the name of the type.
   let members: [String: [String: Scopes.Binding]]
   /// Every property of the types that share a last name, such as `Login.Body` and `Device.Body`.
@@ -38,8 +61,14 @@ final class FileIndex: @unchecked Sendable {
   var isOurs: [Variable: Bool] = [:]
   /// What ``Flow`` found that an expression comes from.
   var keys: [Search: Set<String>] = [:]
+  /// What ``Flow`` found in the bodies of helpers.
+  var proofs: [Question: Flow.Facts] = [:]
+  var givesOwn: [SyntaxIdentifier: Bool] = [:]
+  private let tree: SourceFileSyntax
+  private lazy var helpers = Self.helpers(in: tree)
 
   init(_ tree: SourceFileSyntax) {
+    self.tree = tree
     var members: [String: [String: Scopes.Binding]] = [:]
     var namesakes: [String: [String: [Scopes.Binding]]] = [:]
     for variable in SyntaxHelpers.nodes(VariableDeclSyntax.self, in: tree)
@@ -59,6 +88,47 @@ final class FileIndex: @unchecked Sendable {
     writes = Scopes.writes(in: tree)
     writesByName = Dictionary(grouping: writes) {
       SyntaxHelpers.calleeLeafName(Scopes.root(of: $0.target))
+    }
+  }
+
+  private static func helpers(in tree: SourceFileSyntax) -> [String: [Helper]] {
+    let functions = SyntaxHelpers.nodes(FunctionDeclSyntax.self, in: tree).compactMap { function in
+      function.body.map { body in
+        let parameters = function.signature.parameterClause.parameters
+        return (
+          function.name.text,
+          Helper(
+            names: parameters.map { ($0.secondName ?? $0.firstName).text },
+            labels: parameters.map { $0.firstName.text == "_" ? nil : $0.firstName.text },
+            body: body.statements)
+        )
+      }
+    }
+    let closures = SyntaxHelpers.nodes(PatternBindingSyntax.self, in: tree).compactMap { binding in
+      binding.initializer?.value.as(ClosureExprSyntax.self).map { closure in
+        let names = SyntaxHelpers.parameterNames(closure)
+        return (
+          binding.pattern.trimmedDescription,
+          Helper(names: names.isEmpty ? ["$0"] : names, labels: nil, body: closure.statements)
+        )
+      }
+    }
+    return Dictionary(grouping: functions + closures, by: \.0).mapValues { $0.map(\.1) }
+  }
+
+  /// The helpers that a call can mean, each with the name of the parameter of each argument.
+  func helpers(for call: FunctionCallExprSyntax) -> [Helper] {
+    helpers[SyntaxHelpers.calleeLeafName(call.calledExpression), default: []].compactMap { helper in
+      guard let labels = helper.labels else { return helper }
+      var rest = Array(zip(labels, helper.names))[...]
+      var names: [String] = []
+      for argument in call.arguments {
+        // A parameter with a default value can be missing from the call.
+        rest = rest.drop { $0.0 != argument.label?.text }
+        guard let parameter = rest.popFirst() else { return nil }
+        names.append(parameter.1)
+      }
+      return Helper(names: names, labels: labels, body: helper.body)
     }
   }
 

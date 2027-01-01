@@ -65,7 +65,6 @@ public enum CoreRules {
       name: "secret-compare",
       summary: "Requires constant-time comparison for secrets instead of == or !=.",
       profiles: RuleRegistry.allProfiles,
-      needsCaller: true,
       check: checkSecretCompare
     ),
     Rule(
@@ -1193,16 +1192,16 @@ public enum CoreRules {
     guard let plus = after.first, SyntaxHelpers.operatorText(plus) == "+",
       let next = after.dropFirst().first
     else { return (text, nil) }
-    guard
-      let known = Scopes.resolve(next, from: next)?.value?.as(StringLiteralExprSyntax.self)
-        ?? next.as(StringLiteralExprSyntax.self)
-    else { return (text + String(SyntaxHelpers.hole), next) }
+    // A name can get another value later, so `isKnownLocal` looks at each one.
+    guard let known = next.as(StringLiteralExprSyntax.self) else {
+      return (text + String(SyntaxHelpers.hole), next)
+    }
     let added = SyntaxHelpers.flatten(known)
     return (text + added.text, added.holes.first)
   }
 
   /// What the elements of an expression can be: both sides of a ternary and of `??`, and the end of
-  /// each branch.
+  /// each branch. Any other operator stays in the answer, because it makes a new value.
   private static func choices(_ elements: some BidirectionalCollection<ExprSyntax>) -> [ExprSyntax]
   {
     if let ternary = elements.last(where: { $0.is(UnresolvedTernaryExprSyntax.self) }) {
@@ -1210,7 +1209,8 @@ public enum CoreRules {
       let second = elements.drop { $0.id != ternary.id }.dropFirst()
       return choices([first].compactMap(\.self)) + choices(Array(second))
     }
-    return elements.flatMap { element -> [ExprSyntax] in
+    return elements.filter { SyntaxHelpers.operatorText($0) != "??" }.flatMap {
+      element -> [ExprSyntax] in
       let value = element.as(ForceUnwrapExprSyntax.self)?.expression ?? element
       let node = SyntaxHelpers.unwrapEffects(value)
       if let sequence = node.as(SequenceExprSyntax.self) { return choices(sequence.elements) }
@@ -1226,29 +1226,30 @@ public enum CoreRules {
     }.flatMap { choices([$0]) }
   }
 
-  /// True when the file shows that a whole host is another machine, or takes it from a constant of
-  /// another file. Whoever gave the host in a parameter or a setting chose the address.
-  private static func isKnownRemote(_ host: [ExprSyntax], depth: Int = 0) -> Bool {
+  /// True when the file shows that a whole host is this machine, whichever value it gets. A host
+  /// that somebody gives, such as a parameter or a setting, can be any machine.
+  private static func isKnownLocal(_ host: [ExprSyntax], depth: Int = 0) -> Bool {
     guard depth < 5 else { return false }
-    return choices(host).contains { value in
-      if let literal = value.as(StringLiteralExprSyntax.self) {
-        let (text, first) = url(literal)
-        // A value with a scheme of its own is no host.
-        let known = text.contains("://") ? nil : self.host(of: "http://\(text)")
-        if known == String(SyntaxHelpers.hole), let first {
-          return isKnownRemote([first], depth: depth + 1)
+    let found = choices(host)
+    return !found.isEmpty
+      && found.allSatisfy { value in
+        if let literal = value.as(StringLiteralExprSyntax.self) {
+          let (text, first) = url(literal)
+          let known = text.contains("://") ? nil : self.host(of: "http://\(text)")
+          if known == String(SyntaxHelpers.hole), let first {
+            return isKnownLocal([first], depth: depth + 1)
+          }
+          return known.map(isLocal) ?? false
         }
-        return known.map { !isLocal($0) } ?? false
+        guard let binding = Scopes.resolve(value, from: value) else { return false }
+        if let getter = binding.node.as(PatternBindingSyntax.self)?.accessorBlock {
+          return isKnownLocal(ends(Syntax(getter)), depth: depth + 1)
+        }
+        // Another file can write to a property that isn't a `let`.
+        guard binding.isLet || binding.origin == .local else { return false }
+        let given = Scopes.values(of: SyntaxHelpers.calleeLeafName(value), binding)
+        return !given.isEmpty && given.allSatisfy { isKnownLocal($0, depth: depth + 1) }
       }
-      guard let binding = Scopes.resolve(value, from: value) else {
-        return Scopes.isTypeName(SyntaxHelpers.dottedChain(value))
-      }
-      let getter = binding.node.as(PatternBindingSyntax.self)?.accessorBlock
-      let given = Scopes.values(of: SyntaxHelpers.calleeLeafName(value), binding)
-      return (given + (getter.map { ends(Syntax($0)) } ?? []).map { [$0] }).contains {
-        isKnownRemote($0, depth: depth + 1)
-      }
-    }
   }
 
   private static func checkPlainHTTP(_ source: SourceFile) -> [Report] {
@@ -1259,8 +1260,7 @@ public enum CoreRules {
         !isLocal(host), !namespaceHosts.contains(host),
         !namespaces.contains(where: { lower.hasPrefix("http://\($0)") })
       else { return nil }
-      if host == String(SyntaxHelpers.hole), !lower.contains("@"), let first,
-        !isKnownRemote([first])
+      if host == String(SyntaxHelpers.hole), !lower.contains("@"), let first, isKnownLocal([first])
       {
         return nil
       }
@@ -1577,15 +1577,7 @@ public enum CoreRules {
   }
 
   /// Frameworks of an app on somebody's own device, where nobody can time a comparison.
-  private static let deviceFrameworks: Set<String> = [
-    "SwiftUI", "UIKit", "AppKit", "WatchKit", "WidgetKit", "UserNotifications", "MediaPlayer",
-    "ExpoModulesCore", "NitroModules", "React",
-  ]
-
   private static func checkSecretCompare(_ source: SourceFile) -> [Report] {
-    guard source.imports.isDisjoint(with: deviceFrameworks) || source.opensListener else {
-      return []
-    }
     var reports: [Report] = []
     for sequence in SyntaxHelpers.nodes(SequenceExprSyntax.self, in: source.tree) {
       for comparison in SyntaxHelpers.comparisons(in: Array(sequence.elements))
@@ -1822,130 +1814,71 @@ public enum CoreRules {
     }
   }
 
-  /// A statement that checks one thing.
-  private struct Expectation {
-    /// Both sides of an `==`, or the one value that has to hold.
-    let sides: [ExprSyntax]
-    /// True for `#expect(calls.isEmpty)`, `#expect(last == nil)` and their like. `!isLoading` and
-    /// `isLoading == false` say that something ended, and a signal can say that too.
-    let isNothing: Bool
-    var text: String { sides.map(\.trimmedDescription).joined(separator: " == ") }
-
-    init?(_ item: CodeBlockItemSyntax) {
-      guard let expr = item.item.as(ExprSyntax.self).map(SyntaxHelpers.unwrapEffects) else {
-        return nil
-      }
-      let macro = expr.as(MacroExpansionExprSyntax.self)
-      let call = expr.as(FunctionCallExprSyntax.self)
-      let name = call.map { SyntaxHelpers.calleeLeafName($0.calledExpression) } ?? ""
-      guard
-        macro.map({ assertionMacros.contains($0.macroName.text) }) ?? name.hasPrefix("XCTAssert")
-      else { return nil }
-      let values = (macro?.arguments ?? call?.arguments ?? []).map(\.expression)
-      guard let first = values.first.map(SyntaxHelpers.unwrapEffects) else { return nil }
-      let elements = first.as(SequenceExprSyntax.self).map { Array($0.elements) } ?? []
-      if name == "XCTAssertEqual" {
-        sides = values.prefix(2).map(SyntaxHelpers.unwrapEffects)
-      } else if elements.count == 3, SyntaxHelpers.operatorText(elements[1]) == "==" {
-        sides = [elements[0], elements[2]].map(SyntaxHelpers.unwrapEffects)
-      } else {
-        sides = [first]
-      }
-      isNothing =
-        name == "XCTAssertNil" || sides.contains(where: CoreRules.isNothing)
-        || (sides.count == 1 && name != "XCTAssertFalse"
-          && SyntaxHelpers.memberName(first) == "isEmpty")
+  /// What a statement checks: both sides of an `==`, or the one value that has to hold.
+  private static func checkedSides(_ item: CodeBlockItemSyntax) -> [ExprSyntax]? {
+    guard let expr = item.item.as(ExprSyntax.self).map(SyntaxHelpers.unwrapEffects) else {
+      return nil
     }
+    let macro = expr.as(MacroExpansionExprSyntax.self)
+    let call = expr.as(FunctionCallExprSyntax.self)
+    let name = call.map { SyntaxHelpers.calleeLeafName($0.calledExpression) } ?? ""
+    guard macro.map({ assertionMacros.contains($0.macroName.text) }) ?? name.hasPrefix("XCTAssert")
+    else { return nil }
+    let values = (macro?.arguments ?? call?.arguments ?? []).map(\.expression)
+      .map(SyntaxHelpers.unwrapEffects)
+    if name == "XCTAssertEqual" { return Array(values.prefix(2)) }
+    let elements = values.first?.as(SequenceExprSyntax.self).map { Array($0.elements) } ?? []
+    if elements.count == 3, SyntaxHelpers.operatorText(elements[1]) == "==" {
+      return [elements[0], elements[2]].map(SyntaxHelpers.unwrapEffects)
+    }
+    return values.first.map { [$0] }
   }
 
-  /// True for `0`, `nil`, `[]`, and `""`.
-  private static func isNothing(_ expr: ExprSyntax) -> Bool {
-    ["0", "nil", "[]", "[:]", "\"\""].contains(expr.trimmedDescription)
-  }
-
-  /// `queue` of `queue.jobs.first(where: isOld)`, and `self.calls` of `self.calls.count`.
-  private static func owner(_ expr: ExprSyntax) -> ExprSyntax {
-    let root = Scopes.root(of: expr)
-    if let call = root.as(FunctionCallExprSyntax.self) { return owner(call.calledExpression) }
-    guard let access = root.as(MemberAccessExprSyntax.self), let base = access.base,
-      base.trimmedDescription != "self"
-    else { return root }
-    return owner(base)
-  }
-
-  /// True when the checks after a sleep show that nothing came, or that nothing changed. No signal
-  /// says so, and a test has to wait. One check for something that came needs no such wait.
-  private static func showsNothing(after call: FunctionCallExprSyntax) -> Bool {
+  /// True when the checks after a sleep show that nothing changed: the test made the same check right
+  /// before it, or compares with a value that it read there. No signal says so, and a test has to
+  /// wait. `#expect(queue.isEmpty)` alone may wait for a change.
+  private static func showsNoChange(after call: FunctionCallExprSyntax) -> Bool {
     guard
       let item = SyntaxHelpers.ancestors(of: call).lazy
         .compactMap({ $0.as(CodeBlockItemSyntax.self) }).first,
-      let list = item.parent?.as(CodeBlockItemListSyntax.self)
+      let list = item.parent?.as(CodeBlockItemListSyntax.self),
+      let before = list.prefix(while: { $0.id != item.id }).last
     else { return false }
 
     // `let calls = seen()` looks, and a later statement checks.
     var looks: [String: ExprSyntax] = [:]
-    var checks: [Expectation] = []
+    var checks: [(item: CodeBlockItemSyntax, sides: [ExprSyntax])] = []
     for next in list.drop(while: { $0.id != item.id }).dropFirst() {
       if let binding = next.item.as(VariableDeclSyntax.self)?.bindings.first {
         looks[binding.pattern.trimmedDescription] = (binding.initializer?.value).map(
           SyntaxHelpers.unwrapEffects)
-      } else if let check = Expectation(next) {
-        checks.append(check)
+      } else if let sides = checkedSides(next) {
+        checks.append((next, sides))
       } else {
         break
       }
     }
-    func looked(_ side: ExprSyntax) -> ExprSyntax { looks[side.trimmedDescription] ?? side }
 
     func isKnown(_ side: ExprSyntax) -> Bool {
       if SyntaxHelpers.isConstantLiteral(side) { return true }
       guard let name = side.as(DeclReferenceExprSyntax.self)?.baseName.text else { return false }
       return Scopes.binding(of: name, from: call).map { $0.isLet && $0.value != nil } ?? false
     }
-    let before = list.prefix { $0.id != item.id }.last
-    func isUnchanged(_ check: Expectation) -> Bool {
-      if before.flatMap(Expectation.init)?.text == check.text { return true }
-      guard let old = before?.item.as(VariableDeclSyntax.self)?.bindings.first,
+    func isUnchanged(_ check: (item: CodeBlockItemSyntax, sides: [ExprSyntax])) -> Bool {
+      if checkedSides(before) != nil,
+        before.item.trimmedDescription == check.item.item.trimmedDescription
+      {
+        return true
+      }
+      guard let old = before.item.as(VariableDeclSyntax.self)?.bindings.first,
         let value = old.initializer.map({ SyntaxHelpers.unwrapEffects($0.value) }),
         !SyntaxHelpers.isConstantLiteral(value), check.sides.count == 2
       else { return false }
-      let texts = check.sides.map { looked($0).trimmedDescription }
+      let texts = check.sides.map { (looks[$0.trimmedDescription] ?? $0).trimmedDescription }
       return Set(texts) == [old.pattern.trimmedDescription, value.trimmedDescription]
     }
-    func isStillEmpty(_ check: Expectation) -> Bool {
-      check.isNothing
-        && check.sides.filter { !isNothing($0) }.allSatisfy { side in
-          let owner = owner(looked(side))
-          return !isKnown(side) && !isFilled(owner, before: call)
-        }
-    }
-    return checks.contains { isUnchanged($0) || isStillEmpty($0) }
-      && checks.allSatisfy { isUnchanged($0) || isStillEmpty($0) || $0.sides.allSatisfy(isKnown) }
-  }
-
-  /// True when the test itself started a value with something in it, or wrote to it or called it
-  /// before a sleep: `queue.add(job)`. A closure that the test stores runs later.
-  private static func isFilled(_ owner: ExprSyntax, before call: FunctionCallExprSyntax) -> Bool {
-    if let value = Scopes.resolve(owner, from: call)?.value.map(SyntaxHelpers.unwrapEffects),
-      !isNothing(value), !value.is(FunctionCallExprSyntax.self)
-    {
-      return true
-    }
-    guard
-      let test = SyntaxHelpers.ancestors(of: call).first(where: { $0.is(FunctionDeclSyntax.self) })
-    else { return false }
-    let called = SyntaxHelpers.functionCalls(in: test).compactMap {
-      $0.calledExpression.as(MemberAccessExprSyntax.self).map(ExprSyntax.init)
-    }
-    return (called + Scopes.writes(in: test).map(\.target)).contains { place in
-      place.position < call.position
-        && self.owner(place).trimmedDescription == owner.trimmedDescription
-        && !SyntaxHelpers.ancestors(of: place).prefix { $0.id != test.id }.contains {
-          $0.as(ClosureExprSyntax.self)?.parent.map {
-            $0.is(InitializerClauseSyntax.self) || $0.is(ExprListSyntax.self)
-          } ?? false
-        }
-    }
+    return checks.contains(where: isUnchanged)
+      && checks.allSatisfy { isUnchanged($0) || $0.sides.allSatisfy(isKnown) }
   }
 
   /// True in a loop that stops as soon as its condition is met, so it waits no longer than it must.
@@ -1969,7 +1902,7 @@ public enum CoreRules {
     return SyntaxHelpers.functionCalls(in: source.tree)
       .filter {
         isRealSleep($0) && !isNoWait($0) && !isInPollingLoop($0) && !isInStub($0)
-          && !showsNothing(after: $0)
+          && !showsNoChange(after: $0)
       }
       .map {
         source.report(
@@ -2110,154 +2043,16 @@ public enum CoreRules {
     return kind.indices.contains { loginCodes.contains(kind[$0...].joined()) }
   }
 
-  /// What a broken hash gives away or lets someone forge. A checksum, a cache key and a UUID of
-  /// version 5 lose nothing. `no-weak-crypto` has the same words in TypeScript.
-  private static let guardedWords: Set<String> = [
-    "auth", "authenticate", "credential", "credentials", "csrf", "hmac", "invite", "license",
-    "licensed", "nonce", "otp", "passcode", "passphrase", "passwd", "password", "pin", "pw", "pwd",
-    "salt", "salted", "secret", "sign", "signature", "signed", "signer", "signing", "token",
-  ]
-  /// A bare `code` is source code as often, so a name beside it says what it opens.
-  private static let accountWords: Set<String> = [
-    "account", "email", "login", "phone", "sms", "verification",
-  ]
-
-  private static func guards(_ name: String) -> Bool {
-    Names.isSecret(name) || Names.isPasswordHash(name) || isLoginCode(name)
-      || name == "SymmetricKey" || !guardedWords.isDisjoint(with: Names.words(name))
-  }
-
-  /// The names in a node, and the keys: `"pin"` of `save(hash, for: "pin")`.
-  private static func allNames(in node: some SyntaxProtocol) -> [String] {
-    node.tokens(viewMode: .sourceAccurate).compactMap {
-      switch $0.tokenKind {
-      case .identifier(let name): name
-      case .stringSegment(let text): text.contains(" ") ? nil : text
-      default: nil
-      }
-    }
-  }
-
-  /// The names around a hash, or around a use of what holds one.
-  private struct Surroundings {
-    /// Every name in its statement and in what goes in.
-    var names: [String] = []
-    /// The parameters and the type of the code around it.
-    var outer: [String] = []
-    /// What the code that makes it is called, from the inside out.
-    var makers: [String] = []
-    /// The variable of its statement.
-    var variable: PatternBindingSyntax?
-    /// The innermost function or property that gives it back.
-    var helper: Syntax?
-
-    init(_ node: some SyntaxProtocol) {
-      var isInside = true
-      for ancestor in SyntaxHelpers.ancestors(of: node) {
-        if isInside,
-          ancestor.is(CodeBlockItemSyntax.self) || ancestor.is(MemberBlockItemSyntax.self)
-            || ancestor.is(ConditionElementSyntax.self)
-        {
-          names += allNames(in: ancestor)
-          isInside = false
-        }
-        if let function = ancestor.as(FunctionDeclSyntax.self) {
-          isInside = false
-          makers.append(function.name.text)
-          outer += allNames(in: function.signature)
-          if function.signature.returnClause != nil { helper = helper ?? ancestor }
-        } else if let initializer = ancestor.as(InitializerDeclSyntax.self) {
-          isInside = false
-          outer += allNames(in: initializer.signature)
-        } else if let closure = ancestor.as(ClosureExprSyntax.self) {
-          outer += SyntaxHelpers.parameterNames(closure)
-        } else if let binding = ancestor.as(PatternBindingSyntax.self) {
-          makers += Scopes.names(in: binding.pattern)
-          if binding.accessorBlock != nil
-            || binding.initializer?.value.is(ClosureExprSyntax.self) ?? false
-          {
-            helper = helper ?? ancestor
-          } else if isInside {
-            variable = binding
-          }
-        } else if ancestor.asProtocol((any DeclGroupSyntax).self) != nil {
-          outer += [Scopes.typeName(around: node)].compactMap(\.self)
-          break
-        }
-      }
-      // `let data = Data(form.password.utf8)` stands on the line before.
-      var whole = Syntax(node)
-      while let parent = whole.parent,
-        parent.is(MemberAccessExprSyntax.self) || parent.is(FunctionCallExprSyntax.self)
-      {
-        whole = parent
-      }
-      names += Self.sources(of: whole)
-    }
-
-    /// The names in what the locals of a node were made from.
-    private static func sources(of node: Syntax, depth: Int = 0) -> [String] {
-      guard depth < 4 else { return [] }
-      return SyntaxHelpers.nodes(DeclReferenceExprSyntax.self, in: node).flatMap { name in
-        guard !(name.parent?.as(MemberAccessExprSyntax.self)?.declName.id == name.id),
-          let made = Scopes.binding(of: name.baseName.text, from: name), made.origin == .local,
-          let value = made.value
-        else { return [String]() }
-        return SyntaxHelpers.referencedNames(in: value)
-          + sources(of: Syntax(value), depth: depth + 1)
-      }
-    }
-
-    /// Where the file uses the variable or the helper.
-    func uses(in tree: SourceFileSyntax) -> [DeclReferenceExprSyntax] {
-      let holders = [variable.map(Syntax.init), helper].compactMap(\.self)
-      return holders.flatMap { holder in
-        let function = holder.as(FunctionDeclSyntax.self)?.name.text
-        let names =
-          function.map { [$0] }
-          ?? holder.as(PatternBindingSyntax.self).map { Scopes.names(in: $0.pattern) } ?? []
-        return SyntaxHelpers.nodes(DeclReferenceExprSyntax.self, in: tree).filter { use in
-          guard names.contains(use.baseName.text),
-            !SyntaxHelpers.ancestors(of: use).contains(where: { $0.id == holder.id })
-          else { return false }
-          if let made = Scopes.binding(of: use.baseName.text, from: use),
-            !(use.parent?.as(MemberAccessExprSyntax.self)?.declName.id == use.id)
-          {
-            return made.node.id == holder.id
-          }
-          // `user.hash` isn't the function `hash(text)`.
-          let access = use.parent?.as(MemberAccessExprSyntax.self).map(Syntax.init)
-          let callee = (access ?? Syntax(use)).parent?.as(FunctionCallExprSyntax.self)
-          let isCalled =
-            callee?.calledExpression.id == (access ?? Syntax(use)).as(ExprSyntax.self)?.id
-          return holder.id != variable.map(Syntax.init)?.id && (function == nil || isCalled)
-        }
-      }
-    }
-  }
-
-  /// True when a name says that a hash guards something: around it, or where the file uses the
-  /// variable or the helper that holds it.
-  private static func isGuard(_ node: some SyntaxProtocol, in source: SourceFile) -> Bool {
-    let own = Surroundings(node)
-    let all = [own] + own.uses(in: source.tree).map { Surroundings($0) }
-    let makers = all.flatMap(\.makers)
-    let names = own.outer + makers + all.flatMap(\.names)
-    // `let sessionID = ` is what the hash makes, and a `URLSession` sends something.
-    return names.contains(where: guards)
-      || makers.map(Names.words).contains { $0.contains("session") && !$0.contains("url") }
-      || (names.contains("code")
-        && names.contains { !accountWords.isDisjoint(with: Names.words($0)) })
-  }
-
   private static func checkWeakCrypto(_ source: SourceFile) -> [Report] {
     func hash(_ node: some SyntaxProtocol, _ name: String) -> Report? {
+      // A SHA-1 inside an HMAC isn't broken, and one-time codes and OAuth 1 ask for it.
       let isHMAC = SyntaxHelpers.ancestors(of: node).prefix { !$0.is(CodeBlockItemSyntax.self) }
         .contains {
-          $0.as(GenericSpecializationExprSyntax.self)?.expression.trimmedDescription == "HMAC"
+          let generic = $0.as(GenericSpecializationExprSyntax.self)?.expression
+          return generic.map(SyntaxHelpers.calleeLeafName) == "HMAC"
+            || $0.as(IdentifierTypeSyntax.self)?.name.text == "HMAC"
         }
-      // A SHA-1 inside an HMAC isn't broken, and one-time codes and OAuth 1 ask for it.
-      guard isHMAC ? name.hasSuffix("MD5") : isGuard(node, in: source) else { return nil }
+      if isHMAC, name == "Insecure.SHA1" { return nil }
       return source.report(
         at: node,
         message: "`\(name)` uses a broken hash algorithm; use SHA256, SHA512, or HMAC<SHA256>")
@@ -2307,6 +2102,18 @@ public enum CoreRules {
     return isUnbounded(value, depth: depth + 1)
   }
 
+  /// True for `inflate(&stream, Z_NO_FLUSH)` of zlib, which fills a buffer that the caller gives it.
+  /// Anybody can name a flag `Z_`, so the stream comes with `&`, or the file imports zlib.
+  private static func isZlib(_ call: FunctionCallExprSyntax, in source: SourceFile) -> Bool {
+    let flush = call.arguments.last?.expression.as(DeclReferenceExprSyntax.self)?.baseName.text
+    guard call.arguments.count == 2, flush?.hasPrefix("Z_") ?? false else { return false }
+    // Also under `#if`.
+    return call.arguments.first?.expression.is(InOutExprSyntax.self) ?? false
+      || SyntaxHelpers.nodes(ImportDeclSyntax.self, in: source.tree).contains {
+        $0.path.contains { $0.name.text.lowercased().contains("zlib") }
+      }
+  }
+
   private static func checkBoundedRead(_ source: SourceFile) -> [Report] {
     SyntaxHelpers.functionCalls(in: source.tree).compactMap { call in
       let leaf = SyntaxHelpers.calleeLeafName(call.calledExpression)
@@ -2330,11 +2137,7 @@ public enum CoreRules {
       guard ["decompressed", "decompress", "gunzip", "gunzipped", "inflate"].contains(leaf) else {
         return nil
       }
-      // `inflate(&stream, Z_NO_FLUSH)` of zlib fills the buffer that the caller gives it.
-      let flush = call.arguments.last?.expression.as(DeclReferenceExprSyntax.self)?.baseName.text
-      if leaf == "inflate", call.arguments.count == 2, flush?.hasPrefix("Z_") ?? false {
-        return nil
-      }
+      if leaf == "inflate", isZlib(call, in: source) { return nil }
       let hasLimit = call.arguments.contains { argument in
         let words = Names.words(argument.label?.text ?? "")
         return words.contains("max") || words.contains("limit") || words == ["up", "to"]

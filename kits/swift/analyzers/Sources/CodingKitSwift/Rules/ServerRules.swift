@@ -368,7 +368,7 @@ public enum ServerRules {
       else { return nil }
       return (
         target,
-        "redirect target `\(SyntaxHelpers.text(target))` is unvalidated; allow only relative paths (single leading `/`) or allowlisted hosts"
+        "redirect target `\(SyntaxHelpers.text(target))` is unvalidated; compare it with a list of your own paths, or with a fixed start such as `/orders/`. A check for slashes lets a backslash (`/\\evil.example`) or a control character through"
       )
     }
   }
@@ -1122,10 +1122,12 @@ public enum ServerRules {
       else { continue }
       let calls = SyntaxHelpers.functionCalls(in: base)
       let steps = calls.map { SyntaxHelpers.calleeLeafName($0.calledExpression) }
-      // `user.$posts.query(on: db)` only reaches the rows of its owner.
+      // `user.$posts.query(on: db)` only reaches the rows of its owner. `$0` is any value.
       let isRelation = calls.contains {
-        SyntaxHelpers.dottedChain($0.calledExpression).split(separator: ".").dropLast().last?
-          .hasPrefix("$") ?? false
+        let owner =
+          SyntaxHelpers.dottedChain($0.calledExpression).split(separator: ".").dropLast()
+          .last ?? ""
+        return owner.hasPrefix("$") && !(owner.dropFirst().first?.isNumber ?? true)
       }
       let takesOnlyHandle =
         call.arguments.count == 1

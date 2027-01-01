@@ -30,8 +30,7 @@ A loop that sleeps until something is true passes, such as `while !ready { }` or
 
 These pass too:
 
-- **A wait that shows that nothing came.** Every check after it expects `0`, `nil` or something empty, or a value that the test had before the wait. The test must not have filled or called the same thing itself: after `queue.add(job)`, an empty queue says that the work is done.
-- **A wait that shows that nothing changed.** The same check, or `let old = clock.time`, stands right before the wait and again right after it.
+- **A wait that shows that nothing changed,** when the test itself proves it: the same check stands right before the wait and again right after it, or the check compares with a value that the test read right before it (`let old = clock.time`).
 - **No wait at all:** a sleep of zero.
 
-`#expect(!model.isLoading)` is reported, because a signal can say that the work has ended. So is a sleep in a closure, such as `Task { }`, in a helper, in a route of a test server, and in a time limit of your own, because nothing in the function tells whether the test waits for it. Many of these are right as they are. Give such a place an exception with its reason.
+A check for nothing is reported on its own, because it may wait for a change: `#expect(queue.isEmpty)` after `enqueue(job)`, `#expect(store.token == nil)` after a logout, and `#expect(!model.isLoading)`. Make the check before the wait too, or wait for a signal. Also reported is a sleep in a closure, such as `Task { }`, in a helper, in a route of a test server, and in a time limit of your own, because nothing in the function tells whether the test waits for it. Many of these are right as they are. Give such a place an exception with its reason.

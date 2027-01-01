@@ -33,6 +33,7 @@ false	expo/expo/packages/expo-location/ios/Tests/PositionWatcherTests.swift:150:
 false	expo/expo/packages/expo-location/ios/Tests/PositionWatcherTests.swift:166:15	Gives a second call time to come, and nothing signals that it will not
 false	expo/expo/packages/expo-location/ios/Tests/PositionWatcherTests.swift:183:15	Gives a second call time to come, and nothing signals that it will not
 false	expo/expo/packages/expo-location/ios/Tests/PositionWatcherTests.swift:292:15	Gives a second call time to come, and nothing signals that it will not
+false	expo/expo/packages/expo-location/ios/Tests/PositionWatcherTests.swift:68:15	Shows that nothing came, and nothing signals that
 false	expo/expo/packages/expo-location/ios/Tests/PositionWatcherTests.swift:83:15	Gives a second call time to come, and nothing signals that it will not
 false	expo/expo/packages/expo-media-session/ios/Tests/SessionCoordinatorTests.swift:441:20	A time limit of the test itself: it ends the wait only when nothing came
 real	expo/expo/packages/expo-modules-core/ios/ExpoModulesCoreTests/ExpoRequestCdpInterceptorTests.swift:148:15	The fake delegate could tell when the last event came; until then the count is wrong on a slow machine
@@ -63,9 +64,13 @@ false	expo/expo/packages/expo-observe/ios/ExpoObserveTests/AppStartupMonitoringT
 real	expo/expo/packages/expo-observe/ios/ExpoObserveTests/ForegroundSessionTests.swift:53:15	Measures a real 0.1 s, where the session could take a clock
 real	expo/expo/packages/expo-observe/ios/ExpoObserveTests/ForegroundSessionTests.swift:65:15	Measures a real 0.1 s, where the session could take a clock
 false	expo/expo/packages/expo-observe/ios/ExpoObserveTests/ForegroundSessionTests.swift:71:15	Shows that the time of a stopped session stands still
+false	expo/expo/packages/expo-observe/ios/ExpoObserveTests/NetworkRequestTests.swift:1252:15	Shows that nothing came, and nothing signals that
+false	expo/expo/packages/expo-observe/ios/ExpoObserveTests/NetworkRequestTests.swift:1320:15	Shows that nothing came, and nothing signals that
+false	expo/expo/packages/expo-observe/ios/ExpoObserveTests/NetworkRequestTests.swift:1342:15	Shows that nothing came, and nothing signals that
 false	expo/expo/packages/expo-updates/ios/EXUpdatesTests/AppLauncherWithDatabaseTests.swift:178:7	A time limit of the test itself: it ends the wait only when nothing came
 false	expo/expo/packages/expo-updates/ios/EXUpdatesTests/AppLoaderTaskTests.swift:118:7	A time limit of the test itself: it ends the wait only when nothing came
 real	expo/expo/packages/expo-updates/ios/EXUpdatesTests/AssetLoadFailureTests.swift:109:15	The log is written by another queue, and the check fails when that takes longer than the wait
+false	expo/expo/packages/expo-updates/ios/EXUpdatesTests/AssetLoadFailureTests.swift:126:15	Shows that nothing came, and nothing signals that
 real	expo/expo/packages/expo-updates/ios/EXUpdatesTests/AssetLoadFailureTests.swift:55:15	The log is written by another queue, and the check fails when that takes longer than the wait
 real	expo/expo/packages/expo-updates/ios/EXUpdatesTests/AssetLoadFailureTests.swift:76:15	The log is written by another queue, and the check fails when that takes longer than the wait
 real	expo/expo/packages/expo-updates/ios/EXUpdatesTests/AssetLoadFailureTests.swift:92:15	The log is written by another queue, and the check fails when that takes longer than the wait
