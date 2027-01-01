@@ -613,6 +613,10 @@ func (db postgres) psql(t *testing.T, user string, env []string, script string) 
 func (db postgres) run(t *testing.T, user string, env []string, script string) {
 	t.Helper()
 
+	if script == "" {
+		return // `docker exec` can wait for ever on an input that ends at once: twice, that took CI ten minutes.
+	}
+
 	if out, err := db.psql(t, user, env, script); err != nil {
 		t.Fatalf("psql as %s: %v\n%s", user, err, out)
 	}
