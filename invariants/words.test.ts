@@ -98,7 +98,7 @@ it.each([
   ["PASSWORDS", "passwords"],
   ["PASSWORD_HASHES", "passwordHashes"],
   ["ACTS", "acts"],
-])("keeps %s of Python and Rust in step with Go", (name, goName) => {
+])("keeps %s of Python, Rust and Kotlin in step with Go", (name, goName) => {
   const names = words(go("internal/sensitive/sensitive"), goName);
   expect(words(python, name)).toEqual(names);
   expect(words(rust, name)).toEqual(names);

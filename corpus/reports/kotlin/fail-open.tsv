@@ -3,4 +3,5 @@ false	bitwarden/android/app/src/main/kotlin/com/x8bit/bitwarden/data/vault/datas
 false	expo/expo/packages/expo-notifications/android/src/main/java/expo/modules/notifications/Utils.kt:95:9	Not an object, so the handler tries an array, and answers no when that fails too
 false	expo/expo/packages/expo-sqlite/android/src/main/java/expo/modules/sqlite/NativeDatabaseBinding.kt:85:61	No policy was set, so nothing is forbidden
 false	gotson/komga/komga/src/main/kotlin/org/gotson/komga/infrastructure/security/apikey/ApiKeyAuthenticationFilter.kt:55:7	The handler clears the sign-in, and the next filters refuse an anonymous caller
+false	home-assistant/android/app/src/main/kotlin/io/homeassistant/companion/android/frontend/permissions/PermissionManager.kt:333:16	Only says whether to ask for a permission; Android itself refuses without one
 false	home-assistant/android/app/src/main/kotlin/io/homeassistant/companion/android/sensors/HealthConnectSensorManager.kt:1310:11	Only says whether to ask for a permission; Android itself refuses the read

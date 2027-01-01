@@ -196,11 +196,11 @@ class CliAndRegistryTest {
         assertEquals(emptyList<String>(), open.filter(Names::isSecret), "opens nothing")
         val personal = listOf(
             "user.email", "userEmail", "customer.phone_number", "iban", "birthdate", "user.ip", "ip", "client.address", "remote_ip",
-            "url.full", "url.query", "session_cookie", "session.id", "user.mobile", "card.pan", "home_address", "jwt", "password_hash", "otp_code", "dateOfBirth",
+            "customer_ip", "visitor.ip", "url.full", "url.query", "session_cookie", "session.id", "user.mobile", "card.pan", "home_address", "jwt", "password_hash", "otp_code", "dateOfBirth",
         )
         assertEquals(emptyList<String>(), personal.filterNot(Names::isPersonalKey), "personal data")
         val facts = listOf(
-            "user.id", "email.verified", "email.domain", "email_hash", "hashed_email", "server.ip_address", "server.address",
+            "user.id", "email.verified", "email.domain", "email_hash", "hashed_email", "server.ip_address", "server.ip", "pod_ip", "server.address",
             "token.address", "next_page_token", "token_count",
         )
         assertEquals(emptyList<String>(), facts.filter(Names::isPersonalKey), "facts about it")

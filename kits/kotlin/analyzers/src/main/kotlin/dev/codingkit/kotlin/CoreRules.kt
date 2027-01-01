@@ -285,9 +285,8 @@ object CoreRules {
         return reports
     }
 
-    /** What a child process says, a file that we ship, and an upload, for which the framework has a limit. */
-    private val LIMITED_TYPES = Regex(""".*\b(?:Process|ClassPathResource|MultipartFile|FilePart|Part)\b.*""", RegexOption.DOT_MATCHES_ALL)
-    private val LIMITED_MAKERS = arrayOf("ProcessBuilder", "exec", "ClassPathResource")
+    /** What a child process says, a file that we ship, and an upload to Spring. A `Part` of a servlet has no limit until somebody sets one. */
+    private val LIMITED_TYPES = Regex(""".*\b(?:Process|ClassPathResource|MultipartFile)\b.*""", RegexOption.DOT_MATCHES_ALL)
     private val HANDS_ON_RECEIVER = setOf("let", "also", "use", "map", "flatMap", "mapNotNull", "associate", "forEach", "onEach")
 
     /** Whether the code shows that [stream] is the `inputStream` of one of these, by a declared type or by the call that made it. */
@@ -296,7 +295,7 @@ object CoreRules {
 
     private fun comesFromLimited(source: KotlinSource, owner: KtExpression): Boolean {
         val value = owner.unwrapParens()
-        val name = (value as? KtNameReferenceExpression)?.getReferencedName() ?: return value.hasCallNamed(*LIMITED_MAKERS)
+        val name = (value as? KtNameReferenceExpression)?.getReferencedName() ?: return makesLimited(source, value)
         for (lambda in generateSequence<PsiElement>(value) { it.parent }.filterIsInstance<KtLambdaExpression>()) {
             val call = PsiTreeUtil.getParentOfType(lambda, KtCallExpression::class.java) ?: continue
             if (name == (lambda.valueParameters.firstOrNull()?.name ?: "it") && call.calleeName() in HANDS_ON_RECEIVER) {
@@ -307,8 +306,27 @@ object CoreRules {
         // A name of this function hides one of the class.
         val nearest = declarations.filter { it.enclosingFunction() === value.enclosingFunction() }.ifEmpty { declarations }
         return nearest.isNotEmpty() && nearest.all { declaration ->
-            declaration.typeReference?.text?.let(LIMITED_TYPES::matches) ?: ((declaration as? KtProperty)?.initializer?.hasCallNamed(*LIMITED_MAKERS) == true)
+            declaration.typeReference?.text?.let(LIMITED_TYPES::matches) ?: ((declaration as? KtProperty)?.initializer?.let { makesLimited(source, it) } == true)
         }
+    }
+
+    /** `ProcessBuilder("uname").start()`, `Runtime.getRuntime().exec("uname")` and `ClassPathResource("icon.svg")`. */
+    private fun makesLimited(source: KotlinSource, maker: KtExpression): Boolean {
+        val value = maker.unwrapParens()
+        val call = ((value as? KtQualifiedExpression)?.selectorExpression ?: value) as? KtCallExpression
+        val receiver = (value as? KtQualifiedExpression)?.receiverExpression
+        return when (call?.calleeName()) {
+            "ProcessBuilder", "ClassPathResource" -> true
+            "exec" -> receiver != null && isRuntime(source, receiver)
+            "let", "run" -> false
+            else -> receiver != null && makesLimited(source, receiver)
+        }
+    }
+
+    private fun isRuntime(source: KotlinSource, owner: KtExpression): Boolean {
+        fun isGetter(expr: KtExpression?) = expr?.text?.filterNot(Char::isWhitespace)?.removePrefix("java.lang.") == "Runtime.getRuntime()"
+        val named = source.ktFile.descendants<KtCallableDeclaration>().filter { it.name == owner.text }
+        return isGetter(owner) || (named.isNotEmpty() && named.all { it.typeReference?.text?.let("Runtime"::equals) ?: isGetter((it as? KtProperty)?.initializer) })
     }
 
     /** Whether an upper limit applies to the stream that [read] drains, and not to some other value. */
@@ -482,11 +500,6 @@ object CoreRules {
         "invalid", "disabled", "suspended", "missing", "absent", "empty", "closed",
     )
 
-    /** `requiresSignIn`, `shouldAskPermission` and `isOwnerRequired` ask for a check, so yes is the strict answer. `hasRequiredRole` doesn't. */
-    private fun asksForCheck(words: List<String>): Boolean =
-        words.first() in setOf("asks", "needs", "requires") || words.take(2) == listOf("should", "ask") ||
-            (words.first() in setOf("is", "are") && words.last() == "required")
-
     private val FAIL_OPEN_VERIFY_CALLS = setOf(
         "verify", "verifySignature", "verifyToken", "checkPermission",
         "authorize", "authenticate", "validateToken",
@@ -501,7 +514,7 @@ object CoreRules {
                 val fnWords = Names.words(function.name.orEmpty())
                 val isSecurityCheck = fnWords.isNotEmpty() &&
                     fnWords.any { it in SECURITY_CHECK_WORDS } &&
-                    fnWords.none { it in DENY_GUARD_WORDS } && !asksForCheck(fnWords)
+                    fnWords.none { it in DENY_GUARD_WORDS }
                 val returnType = function.typeReference?.text?.trim()
                 val returnsBool = returnType == "Boolean" || returnType == null
 

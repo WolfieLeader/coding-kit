@@ -92,12 +92,22 @@ class SharedCaseTest {
         flagsEach("shared-cache", "a computed time" to cached("s-maxage=\$ttl"))
         silentEach("shared-cache", "a computed time of a private answer" to cached("private, max-age=\$ttl"))
         fun back(check: String) = "fun a(call: Call) { val next = call.parameters[\"next\"] ?: \"/\"\n $check\n call.respondRedirect(next) }"
-        flagsEach("redirect-target", "only slashes" to back("""if (!next.startsWith("/") || next.startsWith("//")) return"""))
+        // A browser drops the tab of `/<tab>/evil.example`.
+        val slashes = """!next.startsWith("/") || next.startsWith("//")"""
+        flagsEach(
+            "redirect-target",
+            "only slashes" to back("if ($slashes) return"),
+            "and no backslash" to back("""if ($slashes || next.startsWith("/\\")) return"""),
+            "and no backslash at all" to back("""if ($slashes || '\\' in next) return"""),
+            "and no backslash, by a call" to back("""if ($slashes || next.contains("\\")) return"""),
+            "and no tab, but a line break" to back("""if ($slashes || '\\' in next || '\t' in next) return"""),
+        )
         silentEach(
             "redirect-target",
-            "and no backslash" to back("""if (!next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return"""),
-            "and no backslash at all" to back("""if (!next.startsWith("/") || next.startsWith("//") || '\\' in next) return"""),
-            "and no backslash, by a call" to back("""if (!next.startsWith("/") || next.startsWith("//") || next.contains("\\")) return"""),
+            "and no control character" to back("""if ($slashes || next.startsWith("/\\") || next.any { it.isISOControl() }) return"""),
+            "and no blank" to back("""if ($slashes || next.contains("\\") || next.any(Char::isWhitespace)) return"""),
+            "and none of the four, one by one" to
+                back("""if ($slashes || '\\' in next || '\t' in next || next.contains('\n') || next.contains("\r")) return"""),
         )
     }
 

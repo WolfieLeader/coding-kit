@@ -118,6 +118,8 @@ class KotlinSource(
 
     val scopes: List<AnalysisScope> by lazy { ktFile.analysisScopes() }
 
+    internal val facts: FileFacts by lazy { FileFacts(ktFile) }
+
     fun lineAndColumn(offset: Int): Pair<Int, Int> {
         val clamped = offset.coerceIn(0, text.length)
         var lo = 0

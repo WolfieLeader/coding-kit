@@ -2,19 +2,23 @@ package dev.codingkit.kotlin
 
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
+import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtArrayAccessExpression
 import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtEscapeStringTemplateEntry
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtLambdaExpression
-import org.jetbrains.kotlin.psi.KtLiteralStringTemplateEntry
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtPostfixExpression
 import org.jetbrains.kotlin.psi.KtQualifiedExpression
+import org.jetbrains.kotlin.psi.KtReturnExpression
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
+import org.jetbrains.kotlin.psi.KtThisExpression
+import org.jetbrains.kotlin.psi.KtThrowExpression
 import org.jetbrains.kotlin.psi.KtWhenCondition
 import org.jetbrains.kotlin.psi.KtWhenEntry
 import org.jetbrains.kotlin.psi.KtWhenExpression
@@ -91,6 +95,7 @@ private val COPYING_CALLS = setOf("trim", "lowercase", "uppercase", "toString", 
  */
 fun KtExpression.valuePaths(): Set<String> = when (val expr = unwrapParens()) {
     is KtNameReferenceExpression -> setOf(expr.getReferencedName())
+    is KtThisExpression -> setOf("this")
     is KtArrayAccessExpression -> setOf(expr.text)
     is KtPostfixExpression -> expr.baseExpression?.valuePaths().orEmpty()
     is KtBinaryExpression ->
@@ -140,18 +145,38 @@ private val START_CHANGERS = setOf(
     "slice", "subSequence", "split",
 )
 
-/** What a redirect target still needs. A browser reads `/\evil.example` as `//evil.example`, so a value needs all three to stay on this site. */
-private enum class Fact { LEADING_SLASH, NO_DOUBLE_SLASH, NO_BACKSLASH }
+/**
+ * What a redirect target still needs, and it needs all of them to stay on this site. A browser reads `/\evil.example`
+ * as `//evil.example`, and drops each tab and line break, as in `/<tab>/evil.example`.
+ */
+internal enum class Fact(val absent: Char? = null) {
+    LEADING_SLASH,
+    NO_DOUBLE_SLASH,
+    NO_BACKSLASH('\\'),
+    NO_TAB('\t'),
+    NO_LINE_FEED('\n'),
+    NO_RETURN('\r'),
+}
 
 private val SAFE = Fact.entries.toSet()
-private val BACKSLASHES = setOf("'\\\\'", "\"\\\\\"")
+
+private fun factsWithout(isAbsent: (Char) -> Boolean): Set<Fact> = SAFE.filter { it.absent?.let(isAbsent) == true }.toSet()
 
 /** A start that fixes the site, whatever follows: `/app/` and `https://app.example.com/`, but not `https://app.example.com`. */
 private val FIXED_SITE = Regex("""^(?:/[^/\\\s\p{Cntrl}]|https?://[^/\\?#@\s]+/)""")
-private val HOLE_IN_HOST = Regex("""^(?:\w+://[^/]*)?\{""")
 
-/** Spring turns the text of a parameter into each other type: a number, a `UUID`, one of our enums. */
-private val TEXT_TYPE = Regex("""(?:[\w.]+\.)?(?:String|CharSequence|URI|URL|Any)\??|.*<.*""")
+/** What keeps the site after a first part that holds no input, be it empty: the `/orders/` of `"$home/orders/$id"`. */
+private val FIXED_PATH = Regex("""^(?:[?#]|/[^/\\\s\p{Cntrl}])""")
+
+/** A scheme and a host without a hole, which end before the next part begins. */
+private val FIXED_HOST = Regex("""^https?://[^/\\?#@\s{}\p{Cntrl}]+(?:[/?#]|\z)""")
+private val URI_MAKERS = setOf("fromUriString", "fromHttpUrl", "fromUri")
+
+/** The calls of a URI builder that leave its scheme and its host as they are. */
+private val BEHIND_HOST = setOf("path", "pathSegment", "queryParam", "fragment", "encode", "build")
+
+/** Spring refuses every text that is none of these, so no address gets through. Any other type may hold one. */
+private val NUMBER_OR_ID = Regex("""(?:kotlin\.|kotlin\.uuid\.|java\.math\.|java\.util\.)?(?:U?(?:Byte|Short|Int|Long)|Float|Double|BigDecimal|BigInteger|UUID|Uuid)\??""")
 
 /** One place that gives a name its value. */
 private class Definition(
@@ -175,11 +200,13 @@ private data class Input(val expr: KtExpression, val keepsStart: Boolean)
  * runs because the check passed.
  *
  * @param isSource whether an expression reads the input itself
- * @param redirectChecks whether `safeRedirect(x)`, a single leading slash, and a fixed path in front also make a value safe
+ * @param file what the file around the scope shows
+ * @param redirectChecks whether a checked path, a helper that checks it, and a fixed site in front also make a value safe
  * @param annotatedParameters whether `@RequestParam` and its kind mark input
  */
-class InputFlow(
+internal class InputFlow(
     private val scope: AnalysisScope,
+    private val file: FileFacts,
     private val redirectChecks: Boolean = false,
     private val annotatedParameters: Boolean = true,
     private val isSource: (KtExpression) -> Boolean,
@@ -195,7 +222,7 @@ class InputFlow(
         val found = mutableListOf<Pair<String, Definition>>()
         for (param in scope.function?.valueParameters.orEmpty()) {
             val isRequestValue = param.hasAnnotationNamed("RequestBody") ||
-                (param.hasAnnotationNamed("RequestParam", "PathVariable", "RequestHeader", "CookieValue") && param.typeReference?.text?.let(TEXT_TYPE::matches) != false)
+                (param.hasAnnotationNamed("RequestParam", "PathVariable", "RequestHeader", "CookieValue") && !isHarmless(param.typeReference?.text.orEmpty()))
             if (annotatedParameters && isRequestValue) found.add(param.name.orEmpty() to Definition(param.textRange.endOffset, null))
         }
         for (prop in scope.properties) {
@@ -220,6 +247,9 @@ class InputFlow(
         }
         return found.groupBy({ it.first }, { it.second }).mapValues { (_, all) -> all.sortedBy(Definition::end) }
     }
+
+    /** A number, an ID, or an enum of this file, whose values are ours. */
+    private fun isHarmless(type: String): Boolean = NUMBER_OR_ID.matches(type) || type.removeSuffix("?") in file.enums
 
     /** What `table[k] = v`, `table.put(k, v)` and `table.putAll(other)` add. */
     private fun tableEntriesByName(): Map<String, List<Definition>> {
@@ -291,23 +321,24 @@ class InputFlow(
         }
     }
 
-    /** `"/login?next=$next"` stays on this site whatever follows the first letters, and so does all that is appended to it. */
+    /**
+     * `"/login?next=$next"` stays on its site whatever follows the first letters, and so does all that is appended to it.
+     * So does `"$home/orders/$id"`, when no input is in `home`.
+     */
     private fun startsWithFixedPath(expr: KtExpression): Boolean {
         val value = expr.unwrapParens()
-        val first = (value as? KtStringTemplateExpression)?.entries?.firstOrNull()
-        val literal = value.stringLiteralValue() ?: (first as? KtLiteralStringTemplateEntry)?.text
-        // Browsers drop tabs and line breaks, so a slash, a tab and a slash are two slashes.
-        return when {
-            !redirectChecks -> false
-            literal != null -> literal.length >= 2 && literal[0] == '/' && literal[1] !in "/\\" && !literal[1].isISOControl()
-            first != null -> first.expression?.let(::startsWithFixedPath) == true
-            value is KtBinaryExpression -> value.operationReference.text == "+" && value.left?.let(::startsWithFixedPath) == true
-            value is KtNameReferenceExpression -> {
-                val starts = reaching(value.getReferencedName(), value)
-                starts.isNotEmpty() && starts.all(::startsWithFixedPath)
-            }
-            else -> false
+        if (!redirectChecks) return false
+        if (value is KtNameReferenceExpression) {
+            val starts = reaching(value.getReferencedName(), value)
+            return starts.isNotEmpty() && starts.all(::startsWithFixedPath)
         }
+        val parts = value.textParts()
+        val start = parts.takeWhile { it is String }.joinToString("").removePrefix(REDIRECT_VIEW)
+        if (start.isNotEmpty()) return FIXED_SITE.containsMatchIn(start)
+        val rest = parts.dropWhile { it is String }
+        val first = (rest.firstOrNull() as? KtExpression)?.takeIf { it !== value } ?: return false
+        return startsWithFixedPath(first) ||
+            (FIXED_PATH.containsMatchIn(rest.drop(1).takeWhile { it is String }.joinToString("")) && !carriesInput(first))
     }
 
     private fun startsWithFixedPath(definition: Definition): Boolean = fixedPaths.getOrPut(definition) {
@@ -336,18 +367,28 @@ class InputFlow(
         return reaching(input.text, input).any { definition ->
             val guards = always + clamps.filter { it.replacement != null && it.replacement.textRange.startOffset >= definition.end }
             val use = finalUse ?: uses.getOrPut(guards) { Use(guards.filter { it.alias == null }.map { Guard(it.claim) }) }
-            val known = if (definition.value?.dropsBackslashes() == true && definition.appendsTo == null) setOf(Fact.NO_BACKSLASH) else emptySet()
+            val known = definition.value?.takeIf { redirectChecks && definition.appendsTo == null }?.cleanedOf().orEmpty()
             carriesInput(definition, keepsStart) && !isChecked(guards, definition.end, known) && use.exposed.getOrPut(definition to keepsStart) {
                 definition.value == null || inputsOf(definition.value, keepsStart).any { isExposed(it, use) }
             }
         }
     }
 
-    /** `next.replace('\\', '/')` */
-    private fun KtExpression.dropsBackslashes(): Boolean {
-        val call = (unwrapParens() as? KtQualifiedExpression)?.selectorExpression as? KtCallExpression ?: return false
-        val args = call.allArgExpressions().map { it.text }
-        return call.calleeName() == "replace" && args.firstOrNull() in BACKSLASHES && args.lastOrNull() !in BACKSLASHES
+    /** What `next.replace('\\', '/')` and `next.filterNot { it.isISOControl() }` leave none of. */
+    private fun KtExpression.cleanedOf(): Set<Fact> {
+        val value = unwrapParens() as? KtQualifiedExpression
+        val call = value?.selectorExpression as? KtCallExpression ?: return emptySet()
+        val before = value.receiverExpression.cleanedOf()
+        return when (call.calleeName()) {
+            "filterNot" -> before + factsWithout { call.answerFor(it) == true }
+            "filter" -> before + factsWithout { call.answerFor(it) == false }
+            "replace" -> {
+                val (from, to) = call.allArgExpressions().takeIf { it.size == 2 } ?: return emptySet()
+                val added = to.charLiteral()?.toString() ?: to.stringLiteralValue() ?: return emptySet()
+                (before + factsWithout { it == from.charLiteral() }) - factsWithout { it in added }
+            }
+            else -> emptySet()
+        }
     }
 
     private fun isOnlyTestedOrCleaned(input: PsiElement, expr: PsiElement, keepsStart: Boolean): Boolean {
@@ -361,8 +402,7 @@ class InputFlow(
             if (keepsStart && parent is KtExpression && startsWithFixedPath(parent) && keepsStart(parent, expr)) return true
             if (parent is KtCallExpression) {
                 if (parent.calleeName() in setOf("takeIf", "takeUnless")) return true
-                if (redirectChecks && parent.calleeName() in setOf("safeRedirect", "isSafeRedirect")) return true
-                if (redirectChecks && fillsBehindHost(parent)) return true
+                if (redirectChecks && (isCleanedBy(parent, input) || fillsBehindHost(parent))) return true
                 val key = parent.valueArguments.firstOrNull()
                 val isLookup = parent.calleeName() in setOf("get", "getValue", "getOrDefault", "getOrElse")
                 if (isLookup && key != null && PsiTreeUtil.isAncestor(key, input, true) && isLookupTable(parent.receiverExpression())) return true
@@ -372,12 +412,42 @@ class InputFlow(
         return false
     }
 
-    /** `pathSegment(id)`, and `fromUriString(images.url).buildAndExpand(id)` unless we see a hole in the host. */
-    private fun fillsBehindHost(call: KtCallExpression): Boolean = when (call.calleeName()) {
-        "pathSegment", "queryParam" -> true
-        "buildAndExpand" -> call.receiverExpression()?.descendantsAndSelf<KtStringTemplateExpression>().orEmpty()
-            .none { HOLE_IN_HOST.containsMatchIn(it.stringTemplateTextWithHoles().orEmpty()) }
+    /** `safeRedirect(next)` gives a checked path, unless its body in this file shows that it may not, and `isSafeRedirect(next)` gives yes or no. */
+    private fun isCleanedBy(call: KtCallExpression, input: PsiElement): Boolean = when (call.calleeName()) {
+        "isSafeRedirect" -> true
+        "safeRedirect" -> file.functions["safeRedirect"].orEmpty().all { helper ->
+            val name = helper.inputs(call) { PsiTreeUtil.isAncestor(it, input, false) }.singleOrNull()
+            helper.bodyExpression != null && name != null && !into(helper, name, file).givesInput()
+        }
         else -> false
+    }
+
+    /** `pathSegment(id)` and `buildAndExpand(id)` of a builder whose scheme and host this file shows. */
+    private fun fillsBehindHost(call: KtCallExpression): Boolean =
+        call.calleeName() in setOf("pathSegment", "queryParam", "buildAndExpand") && call.receiverExpression()?.let(::hasFixedHost) == true
+
+    private fun hasFixedHost(builder: KtExpression): Boolean {
+        var scheme: String? = null
+        var host: String? = null
+        var rest: KtExpression? = builder.unwrapParens()
+        // From the last call to the first: a builder keeps what it was told last.
+        while (rest != null) {
+            if (rest is KtNameReferenceExpression) {
+                val starts = reaching(rest.getReferencedName(), rest)
+                return scheme == null && host == null && starts.isNotEmpty() && starts.all { it.appendsTo == null && it.value?.let(::hasFixedHost) == true }
+            }
+            val call = ((rest as? KtQualifiedExpression)?.selectorExpression ?: rest) as? KtCallExpression ?: return false
+            val text = call.allArgExpressions().firstOrNull()?.let(file::text)
+            when (call.calleeName()) {
+                in URI_MAKERS -> return scheme == null && host == null && text?.let(FIXED_HOST::containsMatchIn) == true
+                "newInstance" -> return host != null && FIXED_HOST.matches("$scheme://$host")
+                "scheme" -> scheme = scheme ?: text ?: return false
+                "host" -> host = host ?: text ?: return false
+                !in BEHIND_HOST -> return false
+            }
+            rest = call.receiverExpression()?.unwrapParens()
+        }
+        return false
     }
 
     /** The lambda decides what comes out, and it reads the receiver by a name that is followed on its own. */
@@ -418,14 +488,22 @@ class InputFlow(
     }
 
     /** The value a check must be about: what [names] hold where [use] reads them, given at offset [since] or later. */
-    private class Subject(val names: Set<String>, val alias: String?, val since: Int, val use: KtExpression)
+    private class Subject(val names: Set<String>, val alias: String?, val since: Int, val use: PsiElement)
 
-    private fun Subject.isReadBy(operand: KtExpression): Boolean = operand.valuePaths().any { path ->
-        when (path) {
-            alias -> true
-            in names -> isStillHeldAt(path, operand.textRange.startOffset)
-            else -> reaching(path, operand).singleOrNull()?.value?.let { isReadBy(it) } == true
+    /** @param whole whether [operand] must be the value itself, and not a part such as `next.drop(1)` */
+    private fun Subject.isReadBy(operand: KtExpression, whole: Boolean = false): Boolean =
+        (!whole || operand.isWholeValue()) && operand.valuePaths().any { path ->
+            when (path) {
+                alias -> true
+                in names -> isStillHeldAt(path, operand.textRange.startOffset)
+                else -> reaching(path, operand).singleOrNull()?.value?.let { isReadBy(it, whole) } == true
+            }
         }
+
+    /** Whether [call] is on the value itself: `next.startsWith("/")`, or `startsWith("/")` in a function that extends it. */
+    private fun Subject.isReceiverOf(call: KtCallExpression): Boolean {
+        val receiver = call.receiverExpression()
+        return if (receiver != null) isReadBy(receiver, whole = true) else "this" in names && call.isOnThisOfFunction()
     }
 
     private fun Subject.isStillHeldAt(name: String, offset: Int): Boolean =
@@ -446,7 +524,7 @@ class InputFlow(
     private fun readClaim(claim: Claim, subject: Subject): Set<Fact> = when (claim) {
         is Claim.IsIn -> when {
             claim.holds -> SAFE.takeIf { isAllowlist(claim.collection) && subject.isReadBy(claim.value) }
-            else -> setOf(Fact.NO_BACKSLASH).takeIf { redirectChecks && claim.value.text in BACKSLASHES && subject.isReadBy(claim.collection) }
+            else -> claim.value.charLiteral()?.takeIf { redirectChecks && subject.isReadBy(claim.collection, whole = true) }?.let { char -> factsWithout { it == char } }
         }
         is Claim.Equals ->
             listOf(claim.left to claim.right, claim.right to claim.left)
@@ -459,19 +537,55 @@ class InputFlow(
 
     private fun readCall(claim: Claim.Tests, subject: Subject): Set<Fact>? {
         val call = claim.expr.let { (it as? KtQualifiedExpression)?.selectorExpression ?: it } as? KtCallExpression ?: return null
+        file.functions[call.calleeName()]?.let { helpers -> return helpers.map { readHelper(it, call, claim.holds, subject) }.reduce(Set<Fact>::intersect) }
+        if (call.calleeName() == "isSafeRedirect" && claim.holds && call.allArgExpressions().any { subject.isReadBy(it, whole = true) }) return SAFE
+        if (!subject.isReceiverOf(call)) return null
         val argument = call.allArgExpressions().firstOrNull()
-        val prefix = argument?.stringLiteralValue()
-        val isAboutReceiver = call.calleeName() == "startsWith" && call.receiverExpression()?.let { subject.isReadBy(it) } == true
-        return when {
-            call.calleeName() == "isSafeRedirect" && claim.holds && subject.isReadBy(call) -> SAFE
-            isAboutReceiver && prefix == "/" && claim.holds -> setOf(Fact.LEADING_SLASH)
-            isAboutReceiver && prefix != null && FIXED_SITE.containsMatchIn(prefix) && claim.holds -> SAFE
-            isAboutReceiver && prefix == "//" && !claim.holds -> setOf(Fact.NO_DOUBLE_SLASH)
-            isAboutReceiver && prefix == "/\\" && !claim.holds -> setOf(Fact.NO_BACKSLASH)
-            call.calleeName() == "contains" && argument?.text in BACKSLASHES && !claim.holds ->
-                setOf(Fact.NO_BACKSLASH).takeIf { call.receiverExpression()?.let { subject.isReadBy(it) } == true }
+        val prefix = argument?.stringLiteralValue() ?: argument?.charLiteral()?.toString()
+        return when (call.calleeName()) {
+            "startsWith" -> when {
+                claim.holds && prefix == "/" -> setOf(Fact.LEADING_SLASH)
+                claim.holds && prefix != null && FIXED_SITE.containsMatchIn(prefix) -> SAFE
+                !claim.holds && prefix == "//" -> setOf(Fact.NO_DOUBLE_SLASH)
+                !claim.holds && prefix == "/\\" -> setOf(Fact.NO_BACKSLASH)
+                else -> null
+            }
+            "contains" -> factsWithout { !claim.holds && prefix == it.toString() }
+            "none" -> factsWithout { claim.holds && call.answerFor(it) == true }
+            "any" -> factsWithout { !claim.holds && call.answerFor(it) == true }
+            "all" -> factsWithout { claim.holds && call.answerFor(it) == false }
             else -> null
         }
+    }
+
+    /** What the body of [helper] proves about the value that [call] hands it. */
+    private fun readHelper(helper: KtNamedFunction, call: KtCallExpression, answer: Boolean, subject: Subject): Set<Fact> {
+        val extended = listOf("this").filter { helper.receiverTypeReference != null && subject.isReceiverOf(call) }
+        return (helper.inputs(call) { subject.isReadBy(it, whole = true) } + extended).flatMap { file.proves(helper, it, answer) }.toSet()
+    }
+
+    /** What [input] must be like when this function answers [answer], whichever way it gets there. */
+    fun provenBy(answer: Boolean, input: String): Set<Fact> {
+        val outcomes = scope.function?.outcomes().orEmpty().filter { it.text != (!answer).toString() && it !is KtThrowExpression }
+        val proven = outcomes.map { outcome ->
+            val guards = outcome.guards().filter { it.replacement == null } + Guard(outcome.claim(answer))
+            guards.flatMap { guard ->
+                val subject = Subject(setOf(input), guard.alias, since = 0, use = scope.function?.valueParameterList ?: scope.element)
+                guard.claim.proves(named) { readClaim(it, subject) }
+            }.toSet()
+        }
+        return proven.reduceOrNull(Set<Fact>::intersect).orEmpty()
+    }
+
+    /** Whether this function may give its input back unchecked. */
+    private fun givesInput(): Boolean = scope.function?.outcomes().orEmpty().any(::exposes)
+
+    companion object {
+        /** Follows one parameter of [function], or the value that it extends under the name `this`. */
+        fun into(function: KtNamedFunction, input: String, file: FileFacts): InputFlow =
+            InputFlow(AnalysisScope(function, emptySet()), file, redirectChecks = true, annotatedParameters = false) {
+                if (input == "this") it is KtThisExpression else (it as? KtNameReferenceExpression)?.getReferencedName() == input
+            }
     }
 
     private fun isAllowlist(expr: KtExpression): Boolean {
@@ -485,6 +599,44 @@ class InputFlow(
         }
     }
 }
+
+/** The view name of Spring that redirects: `"redirect:/home"`. */
+internal const val REDIRECT_VIEW = "redirect:"
+
+/** A text in its order: a `String` for what is written there, and an expression for what puts something in. */
+internal fun KtExpression.textParts(): List<Any> {
+    fun leaf(expr: KtExpression): List<Any> = when (val value = expr.unwrapParens()) {
+        is KtStringTemplateExpression -> value.entries.map { it.expression ?: (it as? KtEscapeStringTemplateEntry)?.unescapedValue ?: it.text }
+        is KtBinaryExpression if value.operationToken == KtTokens.PLUS -> value.textParts()
+        else -> listOf(value)
+    }
+    val sums = generateSequence(unwrapParens()) { sum ->
+        (sum as? KtBinaryExpression)?.takeIf { it.operationToken == KtTokens.PLUS }?.left?.unwrapParens()
+    }.toList().asReversed()
+    return leaf(sums.first()) + sums.drop(1).flatMap { sum -> (sum as KtBinaryExpression).right?.let(::leaf).orEmpty() }
+}
+
+/** The names of the parameters whose argument in [call] is one that [isInput]. */
+private fun KtNamedFunction.inputs(call: KtCallExpression, isInput: (KtExpression) -> Boolean): List<String> =
+    valueParameters.filterIndexed { i, param -> call.argByNameOrIndex(param.name.orEmpty(), i)?.let(isInput) == true }.mapNotNull { it.name }
+
+/** Every expression that a function may give back: each `return`, and each branch of an `if` or a `when`. */
+private fun KtNamedFunction.outcomes(): List<KtExpression> {
+    fun ends(expr: KtExpression?): List<KtExpression> = when (val value = expr?.unwrapParens()) {
+        null -> emptyList()
+        is KtIfExpression -> ends(value.then) + ends(value.`else`)
+        is KtWhenExpression -> value.entries.flatMap { ends(it.expression) }
+        is KtBlockExpression -> ends(value.statements.lastOrNull())
+        is KtReturnExpression -> emptyList()
+        else -> listOf(value)
+    }
+    val body = bodyExpression ?: return emptyList()
+    return body.descendantsAndSelf<KtReturnExpression>().flatMap { ends(it.returnedExpression) } + if (hasBlockBody()) emptyList() else ends(body)
+}
+
+/** Whether a call without a receiver, such as `startsWith("/")`, is on the value that its function extends. */
+private fun KtCallExpression.isOnThisOfFunction(): Boolean =
+    generateSequence(parent) { it.parent }.takeWhile { it !is KtNamedFunction }.none { it is KtLambdaExpression }
 
 /** `"/home"`, `null`, `HOME_PATH`, or `Paths.HOME`. */
 private fun KtExpression.isFixedValue(): Boolean {

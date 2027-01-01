@@ -5,6 +5,7 @@ import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtAnnotationEntry
 import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtLambdaExpression
@@ -67,7 +68,7 @@ object ServerSqlRules {
         val reportedLines = mutableSetOf<Int>()
 
         for ((elem, sql) in collectSqlStrings(source)) {
-            if (fillsObject(elem) || isMigration(elem)) continue
+            if (fillsObject(elem) || isMigration(source, elem)) continue
             if (SqlTokenizer.readsEveryColumn(sql)) {
                 val report = source.reportAt(
                     elem,
@@ -81,7 +82,7 @@ object ServerSqlRules {
         return reports
     }
 
-    private val ROWS_WITHOUT_TYPE = Regex(""".*\b(?:Any|Cursor|Object|ResultSet|Tuple|(?:Array|Map)<String)\b.*""", RegexOption.DOT_MATCHES_ALL)
+    private val ROWS_WITHOUT_TYPE = Regex(""".*\b(?:Any|Cursor|Object|Record|ResultSet|Row|Tuple|(?:Array|Map)<String)\b.*""", RegexOption.DOT_MATCHES_ALL)
 
     /** Room checks the columns of a `@Query` against the class that it returns, and a native query of an entity needs each of them. */
     private fun fillsObject(elem: PsiElement): Boolean {
@@ -101,7 +102,7 @@ object ServerSqlRules {
         val reportedLines = mutableSetOf<Int>()
 
         for ((elem, sql) in collectSqlStrings(source)) {
-            if (isMigration(elem)) continue
+            if (isMigration(source, elem)) continue
             if (SqlTokenizer.hasUnboundedWrite(sql)) {
                 val report = source.reportAt(
                     elem,
@@ -115,15 +116,23 @@ object ServerSqlRules {
         return reports
     }
 
-    private val MIGRATING_FUNCTIONS = setOf("migrate", "onPostMigrate", "onUpgrade", "onDowngrade")
-
-    private val MIGRATING_CLASS = Regex(""".*(?:Migration|MigrationSpec|OpenHelper)""")
+    /** What Room, Flyway and SQLite call once for each version, and the types that declare it. */
+    private val MIGRATIONS = mapOf(
+        "migrate" to setOf("Migration", "BaseJavaMigration", "JavaMigration"),
+        "onPostMigrate" to setOf("AutoMigrationSpec"),
+        "onUpgrade" to setOf("SQLiteOpenHelper"),
+        "onDowngrade" to setOf("SQLiteOpenHelper"),
+    )
+    private val MIGRATION_PACKAGES = listOf("androidx.room.", "androidx.room3.", "org.flywaydb.", "android.database.sqlite.", "net.zetetic.", "net.sqlcipher.")
 
     /** `override fun migrate` of a framework's own `Migration` runs once, for every row, and on the columns of its version. */
-    private fun isMigration(elem: PsiElement): Boolean {
-        val function = elem.enclosingFunction() ?: return false
-        return function.name in MIGRATING_FUNCTIONS && function.hasModifier(KtTokens.OVERRIDE_KEYWORD) &&
-            function.enclosingClassOrObject()?.superTypeShortNames().orEmpty().any(MIGRATING_CLASS::matches)
+    private fun isMigration(source: KotlinSource, elem: PsiElement): Boolean {
+        val function = elem.enclosingFunction()?.takeIf { it.hasModifier(KtTokens.OVERRIDE_KEYWORD) } ?: return false
+        val own = source.ktFile.descendants<KtClassOrObject>().mapNotNull { it.name }
+        return function.enclosingClassOrObject()?.superTypeShortNames().orEmpty().any { type ->
+            type in MIGRATIONS[function.name].orEmpty() && type !in own &&
+                source.imports[type]?.let { from -> MIGRATION_PACKAGES.any(from::startsWith) } != false
+        }
     }
 
     // -------------------------------------------------------------------------

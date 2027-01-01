@@ -207,16 +207,19 @@ object Names {
 
     fun isPersonalKey(key: String): Boolean {
         val w = words(key)
-        if (isLoggedSecret(key) || w == listOf("ip")) return true
+        if (isLoggedSecret(key) || isVisitorIp(w)) return true
         val at = find(w, PERSONAL_ENDINGS)
         return at >= 0 && !isAfter(w, at, "ip", OWN_MACHINES) && !isAfter(w, at, "address", OTHER_ADDRESSES)
     }
+
+    /** `ip`, `visitor.ip` and `customer_ip`, and not `server.ip`. */
+    private fun isVisitorIp(words: List<String>): Boolean = words.lastOrNull() == "ip" && !isAfter(words, words.lastIndex, "ip", OWN_MACHINES)
 
     fun isHighCardinalityMetricKey(key: String): Boolean {
         val w = words(key)
         if (w.isEmpty()) return false
         val squeezed = w.joinToString("")
-        return squeezed in HIGH_CARDINALITY_METRIC_KEYS || squeezed in PERSONAL ||
+        return squeezed in HIGH_CARDINALITY_METRIC_KEYS || squeezed in PERSONAL || isVisitorIp(w) ||
             (w.size >= 2 && w.last() == "id" && w.first() !in setOf("status", "region", "env", "tier"))
     }
 }

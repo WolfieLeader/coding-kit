@@ -4,7 +4,7 @@
 
 Placing personal data (`email`, `phone`, `authorization`) on tracing spans leaks PII to observability vendors, and placing entity IDs (`user_id`, `request_id`) in metric tags or names causes unbounded time-series cardinality.
 
-The rule reads a key in each of its forms: a text, `AttributeKey.stringKey("user.email")`, `Tag.of("user_id", id)`, and the names in a list of names and values. Personal data is no metric tag either: `client_ip` and `email` have as many values as you have visitors.
+The rule reads a key in each of its forms: a text, `AttributeKey.stringKey("user.email")`, `Tag.of("user_id", id)`, and the names in a list of names and values. Personal data is no metric tag either: `client_ip`, `customer_ip`, `visitor.ip` and `email` have as many values as you have visitors.
 
 ❌ PII on span and entity ID in metric tag:
 

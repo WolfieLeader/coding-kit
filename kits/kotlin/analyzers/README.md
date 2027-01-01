@@ -28,7 +28,7 @@ java -jar kits/kotlin/analyzers/build/libs/coding-kit-kotlin-*-all.jar --profile
 Options:
 
 - `--profile <service|mobile|native-module|library|cli>` — choose the rule set (default: `service`).
-- `--rule <name>` — run only the specified rule, on or off by default (repeatable). It replaces the profile, so a rule that is off by default needs a run of its own.
+- `--rule <name>` — run only the specified rule, on or off by default (repeatable). It replaces the rules of the profile, so a rule that is off by default needs a run of its own. Give that run the same `--profile`, which also says what `@Suppress` may hide.
 - `--allow <rule[:path]>` — suppress a rule globally or for one file (repeatable).
 - `--json` — print machine-readable JSON output.
 - `--list-rules` — print all 34 rules, and the profiles that run each.

@@ -539,7 +539,7 @@ object MobileNativeRules {
     /** `appContext = context.applicationContext`, and nothing else but null. Another file can't set a private property. */
     private fun holdsApplication(source: KotlinSource, property: KtProperty): Boolean {
         fun isApplication(value: KtExpression) = (value as? KtQualifiedExpression)?.selectorExpression?.text == "applicationContext"
-        val assigned = source.ktFile.descendants<KtBinaryExpression>()
+        val assigned = listOfNotNull(property.initializer?.unwrapParens()) + source.ktFile.descendants<KtBinaryExpression>()
             .filter { it.operationReference.text == "=" && it.left?.text?.substringAfterLast('.') == property.name }
             .mapNotNull { it.right?.unwrapParens() }
         return property.hasModifier(KtTokens.PRIVATE_KEYWORD) && assigned.any(::isApplication) &&

@@ -180,7 +180,7 @@ class GuardAndScopeRegressionTest {
             }
             suspend fun otherSlashes(call: Any, path: String) {
                 val next = call.parameters["next"] ?: "/"
-                if (!path.startsWith("/") || path.startsWith("//") || '\\' in path) return
+                if (!path.startsWith("/") || path.startsWith("//") || path.any { it == '\\' || it.isISOControl() }) return
                 call.respondRedirect(next)
             }
             suspend fun late(call: Any) {
@@ -241,27 +241,27 @@ class GuardAndScopeRegressionTest {
             }
             suspend fun chosen(call: Any) {
                 val next = call.parameters["next"] ?: "/"
-                val target = if (next.startsWith("/") && !next.startsWith("//") && '\\' !in next) next else "/"
+                val target = if (next.startsWith("/") && !next.startsWith("//") && next.none { it == '\\' || it.isISOControl() }) next else "/"
                 call.respondRedirect(target)
             }
             suspend fun taken(call: Any) {
-                val next = call.parameters["next"]?.takeIf { it.startsWith("/") && !it.startsWith("//") && '\\' !in it } ?: "/"
+                val next = call.parameters["next"]?.takeIf { it.startsWith("/") && !it.startsWith("//") && it.none { c -> c == '\\' || c.isISOControl() } } ?: "/"
                 call.respondRedirect(next)
             }
             suspend fun named(call: Any) {
                 val next = call.parameters["next"] ?: "/"
-                val local = next.startsWith("/") && !next.startsWith("//") && '\\' !in next
+                val local = next.startsWith("/") && !next.startsWith("//") && next.none { it == '\\' || it.isISOControl() }
                 call.respondRedirect(if (local) next else "/")
             }
             suspend fun reset(call: Any) {
                 var next = call.parameters["next"] ?: "/"
-                if (!next.startsWith("/") || next.startsWith("//") || '\\' in next) next = "/"
+                if (!next.startsWith("/") || next.startsWith("//") || next.any { it == '\\' || it.isISOControl() }) next = "/"
                 call.respondRedirect(next)
             }
             suspend fun whenBranch(call: Any) {
                 val next = call.parameters["next"] ?: "/"
                 when {
-                    !next.startsWith("/") || next.startsWith("//") || '\\' in next -> call.respond(400)
+                    !next.startsWith("/") || next.startsWith("//") || next.any { it == '\\' || it.isISOControl() } -> call.respond(400)
                     else -> call.respondRedirect(next)
                 }
             }

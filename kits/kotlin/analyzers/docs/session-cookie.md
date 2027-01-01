@@ -2,11 +2,11 @@
 
 **Profiles:** `service`
 
-Session and authentication cookies without `httpOnly = true` are readable by XSS scripts, without `secure = true` travel over cleartext HTTP, and with `SameSite=None` are sent on cross-site requests.
+Session and authentication cookies without `httpOnly = true` are readable by XSS scripts, without `secure = true` travel over cleartext HTTP, and with `SameSite=None` are sent on cross-site requests. http4k's `SameSite.None` counts as that.
 
 The rule reads the arguments of the cookie, the calls of its builder, what is assigned to it afterwards (`cookie.secure = true`), and a helper of the same file (`harden(cookie)`). A value that the program works out, such as `secure = !developmentMode`, is on. A cookie that is taken away is fine, and so is a CSRF token, which the page has to read.
 
-The sessions of Ktor (`cookie<UserSession>("SESSION")`) send `HttpOnly` by themselves, and neither of the other two.
+The sessions of Ktor (`cookie<UserSession>("SESSION")`) send `HttpOnly` by themselves, and neither of the other two. A helper of another file, as in `{ cookie.harden() }`, may add them, so it passes. A `secure = false` or `httpOnly = false` beside it is always reported.
 
 ❌ Session cookie missing `httpOnly`, `secure`, and `SameSite`:
 

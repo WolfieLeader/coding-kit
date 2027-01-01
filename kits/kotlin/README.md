@@ -37,7 +37,7 @@ Each layer has a clear primary owner (with two intentional defense-in-depth over
 
 | Profile | Key enforcement differences |
 | --- | --- |
-| [`service`](profiles/service/detekt.yml) | Ktor/Spring/Exposed/SQLDelight server rules, `ExitOutsideMain`, bans `println`/`System.out` and raw JDBC `Statement`, all 30 invariant analyzer rules + 6 Opengrep rules. |
+| [`service`](profiles/service/detekt.yml) | Ktor/Spring/Exposed/SQLDelight server rules, `ExitOutsideMain`, bans `println`/`System.out` and raw JDBC `Statement`, 29 of the 30 invariant analyzer rules (`write-needs-where` is off by default) + 6 Opengrep rules. |
 | [`mobile`](profiles/mobile/detekt.yml) | Android Jetpack Compose + Coroutines + Room + Android Lint [`lint.xml`](profiles/mobile/lint.xml), `InjectDispatcher`, bans `java.util.Date`/`SimpleDateFormat`/`println`/`androidx.security.crypto.*`, `mobile-insecure-storage`, `android-runblocking-on-main`, and a Room/SQLDelight SQL check (`select-columns`). |
 | [`native-module`](profiles/native-module/detekt.yml) | Expo Modules / Nitro Modules / React Native TurboModules: Android library [`lint.xml`](profiles/native-module/lint.xml), strict `HasPlatformType`/`UnsafeCast` at JNI/JSI/`ReadableMap` boundaries, bans deprecated `TurboReactPackage`/`getCurrentActivity()`, `native-bridge-sync-blocking`, `native-bridge-activity-leak`, `mobile-insecure-storage`, `android-runblocking-on-main`, and CI codegen drift verification (`CODEGEN_CMD` + `git status --porcelain -- android/generated`). |
 | [`library`](profiles/library/detekt.yml) | `explicitApi()` strict mode, `UndocumentedPublic*` KDoc checks, `ExitOutsideMain`, bans `println`/`GlobalScope`, 14 core analyzer rules. |

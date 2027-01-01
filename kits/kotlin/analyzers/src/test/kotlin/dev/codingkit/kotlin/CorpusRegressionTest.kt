@@ -375,15 +375,15 @@ class CorpusRegressionTest {
     // --- fail-open ---
 
     @Test
-    fun aYesThatAsksForMore() {
+    fun aYesOfASecurityCheck() {
         fun check(onFailure: String) = "fun a(s: String) { try { verifySignature(s) } catch (e: BadSignature) { $onFailure }\n finish() }"
         silentEach(
             "fail-open",
-            "a question to ask" to "fun shouldAskPermission(): Boolean { return prefs.ask ?: true }",
-            "a stricter yes" to "fun requiresAuthentication(path: String): Boolean = rules[path] ?: true",
+            "no answer about a right" to "fun shouldShowHint(): Boolean { return prefs.hint ?: true }",
         )
         flagsEach(
             "fail-open",
+            "a name that sounds strict" to "fun shouldAskPermission(): Boolean { return prefs.ask ?: true }",
             "only logged" to check("logger.error(e)"),
             "only noted" to check("lastError = e"),
             "a yes by default" to "fun isAdmin(id: Int): Boolean = roles[id] ?: true",
@@ -566,7 +566,7 @@ class CorpusRegressionTest {
             "a path of ours" to go("\"redirect:/orders/\$next\""),
             "a view of ours" to go("RedirectView(PAGES[next] ?: \"/\")"),
             "a hole in an address of ours" to
-                go("ResponseEntity.status(HttpStatus.FOUND).location(UriComponentsBuilder.fromUriString(images.url).buildAndExpand(next).toUri()).build<Void>()"),
+                go("ResponseEntity.status(HttpStatus.FOUND).location(UriComponentsBuilder.fromUriString(\"https://img.example.com/{id}\").buildAndExpand(next).toUri()).build<Void>()"),
             "the place of a new thing" to go("ResponseEntity.created(URI.create(\"/orders/\$next\")).build<Void>()"),
         )
         fun reset(header: String) = "@RestController class A { @PostMapping(\"/reset\") fun reset(@RequestHeader(\"$header\") value: String) = mail(\"https://\$value/reset\") }"
