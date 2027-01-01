@@ -38,7 +38,7 @@ squawk --config /dev/null --pg-version 18.0 --assume-in-transaction \
 ### Applying migrations
 
 - **Go services (goose):** validate migrations offline with `goose -env none -dir migrations validate` and apply them in Go using `goose.NewProvider(goose.DialectPostgres, db, fsys, goose.WithSessionLocker(locker))` with `lock.NewPostgresSessionLocker` so two deploys cannot race.
-- **TypeScript services (Drizzle):** generate SQL migrations with `drizzle-kit generate`, lint them with `scripts/check-migrations.sh drizzle`, and apply them with Drizzle's migrator (`migrate()` from `drizzle-orm/<driver>/migrator`, or `drizzle-kit migrate`) in one migrate job per deploy, never at replica startup. Never `drizzle-kit push`.
+- **TypeScript services (Drizzle):** generate SQL migrations with `drizzle-kit generate`, lint them with `scripts/check-migrations.sh drizzle`, and apply them with Drizzle's migrator (`migrate()` from `drizzle-orm/<driver>/migrator`, or `drizzle-kit migrate`) in one migrate job per deploy, never at replica startup. Never `drizzle-kit push`. A file that runs in no transaction needs [a runner of its own](#a-migrate-job-for-marked-files).
 
 ### Reviewed exceptions
 
@@ -62,14 +62,45 @@ drizzle/20260302090000_notes/migration.sql | ban-drop-column | ALTER TABLE order
 
 ```sql
 -- coding-kit: no-transaction
-SET lock_timeout = 0;
+SET lock_timeout = '15s';
 SET statement_timeout = 0;
 CREATE INDEX CONCURRENTLY orders_account_idx ON orders (account_id);
 ```
 
 The script then holds the file to what a goose `NO TRANSACTION` file may hold: `SET` and one statement that a transaction refuses.
 
-**Drizzle's own migrator ignores the mark**, and fails on this file. Use it only when your migrate job reads it: the job runs the file's statements one at a time on one connection, outside a transaction, and then adds the file to Drizzle's history table. Without such a job, build the index with a lock, or outside the migrations.
+**Drizzle's own migrator ignores the mark**, and fails on this file. Use it only when your migrate job reads it: the job runs the file's statements one at a time on one connection, outside a transaction, and then adds the file to Drizzle's history table. [The next section](#a-migrate-job-for-marked-files) has a runner for it. Without such a job, build the index with a lock, or outside the migrations.
+
+**Why `15s` and not `0`:** the build waits for each older transaction, so `lock_timeout` belongs just above the longest one your application may have. With `0`, one forgotten transaction holds the deploy forever. A long limit has another risk: PlanetScale's `pg_strict` let DDL through under `2s`, and [refused it under `10min`](../../atlases/sql/postgres-18-19.md#pg_strict-on-planetscale). It doesn't document its limit, so try the migration on a staging database there first.
+
+### A migrate job for marked files
+
+Copy [pg-migration-runner.ts](templates/pg-migration-runner.ts) and [its test](templates/pg-migration-runner.test.ts). It has no dependencies. Give it one direct connection, the file's statements, and a function that adds the file to Drizzle's history. It raises the limits for one statement, and resets them after it:
+
+| Statement | `statement_timeout` | `lock_timeout` | Why |
+| --- | --- | --- | --- |
+| `VALIDATE CONSTRAINT` | longer than your longest scan (`10min`) | the connection's own (`2s`) | It takes [one lock](https://www.postgresql.org/docs/18/sql-altertable.html), `SHARE UPDATE EXCLUSIVE`, which blocks no reads or writes. Only the scan after it is long. |
+| `CREATE` or `DROP INDEX CONCURRENTLY` | longer than your longest build (`10min`) | just above the `transaction_timeout` of the application's role (`15s` for `10s`) | It waits for each older transaction, and [the limit applies to each wait](https://www.postgresql.org/docs/18/runtime-config-client.html#GUC-LOCK-TIMEOUT). |
+| any other | the connection's or the file's | the connection's or the file's | Most DDL blocks the table, so it must not run for long. |
+
+- **Set the connection's own limits when it opens,** with `-c lock_timeout=2s` in its options or with `ALTER ROLE`. `RESET` goes back to those. It drops a limit that you `SET` after connecting, which leaves none.
+- **A `RESET` that fails hides nothing.** The error lists the statement's failure first, and then that of the `RESET`. Close the connection: its limits may still be raised.
+- **`VALIDATE CONSTRAINT` in a marked file needs a [reviewed exception](#reviewed-exceptions)** from `no-transaction`, because it can run in a transaction. Take it out of one when its `ADD CONSTRAINT ... NOT VALID` may be pending too: Drizzle runs both in one transaction, which keeps the first one's lock on the table during the scan.
+
+**Try again only after a real wait for a lock.** `shouldRetry` says yes to SQLSTATE `55P03`, but not when:
+
+- `routine` starts with `pg_strict::`. The extension refuses the same statement again under the same limits.
+- The statement was a `CREATE INDEX CONCURRENTLY`. It can leave an `INVALID` index, and drop that first. A repeat fails with `already exists`, and one with `IF NOT EXISTS` reports success with the broken index still there.
+- The statement ran, and a later step failed.
+
+**The log shows no row's value.** An error's `message`, `detail`, `hint` and `where` can hold one, so `extractSafePgErrorMeta` keeps these alone:
+
+| Field | Tells |
+| --- | --- |
+| `code` | the SQLSTATE |
+| `routine`, `file`, `line` | who raised it. `55P03` from `ProcessInterrupts` is a lock that took too long, and from `pg_strict::checks::ddl::timeout::check` a refusal |
+| `schema`, `table`, `constraint` | the object |
+| `phase` | the step of the runner: `set-limits`, `statement`, `reset-limits` or `record`. When one of the last two is the first failure, the statement ran and the history doesn't have it |
 
 ### Folding migrations into a baseline
 
@@ -172,7 +203,7 @@ No tool checks for `drizzle-kit push` in scripts and CI; decision 1 rules it out
 
 - **A Drizzle migration builds an index with a lock.** Drizzle's migrator runs every migration in one transaction, where `CONCURRENTLY` fails, so `require-concurrent-index-creation`, `-index-deletion`, `-partition-detach` and `-reindex` are off for Drizzle files. An index build on a large table blocks writes until it ends.
 - **A materialized view fails.** It has no row-level security, and shows rows as its owner reads them. When each of its readers may see every row, list it as a [reviewed exception](#reviewed-exceptions).
-- **A concurrent build has no timeout.** For a `CONCURRENTLY` statement in a `NO TRANSACTION` file, set `lock_timeout` and `statement_timeout` to `0`: the build blocks no reads or writes, and a timeout that interrupts it leaves an `INVALID` index behind.
+- **No timeout may cut off a concurrent build.** It blocks no reads or writes, and a timeout that interrupts it leaves an `INVALID` index behind. For a `CONCURRENTLY` statement in a `NO TRANSACTION` file, set `statement_timeout` to `0`, or to more than the build can take. Set `lock_timeout` just above your application's `transaction_timeout`, or to `0` when its transactions have no limit.
 - **`prefer-robust-stmts` is off.** Its fix, `IF NOT EXISTS`, keeps the `INVALID` index a failed concurrent build left, so a retry reports success with no usable index.
 - **`prefer-text-field` is off.** Its fix drops the length limit, and 3 of 5 surveyed configs turn it off.
 - **`require-enum-value-ordering` is off.** `drizzle-kit` appends enum values without `AFTER`.
@@ -212,7 +243,7 @@ Drizzle 1.0.0-rc.6 has no helper for three of them:
 
 ## Database invariant templates
 
-[templates/](templates) holds files to copy into your project's database tests. Run each SQL file with `psql -v ON_ERROR_STOP=1 -f` after applying migrations. Each plants its violations inside a rolled-back block and fails unless it catches them, then checks the live database. A failure raises SQLSTATE `KIT01`.
+[templates/](templates) holds files to copy into your project's database tests. Run each SQL file with `psql -v ON_ERROR_STOP=1 -f` after applying migrations. Each plants its violations inside a rolled-back block and fails unless it catches them, then checks the live database. A failure raises SQLSTATE `KIT01`. One file is no test: [pg-migration-runner.ts](templates/pg-migration-runner.ts) [runs migrations](#a-migrate-job-for-marked-files).
 
 | Template | Run as | Fails when |
 | --- | --- | --- |
