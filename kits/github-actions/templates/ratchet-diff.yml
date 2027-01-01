@@ -1,0 +1,81 @@
+name: Ratchet
+
+# Copy to .github/workflows/ratchet-diff.yml, and kits/repo/verify/ratchet-diff.ts to scripts/ratchet-diff.ts.
+# It compares the files that a pull request touches with what they were: 3 -> 3 and 3 -> 2 pass, 3 -> 4 fails.
+#
+# - `ratchet` stops a pull request that adds suppressions (`oxlint-disable`, `noqa`, `nolint`) or TODO markers.
+#   Make it a required check.
+# - `shadow` tries stricter rules on real pull requests before they stop anyone. Put them in
+#   oxlint.shadow.config.ts, and read what they would stop in the summary of the run. When that is right, turn
+#   them on in oxlint.config.ts. Don't require this job, and delete it while you have no rule to try.
+on:
+  pull_request:
+  merge_group:
+
+permissions: {}
+
+concurrency:
+  group: ratchet-diff-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VERIFY_BASE: ${{ format('origin/{0}', github.base_ref || 'main') }}
+
+jobs:
+  ratchet:
+    name: Ratchet
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    permissions:
+      contents: read # Required to check out repository source code.
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # It reads the commit that the branch started from.
+      # verify.yml saves this cache on main.
+      - name: Restore pinned toolchain
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tools
+          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/tools.tsv') }}
+      - name: Install pinned toolchain
+        run: |
+          PREFIX="$RUNNER_TEMP/tools" sh tools/ubuntu.sh
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+      - name: Compare suppressions and TODO markers with the base
+        run: node scripts/ratchet-diff.ts
+
+  shadow:
+    name: Ratchet (shadow)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    # `--shadow` already passes when a count goes up. This is for a config on trial that doesn't even load.
+    continue-on-error: true
+    permissions:
+      contents: read # Required to check out repository source code.
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # It reads the commit that the branch started from.
+      - name: Restore pinned toolchain
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tools
+          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/tools.tsv') }}
+      - name: Install pinned toolchain
+        run: |
+          PREFIX="$RUNNER_TEMP/tools" sh tools/ubuntu.sh
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      # Ruff: --config ruff.shadow.toml --command "ruff check --config=ruff.shadow.toml --output-format=json ."
+      # golangci-lint: --config .golangci.shadow.yml --command "golangci-lint run --config=.golangci.shadow.yml
+      #   --output.json.path=stdout --show-stats=false ./..."
+      - name: Try the rules of oxlint.shadow.config.ts
+        run: |
+          node scripts/ratchet-diff.ts --shadow --config oxlint.shadow.config.ts \
+            --command "oxlint --config=oxlint.shadow.config.ts --format=json"
