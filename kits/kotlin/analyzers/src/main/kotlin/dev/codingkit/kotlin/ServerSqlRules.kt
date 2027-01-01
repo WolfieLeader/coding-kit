@@ -1,9 +1,16 @@
 package dev.codingkit.kotlin
 
+import org.jetbrains.kotlin.com.intellij.psi.PsiElement
+import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtAnnotationEntry
 import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtClassOrObject
+import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
+import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtLambdaExpression
+import org.jetbrains.kotlin.psi.KtNameReferenceExpression
+import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
 
@@ -21,7 +28,8 @@ object ServerSqlRules {
         RuleSpec(
             name = "write-needs-where",
             summary = "UPDATE or DELETE SQL statement with no WHERE or LIMIT clause",
-            profiles = SERVICE_AND_MOBILE,
+            // A forgotten WHERE and a write to the whole table look the same in one file.
+            profiles = emptySet(),
             check = ::checkWriteNeedsWhere,
         ),
         RuleSpec(
@@ -60,6 +68,7 @@ object ServerSqlRules {
         val reportedLines = mutableSetOf<Int>()
 
         for ((elem, sql) in collectSqlStrings(source)) {
+            if (fillsObject(elem) || isMigration(source, elem)) continue
             if (SqlTokenizer.readsEveryColumn(sql)) {
                 val report = source.reportAt(
                     elem,
@@ -71,6 +80,14 @@ object ServerSqlRules {
             }
         }
         return reports
+    }
+
+    private val ROWS_WITHOUT_TYPE = Regex(""".*\b(?:Any|Cursor|Object|Record|ResultSet|Row|Tuple|(?:Array|Map)<String)\b.*""", RegexOption.DOT_MATCHES_ALL)
+
+    /** Room checks the columns of a `@Query` against the class that it returns, and a native query of an entity needs each of them. */
+    private fun fillsObject(elem: PsiElement): Boolean {
+        val returns = (elem as? KtAnnotationEntry)?.enclosingFunction()?.typeReference?.text ?: return false
+        return !ROWS_WITHOUT_TYPE.matches(returns)
     }
 
     // -------------------------------------------------------------------------
@@ -85,6 +102,7 @@ object ServerSqlRules {
         val reportedLines = mutableSetOf<Int>()
 
         for ((elem, sql) in collectSqlStrings(source)) {
+            if (isMigration(source, elem)) continue
             if (SqlTokenizer.hasUnboundedWrite(sql)) {
                 val report = source.reportAt(
                     elem,
@@ -98,6 +116,25 @@ object ServerSqlRules {
         return reports
     }
 
+    /** What Room, Flyway and SQLite call once for each version, and the types that declare it. */
+    private val MIGRATIONS = mapOf(
+        "migrate" to setOf("Migration", "BaseJavaMigration", "JavaMigration"),
+        "onPostMigrate" to setOf("AutoMigrationSpec"),
+        "onUpgrade" to setOf("SQLiteOpenHelper"),
+        "onDowngrade" to setOf("SQLiteOpenHelper"),
+    )
+    private val MIGRATION_PACKAGES = listOf("androidx.room.", "androidx.room3.", "org.flywaydb.", "android.database.sqlite.", "net.zetetic.", "net.sqlcipher.")
+
+    /** `override fun migrate` of a framework's own `Migration` runs once, for every row, and on the columns of its version. */
+    private fun isMigration(source: KotlinSource, elem: PsiElement): Boolean {
+        val function = elem.enclosingFunction()?.takeIf { it.hasModifier(KtTokens.OVERRIDE_KEYWORD) } ?: return false
+        val own = source.ktFile.descendants<KtClassOrObject>().mapNotNull { it.name }
+        return function.enclosingClassOrObject()?.superTypeShortNames().orEmpty().any { type ->
+            type in MIGRATIONS[function.name].orEmpty() && type !in own &&
+                source.imports[type]?.let { from -> MIGRATION_PACKAGES.any(from::startsWith) } != false
+        }
+    }
+
     // -------------------------------------------------------------------------
     // 17. transaction-handle
     // -------------------------------------------------------------------------
@@ -109,6 +146,8 @@ object ServerSqlRules {
 
     private val POOL_HANDLE_WORDS = setOf("db", "database", "pool", "datasource", "jdbctemplate", "client")
 
+    private val TX_NAMES = setOf("tx", "trx", "txn", "transaction")
+
     private fun checkTransactionHandle(source: KotlinSource): List<Report> {
         if (source.isTest) return emptyList()
         val importsRoom = source.imports.values.any { it.startsWith("androidx.room") }
@@ -116,12 +155,14 @@ object ServerSqlRules {
         for (call in source.ktFile.descendants<KtCallExpression>()) {
             if (call.isInsideTestFunction()) continue
             val callee = call.calleeName()
-            if (callee !in TX_OPENERS) continue
-            val outerRecv = call.receiverExpression()?.text?.trim()
             val lambda = call.lambdaArguments.firstOrNull()?.getLambdaExpression()
                 ?: call.allArgExpressions().lastOrNull() as? KtLambdaExpression
                 ?: continue
             val explicitParam = lambda.valueParameters.firstOrNull()?.name
+            val body = lambda.bodyExpression ?: continue
+            // `withRetries { tx -> tx.execute(...) }` is one of our own, and `payments.forEach { tx -> ... }` isn't.
+            val isDatabase = callee in TX_OPENERS || (explicitParam in TX_NAMES && runsQuery(body, explicitParam.orEmpty()))
+            if (!isDatabase && (explicitParam !in TX_NAMES || Names.words(callee).none { it in TX_NAMES })) continue
             // Room's `db.withTransaction { ... }` takes `suspend () -> R` with NO transaction handle parameter,
             // so queries inside it legitimately use `db` or DAOs.
             if (callee == "withTransaction" && explicitParam == null &&
@@ -129,26 +170,49 @@ object ServerSqlRules {
             ) {
                 continue
             }
-            val txParamName = explicitParam ?: "it"
-            val body = lambda.bodyExpression ?: continue
-
-            for (innerCall in body.descendants<KtCallExpression>()) {
-                if (innerCall.calleeName() !in SQL_SINK_METHODS) continue
-                val innerRecv = innerCall.receiverExpression()?.text?.trim() ?: continue
-                if (innerRecv == txParamName || innerRecv == "this") continue
-                val isOuterPool = (outerRecv != null && innerRecv == outerRecv) ||
-                    Names.words(innerRecv.substringAfterLast('.')).lastOrNull() in POOL_HANDLE_WORDS
-                if (isOuterPool) {
-                    reports.add(
-                        source.reportAt(
-                            innerCall,
-                            "query inside '$callee' runs on outer handle '$innerRecv' instead of the transaction handle: rollbacks will not cover it and it can deadlock the pool",
-                        ),
-                    )
-                }
-            }
+            // `db.transaction { ... }`, or `withTx(db) { ... }`
+            val handle = (call.receiverExpression() ?: call.allArgExpressions().first()).takeIf { it is KtNameReferenceExpression || it is KtDotQualifiedExpression }
+            reports += outerQueries(source, body, explicitParam, handle?.text?.removePrefix("this."), isDatabase, callee)
         }
-        return reports
+        // A callback with a name: `fun addUser(tx: Transaction)`, which runs a query on `tx`.
+        for (function in source.ktFile.descendants<KtNamedFunction>()) {
+            val body = function.bodyExpression ?: continue
+            val tx = function.valueParameters.mapNotNull { it.name }.firstOrNull { it in TX_NAMES && runsQuery(body, it) } ?: continue
+            reports += outerQueries(source, body, tx, handle = null, isDatabase = true, function.name.orEmpty())
+        }
+        return reports.distinctBy { it.line to it.column }
+    }
+
+    private fun runsQuery(body: KtExpression, handle: String): Boolean =
+        body.descendantsAndSelf<KtCallExpression>().any { it.calleeName() in SQL_SINK_METHODS && it.receiverExpression()?.text == handle }
+
+    /** They write a handle down, or ask whether it is there. */
+    private val NO_QUERY_CALLS = setOf("trace", "debug", "info", "warn", "error", "print", "println", "requireNotNull", "checkNotNull")
+
+    /**
+     * The queries in [body] that leave the transaction [tx], and the helpers that get the [handle] which opened it.
+     * In a transaction of a database, a query on any `pool` or `db` leaves it. An argument named `client` can be a customer.
+     */
+    private fun outerQueries(source: KotlinSource, body: KtExpression, tx: String?, handle: String?, isDatabase: Boolean, opener: String): List<Report> {
+        val locals = body.enclosingFunction()?.localValInitializers().orEmpty()
+        fun isPool(name: String) = Names.words(name.substringAfterLast('.')).lastOrNull() in POOL_HANDLE_WORDS
+        fun isOuter(name: String, isQuery: Boolean): Boolean =
+            name != (tx ?: "it") && name != "this" && !name.startsWith("$tx.") &&
+                (name.removePrefix("this.") == handle || (isPool(name) && if (isQuery) isDatabase else name.startsWith("this.")) ||
+                    locals[name]?.text?.let { isOuter(it, isQuery) } == true)
+        return body.descendantsAndSelf<KtCallExpression>().mapNotNull { inner ->
+            val args = inner.allArgExpressions().map { it.text }
+            val outer = if (inner.calleeName() in SQL_SINK_METHODS) {
+                inner.receiverExpression()?.text?.trim()?.takeIf { isOuter(it, isQuery = true) }
+            } else {
+                // `addUser(pool)`, but not `bind(pool, tx)`
+                args.firstOrNull { isOuter(it, isQuery = false) }?.takeIf { tx != null && tx !in args && inner.calleeName() !in NO_QUERY_CALLS }
+            } ?: return@mapNotNull null
+            source.reportAt(
+                inner,
+                "query inside '$opener' runs on outer handle '$outer' instead of the transaction handle: rollbacks will not cover it and it can deadlock the pool",
+            )
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -256,8 +320,8 @@ object ServerSqlRules {
     // Shared SQL literal collector (calls + Room @Query annotations)
     // -------------------------------------------------------------------------
 
-    private fun collectSqlStrings(source: KotlinSource): List<Pair<org.jetbrains.kotlin.com.intellij.psi.PsiElement, String>> {
-        val out = mutableListOf<Pair<org.jetbrains.kotlin.com.intellij.psi.PsiElement, String>>()
+    private fun collectSqlStrings(source: KotlinSource): List<Pair<PsiElement, String>> {
+        val out = mutableListOf<Pair<PsiElement, String>>()
         val topVals = source.ktFile.topLevelValInitializers()
 
         for (ann in source.ktFile.descendants<KtAnnotationEntry>()) {

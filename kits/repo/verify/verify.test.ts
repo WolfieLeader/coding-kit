@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   unlinkSync,
@@ -49,13 +50,36 @@ function git(cwd: string, args: readonly string[]): void {
 }
 
 describe("detectChangedFiles", () => {
-  it("names a file whose name is not English", () => {
+  // Git quotes a name with a quote, a tab, a newline or a letter outside ASCII, and then no check knows its ending.
+  it("names every file by its own name, whatever happened to it", () => {
     const repo = mkdtempSync(join(tmpdir(), "coding-kit-names-"));
+    const put = (names: readonly string[], text: string) => {
+      for (const name of names) writeFileSync(join(repo, name), text);
+    };
+    const odd = [" a", "a b", "a ", "é", "\u{1F600}", 'a "b"', "a\tb", "a\nb", "a\\b", "-a", "$(a)", "'a'", "*"];
+    const named = (kind: string) => odd.map((name) => `${name}.${kind}.ts`);
     try {
       git(repo, ["init", "-b", "main"]);
-      git(repo, ["commit", "--allow-empty", "-m", "init"]);
-      writeFileSync(join(repo, "é.ts"), "export {};\n");
-      expect(detectChangedFiles("main", repo).files).toStrictEqual(["é.ts"]);
+      for (const kind of ["edited", "deleted", "moved", "relinked", "same"]) put(named(kind), `${kind}\n`);
+      git(repo, ["add", "-A"]);
+      git(repo, ["commit", "-m", "init"]);
+      git(repo, ["checkout", "-b", "feat/change"]);
+      put(named("edited"), "2\n");
+      for (const name of [...named("deleted"), ...named("relinked")]) unlinkSync(join(repo, name));
+      for (const name of named("relinked")) symlinkSync("a b.same.ts", join(repo, name));
+      for (const name of named("moved")) renameSync(join(repo, name), join(repo, name.replace("moved", "new")));
+      git(repo, ["add", "-A"]);
+      git(repo, ["commit", "-m", "change"]);
+      put(named("untracked"), "");
+      // What main got after the branch left it is not the branch's change.
+      git(repo, ["checkout", "main"]);
+      put(["later.ts"], "");
+      git(repo, ["add", "later.ts"]);
+      git(repo, ["commit", "-m", "later"]);
+      git(repo, ["checkout", "feat/change"]);
+
+      const kinds = ["edited", "deleted", "moved", "new", "relinked", "untracked"];
+      expect(detectChangedFiles("main", repo).files.toSorted()).toStrictEqual(kinds.flatMap(named).toSorted());
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
@@ -549,13 +573,7 @@ describe("parseArgs & buildStepEnv", () => {
 
   it("parses --fast, --part, --full, and sets NODE_COMPILE_CACHE and TURBO_SCM_BASE", () => {
     const parsed = parseArgs(["--fast", "--part", "lint", "--base=origin/release"], {});
-    expect(parsed).toStrictEqual({
-      full: false,
-      fast: true,
-      quiet: false,
-      baseRef: "origin/release",
-      part: "lint",
-    });
+    expect(parsed).toStrictEqual({ full: false, fast: true, quiet: false, baseRef: "origin/release", part: "lint" });
 
     const env = buildStepEnv({ PATH: process.env["PATH"] }, parsed, 18);
     expect(env["NODE_COMPILE_CACHE"]).toBeTruthy();

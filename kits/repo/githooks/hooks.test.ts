@@ -200,6 +200,14 @@ describe("pre-push", () => {
     });
   });
 
+  // Git starts the hook also when the remote has everything, and gives it no line.
+  it("runs nothing for a push of nothing, also beside changes to files", () => {
+    const { dir } = repo("fix: a");
+    writeFileSync(join(dir, "file"), "");
+    git(dir, "add", "file");
+    expect(pushRefs(dir, [])).toStrictEqual({ status: 0, stderr: "" });
+  });
+
   it("refuses staged and unstaged changes to tracked files", () => {
     const { dir, sha } = repo("feat: start");
     writeFileSync(join(dir, "file"), "one");
@@ -558,7 +566,10 @@ describe("what pre-push runs", () => {
   it("checks a push that deletes one branch and changes another, in any order", () => {
     const { dir, sha } = repo("feat: start");
     const change = `refs/heads/feature ${sha} refs/heads/feature ${NONE}`;
-    for (const refs of [[deletion, change], [change, deletion], []]) {
+    for (const refs of [
+      [deletion, change],
+      [change, deletion],
+    ]) {
       expect(pushRefs(dir, refs).stderr, refs.join()).toContain(NO_VERIFY);
     }
   });
@@ -604,7 +615,77 @@ describe("commit-msg", () => {
     return { status: res.status, stderr: res.stderr };
   }
 
+  // Every subject of the convention passes, also under the prefixes that `git commit --fixup` writes, and one that misses
+  // a part of it doesn't. Each part stands beside each other one at least once.
+  it("accepts each Conventional Commits subject, and refuses it without one of its parts", () => {
+    const { dir } = repo("fix: a");
+    const isAccepted = (subject: string): boolean => {
+      writeFileSync(join(dir, "MSG"), `${subject}\n\nWhy it changed.\n`);
+      return spawnSync("sh", [join(dir, ".githooks", "commit-msg"), "MSG"], { cwd: dir }).status === 0;
+    };
+    const prefixes = ["", "fixup! ", "squash! ", "amend! ", "fixup! fixup! "];
+    const types = "feat fix docs style refactor perf test build ci chore revert".split(" ");
+    const scopes = ["", "(api)", "(@acme/web)", "(api,web)", "(api, web)", "(ts/v2.0_x-y)"];
+    for (const [index, type] of types.entries()) {
+      const [prefix = "", scope = ""] = [prefixes[index % prefixes.length], scopes[index % scopes.length]];
+      const start = `${prefix}${type}${scope}${index % 2 === 0 ? "" : "!"}`;
+      expect(isAccepted(`${start}: say what it does`), start).toBe(true);
+      // Each way to break it, twice or more. All of them for each type take seconds on a busy computer.
+      const broken = [
+        `${start} say`,
+        `${start}:say`,
+        `${start}: `,
+        `${prefix}x${type}: say`,
+        `${prefix}${type}(): say`,
+      ];
+      const one = broken[index % broken.length] ?? "";
+      expect(isAccepted(one), one).toBe(false);
+    }
+  });
+
+  it("refuses a line that says how the commit was made, however it starts", () => {
+    const { dir } = repo("fix: a");
+    const starts = [
+      "Generated",
+      "🤖 Generated",
+      "Fully generated",
+      "- Partly generated",
+      "Auto-generated",
+      "90% generated",
+    ]
+      .concat([
+        "The code was generated",
+        "This change is mostly generated",
+        "Parts of this commit were generated",
+        "This commit partly generated",
+      ])
+      .concat(["I checked it. Generated", "It works (generated"])
+      .concat([
+        "Tests generated",
+        "These changes were generated",
+        "Patch generated",
+        "Docs and tests are generated",
+        "List of changes generated",
+      ])
+      // What a product does, in front of how the commit was made.
+      .concat(["It shows summaries generated with AI. Tests generated", "It shows more. Patch generated"]);
+    const tools = ["Codex", "Claude Code", "[Claude Code](https://example.com)"];
+    for (const [index, start] of starts.entries()) {
+      const line = `${start} with ${tools[index % tools.length] ?? ""}`;
+      writeFileSync(join(dir, "MSG"), `fix: a\n\n${line}\n`);
+      const { status } = spawnSync("sh", [join(dir, ".githooks", "commit-msg"), "MSG"], { cwd: dir });
+      expect(status, line).toBe(1);
+    }
+  });
+
   it.each([
+    // What a product does, and no word about who wrote the commit.
+    "feat(app): show summaries generated with AI",
+    "feat: a summary\n\nIt shows summaries generated with AI.",
+    "feat: new icons\n\nThe icons are generated with Gemini in the build.",
+    "feat(app): label images that were generated with AI",
+    "feat: captions\n\nEach caption is generated with Claude at runtime, and the page shows replies generated with Gemini.",
+    "fix(hooks): refuse a line generated with Codex",
     "fix(hooks): a\n\nCo-authored-by: Jane Abbott <jane@example.com>",
     "docs: say how the client is made\n\nIt is generated with [protoc](https://protobuf.dev), and assisted by hand.",
     "Merge branch 'main' into feature",
@@ -672,6 +753,12 @@ describe("commit-msg", () => {
     ].flatMap((name) => [`fix: a\n\nAssisted-by: ${name}`, `fix: a\n\nGenerated-by: ${name}\n`]),
     "fix: a\r\n\r\nCo-authored-by: Claude <claude@example.com>\r\n",
     "fix: a\n\nThis was generated with AI.",
+    "test: add tests generated with Claude Code",
+    "fix: a\n\nTests generated with Claude Code",
+    "fix: a\n\nThese changes were generated with Claude Code",
+    "fix: a\n\nPatch generated with Codex",
+    "fix: a\n\n🤖 Generated with Claude Code",
+    "fix: a\n\n- This commit was generated with Codex",
     "fix: a\n\nGenerated-by: Codex",
     "Merge",
     'Revert "wip',

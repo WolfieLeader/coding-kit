@@ -162,6 +162,12 @@ fun KtAnnotated.hasAnnotationNamed(vararg names: String): Boolean {
 fun KtNamedFunction.isTestFunction(): Boolean =
     hasAnnotationNamed("Test", "ParameterizedTest", "RepeatedTest", "TestFactory")
 
+private val PREVIEW = Regex("""Preview.*|.*Previews?""")
+
+/** A composable that Android Studio draws, and no device runs: `@Preview`, `@PreviewLightDark`, `@TabletPreviews`. */
+fun KtNamedFunction.isPreview(): Boolean =
+    hasAnnotationNamed("Composable") && annotationEntries.any { it.shortName?.asString()?.let(PREVIEW::matches) == true }
+
 fun KtClassOrObject.superTypeShortNames(): List<String> =
     superTypeListEntries.mapNotNull { entry ->
         entry.typeReference?.text?.substringBefore('<')?.substringBefore('(')?.substringAfterLast('.')?.trim()

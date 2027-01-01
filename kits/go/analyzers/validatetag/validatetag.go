@@ -6,9 +6,10 @@
 // It reports:
 //   - a rule name one edit from a built-in rule ("requried"), or one that
 //     differs only in case ("Required"), unless this package or a package it
-//     imports registers it with RegisterValidation or RegisterAlias. A name
-//     shorter than four letters counts only with two letters swapped ("lne"),
-//     since a short custom rule ("zip") is one edit from many built-ins;
+//     imports, itself or through others, registers it with RegisterValidation
+//     or RegisterAlias. A name shorter than four letters counts only with two
+//     letters swapped ("lne"), since a short custom rule ("zip") is one edit
+//     from many built-ins;
 //   - an empty rule (",,"), a space around a rule ("required, email"),
 //     "keys" not right after "dive", "endkeys" with no "keys", and "dive" on
 //     a field that is not a slice, array or map;
@@ -60,8 +61,8 @@ var Analyzer = &analysis.Analyzer{
 	FactTypes: []analysis.Fact{new(customRules)},
 }
 
-// customRules holds the rule names a package registers with validator, for
-// the packages that import it.
+// customRules holds the rule names that a package and its imports register with
+// validator, for the packages that import it.
 type customRules struct{ Names []string }
 
 func (*customRules) AFact() {}
@@ -79,15 +80,16 @@ var splitParams = regexp.MustCompile(`'[^']*'|\S+`)
 
 func run(pass *analysis.Pass) (any, error) {
 	custom := registered(pass)
-	if len(custom) > 0 {
-		pass.ExportPackageFact(&customRules{Names: slices.Sorted(maps.Keys(custom))})
-	}
 	for _, f := range pass.AllPackageFacts() {
 		if rules, ok := f.Fact.(*customRules); ok {
 			for _, name := range rules.Names {
 				custom[name] = true
 			}
 		}
+	}
+	// With the rules of its imports: go vet and the cache pass the fact of a package to its importers, and no further.
+	if len(custom) > 0 {
+		pass.ExportPackageFact(&customRules{Names: slices.Sorted(maps.Keys(custom))})
 	}
 
 	for _, file := range pass.Files {
