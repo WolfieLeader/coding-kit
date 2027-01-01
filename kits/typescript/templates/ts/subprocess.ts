@@ -173,11 +173,14 @@ export type RunWithSecretOptions = {
   readonly secretEnv?: Readonly<Record<string, string>>;
   /** All that anyone learns about a failure, so say what was tried and what to do. */
   readonly failureMessage: string;
-  /** Milliseconds before the command is stopped (default: 30_000). Give a prompt that a person answers more. */
+  /** Whole milliseconds before the command is stopped (default: 30_000). Give a prompt that a person answers more. */
   readonly timeoutMs?: number;
   /** The scope that stops the command when this process ends (default: one of its own). */
   readonly scope?: ProcessScope;
 };
+
+/** Above it, Node waits 1 ms (https://nodejs.org/api/timers.html#settimeoutcallback-delay-args). */
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 export type SecretRunResult =
   | { readonly ok: true; readonly stdout: string }
@@ -190,17 +193,25 @@ export type SecretRunResult =
  * - Its stderr is thrown away, and after a failure its stdout too: you get `failureMessage` and nothing else.
  * - When it works, the secret is replaced in its stdout.
  *
- * It throws only for a mistake in the call: a secret in the arguments or in the message, or an empty one. It looks for
- * the whole secret, so it doesn't find a part of it, or the same in base64. The command can still do what it wants
- * with the secret: give it only to one that you trust.
+ * It throws only for a mistake in the call: a secret in the arguments or in the message, an empty one, or a time limit
+ * that Node can't wait for. It looks for the whole secret, as it is and as `JSON.stringify` writes it. So it doesn't
+ * find a part of it, or the same in base64 or in a URL (`%2F`). The command can still do what it wants with the
+ * secret: give it only to one that you trust.
  */
 export async function runWithSecret(options: RunWithSecretOptions): Promise<SecretRunResult> {
   const { command, args = [], secretInput, secretEnv = {}, failureMessage, timeoutMs = 30_000 } = options;
   // A file or a pipe often adds a line end, which is no part of the secret.
   const secrets = [secretInput ?? [], Object.values(secretEnv)].flat().map((secret) => secret.trim());
   if (secrets.includes("")) throw new Error("runWithSecret: a secret is empty");
-  if ([command, ...args, failureMessage].some((text) => secrets.some((secret) => text.includes(secret)))) {
+  // The longest first: a secret can be the start of another one, and JSON adds a \ before a quote and a line end.
+  const forms = secrets
+    .flatMap((secret) => [secret, JSON.stringify(secret).slice(1, -1)])
+    .toSorted((a, b) => b.length - a.length);
+  if ([command, ...args, failureMessage].some((text) => forms.some((form) => text.includes(form)))) {
     throw new Error("runWithSecret: the command, its arguments or the message holds the secret");
+  }
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_TIMEOUT_MS) {
+    throw new Error(`runWithSecret: timeoutMs is a whole number from 1 to ${String(MAX_TIMEOUT_MS)}`);
   }
 
   const scope = options.scope ?? new ProcessScope();
@@ -211,9 +222,7 @@ export async function runWithSecret(options: RunWithSecretOptions): Promise<Secr
     });
     const stdout = await outputOf(child, secretInput, timeoutMs);
     if (stdout === undefined) return { ok: false, error: failureMessage };
-    // The longest first: a secret can be the start of another one.
-    const longestFirst = secrets.toSorted((a, b) => b.length - a.length);
-    return { ok: true, stdout: longestFirst.reduce((text, secret) => text.replaceAll(secret, "[REDACTED]"), stdout) };
+    return { ok: true, stdout: forms.reduce((text, form) => text.replaceAll(form, "[REDACTED]"), stdout) };
   } catch {
     // Without the error: Node prints a value in it that it can't pass on.
     return { ok: false, error: failureMessage };
@@ -232,6 +241,8 @@ async function outputOf(
   child.stdout?.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
   // A command that doesn't read its input closes it. Its exit code says if that was fine.
   child.stdin?.on("error", () => undefined).end(input);
+  // Node also tells here that it may not stop the command, such as one that runs with sudo.
+  child.on("error", () => undefined);
   try {
     const closed: unknown[] = await once(child, "close", { signal: AbortSignal.timeout(timeoutMs) });
     return closed[0] === 0 ? stdout : undefined;

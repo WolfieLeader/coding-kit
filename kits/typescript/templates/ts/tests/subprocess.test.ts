@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from "node:child_process";
+import { ChildProcess, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { join } from "node:path";
 import process from "node:process";
@@ -252,6 +252,52 @@ describe("runWithSecret", () => {
     const secretEnv = { TOKEN: SECRET, LONGER: `${SECRET}-2` };
     const result = await runWithSecret(node(source, { secretEnv }));
     expect(result).toStrictEqual({ ok: true, stdout: "saved [REDACTED] as [REDACTED]\n" });
+  });
+
+  it.each([
+    ["a key with line ends", "-----BEGIN KEY-----\nAbC/+dEf==\n-----END KEY-----"],
+    ["a password with a quote and a backslash", 'pa"ss\\word'],
+  ])("takes %s out of JSON that the command prints", async (_name, secret) => {
+    const source = "console.log(JSON.stringify({ key: process.env.TOKEN })); console.log(process.env.TOKEN);";
+    const result = await runWithSecret(node(source, { secretEnv: { TOKEN: `${secret}\n` } }));
+    expect(result).toStrictEqual({ ok: true, stdout: '{"key":"[REDACTED]\\n"}\n[REDACTED]\n\n' });
+  });
+
+  it("refuses a secret that stands in the arguments as JSON", async () => {
+    const secret = 'pa"ss\\word';
+    const args = ["--data", JSON.stringify({ password: secret })];
+    await expect(runWithSecret(node("", { args, secretInput: secret }))).rejects.toThrow(/^runWithSecret: /);
+  });
+
+  it.each([Number.POSITIVE_INFINITY, Number.NaN, 0, -1, 1.5, 2 ** 31])(
+    "refuses a time limit of %s, with which Node would stop the command at once",
+    async (timeoutMs) => {
+      const scope = new ProcessScope({ installSignalHandlers: false });
+      const spawned = vi.spyOn(scope, "spawn");
+      const call = runWithSecret(node("", { secretInput: SECRET, timeoutMs, scope }));
+      await expect(call).rejects.toThrow(/^runWithSecret: .*timeoutMs/);
+      expect(spawned).not.toHaveBeenCalled();
+    },
+  );
+
+  it("says only the fixed message when it isn't allowed to stop a command that takes too long", async () => {
+    const refused = Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+    // What Node does when the command runs as another user, such as with sudo.
+    const childKilled = vi.spyOn(ChildProcess.prototype, "kill").mockImplementation(function (this: ChildProcess) {
+      this.emit("error", refused);
+      return false;
+    });
+    const killed = vi.spyOn(process, "kill").mockImplementation(() => {
+      throw refused;
+    });
+    try {
+      const result = await runWithSecret(node("setTimeout(() => {}, 700);", { secretInput: SECRET, timeoutMs: 200 }));
+      expect(result).toStrictEqual(FAILED);
+      expect(childKilled).toHaveBeenCalled();
+    } finally {
+      childKilled.mockRestore();
+      killed.mockRestore();
+    }
   });
 
   it("goes by the exit code when the command doesn't read its input", async () => {
