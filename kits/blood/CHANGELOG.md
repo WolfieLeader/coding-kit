@@ -18,7 +18,7 @@ A project that passed 0.6.0 can get new reports.
 - **All 36 checks stay.** Each was tried again, and `blood check` and `blood lint` of `0.0.30` still accept every mistake that they report.
 
 ### Fixed
-- **The checks follow a value through `std.url.QueryParams`,** which is new since Blood `0.0.29`. A file name from `params.get("name")`, `get_all` or `entries` passed `file-path`. What `to_str()` gives back is encoded, and passes.
+- **The checks follow a value through `std.url.QueryParams`,** which is new since Blood `0.0.29`. A file name from `params.get("name")`, `get_all` or `entries` passed `file-path`. They also follow a value behind `if param.key == "file"`, and the code that runs when a name isn't there. What `to_str()` gives back is encoded and passes in a path or an address, and `program-option` still reports it as an argument: `--evil=1` has nothing to encode.
 
 ## 0.6.0
 

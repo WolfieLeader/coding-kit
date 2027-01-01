@@ -273,15 +273,27 @@ priv fn url_value(url: std.url.Url, owner: Owner) -> Value {
 
 priv const QUERY: str = "std.url.QueryParams"
 
-/// What a method reads from a query. Each name and each value in it is the caller's.
-priv fn query_call(method: str, query: Value, r: Run) -> Option<Value> {
-    let text = if is_bad(query) { bad_text(r) } else { unknown(query.owner) }
+/// What a method of a query gives. Each name and each value in it is the caller's, and any of them can be missing.
+priv fn query_call(method: str, query: Value, args: Vec<Argument>, mut r: Run) -> Option<Value> {
+    let one = Value { place: "query get ${if args.is_empty() { "" } else { shown(args[0].value) }}", ..(if is_bad(query) { bad_text(r) } else { unknown(query.owner) }) }
     match method {
-        "get" => .Some(text)
-        "get_all" => .Some(Value { what: .Items([text]), owner: query.owner })
-        "entries" => .Some(Value { what: .Items([case_value("Param", [("key", text.clone()), ("value", text)])]), owner: query.owner })
-        // What is encoded has no `/`, and no name of a site.
-        "to_str" | "contains" | "is_empty" | "len" => .Some(unknown(.Ours))
+        "get" => .Some(one)
+        // Of those that are there, nobody knows how many.
+        "get_all" => .Some(if is_missing(one, mut r) { Value { what: .Items([]) } } else { unknown(query.owner) })
+        // A run has one bad text. Beside a bad value, the name is one that the code asks for, and the other way round.
+        "entries" => {
+            if is_missing(one, mut r) { return .Some(Value { what: .Items([]) }) }
+            let other = unknown(.Theirs)
+            one.place = ""
+            let (key, value) = if choose(mut r) { (other, one) } else { (one, other) }
+            .Some(Value { what: .Items([case_value("Param", [("key", key), ("value", value)])]), owner: query.owner })
+        }
+        // What is encoded has no `/`, and no name of a site. `--evil=1` stays as it is.
+        "to_str" => .Some(if !is_bad(query) { unknown(query.owner) } else if r.quest.text.is_empty() { bad_text(r) } else {
+            let params = std.url.QueryParams.parse(r.quest.text) catch { std.Malformed => return .Some(unknown(.Ours)) }
+            text_value(params.to_str(), .Bad)
+        })
+        "contains" | "is_empty" | "len" => .Some(unknown(.Ours))
         _ => .None
     }
 }

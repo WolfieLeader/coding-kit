@@ -185,3 +185,21 @@ pub fn rc11(dir: str) -> std.sys.RawCommand {
 pub fn ok_rc10(req: http.Request) -> std.sys.RawCommand {
     std.sys.RawCommand.new([raw("git"), raw("fetch"), raw("--"), raw(req.param(0) ?? "")])
 }
+
+// ---- std.url.QueryParams, since Blood 0.0.29. A `-` and a `=` stay as they are in an encoded query.
+pub fn qs10(req: http.Request) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError, std.Malformed } {
+    let params = std.url.QueryParams.parse(std.bytes.to_str(req.query()) ?? "")?
+    let cmd = std.sys.command("report")
+    cmd.args = ["build", params.to_str()] // want program-option
+    std.sys.Process.run_status(cmd)?
+}
+pub fn ok_qs10(req: http.Request) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError, std.Malformed } {
+    let params = std.url.QueryParams.parse(std.bytes.to_str(req.query()) ?? "")?
+    let cmd = std.sys.command("curl")
+    cmd.args = ["--fail", "https://api.example.com/search?${params.to_str()}"]
+    std.sys.Process.run_status(cmd)?
+}
+pub fn ok_qs11(req: http.Request) -> std.sys.Output needs { std.sys.Process, std.sys.Env } fails { std.sys.IoError, std.Malformed } {
+    let params = std.url.QueryParams.parse(std.bytes.to_str(req.query()) ?? "")?
+    std.sys.Process.run_status(std.sys.shell_command("curl 'https://api.example.com/search?${params.to_str()}'"))?
+}
