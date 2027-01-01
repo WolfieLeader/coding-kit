@@ -19,7 +19,8 @@
 //                              stages are the last, each --target, and the build.target of each
 //                              Compose service that builds the Dockerfile, whose own user is not
 //                              root either.
-//   utc-timezone               No deployed stage sets ENV TZ to a timezone other than UTC.
+//   utc-timezone               No deployed stage sets ENV TZ to a timezone other than UTC, or lets
+//                              the build choose one.
 //   dockerignore               Every build reads an ignore file that excludes .git and .env:
 //                              <Dockerfile>.dockerignore beside the Dockerfile, or a .dockerignore
 //                              in its folder or one above up to the current folder (for a Compose
@@ -617,9 +618,10 @@ function deployedFindings(df: Dockerfile, targets: readonly string[]): Finding[]
       cmd.kind === "env" ? cmd.pairs.findLast(([key]) => expand(key, vars(), df.escape) === "TZ")?.[1] : undefined,
     );
     const zone = tz && expand(tz.found, tz.vars, df.escape).trim();
-    // An empty TZ is UTC. That of a build argument with no default is not known.
-    if (tz && zone && !UTC_ZONES.has(zone.replace(/^:/, "").toUpperCase())) {
-      out.push(finding(df.file, tz.line, "utc-timezone", `${what} sets ENV TZ=${zone}`));
+    // An empty TZ is UTC. That of a build argument with no default is what each build says.
+    const isGiven = zone === "" && tz?.found.includes("$");
+    if (tz && (isGiven || (zone && !UTC_ZONES.has(zone.replace(/^:/, "").toUpperCase())))) {
+      out.push(finding(df.file, tz.line, "utc-timezone", `${what} sets ENV TZ=${isGiven ? tz.found : zone}`));
     }
   }
   return out;
@@ -638,9 +640,9 @@ function secretFindings(df: Dockerfile): Finding[] {
     vars: ReadonlyMap<string, string>,
   ): void => {
     const key = expand(raw, vars, df.escape);
-    // The value of an ARG with no default comes from outside, and so does an ENV's that holds a variable.
+    // What an ENV says is its value. An ARG only says its default: a build can give it a real token.
     const literal = value?.replace(/^(["'])(.*)\1$/, "$2") ?? "?";
-    const isHarmless = /^(?:true|false)$/i.test(literal) || (kind === "ENV" && literal === "");
+    const isHarmless = kind === "ENV" && /^(?:true|false|)$/i.test(literal);
     if (isSecretKey(key) && !isHarmless) {
       out.push(finding(df.file, line, "secret-arg-env", `${kind} ${key}`));
     }

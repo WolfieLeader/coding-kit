@@ -36,7 +36,7 @@ node scripts/check-docker.ts --vulnerabilities <image> <osv.json
 | Stack | Dockerfile | `.dockerignore` | Runtime base |
 | --- | --- | --- | --- |
 | Go service | [templates/go.Dockerfile](templates/go.Dockerfile) | [templates/go.Dockerfile.dockerignore](templates/go.Dockerfile.dockerignore) | `gcr.io/distroless/static-debian13:nonroot` (`CGO_ENABLED=0`) |
-| Rust service | [templates/rust.Dockerfile](templates/rust.Dockerfile) | [templates/rust.Dockerfile.dockerignore](templates/rust.Dockerfile.dockerignore) | `gcr.io/distroless/cc-debian13:nonroot` (`cargo build --release --locked`) |
+| Rust service | [templates/rust.Dockerfile](templates/rust.Dockerfile) | [templates/rust.Dockerfile.dockerignore](templates/rust.Dockerfile.dockerignore) | `gcr.io/distroless/cc-debian13:nonroot` (`cargo build --release --locked`; give the target cache an `id` per service) |
 | Node.js + pnpm service | [templates/node.Dockerfile](templates/node.Dockerfile) | [templates/node.Dockerfile.dockerignore](templates/node.Dockerfile.dockerignore) | `gcr.io/distroless/nodejs26-debian13:nonroot` |
 | Bun service compiled by `bun compile` | [templates/bun.Dockerfile](templates/bun.Dockerfile) | [templates/bun.Dockerfile.dockerignore](templates/bun.Dockerfile.dockerignore) | `gcr.io/distroless/cc-debian13:nonroot` (`libgcc_s` for native add-ons) |
 | Python service with uv | [templates/python.Dockerfile](templates/python.Dockerfile) | [templates/python.Dockerfile.dockerignore](templates/python.Dockerfile.dockerignore) | `gcr.io/distroless/cc-debian13:nonroot` (the Python that uv installs needs glibc) |
@@ -61,7 +61,7 @@ The kit's own checks. [RULES.md](RULES.md) shows bad and good code for each, and
 | --- | --- |
 | [`pinned-image`](RULES.md#pinned-image) | a `FROM`, `COPY --from`, `RUN --mount=from=`, or `# syntax=` image without both a tag and a `@sha256:` digest |
 | [`final-user`](RULES.md#final-user) | a deployed stage that ends with no `USER` or with a non-numeric / root (`0`) user, or a Compose service that builds one and sets a root `user:` over it |
-| [`utc-timezone`](RULES.md#utc-timezone) | a deployed stage that sets `ENV TZ` to a timezone other than UTC |
+| [`utc-timezone`](RULES.md#utc-timezone) | a deployed stage that sets `ENV TZ` to a timezone other than UTC, or to an `ARG` with no default |
 | [`dockerignore`](RULES.md#dockerignore) | a build with no `.dockerignore` or `<Dockerfile>.dockerignore`, or one that does not exclude `.git` and `.env` |
 | [`inline-suppression`](RULES.md#inline-suppression) | a `# check=` comment or a `# hadolint` pragma (`ignore=` or `shell=`, also after `global` or `stage`) outside heredoc bodies |
 | [`secret-arg-env`](RULES.md#secret-arg-env) | an `ARG` or `ENV` with a secret-like name (pass secrets via `RUN --mount=type=secret`) |

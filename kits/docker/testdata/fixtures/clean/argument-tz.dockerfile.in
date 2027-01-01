@@ -1,0 +1,6 @@
+# clean: utc-timezone
+# A build argument whose default is UTC.
+FROM registry.example.com/base:1.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+ARG TZ=UTC
+ENV TZ=$TZ
+USER 65532:65532

@@ -140,7 +140,7 @@ ENTRYPOINT ["/server"]
 
 **Severity:** 🔴 Critical
 
-`ARG` and `ENV` values are persisted in image metadata and build history, where anyone who can inspect or pull the image can read them. The check goes by the name, and needs no Docker daemon. An `ENV` set to nothing, and a `true` or `false`, hold no secret and pass.
+`ARG` and `ENV` values are persisted in image metadata and build history, where anyone who can inspect or pull the image can read them. The check goes by the name, and needs no Docker daemon. An `ENV` set to nothing, `true` or `false` holds no secret and passes. An `ARG` with such a default is reported, because `--build-arg NPM_TOKEN=…` still puts a real token there.
 
 ❌ Passes a secret through `ARG` or `ENV`:
 
@@ -397,7 +397,7 @@ services:
 
 **Severity:** 🟡 Medium
 
-Another time zone skips an hour and repeats one each year, so logs go out of order and a daily job runs twice.
+Another time zone skips an hour and repeats one each year, so logs go out of order and a daily job runs twice. `ARG TZ` with `ENV TZ=$TZ` is reported too, because then each build chooses the zone. With `ARG TZ=UTC` it passes.
 
 ❌ The container lives in New York:
 

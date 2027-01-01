@@ -176,9 +176,9 @@ func TestCheckDockerReport(t *testing.T) {
 			},
 		},
 		{
-			"secret arg/env: an empty default and a switch hold no secret, and a value from outside can",
+			"secret arg/env: an ENV that is empty or a switch holds no secret, and what a build gives an ARG can",
 			map[string]string{
-				"Dockerfile":    "FROM scratch\nARG DB_PASSWORD= API_TOKEN=\"\" USE_AUTH=true\nENV ADMIN_PASSWORD='' METRICS_AUTH=\"\" USE_AUTH_PLUGIN=True\nENV DB_PASSWORD=$DB_PASSWORD\nUSER 65532\n",
+				"Dockerfile":    "FROM scratch\nARG DB_PASSWORD= API_TOKEN=\"\" NPM_TOKEN=false\nENV ADMIN_PASSWORD='' METRICS_AUTH=\"\" USE_AUTH_PLUGIN=True\nENV DB_PASSWORD=$DB_PASSWORD\nUSER 65532\n",
 				".dockerignore": "*\n",
 			},
 			nil,
@@ -186,6 +186,7 @@ func TestCheckDockerReport(t *testing.T) {
 			[]string{
 				"Dockerfile:2: secret-arg-env: ARG API_TOKEN" + secretMsg,
 				"Dockerfile:2: secret-arg-env: ARG DB_PASSWORD" + secretMsg,
+				"Dockerfile:2: secret-arg-env: ARG NPM_TOKEN" + secretMsg,
 				"Dockerfile:4: secret-arg-env: ENV DB_PASSWORD" + secretMsg,
 			},
 		},
