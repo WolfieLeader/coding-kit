@@ -1,6 +1,23 @@
 # Blood (`blood-lang.org` / `anomalyco/blood`)
 
-Facts gathered on 2026-12-18 from `https://blood-lang.org/`, `https://github.com/anomalyco/blood`, and the public Blood-authored repositories `anomalyco/thorn`, `anomalyco/casket`, and `anomalyco/bpack`. The compiler came out on 2026-12-22, and the `0.0.19` section is about it. The `thorn` section was read again on 2026-12-26. Compiler releases `0.0.24` to `0.0.28` and tracked issue statuses were read on 2026-12-30. What other programs were rewritten in Blood is in [blood-ports.md](blood-ports.md).
+Facts gathered on 2026-12-18 from `https://blood-lang.org/`, `https://github.com/anomalyco/blood`, and the public Blood-authored repositories `anomalyco/thorn`, `anomalyco/casket`, and `anomalyco/bpack`. The compiler came out on 2026-12-22, and the `0.0.19` section is about it. The `thorn` section was read again on 2026-12-26. Compiler releases `0.0.24` to `0.0.28` were read on 2026-12-30, and `0.0.29`, `0.0.30` and tracked issue statuses on 2027-01-01. What other programs were rewritten in Blood is in [blood-ports.md](blood-ports.md).
+
+## Compiler releases 0.0.29 and 0.0.30 (2027-01-01)
+
+Sources: `anomalyco/blood` tags [`v0.0.29`](https://github.com/anomalyco/blood/tree/e81cbcb1b714fe58b5f7105029795fb684385674) (2026-12-31, 20:45 UTC) and [`v0.0.30`](https://github.com/anomalyco/blood/tree/c28f09053cb2fdabfd3bd6ee6aa8222ad3614309) (2027-01-01, 02:42 UTC), their release notes, `UPGRADE.md`, `api-diff.txt` and `SHA256SUMS.txt`. The macOS arm64 build of `0.0.30` was run. The repository had `34,576` stars.
+
+- **Size of the change:** `0.0.29` lists 193 removed, 182 changed and 545 added signatures, and `0.0.30` lists none. `0.0.29` ships 365 migration rules for `blood rewrite`, 103 that rename and 262 that only tell. The `0.0.30` Unix archives are 130.7 to 136.2 MB and the Windows `.zip` is 117.2 MB. Both releases still say "early pre-alpha", with unaudited cryptography and TLS.
+- **Oldest pin (`0.0.30`):** a project whose `toolchain` is older than `0.0.30` is refused with exit code 2. `BLOOD_TOOLCHAIN=local` runs one command anyway ([`UPGRADE.md`](https://github.com/anomalyco/blood/releases/download/v0.0.30/UPGRADE.md)).
+- **Clang (`0.0.30`):** Linux arm64 and macOS arm64 need Clang 18, or Apple Clang 17. Linux x86-64 and Windows stay at Clang 16. Debian 12 has no `clang-18`, so the notes name `clang-19` ([release notes](https://github.com/anomalyco/blood/releases/tag/v0.0.30)).
+- **Ownership (`0.0.30`):** a borrowed local can't get a new value while a borrow of a slot in it is in use. A function can't return or store a `view buf<T>` of a borrowed local.
+- **`@sealed` (`0.0.29`):** closes a trait, a service or a struct. Other packages can't implement it, provide a layer for it, or build and take apart its values ([release notes](https://github.com/anomalyco/blood/blob/c28f09053cb2fdabfd3bd6ee6aa8222ad3614309/releases/v0.0.29.md#L10-L12)).
+- **`std.Log.Sim` (`0.0.29`):** keeps log lines and spans in memory, so that a test can read them ([release notes](https://github.com/anomalyco/blood/blob/c28f09053cb2fdabfd3bd6ee6aa8222ad3614309/releases/v0.0.29.md#L35-L37)).
+- **RSA and ECDSA (`0.0.29`):** `crypto.Crypto` and `crypto.awslc` got nine operations for RSA, P-256 and P-384. `crypto.Unaudited` answers `Error.Unsupported` for them ([release notes](https://github.com/anomalyco/blood/blob/c28f09053cb2fdabfd3bd6ee6aa8222ad3614309/releases/v0.0.29.md#L62-L64)).
+- **`std.url.QueryParams` (`0.0.29`):** reads a query string by name, with `get`, `get_all` and `entries` ([`std/url/query_params.blood`](https://github.com/anomalyco/blood/blob/c28f09053cb2fdabfd3bd6ee6aa8222ad3614309/std/url/query_params.blood)).
+- **`jwt` (`0.0.29`):** `Validation.audience` is an `AudiencePolicy`, `.Absent` unless the program sets it. `require_aud` is gone ([`pkg/jwt/types.blood`](https://github.com/anomalyco/blood/blob/c28f09053cb2fdabfd3bd6ee6aa8222ad3614309/pkg/jwt/types.blood#L513-L526)).
+- **Brackets in `sql` (`0.0.29`):** `and_all`, `or_all`, `where_all` and `where_any` put brackets around the whole group, so a test that compares the exact SQL changes ([`UPGRADE.md`](https://github.com/anomalyco/blood/releases/download/v0.0.29/UPGRADE.md)).
+- **`blood lint` (`0.0.29`):** the table has 85 ordinals, 79 of them active: 25 warnings and 60 advice. Of the 15 new rules, 11 need `{"lexicon": true}` and 3 need `{"blood_repo": true}`. `omitted_default_field` needs neither. `0.0.30` changed none ([`compiler/lint/types.blood`](https://github.com/anomalyco/blood/blob/c28f09053cb2fdabfd3bd6ee6aa8222ad3614309/compiler/lint/types.blood#L111)).
+- **Issues:** [#717](https://github.com/anomalyco/blood/issues/717), [#917](https://github.com/anomalyco/blood/issues/917) and [#1482](https://github.com/anomalyco/blood/issues/1482) are still open. The programs of the first two still give the wrong result on `0.0.30`.
 
 ## Compiler releases 0.0.27 and 0.0.28 (2026-12-30)
 

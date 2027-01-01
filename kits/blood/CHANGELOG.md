@@ -2,6 +2,24 @@
 
 All notable changes to the Blood kit (the Blood package `coding_kit` in `kits/blood`) are documented in this file. A tag `kits/blood/vX.Y.Z` releases the `## X.Y.Z` section.
 
+## 0.6.1
+
+**For Blood `0.0.30`.** Move the compiler first, and then the kit:
+
+- **The pin and the packages:** `blood toolchain use 0.0.30` and `blood pkg update`. Blood `0.0.30` stops with exit code 2 in a project that pins an older version.
+- **The kit:** add it again with `--tag kits/blood/v0.6.1`. The `Grant` and the `--caps` stay as they were in 0.6.0.
+- **Two files to copy again:** `scripts/install-blood.sh` and `blood-lint.json`. Blood `0.0.28` refuses the new `blood-lint.json`, since it doesn't know the new rules.
+- **Clang:** 18 or later on Linux arm64, and Apple Clang 17 or later on a Mac. Linux x86-64 stays at 16.
+
+A project that passed 0.6.0 can get new reports.
+
+### Changed
+- **15 new lint rules are decided.** `omitted_default_field` is on: it reports a struct pattern that leaves out a field with a default, which `..` says on purpose. The other 14 are about Blood's own source, and off.
+- **All 36 checks stay.** Each was tried again, and `blood check` and `blood lint` of `0.0.30` still accept every mistake that they report.
+
+### Fixed
+- **The checks follow a value through `std.url.QueryParams`,** which is new since Blood `0.0.29`. A file name from `params.get("name")`, `get_all` or `entries` passed `file-path`. What `to_str()` gives back is encoded, and passes.
+
 ## 0.6.0
 
 **Needs Blood `0.0.28`.** Blood `0.0.27` changed the manifest, so two lines of yours change too:
