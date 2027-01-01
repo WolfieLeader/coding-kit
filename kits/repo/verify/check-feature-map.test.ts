@@ -58,8 +58,55 @@ describe("auditFeatureMap", () => {
     ["with a type", 'featureFlag<boolean>("x1")'],
     ["on a line of its own", 'featureFlag(\n  "x1",\n  false,\n)'],
     ["with an optional call", 'config?.get("y"); experiment("x1")'],
+    ["with a type in a type", 'experiment<Record<string, string[]>>("x1")'],
+    ["with a type of its own", 'experiment<{ on: "a" | "b" }>("x1")'],
+    ["with a type in Rust", 'experiment::<Option<u32>>("x1")'],
+    ["with a cast", 'isFeatureEnabled("x1" as Flag)'],
+    ["with two casts", 'isFeatureEnabled("x1" as unknown as Flag, user)'],
+    ["with a check of its type", 'isFeatureEnabled("x1" satisfies Flag)'],
   ])("reads a name %s", (_name, code) => {
     expect(inFile(code)).toContain("undeclared flag x1");
+  });
+
+  it.each(['config.get::<u32>("x1")', 'config.get<Record<string, string[]>>("x1")', 'config.get("x1" as Key)'])(
+    "reads the config key of %s",
+    (code) => {
+      expect(inFile(code)).toStrictEqual(["undeclared config key x1"]);
+    },
+  );
+
+  it.each([
+    ["a constant", 'const mode = "x1";\nexperiment(mode);'],
+    ["a constant that is exported and typed", 'export const mode: Flag = "x1";\nexperiment(mode);'],
+    ["a constant with a cast at the call", 'const MODE = "x1";\nexperiment(MODE as Flag);'],
+    ["a constant of Rust", 'pub(crate) const MODE: &str = "x1";\nfn on() { experiment(MODE) }'],
+    ["a constant in a list of Go", 'const (\n\tNewCart = "x1"\n)\nfunc on() { experiment(NewCart) }'],
+    ["a constant of Python", 'MODE = "x1"\nexperiment(MODE)'],
+    [
+      "a constant of a class",
+      'class A {\n  private static final String MODE = "x1";\n  boolean on = experiment(MODE);\n}',
+    ],
+    ["a name in an object", 'const FLAGS = { old: "x0", newCart: "x1" } as const;\nexperiment(FLAGS.newCart);'],
+    [
+      "a name in a longer object",
+      'export const FLAGS: Flags = {\n  newCart: "x1",\n};\nexperiment(FLAGS.newCart, user);',
+    ],
+    ["a name in an enum", 'enum Flag {\n  NewCart = "x1",\n}\nexperiment(Flag.NewCart);'],
+  ])("follows %s in the same file, also to a name that nobody listed", (_name, code) => {
+    expect(inFile(code)).toStrictEqual(["undeclared flag x1"]);
+    expect(inFile(code, { declaredFlags: ["x1"] })).toStrictEqual([]);
+  });
+
+  it("stays fast on a long line", () => {
+    const start = performance.now();
+    expect(inFile(`experiment(Ab.c);\n${"const Ab ".repeat(30_000)}`)).toStrictEqual([]);
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
+
+  it("says where the call is, and not the constant", () => {
+    expect(audit({ files: { "src/a.ts": 'const MODE = "x1";\n\nexperiment(MODE);' } })).toStrictEqual([
+      { kind: "flag", problem: "undeclared", name: "x1", file: "src/a.ts", line: 3 },
+    ]);
   });
 
   it.each([
@@ -69,6 +116,17 @@ describe("auditFeatureMap", () => {
     ["a function that ends the same", 'runExperiment("x"); myconfig.get("x")'],
     ["a comment", '// experiment("x")\n/* experiment("x")\n * experiment("x")\n */\n  # experiment("x")'],
     ["a method of something else", 'request.headers.get("x"); map.get("y")'],
+    [
+      "a parameter, beside a field with its name",
+      'const user = { name: "Bob" };\nconst on = (name: Flag) => experiment(name);',
+    ],
+    [
+      "a parameter, beside a local constant with its name",
+      'function a() {\n  const name = "Bob";\n}\nfunction b(name: Flag) {\n  return experiment(name);\n}',
+    ],
+    ["a list from elsewhere, beside one with the same key", 'enum State {\n  On = "on",\n}\nexperiment(Flag.On);'],
+    ["a constant that is put together", ["const MODE = `x-$", "{id}`;\nexperiment(MODE);"].join("")],
+    ["a comparison", 'if (experiment < 3 && depth > 2) go("x1");'],
   ])("says nothing about %s", (_name, code) => {
     expect(inFile(code)).toStrictEqual([]);
   });
@@ -81,10 +139,27 @@ describe("auditFeatureMap", () => {
     expect(inFile('/* istanbul ignore next */ experiment("x1");')).toStrictEqual(["undeclared flag x1"]);
   });
 
-  it("leaves out the tests at the end of a Rust file", () => {
-    const code = 'fn on() { experiment("a") }\n\n#[cfg(test)]\nmod tests {\n    fn t() { experiment("b") }\n}\n';
-    const inRust = audit({ files: { "src/lib.rs": code } }).map(({ name }) => name);
-    expect(inRust).toStrictEqual(["a"]);
+  const RUST_TESTS = 'mod tests {\n    fn t() {\n        experiment("b")\n    }\n}\n';
+  it.each([
+    ["at the end", `#[cfg(test)]\n${RUST_TESTS}`, []],
+    ["with another attribute", `#[cfg(test)]\n#[allow(clippy::unwrap_used)]\npub(crate) ${RUST_TESTS}`, []],
+    ["in a file of their own", '#[cfg(test)]\nmod tests;\n\nfn c() { experiment("c") }\n', [["c", 6]]],
+    ["with code after them", `#[cfg(test)]\n${RUST_TESTS}\npub fn c() { experiment("c") }\n`, [["c", 10]]],
+    [
+      "with a text that looks like their end",
+      '#[cfg(test)]\nmod tests {\n    const A: &str = r#"\n{\n}\n"#;\n    fn t() { experiment("b") }\n}\n',
+      [],
+    ],
+    ["that are empty", '#[cfg(test)]\nmod tests {}\nfn c() {\n    experiment("c")\n}\n', [["c", 6]]],
+  ])("leaves out the tests of a Rust file %s, and nothing else", (_name, tests, after) => {
+    const code = `fn on() { experiment("a") }\n\n${tests}`;
+    const found = auditFeatureMap({
+      declaredFlags: [],
+      declaredConfigKeys: [],
+      files: new Map([["src/lib.rs", code]]),
+    });
+    const places = found.map((finding) => [finding.name, "line" in finding ? finding.line : 0]);
+    expect(places).toStrictEqual([["a", 1], ...after]);
   });
 
   it("doesn't count a comment as a use", () => {
@@ -154,6 +229,7 @@ describe("the command", () => {
       "src/a.ts": 'config.get("depth");\nexperiment("hidden");',
       "src/a.test.ts": 'experiment("new-cart");',
       "tests/b.py": 'experiment("new-cart")',
+      "src/cart/tests.rs": 'fn t() { experiment("new-cart") }',
       "README.md": 'experiment("new-cart")',
     });
     expect(status).toBe(1);
@@ -176,6 +252,11 @@ describe("the command", () => {
     ["has a name that says nothing", JSON.stringify({ flags: { a: " " } })],
     ["has a list in place of names with text", JSON.stringify({ flags: ["a"] })],
     ["names no function", JSON.stringify({ ...MANIFEST, flagCallers: [""] })],
+    ["has nothing in place of its flags", JSON.stringify({ ...MANIFEST, flags: null })],
+    ["has nothing in place of its settings", JSON.stringify({ ...MANIFEST, config: null })],
+    ["names no function for its flags", JSON.stringify({ ...MANIFEST, flagCallers: [] })],
+    ["names no function for its settings", JSON.stringify({ ...MANIFEST, configCallers: [] })],
+    ["has functions for flags, and no flags", JSON.stringify({ config: MANIFEST.config, flagCallers: ["flagOn"] })],
   ])("exits with 2 when the list %s", (_name, manifest) => {
     const { status, stderr } = run({
       "src/a.ts": CODE,
