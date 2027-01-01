@@ -2,7 +2,7 @@
 
 **Profiles:** `service`, `mobile`, `native-module`, `library`, `cli`
 
-A tiny compressed payload can expand to gigabytes (zip/gzip bomb), and an unbounded HTTP body read can exhaust heap memory. Enforce an explicit byte limit before reading. The limit must apply to the stream that is read: `names.take(3)` or a page limit nearby bounds nothing. A comparison must prove an upper bound where the read runs: `if (length > MAX_BYTES) return` does, but `if (length < MAX_BYTES) return` and `if (strict && length > MAX_BYTES) return` don't.
+A tiny compressed payload can expand to gigabytes (zip/gzip bomb), and an unbounded HTTP body read can exhaust heap memory. Enforce an explicit byte limit before reading. An `inputStream` passes only when its declaration shows a child process, a resource of the classpath or an upload, which the framework limits (`file: MultipartFile`). The limit must apply to the stream that is read: `names.take(3)` or a page limit nearby bounds nothing. A comparison must prove an upper bound where the read runs: `if (length > MAX_BYTES) return` does, but `if (length < MAX_BYTES) return` and `if (strict && length > MAX_BYTES) return` don't.
 
 ❌ Unbounded `GZIPInputStream.readBytes()`:
 

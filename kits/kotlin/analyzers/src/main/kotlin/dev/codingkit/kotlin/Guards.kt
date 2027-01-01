@@ -140,10 +140,18 @@ private val START_CHANGERS = setOf(
     "slice", "subSequence", "split",
 )
 
-/** What a redirect target still needs. A value with both stays on this site. */
-private enum class Fact { LEADING_SLASH, NO_OTHER_HOST }
+/** What a redirect target still needs. A browser reads `/\evil.example` as `//evil.example`, so a value needs all three to stay on this site. */
+private enum class Fact { LEADING_SLASH, NO_DOUBLE_SLASH, NO_BACKSLASH }
 
 private val SAFE = Fact.entries.toSet()
+private val BACKSLASHES = setOf("'\\\\'", "\"\\\\\"")
+
+/** A start that fixes the site, whatever follows: `/app/` and `https://app.example.com/`, but not `https://app.example.com`. */
+private val FIXED_SITE = Regex("""^(?:/[^/\\\s\p{Cntrl}]|https?://[^/\\?#@\s]+/)""")
+private val HOLE_IN_HOST = Regex("""^(?:\w+://[^/]*)?\{""")
+
+/** Spring turns the text of a parameter into each other type: a number, a `UUID`, one of our enums. */
+private val TEXT_TYPE = Regex("""(?:[\w.]+\.)?(?:String|CharSequence|URI|URL|Any)\??|.*<.*""")
 
 /** One place that gives a name its value. */
 private class Definition(
@@ -186,7 +194,8 @@ class InputFlow(
     private fun definitionsByName(): Map<String, List<Definition>> {
         val found = mutableListOf<Pair<String, Definition>>()
         for (param in scope.function?.valueParameters.orEmpty()) {
-            val isRequestValue = param.hasAnnotationNamed("RequestParam", "PathVariable", "RequestHeader", "RequestBody", "CookieValue")
+            val isRequestValue = param.hasAnnotationNamed("RequestBody") ||
+                (param.hasAnnotationNamed("RequestParam", "PathVariable", "RequestHeader", "CookieValue") && param.typeReference?.text?.let(TEXT_TYPE::matches) != false)
             if (annotatedParameters && isRequestValue) found.add(param.name.orEmpty() to Definition(param.textRange.endOffset, null))
         }
         for (prop in scope.properties) {
@@ -319,18 +328,26 @@ class InputFlow(
         // `if (next != null) target = next` checks nothing: only a replacement without input makes the claim useful.
         val clamps = replacing.filter { it.replacement?.left?.text in names && it.replacement?.right?.let(::carriesInput) == false }
         val always = leaving + finalUse?.guards.orEmpty()
-        fun isChecked(guards: List<Guard>, since: Int): Boolean =
+        fun isChecked(guards: List<Guard>, since: Int, known: Set<Fact> = emptySet()): Boolean =
             guards.flatMap { guard -> guard.claim.proves(named) { readClaim(it, Subject(names, guard.alias, since, input)) } }
-                .toSet() == SAFE
+                .toSet() + known == SAFE
         if (isSource(input)) return !isChecked(always + clamps, since = 0)
         val uses = mutableMapOf<List<Guard>, Use>()
         return reaching(input.text, input).any { definition ->
             val guards = always + clamps.filter { it.replacement != null && it.replacement.textRange.startOffset >= definition.end }
             val use = finalUse ?: uses.getOrPut(guards) { Use(guards.filter { it.alias == null }.map { Guard(it.claim) }) }
-            carriesInput(definition, keepsStart) && !isChecked(guards, definition.end) && use.exposed.getOrPut(definition to keepsStart) {
+            val known = if (definition.value?.dropsBackslashes() == true && definition.appendsTo == null) setOf(Fact.NO_BACKSLASH) else emptySet()
+            carriesInput(definition, keepsStart) && !isChecked(guards, definition.end, known) && use.exposed.getOrPut(definition to keepsStart) {
                 definition.value == null || inputsOf(definition.value, keepsStart).any { isExposed(it, use) }
             }
         }
+    }
+
+    /** `next.replace('\\', '/')` */
+    private fun KtExpression.dropsBackslashes(): Boolean {
+        val call = (unwrapParens() as? KtQualifiedExpression)?.selectorExpression as? KtCallExpression ?: return false
+        val args = call.allArgExpressions().map { it.text }
+        return call.calleeName() == "replace" && args.firstOrNull() in BACKSLASHES && args.lastOrNull() !in BACKSLASHES
     }
 
     private fun isOnlyTestedOrCleaned(input: PsiElement, expr: PsiElement, keepsStart: Boolean): Boolean {
@@ -345,6 +362,7 @@ class InputFlow(
             if (parent is KtCallExpression) {
                 if (parent.calleeName() in setOf("takeIf", "takeUnless")) return true
                 if (redirectChecks && parent.calleeName() in setOf("safeRedirect", "isSafeRedirect")) return true
+                if (redirectChecks && fillsBehindHost(parent)) return true
                 val key = parent.valueArguments.firstOrNull()
                 val isLookup = parent.calleeName() in setOf("get", "getValue", "getOrDefault", "getOrElse")
                 if (isLookup && key != null && PsiTreeUtil.isAncestor(key, input, true) && isLookupTable(parent.receiverExpression())) return true
@@ -352,6 +370,14 @@ class InputFlow(
             child = parent
         }
         return false
+    }
+
+    /** `pathSegment(id)`, and `fromUriString(images.url).buildAndExpand(id)` unless we see a hole in the host. */
+    private fun fillsBehindHost(call: KtCallExpression): Boolean = when (call.calleeName()) {
+        "pathSegment", "queryParam" -> true
+        "buildAndExpand" -> call.receiverExpression()?.descendantsAndSelf<KtStringTemplateExpression>().orEmpty()
+            .none { HOLE_IN_HOST.containsMatchIn(it.stringTemplateTextWithHoles().orEmpty()) }
+        else -> false
     }
 
     /** The lambda decides what comes out, and it reads the receiver by a name that is followed on its own. */
@@ -418,24 +444,32 @@ class InputFlow(
         (unwrapParens() as? KtNameReferenceExpression)?.let { reaching(it.getReferencedName(), it).singleOrNull()?.value }
 
     private fun readClaim(claim: Claim, subject: Subject): Set<Fact> = when (claim) {
-        is Claim.IsIn -> SAFE.takeIf { claim.holds && isAllowlist(claim.collection) && subject.isReadBy(claim.value) }
+        is Claim.IsIn -> when {
+            claim.holds -> SAFE.takeIf { isAllowlist(claim.collection) && subject.isReadBy(claim.value) }
+            else -> setOf(Fact.NO_BACKSLASH).takeIf { redirectChecks && claim.value.text in BACKSLASHES && subject.isReadBy(claim.collection) }
+        }
         is Claim.Equals ->
             listOf(claim.left to claim.right, claim.right to claim.left)
                 .firstOrNull { (operand, fixed) -> claim.holds && fixed.isFixedValue() && isWhole(operand) && subject.isReadBy(operand) }
                 // No input at all is as safe as an allowed one, but no host still leaves the path.
-                ?.let { (operand, fixed) -> if (fixed.text == "null" && isHost(operand)) setOf(Fact.NO_OTHER_HOST) else SAFE }
+                ?.let { (operand, fixed) -> if (fixed.text == "null" && isHost(operand)) SAFE - Fact.LEADING_SLASH else SAFE }
         is Claim.Tests -> readCall(claim, subject).takeIf { redirectChecks }
         else -> null
     }.orEmpty()
 
     private fun readCall(claim: Claim.Tests, subject: Subject): Set<Fact>? {
         val call = claim.expr.let { (it as? KtQualifiedExpression)?.selectorExpression ?: it } as? KtCallExpression ?: return null
-        val prefix = call.allArgExpressions().firstOrNull()?.stringLiteralValue()
+        val argument = call.allArgExpressions().firstOrNull()
+        val prefix = argument?.stringLiteralValue()
         val isAboutReceiver = call.calleeName() == "startsWith" && call.receiverExpression()?.let { subject.isReadBy(it) } == true
         return when {
             call.calleeName() == "isSafeRedirect" && claim.holds && subject.isReadBy(call) -> SAFE
             isAboutReceiver && prefix == "/" && claim.holds -> setOf(Fact.LEADING_SLASH)
-            isAboutReceiver && prefix == "//" && !claim.holds -> setOf(Fact.NO_OTHER_HOST)
+            isAboutReceiver && prefix != null && FIXED_SITE.containsMatchIn(prefix) && claim.holds -> SAFE
+            isAboutReceiver && prefix == "//" && !claim.holds -> setOf(Fact.NO_DOUBLE_SLASH)
+            isAboutReceiver && prefix == "/\\" && !claim.holds -> setOf(Fact.NO_BACKSLASH)
+            call.calleeName() == "contains" && argument?.text in BACKSLASHES && !claim.holds ->
+                setOf(Fact.NO_BACKSLASH).takeIf { call.receiverExpression()?.let { subject.isReadBy(it) } == true }
             else -> null
         }
     }

@@ -2,7 +2,9 @@ package dev.codingkit.kotlin
 
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
+import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtBinaryExpression
+import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
@@ -12,6 +14,7 @@ import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtObjectDeclaration
 import org.jetbrains.kotlin.psi.KtProperty
+import org.jetbrains.kotlin.psi.KtQualifiedExpression
 import org.jetbrains.kotlin.psi.KtTypeReference
 
 object MobileNativeRules {
@@ -52,6 +55,12 @@ object MobileNativeRules {
     private val ENCRYPTION_CALL_NAMES = setOf("encrypt", "Aead", "KeyStore", "AndroidKeyStore", "CryptoObject", "MasterKey")
     private val BUNDLE_RECEIVER_NAMES = setOf("bundle", "args", "arguments", "extras", "outstate", "savedinstancestate", "state")
 
+    /** The address that a push service sends to. It lets nobody in, and the app reads it again at each start. */
+    private val PUSH_TOKEN = Regex("""(?:.* )?(?:push|fcm|gcm)(?: device| notification| registration)? token""")
+
+    private fun isStoredSecret(vararg names: String): Boolean =
+        names.any { Names.isSecret(it) && !PUSH_TOKEN.matches(Names.words(it).joinToString(" ")) }
+
     private fun checkMobileInsecureStorage(source: KotlinSource): List<Report> {
         if (source.isTest) return emptyList()
         val topVals = source.ktFile.topLevelValInitializers()
@@ -86,9 +95,7 @@ object MobileNativeRules {
                 val valName = (valExpr as? KtNameReferenceExpression)?.getReferencedName()
                     ?: ((valExpr as? KtDotQualifiedExpression)?.selectorExpression as? KtNameReferenceExpression)?.getReferencedName()
                     ?: ""
-                val secretKey = Names.isSecret(resolvedKey) || Names.isSecret(keyRef)
-                val secretVal = Names.isSecret(valName)
-                if (secretKey || secretVal) {
+                if (isStoredSecret(resolvedKey, keyRef, valName)) {
                     reports.add(
                         source.reportAt(
                             call,
@@ -101,7 +108,7 @@ object MobileNativeRules {
             if (callee in setOf("stringPreferencesKey", "byteArrayPreferencesKey")) {
                 val keyLit = call.allArgExpressions().firstOrNull()?.stringLiteralValue(locals).orEmpty()
                 val propName = (call.parent as? KtProperty)?.name.orEmpty()
-                if ((Names.isSecret(keyLit) || Names.isSecret(propName)) && !fileHasRealEncryption) {
+                if (isStoredSecret(keyLit, propName) && !fileHasRealEncryption) {
                     reports.add(
                         source.reportAt(
                             call,
@@ -120,7 +127,7 @@ object MobileNativeRules {
                 val resolvedKey = keyExpr?.stringLiteralValue(locals).orEmpty()
                 val keyRef = (keyExpr?.unwrapParens() as? KtNameReferenceExpression)?.getReferencedName().orEmpty()
                 val valRef = (valExpr as? KtNameReferenceExpression)?.getReferencedName().orEmpty()
-                if (Names.isSecret(resolvedKey) || Names.isSecret(keyRef) || Names.isSecret(valRef)) {
+                if (isStoredSecret(resolvedKey, keyRef, valRef)) {
                     reports.add(
                         source.reportAt(
                             call,
@@ -144,7 +151,7 @@ object MobileNativeRules {
             val resolvedKey = idxExpr?.stringLiteralValue(locals).orEmpty()
             val keyRef = (idxExpr?.unwrapParens() as? KtNameReferenceExpression)?.getReferencedName().orEmpty()
             val valRef = (rightExpr as? KtNameReferenceExpression)?.getReferencedName().orEmpty()
-            if (Names.isSecret(resolvedKey) || Names.isSecret(keyRef) || Names.isSecret(valRef)) {
+            if (isStoredSecret(resolvedKey, keyRef, valRef)) {
                 reports.add(
                     source.reportAt(
                         bin,
@@ -203,6 +210,14 @@ object MobileNativeRules {
         "BroadcastReceiver", "Dialog", "Layout", "View",
     )
 
+    /** Android calls these on a thread of their own, and the rest of such a service (`onCreate`) on the main one. */
+    private val BACKGROUND_CALLBACKS = mapOf(
+        "FirebaseMessagingService" to setOf("onMessageReceived", "onNewToken", "onDeletedMessages"),
+        "IntentService" to setOf("onHandleIntent"),
+        "JobIntentService" to setOf("onHandleWork"),
+        "WearableListenerService" to setOf("onMessageReceived", "onDataChanged", "onCapabilityChanged", "onChannelOpened"),
+    )
+
     private val UI_LISTENER_INTERFACES = setOf(
         "OnClickListener", "OnLongClickListener", "OnTouchListener",
         "OnItemClickListener", "TextWatcher", "LifecycleEventObserver", "DefaultLifecycleObserver",
@@ -219,10 +234,13 @@ object MobileNativeRules {
             if (dispatch == Dispatch.BACKGROUND) continue
             val enclosingFn = call.enclosingFunction()
             val enclosingCls = call.enclosingClassOrObject()
-            val isComposable = enclosingFn?.hasAnnotationNamed("Composable") == true
+            val isComposable = enclosingFn?.hasAnnotationNamed("Composable") == true && !enclosingFn.isPreview()
             val superNames = enclosingCls?.superTypeShortNames().orEmpty()
-            val uiSuper = superNames.firstOrNull { isAndroidUiSupertype(it) }
+            val uiSuper = superNames.firstOrNull { name ->
+                ANDROID_UI_SUFFIXES.any(name::endsWith) && enclosingFn?.name !in BACKGROUND_CALLBACKS[name].orEmpty()
+            }
             val listenerSuper = superNames.firstOrNull { it in UI_LISTENER_INTERFACES }
+                ?.takeIf { enclosingFn?.hasModifier(KtTokens.OVERRIDE_KEYWORD) == true }
             val isMainDispatch = dispatch == Dispatch.MAIN
             if (isComposable || uiSuper != null || listenerSuper != null || isMainDispatch) {
                 val where = when {
@@ -241,9 +259,6 @@ object MobileNativeRules {
         }
         return reports
     }
-
-    private fun isAndroidUiSupertype(name: String): Boolean =
-        ANDROID_UI_SUFFIXES.any { name == it || name.endsWith(it) }
 
     private enum class Dispatch { MAIN, BACKGROUND }
 
@@ -306,6 +321,15 @@ object MobileNativeRules {
         "FileInputStream", "FileOutputStream", "HttpURLConnection", "Socket", "ServerSocket",
     )
 
+    /** `Function("copySync")` beside an `AsyncFunction("copy")`: the caller chose the one that blocks. */
+    private fun hasAsyncTwin(call: KtCallExpression): Boolean {
+        fun nameOf(definition: KtCallExpression) = definition.allArgExpressions().firstOrNull()?.stringLiteralValue().orEmpty()
+        val name = nameOf(call).takeIf { it.endsWith("Sync") }?.removeSuffix("Sync") ?: return false
+        return (call.parent as? KtBlockExpression)?.statements.orEmpty().any { statement ->
+            statement.descendantsAndSelf<KtCallExpression>().firstOrNull { it.calleeName() == "AsyncFunction" }?.let(::nameOf) in setOf(name, name + "Async")
+        }
+    }
+
     private val ASYNC_DISPATCH_CALLS = setOf("launch", "async", "parallel", "thread", "execute", "submit")
 
     private fun checkNativeBridgeSyncBlocking(source: KotlinSource): List<Report> {
@@ -334,7 +358,7 @@ object MobileNativeRules {
             val callee = call.calleeName()
             val isExpoSync = callee == "Function" || callee == "Property" ||
                 (callee == "get" && call.receiverExpression()?.hasCallNamed("Property") == true)
-            if (!isExpoSync) continue
+            if (!isExpoSync || hasAsyncTwin(call)) continue
             val lambda = call.lambdaArguments.firstOrNull()?.getLambdaExpression() ?: continue
             val blocking = findSyncBlockingCall(lambda.bodyExpression ?: lambda, blockingHelpers)
             if (blocking != null) {
@@ -474,6 +498,7 @@ object MobileNativeRules {
             ) {
                 continue
             }
+            if (holdsApplication(source, prop)) continue
             val leakyType = typeRef != null && typeContainsLeakyUiRef(typeRef)
             val leakyInit = init != null && exprAcquiresLeakyUiRef(init)
             if (leakyType || leakyInit) {
@@ -509,6 +534,16 @@ object MobileNativeRules {
             }
         }
         return reports
+    }
+
+    /** `appContext = context.applicationContext`, and nothing else but null. Another file can't set a private property. */
+    private fun holdsApplication(source: KotlinSource, property: KtProperty): Boolean {
+        fun isApplication(value: KtExpression) = (value as? KtQualifiedExpression)?.selectorExpression?.text == "applicationContext"
+        val assigned = source.ktFile.descendants<KtBinaryExpression>()
+            .filter { it.operationReference.text == "=" && it.left?.text?.substringAfterLast('.') == property.name }
+            .mapNotNull { it.right?.unwrapParens() }
+        return property.hasModifier(KtTokens.PRIVATE_KEYWORD) && assigned.any(::isApplication) &&
+            assigned.all { it.text == "null" || isApplication(it) }
     }
 
     private fun typeContainsLeakyUiRef(typeRef: PsiElement): Boolean {

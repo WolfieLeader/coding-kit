@@ -266,6 +266,7 @@ private val TEST_SOURCE_SET_DIRS = setOf(
     "jvmTest",
     "androidUnitTest",
     "androidInstrumentedTest",
+    "screenshotTest",
     "testFixtures",
 )
 

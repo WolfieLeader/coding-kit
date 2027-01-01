@@ -2,6 +2,27 @@
 
 All notable changes to the Kotlin analyzers (`coding-kit-kotlin` in `kits/kotlin/analyzers`) are documented in this file. A tag `kits/kotlin/analyzers/vX.Y.Z` releases the `## X.Y.Z` section.
 
+## Unreleased
+
+The first version that ran on public code: eight repositories with apps, servers, libraries and a CLI. Most reports of 0.6.0 were wrong there, and more than half of the wrong ones are gone. A report goes only where the code at hand proves it wrong, so some stay that a person can rule out by reading on.
+
+### Changed
+- **`select-columns` passes a `@Query` that returns a class,** because Room checks the columns against it, and the `override fun migrate` of a migration. One that returns `Any`, a `Cursor`, an `Array` or a `Map` is still reported. **`write-needs-where`** leaves out the same `migrate`, and nothing for its name.
+- **`test-clock` lets a test wait** when nothing can signal: a slow answer of a fake, a sampler, and a check that the test made before the wait too.
+- **`bounded-read` passes an `inputStream`** whose declaration shows a child process, a resource of the classpath or an upload.
+- **`weak-crypto` passes RSA with OAEP,** which has `ECB` in its name, and recommends it for RSA with another padding.
+- **`android-runblocking-on-main` passes the callbacks** that Firebase and Wear OS call on a background thread, such as `onMessageReceived`.
+- **`safe-logs` passes what stands beside a secret,** such as `jwt.subject` and `card.last4`, and a mask hides only what it wraps.
+- Fewer wrong reports in `error-text`, `fail-open`, `failable-tests`, `mobile-insecure-storage`, `native-bridge-activity-leak`, `native-bridge-sync-blocking`, `plain-http`, `secret-compare` and `telemetry-keys`.
+
+### Fixed
+- **`session-cookie` reported nearly every correct cookie** of Spring and the servlet API, and any whose `secure` comes from a setting. It reads builders, `apply { }`, later assignments and helpers of the same file now, and the sessions of Ktor, which it never saw.
+- **`redirect-target`** reports a check that forgets the backslash (`/\evil.example`), and reads `"redirect:$next"`, `RedirectView` and `ResponseEntity…location()` of Spring.
+- **`own-address`** reads `@RequestHeader("Host")`, and **`shared-cache`** the typed `CacheControl` of Spring and Ktor and a computed `s-maxage`.
+- **`transaction-handle`** reads your own helpers, callbacks with a name, and the pool under another name. Only the handle that opened the transaction counts.
+- **`secret-compare`** reports a lookup in a list of secrets, and **`guessable-token`** reports `letters.random()` and `letters.shuffled()`.
+- **The lists of secret names** match the other kits: `jwt`, `cvv`, `ssn`, `accesstoken`, `refreshtoken` and more were missing.
+
 ## 0.6.0
 
 **The first release.** Its number is the one of the other `coding-kit` packages. Built on `kotlin-compiler-embeddable 2.5.0`.

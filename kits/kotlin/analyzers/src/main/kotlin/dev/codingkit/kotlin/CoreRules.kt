@@ -1,13 +1,20 @@
 package dev.codingkit.kotlin
 
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
+import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
+import org.jetbrains.kotlin.lexer.KtTokens
+import org.jetbrains.kotlin.psi.KtArrayAccessExpression
 import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtCallableDeclaration
 import org.jetbrains.kotlin.psi.KtCatchClause
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtForExpression
+import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtLambdaExpression
+import org.jetbrains.kotlin.psi.KtLoopExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtParameter
@@ -15,10 +22,14 @@ import org.jetbrains.kotlin.psi.KtParenthesizedExpression
 import org.jetbrains.kotlin.psi.KtPrefixExpression
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtPropertyAccessor
+import org.jetbrains.kotlin.psi.KtQualifiedExpression
 import org.jetbrains.kotlin.psi.KtReturnExpression
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
 import org.jetbrains.kotlin.psi.KtTryExpression
 import org.jetbrains.kotlin.psi.KtUnaryExpression
+import org.jetbrains.kotlin.psi.KtValueArgument
+import org.jetbrains.kotlin.psi.KtWhenConditionIsPattern
+import org.jetbrains.kotlin.psi.KtWhenConditionWithExpression
 import org.jetbrains.kotlin.psi.KtWhenExpression
 import org.jetbrains.kotlin.psi.KtWhileExpressionBase
 import java.net.InetAddress
@@ -259,7 +270,8 @@ object CoreRules {
                 val isDecompressRead = name in UNBOUNDED_READ_CALLS &&
                     (recvCallName in DECOMPRESS_TYPES || recvRefName in decompressVars)
                 val isHttpBodyRead = (name == "receiveText" && (recvRefName == "call" || recvMemberName == "call")) ||
-                    (name in setOf("readBytes", "readAllBytes") && (recvMemberName == "inputStream" || recvSelectorCall == "receiveStream"))
+                    (name in setOf("readBytes", "readAllBytes") &&
+                        ((recvMemberName == "inputStream" && !isLimitedSource(source, recvExpr)) || recvSelectorCall == "receiveStream"))
                 if ((isDecompressRead || isHttpBodyRead) && !isBounded(call, locals)) {
                     reports.add(
                         source.reportAt(
@@ -271,6 +283,32 @@ object CoreRules {
             }
         }
         return reports
+    }
+
+    /** What a child process says, a file that we ship, and an upload, for which the framework has a limit. */
+    private val LIMITED_TYPES = Regex(""".*\b(?:Process|ClassPathResource|MultipartFile|FilePart|Part)\b.*""", RegexOption.DOT_MATCHES_ALL)
+    private val LIMITED_MAKERS = arrayOf("ProcessBuilder", "exec", "ClassPathResource")
+    private val HANDS_ON_RECEIVER = setOf("let", "also", "use", "map", "flatMap", "mapNotNull", "associate", "forEach", "onEach")
+
+    /** Whether the code shows that [stream] is the `inputStream` of one of these, by a declared type or by the call that made it. */
+    private fun isLimitedSource(source: KotlinSource, stream: KtExpression): Boolean =
+        comesFromLimited(source, (stream.unwrapParens() as KtDotQualifiedExpression).receiverExpression)
+
+    private fun comesFromLimited(source: KotlinSource, owner: KtExpression): Boolean {
+        val value = owner.unwrapParens()
+        val name = (value as? KtNameReferenceExpression)?.getReferencedName() ?: return value.hasCallNamed(*LIMITED_MAKERS)
+        for (lambda in generateSequence<PsiElement>(value) { it.parent }.filterIsInstance<KtLambdaExpression>()) {
+            val call = PsiTreeUtil.getParentOfType(lambda, KtCallExpression::class.java) ?: continue
+            if (name == (lambda.valueParameters.firstOrNull()?.name ?: "it") && call.calleeName() in HANDS_ON_RECEIVER) {
+                return call.receiverExpression()?.let { comesFromLimited(source, it) } == true
+            }
+        }
+        val declarations = source.ktFile.descendants<KtCallableDeclaration>().filter { it.name == name }
+        // A name of this function hides one of the class.
+        val nearest = declarations.filter { it.enclosingFunction() === value.enclosingFunction() }.ifEmpty { declarations }
+        return nearest.isNotEmpty() && nearest.all { declaration ->
+            declaration.typeReference?.text?.let(LIMITED_TYPES::matches) ?: ((declaration as? KtProperty)?.initializer?.hasCallNamed(*LIMITED_MAKERS) == true)
+        }
     }
 
     /** Whether an upper limit applies to the stream that [read] drains, and not to some other value. */
@@ -436,13 +474,18 @@ object CoreRules {
         "permission", "permissions", "role", "roles", "access", "allowed", "allow",
         "permitted", "permit", "valid", "validate", "verify", "verified",
         "signature", "token", "csrf", "session", "credential", "owner", "member",
-        "privileged", "granted", "grant", "entitled", "scope", "policy",
+        "privileged", "granted", "grant", "entitled", "scope", "scopes", "policy",
     )
 
     private val DENY_GUARD_WORDS = setOf(
         "expired", "revoked", "blocked", "banned", "denied", "locked",
         "invalid", "disabled", "suspended", "missing", "absent", "empty", "closed",
     )
+
+    /** `requiresSignIn`, `shouldAskPermission` and `isOwnerRequired` ask for a check, so yes is the strict answer. `hasRequiredRole` doesn't. */
+    private fun asksForCheck(words: List<String>): Boolean =
+        words.first() in setOf("asks", "needs", "requires") || words.take(2) == listOf("should", "ask") ||
+            (words.first() in setOf("is", "are") && words.last() == "required")
 
     private val FAIL_OPEN_VERIFY_CALLS = setOf(
         "verify", "verifySignature", "verifyToken", "checkPermission",
@@ -458,7 +501,7 @@ object CoreRules {
                 val fnWords = Names.words(function.name.orEmpty())
                 val isSecurityCheck = fnWords.isNotEmpty() &&
                     fnWords.any { it in SECURITY_CHECK_WORDS } &&
-                    fnWords.none { it in DENY_GUARD_WORDS }
+                    fnWords.none { it in DENY_GUARD_WORDS } && !asksForCheck(fnWords)
                 val returnType = function.typeReference?.text?.trim()
                 val returnsBool = returnType == "Boolean" || returnType == null
 
@@ -466,7 +509,7 @@ object CoreRules {
                     for (catchClause in scope.descendants<KtCatchClause>()) {
                         val body = catchClause.catchBody as? KtBlockExpression ?: continue
                         val returnsTrue = body.descendants<KtReturnExpression>().any {
-                            it.returnedExpression?.unwrapParens()?.text == "true"
+                            it.returnedExpression?.unwrapParens()?.text == "true" && PsiTreeUtil.getParentOfType(it, KtCatchClause::class.java) === catchClause
                         } || body.statements.lastOrNull()?.unwrapParens()?.text == "true"
                         if (returnsTrue) {
                             reports.add(
@@ -548,6 +591,7 @@ object CoreRules {
         val tests = allFunctions.filter { it.isTestFunction() }
         if (tests.isEmpty()) return emptyList()
 
+        val constants = source.ktFile.descendants<KtProperty>().filter { it.hasModifier(KtTokens.CONST_KEYWORD) }.mapNotNull { it.name }.toSet()
         val helperNames = mutableSetOf<String>()
         var changed = true
         while (changed) {
@@ -555,7 +599,7 @@ object CoreRules {
             for (fn in allFunctions) {
                 val name = fn.name ?: continue
                 if (fn.isTestFunction() || name in helperNames) continue
-                if (blockHasRealAssertion(fn.bodyExpression, helperNames)) {
+                if (blockHasRealAssertion(fn.bodyExpression, helperNames, constants)) {
                     helperNames.add(name)
                     changed = true
                 }
@@ -567,12 +611,12 @@ object CoreRules {
             if (test.hasAnnotationNamed("Disabled", "Ignore")) continue
             val body = test.bodyExpression ?: continue
             val calls = body.descendantsAndSelf<KtCallExpression>()
-            val hasRealCheck = blockHasRealAssertion(body, helperNames)
-            val hasMeaningfulWork = calls.any { it.calleeName() !in QUIET_CALLS && !isTautologicalAssertion(it) }
-            val hasOnlyTautology = calls.any(::isTautologicalAssertion) && !hasRealCheck
-            val isEmpty = (body as? KtBlockExpression)?.statements?.isEmpty() == true
-            val onlySleeps = !hasRealCheck && !hasMeaningfulWork
-            if (isEmpty || hasOnlyTautology || onlySleeps) {
+            val hasRealCheck = blockHasRealAssertion(body, helperNames, constants)
+            val hasMeaningfulWork = calls.any { it.calleeName() !in QUIET_CALLS && !isTautologicalAssertion(it, constants) }
+            // `handle(error); assertTrue(true)` shows that nothing throws.
+            val provesNothing = !hasRealCheck && !hasMeaningfulWork
+            val comparesWithItself = !hasRealCheck && calls.any { isTautologicalAssertion(it, constants) && it.allArgExpressions().any { arg -> !arg.isConstantExpr() && arg.text !in constants } }
+            if (provesNothing || comparesWithItself) {
                 reports.add(
                     source.reportAt(
                         test.nameIdentifier ?: test,
@@ -584,10 +628,10 @@ object CoreRules {
         return reports
     }
 
-    private fun blockHasRealAssertion(body: KtExpression?, helpers: Set<String>): Boolean {
+    private fun blockHasRealAssertion(body: KtExpression?, helpers: Set<String>, constants: Set<String>): Boolean {
         if (body == null) return false
         for (call in body.descendantsAndSelf<KtCallExpression>()) {
-            if (isTautologicalAssertion(call)) continue
+            if (isTautologicalAssertion(call, constants)) continue
             val name = call.calleeName()
             val words = Names.words(name)
             if (name in helpers || words.any { it in ASSERT_WORDS }) {
@@ -601,7 +645,7 @@ object CoreRules {
         return false
     }
 
-    private fun isTautologicalAssertion(call: KtCallExpression): Boolean {
+    private fun isTautologicalAssertion(call: KtCallExpression, constants: Set<String>): Boolean {
         val name = call.calleeName()
         val args = call.allArgExpressions()
         if (name == "assertTrue" && args.size == 1) {
@@ -616,7 +660,8 @@ object CoreRules {
         if (name in setOf("assertEquals", "assertSame") && args.size >= 2) {
             val left = args[0].unwrapParens()
             val right = args[1].unwrapParens()
-            if (left.isConstantExpr() && right.isConstantExpr()) return true
+            // The first of three can be the message: `assertEquals("keeps its size", 2, buffer.size)`.
+            if (args.all { it.isConstantExpr() || it.text in constants }) return true
             if (left.text == right.text && left is KtNameReferenceExpression) return true
         }
         return false
@@ -708,6 +753,12 @@ object CoreRules {
         return false
     }
 
+    /** `Uuid.random()` and `SecretKey.random()` are written by the type, which knows what it is for. `LETTERS` is a text. */
+    private fun makesOwnRandom(receiver: KtExpression): Boolean {
+        val type = lastName(receiver) ?: return false
+        return type in setOf("UUID", "ULID") || (type.startsUpperCase() && !type.isUpperConstantName() && type !in setOf("Math", "Random"))
+    }
+
     private fun usesWeakRandom(
         expr: KtExpression,
         weakRngVars: Set<String>,
@@ -718,7 +769,8 @@ object CoreRules {
         for (call in expr.descendantsAndSelf<KtCallExpression>()) {
             val callee = call.calleeName()
             val recv = call.receiverExpression()
-            if (callee == "random" && recv?.hasReferenceNamed("Math") == true) return true
+            // `Math.random()`, and `letters.random()` and `letters.shuffled()` of the standard library.
+            if (callee in setOf("random", "shuffled") && recv != null && call.allArgExpressions().isEmpty() && !makesOwnRandom(recv)) return true
             if (callee == "current" && recv?.hasReferenceNamed("ThreadLocalRandom") == true) return true
             if (callee in WEAK_RANDOM_METHODS && recv != null) {
                 val recvRef = (recv.unwrapParens() as? KtNameReferenceExpression)?.getReferencedName()
@@ -807,7 +859,7 @@ object CoreRules {
             val locals = scope.localValInitializers(topVals)
             for (call in scope.descendantsAndSelf<KtCallExpression>()) {
                 val callee = call.calleeName()
-                if (callee !in HTTP_CALL_NAMES) continue
+                if (callee !in HTTP_CALL_NAMES || call.enclosingFunction()?.isPreview() == true) continue
                 val recvRefs = call.receiverExpression()?.descendantsAndSelf<KtNameReferenceExpression>()
                     ?.map { it.getReferencedName().lowercase() }.orEmpty()
                 val looksHttp = callee in setOf("URL", "URI", "create", "webSocket", "webSocketSession", "url", "newBuilder") ||
@@ -860,7 +912,56 @@ object CoreRules {
 
     private val LOG_METHODS = setOf("trace", "debug", "info", "warn", "warning", "error", "v", "d", "i", "w", "e", "wtf")
     private val LOG_RECEIVERS = setOf("logger", "log", "Log", "Timber")
-    private val MASK_FUNCTIONS = setOf("mask", "redact", "masked", "redacted", "sanitize", "sha256", "hash")
+    private val MASKS = setOf("mask", "redact", "masked", "redacted", "sanitize", "sha", "hash")
+
+    /** What is left of a secret in `token.length`, and what `jwt.subject` or `card.last4` holds beside it. */
+    private val FACTS = setOf(
+        "isNullOrBlank", "isNullOrEmpty", "isBlank", "isEmpty", "isNotBlank", "isNotEmpty", "length", "size",
+        "name", "id", "type", "kind", "brand", "last4", "tag",
+        "subject", "issuer", "audience", "expiresAt", "issuedAt", "notBefore",
+    )
+
+    /** An amount or a yes is no secret, whatever its name. A code can be an `Int`. */
+    private val OPEN_TYPES = setOf("BigDecimal", "Boolean", "Double", "Float")
+    private val ENTRY_READS = setOf("get", "getValue", "header", "getHeader")
+    private val BODY_READS = setOf("receive", "receiveNullable", "receiveText", "receiveParameters")
+    private val SIGN_IN_COOKIES = setOf("session", "sid", "auth")
+
+    /** `maskToken(token)`, but not `hashMapOf(1 to token)`. */
+    private fun isMask(function: String): Boolean {
+        val words = Names.words(function)
+        return words.firstOrNull() in MASKS && words.lastOrNull() != "of"
+    }
+
+    /** Whether [part] of a log [text] goes into a mask: `mask(token)` and `token.masked()`. */
+    private fun isMasked(part: PsiElement, text: PsiElement): Boolean =
+        generateSequence(part) { it.parent }.takeWhile { it !== text.parent }.any { step ->
+            val after = (step.parent as? KtQualifiedExpression)?.takeIf { it.receiverExpression === step }?.selectorExpression
+            listOf(step, after).any { it is KtCallExpression && isMask(it.calleeName()) }
+        }
+
+    private fun tellsOnlyAFact(secret: KtNameReferenceExpression): Boolean {
+        val value = secret.parent.takeIf { it is KtQualifiedExpression && it.selectorExpression === secret } ?: secret
+        return when (val parent = value.parent) {
+            is KtQualifiedExpression -> {
+                val selector = parent.selectorExpression
+                val call = selector as? KtCallExpression
+                // `jwt.getClaimAsStringList("roles")`, but not `jwt.getClaim("access_token")`
+                val claim = call?.takeIf { it.calleeName().startsWith("getClaim") }?.allArgExpressions()?.singleOrNull()?.stringLiteralValue()
+                parent.receiverExpression === value &&
+                    ((call?.calleeName() ?: selector?.text) in FACTS || (claim != null && !Names.isLoggedSecret(claim)))
+            }
+            is KtBinaryExpression -> parent.operationReference.text in COMPARE_OPS && parent.right?.text == "null"
+            else -> false
+        } || declaredType(secret) in OPEN_TYPES
+    }
+
+    /** The type that this function gives its parameter or value [name], when it says so. */
+    private fun declaredType(name: KtNameReferenceExpression): String? {
+        val function = name.enclosingFunction() ?: return null
+        val declared = function.valueParameters + function.descendants<KtProperty>()
+        return declared.singleOrNull { it.name == name.getReferencedName() }?.typeReference?.text?.removeSuffix("?")?.substringAfterLast('.')
+    }
 
     private fun checkSafeLogs(source: KotlinSource): List<Report> {
         if (source.isTest) return emptyList()
@@ -871,8 +972,10 @@ object CoreRules {
                 val callee = call.calleeName()
                 val recv = call.receiverExpression()?.text?.substringAfterLast('.')?.trim().orEmpty()
                 val isLog = callee in LOG_METHODS && (recv in LOG_RECEIVERS || recv.endsWith("Logger") || recv.endsWith("Log"))
-                if (!isLog) continue
-                val badRef = findLoggedSecret(call, locals)
+                // `logger.atInfo().addKeyValue("auth_token", value)`
+                val namedSecret = call.allArgExpressions().firstOrNull()?.takeIf { callee == "addKeyValue" }?.stringLiteralValue()
+                if (!isLog && (namedSecret == null || !Names.isLoggedSecret(namedSecret))) continue
+                val badRef = namedSecret ?: findLoggedSecret(call, locals)
                 if (badRef != null) {
                     reports.add(
                         source.reportAt(
@@ -886,25 +989,48 @@ object CoreRules {
         return reports
     }
 
+    /** What `headers["Cookie"]`, `cookies.get("theme")` or `request.header("Accept")` reads, and by which name. */
+    private fun entriesIn(arg: KtExpression): List<Pair<KtExpression, String>> {
+        val byIndex = arg.descendantsAndSelf<KtArrayAccessExpression>().map { it.arrayExpression to it.indexExpressions.singleOrNull() }
+        val byCall = arg.descendantsAndSelf<KtCallExpression>().filter { it.calleeName() in ENTRY_READS }
+            .map { it.receiverExpression() to it.allArgExpressions().firstOrNull() }
+        return (byIndex + byCall).mapNotNull { (owner, key) -> owner?.let { found -> key?.stringLiteralValue()?.let { found to it } } }
+    }
+
+    /** `order` and `call.receive()`, but not the start of `order.itemId`. */
+    private fun isWholeValue(expr: KtExpression): Boolean {
+        val value = expr.parent.takeIf { it is KtQualifiedExpression && it.selectorExpression === expr } ?: expr
+        return (value.parent as? KtQualifiedExpression)?.receiverExpression !== value
+    }
+
     private fun findLoggedSecret(call: KtCallExpression, locals: Map<String, KtExpression>): String? {
         for (arg in call.allArgExpressions()) {
-            val callsInArg = arg.descendantsAndSelf<KtCallExpression>()
-            if (callsInArg.any { it.calleeName() in MASK_FUNCTIONS }) continue
+            val shown = arg.descendantsAndSelf<KtExpression>().filterNot { isMasked(it, arg) }
+            val callsInArg = shown.filterIsInstance<KtCallExpression>()
             if (callsInArg.any { it.calleeName() == "getenv" && it.allArgExpressions().isEmpty() }) {
                 return "System.getenv()"
             }
-            val dotProps = arg.descendantsAndSelf<KtDotQualifiedExpression>()
+            val entries = entriesIn(arg).filterNot { (owner, _) -> isMasked(owner, arg) }
+            entries.firstOrNull { (owner, key) ->
+                Names.isLoggedSecret(key) || (lastName(owner) == "cookies" && Names.words(key).any { it in SIGN_IN_COOKIES })
+            }?.let { (_, key) -> return key }
+            val dotProps = shown.filterIsInstance<KtDotQualifiedExpression>().filter { dot -> entries.none { it.first === dot } }
                 .mapNotNull { (it.selectorExpression as? KtNameReferenceExpression)?.getReferencedName() }
             if ("headers" in dotProps) return "request headers"
+            if (callsInArg.any { it.calleeName() in BODY_READS && it.receiverExpression()?.text == "call" && isWholeValue(it) }) return "request body"
             if ("queryString" in dotProps || ("uri" in dotProps && "path" !in dotProps)) {
                 return "raw request URL/query"
             }
-            for (ref in arg.descendantsAndSelf<KtNameReferenceExpression>()) {
+            for (ref in shown.filterIsInstance<KtNameReferenceExpression>()) {
                 val refName = ref.getReferencedName()
                 val parentCall = ref.parent as? KtCallExpression
                 if (parentCall != null && parentCall.calleeExpression === ref) continue
+                if (tellsOnlyAFact(ref)) continue
                 if (Names.isLoggedSecret(refName)) return refName
-                val init = locals[refName] ?: continue
+                val init = locals[refName]?.unwrapParens() ?: continue
+                if (isWholeValue(ref) && lastName(init)?.let(Names::isLoggedSecret) == true) {
+                    return refName
+                }
                 val initCalls = init.descendantsAndSelf<KtCallExpression>()
                 if (initCalls.any { it.calleeName() == "getenv" } ||
                     initCalls.any { it.calleeName() == "header" && it.allArgExpressions().firstOrNull()?.stringLiteralValue()?.equals("Authorization", true) == true }
@@ -921,21 +1047,47 @@ object CoreRules {
     // -------------------------------------------------------------------------
 
     private val COMPARE_OPS = setOf("==", "!=")
+    private const val LIST_LOOKUP =
+        "a list compares a guess with one secret after the other and leaks timing information: use MessageDigest.isEqual on each"
+    private val LIST_BUILDERS = setOf("listOf", "mutableListOf", "listOfNotNull", "arrayOf")
+
+    /** `tokens` are the words of a text as often as not, and nobody keeps passwords in a list but the ones that are too easy. */
+    private val NO_SECRETS = Regex("""tokens|.*(?:passwords|passphrases)""", RegexOption.IGNORE_CASE)
+    private val LIST_TYPE = Regex("""(?:Mutable)?(?:List|Collection)<.*|Array<.*""")
+
+    /** `given in tokens`, but not `secretName in secrets`. */
+    private fun looksThroughSecrets(source: KotlinSource, list: KtExpression?, guess: KtExpression?, signatures: Set<String>): Boolean {
+        val asked = guess?.let(::lastName) ?: return false
+        return Names.words(asked).lastOrNull() !in LABEL_WORDS + "id" && isListOfSecrets(source, list, signatures)
+    }
+
+    /** `tokens: List<String>`, or `listOf(token)`. A set finds a guess by its hash, and a word of a text is no secret. */
+    private fun isListOfSecrets(source: KotlinSource, list: KtExpression?, signatures: Set<String>): Boolean {
+        val value = list?.unwrapParens() ?: return false
+        if (value is KtCallExpression) return value.calleeName() in LIST_BUILDERS && value.allArgExpressions().any { isSecretValue(it, signatures) }
+        val name = lastName(value)?.takeIf { it.endsWith("s") && Names.isComparedSecret(it.dropLast(1)) && !NO_SECRETS.matches(it) } ?: return false
+        val declarations = source.ktFile.descendants<KtCallableDeclaration>().filter { it.name == name }
+        val declaration = declarations.filter { it.enclosingFunction() === value.enclosingFunction() }.ifEmpty { declarations }.singleOrNull() ?: return false
+        return declaration.typeReference?.text?.let(LIST_TYPE::matches)
+            ?: ((declaration as? KtProperty)?.initializer?.let(::callOf)?.calleeName() in LIST_BUILDERS)
+    }
 
     private fun checkSecretCompare(source: KotlinSource): List<Report> {
         if (source.isTest) return emptyList()
         val reports = mutableListOf<Report>()
         for (scope in source.scopes) {
+            // `val expected = mac.doFinal(body)` is a signature, whatever its name.
+            val signatures = if (!scope.hasReferenceNamed("Mac")) emptySet() else scope.properties
+                .filter { it.initializer?.hasCallNamed("doFinal") == true }.mapNotNull { it.name }.toSet()
             for (bin in scope.descendantsAndSelf<KtBinaryExpression>()) {
+                if (bin.operationReference.text in setOf("in", "!in") && looksThroughSecrets(source, bin.right, bin.left, signatures)) {
+                    reports.add(source.reportAt(bin, LIST_LOOKUP))
+                }
                 if (bin.operationReference.text !in COMPARE_OPS) continue
                 val left = bin.left?.unwrapParens() ?: continue
                 val right = bin.right?.unwrapParens() ?: continue
-                if (isNullOrEmptyCheck(left, right)) continue
-                if (isPasswordConfirmationPair(left.text, right.text)) continue
-                if (isLabelConstant(left, right) || isLabelConstant(right, left)) continue
-                val lSecret = secretIdentIn(left)
-                val rSecret = secretIdentIn(right)
-                if (lSecret != null || rSecret != null) {
+                if (isNoGuess(left, right)) continue
+                if (listOf(left, right).any { isSecretValue(it, signatures) || isListOfSecrets(source, (it as? KtArrayAccessExpression)?.arrayExpression, signatures) }) {
                     reports.add(
                         source.reportAt(
                             bin,
@@ -946,13 +1098,14 @@ object CoreRules {
             }
             for (call in scope.descendantsAndSelf<KtCallExpression>()) {
                 val callee = call.calleeName()
+                if (callee == "contains" && looksThroughSecrets(source, call.receiverExpression(), call.allArgExpressions().firstOrNull(), signatures)) {
+                    reports.add(source.reportAt(call, LIST_LOOKUP))
+                }
                 if (callee !in setOf("equals", "contentEquals")) continue
                 val recv = call.receiverExpression() ?: continue
                 val arg = call.allArgExpressions().firstOrNull() ?: continue
-                if (isNullOrEmptyCheck(recv, arg)) continue
-                if (isPasswordConfirmationPair(recv.text, arg.text)) continue
-                if (isLabelConstant(recv, arg) || isLabelConstant(arg, recv)) continue
-                if (secretIdentIn(recv) != null || secretIdentIn(arg) != null) {
+                if (isNoGuess(recv, arg)) continue
+                if (isSecretValue(recv, signatures) || isSecretValue(arg, signatures)) {
                     reports.add(
                         source.reportAt(
                             call,
@@ -965,12 +1118,12 @@ object CoreRules {
                 val subject = whenExpr.subjectExpression ?: continue
                 val readsNoSecret = whenExpr.entries.filter { !it.isElse }.all { entry ->
                     entry.conditions.all { cond ->
-                        val expr = cond.descendantsAndSelf<KtDotQualifiedExpression>().firstOrNull()
-                        cond.text == "null" || (expr != null && isLabelConstant(expr, subject))
+                        val expr = (cond as? KtWhenConditionWithExpression)?.expression
+                        cond is KtWhenConditionIsPattern || (expr != null && isNoGuess(expr, subject))
                     }
                 }
                 if (readsNoSecret && whenExpr.entries.any { !it.isElse }) continue
-                if (secretIdentIn(subject) != null && whenExpr.entries.any { !it.isElse }) {
+                if (isSecretValue(subject, signatures) && whenExpr.entries.any { !it.isElse }) {
                     reports.add(
                         source.reportAt(
                             whenExpr,
@@ -982,6 +1135,14 @@ object CoreRules {
         }
         return reports
     }
+
+    /** Whether nobody who sends one side can learn the other from the time that the comparison takes. */
+    private fun isNoGuess(a: KtExpression, b: KtExpression): Boolean =
+        isNullOrEmptyCheck(a, b) || isPasswordConfirmationPair(a.text, b.text) ||
+            listOf(a to b, b to a).any { (side, other) -> isLabelConstant(side, other) || side.stringLiteralValue()?.let(SIGN::matches) == true }
+
+    /** `token == ".."` is a parser's question: such a short text opens nothing. */
+    private val SIGN = Regex("""\W{1,3}""")
 
     private fun isNullOrEmptyCheck(a: KtExpression, b: KtExpression): Boolean {
         val ta = a.text.trim()
@@ -1000,7 +1161,7 @@ object CoreRules {
      * `token == BuildConfig.SECRET`. Beside a secret, every member of `Secrets` or `Config` is one too.
      */
     private fun isLabelConstant(expr: KtExpression, comparedWith: KtExpression): Boolean {
-        val dot = expr.unwrapParens() as? KtDotQualifiedExpression ?: return false
+        val dot = expr.unwrapParens() as? KtQualifiedExpression ?: return false
         val owner = lastName(dot.receiverExpression) ?: return false
         val member = (dot.selectorExpression as? KtNameReferenceExpression)?.getReferencedName() ?: return false
         if (!owner.startsUpperCase() || !(member.isUpperConstantName() || member.startsUpperCase())) return false
@@ -1023,22 +1184,24 @@ object CoreRules {
 
     private fun lastName(expr: KtExpression): String? {
         val target = expr.unwrapParens()
-        return ((target as? KtDotQualifiedExpression)?.selectorExpression ?: target).let { it as? KtNameReferenceExpression }?.getReferencedName()
+        return ((target as? KtQualifiedExpression)?.selectorExpression ?: target).let { it as? KtNameReferenceExpression }?.getReferencedName()
     }
+
+    private val CONFIRMED = setOf("password", "passwd", "passphrase")
 
     private fun isPasswordConfirmationPair(a: String, b: String): Boolean {
         val wa = Names.words(a)
         val wb = Names.words(b)
         val confirmWords = setOf("confirm", "confirmation", "repeat", "retype", "verify", "again", "new")
-        val aIsPwd = wa.any { it in setOf("password", "passwd", "passphrase") }
-        val bIsPwd = wb.any { it in setOf("password", "passwd", "passphrase") }
+        val aIsPwd = wa.any { it in CONFIRMED }
+        val bIsPwd = wb.any { it in CONFIRMED }
         return aIsPwd && bIsPwd && (wa.any { it in confirmWords } || wb.any { it in confirmWords } ||
             (a.endsWith("1") && b.endsWith("2")) || (a.endsWith("2") && b.endsWith("1")))
     }
 
-    private fun secretIdentIn(expr: KtExpression): String? {
+    private fun isSecretValue(expr: KtExpression, signatures: Set<String>): Boolean {
         val target = when (val e = expr.unwrapParens()) {
-            is KtDotQualifiedExpression -> {
+            is KtQualifiedExpression -> {
                 val sel = e.selectorExpression
                 if (sel is KtCallExpression && sel.calleeName() in setOf("trim", "lowercase", "uppercase", "toByteArray", "toString")) {
                     e.receiverExpression
@@ -1050,10 +1213,10 @@ object CoreRules {
         }
         val name = when (target) {
             is KtNameReferenceExpression -> target.getReferencedName()
-            is KtDotQualifiedExpression -> (target.selectorExpression as? KtNameReferenceExpression)?.getReferencedName()
+            is KtQualifiedExpression -> (target.selectorExpression as? KtNameReferenceExpression)?.getReferencedName()
             else -> null
-        } ?: return null
-        return name.takeIf { Names.isComparedSecret(it) }
+        } ?: return false
+        return name in signatures || Names.isComparedSecret(name)
     }
 
     // -------------------------------------------------------------------------
@@ -1062,13 +1225,19 @@ object CoreRules {
 
     private val METRIC_BUILDERS = setOf("counter", "timer", "gauge", "distributionSummary", "longTaskTimer", "counterBuilder", "histogramBuilder")
 
+    private val INSTRUMENTS = setOf("counter", "histogram", "gauge")
+
+    /** `"user.email"`, or `AttributeKey.stringKey("user.email")`. */
+    private fun attributeName(key: KtExpression): String? =
+        key.stringLiteralValue() ?: callOf(key)?.takeIf { it.calleeName().endsWith("Key") }?.allArgExpressions()?.firstOrNull()?.stringLiteralValue()
+
     private fun checkTelemetryKeys(source: KotlinSource): List<Report> {
         if (source.isTest) return emptyList()
         val reports = mutableListOf<Report>()
         for (call in source.ktFile.descendants<KtCallExpression>()) {
             val callee = call.calleeName()
             if (callee == "setAttribute" || callee == "setTag") {
-                val key = call.allArgExpressions().firstOrNull()?.stringLiteralValue()
+                val key = call.allArgExpressions().firstOrNull()?.let(::attributeName)
                 if (key != null && Names.isPersonalKey(key)) {
                     reports.add(
                         source.reportAt(
@@ -1089,7 +1258,8 @@ object CoreRules {
                         ),
                     )
                 }
-                for (arg in args.drop(1)) {
+                // A name and its value take turns.
+                for (arg in args.drop(1).filterIndexed { i, _ -> i % 2 == 0 }) {
                     val lit = arg.stringLiteralValue()
                     if (lit != null && Names.isHighCardinalityMetricKey(lit)) {
                         reports.add(
@@ -1101,9 +1271,20 @@ object CoreRules {
                     }
                 }
             }
+            if (callee in setOf("add", "record") && Names.words(call.receiverExpression()?.let(::lastName).orEmpty()).lastOrNull() in INSTRUMENTS) {
+                val keys = call.descendants<KtCallExpression>().filter { it.calleeName().endsWith("Key") }
+                for (key in keys.filter { Names.isHighCardinalityMetricKey(attributeName(it).orEmpty()) }) {
+                    reports.add(
+                        source.reportAt(
+                            key,
+                            "high-cardinality attribute '${attributeName(key)}' on a metric explodes time-series storage: keep entity IDs on traces or logs",
+                        ),
+                    )
+                }
+            }
             if (callee == "tag" || callee == "tags" || callee == "of") {
                 val recv = call.receiverExpression()
-                if (recv != null && recv.hasReferenceNamed("Tags", "Counter", "Timer", "Gauge")) {
+                if (recv != null && recv.hasReferenceNamed("Tag", "Tags", "Counter", "Timer", "Gauge")) {
                     val key = call.allArgExpressions().firstOrNull()?.stringLiteralValue()
                     if (key != null && Names.isHighCardinalityMetricKey(key)) {
                         reports.add(
@@ -1139,7 +1320,7 @@ object CoreRules {
                     (callee == "parkNanos" && recv?.hasReferenceNamed("LockSupport") == true) ||
                     (callee == "delay" && !usesRunTest && !call.takesOnlyALambda())
                 if (!isRealSleep) continue
-                if (!isPollingBackoff(call) { constants }) {
+                if (!isPollingBackoff(call) { constants } && !isStoppedSampler(call, fn) && !playsSlowPeer(call, fn) && !showsThatNothingChanged(call, fn)) {
                     reports.add(
                         source.reportAt(
                             call,
@@ -1158,18 +1339,149 @@ object CoreRules {
 
     private fun isPollingBackoff(call: KtCallExpression, constants: () -> Set<String>): Boolean {
         var cur = call.parent
+        val looks = mutableListOf<KtExpression>()
         while (cur != null && cur !is KtNamedFunction) {
-            val isLoop = cur is org.jetbrains.kotlin.psi.KtLoopExpression ||
+            if (cur is KtIfExpression) cur.condition?.let(looks::add)
+            val isLoop = cur is KtLoopExpression ||
                 (cur is KtCallExpression && cur.calleeName() == "repeat")
             if (isLoop) {
-                val hasExit = cur.descendants<KtReturnExpression>().isNotEmpty() ||
-                    cur.descendants<org.jetbrains.kotlin.psi.KtBreakExpression>().isNotEmpty() ||
-                    (cur is KtWhileExpressionBase && cur.condition?.let { waitsForState(it, countersIn(cur), constants()) } == true)
+                (cur as? KtWhileExpressionBase)?.condition?.let(looks::add)
+                // `repeat(50) { if (owner.id != null) sleep(10) }` looks before each pause, and `if (it < 3)` only counts.
+                val counters by lazy { countersIn(cur) + stepsOf(cur) }
+                val exits = cur.descendants<KtReturnExpression>() + cur.descendants<org.jetbrains.kotlin.psi.KtBreakExpression>()
+                val hasExit = exits.any { !asksOnlyItem(it, stepsOf(cur)) } ||
+                    looks.any { waitsForState(it, counters, constants()) }
                 if (hasExit) return true
             }
             cur = cur.parent
         }
         return false
+    }
+
+    /** The name that a `for` or a `repeat` gives to the number of its round. */
+    private fun stepsOf(loop: PsiElement): Set<String> = when (loop) {
+        is KtForExpression -> setOfNotNull(loop.loopParameter?.name)
+        is KtCallExpression -> loop.lambdaArguments.flatMap { it.getLambdaExpression()?.valueParameters.orEmpty() }.mapNotNull { it.name }.toSet() + "it"
+        else -> emptySet()
+    }
+
+    /** `if (row.isLast) break` of a loop over rows, which waits for nothing. */
+    private fun asksOnlyItem(exit: KtExpression, items: Set<String>): Boolean {
+        val condition = PsiTreeUtil.getParentOfType(exit, KtIfExpression::class.java)?.condition ?: return false
+        return condition.hasReferenceNamed(*items.toTypedArray()) && condition.descendantsAndSelf<KtCallExpression>().isEmpty()
+    }
+
+    /** `val sampler = launch { while (true) { most = max(most, load()); delay(10) } }`, until the test cancels it. */
+    private fun isStoppedSampler(wait: KtCallExpression, test: KtNamedFunction): Boolean {
+        val loop = PsiTreeUtil.getParentOfType(wait, KtWhileExpressionBase::class.java)?.takeIf { it.condition?.text == "true" } ?: return false
+        val job = PsiTreeUtil.getParentOfType(loop, KtProperty::class.java)?.takeIf { it.initializer?.let(::callOf)?.calleeName() == "launch" } ?: return false
+        return test.descendants<KtCallExpression>().any { it.calleeName() in setOf("cancel", "cancelAndJoin") && it.receiverExpression()?.text == job.name }
+    }
+
+    private val PEERS = setOf("answers", "coAnswers", "doAnswer", "doSuspendableAnswer", "thenAnswer", "thread", "Thread", "schedule")
+
+    /**
+     * Whether the wait is the work of somebody else, whom the test wants to be slow: the answer of a mock,
+     * a fake, a callback of the fake that the test builds, or a thread that writes late. A body that checks
+     * something after its wait is the test itself.
+     */
+    private fun playsSlowPeer(wait: KtCallExpression, test: KtNamedFunction): Boolean =
+        generateSequence(wait.parent) { it.parent }.takeWhile { it !== test }.any { around ->
+            val isPeer = when (around) {
+                is KtNamedFunction -> around.hasModifier(KtTokens.OVERRIDE_KEYWORD)
+                is KtLambdaExpression -> when (val owner = around.parent) {
+                    is KtBinaryExpression -> owner.operationReference.text in PEERS
+                    is KtValueArgument -> {
+                        // `FakeDevice(onShell = { ... })`
+                        val callee = PsiTreeUtil.getParentOfType(owner, KtCallExpression::class.java)?.calleeName().orEmpty()
+                        callee in PEERS || (owner.isNamed() && callee.startsUpperCase())
+                    }
+                    else -> false
+                }
+                else -> false
+            }
+            isPeer && statementsAfter(wait, around).none { assertionsIn(it).isNotEmpty() }
+        }
+
+    /** Each call or `a shouldBe b` in [scope] that can fail. */
+    private fun assertionsIn(scope: PsiElement): List<KtExpression> =
+        scope.descendantsAndSelf<KtCallExpression>().filter { call -> Names.words(call.calleeName()).any { it in ASSERT_WORDS } } +
+            scope.descendantsAndSelf<KtQualifiedExpression>().filter { it.selectorExpression?.text == "assert" } +
+            scope.descendantsAndSelf<KtBinaryExpression>().filter { it.operationReference.text.startsWith("should") }
+
+    /** The statements that run after [wait] and inside [scope], the nearest first. */
+    private fun statementsAfter(wait: KtCallExpression, scope: PsiElement): List<KtExpression> =
+        generateSequence<PsiElement>(wait) { it.parent }.takeWhile { it !== scope }.flatMap { step ->
+            val statements = (step.parent as? KtBlockExpression)?.statements.orEmpty()
+            statements.drop(statements.indexOfFirst { it === step } + 1)
+        }.toList()
+
+    /**
+     * Whether the wait shows that something stays as it is. No signal comes for that, so only time can show it.
+     * The test itself has to prove it: it makes the same check before the wait, compares with a value that it
+     * read before, or ends a loop that ran meanwhile. `assertFalse(model.isLoading)` alone waits for a change.
+     */
+    private fun showsThatNothingChanged(wait: KtCallExpression, test: KtNamedFunction): Boolean {
+        // What stands below a loop says nothing about a pause in it.
+        val after = statementsAfter(wait, PsiTreeUtil.getParentOfType(wait, KtLoopExpression::class.java) ?: test)
+        if (after.firstOrNull()?.let { endsLoop(it, test) } == true) return true
+        val check = firstCheck(after)?.unwrapParens() ?: return false
+        val start = wait.textRange.startOffset
+        val earlier = assertionsIn(test).map { generateSequence(it) { part -> part.parent as? KtQualifiedExpression }.last() }
+            .filter { it.textRange.endOffset <= start }
+        if (earlier.any { it.text == check.text }) return true
+        val values = test.descendants<KtProperty>().partition { it.textRange.startOffset < start }
+            .toList().map { part -> part.associate { it.name to it.initializer?.text } }
+        return comparedIn(check).any { (subject, expected) ->
+            // `val before = calls(); …; assertEquals(before, calls())`, but not `before + 1`.
+            val before = values[0][expected.text]?.filterNot(Char::isWhitespace) ?: return@any false
+            val now = (values[1][subject.text] ?: subject.text).filterNot(Char::isWhitespace)
+            before == now || before.startsWith("$now.")
+        }
+    }
+
+    /** `running.set(false)` or `running = false` for a `while (running)` of the test: the wait is how long it runs. */
+    private fun endsLoop(next: KtExpression, test: KtNamedFunction): Boolean {
+        val assigned = (next as? KtBinaryExpression)?.takeIf { it.operationReference.text == "=" && it.right?.text == "false" }?.left
+        val flag = assigned ?: (next as? KtQualifiedExpression)?.takeIf { it.selectorExpression?.text == "set(false)" }?.receiverExpression
+        return flag?.let(::lastName)?.let { name ->
+            test.descendants<KtWhileExpressionBase>().any { it.condition?.hasReferenceNamed(name) == true }
+        } == true
+    }
+
+    private val EQUALITIES = setOf("assertEquals", "assertSame", "isEqualTo", "isSameAs", "shouldBe", "shouldBeEqualTo")
+
+    /** The two sides of an equality, each beside the other. */
+    private fun comparedIn(check: KtExpression): List<Pair<KtExpression, KtExpression>> {
+        val sides = if (check is KtBinaryExpression) {
+            listOfNotNull(check.left, check.right).takeIf { check.operationReference.text in EQUALITIES }
+        } else {
+            callOf(check)?.takeIf { it.calleeName() in EQUALITIES }?.let { call ->
+                // `assertThat(calls).isEqualTo(before)` and `calls.assert.isEqualTo(before)`
+                val subject = call.receiverExpression()?.let { receiver ->
+                    receiver.descendantsAndSelf<KtCallExpression>().firstOrNull { it.calleeName() == "assertThat" }?.allArgExpressions()?.firstOrNull()
+                        ?: (receiver as? KtQualifiedExpression)?.receiverExpression
+                }
+                // `assertEquals("stays", before, now)`
+                listOfNotNull(subject) + call.allArgExpressions().dropWhile { subject == null && call.valueArguments.size > 2 && it is KtStringTemplateExpression }
+            }
+        }.orEmpty()
+        return if (sides.size < 2) emptyList() else listOf(sides[0] to sides[1], sides[1] to sides[0])
+    }
+
+    private fun callOf(expr: KtExpression): KtCallExpression? =
+        ((expr as? KtQualifiedExpression)?.selectorExpression ?: expr) as? KtCallExpression
+
+    /** The check that [statements] begin with: `val logs = load()` leads to the one that reads `logs`, and `inTransaction { … }` to its first. */
+    private fun firstCheck(statements: List<KtExpression>): KtExpression? {
+        val first = statements.firstOrNull() ?: return null
+        if (first is KtProperty) {
+            val name = first.name ?: return null
+            return firstCheck(statements.drop(1).dropWhile { !it.hasReferenceNamed(name) })
+        }
+        val block = callOf(first)?.takeIf { call -> Names.words(call.calleeName()).none { it in ASSERT_WORDS } }
+            ?.lambdaArguments?.firstOrNull()?.getLambdaExpression()?.bodyExpression
+        return if (block != null) firstCheck(block.statements) else first
     }
 
     private val CLOCK_READS = setOf(
@@ -1285,8 +1597,7 @@ object CoreRules {
     private fun checkWeakCrypto(source: KotlinSource): List<Report> {
         if (source.isTest) return emptyList()
         val reports = mutableListOf<Report>()
-        for (call in source.ktFile.descendants<KtCallExpression>()) {
-            if (call.isInsideTestFunction()) continue
+        for (scope in source.scopes) for (call in scope.descendantsAndSelf<KtCallExpression>()) {
             val recv = call.receiverExpression()
             val callee = call.calleeName()
             val firstLit = call.allArgExpressions().firstOrNull()?.stringLiteralValue()?.trim()?.uppercase()
@@ -1311,12 +1622,8 @@ object CoreRules {
                 }
                 callee == "getInstance" && recv?.hasReferenceNamed("Cipher") == true &&
                     firstLit != null && isWeakCipher(firstLit) -> {
-                    reports.add(
-                        source.reportAt(
-                            call,
-                            "weak or unauthenticated cipher '$firstLit': use AES/GCM/NoPadding or ChaCha20-Poly1305",
-                        ),
-                    )
+                    val better = if (firstLit.startsWith("RSA")) "RSA/ECB/OAEPWithSHA-256AndMGF1Padding" else "AES/GCM/NoPadding or ChaCha20-Poly1305"
+                    reports.add(source.reportAt(call, "weak or unauthenticated cipher '$firstLit': use $better"))
                 }
                 callee in setOf("md5Hex", "sha1Hex", "md5", "sha1") &&
                     recv?.hasReferenceNamed("DigestUtils", "Hashing") == true -> {
@@ -1337,7 +1644,8 @@ object CoreRules {
         val alg = parts[0]
         val mode = parts.getOrNull(1)
         if (alg in setOf("DES", "DESEDE", "RC4", "RC2", "BLOWFISH", "ARCFOUR")) return true
-        if (mode == "ECB") return true
+        // The JCA writes `ECB` into the name of RSA, which has no blocks to chain. Its padding decides.
+        if (mode == "ECB") return alg != "RSA" || !parts.last().startsWith("OAEP")
         return alg == "AES" && parts.size == 1 // JCA defaults bare "AES" to AES/ECB/PKCS5Padding
     }
 }

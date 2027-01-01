@@ -1,0 +1,4 @@
+false	ktorio/ktor-samples/opentelemetry/server/src/main/kotlin/opentelemetry/ktor/example/plugins/routing/Routing.kt:83:13	An echo for everyone, which asks nobody who they are
+false	ktorio/ktor-samples/reverse-proxy-ws/src/main/kotlin/io/ktor/samples/reverseproxyws/ReverseProxyWsApplication.kt:75:5	A proxy for everyone, which asks nobody who they are
+false	tolgee/tolgee-platform/backend/api/src/main/kotlin/io/tolgee/websocket/WebSocketConfig.kt:45:8	The first message signs in with a token, and no cookie counts
+false	tolgee/tolgee-platform/ee/backend/app/src/main/kotlin/io/tolgee/ee/configuration/QaPreviewWebSocketConfig.kt:21:8	The first message signs in with a token, and no cookie counts

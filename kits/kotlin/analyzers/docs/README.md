@@ -34,7 +34,7 @@ All **34** custom rules implemented by [`coding-kit-kotlin`](../README.md). Each
 | [`pooled-session`](pooled-session.md) | 🟠 High | Rejects session-scoped `SET`, advisory locks, `LISTEN`, and un-dropped temp tables on pooled connections. |
 | [`redirect-target`](redirect-target.md) | 🟠 High | Prevents open redirects from unvalidated request parameters. |
 | [`secret-answer`](secret-answer.md) | 🔴 Critical | Rejects returning passwords, password hashes, or bare secrets in HTTP responses. |
-| [`select-columns`](select-columns.md) | 🟡 Medium | Rejects `SELECT *`, `SELECT t.*`, and `RETURNING *` in JDBC, Exposed, and Room `@Query` SQL. |
+| [`select-columns`](select-columns.md) | 🟡 Medium | Rejects `SELECT *`, `SELECT t.*`, and `RETURNING *` in JDBC, Exposed, and a `@Query` without a typed row. |
 | [`server-html`](server-html.md) | 🟠 High | Rejects unescaped dynamic HTML responses and `kotlinx.html` `unsafe { ... }` blocks. |
 | [`session-cookie`](session-cookie.md) | 🟠 High | Requires `httpOnly = true`, `secure = true`, and safe `SameSite` on session cookies. |
 | [`shared-cache`](shared-cache.md) | 🟠 High | Rejects `Cache-Control: public` or non-zero `s-maxage` on authenticated or cookie-setting responses. |

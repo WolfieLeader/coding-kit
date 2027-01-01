@@ -161,4 +161,30 @@ class CliAndRegistryTest {
         assertTrue(KotlinSource.parse("AppTest.kt", "@Test fun run() {}").isTest)
         assertFalse(isTestPath("src/main/kotlin/App.kt"))
     }
+
+    /** The cases of the Go kit's `sensitive_test.go`, and what only this kit knows. */
+    @Test
+    fun namesAreReadAsInTheOtherKits() {
+        val secrets = listOf(
+            "jwt", "userJwt", "cvv", "cardCvv", "ssn", "creditCard", "card.number", "accesstoken", "refreshtoken",
+            "user_accesstoken", "sessiontoken", "x-api-key", "token_value", "http.request.header.authorization", "KEY_REFRESH_TOKEN",
+            "pwd", "accessKey",
+        )
+        assertEquals(emptyList<String>(), secrets.filterNot(Names::isSecret), "secrets")
+        val open = listOf(
+            "tokenCount", "nextPageToken", "time_to_first_token", "password_reset", "password.length", "secret.name",
+            "tokenAddress", "token_number", "hashed_token", "hasPassword", "shouldShowToken", "encryptedAccessToken", "KEY_ENCRYPTED_TOKEN", "syncToken", "tokens",
+        )
+        assertEquals(emptyList<String>(), open.filter(Names::isSecret), "opens nothing")
+        val personal = listOf(
+            "user.email", "userEmail", "customer.phone_number", "iban", "birthdate", "user.ip", "ip", "client.address", "remote_ip",
+            "url.full", "url.query", "session_cookie", "session.id", "user.mobile", "card.pan", "home_address", "jwt", "password_hash", "otp_code", "dateOfBirth",
+        )
+        assertEquals(emptyList<String>(), personal.filterNot(Names::isPersonalKey), "personal data")
+        val facts = listOf(
+            "user.id", "email.verified", "email.domain", "email_hash", "hashed_email", "server.ip_address", "server.address",
+            "token.address", "next_page_token", "token_count",
+        )
+        assertEquals(emptyList<String>(), facts.filter(Names::isPersonalKey), "facts about it")
+    }
 }

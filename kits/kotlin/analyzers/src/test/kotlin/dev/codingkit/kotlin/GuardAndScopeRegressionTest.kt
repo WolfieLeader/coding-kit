@@ -180,7 +180,7 @@ class GuardAndScopeRegressionTest {
             }
             suspend fun otherSlashes(call: Any, path: String) {
                 val next = call.parameters["next"] ?: "/"
-                if (!path.startsWith("/") || path.startsWith("//")) return
+                if (!path.startsWith("/") || path.startsWith("//") || '\\' in path) return
                 call.respondRedirect(next)
             }
             suspend fun late(call: Any) {
@@ -241,27 +241,27 @@ class GuardAndScopeRegressionTest {
             }
             suspend fun chosen(call: Any) {
                 val next = call.parameters["next"] ?: "/"
-                val target = if (next.startsWith("/") && !next.startsWith("//")) next else "/"
+                val target = if (next.startsWith("/") && !next.startsWith("//") && '\\' !in next) next else "/"
                 call.respondRedirect(target)
             }
             suspend fun taken(call: Any) {
-                val next = call.parameters["next"]?.takeIf { it.startsWith("/") && !it.startsWith("//") } ?: "/"
+                val next = call.parameters["next"]?.takeIf { it.startsWith("/") && !it.startsWith("//") && '\\' !in it } ?: "/"
                 call.respondRedirect(next)
             }
             suspend fun named(call: Any) {
                 val next = call.parameters["next"] ?: "/"
-                val local = next.startsWith("/") && !next.startsWith("//")
+                val local = next.startsWith("/") && !next.startsWith("//") && '\\' !in next
                 call.respondRedirect(if (local) next else "/")
             }
             suspend fun reset(call: Any) {
                 var next = call.parameters["next"] ?: "/"
-                if (!next.startsWith("/") || next.startsWith("//")) next = "/"
+                if (!next.startsWith("/") || next.startsWith("//") || '\\' in next) next = "/"
                 call.respondRedirect(next)
             }
             suspend fun whenBranch(call: Any) {
                 val next = call.parameters["next"] ?: "/"
                 when {
-                    !next.startsWith("/") || next.startsWith("//") -> call.respond(400)
+                    !next.startsWith("/") || next.startsWith("//") || '\\' in next -> call.respond(400)
                     else -> call.respondRedirect(next)
                 }
             }
