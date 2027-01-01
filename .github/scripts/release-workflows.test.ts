@@ -677,7 +677,9 @@ describe("the workflows that leave pull requests out", () => {
       withTemp((temp) => {
         const docker = `#!/bin/sh
 case "$1" in
-  load|tag|login) exit 0 ;;
+  load|tag) exit 0 ;;
+  # It reads the password as docker does. Gone before that, it breaks the pipe (exit 141).
+  login) cat >/dev/null ;;
   push)
     cat <<'EOF'
 ${pushOutput}

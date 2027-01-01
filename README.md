@@ -142,7 +142,7 @@ workspace = true
 <summary><b>By hand: Blood</b></summary>
 
 ```bash
-blood pkg add https://github.com/WolfieLeader/coding-kit.git --tag kits/blood/v0.6.0 \
+blood pkg add https://github.com/WolfieLeader/coding-kit.git --tag kits/blood/v0.6.1 \
   --path kits/blood --name coding_kit --test --caps Clock,Env,Fs,Process,Random,Stdio
 ```
 
@@ -263,7 +263,7 @@ A kit holds the decisions for one language or platform: every rule of its tools 
 | [**Docker**](./kits/docker/README.md) *(experimental)* | `hadolint`, ShellCheck, BuildKit, Compose | Decided rules, copyable `.hadolint.yaml`, `check-docker.ts` for pins, users, UTC, `.dockerignore` and Compose security, distroless Dockerfile templates | Copy |
 | [**Kubernetes**](./kits/kubernetes/README.md) *(experimental)* | Kubernetes 1.38, Helm 4, `kubeconform`, `kube-linter` | Pod Security restricted checks, Helm values and graceful-drain test templates | Copy |
 | [**Terraform**](./kits/terraform/README.md) *(experimental)* | OpenTofu 1.13 / Terraform 1.17, TFLint 0.66 (`aws`, `google`, `azurerm`) | Decided rules, copyable `tflint/*.hcl`, `check-terraform.ts` for lock files, pins, state locking and secrets | Copy |
-| [**Blood**](./kits/blood/README.md) *(experimental)* | Blood 0.0.28 | A Blood package with 36 checks for what the compiler and linter accept: SQL (a `DELETE` with no `WHERE`, `SELECT *`, a misspelled column), attacks (a redirect to any site, a reset link from the `Host` header, a WebSocket upgrade with no `Origin` check), silent `{ CONST }` pattern bindings and secrets, a comparison for rewrites, every `blood lint` rule decided, pinned installer | `blood pkg add` |
+| [**Blood**](./kits/blood/README.md) *(experimental)* | Blood 0.0.30 | A Blood package with 36 checks for what the compiler and linter accept: SQL (a `DELETE` with no `WHERE`, `SELECT *`, a misspelled column), attacks (a redirect to any site, a reset link from the `Host` header, a WebSocket upgrade with no `Origin` check), silent `{ CONST }` pattern bindings and secrets, a comparison for rewrites, every `blood lint` rule decided, pinned installer | `blood pkg add` |
 | [**Rust**](./kits/rust/README.md) | Rust 1.101.0 (Edition 2024), Clippy 0.1.101, `cargo-deny`, `cargo-nextest`, `cargo-llvm-cov`, `cargo-machete`, Opengrep | 258 `rustc` and 841 Clippy lints decided, `service`/`library`/`cli` profiles (`Cargo.lints.toml`, `clippy.toml`, `deny.toml`, `rustfmt.toml`, `rust-toolchain.toml`, `.cargo/config.toml`), 6 Opengrep security/reliability checks, [Rust analyzers](./kits/rust/analyzers/README.md) (`cargo coding-kit`) with 34 rules, Axum starter, pinned installer | crate `coding-kit`, plus a copied profile |
 | [**Swift**](./kits/swift/README.md) *(experimental)* | Swift 6.4 (`swift-syntax` 604), `swift format`, SwiftLint 0.65, Opengrep | All 256 SwiftLint rules decided, `service`, `mobile`, `native-module`, `library` and `cli` profiles, 6 Opengrep checks, [Swift analyzers](./kits/swift/analyzers/README.md) (`coding-kit-swift`) with 35 rules, a check for `Info.plist` and privacy manifests, pinned installer | Programs in a GitHub Release, plus a copied profile |
 | [**Kotlin**](./kits/kotlin/README.md) *(experimental)* | Kotlin 2.5, JDK 25, Gradle 9.9, detekt 2, ktlint 2, Android Lint, Opengrep | All 238 detekt rules decided, `service`, `mobile`, `native-module`, `library` and `cli` profiles, 6 Opengrep checks, [Kotlin analyzers](./kits/kotlin/analyzers/README.md) (`coding-kit-kotlin`) with 34 rules, pinned installer | JAR in a GitHub Release, plus a copied profile |
