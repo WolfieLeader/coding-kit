@@ -158,7 +158,9 @@ describe("release workflows", () => {
     const steps = (file: string) =>
       readJob(file, "verify")
         .text.split("\n      - ")
-        .filter((step) => step.startsWith("name: ") && /^ {8}run:/m.test(step) && !step.includes("Run this part of the "))
+        .filter(
+          (step) => step.startsWith("name: ") && /^ {8}run:/m.test(step) && !step.includes("Run this part of the "),
+        )
         .map((step) => step.trimEnd().replaceAll(/^(?:name:| *#).*\n/gm, ""));
     const kit = steps("kit.yml");
 
