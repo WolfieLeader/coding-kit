@@ -18,13 +18,18 @@ Read the full diff and inspect surrounding context for every modified file:
 2. **Correctness and edge cases:**
    - Report a failure that a real caller, input or order of events can reach, and name it. Leave out what a type, a check upstream or the framework already rules out.
    - Look where this diff can plausibly break: bounds and empty values, encoding and time zones, cleanup and partial errors, and concurrent calls when the code can have them.
+   - Flag an automatic retry of a write that isn't idempotent. A write that timed out may have worked: it needs a key that makes the repeat harmless, or one attempt, a read back, and an error that says the result is unverified.
+   - Flag a secret in the arguments of a process, and the error output of a process that handled one when it is logged or returned unredacted.
 3. **Test quality and regression proof:**
    - For bug fixes: would the new regression test genuinely **fail** without the production fix and **pass** with it?
    - For each test added or changed: which realistic mistake in the code would make it fail? If there is none, say to delete or rewrite it. Don't ask for more tests to have more.
    - For each deleted test or assertion, name the `file:line` that still fails for the same mistake, or the stated reason it was dropped.
    - Flag unfailable tests, tests asserting constants or mock wiring instead of real behavior, overly broad catch-all mocks, or missing negative/error-path coverage.
 4. **Scope, simplicity, and dead code:**
-   - Flag unused exports, unreachable branches, leftover debug code, redundant wrappers, or speculative abstractions unrelated to the task.
+   - Flag unused exports, unreachable branches, leftover debug code, layers that only pass calls through, or speculative abstractions unrelated to the task.
+   - Flag stored state that other values already determine, and name what makes the two disagree.
+   - Flag a cleanup that only moves complexity into another file, and don't propose one yourself.
+   - Flag commits and hunks outside what the pull request says it does, and each claim in its text (tested, faster, safe) that no run or `file:line` backs.
    - Check for new lint disables, type casts, or skips added to silence a check instead of fixing the cause.
 
 ## Before reporting

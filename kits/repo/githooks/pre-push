@@ -3,7 +3,8 @@ set -eu
 
 # Always-on hygiene check for public repositories: catch leaked local workstation paths or tailnet
 # hostnames in outgoing diffs (excluding the hook scripts themselves).
-HYGIENE_RE='/(Users/[A-Za-z0-9._-]+/|private/(var|tmp)/[A-Za-z0-9._-]+)|[A-Za-z0-9-]+\.ts\.net\b'
+HYGIENE_RE='(^|[^A-Za-z0-9._/-]|file://)/(Users/[A-Za-z0-9._-]+/|private/(var|tmp)/[A-Za-z0-9._-]+)|[A-Za-z0-9-]+\.ts\.net\b'
+EXAMPLE_TS_NET='s/(^|[^A-Za-z0-9.-])([A-Za-z0-9-]+\.)*example\.ts\.net([^A-Za-z0-9.-]|$)/\1\3/g'
 # On Linux the workstation path is the pusher's own home: /home/node and the like are containers'.
 case ${HOME:-} in
 /home/?*) HYGIENE_RE="$HYGIENE_RE|$(printf '%s' "$HOME" | sed 's/[][\.^$*+?(){}|]/\\&/g')/" ;;
@@ -92,7 +93,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 				exit 1
 			fi
 		done
-		if outgoing . ':!.githooks/pre-push' ':!kits/repo/githooks/pre-push' | LC_ALL=C grep -aE '^\+' | LC_ALL=C grep -aE "$HYGIENE_RE" >/dev/null 2>&1; then
+		if outgoing . ':!.githooks/pre-push' ':!kits/repo/githooks/pre-push' | LC_ALL=C grep -aE '^\+' | LC_ALL=C sed -E -e "$EXAMPLE_TS_NET" -e "$EXAMPLE_TS_NET" | LC_ALL=C grep -aE "$HYGIENE_RE" >/dev/null 2>&1; then
 			echo "pre-push: outgoing diff contains a local workstation path or tailnet host; $hint" >&2
 			exit 1
 		fi

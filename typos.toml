@@ -19,3 +19,7 @@ importas = "importas"
 flate = "flate"
 # The file extension of Stylus, a CSS preprocessor the HTML and CSS kit refuses.
 styl = "styl"
+
+[default.extend-identifiers]
+# The start of a commit in SKILLS.md, which reads like a word.
+ded1295 = "ded1295"
