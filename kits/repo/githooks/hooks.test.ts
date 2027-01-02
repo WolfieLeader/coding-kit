@@ -426,6 +426,31 @@ describe("pre-push", () => {
     const leaked = prePush(dir, git(dir, "rev-parse", "HEAD"), undefined, env);
     expect(leaked.stderr).toContain("workstation path");
   });
+
+  it("allows RFC 2606 example.ts.net and API paths like /v2/Users/42/ while still stopping real leaks", () => {
+    const tailnet = ["box", "tail1234", "ts", "net"].join(".");
+    const { dir } = repo("fix: a");
+    writeFileSync(
+      join(dir, "docs.md"),
+      "Route /v2/Users/42/ and example host.example.ts.net host.example.ts.net are safe.\n",
+    );
+    git(dir, "add", "docs.md");
+    git(dir, "commit", "-q", "-m", "docs: add safe examples");
+    expect(prePush(dir, git(dir, "rev-parse", "HEAD")).stderr).not.toContain("workstation path");
+
+    // A real tailnet on the same line as an example still fails.
+    writeFileSync(join(dir, "docs.md"), `Compare host.example.ts.net with ${tailnet}.\n`);
+    git(dir, "add", "docs.md");
+    git(dir, "commit", "-q", "-m", "docs: add real tailnet");
+    expect(prePush(dir, git(dir, "rev-parse", "HEAD")).stderr).toContain("workstation path");
+
+    // file:///Users/... still fails too.
+    const { dir: dir2 } = repo("fix: b");
+    writeFileSync(join(dir2, "link.md"), `file://${ALICE}\n`);
+    git(dir2, "add", "link.md");
+    git(dir2, "commit", "-q", "-m", "docs: add file url");
+    expect(prePush(dir2, git(dir2, "rev-parse", "HEAD")).stderr).toContain("workstation path");
+  });
 });
 
 describe("pre-push to main", () => {
