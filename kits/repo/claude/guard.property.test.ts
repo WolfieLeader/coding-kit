@@ -90,6 +90,33 @@ const apiWrites = (endpoint: string): readonly Deed[] =>
     names: [endpoint],
   }));
 
+/** Other names than `signoff` alone, and other programs that start it. */
+const SIGNOFFS = ["make signoff-e2e", "pnpm signoff-e2e", "pnpm run signoff/e2e", "./scripts/signoff-e2e.sh qa"]
+  .concat([
+    "gmake signoff",
+    "gmake -C ../app -s signoff",
+    "just signoff",
+    "just lint signoff",
+    "just -f a web::signoff",
+  ])
+  .concat(["task signoff", "task -d ../app lint signoff:e2e", "mise run signoff", "mise r -f signoff e2e"])
+  .concat(["mise signoff", "mise tasks run signoff", "mise watch signoff", "mise run lint ::: signoff"])
+  .concat(["turbo run signoff", "turbo run lint web#signoff", "turbo signoff --filter web", "turbo watch signoff"])
+  .concat(["vp run signoff", "vp run -w signoff", "vp run -t web#signoff", "vpr signoff"])
+  .concat([
+    "tsx watch scripts/signoff.ts",
+    "npx tsx watch scripts/signoff.ts",
+    "pnpm exec tsx watch scripts/signoff.ts",
+  ])
+  .concat([
+    "tsx watch --clear-screen=false --ignore a.ts scripts/signoff.ts",
+    "tsx --tsconfig a.json scripts/signoff.ts",
+  ])
+  .concat(["node --experimental-strip-types scripts/signoff.ts", "node --watch-path src scripts/signoff.ts e2e"])
+  .concat(["node scripts/signoff.ts --check", "node --check scripts/a.ts && node scripts/signoff.ts"])
+  // With `--run`, Node ignores `--check`.
+  .concat(["node --run signoff --check", "node --check --run=signoff"]);
+
 const DENIED: Readonly<Record<string, readonly Deed[]>> = {
   "a forced push": [
     ...["-f", "--force", "-uf", "-fu", "-qf", "--mirror", "--mir"].map((force) =>
@@ -503,10 +530,19 @@ const PASSED: readonly Deed[] = [
       "node scripts/seed.ts signoff",
       "sh scripts/seed.sh signoff",
     ])
+    // A program that gets its name reads it, and `--check` runs nothing.
+    .concat(["node scripts/check-unicode.ts scripts/signoff.ts", "node --check scripts/signoff.ts"])
+    .concat(["node -c scripts/signoff.ts", "tsx watch scripts/dev.ts scripts/signoff.ts"])
+    .concat(["pnpm vitest run scripts/signoff-e2e.test.ts", "node --test scripts/signoff.spec.ts"])
+    .concat(["./scripts/signoff.test.ts", "make docs/signoff-e2e.md", "deno task test signoff"])
+    .concat(["just --show signoff", "just -f signoff/justfile build", "task -d signoff build", "task test -- signoff"])
+    .concat(["turbo run build --filter signoff", "turbo run test -- signoff", "turbo ls signoff"])
+    .concat(["mise run test signoff", "mise use signoff", "vp run test signoff", "vp run -F signoff build"])
     .concat(["pnpm --filter signoff build", "npm -w signoff run build", "yarn workspace signoff build"])
     .concat(["pnpm add signoff", "sudo -u signoff ls", "make -C signoff build", "node --run verify"])
     .concat(["gh run list --workflow signoff.yml", "gh -R o/r pr create --title signoff", "gh alias list"])
     .concat(["gh extension list", "gh ext search signoff", "gh api repos/o/r/commits/abc/status"])
+    .concat(["gh api repos/o/r/commits/abc/check-runs", "gh api repos/o/r/deployments/1/statuses"])
     .map((line) => ({ start: line.split(" ") })),
 ];
 
@@ -794,6 +830,11 @@ describe("the guard", () => {
 
 // What is about one spelling alone.
 describe("a command that the grammar can't spell", () => {
+  it.each(SIGNOFFS)("denies the signoff in %s", (command) => {
+    expect(answer(command)).toBe("deny");
+    expect(isRead(command), "no hook reads it").toBe(true);
+  });
+
   it("denies what does harm", () => {
     for (const command of [
       // Words that the shell or git reads as others.
@@ -911,6 +952,8 @@ describe("a command that the grammar can't spell", () => {
       'gh -R o/r pr create --title "docs: explain signoff" --body "run gh signoff"',
       'gh api -X PATCH "repos/$REPO/pulls/$N" -f title="docs: explain signoff"',
       "[ -f scripts/signoff.sh ] && cat scripts/signoff.sh",
+      'FILE=scripts/signoff.ts; rg foo "$FILE"',
+      'gh api repos/o/r/issues/1/comments -f body="adds statuses"',
       "git for-each-repo --config=x status",
       "cat <<A <<B\ngit restore a.ts\nA\ngit restore b.ts\nB",
       "cat <<'EOF'\nIt's $(git restore a.ts)\nEOF",

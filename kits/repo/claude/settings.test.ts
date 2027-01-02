@@ -275,7 +275,8 @@ describe("Claude Code settings template", () => {
         ])
         .concat([
           "gh api -X POST repos/o/r/statuses/abc -f state=success",
-          "gh api repos/o/r/check-runs -f name=verified",
+          "gh api repos/o/r/check-runs -f name=Verify",
+          "gh api -X PATCH repos/o/r/check-runs/12 -f conclusion=success",
         ])
         .concat(["gh signoff", "gh signoff e2e", "gh alias set signoff 'api x'", "gh alias set --clobber so signoff"])
         .concat(
@@ -284,7 +285,7 @@ describe("Claude Code settings template", () => {
           ),
         )
         .concat(["pnpm signoff", "pnpm signoff e2e", "pnpm run signoff", "npm run signoff -- e2e", "make signoff"])
-        .concat(["node scripts/signoff.ts", "node --watch scripts/signoff.ts e2e", "node --run signoff"])
+        .concat(["node scripts/signoff.ts", "node ./scripts/signoff.ts e2e", "node --run signoff"])
         .concat(["./scripts/signoff.sh", "scripts/signoff.sh e2e", "sh scripts/signoff.sh", "bash ./signoff.sh"]);
       expect(plain.filter((command) => ruled(settings, command) !== "deny")).toStrictEqual([]);
     });
@@ -304,7 +305,13 @@ describe("Claude Code settings template", () => {
         .concat(['gh pr create --title "feat: add signoff"', 'gh -R o/r pr create --title "feat: add signoff"'])
         .concat(['gh issue comment 3 --body "run pnpm signoff"', 'git commit -m "docs: explain signoff.sh"'])
         .concat(["git commit --signoff -m x", "rg signoff", "cat scripts/signoff.sh", "pnpm test signoff"])
-        .concat(["node --test scripts/signoff.test.ts", "cp verify/signoff.ts scripts/signoff.ts"]);
+        .concat(["node --test scripts/signoff.test.ts", "cp verify/signoff.ts scripts/signoff.ts"])
+        .concat(["node --check scripts/signoff.ts", "node scripts/check-unicode.ts scripts/signoff.ts"])
+        .concat(['FILE=scripts/signoff.ts; rg foo "$FILE"'])
+        // To read what passed, or to write about it, posts no status.
+        .concat(["gh api repos/o/r/commits/abc/check-runs", "gh api repos/o/r/deployments/1/statuses"])
+        .concat(["gh api 'repos/o/r/commits/abc/check-runs?check_name=Verify' --jq '.check_runs[] | .name'"])
+        .concat(['gh api repos/o/r/issues/1/comments -f body="adds statuses"']);
       expect(harmless.filter((command) => ruled(settings, command) !== "neither")).toStrictEqual([]);
     });
 

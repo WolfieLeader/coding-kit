@@ -24,18 +24,23 @@ Runs the checks on HEAD, and when they pass, posts a commit status to GitHub tha
   --url <address>     a page that the status links to, such as a report
   --commit <ref>      fails unless this is HEAD, which is the commit that the checks read
   --verify <command>  what to run in the root of the repository: node --run verify with a package.json, or else
-                      make verify. It runs without a shell, so put more than one command in a script of your own
+                      make verify. It runs without a shell, so put more than one command in a script of your own.
+                      The status names it for everyone who can read the repository, so it can hold no secret
 
-HEAD has to be on origin, with no uncommitted changes. When its pull request is stacked on another branch, that branch
-has to be in HEAD and its top commit signed off, or "verified" by CI. The checks get that branch as $VERIFY_BASE, or else
-the default branch of the repository.
+HEAD has to be on origin, with no uncommitted changes and no files that git doesn't know. When its pull request is
+stacked on another branch, that branch has to be in HEAD and its top commit signed off, or passed by the check "Verify"
+of CI. The checks get the commit of that branch as $VERIFY_BASE, or else the default branch of the repository. They also
+get CI=1, so that verify.ts fails when a tool is missing, and doesn't skip its check.
 
 It exits with 1 when the checks fail, and with 2 when it could not sign off. Only a person should run it, and no git hook.
 `;
 
 const SIGNOFF = "signoff";
-/** What says that the checks of a branch below passed: this script, or the job of that name in CI. */
-const CI = "verified";
+/**
+ * The job in CI that says that the checks of a branch below passed, as `verify.yml` of the kit names it. When yours has
+ * another name, such as `Check`, write that here: GitHub tells capital letters from small ones, and finds nothing else.
+ */
+export const CI_CHECK = "Verify";
 
 /** The name of the status. Any other than `signoff` goes below it, so that none can pass for a check of CI. */
 export function contextOf(name: string = SIGNOFF): string {
@@ -63,10 +68,14 @@ export function slugOf(remote: string): string | undefined {
 
 /** GitHub refuses a longer one. */
 const MAX_DESCRIPTION = 140;
+const MAX_COMMAND = 80;
 
-export function describeStatus(name: string): string {
-  const what = ": local verify passed";
-  return `${name.slice(0, MAX_DESCRIPTION - what.length)}${what}`;
+/** Who ran what: the default command, or the one of `--verify`. */
+export function describeStatus(name: string, command = "local verify"): string {
+  const plain = (text: string): string => text.replace(/\p{Cc}+/gu, " ").trim();
+  const ran = plain(command);
+  const what = `: ${ran.length > MAX_COMMAND ? `${ran.slice(0, MAX_COMMAND)}…` : ran} passed`;
+  return `${plain(name).slice(0, MAX_DESCRIPTION - what.length)}${what}`;
 }
 
 function run({ root, env }: Repo, program: string, args: readonly string[]): string {
@@ -99,13 +108,26 @@ function findRepo(cwd: string, env: Env): Repo {
   return { root: git({ root: cwd, env: own }, "rev-parse", "--show-toplevel"), env: own };
 }
 
-/** HEAD, when the tracked files are as it has them: else the checks would read something else. */
+/** HEAD, when the files are as it has them, and no others are here: else the checks would read something else. */
 function cleanHead(repo: Repo): string {
   const head = git(repo, "rev-parse", "--verify", "HEAD^{commit}");
   if (!isTrue(repo, "diff", "--quiet", "HEAD", "--") || !isTrue(repo, "diff", "--cached", "--quiet", "--")) {
     throw new Error("uncommitted changes to tracked files: commit them, so the checks read what is signed off");
   }
+  const unknown = git(repo, "ls-files", "--others", "--exclude-standard", "--directory", "--no-empty-directory");
+  if (unknown !== "") {
+    throw new Error(
+      `files that git doesn't know: ${unknown.split("\n").join(", ")}. The checks may read them, so commit them, or name your own scratch files in .git/info/exclude`,
+    );
+  }
   return head;
+}
+
+/** Who signs off. Git ends with 1, and says nothing, when it has no name. */
+function readName({ root, env }: Repo): string {
+  const name = spawnSync("git", ["config", "user.name"], { cwd: root, env, encoding: "utf8" }).stdout.trim();
+  if (name === "") throw new Error("git config user.name is not set; set it before signing off");
+  return name;
 }
 
 function requirePushed(repo: Repo, head: string): void {
@@ -129,23 +151,30 @@ function findBase(repo: Repo, slug: string, head: string): { readonly base: stri
     : { base, isStacked: true };
 }
 
-/** The checks compare with this branch and read only what is new, so what is below has to have passed them too. */
-function requireSignedBase(repo: Repo, slug: string, base: string): void {
+/**
+ * The checks compare with this branch and read only what is new, so what is below has to have passed them too. Gives back
+ * its commit: the name alone could mean a local branch `origin/…` as well, and it can move while the checks run.
+ */
+function requireSignedBase(repo: Repo, slug: string, base: string): string {
   const name = `origin/${base}`;
-  git(repo, "fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${base}:refs/remotes/${name}`);
-  if (!isTrue(repo, "merge-base", "--is-ancestor", name, "HEAD")) {
+  const ref = `refs/remotes/${name}`;
+  git(repo, "fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${base}:${ref}`);
+  const top = git(repo, "rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`);
+  if (!isTrue(repo, "merge-base", "--is-ancestor", top, "HEAD")) {
     throw new Error(`${name} has commits that HEAD doesn't: rebase on it, or merge it`);
   }
-  const commit = `repos/${slug}/commits/${git(repo, "rev-parse", "--verify", `${name}^{commit}`)}`;
+  const commit = `repos/${slug}/commits/${top}`;
   const isPassed = listFrom(repo, `${commit}/status?per_page=100`, "statuses").some(
-    (status) => field(status, "state") === "success" && [SIGNOFF, CI].some((of) => of === field(status, "context")),
+    (status) =>
+      field(status, "state") === "success" && [SIGNOFF, CI_CHECK].some((of) => of === field(status, "context")),
   );
-  if (isPassed) return;
+  if (isPassed) return top;
   // A job of GitHub Actions is a check run, and no status.
-  const runs = listFrom(repo, `${commit}/check-runs?check_name=${CI}&per_page=100`, "check_runs");
-  if (runs.length > 0 && runs.every((check) => field(check, "conclusion") === "success")) return;
+  const query = `check_name=${encodeURIComponent(CI_CHECK)}&per_page=100`;
+  const runs = listFrom(repo, `${commit}/check-runs?${query}`, "check_runs");
+  if (runs.length > 0 && runs.every((check) => field(check, "conclusion") === "success")) return top;
   throw new Error(
-    `${name} is not signed off, and no check "${CI}" passed there: check that branch out and sign it off`,
+    `${name} is not signed off, and no check "${CI_CHECK}" passed there: check that branch out and sign it off`,
   );
 }
 
@@ -153,11 +182,15 @@ function requireSignedBase(repo: Repo, slug: string, base: string): void {
 function readCommand(repo: Repo, command: string | undefined): readonly string[] {
   const has = (file: string): boolean => existsSync(path.join(repo.root, file));
   if (command !== undefined) {
+    // To a shell, a second line is a second command. Here it would be arguments of the first one.
+    if (/\p{Cc}/u.test(command)) {
+      throw new Error("--verify takes one line without control characters: put several commands in a script");
+    }
     // As an argument of the first program, the `&&` in `pnpm lint && pnpm test` would drop the tests.
     if (/[;&|<>()$`"'\\]/.test(command)) {
       throw new Error("--verify runs without a shell: put quotes, variables and several commands in a script");
     }
-    return command.split(/\s+/).filter((word) => word !== "");
+    return command.split(" ").filter(Boolean);
   }
   if (has("package.json")) return ["node", "--run", "verify"];
   if (!has("Makefile")) throw new Error("neither package.json nor Makefile is here, so nothing checks this commit");
@@ -210,21 +243,19 @@ function signoff(args: readonly string[], cwd: string, env: Env): number {
     slugOf(git(repo, "remote", "get-url", "origin")) ??
     run(repo, "gh", ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]);
   const { base, isStacked } = findBase(repo, slug, head);
-  if (isStacked) requireSignedBase(repo, slug, base);
-  const description = describeStatus(git(repo, "config", "user.name"));
-  const unknown = git(repo, "ls-files", "--others", "--exclude-standard", "--directory", "--no-empty-directory")
-    .split("\n")
-    .filter(Boolean);
-  for (const file of unknown) console.error(`warning: not in this commit, and the checks may read it: ${file}`);
+  const ran = options.verify === undefined ? undefined : [program, ...rest].join(" ");
+  const description = describeStatus(readName(repo), ran);
+  const from = isStacked ? requireSignedBase(repo, slug, base) : `refs/remotes/origin/${base}`;
 
-  const verify = { cwd: repo.root, env: { ...repo.env, VERIFY_BASE: `origin/${base}` }, stdio: "inherit" } as const;
-  const { status, error, signal } = spawnSync(program, rest, verify);
+  // Without `CI`, verify.ts skips a check whose tool isn't installed, and still passes.
+  const checkEnv = { ...repo.env, CI: "1", VERIFY_BASE: from };
+  const { status, error, signal } = spawnSync(program, rest, { cwd: repo.root, env: checkEnv, stdio: "inherit" });
   if (error !== undefined) throw new Error(`the checks didn't run: ${error.message}`);
   if (status !== 0) {
     console.error(`signoff: the checks failed (${String(status ?? signal)}), so nothing is signed off`);
     return 1;
   }
-  // A run can take minutes, and can fix files.
+  // A run can take minutes, and can fix files or leave new ones.
   if (cleanHead(repo) !== head) throw new Error("HEAD moved while the checks ran: run it again");
 
   const post = ["api", "-X", "POST", `repos/${slug}/statuses/${head}`, "-f", "state=success"];

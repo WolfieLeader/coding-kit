@@ -5,7 +5,7 @@ import { delimiter, dirname, join } from "node:path";
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { addressOf, contextOf, describeStatus, slugOf } from "./signoff.ts";
+import { addressOf, CI_CHECK, contextOf, describeStatus, slugOf } from "./signoff.ts";
 
 describe("contextOf", () => {
   it.each([
@@ -14,7 +14,7 @@ describe("contextOf", () => {
     ["qa", "signoff/qa"],
     ["signoff/qa", "signoff/qa"],
     // So it can't pass for the check that CI posts.
-    ["verified", "signoff/verified"],
+    ["Verify", "signoff/Verify"],
     ["web/e2e", "signoff/web/e2e"],
   ])("reads %j as %s", (name, context) => {
     expect(contextOf(name)).toBe(context);
@@ -28,8 +28,8 @@ describe("contextOf", () => {
     "qa\n",
     "qa\u0000",
     "\u001B[31mqa",
-    "../verified",
-    "signoff/../verified",
+    "../Verify",
+    "signoff/../Verify",
     "signoff/",
     "/qa",
     "-f",
@@ -84,10 +84,17 @@ describe("slugOf", () => {
 });
 
 describe("describeStatus", () => {
-  it("cuts a long name, so GitHub takes the description and it still says what passed", () => {
+  it("says who ran what", () => {
     expect(describeStatus("Test")).toBe("Test: local verify passed");
+    expect(describeStatus("Test", "pnpm test:e2e")).toBe("Test: pnpm test:e2e passed");
+    expect(describeStatus("Te\u001B[31mst\r\n\u0000", "a\tb")).toBe("Te [31mst: a b passed");
+  });
+
+  it("cuts a long name or command, so GitHub takes the description and it still says what passed", () => {
     expect(describeStatus("n".repeat(200))).toBe(`${"n".repeat(119)}: local verify passed`);
-    expect(describeStatus("n".repeat(200))).toHaveLength(140);
+    const cut = `${"n".repeat(50)}: ${"c".repeat(80)}… passed`;
+    expect(describeStatus("n".repeat(200), "c".repeat(200))).toBe(cut);
+    expect(cut).toHaveLength(140);
   });
 });
 
@@ -96,9 +103,17 @@ it("is not what the pre-push hook runs", () => {
   expect(readFileSync(join(import.meta.dirname, "../githooks/pre-push"), "utf8")).not.toMatch(/signoff/i);
 });
 
+// GitHub gives no check for a name in other letters, and then no branch below would ever count as passed.
+it("looks for the check that the workflow templates post and wait for", () => {
+  const template = (file: string): string =>
+    readFileSync(join(import.meta.dirname, "../../github-actions/templates", file), "utf8");
+  expect(/^jobs:\n {2}verify:\n {4}name: (.+)$/m.exec(template("verify.yml"))?.[1]).toBe(CI_CHECK);
+  expect(template("promote-prod.yml")).toContain(`/check-runs?check_name=${CI_CHECK}&`);
+});
+
 /**
- * Answers an endpoint with the file in `answers/` that has its name, and writes down each call. Without an answer it
- * fails, as `gh` does.
+ * Answers an endpoint with the file in `answers/` that has its name, with the whole query, and writes down each call.
+ * Without an answer it fails, as `gh` does.
  */
 const GH = `#!/bin/sh
 here=\${0%/*}
@@ -106,15 +121,18 @@ printf '%s\\t' "$@" >>"$here/calls"
 echo >>"$here/calls"
 case "$1 $2" in
 "api -X") key=post ;;
-"api "*) key=\${2%%\\?*} ;;
+"api "*) key=$2 ;;
 *) key=$1 ;;
 esac
 [ -f "$here/answers/$key.json" ] || { echo "gh: no answer for $key" >&2; exit 1; }
 cat "$here/answers/$key.json"
 `;
 
-/** Writes down the base, and whether git's own variables came along, and ends as the test says. */
-const VERIFY = `printf '%s|%s' "$VERIFY_BASE" "$GIT_DIR" > ../bin/verified; eval "$ON_VERIFY"; exit "\${VERIFY_EXIT:-0}"`;
+/** Writes down the base, `CI`, and whether git's own variables came along, and ends as the test says. */
+const VERIFY = `printf '%s|%s|%s' "$VERIFY_BASE" "$CI" "$GIT_DIR" > ../bin/verified; eval "$ON_VERIFY"; exit "\${VERIFY_EXIT:-0}"`;
+
+/** The whole name, since a local branch can be called `origin/main` too. */
+const MAIN = "refs/remotes/origin/main";
 
 describe("signoff", () => {
   let template = "";
@@ -149,9 +167,10 @@ describe("signoff", () => {
       writeFileSync(file, typeof data === "string" ? data : JSON.stringify(data));
     }
   };
+  const commitOf = (ref: string): string => `repos/acme/shop/commits/${git("rev-parse", ref)}`;
   /** What GitHub says about the commit that is checked out, and about the top of its base. */
   const openPulls = (pulls: readonly unknown[], more: Readonly<Record<string, unknown>> = {}): void => {
-    answer({ [`repos/acme/shop/commits/${git("rev-parse", "HEAD")}/pulls`]: pulls, ...more });
+    answer({ [`${commitOf("HEAD")}/pulls?per_page=100`]: pulls, ...more });
   };
   const pull = (base: string, head = git("rev-parse", "HEAD"), state = "open"): unknown => ({
     state,
@@ -224,7 +243,7 @@ describe("signoff", () => {
     const { status, stdout, stderr } = signoff();
     expect({ status, stderr }).toStrictEqual({ status: 0, stderr: "" });
     expect(stdout).toContain(`ok: signoff on ${head.slice(0, 12)} of acme/shop`);
-    expect(verified()).toBe("origin/main|");
+    expect(verified()).toBe(`${MAIN}|1|`);
     expect(posts()).toStrictEqual([
       ["api", "-X", "POST", `repos/acme/shop/statuses/${head}`]
         .concat(["-f", "state=success", "-f", "context=signoff"])
@@ -240,7 +259,7 @@ describe("signoff", () => {
     // Git gives a hook this variable, and it would lead the checks to another repository.
     const { status, stderr } = signoff(args, { GIT_DIR: join(dir, "nope") }, "work/web");
     expect({ status, stderr }).toStrictEqual({ status: 0, stderr: "" });
-    expect(verified()).toBe("origin/main|");
+    expect(verified()).toBe(`${MAIN}|1|`);
     expect(calls().some(([program]) => program === "repo")).toBe(false);
     expect(posts().map((post) => post.slice(4))).toStrictEqual([
       ["-f", "state=success", "-f", "context=signoff/qa"]
@@ -255,8 +274,15 @@ describe("signoff", () => {
     expect(stderr).toContain("the checks failed");
   });
 
+  // `verify.ts` passes over a check whose tool isn't installed, unless `CI` is set.
+  it("posts nothing when a check fails only in CI, as one without its tool does", () => {
+    const { status } = signoff([], { ON_VERIFY: '[ -z "$CI" ] || exit 1' });
+    expect({ status, posts: posts() }).toStrictEqual({ status: 1, posts: [] });
+  });
+
   it.each([
     ["changes a file", "echo fixed > a.ts", "uncommitted changes"],
+    ["leaves a file behind", "echo made > new.ts", "files that git doesn't know: new.ts"],
     ["makes a commit", "git commit -q --allow-empty -m x", "HEAD moved"],
   ])("posts nothing when the run %s, since that is not what passed", (_, run, says) => {
     const { status, stderr } = signoff([], { ON_VERIFY: run });
@@ -274,11 +300,19 @@ describe("signoff", () => {
     expect(attempt()).toStrictEqual(refusal("uncommitted changes"));
   });
 
-  it("names the files that git doesn't know, which the checks may read", () => {
+  it("refuses files that git doesn't know, which the checks may read, until they are ignored", () => {
     writeFileSync(join(dir, "work/new.ts"), "");
-    const { status, stderr } = signoff();
-    expect(status).toBe(0);
-    expect(stderr).toContain("warning: not in this commit, and the checks may read it: new.ts");
+    // Whoever hides them from `git status` still has them.
+    git("config", "status.showUntrackedFiles", "no");
+    expect(attempt()).toStrictEqual(refusal("files that git doesn't know: new.ts"));
+    expect(attempt()).toStrictEqual(refusal(".git/info/exclude"));
+    writeFileSync(join(dir, "work/.git/info/exclude"), "new.ts\n");
+    expect(signoff()).toMatchObject({ status: 0, stderr: "" });
+  });
+
+  it("says what to do when git has no name for who signs off", () => {
+    git("config", "--unset", "user.name");
+    expect(attempt()).toStrictEqual(refusal("git config user.name is not set; set it before signing off"));
   });
 
   it("refuses a commit that isn't pushed, and finds one that only origin knows about", () => {
@@ -296,20 +330,26 @@ describe("signoff", () => {
     [["--commit=HEAD~1"], "is not HEAD"],
     [["--commit=nope"], "nope"],
     [["--commit=--all"], "--all"],
-    [["../verified"], "is no name for a status"],
+    [["../Verify"], "is no name for a status"],
     [["--url=javascript:alert(1)"], "--url takes an http or https address"],
     [["qa", "e2e"], "one context"],
     [["--force"], "--force"],
     [["--verify="], "--verify names no program"],
     // Without a shell, `&&` is an argument of the first program, and the second one never runs.
     [["--verify=pnpm lint && pnpm test"], "runs without a shell"],
+    // A shell reads two commands here, and one program would get both lines as its arguments.
+    [["--verify", "lint\ntests"], "control characters"],
+    [["--verify", "lint\r\n"], "control characters"],
+    [["--verify", "lint\u001B[2K"], "control characters"],
+    [["--verify", "lint\ttests"], "control characters"],
   ])("refuses %j", (args, says) => {
     expect(attempt(args)).toStrictEqual(refusal(says));
   });
 
   it("runs another command, and says when it isn't there", () => {
-    expect(signoff(["--verify=node --run verify"]).status).toBe(0);
-    expect(verified()).toBe("origin/main|");
+    expect(signoff(["--verify=node  --run verify "]).status).toBe(0);
+    expect(verified()).toBe(`${MAIN}|1|`);
+    expect(posts()[0]?.at(-1)).toBe("description=Test: node --run verify passed");
     const { status, stderr } = signoff(["--verify=no-such-program"]);
     expect({ status, posts: posts().length }).toStrictEqual({ status: 2, posts: 1 });
     expect(stderr).toContain("no-such-program");
@@ -353,34 +393,46 @@ describe("signoff", () => {
     const success = (context: string, state = "success"): unknown => ({ statuses: [{ context, state }] });
     /** Checks out a branch on top of `feat/a`, whose commit has these answers. */
     const stack = (status: unknown, runs: readonly unknown[] = []): void => {
-      const base = git("rev-parse", "HEAD");
+      const base = commitOf("HEAD");
       git("switch", "-q", "-c", "feat/b");
       commit("c.ts");
       git("push", "-q", "origin", "feat/b");
       openPulls([pull("feat/a")], {
-        [`repos/acme/shop/commits/${base}/status`]: status,
-        [`repos/acme/shop/commits/${base}/check-runs`]: { check_runs: runs },
+        [`${base}/status?per_page=100`]: status,
+        [`${base}/check-runs?check_name=Verify&per_page=100`]: { check_runs: runs },
       });
     };
 
     it.each([
       ["signoff", success("signoff"), []],
-      ["a status of CI", success("verified"), []],
-      ["a check of CI", { statuses: [] }, [{ name: "verified", conclusion: "success" }]],
+      ["a status of CI", success("Verify"), []],
+      ["a check of CI", { statuses: [] }, [{ name: "Verify", conclusion: "success" }]],
     ])("compares with the branch below when that one has %s", (_, status, runs) => {
       stack(status, runs);
       expect(signoff()).toMatchObject({ status: 0, stderr: "" });
-      expect(verified()).toBe("origin/feat/a|");
+      expect(verified()).toBe(`${git("rev-parse", "refs/remotes/origin/feat/a")}|1|`);
       expect(posts()).toHaveLength(1);
+    });
+
+    it("reads the branch of origin, and not a local one that is named like it", () => {
+      stack({ statuses: [] });
+      // For git, `origin/feat/a` is now this one, and it is signed off.
+      git("branch", "origin/feat/a", "main");
+      answer({ [`${commitOf("main")}/status?per_page=100`]: success("signoff") });
+      expect(attempt()).toStrictEqual(refusal("origin/feat/a is not signed off"));
+      const base = git("rev-parse", "refs/remotes/origin/feat/a");
+      answer({ [`repos/acme/shop/commits/${base}/status?per_page=100`]: success("signoff") });
+      expect(signoff().status).toBe(0);
+      expect(verified()).toBe(`${base}|1|`);
     });
 
     it.each([
       ["no status", { statuses: [] }, []],
       ["one that failed", success("signoff", "failure"), []],
-      ["one that waits", success("verified", "pending"), []],
+      ["one that waits", success("Verify", "pending"), []],
       ["one of another name", success("signoff/qa"), []],
-      ["a check that failed", { statuses: [] }, [{ name: "verified", conclusion: "failure" }]],
-      ["a check that runs", { statuses: [] }, [{ name: "verified", conclusion: null }]],
+      ["a check that failed", { statuses: [] }, [{ name: "Verify", conclusion: "failure" }]],
+      ["a check that runs", { statuses: [] }, [{ name: "Verify", conclusion: null }]],
     ])("refuses when the branch below has %s", (_, status, runs) => {
       stack(status, runs);
       expect(attempt()).toStrictEqual(refusal("origin/feat/a is not signed off"));
@@ -400,13 +452,13 @@ describe("signoff", () => {
       const other = "0".repeat(40);
       openPulls([pull("main"), pull("feat/a", other), pull("feat/x", undefined, "closed")]);
       expect(signoff().status).toBe(0);
-      expect(verified()).toBe("origin/main|");
+      expect(verified()).toBe(`${MAIN}|1|`);
     });
 
     it("compares with main when two pull requests have the commit on top", () => {
       openPulls([pull("main"), pull("feat/x")]);
       expect(signoff().status).toBe(0);
-      expect(verified()).toBe("origin/main|");
+      expect(verified()).toBe(`${MAIN}|1|`);
     });
   });
 });
