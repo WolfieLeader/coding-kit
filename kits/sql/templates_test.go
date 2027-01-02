@@ -930,9 +930,9 @@ CREATE UNIQUE INDEX no_key_id_key ON shop.no_key (id);
 `
 
 // TestIndexesTemplate runs indexes.sql on PostgreSQL 18 and 19: it passes on a
-// project with no redundant index, and names the one a project adds, unless a
-// list says that somebody looked at it. It needs docker, and runs when
-// KIT_POSTGRES is set.
+// project with no redundant index and no slow delete, and names the one a
+// project adds, unless a list says that somebody looked at it. It needs docker,
+// and runs when KIT_POSTGRES is set.
 func TestIndexesTemplate(t *testing.T) {
 	t.Parallel()
 
@@ -945,7 +945,24 @@ func TestIndexesTemplate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	const redundant = " holds the whole primary key: its uniqueness is redundant with the primary key"
+	const (
+		redundant = " holds the whole primary key: its uniqueness is redundant with the primary key"
+
+		// notes has a foreign key to an order, and both to an order and its account.
+		notes = "CREATE TABLE shop.notes (id bigint, order_id bigint, account_id bigint, at timestamptz); "
+		one   = notes + "ALTER TABLE shop.notes ADD CONSTRAINT fk FOREIGN KEY (order_id) REFERENCES shop.orders ON DELETE CASCADE; "
+		both  = notes + "ALTER TABLE shop.notes ADD CONSTRAINT fk FOREIGN KEY (account_id, order_id) REFERENCES shop.orders (account_id, id) ON DELETE CASCADE; "
+
+		slowOne  = "shop.notes has no index that finds rows by (order_id), so a delete from shop.orders can read all of it: shop.notes.fk ON DELETE CASCADE"
+		slowBoth = "shop.notes has no index that finds rows by (account_id, order_id), so a delete from shop.orders can read all of it: shop.notes.fk ON DELETE CASCADE"
+
+		tags = "CREATE TABLE shop.tags (code text CONSTRAINT fk REFERENCES shop.codes ON DELETE CASCADE); "
+
+		// visits and the events it points to both have partitions.
+		visits     = "CREATE TABLE shop.visits (event_id bigint, event_at timestamptz, at timestamptz) PARTITION BY RANGE (at); CREATE TABLE shop.visits_1 PARTITION OF shop.visits FOR VALUES FROM ('2026-01-01') TO ('2027-01-01'); CREATE TABLE shop.visits_2 PARTITION OF shop.visits FOR VALUES FROM ('2027-01-01') TO ('2028-01-01'); "
+		visitsKey  = visits + "ALTER TABLE shop.visits ADD CONSTRAINT fk FOREIGN KEY (event_id, event_at) REFERENCES shop.events ON DELETE CASCADE; "
+		slowVisits = " has no index that finds rows by (event_id, event_at), so a delete from shop.events can read all of it: "
+	)
 
 	for major, image := range postgresImages {
 		t.Run("PostgreSQL "+major, func(t *testing.T) {
@@ -994,7 +1011,53 @@ func TestIndexesTemplate(t *testing.T) {
 				{"a duplicate that is allowed", "CREATE INDEX extra ON shop.orders (at)", "shop.extra", ""},
 				{"both allowed", "CREATE INDEX extra ON shop.orders (at); CREATE UNIQUE INDEX more ON shop.orders (status, id)", "shop.more, shop.orders_at_idx", ""},
 				{"one of two allowed", "CREATE INDEX extra ON shop.orders (at); CREATE UNIQUE INDEX more ON shop.orders (status, id)", "shop.extra", "shop.more on shop.orders" + redundant},
-				{"a name that excuses nothing", "", "shop.orders_at_idx", "kit.allowed_indexes names what is not redundant: shop.orders_at_idx"},
+				{"a name that excuses nothing", "", "shop.orders_at_idx", "kit.allowed_indexes names what is no finding: shop.orders_at_idx"},
+
+				{"ON DELETE CASCADE, no index", one, "", slowOne},
+				{
+					"ON DELETE SET NULL and SET DEFAULT, no index",
+					notes + "ALTER TABLE shop.notes ADD CONSTRAINT fk1 FOREIGN KEY (order_id) REFERENCES shop.orders ON DELETE SET NULL, ADD CONSTRAINT fk2 FOREIGN KEY (id) REFERENCES shop.orders ON DELETE SET DEFAULT", "",
+					"shop.notes has no index that finds rows by (id), so a delete from shop.orders can read all of it: shop.notes.fk2 ON DELETE SET DEFAULT; " +
+						"shop.notes has no index that finds rows by (order_id), so a delete from shop.orders can read all of it: shop.notes.fk1 ON DELETE SET NULL",
+				},
+				{"ON DELETE NO ACTION and RESTRICT", notes + "ALTER TABLE shop.notes ADD FOREIGN KEY (order_id) REFERENCES shop.orders, ADD FOREIGN KEY (id) REFERENCES shop.orders ON DELETE RESTRICT", "", ""},
+				{"NOT ENFORCED", notes + "ALTER TABLE shop.notes ADD FOREIGN KEY (order_id) REFERENCES shop.orders ON DELETE CASCADE NOT ENFORCED", "", ""},
+				{"NOT VALID", notes + "ALTER TABLE shop.notes ADD CONSTRAINT fk FOREIGN KEY (order_id) REFERENCES shop.orders ON DELETE CASCADE NOT VALID", "", slowOne},
+				{"an index that leads with it", one + "CREATE INDEX extra ON shop.notes (order_id, at)", "", ""},
+				{"an index that ends with it", one + "CREATE INDEX extra ON shop.notes (at, order_id)", "", slowOne},
+				{"an index that only holds it", one + "CREATE INDEX extra ON shop.notes (at) INCLUDE (order_id)", "", slowOne},
+				{"an index of an expression", one + "CREATE INDEX extra ON shop.notes ((order_id + 0), order_id)", "", slowOne},
+				{"an index that failed to build", one + "CREATE INDEX extra ON shop.notes (order_id); UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'shop.extra'::regclass", "", slowOne},
+				{"an index of the rows that have it", one + "CREATE INDEX extra ON shop.notes (order_id) WHERE order_id IS NOT NULL", "", ""},
+				{"an index of other rows", one + "CREATE INDEX extra ON shop.notes (order_id) WHERE at IS NOT NULL", "", slowOne},
+				{"an index of some rows that have it", one + "CREATE INDEX extra ON shop.notes (order_id) WHERE order_id IS NOT NULL AND at IS NULL", "", slowOne},
+				{"a hash index", one + "CREATE INDEX extra ON shop.notes USING hash (order_id)", "", ""},
+				{"an exclusion constraint that leads with it", one + "ALTER TABLE shop.notes ADD EXCLUDE USING gist (order_id WITH =, at WITH =)", "", ""},
+				{"a BRIN index", one + "CREATE INDEX extra ON shop.notes USING brin (order_id)", "", slowOne},
+				{"a smaller integer", one + "ALTER TABLE shop.notes ALTER COLUMN order_id TYPE int; CREATE INDEX extra ON shop.notes (order_id)", "", ""},
+				{"a smaller integer that GiST can't compare", one + "ALTER TABLE shop.notes ALTER COLUMN order_id TYPE int; CREATE INDEX extra ON shop.notes USING gist (order_id shop.gist_int4_ops)", "", slowOne},
+				{"two columns, no index", both, "", slowBoth},
+				{"two columns in another order", both + "CREATE INDEX extra ON shop.notes (order_id, account_id, at)", "", ""},
+				{"two columns, and one between them", both + "CREATE INDEX extra ON shop.notes (account_id, at, order_id)", "", slowBoth},
+				{"two columns, of the rows that have both", both + "CREATE INDEX extra ON shop.notes (account_id, order_id) WHERE account_id IS NOT NULL AND order_id IS NOT NULL", "", ""},
+				{"two columns, and the one that is unique in the parent leads", both + "CREATE INDEX extra ON shop.notes (order_id, at)", "", ""},
+				{"two columns, and the one that many parents share leads", both + "CREATE INDEX extra ON shop.notes (account_id, at)", "", slowBoth},
+				{"partitions on both sides, once", visitsKey, "", "shop.visits" + slowVisits + "shop.visits.fk ON DELETE CASCADE"},
+				{"partitions on both sides, and an index", visitsKey + "CREATE INDEX extra ON shop.visits (event_id, event_at)", "", ""},
+				{"the key of one partition", visits + "ALTER TABLE shop.visits_1 ADD CONSTRAINT fk FOREIGN KEY (event_id, event_at) REFERENCES shop.events ON DELETE CASCADE", "", "shop.visits_1" + slowVisits + "shop.visits_1.fk ON DELETE CASCADE"},
+				{"partitions with an index each", visitsKey + "CREATE INDEX extra1 ON shop.visits_1 (event_id, event_at); CREATE INDEX extra2 ON shop.visits_2 (event_id, event_at)", "", ""},
+				{"partitions, and one without an index", visitsKey + "CREATE INDEX extra ON shop.visits_2 (event_id, event_at)", "", "shop.visits" + slowVisits + "shop.visits.fk ON DELETE CASCADE"},
+				{
+					"a partition with its columns in another order",
+					visitsKey + "CREATE TABLE shop.visits_3 (at timestamptz, event_at timestamptz, event_id bigint); ALTER TABLE shop.visits ATTACH PARTITION shop.visits_3 FOR VALUES FROM ('2028-01-01') TO ('2029-01-01'); " +
+						"CREATE INDEX ON shop.visits_1 (event_id, event_at); CREATE INDEX ON shop.visits_2 (event_id, event_at); CREATE INDEX ON shop.visits_3 (event_id, event_at)", "", "",
+				},
+				{"a partitioned table with no partition yet", "CREATE TABLE shop.visits (event_id bigint, event_at timestamptz, CONSTRAINT fk FOREIGN KEY (event_id, event_at) REFERENCES shop.events ON DELETE CASCADE) PARTITION BY RANGE (event_at)", "", "shop.visits" + slowVisits + "shop.visits.fk ON DELETE CASCADE"},
+				{"an index with another collation", tags + "CREATE INDEX extra ON shop.tags (code COLLATE \"C\")", "", "shop.tags has no index that finds rows by (code), so a delete from shop.codes can read all of it: shop.tags.fk ON DELETE CASCADE"},
+				{"an index for LIKE, which has the same =", tags + "CREATE INDEX extra ON shop.tags (code text_pattern_ops)", "", ""},
+				{"ON UPDATE CASCADE alone", notes + "ALTER TABLE shop.notes ADD FOREIGN KEY (order_id) REFERENCES shop.orders ON UPDATE CASCADE", "", ""},
+				{"a slow delete that is allowed", one, "shop.notes.fk", ""},
+				{"a slow delete that is allowed and has its index", one + "CREATE INDEX extra ON shop.notes (order_id)", "shop.notes.fk", "kit.allowed_indexes names what is no finding: shop.notes.fk"},
 			} {
 				var env []string
 				if tt.allowed != "" {
