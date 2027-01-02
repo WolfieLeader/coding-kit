@@ -120,6 +120,11 @@ struct ControlFlowTests {
     Case(
       "redirect-target",
       handler(#"guard next.first == "/" else { return .bad }; return .redirect(to: next)"#)),
+    Case(
+      "redirect-target",
+      handler(
+        #"guard next.first == "/", !next.hasPrefix("//") else { return .bad }; return .redirect(to: next)"#
+      )),
 
     // Nobody reads what these closures give back.
     Case("check-answer", "func f() { queue.async { SecItemAdd(q, nil) } }"),
@@ -157,6 +162,7 @@ struct ControlFlowTests {
     ),
 
     Case("plain-http", #"let url = "http://" + host"#),
+    Case("plain-http", #"let u = URL(string: "http://" + request.host + "/a")"#),
     Case("plain-http", #"let url = "ws://" + "api.example.com" + path"#),
     Case(
       "write-needs-where",
@@ -252,7 +258,6 @@ struct ControlFlowTests {
       "check-answer",
       #"func f() { _ = key.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 32, $0.baseAddress!) } }"#
     ),
-    Case("plain-http", #"let u = URL(string: "http://" + request.host + "/a")"#),
     Case(
       "write-needs-where",
       #"let q = "UPDATE a SET n = coalesce((SELECT max(n) FROM b WHERE b.id = 1), 0)""#),
@@ -361,11 +366,6 @@ struct ControlFlowTests {
       "redirect-target",
       handler(
         "guard allowed.contains(next) else { return .bad }; do { var next = 1; next = request.count; use(next) }; return .redirect(to: next)"
-      )),
-    Case(
-      "redirect-target",
-      handler(
-        #"guard next.first == "/", !next.hasPrefix("//") else { return .bad }; return .redirect(to: next)"#
       )),
     Case(
       "redirect-target",

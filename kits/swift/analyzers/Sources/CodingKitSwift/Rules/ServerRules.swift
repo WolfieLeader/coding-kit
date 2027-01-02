@@ -169,8 +169,15 @@ public enum ServerRules {
     }) {
       return true
     }
-    guard depth < 3, let value = Scopes.resolve(expr, from: expr)?.value else { return false }
-    return holdsErrorText(value, depth: depth + 1)
+    guard depth < 3 else { return false }
+    // `.init(string: message)`. A function in between, such as `redact(message)`, chooses the text.
+    if let call = expr.as(FunctionCallExprSyntax.self) {
+      let name = SyntaxHelpers.calleeLeafName(call.calledExpression)
+      return (name == "init" || Scopes.isTypeName(name))
+        && call.arguments.contains { holdsErrorText($0.expression, depth: depth + 1) }
+    }
+    return Scopes.resolve(expr, from: expr)?.value.map { holdsErrorText($0, depth: depth + 1) }
+      ?? false
   }
 
   private static func checkErrorText(_ source: SourceFile) -> [Report] {
@@ -361,7 +368,7 @@ public enum ServerRules {
       else { return nil }
       return (
         target,
-        "redirect target `\(SyntaxHelpers.text(target))` is unvalidated; allow only relative paths (single leading `/`) or allowlisted hosts"
+        "redirect target `\(SyntaxHelpers.text(target))` is unvalidated; compare it with a list of your own paths, or with a fixed start such as `/orders/`. A check for slashes lets a backslash (`/\\evil.example`) or a control character through"
       )
     }
   }
@@ -401,7 +408,10 @@ public enum ServerRules {
   /// True for a password, its hash, or a key. A token has an owner, who may get a new one.
   private static func isSecretAnswer(_ name: String, tokensToo: Bool) -> Bool {
     if Names.isPassword(name) || Names.isPasswordHash(name) { return true }
-    return Names.isSecret(name) && (tokensToo || Names.words(name).last != "token")
+    let words = Names.words(name)
+    // A page has to read its CSRF token, to send it back.
+    return Names.isSecret(name)
+      && (words.last != "token" || (tokensToo && !words.contains("csrf")))
   }
 
   private static func answersWithSecret(
@@ -699,25 +709,65 @@ public enum ServerRules {
       + (SyntaxHelpers.argument(call, "value", "string").map { Flow.names($0.expression) } ?? [])
   }
 
+  /// True for the cookie that the configuration of Vapor's sessions makes, in its `cookieFactory` or
+  /// in `SessionsConfiguration(cookieName:) { }`. The name of the session is on the configuration.
+  private static func isVaporSession(_ cookie: FunctionCallExprSyntax) -> Bool {
+    guard
+      let closure = SyntaxHelpers.ancestors(of: cookie).first(where: {
+        $0.is(ClosureExprSyntax.self)
+      })
+    else { return false }
+    let call = closure.parent?.as(FunctionCallExprSyntax.self)
+    if let call, SyntaxHelpers.argument(call, "cookieName") == nil { return false }
+    let type = call.map { SyntaxHelpers.calleeLeafName($0.calledExpression) }
+    if type == "SessionsConfiguration" { return true }
+    let owner = Syntax(call) ?? Syntax(closure)
+    if let sequence = owner.parent?.parent?.as(SequenceExprSyntax.self),
+      let (target, _) = SyntaxHelpers.assignment(sequence)
+    {
+      return SyntaxHelpers.dottedChain(target)
+        .hasSuffix(call == nil ? "cookieFactory" : "sessions.configuration")
+    }
+    // `.init(cookieName:) { }` takes its type from the function that returns it.
+    let maker = SyntaxHelpers.ancestors(of: owner).lazy.compactMap {
+      $0.as(FunctionDeclSyntax.self)?.signature.returnClause
+    }.first
+    return type == "init"
+      && maker.map { SyntaxHelpers.typeNames(in: $0).contains("SessionsConfiguration") } ?? false
+  }
+
+  /// What a later line writes to a flag of a cookie: `cookie.isSecure = true`.
+  private static func laterFlag(_ cookie: FunctionCallExprSyntax, _ labels: Set<String>)
+    -> ExprSyntax?
+  {
+    guard let variable = cookie.parent?.parent?.as(PatternBindingSyntax.self),
+      let name = Scopes.names(in: variable.pattern).first
+    else { return nil }
+    let binding = Scopes.Binding(origin: .local, node: Syntax(variable))
+    return Scopes.writes(to: name, binding).last {
+      labels.contains(SyntaxHelpers.memberName($0.target)?.lowercased() ?? "")
+    }?.values.first?.first
+  }
+
   private static func checkSessionCookie(_ source: SourceFile) -> [Report] {
     SyntaxHelpers.functionCalls(in: source.tree).compactMap { call in
       let chain = SyntaxHelpers.dottedChain(call.calledExpression)
-      guard chain == "Cookie" || chain.hasSuffix(".Cookie") || chain.hasSuffix("HTTPCookies.Value")
+      let isVaporSession = isVaporSession(call)
+      guard
+        chain == "Cookie" || chain.hasSuffix(".Cookie") || chain.hasSuffix("HTTPCookies.Value")
+          || (isVaporSession && SyntaxHelpers.calleeLeafName(call.calledExpression) == "init"
+            && SyntaxHelpers.argument(call, "string") != nil)
       else { return nil }
-      let words = cookieNames(call).flatMap(Names.words)
+      let words = isVaporSession ? ["session"] : cookieNames(call).flatMap(Names.words)
       let value = SyntaxHelpers.argument(call, "value", "string")?.expression
       // An empty value takes the cookie away.
       guard !authCookieWords.isDisjoint(with: words), SyntaxHelpers.literalText(value) != ""
       else { return nil }
 
       func isOff(_ labels: Set<String>) -> Bool {
-        guard
-          let argument = call.arguments.first(where: {
-            labels.contains($0.label?.text.lowercased() ?? "")
-          })
-        else { return true }
-        return SyntaxHelpers.boolean(argument.expression) == false
-          || argument.expression.is(NilLiteralExprSyntax.self)
+        let argument = call.arguments.first { labels.contains($0.label?.text.lowercased() ?? "") }
+        guard let value = laterFlag(call, labels) ?? argument?.expression else { return true }
+        return SyntaxHelpers.boolean(value) == false || value.is(NilLiteralExprSyntax.self)
       }
       var missing: [String] = []
       // A page has to read its CSRF cookie to send it back.
@@ -943,8 +993,12 @@ public enum ServerRules {
       let outer = SyntaxHelpers.dottedChain(base)
       let handles = Set(SyntaxHelpers.parameterNames(closure))
       // GRDB's `db.inTransaction { }` hands nothing over: `db` runs the transaction.
+      // A `$0` of a closure inside it is another one.
+      let own = SyntaxHelpers.nodes(
+        DeclReferenceExprSyntax.self, in: closure.statements,
+        prune: { $0.is(ClosureExprSyntax.self) })
       if closure.signature?.parameterClause == nil,
-        !SyntaxHelpers.referencedNames(in: closure.statements).contains("$0")
+        !own.contains(where: { $0.baseName.text == "$0" })
       {
         continue
       }
@@ -1060,14 +1114,20 @@ public enum ServerRules {
       }
     }
 
-    // GRDB `User.deleteAll(db)` and Fluent `User.query(on: db).delete()`.
+    // GRDB `User.deleteAll(db)`, and Fluent `User.query(on: db).delete()` and `.set(...).update()`.
     for call in SyntaxHelpers.functionCalls(in: source.tree) {
       let leaf = SyntaxHelpers.calleeLeafName(call.calledExpression)
-      guard leaf == "deleteAll" || leaf == "delete",
+      guard ["deleteAll", "delete", "update"].contains(leaf),
         let base = call.calledExpression.as(MemberAccessExprSyntax.self)?.base
       else { continue }
-      let steps = SyntaxHelpers.functionCalls(in: base).map {
-        SyntaxHelpers.calleeLeafName($0.calledExpression)
+      let calls = SyntaxHelpers.functionCalls(in: base)
+      let steps = calls.map { SyntaxHelpers.calleeLeafName($0.calledExpression) }
+      // `user.$posts.query(on: db)` only reaches the rows of its owner. `$0` is any value.
+      let isRelation = calls.contains {
+        let owner =
+          SyntaxHelpers.dottedChain($0.calledExpression).split(separator: ".").dropLast()
+          .last ?? ""
+        return owner.hasPrefix("$") && !(owner.dropFirst().first?.isNumber ?? true)
       }
       let takesOnlyHandle =
         call.arguments.count == 1
@@ -1078,13 +1138,14 @@ public enum ServerRules {
         leaf == "deleteAll"
         ? takesOnlyHandle
           && Scopes.isTypeName(SyntaxHelpers.dottedChain(base))
-        : steps.contains("query")
-      if isUnfiltered && filterCalls.isDisjoint(with: steps) && !isInMigration(call) {
+        : steps.contains("query") && (leaf == "delete" || steps.contains("set"))
+      if isUnfiltered && !isRelation && filterCalls.isDisjoint(with: steps) && !isInMigration(call)
+      {
         reports.append(
           source.report(
             at: call,
             message:
-              "`\(leaf)` removes every row without a filter; scope with `.filter(...)` first"
+              "`\(leaf)` \(leaf == "update" ? "changes" : "removes") every row without a filter; scope with `.filter(...)` first"
           )
         )
       }

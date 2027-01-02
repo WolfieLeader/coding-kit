@@ -1,0 +1,4 @@
+false	Ranchero-Software/NetNewsWire/Modules/Account/Sources/Account/FeedSettingsDatabase.swift:129:53	The row that it builds reads every column
+false	SwiftPackageIndex/SwiftPackageIndex-Server/Sources/App/Core/RecentPackage.swift:55:33	A view made for this struct: each of its columns is read
+false	SwiftPackageIndex/SwiftPackageIndex-Server/Sources/App/Core/RecentRelease.swift:63:33	A view made for this struct: each of its columns is read
+false	SwiftPackageIndex/SwiftPackageIndex-Server/Sources/App/Core/Stats.swift:43:33	One row of three numbers from a view made for this struct

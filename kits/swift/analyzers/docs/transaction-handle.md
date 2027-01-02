@@ -25,3 +25,5 @@ try await db.withTransaction { tx in
 ## Details
 
 `db.inTransaction { }` of GRDB passes when the closure takes no parameter, because `db` itself runs the transaction.
+
+The `$0` of a closure inside the transaction is a value of that closure, and no handle.

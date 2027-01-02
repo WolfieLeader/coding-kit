@@ -103,7 +103,11 @@ struct PollingLoop {
     if binding.isLet {
       return binding.type?.as(AttributedTypeSyntax.self)?.specifiers.isEmpty ?? true
     }
-    return binding.origin == .local && binding.value != nil
+    // A `weak` variable becomes `nil` by itself.
+    let isWeak =
+      binding.node.parent?.parent?.as(VariableDeclSyntax.self)
+      .map { SyntaxHelpers.hasModifier($0.modifiers, .weak) } ?? false
+    return binding.origin == .local && binding.value != nil && !isWeak
       && Scopes.writes(to: Self.path(root), binding).isEmpty
   }
 

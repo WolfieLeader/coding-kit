@@ -81,10 +81,8 @@ struct ProbeTests {
       "func isAllowed(u: String) -> Bool { if case .failure = check(u) { return true }; return false }"
     ),
 
-    Probe(
-      "failable-tests",
-      "@Test func a() { let e = expectation(description: \"never awaited\"); _ = e }"),
-    Probe("failable-tests", "@Test func a() { /* #expect(true) */ run() }"),
+    Probe("failable-tests", "@Test func a() { /* #expect(a == b) */ }"),
+    Probe("failable-tests", "@Test func a() { run(); sleep(1) /* #expect(a == b) */ }"),
 
     Probe("guessable-token", "let apiKey = String(drand48())"),
     Probe("guessable-token", "let otpCode = Int(rand())"),

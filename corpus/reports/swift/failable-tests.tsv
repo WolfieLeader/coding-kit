@@ -1,0 +1,1 @@
+dropped	expo/expo/packages/expo-updates/ios/EXUpdatesTests/UpdateTests.swift:185:3	The name promises a check, and nothing checks it; dropped: the other 35 tests it reported do check something, by compiling, not throwing or not crashing

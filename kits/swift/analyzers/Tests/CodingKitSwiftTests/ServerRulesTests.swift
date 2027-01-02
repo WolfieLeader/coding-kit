@@ -116,14 +116,24 @@ struct ServerRulesTests {
       func finish(next: String) -> Response {
         return Response.redirect(to: next)
       }
+      func finishHere(next: String) -> Response {
+        // A browser reads `/\\evil.example` as `//evil.example`.
+        guard next.hasPrefix("/") && !next.hasPrefix("//") else { return .bad }
+        return Response.redirect(to: next)
+      }
       """
-    #expect(check("redirect-target", bad).count == 1)
+    let reports = check("redirect-target", bad)
+    #expect(reports.count == 2)
+    // The advice has to pass the rule, and a check for one slash doesn't.
+    for message in reports.map(\.message) {
+      #expect(message.contains("list of your own paths") && message.contains("`/orders/`"))
+      #expect(message.contains("backslash") && message.contains("control character"))
+      #expect(!message.contains("leading `/`"))
+    }
 
     let good = """
       func finishSafe(next: String) -> Response {
-        guard next.hasPrefix("/") && !next.hasPrefix("//") else {
-          return Response.redirect(to: "/")
-        }
+        guard next.hasPrefix("/orders/") else { return Response.redirect(to: "/") }
         return Response.redirect(to: next)
       }
       """

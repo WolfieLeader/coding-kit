@@ -6,14 +6,15 @@ import Testing
 struct FalseReportTests {
   typealias Case = PublicCodeTests.Case
 
-  @Test(arguments: [clockBugs, compareBugs, answerBugs, readBugs].flatMap(\.self))
+  @Test(arguments: [clockBugs, compareBugs, answerBugs, readBugs, otherBugs].flatMap(\.self))
   func reportsOnce(_ one: Case) {
     #expect(one.count == 1)
   }
 
   @Test(
-    arguments: [clockLookalikes, compareLookalikes, answerLookalikes, readLookalikes]
-      .flatMap(\.self))
+    arguments: [
+      clockLookalikes, compareLookalikes, answerLookalikes, readLookalikes, otherLookalikes,
+    ].flatMap(\.self))
   func staysSilent(_ one: Case) {
     #expect(one.count == 0)
   }
@@ -91,6 +92,9 @@ struct FalseReportTests {
       "test-clock",
       "final class FakeClock { func sleep(_ s: Int) { now += s }; func wait() { sleep(3) } }",
       path: PublicCodeTests.test),
+
+    // The object goes away outside the loop.
+    clock("weak var held = make(); while held != nil && Date() < end { \(nap) }"),
   ]
 
   static let clockBugs: [Case] = [
@@ -142,18 +146,37 @@ struct FalseReportTests {
     // The loop doesn't wait for what its closure does.
     clock("while !ready { queue.run { \(nap) } }"),
     // These closures run at once, so the test waits for them.
-    clock("Task { \(nap) }"),
-    clock("try await group.addTask { \(nap) }"),
     clock("await confirmation { try await Task.sleep(for: .seconds(60)) }"),
     clock("try await withMockServer { _ in \(nap) }"),
     clock("measure(block: { Thread.sleep(forTimeInterval: 60) })"),
-    clock("let a = Model(loader: { _ in \(nap) })"),
-    clock("let work = { \(nap) }"),
     clock("await withLimit(work: { try? await Task.sleep(for: .seconds(60)) })"),
     clock("try await Task.sleep(for: .seconds(60))"),
-    clock("self.work = { \(nap) }"),
     clock("sleep(1)"),
     clock("usleep(1000)"),
+    clock("Task { \(nap) }"),
+    clock("try await group.addTask { \(nap) }"),
+    clock("let a = Model(loader: { _ in \(nap) })"),
+    clock("let work = { \(nap) }"),
+    clock("self.work = { \(nap) }"),
+    clock("await MainActor.run { \(nap) }"),
+    clock("try await { \(nap) }()"),
+
+    // The check after the wait says what came.
+    clock("\(nap); #expect(calls.count == 2); #expect(errors.isEmpty)"),
+    clock("\(nap); let calls = seen(); #expect(calls.isReady)"),
+    clock("\(nap); XCTAssertEqual(calls.count, 1)"),
+    clock("let first = watch.time; \(nap); #expect(watch.time > first)"),
+    clock("let first = watch.time; \(nap); #expect(watch.time == 3)"),
+    clock("#expect(calls.isEmpty); \(nap); #expect(calls == [1])"),
+    clock("socket.fail(); \(nap); await client.send(edit); #expect(socket.sent.isEmpty)"),
+    // These closures wait, and then check or report what came.
+    clock("Task { \(nap); #expect(calls.count == 1) }"),
+    clock("queue.asyncAfter(deadline: .now() + 1) { XCTAssertTrue(view.isReady) }"),
+    clock("queue.asyncAfter(deadline: .now() + 1) { done.fulfill() }"),
+    clock("await withCheckedContinuation { c in queue.asyncAfter(deadline: soon) { c.resume() } }"),
+    Case(
+      "test-clock", "struct ViewTests { func render() async throws { \(nap); view.layout() } }",
+      path: PublicCodeTests.test),
   ]
 
   // MARK: - secret-compare
@@ -340,7 +363,6 @@ struct FalseReportTests {
     read("req.body.collect().get()"),
     read("req.body.collect(max: 1 << 20)"),
     read("req.body.collect(max: .default)"),
-    read("req.body.collect()", "XCTVapor"),
   ]
 
   static let readBugs: [Case] = [
@@ -349,8 +371,121 @@ struct FalseReportTests {
     read("req.body.collect(max: Int.max)"),
     read("req.body.collect(max: .unlimited)"),
     read("req.body.collect(upTo: .max)"),
-    read("request.body.collect()", "Hummingbird"),
-    read("response.body.collect()", "OpenAPIRuntime"),
+    read("request.body.collect(upTo: .max)", "Hummingbird"),
     read("packed.decompressed(using: .zlib)"),
+    read("packed.inflate()"),
+  ]
+
+  // MARK: - The other rules
+
+  static let otherLookalikes: [Case] = [
+    // A SHA-1 inside an HMAC isn't broken, and one-time codes and OAuth 1 ask for it.
+    Case("weak-crypto", "let code = HMAC<Insecure.SHA1>.authenticationCode(for: a, using: key)"),
+
+    // These write to no log.
+    Case("safe-logs", "let bits = log2(token.count) + naturalLog(token.count)"),
+    Case("safe-logs", #"let a = catalog("\(user.email)")"#),
+
+    // The code that CryptoKit gives back compares itself in constant time.
+    Case(
+      "secret-compare",
+      "func f(a: Data, k: Key) -> Bool { let mac = HMAC<SHA256>.authenticationCode(for: a, using: k); return mac == sent }"
+    ),
+    // A code that opens nothing.
+    Case("secret-compare", "let same = statusCode == other || timeCode == other"),
+
+    // The session of Vapor, with every flag.
+    vaporSession(
+      " = .init(cookieName: \"app\") { .init(string: $0.string, isSecure: true, isHTTPOnly: true, sameSite: .lax) }"
+    ),
+
+    Case(
+      "write-needs-where",
+      "func f(db: Database) { User.query(on: db).filter(\\.$id == id).set(\\.$isOn, to: false).update() }"
+    ),
+    Case("write-needs-where", "func f(db: Database) { user.query(on: db).update() }"),
+
+    // The `$0` belongs to another closure, so this transaction hands nothing over.
+    Case(
+      "transaction-handle",
+      "try realm.write { old.filter { $0.isOld }.forEach { realm.delete($0) } }"),
+  ]
+
+  private static func vaporSession(_ configuration: String) -> Case {
+    Case(
+      "session-cookie", "func f(app: Application) { app.sessions.configuration\(configuration) }")
+  }
+
+  static let otherBugs: [Case] = [
+    // The session of Vapor has its name on the configuration.
+    vaporSession(
+      " = SessionsConfiguration(cookieName: \"app\") { HTTPCookies.Value(string: $0.string) }"),
+    vaporSession(" = .init(cookieName: \"app\") { .init(string: $0.string, isSecure: true) }"),
+    vaporSession(".cookieFactory = { id in .init(string: id.string, isSecure: false) }"),
+
+    Case("secret-compare", "let isRight = resetCode == given"),
+    Case("secret-compare", "let isRight = oneTimeCode == given"),
+    Case("secret-compare", "let isRight = form.otp == given"),
+    Case(
+      "secret-compare",
+      "func f(a: Data, k: Key) -> Bool { let wanted = hex(HMAC<SHA256>.authenticationCode(for: a, using: k)); return header == wanted }"
+    ),
+    Case(
+      "secret-compare",
+      "func f(a: Data, k: Key) -> Bool { let mac = HMAC<SHA256>.authenticationCode(for: a, using: k); let wanted = Data(mac); return sent == wanted }"
+    ),
+
+    Case(
+      "error-text",
+      "func f() -> Response { do { return try g() } catch { let text = error.localizedDescription; return Response(status: .internalServerError, body: .init(string: text)) } }"
+    ),
+    Case(
+      "write-needs-where",
+      "func f(db: Database) { User.query(on: db).set(\\.$isOn, to: false).update() }"),
+
+    Case(
+      "fail-open",
+      "func allows(_ user: User) -> Bool { guard let role = user.role else { return true }; return role == .owner }"
+    ),
+    Case(
+      "fail-open",
+      "func allowsAccess(to id: Int) -> Bool { do { return try find(id) } catch { return true } }"),
+    Case("check-answer", "func f() { request.verifySignature(); go() }"),
+    Case("check-answer", "func f() { verifyIdentity(user); go() }"),
+
+    Case("weak-crypto", "func f(otp: String) { save(Insecure.MD5.hash(data: Data(otp.utf8))) }"),
+    Case("weak-crypto", "let hash = Insecure.SHA1.hash(data: Data(resetCode.utf8))"),
+    Case("weak-crypto", "let signature = Insecure.SHA1.hash(data: body)"),
+    Case(
+      "weak-crypto", "func digest(_ kind: Kind) -> Digest { kind == .old ? CC_MD5 : CC_SHA256 }"),
+    Case("weak-crypto", "func sign(_ body: Data) { CC_MD5(body.bytes, count, &digest) }"),
+    Case(
+      "weak-crypto",
+      "struct RequestSigner { func f(_ a: Data) { add(Insecure.MD5.hash(data: a)) } }"),
+    Case(
+      "weak-crypto", "func f(_ token: String) { let a = Data(token.utf8); CC_SHA1(a, 1, &out) }"),
+    Case("weak-crypto", "let code = HMAC<Insecure.MD5>.authenticationCode(for: a, using: key)"),
+
+    Case("plain-http", #"let u = "http://\(region).example.com/pay""#),
+    Case("plain-http", #"let u = "http://\(host):\(port)""#),
+    Case("plain-http", #"if !text.contains("://") { text = "http://" + text }"#),
+    Case("plain-http", #"func f() { field.address = "http://media.example.com/a.mkv" }"#),
+
+    Case(
+      "mobile-keychain-accessibility",
+      "let q = [kSecAttrAccessible: KeychainAccessible.always.rawValue]"),
+    Case(
+      "redirect-target",
+      "func f(req: Request) { return req.redirect(to: URL(string: req.query.next)) }"
+    ),
+    Case("secret-answer", "struct PostBuildDTO: Codable { let passwordHash: String }"),
+    // A log function of the project itself.
+    Case("safe-logs", #"func f() { appLog(error: "No limit for \(share.token)") }"#),
+    Case("safe-logs", "import os\nfunc f() { logError(\"No mail for \\(user.email)\") }"),
+    Case("safe-logs", #"func f() { logger.warn("No mail for \(user.email)") }"#),
+    Case("secret-answer", "struct PostResponse: Codable { let token: String }"),
+    Case(
+      "transaction-handle",
+      "try db.write { old.forEach { log($0) }; try db.delete(a); try $0.commit() }"),
   ]
 }

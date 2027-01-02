@@ -1,0 +1,7 @@
+false	SwiftPackageIndex/SwiftPackageIndex-Server/Sources/App/Controllers/PackageController+routes.swift:34:19	The type builds an address of this site
+false	SwiftPackageIndex/SwiftPackageIndex-Server/Sources/App/routes+documentation.swift:24:9	The type builds an address of this site
+false	SwiftPackageIndex/SwiftPackageIndex-Server/Sources/App/routes+documentation.swift:27:9	The type builds an address of this site
+false	SwiftPackageIndex/SwiftPackageIndex-Server/Sources/App/routes+documentation.swift:30:9	The type builds an address of this site
+false	SwiftPackageIndex/SwiftPackageIndex-Server/Sources/App/routes+documentation.swift:33:9	The type builds an address of this site
+false	vapor/vapor/Sources/Vapor/Authentication/RedirectMiddleware.swift:32:16	The app gives the closure that makes this path
+false	vapor/vapor/Sources/Vapor/Middleware/FileMiddleware.swift:171:32	The path has just been found as a folder of ours, and only a slash is added

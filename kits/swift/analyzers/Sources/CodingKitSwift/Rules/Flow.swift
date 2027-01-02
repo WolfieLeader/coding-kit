@@ -215,7 +215,13 @@ enum Flow {
     if let sub = value.as(SubscriptCallExprSyntax.self) { return own(sub.calledExpression) }
     if let call = value.as(FunctionCallExprSyntax.self) {
       // `bundle.url(forResource:)` finds a file that is signed with the app.
-      if isTrusting(call) || SyntaxHelpers.argument(call, "forResource") != nil { return true }
+      if SyntaxHelpers.argument(call, "forResource") != nil { return true }
+      let depth = state.depth
+      if isTrusting(call),
+        FileIndex.of(call).helpers(for: call).allSatisfy({ givesOwn($0, depth: depth) })
+      {
+        return true
+      }
       let base = call.calledExpression.as(MemberAccessExprSyntax.self)?.base
       // `allowed.first(where: { $0 == next })` gives back one of ours, whatever the closure reads.
       let picks = picking.contains(SyntaxHelpers.calleeLeafName(call.calledExpression))
@@ -363,14 +369,17 @@ enum Flow {
   }
 
   /// What a condition proves about a value on the path to the code after it.
-  private struct Facts: OptionSet {
+  struct Facts: OptionSet {
     let rawValue: Int
-    static let allowed = Facts(rawValue: 1)
-    static let startsWithSlash = Facts(rawValue: 2)
-    static let noDoubleSlash = Facts(rawValue: 4)
-    static let relativePath: Facts = [.startsWithSlash, .noDoubleSlash]
+    static let startsWithSlash = Facts(rawValue: 1)
+    static let noDoubleSlash = Facts(rawValue: 2)
+    static let noBackslash = Facts(rawValue: 4)
+    static let noControls = Facts(rawValue: 8)
+    /// A path needs all four to stay on this site: a browser reads `/\evil.example` as
+    /// `//evil.example`, and drops a tab between two slashes. A value from a list of ours has them.
+    static let allowed: Facts = [.startsWithSlash, .noDoubleSlash, .noBackslash, .noControls]
 
-    var isEnough: Bool { contains(.allowed) || contains(.relativePath) }
+    var isEnough: Bool { contains(.allowed) }
   }
 
   /// True when code that runs before `sink` compared `value` with a list or a value of ours.
@@ -378,15 +387,19 @@ enum Flow {
   /// Walks back from the sink. `subject` holds the names that stand for the value at each step: a
   /// write or a declaration that the walk passes takes its name out, and with it every older check.
   static func isChecked(_ value: ExprSyntax, before sink: some SyntaxProtocol) -> Bool {
-    var subject = keys(value, from: Syntax(sink))
+    facts(about: keys(value, from: Syntax(sink)), before: Syntax(sink)).isEnough
+  }
+
+  private static func facts(about names: Set<String>, before sink: Syntax) -> Facts {
+    var subject = names
     var facts: Facts = []
-    var child = Syntax(sink)
+    var child = sink
 
     while !subject.isEmpty, let parent = child.parent {
       if let list = parent.as(CodeBlockItemListSyntax.self) {
         // What a file runs says nothing about a call of its functions.
         let isDeclared = child.as(CodeBlockItemSyntax.self)?.item.is(DeclSyntax.self) ?? false
-        if isDeclared, list.parent?.is(SourceFileSyntax.self) ?? false { return false }
+        if isDeclared, list.parent?.is(SourceFileSyntax.self) ?? false { return facts }
         for item in list.prefix(while: { $0.id != child.id }).reversed() {
           stepBack(over: item, &subject, &facts)
         }
@@ -412,10 +425,87 @@ enum Flow {
       } else {
         enter(parent, from: child, &subject, &facts)
       }
-      if facts.isEnough { return true }
+      if facts.isEnough { return facts }
       child = parent
     }
-    return false
+    return facts
+  }
+
+  // MARK: - Helpers of the file
+
+  /// What a call named for a check proves when it answers `true`, or when it doesn't throw.
+  ///
+  /// A helper of the file counts as if its body stood at the call. When the body is in another file,
+  /// only the name is there to read.
+  private static func trusted(
+    _ call: FunctionCallExprSyntax, answers: Bool, about subject: Set<String>
+  ) -> Facts {
+    let base = call.calledExpression.as(MemberAccessExprSyntax.self)?.base
+    let given = call.arguments.map(\.expression) + [base].compactMap(\.self)
+    guard isTrusting(call), given.contains(where: { isSubject($0, subject) }) else { return [] }
+    return FileIndex.of(call).helpers(for: call).reduce(.allowed) { facts, helper in
+      var names = zip(helper.names, call.arguments).filter { isSubject($1.expression, subject) }
+        .map(\.0)
+      if let base, isSubject(base, subject) { names.append("self") }
+      return facts.intersection(
+        names.reduce([]) { $0.union(proof(of: helper, answers: answers, about: $1)) })
+    }
+  }
+
+  /// What the body of a helper proves about one of its names, on every way to its answer.
+  private static func proof(of helper: FileIndex.Helper, answers: Bool, about name: String) -> Facts
+  {
+    let index = FileIndex.of(helper.body)
+    let question = FileIndex.Question(helper: helper.body.id, name: name, answers: answers)
+    if let known = index.proofs[question] { return known }
+    // A helper that asks itself proves nothing by that.
+    index.proofs[question] = []
+
+    var ways: [Facts]
+    if answers {
+      ways = results(of: helper).filter { SyntaxHelpers.boolean($0) != false }.map {
+        facts(about: [name], before: Syntax($0))
+          .union(factsOf($0, holds: true, about: [name]))
+      }
+    } else {
+      // Whoever ignores the answer only knows that nothing was thrown.
+      ways = helper.returns.map { facts(about: [name], before: Syntax($0)) }
+      var subject: Set = [name]
+      var atEnd: Facts = []
+      for item in helper.body.reversed() { stepBack(over: item, &subject, &atEnd) }
+      if !(helper.body.last?.item.is(ReturnStmtSyntax.self) ?? false) { ways.append(atEnd) }
+    }
+    let proven: Facts = ways.isEmpty ? [] : ways.reduce(.allowed) { $0.intersection($1) }
+    index.proofs[question] = proven
+    return proven
+  }
+
+  /// True when a helper gives back only values of ours, and values that it checked.
+  private static func givesOwn(_ helper: FileIndex.Helper, depth: Int) -> Bool {
+    let index = FileIndex.of(helper.body)
+    if let known = index.givesOwn[helper.body.id] { return known }
+    index.givesOwn[helper.body.id] = false
+    guard depth < Ownership.deepest else { return false }
+    var state = Ownership(countsChecks: true, depth: depth + 1)
+    let results = results(of: helper)
+    let isOwned =
+      !results.isEmpty
+      && results.allSatisfy { result in
+        // The `self` of `extension String` is the value before the dot.
+        let text = SyntaxHelpers.nodes(DeclReferenceExprSyntax.self, in: result).first {
+          $0.baseName.tokenKind == .keyword(.self)
+            && !($0.parent?.is(MemberAccessExprSyntax.self) ?? false)
+        }.map(ExprSyntax.init)
+        return isOwn([result], &state) && text.map { isChecked($0, before: $0) } ?? true
+      }
+    index.givesOwn[helper.body.id] = isOwned
+    return isOwned
+  }
+
+  /// Everything that a helper gives back.
+  private static func results(of helper: FileIndex.Helper) -> [ExprSyntax] {
+    helper.returns.compactMap(\.expression).flatMap { results(of: $0) ?? [$0] }
+      + (helper.body.count == 1 ? results(of: helper.body) : [])
   }
 
   /// Leaves the body of a loop, a closure, or a function, whose names mean nothing outside.
@@ -500,8 +590,10 @@ enum Flow {
     {
       return refuted(branch.conditions, about: subject)
     }
-    if let attempt = expression?.as(TryExprSyntax.self), attempt.questionOrExclamationMark == nil {
-      return factsOf(attempt.expression, holds: true, about: subject)
+    if let attempt = expression?.as(TryExprSyntax.self), attempt.questionOrExclamationMark == nil,
+      let call = SyntaxHelpers.unwrapEffects(attempt.expression).as(FunctionCallExprSyntax.self)
+    {
+      return trusted(call, answers: false, about: subject)
     }
     return []
   }
@@ -614,6 +706,8 @@ enum Flow {
   private static func factsOf(_ elements: [ExprSyntax], holds: Bool, about subject: Set<String>)
     -> Facts
   {
+    // Either side of a ternary can be the answer.
+    if elements.contains(where: { $0.is(UnresolvedTernaryExprSyntax.self) }) { return [] }
     for (operatorText, isUnion) in [("||", !holds), ("&&", holds)] {
       let parts = SyntaxHelpers.split(elements, at: [operatorText])
       guard parts.count > 1 else { continue }
@@ -647,6 +741,12 @@ enum Flow {
           let key = lookup.arguments.first?.expression, isSubject(key, subject)
         {
           return .allowed
+        }
+        if isEqual, let search = SyntaxHelpers.unwrapEffects(side).as(FunctionCallExprSyntax.self),
+          SyntaxHelpers.calleeLeafName(search.calledExpression) == "rangeOfCharacter",
+          isAbout(search, subject)
+        {
+          return refused(by: search)
         }
       } else if isEqual, let part = firstCharacter(of: side, comparedWith: other) {
         if part.text == "/", isSubject(part.base, subject) { return .startsWithSlash }
@@ -684,32 +784,70 @@ enum Flow {
     _ call: FunctionCallExprSyntax, holds: Bool, about subject: Set<String>
   ) -> Facts {
     let leaf = SyntaxHelpers.calleeLeafName(call.calledExpression)
-    let base = call.calledExpression.as(MemberAccessExprSyntax.self)?.base
     let argument = call.arguments.first?.expression
 
-    if leaf == "hasPrefix", let base, isSubject(base, subject),
-      let prefix = SyntaxHelpers.literalText(argument)
+    if leaf == "hasPrefix", isAbout(call, subject), let prefix = SyntaxHelpers.literalText(argument)
     {
       if prefix == "//" { return holds ? [] : .noDoubleSlash }
+      if prefix == "/\\" { return holds ? [] : .noBackslash }
       guard holds else { return [] }
       if prefix == "/" { return .startsWithSlash }
       let path = prefix.split(separator: "/", omittingEmptySubsequences: false)
       // `/app/` or `https://example.com/`: the host is ours, and a slash ends it.
-      let isPath = prefix.hasPrefix("/") && prefix.count > 1
+      let isPath =
+        prefix.hasPrefix("/") && prefix.count > 1
+        && !["/", "\\"].contains(prefix.dropFirst().first)
       return isPath || (path.count > 3 && path[1].isEmpty && !path[2].isEmpty) ? .allowed : []
     }
+    if leaf == "contains", isAbout(call, subject) { return holds ? [] : refused(by: call) }
     guard holds else { return [] }
     if leaf == "contains" {
-      if let base, isSubject(base, subject) { return [] }
       if let argument, isSubject(argument, subject) { return .allowed }
       let mentions = SyntaxHelpers.closures(of: call).contains { closure in
         !subject.isDisjoint(with: SyntaxHelpers.referencedNames(in: closure))
       }
       return mentions ? .allowed : []
     }
-    let given = call.arguments.map(\.expression) + [base].compactMap(\.self)
-    return isTrusting(call) && given.contains { isSubject($0, subject) } ? .allowed : []
+    return trusted(call, answers: true, about: subject)
   }
+
+  /// True for a method of the value itself, which an extension calls without `self`.
+  private static func isAbout(_ call: FunctionCallExprSyntax, _ subject: Set<String>) -> Bool {
+    let base = call.calledExpression.as(MemberAccessExprSyntax.self)?.base
+    return base.map { isSubject($0, subject) } ?? subject.contains("self")
+  }
+
+  /// What a text lacks when a search for characters in it found none: `!next.contains("\\")`.
+  private static func refused(by search: FunctionCallExprSyntax) -> Facts {
+    let parts =
+      [Syntax(search.arguments)] + [search.trailingClosure.map(Syntax.init)].compactMap(\.self)
+    let names = parts.flatMap { SyntaxHelpers.referencedNames(in: $0) }
+    let operators = parts.flatMap { SyntaxHelpers.nodes(BinaryOperatorExprSyntax.self, in: $0) }
+    // `{ !$0.isWhitespace }` and `.controlCharacters.inverted` look for the opposite.
+    guard operators.allSatisfy({ ["==", "||"].contains($0.operator.text) }),
+      parts.allSatisfy({ SyntaxHelpers.nodes(PrefixOperatorExprSyntax.self, in: $0).isEmpty }),
+      !names.contains("inverted"), !names.contains("subtracting")
+    else { return [] }
+    let texts = parts.flatMap { SyntaxHelpers.stringLiterals(in: $0) }.map {
+      (
+        text: SyntaxHelpers.flatten($0).text,
+        isSet: $0.parent?.as(LabeledExprSyntax.self)?.label?.text == "charactersIn"
+      )
+    }
+    var facts: Facts = []
+    if texts.contains(where: {
+      $0.isSet ? $0.text.contains("\\") : ["\\", "/\\"].contains($0.text)
+    }) {
+      facts.insert(.noBackslash)
+    }
+    if !controls.isDisjoint(with: names) { facts.insert(.noControls) }
+    return facts
+  }
+
+  /// Each of these holds a tab and a line break.
+  private static let controls: Set<String> = [
+    "controlCharacters", "isWhitespace", "whitespacesAndNewlines",
+  ]
 
   /// True for the value itself or for its host. `next.count` and `url.scheme` prove nothing.
   private static func isSubject(_ expr: ExprSyntax, _ subject: Set<String>) -> Bool {

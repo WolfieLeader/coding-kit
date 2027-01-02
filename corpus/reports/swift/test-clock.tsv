@@ -1,0 +1,104 @@
+false	Alamofire/Alamofire/Tests/AuthenticationInterceptorTests.swift:105:17	The closure stands in for slow code, and the test waits for its result
+false	Alamofire/Alamofire/Tests/Completion.swift:200:39	A time limit of the test itself: it ends the wait only when nothing came
+false	Alamofire/Alamofire/Tests/Completion.swift:331:9	Ends the wait that the test is about
+false	Alamofire/Alamofire/Tests/InstantTests.swift:43:19	Tests the clock itself
+false	Alamofire/Alamofire/Tests/OfflineRetrierTests.swift:102:13	The fake monitor of the network answers after a while
+false	Alamofire/Alamofire/Tests/OfflineRetrierTests.swift:135:13	The fake monitor of the network answers after a while
+false	Alamofire/Alamofire/Tests/OfflineRetrierTests.swift:180:13	The fake monitor of the network answers after a while
+false	Alamofire/Alamofire/Tests/OfflineRetrierTests.swift:73:13	The fake monitor of the network answers after a while
+false	Alamofire/Alamofire/Tests/TestLifetimes.swift:210:31	A time limit of the test itself: it ends the wait only when nothing came
+false	Alamofire/Alamofire/Tests/TestLifetimes.swift:340:24	Waits until the test cancels it
+false	Alamofire/Alamofire/Tests/TestLifetimes.swift:354:28	Waits until the test cancels it
+false	SwiftPackageIndex/SwiftPackageIndex-Server/Tests/AppTests/ApiTests.swift:510:27	The database library sets the date of the update, so two dates differ only after a wait
+false	SwiftPackageIndex/SwiftPackageIndex-Server/Tests/AppTests/Helpers/DatabasePool.swift:319:24	A time limit of the test itself: it ends the wait only when nothing came
+real	SwiftPackageIndex/SwiftPackageIndex-Server/Tests/AppTests/HomeIndexModelTests.swift:40:23	Waits so that two dates differ, and the next lines set the date by hand
+false	apple/container/Tests/ContainerAPIServiceTests/HelperReadinessTests.swift:107:19	Gives a second call time to come, and nothing signals that it will not
+false	apple/container/Tests/ContainerAPIServiceTests/HelperReadinessTests.swift:125:19	Shows that nothing came, and nothing signals that
+false	apple/container/Tests/ContainerAPIServiceTests/HelperReadinessTests.swift:61:19	Shows that nothing came, and nothing signals that
+false	apple/container/Tests/ContainerPersistenceTests/PathUtilsTests.swift:104:19	Shows that nothing came, and nothing signals that
+real	apple/container/Tests/TerminalProgressTests/ProgressBarTests.swift:716:9	The start time of the bar is a property, so the test can set it back
+false	expo/expo/apps/expo-go/ios/Tests/EditApplierRoutingTests.swift:64:21	The closure stands in for slow code, and the test waits for its result
+real	expo/expo/apps/expo-go/ios/Tests/SnackpubTransportTests.swift:107:15	The fake socket could tell when the frame is sent; until then the check fails on a slow machine
+real	expo/expo/apps/expo-go/ios/Tests/SnackpubTransportTests.swift:149:15	The fake socket could tell when the frame is sent; until then the check fails on a slow machine
+real	expo/expo/apps/expo-go/ios/Tests/SnackpubTransportTests.swift:154:15	The fake socket could tell when the frame is sent; until then the check fails on a slow machine
+false	expo/expo/apps/expo-go/ios/Tests/SnackpubTransportTests.swift:178:15	Gives a second call time to come, and nothing signals that it will not
+real	expo/expo/apps/expo-go/ios/Tests/SnackpubTransportTests.swift:72:15	The fake socket could tell when the frame is sent; until then the check fails on a slow machine
+false	expo/expo/packages/expo-ai/ios/ExpoAITests/LanguageModelNativeChecks.swift:291:15	The pause is the case: a request must live through 2.4 s without the scheduler
+real	expo/expo/packages/expo-app-intents/ios/Tests/AppIntentDispatcherTests.swift:132:16	The cleanup of the old task has no signal, and the next line counts on it
+false	expo/expo/packages/expo-app-intents/ios/Tests/ExpoAppIntentsModuleTests.swift:221:23	Holds the work open, so that two of them would overlap
+false	expo/expo/packages/expo-background-task/ios/Tests/BackgroundTaskSchedulerTests.swift:47:5	Holds the work of a fake open, so that two calls would overlap
+false	expo/expo/packages/expo-brightness/ios/Tests/BrightnessModuleTests.swift:107:15	Gives a second call time to come, and nothing signals that it will not
+false	expo/expo/packages/expo-location/ios/Tests/PositionWatcherTests.swift:132:15	Gives a second call time to come, and nothing signals that it will not
+false	expo/expo/packages/expo-location/ios/Tests/PositionWatcherTests.swift:150:15	Gives a second call time to come, and nothing signals that it will not
+false	expo/expo/packages/expo-location/ios/Tests/PositionWatcherTests.swift:166:15	Gives a second call time to come, and nothing signals that it will not
+false	expo/expo/packages/expo-location/ios/Tests/PositionWatcherTests.swift:183:15	Gives a second call time to come, and nothing signals that it will not
+false	expo/expo/packages/expo-location/ios/Tests/PositionWatcherTests.swift:292:15	Gives a second call time to come, and nothing signals that it will not
+false	expo/expo/packages/expo-location/ios/Tests/PositionWatcherTests.swift:68:15	Shows that nothing came, and nothing signals that
+false	expo/expo/packages/expo-location/ios/Tests/PositionWatcherTests.swift:83:15	Gives a second call time to come, and nothing signals that it will not
+false	expo/expo/packages/expo-media-session/ios/Tests/SessionCoordinatorTests.swift:441:20	A time limit of the test itself: it ends the wait only when nothing came
+real	expo/expo/packages/expo-modules-core/ios/ExpoModulesCoreTests/ExpoRequestCdpInterceptorTests.swift:148:15	The fake delegate could tell when the last event came; until then the count is wrong on a slow machine
+real	expo/expo/packages/expo-modules-core/ios/ExpoModulesCoreTests/ExpoRequestCdpInterceptorTests.swift:214:15	The fake delegate could tell when the last event came; until then the count is wrong on a slow machine
+real	expo/expo/packages/expo-modules-core/ios/ExpoModulesCoreTests/ExpoRequestCdpInterceptorTests.swift:243:15	The fake delegate could tell when the last event came; until then the count is wrong on a slow machine
+real	expo/expo/packages/expo-modules-core/ios/ExpoModulesCoreTests/ExpoRequestCdpInterceptorTests.swift:272:15	The fake delegate could tell when the last event came; until then the count is wrong on a slow machine
+real	expo/expo/packages/expo-modules-core/ios/ExpoModulesCoreTests/ExpoRequestCdpInterceptorTests.swift:88:15	The fake delegate could tell when the last event came; until then the count is wrong on a slow machine
+real	expo/expo/packages/expo-modules-core/ios/ExpoModulesCoreTests/LoggerTests.swift:47:15	The check reads the kind of the entry, so the 0.3 s add nothing
+false	expo/expo/packages/expo-modules-core/ios/ExpoModulesCoreTests/ModuleTests.swift:442:5	Lets another thread reach a lock, and nothing can signal that a thread waits
+real	expo/expo/packages/expo-modules-core/ios/ExpoModulesCoreTests/SwiftUINativeViewTests.swift:170:15	Hopes that SwiftUI has drawn within 0.1 s; the view could tell
+real	expo/expo/packages/expo-modules-core/ios/ExpoModulesCoreTests/SwiftUINativeViewTests.swift:783:17	Hopes that SwiftUI has drawn within 0.1 s; the view could tell
+real	expo/expo/packages/expo-modules-core/ios/ExpoModulesCoreTests/SwiftUINativeViewTests.swift:787:17	Hopes that SwiftUI has drawn within 0.1 s; the view could tell
+real	expo/expo/packages/expo-modules-core/ios/ExpoModulesCoreTests/SwiftUIViewHostTests.swift:25:15	Hopes that SwiftUI has drawn within 0.1 s; the view could tell
+false	expo/expo/packages/expo-modules-jsi/apple/Tests/JavaScriptCodableTaskTests.swift:45:19	The closure stands in for slow code, and the test waits for its result
+false	expo/expo/packages/expo-modules-jsi/apple/Tests/JavaScriptPromiseStressTests.swift:129:21	The closure stands in for slow code, and the test waits for its result
+false	expo/expo/packages/expo-modules-jsi/apple/Tests/JavaScriptPromiseStressTests.swift:225:17	The time is random on purpose: it looks for a race
+false	expo/expo/packages/expo-modules-jsi/apple/Tests/JavaScriptPromiseTests.swift:604:19	The closure stands in for slow code, and the test waits for its result
+false	expo/expo/packages/expo-modules-jsi/apple/Tests/JavaScriptPromiseTests.swift:623:19	The closure stands in for slow code, and the test waits for its result
+false	expo/expo/packages/expo-modules-jsi/apple/Tests/JavaScriptRuntimeTests.swift:1227:21	The closure stands in for slow code, and the test waits for its result
+false	expo/expo/packages/expo-modules-jsi/apple/Tests/JavaScriptRuntimeTests.swift:1256:21	The closure stands in for slow code, and the test waits for its result
+false	expo/expo/packages/expo-modules-jsi/apple/Tests/JavaScriptRuntimeTests.swift:1312:21	The closure stands in for slow code, and the test waits for its result
+false	expo/expo/packages/expo-modules-jsi/apple/Tests/JavaScriptRuntimeTests.swift:396:15	The blocked time is the case: waiting for it must use no processor
+false	expo/expo/packages/expo-modules-jsi/apple/Tests/JavaScriptRuntimeTests.swift:410:15	The blocked time is the case: waiting for it must use no processor
+false	expo/expo/packages/expo-modules-test-core/ios/Tests/TestJavaScriptThreadTests.swift:63:7	The closure stands in for slow code, and the test waits for its result
+false	expo/expo/packages/expo-modules-test-core/ios/Tests/TestJavaScriptThreadTests.swift:73:5	Shows that nothing came, and nothing signals that
+false	expo/expo/packages/expo-observe/ios/ExpoObserveTests/AppStartupMonitoringTests.swift:151:15	Shows that nothing came, and nothing signals that
+false	expo/expo/packages/expo-observe/ios/ExpoObserveTests/AppStartupMonitoringTests.swift:181:15	Shows that nothing came, and nothing signals that
+real	expo/expo/packages/expo-observe/ios/ExpoObserveTests/ForegroundSessionTests.swift:53:15	Measures a real 0.1 s, where the session could take a clock
+real	expo/expo/packages/expo-observe/ios/ExpoObserveTests/ForegroundSessionTests.swift:65:15	Measures a real 0.1 s, where the session could take a clock
+false	expo/expo/packages/expo-observe/ios/ExpoObserveTests/ForegroundSessionTests.swift:71:15	Shows that the time of a stopped session stands still
+false	expo/expo/packages/expo-observe/ios/ExpoObserveTests/NetworkRequestTests.swift:1252:15	Shows that nothing came, and nothing signals that
+false	expo/expo/packages/expo-observe/ios/ExpoObserveTests/NetworkRequestTests.swift:1320:15	Shows that nothing came, and nothing signals that
+false	expo/expo/packages/expo-observe/ios/ExpoObserveTests/NetworkRequestTests.swift:1342:15	Shows that nothing came, and nothing signals that
+false	expo/expo/packages/expo-updates/ios/EXUpdatesTests/AppLauncherWithDatabaseTests.swift:178:7	A time limit of the test itself: it ends the wait only when nothing came
+false	expo/expo/packages/expo-updates/ios/EXUpdatesTests/AppLoaderTaskTests.swift:118:7	A time limit of the test itself: it ends the wait only when nothing came
+real	expo/expo/packages/expo-updates/ios/EXUpdatesTests/AssetLoadFailureTests.swift:109:15	The log is written by another queue, and the check fails when that takes longer than the wait
+false	expo/expo/packages/expo-updates/ios/EXUpdatesTests/AssetLoadFailureTests.swift:126:15	Shows that nothing came, and nothing signals that
+real	expo/expo/packages/expo-updates/ios/EXUpdatesTests/AssetLoadFailureTests.swift:55:15	The log is written by another queue, and the check fails when that takes longer than the wait
+real	expo/expo/packages/expo-updates/ios/EXUpdatesTests/AssetLoadFailureTests.swift:76:15	The log is written by another queue, and the check fails when that takes longer than the wait
+real	expo/expo/packages/expo-updates/ios/EXUpdatesTests/AssetLoadFailureTests.swift:92:15	The log is written by another queue, and the check fails when that takes longer than the wait
+false	expo/expo/packages/expo-updates/ios/EXUpdatesTests/ErrorRecoveryTests.swift:210:5	Shows that nothing came, and nothing signals that
+real	expo/expo/packages/expo-updates/ios/EXUpdatesTests/ErrorRecoveryTests.swift:323:5	Waits 0.6 s for a timer of 0.5 s in the code; the margin is 0.1 s, and the delay could be an argument
+real	expo/expo/packages/expo-updates/ios/EXUpdatesTests/ErrorRecoveryTests.swift:369:5	Waits 0.6 s for a timer of 0.5 s in the code; the margin is 0.1 s, and the delay could be an argument
+real	expo/expo/packages/expo-updates/ios/EXUpdatesTests/ErrorRecoveryTests.swift:400:5	Waits 0.6 s for a timer of 0.5 s in the code; the margin is 0.1 s, and the delay could be an argument
+real	expo/expo/packages/expo-updates/ios/EXUpdatesTests/ErrorRecoveryTests.swift:596:15	The log is written by another queue, and the check fails when that takes longer than the wait
+real	expo/expo/packages/expo-updates/ios/EXUpdatesTests/FileDownloaderTests.swift:665:15	The log is written by another queue, and the check fails when that takes longer than the wait
+real	expo/expo/packages/expo-updates/ios/EXUpdatesTests/UpdatesLogReaderTests.swift:114:15	Waits so that entries of an older test fall outside, where a date from this test does it at once
+real	expo/expo/packages/expo-updates/ios/EXUpdatesTests/UpdatesLogReaderTests.swift:133:15	The log is written by another queue, and the check fails when that takes longer than the wait
+real	expo/expo/packages/expo-updates/ios/EXUpdatesTests/UpdatesLogReaderTests.swift:177:15	The log is written by another queue, and the check fails when that takes longer than the wait
+real	expo/expo/packages/expo-updates/ios/EXUpdatesTests/UpdatesLogReaderTests.swift:225:15	The check is only `> 0`, so the second adds nothing
+real	expo/expo/packages/expo-updates/ios/EXUpdatesTests/UpdatesLogReaderTests.swift:229:15	The log is written by another queue, and the check fails when that takes longer than the wait
+false	expo/expo/packages/expo-updates/ios/EXUpdatesTests/UpdatesLogReaderTests.swift:304:15	Waits for the next second of the log of the system, which no clock of ours moves
+real	expo/expo/packages/expo-updates/ios/EXUpdatesTests/UpdatesLogReaderTests.swift:36:15	Waits so that two dates differ, and the dates are arguments
+real	expo/expo/packages/expo-updates/ios/EXUpdatesTests/UpdatesLogReaderTests.swift:68:15	The log is written by another queue, and the check fails when that takes longer than the wait
+real	vapor/vapor/Tests/VaporTests/CacheTests.swift:21:23	Waits 1.2 real seconds until an entry ends, where the cache could take a clock
+false	vapor/vapor/Tests/VaporTests/ClientTests.swift:200:23	The route stands in for a slow server
+false	vapor/vapor/Tests/VaporTests/EndpointCacheTests.swift:109:27	The route stands in for a slow server
+real	vapor/vapor/Tests/VaporTests/EndpointCacheTests.swift:117:27	The next line waits for both answers, so the 0.1 s add nothing
+real	vapor/vapor/Tests/VaporTests/EndpointCacheTests.swift:88:27	Two real seconds until an entry ends, where the cache could take a clock
+false	vapor/vapor/Tests/VaporTests/FileETagHashCacheTests.swift:45:35	Holds the work open, so that every caller arrives before it ends
+false	vapor/vapor/Tests/VaporTests/FileTests.swift:900:27	The time is the input: it moves the moment of the cancel in each round
+false	vapor/vapor/Tests/VaporTests/RequestBodyRegressionTests.swift:134:31	Holds the callback open, so that two of them would overlap
+false	vapor/vapor/Tests/VaporTests/RequestTests.swift:191:39	Waits until the test cancels it
+false	vapor/vapor/Tests/VaporTests/ServerTests.swift:259:27	The route stands in for a slow server
+false	vapor/vapor/Tests/VaporTests/ServerTests.swift:560:23	Waits until the test cancels it
+false	vapor/vapor/Tests/VaporTests/StreamingBodyTests.swift:1364:27	Gives a second call time to come, and nothing signals that it will not
+false	vapor/vapor/Tests/VaporTests/StreamingBodyTests.swift:193:27	The route stands in for a slow server
+false	vapor/vapor/Tests/VaporTests/VaporTesting.swift:232:27	The route stands in for a slow server
