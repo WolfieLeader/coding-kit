@@ -5,7 +5,8 @@
  * - what throws work away: `git reset --hard` and `--merge`, `git clean -f`, `git rm -f`, `git stash drop` and `clear`, a forced
  *   `git switch`, and a `git restore` or `git checkout` that writes over files;
  * - a package published to a registry, and a release or a workflow run made with `gh`;
- * - a commit signed off, by a script named `signoff` or a status written with `gh api`, and an extension of `gh` that changes or runs;
+ * - a commit signed off, by a script named `signoff` or a status written with `gh api`, and an extension of `gh` that changes or runs.
+ *   Only `pnpm signoff` alone passes, on a branch that leaves the checks as they are;
  * - broad process kills: `pkill`, `killall`, `kill $(pgrep …)`, `kill -1` and `kill 0`.
  *
  * It asks before `git branch -D`, `git worktree remove --force`, and a pull request merged with `gh`.
@@ -954,8 +955,108 @@ function isSignoff(word: string): boolean {
     (at === 0 || "-_./:!#".includes(word.charAt(at - 1))) && SIGNOFF_END_RE.test(word.slice(at + "signoff".length))
   );
 }
+/** The one signoff that an agent may run, as the whole command: in front of it or behind it, anything could change what it checks. */
+const OWN_SIGNOFF = "pnpm signoff";
 const SIGNOFF =
-  "signoff is the word of a person that the checks passed on this commit: push the branch, and ask them to run it.";
+  "signoff by an agent is pnpm signoff alone: no option, variable, pipe or other command with it. For any other, push the branch and ask a person.";
+
+/** What decides whether a commit passes. `verify/signoff.ts` has the same list, and a branch could change it there. */
+export const GUARDED: readonly RegExp[] = [
+  /^scripts\/(?:verify|verify-cli|verify-tla|feature-map|suite-lock|code-shape|ratchet-diff|signoff|install-blood|install-rust|check-[^/.]+)\.[^/]+$/i,
+  /^scripts\/file-size-exceptions\.txt$/i,
+  /^\.github\/(?:workflows|actions|scripts|rulesets)(?:\/|$)/i,
+  /^(?:\.claude|kits\/repo\/claude)\/settings(?:\.local)?\.json$/i,
+  /^(?:\.claude\/hooks|kits\/repo\/claude\/hooks|\.githooks|kits\/repo\/githooks|kits\/repo\/verify)(?:\/|$)/i,
+  /^kits\/github-actions\/templates\/verify\.yml$/i,
+  /^(?:GNU)?Makefile$/i,
+];
+
+/** Top-level `nodeOptions` or `scriptShell` settings of `pnpm-workspace.yaml`, which inject code into `pnpm signoff`. */
+function workspaceExecSettings(yaml: string): string {
+  const kept: string[] = [];
+  let capture = false;
+  for (const line of yaml.replaceAll("\r\n", "\n").split("\n")) {
+    if (/^(?:nodeOptions|scriptShell)\s*:/.test(line)) {
+      capture = true;
+      kept.push(line.trimEnd());
+    } else if (capture && /^[ \t]+/.test(line)) {
+      kept.push(line.trimEnd());
+    } else {
+      capture = false;
+    }
+  }
+  return kept.join("\n");
+}
+
+/** The scripts of a `package.json` that start the signoff and the checks. With pnpm, `presignoff` and `postsignoff` run too. */
+function guardedScripts(json: string): readonly unknown[] {
+  const all: unknown = JSON.parse(json);
+  const scripts = typeof all === "object" && all !== null && "scripts" in all ? all.scripts : undefined;
+  const entries = new Map<string, unknown>(
+    Object.entries(typeof scripts === "object" && scripts !== null ? scripts : {}),
+  );
+  return ["signoff", "presignoff", "postsignoff", "verify", "preverify", "postverify"].map((name) => entries.get(name));
+}
+
+/** What a branch changes in its own checks, in a commit or not. It throws when it can't tell. */
+function guardedChanges(cwd: string): readonly string[] {
+  const git = (...args: readonly string[]): string => {
+    const { status, stdout } = spawnSync("git", args, { cwd, encoding: "utf8", maxBuffer: Number.POSITIVE_INFINITY });
+    if (status !== 0) throw new Error(`git ${args.join(" ")} failed`);
+    return stdout;
+  };
+  const list = (...args: readonly string[]): readonly string[] =>
+    git(...args, "-z")
+      .split("\0")
+      .filter(Boolean);
+  // In a folder below, pnpm starts the script of another package.json.
+  if (git("rev-parse", "--show-prefix").trim() !== "") throw new Error("this isn't the top folder of the repository");
+  const scripts = guardedScripts(readFileSync(resolve(cwd, "package.json"), "utf8"));
+  // Without the script, pnpm starts a program of that name.
+  if (scripts[0] === undefined) throw new Error("package.json has no script signoff");
+  const main = spawnSync("git", ["symbolic-ref", "refs/remotes/origin/HEAD"], { cwd, encoding: "utf8" }).stdout.trim();
+  if (main === "") throw new Error("origin/HEAD is missing, and git remote set-head origin --auto sets it");
+  const from = git("merge-base", main, "HEAD").trim();
+  if (from === git("rev-parse", "HEAD").trim()) throw new Error("this branch has no commit of its own");
+  const changed = [
+    // With a rename, git would name only the new file.
+    ...list("diff", "--name-only", "--no-renames", from, "HEAD"),
+    ...list("status", "--porcelain", "--no-renames", "--untracked-files=all").map((entry) => entry.slice(3)),
+    // `git update-index --assume-unchanged` or `--skip-worktree` keeps a change out of both.
+    ...list("ls-files", "-v")
+      .filter((entry) => /^[a-z]/.test(entry) || (/^S/.test(entry) && existsSync(resolve(cwd, entry.slice(2)))))
+      .map((entry) => entry.slice(2)),
+  ];
+  const guarded = changed.filter((file) => GUARDED.some((pattern) => pattern.test(file)));
+  const isSame = JSON.stringify(guardedScripts(git("show", `${from}:package.json`))) === JSON.stringify(scripts);
+  const fromYaml = spawnSync("git", ["show", `${from}:pnpm-workspace.yaml`], { cwd, encoding: "utf8" });
+  const baseWs = fromYaml.status === 0 ? workspaceExecSettings(fromYaml.stdout) : "";
+  let currentWs: string;
+  try {
+    currentWs = workspaceExecSettings(readFileSync(resolve(cwd, "pnpm-workspace.yaml"), "utf8"));
+  } catch {
+    currentWs = "";
+  }
+  const extra: string[] = [];
+  if (!isSame) extra.push("package.json (signoff or verify)");
+  if (baseWs !== currentWs) extra.push("pnpm-workspace.yaml (nodeOptions or scriptShell)");
+  return [...new Set([...guarded, ...extra])];
+}
+
+/** `pnpm signoff` by an agent: fine, unless the branch changes the checks that it runs, or nothing tells whether it does. */
+function lossOfOwnSignoff(cwd: string): Loss | undefined {
+  const byPerson = "ask a person to read the change and run pnpm signoff --allow-verifier-change.";
+  try {
+    const guarded = guardedChanges(cwd);
+    if (guarded.length === 0) return undefined;
+    return deny(`pnpm signoff can't check its own checks, and this branch changes ${guarded.join(", ")}: ${byPerson}`);
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    return deny(
+      `pnpm signoff has to know what this branch changes in the checks (${why}). Fix that, or ask a person to run it.`,
+    );
+  }
+}
 const GH_EXTENSION_COMMANDS = new Set(["exec", "install", "remove", "upgrade"]);
 
 function lossOfGh(args: readonly string[]): Loss | undefined {
@@ -1338,6 +1439,7 @@ function* lossesOfShell(command: string, from: Context): Generator<Loss> {
 
 /** Why a command must not run, or must not run unasked. What it denies comes before what it asks. */
 export function judge(command: string, cwd: string): Loss | undefined {
+  if (command === OWN_SIGNOFF) return lossOfOwnSignoff(cwd);
   let first: Loss | undefined;
   const start = {
     cwd,
