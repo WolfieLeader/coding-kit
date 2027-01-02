@@ -131,6 +131,22 @@ Kit impact uses these names: **squawk** (the `squawk` step and its rules), **his
 | PlanetScale Postgres | production (with 17) | "available as a preview release for testing" | [Postgres compatibility](https://planetscale.com/docs/postgres/postgres-compatibility) |
 | Cloudflare Hyperdrive | supported | not listed: "Known supported versions `9.0` to `18.x`" | [supported databases](https://developers.cloudflare.com/hyperdrive/reference/supported-databases-and-features/) |
 
+### `pg_strict` on PlanetScale
+
+PlanetScale's [`pg_strict` page](https://planetscale.com/docs/postgres/extensions/pg_strict), read on 2027-01-02, lists two settings, `require_where_on_update` and `require_where_on_delete`, and says "We're actively expanding pg\_strict with additional safety checks". The public repository of that name has no check of DDL or timeouts ([spa5k/pg_strict at 190145c](https://github.com/spa5k/pg_strict/tree/190145cc8d3c06a6b57fd625ae452eb1861cffc4/src)).
+
+A managed PostgreSQL 18.7 cluster with `shared_preload_libraries = 'pg_strict'` also checks the timeouts of DDL, before it runs (observed, reported 2027-01-01):
+
+| Statement | `lock_timeout` | `statement_timeout` | Result |
+| --- | --- | --- | --- |
+| `ALTER TABLE ... ADD COLUMN ...` | `2s`, set at startup | `15s`, set at startup | succeeded |
+| `ALTER TABLE ... ADD CONSTRAINT ... CHECK (...) NOT VALID` | `2s`, set at startup | `15s`, set at startup | succeeded |
+| `ALTER TABLE ... VALIDATE CONSTRAINT ...`, in no transaction | `10min`, set by the migration runner | `10min`, set by the migration runner | refused at once, with 0 ms of waiting on the server |
+
+- **The error:** SQLSTATE `55P03` (`lock_not_available`), routine `pg_strict::checks::ddl::timeout::check`, at `timeout.rs:93`.
+- **The same SQLSTATE as a lock timeout:** PostgreSQL 18.7 reports that one from `ProcessInterrupts`, at `postgres.c:3441` (run). Only `routine`, `file` and `line` tell the two apart once the message is gone.
+- **Not seen in local tests:** the `postgres:18.7-alpine` Docker image has no `pg_strict` (run), so the same migration passes there and fails on PlanetScale.
+
 ## What needs 19
 
 Allowed only when the project declares `pg_version = "19"` or higher. Each fails or behaves differently on 18:
@@ -161,3 +177,4 @@ Behavior changes to plan for when a project moves to 19: `max_locks_per_transact
 - Whether a virtual generated column can be indexed on 18 or 19 (not found in the pages read; no server was run).
 - 19's features were read from the release notes and the docs for `REPACK`, `INSERT` and `log_lock_waits` only.
 - Azure Database for PostgreSQL, Crunchy Bridge and other providers.
+- Which timeouts `pg_strict`'s DDL check accepts. Nothing between `2s` and `10min` was tried, nor `0`, nor one of the two timeouts alone, nor an index statement.

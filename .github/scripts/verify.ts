@@ -478,7 +478,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
   // Code that people copy passes the rules they copy with it.
   if (
     matches(
-      /^(?:kits\/(?:repo|typescript\/(?:templates|coding-kit\/src))\/|kits\/[^/]+\/scripts\/|(?:oxlint\.config\.ts|tsconfig\.json|pnpm-lock\.yaml)$)/,
+      /^(?:kits\/(?:repo|typescript\/(?:templates|coding-kit\/src))\/|kits\/[^/]+\/scripts\/|kits\/sql\/templates\/[^/]+\.ts$|(?:oxlint\.config\.ts|tsconfig\.json|pnpm-lock\.yaml)$)/,
     )
   ) {
     const oxlintThreads = threadsCap[0] === undefined ? "" : ` ${threadsCap[0]}`;
@@ -500,7 +500,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
 
   if (
     matches(
-      /^(?:(?:corpus|invariants|evals)\/(?:[^/]+\/)?[^/]+\.ts$|kits\/(?:repo|typescript\/templates|go\/templates\/proto|github-actions\/templates|docker\/templates|terraform\/tflint)\/|kits\/docker\/\.hadolint\.yaml$|\.github\/scripts\/|kits\/[^/]+\/scripts\/|\.claude\/(?:hooks|settings\.json)$|(?:oxlint\.config\.ts|tsconfig\.json|package\.json|pnpm-workspace\.yaml|pnpm-lock\.yaml)$)/,
+      /^(?:(?:corpus|invariants|evals)\/(?:[^/]+\/)?[^/]+\.ts$|kits\/(?:repo|typescript\/templates|go\/templates\/proto|github-actions\/templates|docker\/templates|terraform\/tflint)\/|kits\/docker\/\.hadolint\.yaml$|\.github\/scripts\/|kits\/[^/]+\/scripts\/|kits\/sql\/templates\/[^/]+\.ts$|\.claude\/(?:hooks|settings\.json)$|(?:oxlint\.config\.ts|tsconfig\.json|package\.json|pnpm-workspace\.yaml|pnpm-lock\.yaml)$)/,
     )
   ) {
     // Every workflow template, so a new one can't skip the checks.
@@ -536,6 +536,7 @@ export function selectSteps(changed: readonly string[] | undefined, part?: Verif
           "kits/typescript/templates/dev/local.test.ts",
           "kits/typescript/templates/native-modules",
           "kits/rust/scripts/install-rust.test.ts",
+          "kits/sql/templates/pg-migration-runner.test.ts",
           "kits/swift/scripts/check-apple-config.test.ts",
         ],
       },

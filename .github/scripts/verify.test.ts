@@ -151,6 +151,7 @@ describe("selectSteps", () => {
     ["kits/csharp/meziantou.yaml", "go test (root)"],
     ["kits/swift/templates/swift-format.json", "swift analyzers format"],
     ["kits/swift/scripts/check-apple-config.ts", "templates tests"],
+    ["kits/sql/templates/pg-migration-runner.ts", "templates tests"],
     // Attack proof and eval harness triggers.
     ["invariants/attacks/manifest.json", "attack proof coverage"],
     ["invariants/attacks/manifest.json", "attack proof"],
@@ -179,10 +180,11 @@ describe("selectSteps", () => {
     expect(selectSteps([file]).map((step) => step.name)).toContain(name);
   });
 
-  // A kit script is copied into other repositories, so it is checked as strictly as the templates.
-  it("typechecks and lints a kit's script when it changes", () => {
+  // These are copied into other repositories, so they are checked as strictly as the TypeScript kit's templates.
+  it("typechecks and lints a kit's script, and a SQL template in TypeScript, when it changes", () => {
     for (const file of [
       "kits/github-actions/scripts/check-workflows.ts",
+      "kits/sql/templates/drizzle-schema-drift.test.ts",
       "kits/terraform/scripts/check-terraform.ts",
     ]) {
       const names = selectSteps([file]).map((step) => step.name);

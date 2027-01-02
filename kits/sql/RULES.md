@@ -110,7 +110,9 @@ CREATE INDEX users_email_idx ON users (email);
 -- 20261201120000_users_email/migration.sql
 -- coding-kit: no-transaction
 SET lock_timeout = 0;
+--> statement-breakpoint
 SET statement_timeout = 0;
+--> statement-breakpoint
 CREATE INDEX CONCURRENTLY users_email_idx ON users (email);
 ```
 
