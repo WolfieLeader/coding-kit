@@ -62,7 +62,7 @@ real	anomalyco/nightmail/api/src/app.ts:369:157	warning is logged without the er
 -	anomalyco/nightmail/api/src/auth/notices.ts:198:5
 -	anomalyco/nightmail/api/src/auth/signups.ts:261:3
 -	anomalyco/nightmail/api/src/billing/stripe/client.ts:79:5
--	anomalyco/nightmail/api/src/billing/stripe/jobs.ts:85:75
+real	anomalyco/nightmail/api/src/billing/stripe/jobs.ts:85:75	the log line leaves the cause out
 -	anomalyco/nightmail/api/src/campaigns/run.ts:182:13
 -	anomalyco/nightmail/api/src/campaigns/run.ts:640:195
 -	anomalyco/nightmail/api/src/campaigns/run.ts:707:7
@@ -80,10 +80,10 @@ real	anomalyco/nightmail/api/src/app.ts:369:157	warning is logged without the er
 -	anomalyco/nightmail/api/src/domains/hosted.ts:143:5
 -	anomalyco/nightmail/api/src/domains/hosted.ts:150:5
 -	anomalyco/nightmail/api/src/domains/link-domains.ts:310:5
--	anomalyco/nightmail/api/src/domains/link-domains.ts:408:57
+real	anomalyco/nightmail/api/src/domains/link-domains.ts:408:57	the log line leaves the cause out
 -	anomalyco/nightmail/api/src/domains/setup.ts:64:133
 -	anomalyco/nightmail/api/src/domains/setup.ts:94:48
--	anomalyco/nightmail/api/src/flows/runner.ts:457:5
+real	anomalyco/nightmail/api/src/flows/runner.ts:457:5	the log line leaves the cause out
 -	anomalyco/nightmail/api/src/log.ts:110:5
 -	anomalyco/nightmail/api/src/log.ts:111:33
 -	anomalyco/nightmail/api/src/log.ts:74:9
@@ -106,7 +106,7 @@ real	anomalyco/nightmail/api/src/mailbox/dns.ts:80:3	a timeout and a refused loo
 -	anomalyco/nightmail/api/src/operator/alerts.ts:336:5
 -	anomalyco/nightmail/api/src/operator/disk-alert.ts:91:9
 -	anomalyco/nightmail/api/src/operator/health/counters.ts:81:5
--	anomalyco/nightmail/api/src/operator/health/routes.ts:715:5
+real	anomalyco/nightmail/api/src/operator/health/routes.ts:715:5	the log line leaves the cause out
 -	anomalyco/nightmail/api/src/operator/mention.ts:77:5
 -	anomalyco/nightmail/api/src/operator/overrides.ts:675:5
 real	anomalyco/nightmail/api/src/protocol/mx.ts:468:7	warning is logged without the error, so the wake failure's cause is lost
@@ -132,17 +132,17 @@ dropped	anomalyco/nightmail/api/src/ses/byo/regional.ts:642:91	JSON, schema and 
 -	anomalyco/nightmail/api/src/ses/sns-ingress.ts:85:46
 -	anomalyco/nightmail/api/src/support/deliverability.ts:307:9
 -	anomalyco/nightmail/api/src/support/inbox.ts:433:5
--	anomalyco/nightmail/api/src/support/logs.ts:81:5
+real	anomalyco/nightmail/api/src/support/logs.ts:81:5	the log line leaves the cause out
 -	anomalyco/nightmail/api/src/webhooks/crypto.ts:252:81
 -	anomalyco/nightmail/api/src/worker.ts:384:9
 -	anomalyco/nightmail/api/src/worker.ts:475:5
 -	anomalyco/nightmail/api/src/worker.ts:697:15
 -	anomalyco/nightmail/api/src/worker.ts:701:15
--	anomalyco/nightmail/api/src/worker.ts:752:13
+real	anomalyco/nightmail/api/src/worker.ts:752:13	the log line leaves the cause out
 -	anomalyco/nightmail/api/src/worker.ts:830:11
 -	anomalyco/nightmail/api/src/worker.ts:846:10
 -	anomalyco/nightmail/api/src/worker.ts:857:11
--	anomalyco/nightmail/api/src/worker.ts:860:7
+real	anomalyco/nightmail/api/src/worker.ts:860:7	the log line leaves the cause out
 -	anomalyco/nightmail/api/src/worker.ts:890:7
 -	anomalyco/nightmail/api/src/worker.ts:910:9
 -	anomalyco/nightmail/api/tear/billing/billing.host.ts:1082:11
@@ -173,7 +173,7 @@ dropped	anomalyco/nightmail/api/src/ses/byo/regional.ts:642:91	JSON, schema and 
 -	anomalyco/opencode/packages/codemode/src/codemode/tool-schema.ts:268:5
 real	anomalyco/opencode/packages/core/src/filesystem/watcher.ts:176:13	a watcher that fails to unsubscribe counts as closed, and nothing says so
 -	anomalyco/opencode/packages/core/src/pty.ts:226:15
--	anomalyco/opencode/packages/core/src/pty.ts:303:13
+real	anomalyco/opencode/packages/core/src/pty.ts:303:13	the error of a subscriber is gone
 -	anomalyco/opencode/packages/core/src/reference.ts:65:13
 dropped	anomalyco/opencode/packages/desktop/apps/browser-engine/src/extensions/shim.js:143:9	a child-frame security patch that fails to install goes unnoticed; another rule owns this now: `no-empty` reports an empty block
 -	anomalyco/opencode/packages/desktop/apps/browser-engine/src/extensions/shim.js:42:37
@@ -186,7 +186,7 @@ dropped	anomalyco/opencode/packages/desktop/apps/browser-engine/src/extensions/s
 false	anomalyco/opencode/packages/desktop/apps/web/boot.js:680:5	an answer that is no JSON is a challenge, which is what it asks
 -	anomalyco/opencode/packages/desktop/apps/web/boot.js:701:5
 -	anomalyco/opencode/packages/desktop/apps/web/boot.js:914:7
--	anomalyco/opencode/packages/desktop/apps/web/sw.js:570:9
+false	anomalyco/opencode/packages/desktop/apps/web/sw.js:570:9	goes to the network instead
 -	anomalyco/opencode/packages/desktop/perf/helpers/run-update-restart.ts:71:5
 -	anomalyco/opencode/packages/desktop/perf/helpers/variant.ts:513:7
 -	anomalyco/opencode/packages/desktop/perf/helpers/variant.ts:540:7
@@ -202,7 +202,7 @@ false	anomalyco/opencode/packages/desktop/apps/web/boot.js:680:5	an answer that 
 -	anomalyco/opencode/packages/plugin/src/source.bun.ts:46:11
 -	anomalyco/opencode/packages/server/src/server-info.ts:28:7
 -	anomalyco/opencode/packages/server/src/workerd-machine-link.ts:338:5
--	anomalyco/opencode/packages/tui/src/editor-zed.ts:126:5
+false	anomalyco/opencode/packages/tui/src/editor-zed.ts:126:5	"unavailable" is the answer for it
 -	anomalyco/opencode/packages/tui/src/editor-zed.ts:154:5
 -	anomalyco/opencode/packages/tui/src/editor.ts:72:11
 -	anomalyco/opencode/packages/tui/src/mini/footer.form.tsx:237:7
@@ -248,11 +248,11 @@ false	documenso/documenso/apps/remix/app/components/general/direct-template/dire
 -	documenso/documenso/apps/remix/app/components/general/external-2fa-endpoint-test-button.tsx:36:7
 -	documenso/documenso/apps/remix/app/components/tables/admin-rules-table.tsx:117:7
 -	documenso/documenso/apps/remix/app/components/tables/admin-rules-table.tsx:79:7
--	documenso/documenso/apps/remix/app/routes/_authenticated+/admin+/documents.$id.tsx:84:7
+real	documenso/documenso/apps/remix/app/routes/_authenticated+/admin+/documents.$id.tsx:84:7	the visitor sees a message, and nobody the error
 -	documenso/documenso/apps/remix/app/routes/_authenticated+/t.$teamUrl+/settings.public-profile.tsx:115:7
 dropped	documenso/documenso/apps/remix/app/routes/_unauthenticated+/o.$orgUrl.signin.tsx:115:14	unknown sign-in error shows a fixed toast and is recorded nowhere; another rule owns this now: `no-unused-vars` reports a caught error that nobody reads
 -	documenso/documenso/apps/remix/app/routes/api+/certificate-status.ts:11:5
--	documenso/documenso/apps/remix/app/routes/api+/health.ts:19:5
+real	documenso/documenso/apps/remix/app/routes/api+/health.ts:19:5	says that the database fails, and never why
 -	documenso/documenso/apps/remix/app/routes/api+/health.ts:36:5
 dropped	documenso/documenso/packages/api/v1/implementation.ts:634:14	every failure, a database outage included, becomes 404 with nothing logged; another rule owns this now: `no-unused-vars` reports a caught error that nobody reads
 -	documenso/documenso/packages/lib/client-only/hooks/use-embed-popup-auth.ts:520:7
@@ -269,7 +269,7 @@ dropped	kitlangton/motel/src/services/TelemetryStore.ts:767:5	any ALTER TABLE fa
 real	midday-ai/midday/apps/api/src/mcp/tools/documents.ts:144:13	storage failure reaches the agent as fixed text and is logged nowhere
 -	midday-ai/midday/apps/api/src/mcp/tools/inbox.ts:156:13
 -	midday-ai/midday/apps/api/src/mcp/tools/invoices.ts:251:13
--	midday-ai/midday/apps/api/src/rest/routers/inbox.ts:255:7
+real	midday-ai/midday/apps/api/src/rest/routers/inbox.ts:255:7	every failure becomes a 404
 -	midday-ai/midday/apps/api/src/rest/routers/invoice-payments.ts:402:7
 -	midday-ai/midday/apps/api/src/rest/routers/mcp.ts:48:5
 -	midday-ai/midday/apps/api/src/rest/routers/tracker-entries.ts:378:7
@@ -300,6 +300,6 @@ dropped	midday-ai/midday/packages/banking/src/providers/plaid/plaid-api.ts:79:7	
 -	midday-ai/midday/packages/db/src/scripts/matching-progress.ts:421:5
 -	midday-ai/midday/packages/db/src/scripts/matching-progress.ts:998:5
 -	midday-ai/midday/packages/workbench/src/core/queue-manager.ts:1209:15
--	midday-ai/midday/packages/workbench/src/core/queue-manager.ts:2059:19
+real	midday-ai/midday/packages/workbench/src/core/queue-manager.ts:2059:19	a queue that fails looks empty
 -	midday-ai/midday/packages/workbench/src/core/queue-manager.ts:2067:13
 dropped	openauthjs/openauth/examples/client/sveltekit/src/hooks.server.ts:25:5	an issuer that is down looks like a visitor who isn't signed in, and nothing is logged; another rule owns this now: `no-empty` reports an empty block

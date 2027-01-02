@@ -5,6 +5,7 @@ import {
   getMemberPropertyName,
   getPropertyName,
   getStringValue,
+  importedName,
   isAstNode,
   isClientStatement,
   isGlobalOrBareIdentifier,
@@ -250,6 +251,8 @@ export const structuredLogs: RuleModule = {
         if (!LOGGER_METHODS.has(method)) return;
         const receiverName = nameOf(callee.object);
         if (receiverName === undefined || !LOGGER_RECEIVER_PATTERN.test(receiverName)) return;
+        // What a command line program prints for whoever ran it.
+        if (importedName(callee.object, context)?.from === "@clack/prompts") return;
 
         if (ERROR_METHODS.has(method)) checkRequiredFields(context, node, args, requiredOnError, "missingErrorField");
 

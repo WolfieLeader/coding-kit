@@ -1,9 +1,13 @@
 import {
+  bindingOf,
   FUNCTION_TYPES,
   findVariable,
+  getBlockStatements,
   getIdentifierName,
   getMemberPropertyName,
+  importedName,
   isAstNode,
+  someNode,
   unwrapExpression,
   walkAst,
   type AstNode,
@@ -88,6 +92,11 @@ function canChange(expression: AstNode, loop: Loop, context: RuleContext, seen =
   walkAst(expression, (node) => {
     if (found || FUNCTION_TYPES.has(node.type)) return false;
     if (node.type === "BinaryExpression") return !counts(node);
+    // `yield* isReady` runs that effect again.
+    if (node.type === "YieldExpression" && unwrapExpression(node.argument)?.type === "Identifier") {
+      found = true;
+      return false;
+    }
     if (node.type === "Identifier") {
       found = !own.has(getIdentifierName(node) ?? "") && variableChanges(node);
       return false;
@@ -102,6 +111,19 @@ function canChange(expression: AstNode, loop: Loop, context: RuleContext, seen =
   return found;
 }
 
+/** Whether a statement before `inner` goes round again for an answer that can change: `if (res.status === 429) continue;`. */
+function isPastRetry(inner: AstNode, block: AstNode, loop: Loop, context: RuleContext): boolean {
+  const before = getBlockStatements(block);
+  return before.slice(0, Math.max(0, before.indexOf(inner))).some(({ type, test, consequent }) => {
+    if (type !== "IfStatement" || !isAstNode(test) || !isAstNode(consequent)) return false;
+    const last = getBlockStatements(consequent).at(-1) ?? consequent;
+    const isLeft = last.type === "ContinueStatement" || last.type === "ThrowStatement";
+    return (
+      isLeft && someNode([consequent], (node) => node.type === "ContinueStatement") && canChange(test, loop, context)
+    );
+  });
+}
+
 /** Whether `exit`, a way out of the loop, is taken because something changed: `if (await ready()) return;`. */
 function isAnswer(exit: AstNode, loop: Loop, context: RuleContext): boolean {
   let isConditional = false;
@@ -110,6 +132,7 @@ function isAnswer(exit: AstNode, loop: Loop, context: RuleContext): boolean {
     // A failure ends the loop: that is not what it waits for.
     if (node.type === "CatchClause") return false;
     if (node.type === "TryStatement" && node.block === inner && !isConditional) return true;
+    if (!isConditional && isPastRetry(inner, node, loop, context)) return true;
     const test =
       node.type === "SwitchStatement" ? node.discriminant : node.type === "LogicalExpression" ? node.left : node.test;
     if (!isAstNode(test) || test === inner || node === loop || node.type === "SwitchCase") continue;
@@ -159,11 +182,52 @@ export function isExecutor(fn: AstNode): boolean {
   return fn.parent?.type === "NewExpression" && getIdentifierName(unwrapExpression(fn.parent.callee)) === "Promise";
 }
 
+/** The same for `yield* Effect.promise(() => Bun.sleep(10))`, which a generator waits for. */
+function runsInPlace(fn: AstNode, context: RuleContext): boolean {
+  if (isExecutor(fn)) return true;
+  const made = fn.parent?.type === "CallExpression" ? importedName(fn.parent.callee, context) : undefined;
+  return made?.from === "effect" && /^Effect\.(?:promise|tryPromise)$/.test(made.name);
+}
+
+/** Whether `fn` calls itself once `pause` is over: `return remove(dir, tries - 1)`. */
+function goesAgain(fn: AstNode, pause: AstNode): boolean {
+  const name = getIdentifierName(bindingOf(fn));
+  let found = false;
+  walkAst(fn, (node) => {
+    found ||=
+      name !== undefined &&
+      node.type === "CallExpression" &&
+      node.range[0] > pause.range[0] &&
+      getIdentifierName(unwrapExpression(node.callee)) === name;
+    return !found;
+  });
+  return found;
+}
+
+/**
+ * Whether this pause is in a function that calls itself again until something changes, which is a loop by another name.
+ * In a `catch`, that is until nothing fails.
+ */
+function pausesRetry(pause: AstNode, context: RuleContext): boolean {
+  let body: AstNode | undefined;
+  let isCaught = false;
+  for (let node = pause.parent; node != null; node = node.parent) {
+    isCaught ||= body === undefined && node.type === "CatchClause";
+    if (!FUNCTION_TYPES.has(node.type) || runsInPlace(node, context)) continue;
+    body ??= node;
+    if (bindingOf(node) === undefined) continue;
+    return (
+      goesAgain(node, pause) && (isCaught || endsOnChange(body, ({ type }) => type === "ReturnStatement", context))
+    );
+  }
+  return false;
+}
+
 /** Whether this pause is in a loop that ends when the thing it looks at happens. */
 export function pausesPolling(pause: AstNode, context: RuleContext): boolean {
   for (let node = pause.parent; node != null; node = node.parent) {
-    if (FUNCTION_TYPES.has(node.type) && !isExecutor(node)) return false;
+    if (FUNCTION_TYPES.has(node.type) && !runsInPlace(node, context)) break;
     if (LOOP_TYPES.has(node.type) && polls(node, context)) return true;
   }
-  return false;
+  return pausesRetry(pause, context);
 }

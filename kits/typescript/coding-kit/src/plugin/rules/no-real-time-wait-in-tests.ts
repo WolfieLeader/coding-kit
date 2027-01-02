@@ -1,5 +1,8 @@
 import {
+  bindingOf,
+  closest,
   enclosingFunction,
+  findVariable,
   FUNCTION_TYPES,
   createBunTracker,
   getBlockStatements,
@@ -12,6 +15,7 @@ import {
   isGlobalOrBareIdentifier,
   isNullishOrEmpty,
   isShadowedIdentifier,
+  nameOf,
   resolveBunApi,
   resolveConstExpr,
   unwrapExpression,
@@ -49,6 +53,38 @@ function enclosingExecutor(call: AstNode): AstNode | undefined {
   return fn !== undefined && isExecutor(fn) ? fn : undefined;
 }
 
+/** The uses of the name that a `const` or an assignment gives to what a call returns. */
+function usesOfResult({ parent }: AstNode, context: RuleContext): readonly AstNode[] {
+  const name =
+    parent?.type === "VariableDeclarator"
+      ? parent.id
+      : parent?.type === "AssignmentExpression"
+        ? parent.left
+        : undefined;
+  const variable = name?.type === "Identifier" ? findVariable(name, context) : undefined;
+  return (variable?.references ?? []).map(({ identifier }) => identifier);
+}
+
+/**
+ * `setTimeout(() => child.kill(), 5000).unref()`, and a timer that `clearTimeout` stops when the work is done. Where the
+ * timer is all that ends a promise, as in `new Promise((resolve) => setTimeout(resolve, 500).unref())`, it is the wait.
+ */
+function isStopped(call: AstNode, context: RuleContext): boolean {
+  const resolve = enclosingExecutor(call)?.params?.[0];
+  const ends = (resolve === undefined ? undefined : findVariable(resolve, context))?.references ?? [];
+  const isOnlyEnd =
+    ends.length > 0 && ends.every(({ identifier: { range } }) => range[0] > call.range[0] && range[1] < call.range[1]);
+  if (isOnlyEnd) return false;
+  const around = enclosingFunction(call)?.range ?? [0, Infinity];
+  return [call, ...usesOfResult(call, context)].some(({ parent, range }, index) => {
+    if (parent?.type === "MemberExpression") return getMemberPropertyName(parent) === "unref";
+    // In a `finally` or an `afterEach` it tidies up, whether the timer ran or not.
+    const isLast = closest(parent, (node) => node.parent?.type === "TryStatement" && node.parent.finalizer === node);
+    const isHere = range[0] > around[0] && range[1] < around[1] && isLast === undefined;
+    return index > 0 && isHere && getIdentifierName(parent?.callee) === "clearTimeout";
+  });
+}
+
 /** `setTimeout(() => reject(new Error("too slow")), 5000)`: a limit on a wait, and not the wait. */
 function isDeadline(call: AstNode): boolean {
   for (let node = call.parent; node != null; node = node.parent) {
@@ -78,19 +114,53 @@ function isDeadline(call: AstNode): boolean {
 const NOTHING_MATCHERS = new Set(["toBeFalsy", "toBeNull", "toBeUndefined"]);
 const COUNTING_MATCHERS = new Set(["toBe", "toEqual", "toHaveBeenCalledTimes", "toHaveLength", "toStrictEqual"]);
 
-function expectsNothing(statement: AstNode | undefined, context: RuleContext): boolean {
+/** How `node:assert` compares. */
+const ASSERTS = /^(?:deepEqual|deepStrictEqual|equal|strictEqual)$/;
+
+interface Check {
+  readonly matcher: string;
+  readonly isNot: boolean;
+  readonly actual: AstNode | undefined;
+  readonly expected: AstNode | undefined;
+}
+
+/** `expect(actual).toBe(expected);`, and `assert.equal(actual, expected);` in the same form. */
+function checkOf(statement: AstNode | undefined, context: RuleContext): Check | undefined {
   const raw = statement?.type === "ExpressionStatement" ? unwrapExpression(statement.expression) : undefined;
   const call = raw?.type === "AwaitExpression" ? unwrapExpression(raw.argument) : raw;
   const callee = call?.type === "CallExpression" ? unwrapExpression(call.callee) : undefined;
-  if (callee?.type !== "MemberExpression" || !/^expect\b/.test(context.sourceCode.getText(callee))) return false;
+  if (callee?.type !== "MemberExpression") return undefined;
   const matcher = getMemberPropertyName(callee) ?? "";
-  if (getMemberPropertyName(unwrapExpression(callee.object)) === "not" || NOTHING_MATCHERS.has(matcher)) return true;
-  const expected = unwrapExpression(call?.arguments?.[0]);
+  const object = unwrapExpression(callee.object);
+  const [first, second] = (call?.arguments ?? []).map((value) => unwrapExpression(value));
+  if (getIdentifierName(object) === "assert" && ASSERTS.test(matcher)) {
+    return { matcher: "toEqual", isNot: false, actual: first, expected: second };
+  }
+  if (!/^expect\b/.test(context.sourceCode.getText(callee))) return undefined;
+  const isNot = getMemberPropertyName(object) === "not";
+  return { matcher, isNot, actual: unwrapExpression(object?.arguments?.[0]), expected: first };
+}
+
+/**
+ * Whether `statement`, after `wait`, says that nothing happened: nothing is there, or as many as `const before =
+ * calls.length` counted before it. An `isOpen` that is as before can have been something else in between.
+ */
+function expectsNothing(statement: AstNode | undefined, wait: AstNode, context: RuleContext): boolean {
+  const check = checkOf(statement, context);
+  if (check === undefined) return false;
+  const { matcher, isNot, actual, expected } = check;
+  if (isNot || NOTHING_MATCHERS.has(matcher)) return true;
+  if (!COUNTING_MATCHERS.has(matcher)) return false;
   const isNothing =
     isNullishOrEmpty(expected) ||
     (expected?.type === "Literal" && (expected.value === 0 || expected.value === false)) ||
     (expected?.type === "ArrayExpression" && expected.elements?.length === 0);
-  return COUNTING_MATCHERS.has(matcher) && isNothing;
+  if (isNothing) return true;
+  const before = expected?.type === "Identifier" ? resolveConstExpr(expected, context) : undefined;
+  if (before === undefined || actual === undefined || getMemberPropertyName(before) !== "length") return false;
+  const { getText } = context.sourceCode;
+  const counted = `${getText(actual)}${matcher === "toHaveLength" ? ".length" : ""}`;
+  return before.range[0] < wait.range[0] && getText(before) === counted;
 }
 
 /** `await sleep(20); expect(calls).toBe(0)`: no signal says that something never came, so the test has to wait a while. */
@@ -99,13 +169,21 @@ function provesAbsence(call: AstNode, context: RuleContext): boolean {
   while (node != null && node.type !== "AwaitExpression" && node.type !== "YieldExpression") node = node.parent;
   while (node != null && !/Statement$|Declaration$/.test(node.type)) node = node.parent;
   const siblings = getBlockStatements(node?.parent);
-  return node != null && expectsNothing(siblings[siblings.indexOf(node) + 1], context);
+  const at = node == null ? -1 : siblings.indexOf(node);
+  const next = at === -1 ? undefined : siblings[at + 1];
+  const [asked = "", last = ""] = [next, siblings[at - 1]].map((statement) => context.sourceCode.getText(statement));
+  // `expect(sent).toEqual([first]); await sleep(20); expect(sent).toEqual([first]);`: nothing ran between the two.
+  const isAskedAgain = /^(?:await )?(?:assert|expect)\b/.test(asked) && asked === last;
+  return isAskedAgain || expectsNothing(next, call, context);
 }
 
-/** `sleep(0)` waits for no time: it lets other work run first. */
-function isZeroDelay(delay: AstNode | undefined): boolean {
+/** `sleep(0)` and `setTimeout(resolve)` wait for no time: they let other work run first. */
+function isZeroDelay(call: AstNode, delay: AstNode | undefined): boolean {
   const value = unwrapExpression(delay);
-  return value?.type === "Literal" && value.value === 0;
+  if (value?.type === "Literal") return value.value === 0;
+  if (call.arguments?.length !== 1 || value === undefined) return false;
+  const resolve = getIdentifierName(enclosingExecutor(call)?.params?.[0]);
+  return FUNCTION_TYPES.has(value.type) || (resolve !== undefined && getIdentifierName(value) === resolve);
 }
 
 /** `windowMs - (Date.now() % windowMs)`: it waits for the real clock to reach a mark, and then the test starts. */
@@ -127,27 +205,57 @@ function waitsForClockMark(delay: AstNode | undefined, context: RuleContext, see
 
 const STAND_INS = new Set(["fn", "mockImplementation", "mockImplementationOnce"]);
 
-/** `vi.fn(async () => { await sleep(5); … })`: a stand-in that takes a while, to see what the code does meanwhile. */
+/**
+ * `vi.fn(async () => { await sleep(5); … })` and `mock.method(db, "save", async () => …)`: a stand-in that takes a while,
+ * to see what the code does meanwhile.
+ */
 function isInStandIn(call: AstNode): boolean {
   let fn = enclosingFunction(call);
   while (fn !== undefined && isExecutor(fn)) fn = enclosingFunction(fn);
   const taker = fn?.parent?.type === "CallExpression" ? unwrapExpression(fn.parent.callee) : undefined;
-  return taker?.type === "MemberExpression" && STAND_INS.has(getMemberPropertyName(taker) ?? "");
+  if (taker?.type !== "MemberExpression") return false;
+  const name = getMemberPropertyName(taker) ?? "";
+  return STAND_INS.has(name) || (name === "method" && nameOf(taker.object) === "mock");
+}
+
+/**
+ * The calls of `const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))`, when this file shows all of
+ * them: each is a wait of its own, and may have a reason.
+ */
+function callsOfSleep(call: AstNode, delay: AstNode | undefined, context: RuleContext): readonly AstNode[] {
+  let fn = enclosingFunction(call);
+  while (fn !== undefined && isExecutor(fn)) fn = enclosingFunction(fn);
+  const ms = getIdentifierName(unwrapExpression(delay));
+  const name = bindingOf(fn);
+  const isGiven = ms !== undefined && fn?.params?.some((param) => getIdentifierName(param) === ms) === true;
+  const declared = fn?.type === "FunctionDeclaration" ? fn : fn?.parent?.parent;
+  if (!isGiven || name?.type !== "Identifier" || declared?.parent?.type.startsWith("Export") === true) return [];
+  const uses = (findVariable(name, context)?.references ?? []).filter(({ init }) => init !== true);
+  const calls = uses.map(({ identifier: { parent } }) => (parent?.type === "CallExpression" ? parent : undefined));
+  return calls.every((use, index) => use !== undefined && use.callee === uses[index]?.identifier)
+    ? calls.filter((use) => use !== undefined)
+    : [];
 }
 
 /** A pause for a set time: not zero, not a limit on another wait, and not between two looks at a condition. */
-function isFixedWait(call: AstNode, context: RuleContext): boolean {
+function isFixedWait(call: AstNode, context: RuleContext, seen = new Set<AstNode>()): boolean {
+  // `const pause = (ms) => pause(ms)` leads back to itself.
+  if (seen.has(call)) return false;
+  seen.add(call);
   // The global timer takes the function first, and a sleep only the time.
   const callback = unwrapExpression(call.arguments?.[0]);
   const takesFunction = callback !== undefined && (call.arguments?.length ?? 0) > 1 && callback.type !== "Literal";
   const delay = call.arguments?.[takesFunction ? 1 : 0];
+  const calls = callsOfSleep(call, delay, context);
   return (
-    !isZeroDelay(delay) &&
+    !isZeroDelay(call, delay) &&
     !waitsForClockMark(delay, context) &&
+    !isStopped(call, context) &&
     !isDeadline(call) &&
     !isInStandIn(call) &&
     !provesAbsence(call, context) &&
-    !pausesPolling(call, context)
+    !pausesPolling(call, context) &&
+    (calls.length === 0 || calls.some((use) => isFixedWait(use, context, seen)))
   );
 }
 

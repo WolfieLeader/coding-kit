@@ -8,18 +8,18 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 
 | Rule | Verdict | False per 1,000 files | Reports | Labeled | Real | Dropped |
 | --- | --- | --- | --- | --- | --- | --- |
-| `no-real-time-wait-in-tests` | 🔧 noisy | 10.9 | 391 | 27 | 66% | 2 |
-| `env-only-in-config` | 🔧 noisy | 10.4 | 668 | 27 | 81% |  |
-| `require-fetch-deadline` | 🔧 noisy | 5.3 | 169 | 24 | 62% | 3 |
-| `require-catch-binding` | 🔧 noisy | 5.3 | 293 | 14 | 78% | 12 |
+| `env-only-in-config` | 🔧 noisy | 10.0 | 643 | 27 | 81% |  |
+| `no-real-time-wait-in-tests` | 🔧 noisy | 6.2 | 343 | 46 | 78% | 3 |
+| `require-catch-binding` | 🔧 noisy | 4.4 | 293 | 28 | 82% | 12 |
+| `require-fetch-deadline` | 🔧 noisy | 4.4 | 156 | 36 | 66% | 3 |
 | `no-pending-disabled` | 🔧 noisy | 3.1 | 206 | 36 | 91% | 1 |
 | `require-select-columns` | 🔧 noisy | 2.9 | 167 | 86 | 79% | 2 |
 | `design-system-footguns` | 🔧 noisy | 1.6 | 76 | 58 | 87% | 8 |
 | `no-junk-drawer-folders` | 🔧 noisy | 1.5 | 91 | 52 | 80% | 19 |
-| `structured-logs` | ✅ trusted | 1.00 | 553 | 46 | 97% |  |
-| `safe-redirect` | 🔧 noisy | 1.00 | 23 | 23 | 47% |  |
 | `react-effect-discipline` | ✅ quiet | 0.98 | 13 | 12 | 58% |  |
+| `structured-logs` | ✅ trusted | 0.98 | 540 | 46 | 97% |  |
 | `no-sensitive-output` | ✅ quiet | 0.9 | 22 | 22 | 50% |  |
+| `safe-redirect` | ✅ quiet | 0.9 | 22 | 22 | 50% |  |
 | `no-unguarded-throwing-builtin` | ✅ quiet | 0.7 | 17 | 17 | 52% |  |
 | `bounded-decompress` | ⚠️ quiet (0 real) | 0.7 | 8 | 8 | 0% |  |
 | `no-raw-html-sinks` | ⚠️ quiet (0 real) | 0.6 | 7 | 7 | 0% |  |
@@ -114,15 +114,14 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 
 | Noisy rule | Why it stays on |
 | --- | --- |
-| `no-real-time-wait-in-tests` | 2 in 3 make a test slow or flaky. The others wait on purpose: to show that nothing happens, or for a real server's clock. |
 | `env-only-in-config` | A convention: one module reads the environment. 4 in 5 reports are right, in repositories that never adopted it. |
-| `require-fetch-deadline` | 3 in 5 can hang for good. The others load the page's own files, or make no request at all. |
-| `require-catch-binding` | 4 in 5 hide a failure without a word. In the others the failure means "no", and a comment inside the `catch` answers the rule. |
+| `no-real-time-wait-in-tests` | 3 in 4 make a test slow or flaky. In the others the test shows that nothing happens, or a fake is slow on purpose, and the code around the wait doesn't say which. |
+| `require-catch-binding` | 4 in 5 hide a failure, or log it without its cause. In the others the failure means "no", and a comment inside the `catch` answers the rule. |
+| `require-fetch-deadline` | 2 in 3 can hang for good. In the others a page asks its own site, or another file shows that the address is the program's own. |
 | `no-pending-disabled` | 9 in 10 are right. It is noisy only because it finds so many. |
 | `require-select-columns` | 8 in 10 load columns that no caller reads, or send all of them to a client: one sends a connected app's access token, another every bank account's routing number and its encrypted account number. In the others the table is small, or its callers need most of the row, and the file with the query shows neither. |
 | `design-system-footguns` | 51 of 58 reports catch issues such as content hidden behind phone toolbars or transitions on every property. Most false reports are on desktop-only pages. |
 | `no-junk-drawer-folders` | 8 in 10 are right. One app keeps 37 files on billing, teams and signing in a single `lib/utils/`, where nobody looks for them. The false ones hold one subject, which the folder above names. |
-| `safe-redirect` | Half of them let a stranger pick the site, or run a script URL. In the others another file wrote the address or checked it, and a saved `returnTo` looks the same either way. |
 
 ## Go
 
