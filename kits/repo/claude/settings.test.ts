@@ -184,6 +184,14 @@ describe("Claude Code settings template", () => {
       [".claude/hooks/git-restore.mts", true],
       [".claude/hooks/lib/shell.mts", true],
       [".githooks/pre-push", true],
+      ["scripts/signoff.ts", true],
+      ["scripts/signoff.sh", true],
+      ["scripts/verify.ts", true],
+      ["kits/repo/verify/signoff.ts", true],
+      ["kits/repo/verify/verify.ts", true],
+      [".github/scripts/verify.ts", true],
+      ["scripts/verify-cli.ts", false],
+      ["src/verify.ts", false],
       [".claude/skills/review/SKILL.md", false],
       [".claude/agents/reviewer.md", false],
       ["src/settings.json", false],
@@ -284,7 +292,9 @@ describe("Claude Code settings template", () => {
             ["install o/gh-x", "exec x", "upgrade --all", "remove x"].map((rest) => `gh ${group} ${rest}`),
           ),
         )
-        .concat(["pnpm signoff", "pnpm signoff e2e", "pnpm run signoff", "npm run signoff -- e2e", "make signoff"])
+        .concat(["pnpm signoff e2e", "pnpm signoff --verify true", "pnpm signoff --allow-verifier-change"])
+        .concat(["pnpm signoff --", "pnpm signoff-e2e", "pnpm signoff-e2e --url x"])
+        .concat(["pnpm run signoff", "npm run signoff -- e2e", "make signoff"])
         .concat(["node scripts/signoff.ts", "node ./scripts/signoff.ts e2e", "node --run signoff"])
         .concat(["./scripts/signoff.sh", "scripts/signoff.sh e2e", "sh scripts/signoff.sh", "bash ./signoff.sh"]);
       expect(plain.filter((command) => ruled(settings, command) !== "deny")).toStrictEqual([]);
@@ -304,6 +314,8 @@ describe("Claude Code settings template", () => {
         // A rule such as `gh * signoff*`, `gh -* signoff*` or `*signoff.sh*` would stop these.
         .concat(['gh pr create --title "feat: add signoff"', 'gh -R o/r pr create --title "feat: add signoff"'])
         .concat(['gh issue comment 3 --body "run pnpm signoff"', 'git commit -m "docs: explain signoff.sh"'])
+        // The hook decides about it. In Claude Code, `pnpm signoff *` and `pnpm signoff:*` would stop it too.
+        .concat(["pnpm signoff"])
         .concat(["git commit --signoff -m x", "rg signoff", "cat scripts/signoff.sh", "pnpm test signoff"])
         .concat(["node --test scripts/signoff.test.ts", "cp verify/signoff.ts scripts/signoff.ts"])
         .concat(["node --check scripts/signoff.ts", "node scripts/check-unicode.ts scripts/signoff.ts"])
@@ -313,6 +325,13 @@ describe("Claude Code settings template", () => {
         .concat(["gh api 'repos/o/r/commits/abc/check-runs?check_name=Verify' --jq '.check_runs[] | .name'"])
         .concat(['gh api repos/o/r/issues/1/comments -f body="adds statuses"']);
       expect(harmless.filter((command) => ruled(settings, command) !== "neither")).toStrictEqual([]);
+    });
+
+    // `matches` reads `:*` as text, and Claude Code reads it as ` *`, which the bare command matches as well:
+    // https://code.claude.com/docs/en/permissions ("Wildcard patterns").
+    it("has no rule that stops pnpm signoff alone in Claude Code only", () => {
+      const all = [...settings.permissions.deny, ...settings.permissions.ask];
+      expect(all.filter((rule) => /^Bash\((?:pnpm|pnpm signoff)(?::\*| \*)?\)$/.test(rule))).toStrictEqual([]);
     });
 
     // A project's `false` beats the `true` of a person: https://code.claude.com/docs/en/hooks ("Disable or remove hooks").

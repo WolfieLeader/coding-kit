@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import repo from "../../../.claude/settings.json" with { type: "json" };
 import { commandsOf, judge } from "./hooks/git-restore.mts";
@@ -962,6 +962,163 @@ describe("a command that the grammar can't spell", () => {
       expect(answer(command), command).toBe("pass");
       expect(rulesFor(command), command).toStrictEqual([]);
     }
+  });
+});
+
+describe("pnpm signoff, the one signoff that an agent may run", () => {
+  const env = {
+    ...process.env,
+    ...Object.fromEntries(["GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"].map((name) => [name, "/dev/null"])),
+  };
+  const scripts = { signoff: "node scripts/signoff.ts", verify: "node scripts/verify.ts" };
+  const packageJson = (more: object = {}): string => JSON.stringify({ scripts: { ...scripts, ...more } });
+  let template = "";
+  let dir = "";
+  const git = (...args: Words): unknown =>
+    execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { cwd: dir, env });
+  const write = (file: string, text = "changed"): void => {
+    mkdirSync(dirname(join(dir, file)), { recursive: true });
+    writeFileSync(join(dir, file), text);
+  };
+  const commit = (): void => {
+    git("add", "-A");
+    git("commit", "-q", "--no-verify", "-m", "feat: change");
+  };
+  const reason = (): string | undefined => judge("pnpm signoff", dir)?.reason;
+
+  // A branch `feat/a` with a change like any other, on top of a `main` that origin has.
+  beforeAll(() => {
+    template = mkdtempSync(join(tmpdir(), "coding-kit-signoff-"));
+    dir = template;
+    git("init", "-q", "-b", "main");
+    write("package.json", packageJson());
+    for (const file of ["scripts/signoff.ts", "scripts/verify.ts", "src/a.ts"]) write(file, "a\nb\nc\nd\n");
+    commit();
+    git("update-ref", "refs/remotes/origin/main", "main");
+    git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+    git("switch", "-q", "-c", "feat/a");
+    write("src/a.ts");
+    commit();
+  });
+  afterAll(() => {
+    rmSync(template, { recursive: true, force: true });
+  });
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "coding-kit-signoff-"));
+    cpSync(template, dir, { recursive: true });
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("passes alone, on a branch that leaves the checks as they are", () => {
+    expect(answer("pnpm signoff", dir)).toBe("pass");
+    expect(isRead("pnpm signoff")).toBe(true);
+    expect(rulesFor("pnpm signoff")).toStrictEqual([]);
+    write("package.json", JSON.stringify({ scripts: { ...scripts, build: "tsc" }, dependencies: { a: "1.0.0" } }));
+    write("src/b.ts");
+    expect(answer("pnpm signoff", dir)).toBe("pass");
+  });
+
+  it.each(
+    [
+      "--allow-verifier-change",
+      "--verify true",
+      "--verify=true",
+      "--commit HEAD",
+      "--url https://example.com",
+      "custom",
+    ]
+      .concat(["--", "-h", "&", "; true", "&& git push", "| tail -3", "> log", "2>&1", "# alone"])
+      .map((more) => `pnpm signoff ${more}`)
+      .concat(["pnpm -C sub signoff", "pnpm --dir sub signoff", "pnpm -s signoff", "pnpm run signoff", "pnpm  signoff"])
+      .concat(["pnpm signoff-e2e", "pnpm signoff:e2e", "npm run signoff", "yarn signoff", "bun run signoff"])
+      .concat(["VERIFY_BASE=HEAD", "CI=0", "TURBO_SCM_BASE=HEAD", "PATH=.:$PATH", "env FOO=1", "export CI=0;", "CI=0;"])
+      .concat(["export PATH=. &&", "cd web &&", "git push &&", "timeout 900", "sudo", "sh -c '"])
+      .map((line) => (line.startsWith("pnpm") || /^(?:npm|yarn|bun) /.test(line) ? line : `${line} pnpm signoff`))
+      .map((line) => (line.startsWith("sh -c") ? "sh -c 'pnpm signoff'" : line)),
+  )("doesn't pass as %s", (command) => {
+    expect(answer(command, dir)).toBe("deny");
+  });
+
+  it.each(
+    ["scripts/signoff.ts", "scripts/verify.ts", "scripts/check-diff-integrity.ts", ".claude/settings.json"]
+      .concat([".claude/hooks/git-restore.mts", ".githooks/pre-push", ".github/workflows/verify.yml"])
+      .concat(["kits/repo/verify/signoff.ts", ".github/scripts/verify.ts"]),
+  )("needs a person when the branch changes %s, in a commit or not", (file) => {
+    write(file);
+    expect(reason()).toContain(file);
+    expect(reason()).toContain("pnpm signoff --allow-verifier-change");
+    git("add", "-A");
+    expect(reason()).toContain(file);
+    commit();
+    expect(reason()).toContain(file);
+  });
+
+  it.each(Object.keys(scripts).concat(["presignoff", "postsignoff"]))(
+    "needs a person for another script %s in package.json, in a commit or not",
+    (name) => {
+      write("package.json", packageJson({ [name]: "true" }));
+      expect(reason()).toContain("package.json");
+      commit();
+      expect(reason()).toContain("package.json");
+    },
+  );
+
+  it("sees a check that is deleted, that gets another name, or that git was told to pass over", () => {
+    git("mv", "scripts/verify.ts", "scripts/old.ts");
+    expect(reason()).toContain("scripts/verify.ts");
+    commit();
+    expect(reason()).toContain("scripts/verify.ts");
+    git("reset", "-q", "--hard", "HEAD~1");
+    git("rm", "-q", "scripts/signoff.ts");
+    expect(reason()).toContain("scripts/signoff.ts");
+    git("reset", "-q", "--hard");
+    for (const flag of ["assume-unchanged", "skip-worktree"]) {
+      git("update-index", `--${flag}`, "scripts/signoff.ts");
+      expect(reason(), flag).toContain("scripts/signoff.ts");
+      git("update-index", `--no-${flag}`, "scripts/signoff.ts");
+    }
+    write("pnpm-workspace.yaml", "minimumReleaseAge: 1440\n");
+    expect(answer("pnpm signoff", dir)).toBe("pass");
+    write("pnpm-workspace.yaml", 'nodeOptions: "--import ./p.mjs"\n');
+    expect(reason()).toContain("pnpm-workspace.yaml (nodeOptions or scriptShell)");
+    write("pnpm-workspace.yaml", "scriptShell: ./s.sh\n");
+    expect(reason()).toContain("pnpm-workspace.yaml (nodeOptions or scriptShell)");
+    rmSync(join(dir, "pnpm-workspace.yaml"));
+    expect(answer("pnpm signoff", dir)).toBe("pass");
+  });
+
+  // What main changed since the branch began is no change of the branch.
+  it("counts from where the branch began", () => {
+    git("switch", "-q", "main");
+    write("scripts/verify.ts");
+    commit();
+    git("update-ref", "refs/remotes/origin/main", "main");
+    git("switch", "-q", "feat/a");
+    expect(answer("pnpm signoff", dir)).toBe("pass");
+  });
+
+  it("needs a person when nothing tells what the branch changes", () => {
+    // There pnpm starts the script of another package.json.
+    expect(answer("pnpm signoff", join(dir, "src"))).toBe("deny");
+    expect(answer("pnpm signoff", tmpdir())).toBe("deny");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    expect(reason()).toContain("no commit of its own");
+    git("symbolic-ref", "--delete", "refs/remotes/origin/HEAD");
+    expect(reason()).toContain("git remote set-head origin --auto");
+  });
+
+  // Then pnpm starts a program of that name.
+  it("needs the script in package.json", () => {
+    git("switch", "-q", "main");
+    write("package.json", "{}");
+    commit();
+    git("update-ref", "refs/remotes/origin/main", "main");
+    git("switch", "-q", "-c", "feat/b");
+    write("src/a.ts");
+    commit();
+    expect(reason()).toContain("package.json has no script signoff");
   });
 });
 
