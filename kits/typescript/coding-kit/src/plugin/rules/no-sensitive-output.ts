@@ -1,5 +1,6 @@
 import {
   splitWords,
+  closest,
   createBunTracker,
   enclosingFunction,
   findVariable,
@@ -7,10 +8,13 @@ import {
   getMemberPropertyName,
   getObjectProperty,
   getPropertyName,
+  getRootIdentifierName,
   getStringValue,
   importedName,
+  isConstantLiteral,
   isAstNode,
   isGlobalOrBareIdentifier,
+  isTransparentWrapper,
   nameOf,
   resolveBunApi,
   resolveConstExpr,
@@ -20,9 +24,11 @@ import {
   type AstNode,
   type RuleContext,
   type RuleModule,
+  type ScopeVariable,
 } from "../ast.ts";
 import { isGuarded } from "../origin.ts";
 import { hidesSecret, namesSecret, OPENS_NOTHING } from "../sensitive-names.ts";
+import { mutates } from "./no-module-state.ts";
 import { namesLoginCode } from "./no-plain-secret-compare.ts";
 
 const LOG_OBJECTS = new Set(["console", "Console", "logger", "log", "pino", "Sentry"]);
@@ -390,8 +396,41 @@ function tellsError(text: AstNode, context: RuleContext): boolean {
   return tells;
 }
 
-/** An error of the project's own class, by its declared type or by the `instanceof` around the read. */
+/**
+ * `err.message = e.message`, `err.cause = e` and `Object.assign(err, e)`, also by another name of the same error. Only what
+ * goes into the `part` that is sent counts, or into any part of a whole error.
+ */
+function isFilledLater(
+  name: AstNode | undefined,
+  part: string | undefined,
+  context: RuleContext,
+  seen = new Set<ScopeVariable>(),
+): boolean {
+  const variable = name?.type === "Identifier" ? findVariable(name, context) : undefined;
+  if (variable === undefined || seen.has(variable)) return false;
+  seen.add(variable);
+  const source = variable.defs?.[0]?.node;
+  if (source?.type === "VariableDeclarator" && isFilledLater(unwrapExpression(source.init), part, context, seen))
+    return true;
+  return variable.references.some(({ identifier }) => {
+    const use = closest(identifier, ({ parent }) => parent == null || !isTransparentWrapper(parent));
+    const { parent } = use ?? {};
+    if (parent?.type === "VariableDeclarator") return isFilledLater(parent.id ?? undefined, part, context, seen);
+    if (parent?.type === "CallExpression") {
+      const isGiven = parent.arguments?.[0] === use;
+      return isGiven && /^(?:Object|Reflect)$/.test(getRootIdentifierName(parent.callee) ?? "");
+    }
+    const field = getMemberPropertyName(parent);
+    return (part === undefined || field === undefined || field === part) && mutates(identifier, false, context);
+  });
+}
+
+/** An error of the project's own class: made here of fixed texts, by its declared type or by the `instanceof` around the read. */
 function isOwnError(node: AstNode, name: string, context: RuleContext): boolean {
+  const made = resolveConstExpr(node, context);
+  const texts = made?.type === "NewExpression" ? (made.arguments ?? []) : [];
+  if (texts.length > 0 && texts.every(isConstantLiteral) && isOwnErrorType(nameOf(made?.callee) ?? "Error"))
+    return true;
   const type = findVariable(node, context)?.defs?.[0]?.name?.typeAnnotation?.typeAnnotation;
   // `error: "expired" | "used"`, and `error: string` when no caller in this file passes on what it caught.
   const choices = type?.type === "TSUnionType" ? (type.types ?? []) : [type];
@@ -431,7 +470,8 @@ function isErrorValue(node: AstNode | null | undefined, cfg: InspectConfig, part
   const name = getIdentifierName(target);
   if (name === undefined || !(ERROR_NAME_PATTERN.test(name) || cfg.catchParams.has(name))) return false;
   if (!cfg.catchParams.has(name) && isFixedCode(resolveConstExpr(target, cfg.context))) return false;
-  return cfg.sink === "log" || part === "stack" || !isOwnError(target, name, cfg.context);
+  if (cfg.sink === "log" || part === "stack" || isFilledLater(target, part, cfg.context)) return true;
+  return !isOwnError(target, name, cfg.context);
 }
 
 /** `message` and `trace` in `catch ({ message, stack: trace })`. */
@@ -577,6 +617,8 @@ interface InspectConfig {
   readonly extraWords: readonly string[];
   /** Only a field of the value is written, as in `order.itemId`: what the whole of it holds doesn't matter. */
   readonly isOwner?: boolean;
+  /** That field: `message` in `error.message`. */
+  readonly part?: string | undefined;
   readonly report: (node: AstNode, messageId: string, data?: Record<string, string>) => void;
   /** The values that were read on the way through one const. `const fields = { ...fields }` leads back to itself. */
   readonly seen?: Set<AstNode>;
@@ -657,7 +699,7 @@ function inspectMemberOutput(node: AstNode, cfg: InspectConfig): void {
   // Recurse into receiver (for example `user.credentials.raw`) unless accessing safe metadata (`.length`, `.store_id`).
   if (prop !== undefined && !describesValue(prop)) {
     if (obj !== undefined && !isWholeEnvNode(obj) && !isWholeRequestNode(obj)) {
-      inspectOutputExpr(obj, { ...cfg, isOwner: true });
+      inspectOutputExpr(obj, { ...cfg, isOwner: true, part: obj.type === "Identifier" ? prop : undefined });
     }
   }
 }
@@ -860,7 +902,7 @@ function inspectNameOutput(node: AstNode, cfg: InspectConfig): void {
     return;
   }
   const isCaught = isCaughtText(node, cfg.context);
-  if (cfg.sink === "response" && cfg.forbidErrorInResponses && (isCaught || isErrorValue(node, cfg))) {
+  if (cfg.sink === "response" && cfg.forbidErrorInResponses && (isCaught || isErrorValue(node, cfg, cfg.part))) {
     cfg.report(node, "errorResponse");
     return;
   }
@@ -875,7 +917,7 @@ function inspectNameOutput(node: AstNode, cfg: InspectConfig): void {
     }
     return;
   }
-  inspectConst(node, cfg);
+  inspectConst(node, { ...cfg, part: undefined });
 }
 
 function inspectOutputExpr(rawNode: AstNode | null | undefined, cfg: InspectConfig): void {

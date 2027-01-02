@@ -102,7 +102,7 @@ const className = (made: AstNode | undefined, context: RuleContext): string | un
   made?.type === "NewExpression" ? context.sourceCode.getText(unwrapExpression(made.callee)) : undefined;
 
 /** `rows.push(row)`, `config.flags.isOn = true`, `counts.done++`, `delete byId[id]` and `Object.assign(settings, more)`. */
-function mutates(identifier: AstNode, isPlainObject: boolean, context: RuleContext): boolean {
+export function mutates(identifier: AstNode, isPlainObject: boolean, context: RuleContext): boolean {
   let held = identifier;
   while (held.parent != null && (isTransparentWrapper(held.parent) || held.parent.object === held)) held = held.parent;
   const { parent } = held;
