@@ -21,5 +21,6 @@ real	kenn-io/msgvault/internal/api/handlers.go:2901:29	no limit here or in the r
 real	kenn-io/msgvault/internal/api/identity_links.go:486:29	No limit here or in the route wrapper; sibling handlers cap at 1 MiB
 false	livekit/livekit/cmd/test-server/handlers.go:137:25	Mock API server used only by client test suites
 false	livekit/livekit/cmd/test-server/signal.go:448:31	a stand-in server that only test suites call
+false	livekit/livekit/pkg/service/apibudget.go:60:27	a middleware that stands before this one in the server's list has limited the body
 dropped	openfga/openfga/internal/authn/oidc/oidc.go:229:26	Small settings document from an outside login host, read whole by a server. The check leaves responses out: 30 of 32 were right to read an answer whole
 dropped	usememos/memos/provider/idp/oauth2/oauth2.go:124:26	Admin-set login host; error branch caps at 4096 but the success body is uncapped. The check leaves responses out: 30 of 32 were right to read an answer whole

@@ -2,6 +2,22 @@
 
 All notable changes to the crate `coding-kit` are documented in this file.
 
+## Unreleased
+
+**Breaking: `write-needs-where` is now off by default.** A run without it no longer fails on an `UPDATE` or a `DELETE` that has no `WHERE`. To keep the check, add `--enable write-needs-where` to your command:
+
+```sh
+cargo coding-kit --enable write-needs-where .
+```
+
+None of its 17 labeled reports on public code was right: they write to a table that holds one row, or empty a whole table on purpose. A comment that allows one of its reports is right in both runs.
+
+### Changed
+- **`secret-compare`** and **`safe-logs`** read a name the same way: it ends in the secret, its form or where it is from: `token_bytes`, `secret_val`, `secret_previous`, `token_from_env`. A `token_in_use` and a `token_to_usd` hold none. They now also know `user_pin`, `hashed_pin`, `password_digest`, `hmac_key`, and codes such as `mfa_code` and `backup_code`.
+
+### Fixed
+- **`secret-compare`** reported the place of a secret, `args.token_file`. The path of a request is none: `path == format!("/{}", bot_token)` is still reported.
+
 ## 0.6.0
 
 ### Added
