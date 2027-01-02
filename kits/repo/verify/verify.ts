@@ -1356,13 +1356,25 @@ function buildSteps(options: VerifyOptions, files: readonly string[], runFull: b
   return [...chainPnpm(steps.filter((step) => !isLocked(step))), ...chainPnpm(steps.filter(isLocked))];
 }
 
+/** Files that control how verification itself runs: a PR touching any of these runs the full suite even without `--full`. */
+const VERIFY_CONTROL_RE =
+  /^(?:scripts\/verify\.[^/]+|\.github\/workflows\/verify\.ya?ml|tools\/tools\.tsv|kits\/repo\/tools\/tools\.tsv)$/;
+
+/** True when changed files affect the verifier or tool pins, so a diff-aware run must fall back to the full suite. */
+export function shouldRunFull(files: readonly string[]): boolean {
+  return files.some((file) => VERIFY_CONTROL_RE.test(file));
+}
+
 async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
   warnOnToolVersionDrift(options.quiet);
   const detected = options.full
     ? { fallbackFull: true, files: [] as readonly string[] }
     : detectChangedFiles(options.baseRef);
-  const runFull = detected.fallbackFull || (process.env["CI"] !== undefined && detected.files.length === 0);
+  const runFull =
+    detected.fallbackFull ||
+    shouldRunFull(detected.files) ||
+    (process.env["CI"] !== undefined && detected.files.length === 0);
   const disableViolations = disableScanFiles(runFull ? repoFiles() : detected.files).flatMap((file) =>
     findDisallowedDisables(file, readFileSync(file, "utf8")),
   );

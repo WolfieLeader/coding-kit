@@ -7,7 +7,7 @@ import process from "node:process";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { disableScan, needsPackages, selectSteps, VERIFY_PARTS } from "./verify.ts";
+import { disableScan, needsPackages, selectParts, selectSteps, VERIFY_PARTS } from "./verify.ts";
 
 const root = resolve(import.meta.dirname, "..", "..");
 const tracked = execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
@@ -598,5 +598,31 @@ describe("the secret scan", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("selectParts", () => {
+  it("runs only repo for docs-only and npm release-prep diffs", () => {
+    expect(selectParts(["README.md", "SKILLS.md"])).toEqual(["repo"]);
+    expect(
+      selectParts(["kits/typescript/coding-kit/package.json", "kits/typescript/coding-kit/CHANGELOG.md", "SKILLS.md"]),
+    ).toEqual(["repo"]);
+  });
+
+  it("adds only the affected parts for single-kit diffs", () => {
+    expect(selectParts(["kits/sql/README.md"])).toEqual(["repo", "go-root"]);
+    expect(selectParts(["kits/swift/analyzers/Sources/CodingKitSwift/Rules/Flow.swift"])).toEqual([
+      "repo",
+      "go-root",
+      "swift-analyzers",
+    ]);
+  });
+
+  it("runs all parts for full runs or edits to kit.yml, verify.ts, or tools.tsv", () => {
+    expect(selectParts(undefined)).toEqual(VERIFY_PARTS);
+    expect(selectParts([".github/workflows/kit.yml"])).toEqual(VERIFY_PARTS);
+    expect(selectParts([".github/scripts/verify.ts"])).toEqual(VERIFY_PARTS);
+    expect(selectParts(["kits/repo/verify/verify.ts"])).toEqual(VERIFY_PARTS);
+    expect(selectParts(["kits/repo/tools/tools.tsv"])).toEqual(VERIFY_PARTS);
   });
 });

@@ -62,8 +62,15 @@ jobs:
         with:
           path: ~/.local/share/pnpm/store
           key: ${{ steps.pnpm-cache.outputs.cache-primary-key }}
-      - name: Run full verification
-        run: pnpm verify --full
+      - name: Run verification
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            pnpm verify
+          else
+            pnpm verify --full
+          fi
+        env:
+          EVENT: ${{ github.event_name }}
       - name: Check for a clean worktree
         if: always() && !cancelled()
         run: test -z "$(git status --porcelain)" || { git status --porcelain; exit 1; }

@@ -1,7 +1,8 @@
 name: Kit
 
-# `verify` runs the parts of `pnpm verify --full` side by side, and `check` is the one status the branch
-# rules require. No paths filter: a required check that does not run leaves the pull request waiting forever.
+# `choose` selects the affected parts on pull requests (always including `repo`, and falling back to all parts on
+# push/merge_group or verifier/workflow edits), `verify` runs them side by side, and `check` is the one status the
+# branch rules require. No paths filter: a required check that does not run leaves the pull request waiting forever.
 on:
   pull_request:
   merge_group:
@@ -16,8 +17,35 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
+  choose:
+    name: Choose the parts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # A pull request is checked out as its merge into the base branch, whose first parent is the base.
+          fetch-depth: 2
+      - name: Select affected parts
+        id: parts
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            parts=$(VERIFY_BASE=HEAD^1 node .github/scripts/verify.ts --choose-parts)
+          else
+            parts=$(node .github/scripts/verify.ts --full --choose-parts)
+          fi
+          echo "parts=$parts" >> "$GITHUB_OUTPUT"
+        env:
+          EVENT: ${{ github.event_name }}
+
   verify:
     name: Verify (${{ matrix.part }})
+    needs: choose
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -27,13 +55,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [repo, blood, evals, go-root, go-analyzers, go-validate, python, python-analyzers, rust-analyzers, swift-analyzers, kotlin-analyzers, csharp-analyzers]
+        part: ${{ fromJSON(needs.choose.outputs.parts) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The secret scan and the diff check read the history. `&& 0 || 1` would give 1, because 0 is false.
-          fetch-depth: ${{ matrix.part != 'repo' && 1 || 0 }}
+          # The secret scan and diff-aware runs read the base history. `&& 0 || 1` would give 1, because 0 is false.
+          fetch-depth: ${{ matrix.part != 'repo' && github.event_name != 'pull_request' && 1 || 0 }}
       - name: Restore pinned tools cache
         id: tools-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -184,9 +212,15 @@ jobs:
         with:
           path: ~/.local/share/pnpm/store
           key: ${{ steps.pnpm-cache.outputs.cache-primary-key }}
-      - name: Run this part of the full offline verification
-        run: node --run verify:full -- "--part=$PART"
+      - name: Run this part of the verification
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            node --run verify -- "--part=$PART"
+          else
+            node --run verify:full -- "--part=$PART"
+          fi
         env:
+          EVENT: ${{ github.event_name }}
           PART: ${{ matrix.part }}
       - name: Check for a clean worktree
         if: always() && !cancelled()
@@ -225,7 +259,7 @@ jobs:
 
   check:
     name: Check
-    needs: verify
+    needs: [choose, verify]
     # A required check that is skipped counts as passed, so this one runs also when a part failed.
     if: always()
     runs-on: ubuntu-24.04
@@ -233,9 +267,10 @@ jobs:
     steps:
       - name: Fail unless every part passed
         run: |
-          if [ "$RESULT" != success ]; then
-            echo "::error::The verification ended with: ${RESULT:-no result}."
+          if [ "$CHOOSE_RESULT" != success ] || [ "$VERIFY_RESULT" != success ]; then
+            echo "::error::The verification ended with: choose=${CHOOSE_RESULT:-no result}, verify=${VERIFY_RESULT:-no result}."
             exit 1
           fi
         env:
-          RESULT: ${{ needs.verify.result }}
+          CHOOSE_RESULT: ${{ needs.choose.result }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
