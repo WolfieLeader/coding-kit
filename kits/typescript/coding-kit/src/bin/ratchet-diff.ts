@@ -8,11 +8,14 @@
 import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
+  closeSync,
+  constants,
   copyFileSync,
   existsSync,
-  lstatSync,
+  fstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -96,8 +99,11 @@ function compare(changes: readonly Change[], before: Counts, after: Counts): Com
 }
 
 /** A new one starts with a comment that turns every rule off, or holds the mistakes that a test looks for. */
-const NOT_OURS =
-  /(?:^|\/)(?:node_modules|vendor|third_party|generated|__generated__|gen|dist|fixtures?|testdata)\/|\.(?:generated|gen|g|pb|min)\.[^./]+$/;
+const NOT_OURS_PATTERNS: readonly RegExp[] = [
+  /(?:^|\/)(?:node_modules|vendor|third_party|generated|__generated__|gen|dist|fixtures?|testdata)\//,
+  /\.(?:generated|gen|g|pb|min)\.[^./]+$/,
+];
+const isNotOurs = (file: string): boolean => NOT_OURS_PATTERNS.some((re) => re.test(file));
 
 /** Where a comment starts, by the files that have such comments. After a quote it is text, and after a `:` an address. */
 const COMMENTS: readonly (readonly [files: RegExp, start: string])[] = [
@@ -152,7 +158,7 @@ const MARKER = /\b(?:TODO|FIXME)\b/;
 
 /** The lines that have one in a comment. One pattern for both would take minutes on the long lines of a bundle. */
 function countMarkers(file: string, text: string): number {
-  const starts = IN_COMMENT.filter(([files]) => !NOT_OURS.test(file) && files.test(file));
+  const starts = IN_COMMENT.filter(([files]) => !isNotOurs(file) && files.test(file));
   return text.split("\n").filter((line) =>
     starts.some(([, start]) => {
       const at = line.search(start);
@@ -162,12 +168,13 @@ function countMarkers(file: string, text: string): number {
 }
 
 /** There, `@ts-expect-error` is no way around the compiler: it asserts that code doesn't compile. */
-const TEST_FILE = /(?:^|\/)__tests__\/|\.(?:test|spec|test-d)\.[cm]?tsx?$/;
+const TEST_FILE_PATTERNS: readonly RegExp[] = [/(?:^|\/)__tests__\//, /\.(?:test|spec|test-d)\.[cm]?tsx?$/];
+const isTestFile = (file: string): boolean => TEST_FILE_PATTERNS.some((re) => re.test(file));
 
 const LINT_CONFIG = /(?:^|\/)\.?(?:oxlint|eslint|biome|htmlvalidate)[^/]*\.(?:jsonc?|[cm]?[jt]s)$/;
 
 function count(patterns: readonly Pattern[], file: string, text: string): number {
-  if (NOT_OURS.test(file)) return 0;
+  if (isNotOurs(file)) return 0;
   return patterns
     .filter(([files]) => files.test(file))
     .reduce((sum, [, found]) => sum + (text.match(found)?.length ?? 0), 0);
@@ -176,7 +183,7 @@ function count(patterns: readonly Pattern[], file: string, text: string): number
 const METRICS: ReadonlyMap<string, (file: string, text: string) => number> = new Map([
   [
     "suppressions",
-    (file, text) => count(SUPPRESSIONS, file, TEST_FILE.test(file) ? text.replaceAll("@ts-expect-error", "") : text),
+    (file, text) => count(SUPPRESSIONS, file, isTestFile(file) ? text.replaceAll("@ts-expect-error", "") : text),
   ],
   ["todos", countMarkers],
   ["overrides", (file, text) => count([[LINT_CONFIG, /:\s*(?:\[\s*)?["'](?:off|allow)["']/g]], file, text)],
@@ -285,12 +292,23 @@ function takeFromBranch(root: string, folder: string, file: string): void {
   copyFileSync(source, target);
 }
 
+function readRegularFile(full: string): string {
+  let fd: number | undefined;
+  try {
+    // A link leads to a file that counts for itself, and a submodule is a folder.
+    fd = openSync(full, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    return fstatSync(fd).isFile() ? readFileSync(fd, "utf8") : "";
+  } catch {
+    return "";
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
 function countText(folder: string, files: readonly string[], metrics: readonly string[]): Counts {
   return new Map(
     files.map((file) => {
-      const full = path.join(folder, file);
-      // A link leads to a file that counts for itself, and a submodule is a folder.
-      const text = lstatSync(full, { throwIfNoEntry: false })?.isFile() === true ? readFileSync(full, "utf8") : "";
+      const text = readRegularFile(path.join(folder, file));
       return [file, new Map(metrics.map((metric) => [metric, METRICS.get(metric)?.(file, text) ?? 0]))];
     }),
   );
