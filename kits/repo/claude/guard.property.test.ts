@@ -77,6 +77,19 @@ const PACKAGE_OPTIONS = [
   ["--otp", "123456"],
 ].concat([["--tag", "test"], ["--filter", "test"], ["-C", "add"], ["--silent"], ["--provenance"]]);
 
+/** Each way to make `gh api` send something. */
+const API_WRITES = [["-X", "POST"], ["-XDELETE"], ["--method=patch"], ["-f", "ref=x"]].concat([
+  ["-F", "draft=false"],
+  ["--input", "a.json"],
+]);
+const apiWrites = (endpoint: string): readonly Deed[] =>
+  API_WRITES.map((write) => ({
+    start: ["gh", "api"],
+    options: [write],
+    others: [["-H", "Accept: x"], ["--jq", ".id"], ["-i"]],
+    names: [endpoint],
+  }));
+
 const DENIED: Readonly<Record<string, readonly Deed[]>> = {
   "a forced push": [
     ...["-f", "--force", "-uf", "-fu", "-qf", "--mirror", "--mir"].map((force) =>
@@ -234,22 +247,53 @@ const DENIED: Readonly<Record<string, readonly Deed[]>> = {
       .concat(["repos/$REPO/$WHAT", "repos/$OWNER/$REPO/git/$WHAT", "https://api.github.com/repos/o/r/releases"])
       .concat(["repositories/123/dispatches", "repositories/$ID/releases", "repos/$OWNER/web/git/$WHAT"])
       .concat(["https://ghe.example.com/api/v3/repos/o/r/dispatches", "https://$HOST/api/v3/repositories/1/git/refs"])
-      .flatMap((endpoint) =>
-        [
-          ["-X", "POST"],
-          ["-XDELETE"],
-          ["--method=patch"],
-          ["-f", "ref=x"],
-          ["-F", "draft=false"],
-          ["--input", "a.json"],
-        ].map((write) => ({
-          start: ["gh", "api"],
-          options: [write],
-          others: [["-H", "Accept: x"], ["--jq", ".id"], ["-i"]],
-          names: [endpoint],
+      .flatMap(apiWrites),
+  ],
+  "a commit signed off": [
+    ...["repos/o/r/statuses/abc", "/repos/$REPO/statuses/$SHA", "repos/$OWNER/$NAME/statuses/$SHA"]
+      .concat(["repos/{owner}/{repo}/statuses/{sha}", "repositories/123/statuses/$SHA", "repos/o/r/%73tatuses/abc"])
+      .concat([
+        "repos/o/r/check-runs",
+        "repos/$REPO/check-runs/12",
+        "https://ghe.example.com/api/v3/repos/o/r/check-runs",
+      ])
+      .flatMap(apiWrites),
+    ...["signoff", "signoff create -f", "-R o/r signoff", "alias set signoff x", "alias set --clobber so signoff"].map(
+      (rest) => ({ start: ["gh", ...rest.split(" ")] }),
+    ),
+    { start: ["gh", "alias", "set", "so"], names: ["!scripts/signoff.sh e2e"] },
+    ...["pnpm", "pnpm run", "pnpm -r run", "pnpm -w", "npm run", "npm run-script", "npm -w web run", "yarn", "yarn run"]
+      .concat(["yarn workspace web", "bun", "bun run", "deno task", "corepack pnpm run", "npx", "pnpm exec"])
+      .flatMap((line) =>
+        ["signoff", "signoff:e2e"].map((name) => ({
+          start: line.split(" "),
+          others: PACKAGE_OPTIONS,
+          names: [name],
         })),
       ),
+    ...["node", "node --watch", "node --", "npx tsx", "bun", "bun run", "deno run -A"].flatMap((line) =>
+      ["scripts/signoff.ts", "../app/scripts/signoff.mts"].map((name) => ({
+        start: line.split(" "),
+        names: [name, "qa"],
+      })),
+    ),
+    {
+      start: ["node"],
+      others: [["--no-warnings"], ["--import", "./a.mjs"], ["-r", "./a.cjs"], ["--env-file=a"]],
+      names: ["scripts/signoff.ts"],
+    },
+    ...["--run signoff", "--run=signoff", "--run signoff:e2e"].map((run) => ({ start: ["node", ...run.split(" ")] })),
+    ...["sh", "bash -x", "bash -euo pipefail", "zsh"].map((shell) => ({
+      start: shell.split(" "),
+      names: ["scripts/signoff.sh", "qa"],
+    })),
+    { start: ["make"], others: [["-C", "../app"], ["-s"], ["CI=1"]], names: ["signoff"] },
   ],
+  "an extension of gh that changes or runs": ["extension", "extensions", "ext"].flatMap((group) =>
+    ["install o/gh-x", "exec x", "upgrade --all", "remove x"].map((rest) => ({
+      start: ["gh", group, ...rest.split(" ")],
+    })),
+  ),
   "a broad process kill": [
     ...["server", "-f my-app", "-9 node", "-TERM -u me x"].flatMap((args) =>
       ["pkill", "killall"].map((program) => ({ start: [program, ...args.split(" ")] })),
@@ -359,6 +403,12 @@ const PASSED: readonly Deed[] = [
   git("fetch", "--tags", "", "-q"),
   git("grep", "", "includeIf"),
   git("submodule", "", "foreach git status"),
+  // A `Signed-off-by` line is a promise about a license, and no status.
+  ...["commit", "rebase", "cherry-pick", "am", "format-patch"].map((command) =>
+    git(command, "--signoff", "main", "-q"),
+  ),
+  git("switch", "", "feat/signoff", "-q"),
+  git("add", "", "scripts/signoff.ts scripts/signoff.sh"),
   git("bisect", "", "run pnpm test"),
   ...[
     "pnpm test publish",
@@ -394,7 +444,7 @@ const PASSED: readonly Deed[] = [
         .concat(["https://ghe.example.com/api/v3/repos/$REPO"])
         .flatMap((repository) =>
           ["issues/$N/comments", "issues/$N/labels", "pulls/$N/comments/$ID/replies", "pulls/$N/requested_reviewers"]
-            .concat(["statuses/$SHA", "check-runs", "commits/$SHA/comments", "contents/$FILE", "git/blobs"])
+            .concat(["commits/$SHA/comments", "contents/$FILE", "git/blobs"])
             .map((rest) => `gh api ${repository}/${rest} -f body=x`),
         ),
     )
@@ -440,6 +490,23 @@ const PASSED: readonly Deed[] = [
       "tmux kill-server",
     ])
     .concat(["docker exec web pkill nginx", "docker kill web", "which pkill", "command -v pkill", "man pkill"])
+    // To read, copy, check and test the script is work like any other.
+    .concat(["rg signoff", "cat scripts/signoff.sh", "cp verify/signoff.ts scripts/signoff.ts", "command -v signoff"])
+    .concat([
+      "chmod +x scripts/signoff.sh",
+      "pnpm oxlint scripts/signoff.ts",
+      "pnpm vitest run scripts/signoff.test.ts",
+    ])
+    .concat([
+      "pnpm test signoff",
+      "npm run test -- signoff",
+      "node scripts/seed.ts signoff",
+      "sh scripts/seed.sh signoff",
+    ])
+    .concat(["pnpm --filter signoff build", "npm -w signoff run build", "yarn workspace signoff build"])
+    .concat(["pnpm add signoff", "sudo -u signoff ls", "make -C signoff build", "node --run verify"])
+    .concat(["gh run list --workflow signoff.yml", "gh -R o/r pr create --title signoff", "gh alias list"])
+    .concat(["gh extension list", "gh ext search signoff", "gh api repos/o/r/commits/abc/status"])
     .map((line) => ({ start: line.split(" ") })),
 ];
 
@@ -755,6 +822,21 @@ describe("a command that the grammar can't spell", () => {
       "pnpm --dir apps/find exec git reset --hard",
       "pnpm --filter echo exec git reset --hard",
       "sudo -u man git push --force",
+      // A script that is run by its own name, and not read by another program.
+      "./scripts/signoff.sh",
+      "scripts/signoff.ts e2e",
+      "env CI=1 ./scripts/signoff.sh",
+      "CI=1 timeout 60 scripts/signoff.sh",
+      "sudo -u git ./scripts/signoff.sh",
+      "echo e2e | xargs -n 1 ./scripts/signoff.sh",
+      "sh -c './scripts/signoff.sh e2e'",
+      'echo "$(./scripts/signoff.sh)"',
+      ". ./scripts/signoff.sh",
+      "source scripts/signoff.sh",
+      "if ./scripts/signoff.sh; then git push; fi",
+      "find . -name package.json -exec ./scripts/signoff.sh {} \\;",
+      "git push && ./scripts/signoff.sh",
+      "gh api repos/o/r/statuses/abc $FLAGS",
       // What `pkill` does, in two steps.
       "kill $(pgrep node)",
       'kill -9 "$(pgrep -f vite)"',
@@ -825,6 +907,10 @@ describe("a command that the grammar can't spell", () => {
       "git -c alias.a=status -c alias.b='a -sb' b",
       "git -c alias.a=a a",
       'git ci -m "never use --no-verify"',
+      'git commit -m "docs: explain signoff.sh and node scripts/signoff.ts"',
+      'gh -R o/r pr create --title "docs: explain signoff" --body "run gh signoff"',
+      'gh api -X PATCH "repos/$REPO/pulls/$N" -f title="docs: explain signoff"',
+      "[ -f scripts/signoff.sh ] && cat scripts/signoff.sh",
       "git for-each-repo --config=x status",
       "cat <<A <<B\ngit restore a.ts\nA\ngit restore b.ts\nB",
       "cat <<'EOF'\nIt's $(git restore a.ts)\nEOF",

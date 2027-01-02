@@ -272,7 +272,20 @@ describe("Claude Code settings template", () => {
           "gh api repos/o/r/actions/workflows/publish.yml/dispatches -f ref=main",
           "gh api repos/o/r/releases -f tag_name=v1.0.0",
           "gh api -X POST repos/o/r/releases -F draft=false -f tag_name=v1.0.0",
-        ]);
+        ])
+        .concat([
+          "gh api -X POST repos/o/r/statuses/abc -f state=success",
+          "gh api repos/o/r/check-runs -f name=verified",
+        ])
+        .concat(["gh signoff", "gh signoff e2e", "gh alias set signoff 'api x'", "gh alias set --clobber so signoff"])
+        .concat(
+          ["extension", "ext"].flatMap((group) =>
+            ["install o/gh-x", "exec x", "upgrade --all", "remove x"].map((rest) => `gh ${group} ${rest}`),
+          ),
+        )
+        .concat(["pnpm signoff", "pnpm signoff e2e", "pnpm run signoff", "npm run signoff -- e2e", "make signoff"])
+        .concat(["node scripts/signoff.ts", "node --watch scripts/signoff.ts e2e", "node --run signoff"])
+        .concat(["./scripts/signoff.sh", "scripts/signoff.sh e2e", "sh scripts/signoff.sh", "bash ./signoff.sh"]);
       expect(plain.filter((command) => ruled(settings, command) !== "deny")).toStrictEqual([]);
     });
 
@@ -285,7 +298,13 @@ describe("Claude Code settings template", () => {
         .concat([
           "gh api repos/o/r/contents/docs/dispatches.md",
           "gh api repos/o/r/actions/runs?event=workflow_dispatch",
-        ]);
+        ])
+        .concat(["gh pr checks 12", "gh api repos/o/r/commits/abc/status", "gh extension list", "gh alias list"])
+        // A rule such as `gh * signoff*`, `gh -* signoff*` or `*signoff.sh*` would stop these.
+        .concat(['gh pr create --title "feat: add signoff"', 'gh -R o/r pr create --title "feat: add signoff"'])
+        .concat(['gh issue comment 3 --body "run pnpm signoff"', 'git commit -m "docs: explain signoff.sh"'])
+        .concat(["git commit --signoff -m x", "rg signoff", "cat scripts/signoff.sh", "pnpm test signoff"])
+        .concat(["node --test scripts/signoff.test.ts", "cp verify/signoff.ts scripts/signoff.ts"]);
       expect(harmless.filter((command) => ruled(settings, command) !== "neither")).toStrictEqual([]);
     });
 
@@ -323,6 +342,7 @@ describe("Claude Code settings template", () => {
       "/usr/bin/git clean -f",
       "kill -9 -1",
       "cargo publish",
+      "node scripts/signoff.ts",
     ]) {
       for (const settings of [template, repo]) {
         expect(

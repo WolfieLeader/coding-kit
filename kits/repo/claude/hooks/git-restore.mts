@@ -5,6 +5,7 @@
  * - what throws work away: `git reset --hard` and `--merge`, `git clean -f`, `git rm -f`, `git stash drop` and `clear`, a forced
  *   `git switch`, and a `git restore` or `git checkout` that writes over files;
  * - a package published to a registry, and a release or a workflow run made with `gh`;
+ * - a commit signed off, by a script named `signoff` or a status written with `gh api`, and an extension of `gh` that changes or runs;
  * - broad process kills: `pkill`, `killall`, `kill $(pgrep …)`, `kill -1` and `kill 0`.
  *
  * It asks before `git branch -D`, `git worktree remove --force`, and a pull request merged with `gh`.
@@ -905,27 +906,46 @@ function partsOfEndpoint(raw: string): readonly string[] {
     .filter(Boolean);
 }
 
+/** Whether a part of an endpoint can be anything, since a variable holds it. */
+const isOpen = (part: string | undefined): boolean => part?.includes("$") === true;
+
+/** What an endpoint names below its repository, such as `git/refs`. With a variable in it there can be two answers. */
+function belowRepository([root, ...parts]: readonly string[]): readonly (readonly string[])[] {
+  if (root === "repositories") return [parts.slice(1)];
+  if (root !== "repos") return [];
+  const [owner, name, ...rest] = parts;
+  if (!isOpen(owner) || (isOpen(name) && rest.length > 0)) return [rest];
+  // `$REPO` is the owner and the name, or the owner alone. What stands behind a word such as `issues` is its number.
+  return [[name ?? "", ...rest], ...(isOpen(rest[0]) ? [] : [rest])];
+}
+
 /** Whether an endpoint holds tags, releases or the starts of workflows, or can with what a variable holds. */
 function isReleaseEndpoint(parts: readonly string[]): boolean {
-  const isOpen = (part: string | undefined): boolean => part?.includes("$") === true;
   if (isOpen(parts[0]) || parts.includes("..")) return true;
-  const holds = ([kind, next, ...more]: readonly string[]): boolean =>
-    isOpen(kind) ||
-    (kind === "git" && (next === "refs" || isOpen(next))) ||
-    (kind === "releases" && next !== "generate-notes") ||
-    kind === "dispatches" ||
-    (kind === "actions" && more.at(-1) === "dispatches");
-  if (parts[0] === "repositories") return holds(parts.slice(2));
-  if (parts[0] !== "repos") return false;
-  const [owner, name, ...rest] = parts.slice(1);
-  if (!isOpen(owner) || (isOpen(name) && rest.length > 0)) return holds(rest);
-  // `$REPO` is the owner and the name, or the owner alone. What stands behind a word such as `issues` is its number.
-  return holds([name ?? "", ...rest]) || (!isOpen(rest[0]) && holds(rest));
+  return belowRepository(parts).some(
+    ([kind, next, ...more]) =>
+      isOpen(kind) ||
+      (kind === "git" && (next === "refs" || isOpen(next))) ||
+      (kind === "releases" && next !== "generate-notes") ||
+      kind === "dispatches" ||
+      (kind === "actions" && more.at(-1) === "dispatches"),
+  );
+}
+
+/** Whether an endpoint holds what says that the checks of a commit passed. */
+function isCheckEndpoint(parts: readonly string[]): boolean {
+  return belowRepository(parts).some(([kind]) => kind === "statuses" || kind === "check-runs");
 }
 
 /** `repos/o/r/pulls/12/merge`, also with `$REPO` for the owner and the name, and with the number of the repository. */
 const MERGE_ENDPOINT_RE = /^repos(?:itories)?(?:\/[^/]+){1,2}\/pulls\/[^/]+\/merge$/;
 const MERGE = "changes the main branch: a person decides when.";
+
+/** `signoff`, `signoff:e2e`, `gh-signoff` and `scripts/signoff.ts`, and neither `--signoff` nor `signoff.test.ts`. */
+const SIGNOFF_RE = /^(?!-)(?:\S*[-_./:!])?signoff(?:$|:|\.(?:[cm]?[jt]s|sh)$)/;
+const SIGNOFF =
+  "signoff is the word of a person that the checks passed on this commit: push the branch, and ask them to run it.";
+const GH_EXTENSION_COMMANDS = new Set(["exec", "install", "remove", "upgrade"]);
 
 function lossOfGh(args: readonly string[]): Loss | undefined {
   if (args.includes("--help") || args.includes("-h")) return undefined;
@@ -944,6 +964,11 @@ function lossOfGh(args: readonly string[]): Loss | undefined {
         "gh api write requests to git/refs, releases or dispatches can make or move a release: use a read-only GET, or leave it to a release workflow.",
       );
     }
+    if (endpoints.some(isCheckEndpoint)) {
+      return deny(
+        "gh api write requests to statuses or check-runs say that a commit passed its checks: leave them to CI or a person. To read the checks, use gh pr checks.",
+      );
+    }
     return endpoints.some((parts) => MERGE_ENDPOINT_RE.test(parts.join("/")))
       ? ask(`gh api with pulls/<number>/merge ${MERGE}`)
       : undefined;
@@ -953,6 +978,19 @@ function lossOfGh(args: readonly string[]): Loss | undefined {
   }
   if (group === "workflow" && action === "run") {
     return deny("gh workflow run can release or deploy: ask a person to start the workflow.");
+  }
+  if (/^ext(?:ensions?)?$/.test(group) && GH_EXTENSION_COMMANDS.has(action)) {
+    return deny(
+      `gh extension ${action} changes or runs code from outside this repository with your login at GitHub: leave it to a person.`,
+    );
+  }
+  // `gh alias set so 'signoff -f'` gives it another name.
+  const isAlias = group === "alias" && action === "set";
+  if (
+    group === "signoff" ||
+    (isAlias && names.slice(2).some((name) => name.split(/\s+/).some((word) => SIGNOFF_RE.test(word))))
+  ) {
+    return deny(SIGNOFF);
   }
   if (group !== "pr" || action !== "merge") return undefined;
   return options.some(([name]) => name === "--admin")
@@ -1041,6 +1079,46 @@ function lossOfPublish(words: readonly string[], at: number, program: string): L
   );
 }
 
+/** Words of package tools in front of the script or the program that they start. */
+const STARTS = new Set(["dlx", "exec", "foreach", "recursive", "run", "run-script", "task", "workspaces", "x"]);
+
+/** What a package tool starts: `signoff` for `pnpm --filter web run signoff e2e`. */
+function startedBy(tool: string, args: readonly string[]): string | undefined {
+  for (let at = 0; at < args.length; at += 1) {
+    const arg = args[at] ?? "";
+    const next = args[at + 1] ?? "";
+    // `-p` and `-w` always have a value. After an unknown option, `signoff` can be the script.
+    const takesNext =
+      isOpenOption(arg, [tool]) && !next.startsWith("-") && (/^-[pw]$/.test(arg) || !SIGNOFF_RE.test(next));
+    if (NAME_OPTION_RE.test(arg) || arg === "workspace" || takesNext) at += 1;
+    else if (!arg.startsWith("-") && !STARTS.has(arg)) return arg;
+  }
+  return undefined;
+}
+
+/** Programs that run a file of JavaScript. */
+const NODES = new Set(["node", "ts-node", "tsx"]);
+const NODE_SPEC: Spec = {
+  takes: "Cepr",
+  longs: "conditions env-file env-file-if-exists eval import input-type loader print require run",
+};
+const MAKE_SPEC: Spec = { takes: "CfIWo", longs: "directory file include-dir makefile new-file old-file" };
+
+/** Whether a program runs a script or a target that signs a commit off: `node scripts/signoff.ts`, `make signoff`. */
+function runsSignoff(program: string, args: readonly string[]): boolean {
+  if (PACKAGE_TOOLS.has(program)) return SIGNOFF_RE.test(startedBy(program, args) ?? "");
+  if (program === "make") return parse(args, MAKE_SPEC).names.some((name) => SIGNOFF_RE.test(name));
+  if (NODES.has(program)) {
+    const call = parse(args, NODE_SPEC);
+    const script = valuesOf(call, "", "--run")[0] ?? call.names[0] ?? call.files?.[0];
+    return SIGNOFF_RE.test(script ?? "");
+  }
+  if (!SHELLS.has(program)) return false;
+  const takesNext = /^(?:[-+]\w*[oO]|--(?:init-file|rcfile))$/;
+  const script = args.find((arg, at) => !/^[-+]/.test(arg) && !takesNext.test(args[at - 1] ?? ""));
+  return SIGNOFF_RE.test(script ?? "");
+}
+
 const KILLERS = new Set(["kill", "killall", "pkill"]);
 
 /** Whether `kill` gets every process with a name: `kill $(pgrep node)`, and not `kill -0 …` or the children of one. */
@@ -1106,6 +1184,13 @@ function endOfText(words: readonly string[], at: number, program: string): numbe
   return runs === undefined ? words.indexOf(";", at) : words.findIndex((word, index) => index > at && runs.test(word));
 }
 
+/** Programs, and words of the shell, that run what stands behind them. */
+const RUNS_NEXT = new Set(
+  "! . caffeinate command do doas else env exec if nice noglob nohup source stdbuf sudo then time timeout until while xargs {".split(
+    " ",
+  ),
+);
+
 /** Far more programs than one command names. Each one can have to read all the words behind it. */
 const MAX_PROGRAMS = 50;
 const PROGRAMS = new Set([
@@ -1113,8 +1198,10 @@ const PROGRAMS = new Set([
   "eval",
   "gh",
   "git",
+  "make",
   "trap",
   ...KILLERS,
+  ...NODES,
   ...PACKAGE_TOOLS,
   ...SHELLS,
   ...UPLOADS.keys(),
@@ -1129,14 +1216,23 @@ function* lossesOfWords(words: readonly string[], context: Context): Generator<L
   let { isElsewhere } = context;
   let programs = 0;
   let codeAt = -1;
+  // Whether a word is what the command runs. `cat scripts/signoff.sh` only reads it.
+  let isFirst = true;
   for (let at = 0; at < words.length; at += 1) {
     if (at === codeAt) continue;
-    const program = programOf(words[at] ?? "");
+    const word = words[at] ?? "";
+    const program = programOf(word);
+    const isValue = NAME_OPTION_RE.test(words[at - 1] ?? "");
+    if (isFirst && !isValue && SIGNOFF_RE.test(word)) yield deny(SIGNOFF);
+    isFirst &&= isValue || RUNS_NEXT.has(program) || /^(?:-|\d|\w+=)/.test(word);
     getsMore ||= program === "xargs";
     isElsewhere ||= ELSEWHERE_RE.test(program);
     const end = endOfText(words, at, program);
     if (end === -1) return;
-    if (end !== undefined) at = end;
+    if (end !== undefined) {
+      at = end;
+      isFirst = true;
+    }
     if (end !== undefined || !PROGRAMS.has(program)) continue;
     programs += 1;
     if (programs > MAX_PROGRAMS) throw new RangeError("it names too many programs");
@@ -1150,6 +1246,7 @@ function* lossesOfWords(words: readonly string[], context: Context): Generator<L
       if (loss !== undefined) yield loss;
       return;
     }
+    if (runsSignoff(program, args)) yield deny(SIGNOFF);
     if (KILLERS.has(program)) {
       const loss = isElsewhere ? undefined : lossOfKill(program, args, getsMore, context.before);
       if (loss !== undefined) yield loss;
