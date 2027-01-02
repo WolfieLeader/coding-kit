@@ -355,7 +355,7 @@ function writeNew(file: string, text: string): boolean {
 function isSaved(raw: string, backup: string): boolean {
   let fd: number | undefined;
   try {
-    fd = openSync(backup, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    fd = openSync(backup, constants.O_RDONLY | constants.O_NOFOLLOW);
     return fstatSync(fd).isFile() && readFileSync(fd, "utf8") === raw;
   } catch {
     return false;
