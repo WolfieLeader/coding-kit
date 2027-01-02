@@ -40,7 +40,7 @@ public sealed class CK0006ErrorTextAnalyzer : DiagnosticAnalyzer
                 }
 
                 // 4xx validation responses (e.g. BadRequest / StatusCode(400, ...)) are client input feedback, not internal 5xx leaks.
-                if (IsExplicitClientErrorStatus(inv))
+                if (IsExplicitClientErrorStatus(inv) || RunsOnlyInDevelopment(inv, known))
                 {
                     continue;
                 }
@@ -60,6 +60,29 @@ public sealed class CK0006ErrorTextAnalyzer : DiagnosticAnalyzer
             }
         }
     }
+
+    /// <summary>In the true branch of <c>environment.IsDevelopment()</c>, alone or joined with <c>&amp;&amp;</c>.</summary>
+    private static bool RunsOnlyInDevelopment(IOperation op, KnownTypes known)
+    {
+        for (var child = op; child.Parent is { } parent; child = parent)
+        {
+            if (parent is IConditionalOperation choice && child == choice.WhenTrue && IsDevelopmentCheck(choice.Condition, known))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsDevelopmentCheck(IOperation condition, KnownTypes known) =>
+        OperationHelpers.Unwrap(condition) switch
+        {
+            IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd } both =>
+                IsDevelopmentCheck(both.LeftOperand, known) || IsDevelopmentCheck(both.RightOperand, known),
+            IInvocationOperation { TargetMethod.Name: "IsDevelopment" } call => known.HostEnvironment.IsExactly(call.TargetMethod.ContainingType),
+            _ => false,
+        };
 
     private static bool IsExplicitClientErrorStatus(IInvocationOperation inv)
     {
@@ -89,6 +112,11 @@ public sealed class CK0006ErrorTextAnalyzer : DiagnosticAnalyzer
     {
         foreach (var node in expr.DescendantsAndSelf())
         {
+            if (RunsOnlyInDevelopment(node, known))
+            {
+                continue;
+            }
+
             if (node is IPropertyReferenceOperation prop &&
                 known.Exception.Matches(prop.Property.ContainingType) &&
                 prop.Property.Name is "Message" or "StackTrace" or "InnerException")

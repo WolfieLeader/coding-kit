@@ -61,3 +61,4 @@ Each name opens its page: why the rule is there, a bad example, a good one, and 
 | [`transaction-handle`](transaction-handle.md) | 🟠 High | Inside a transaction, use its handle and not the pool. |
 | [`stale-write`](stale-write.md) | 🟠 High | Let the database count. Don't write a number that you read before. |
 | [`pooled-session`](pooled-session.md) | 🟠 High | Leave no setting, lock or `LISTEN` behind on a connection of the pool. |
+| [`dead-session`](dead-session.md) | 🟡 Medium | After a failed statement, roll back before you use the session again. |

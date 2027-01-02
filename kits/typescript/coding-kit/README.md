@@ -25,6 +25,8 @@
 - **Reason-enforced exceptions** — `defineCodingKitConfig()` enforces `override({ files, rules, reason })` and `ignorePatterns: [{ files, reason }]`, records exceptions in `settings["coding-kit"].exceptions`, and ships `checkEffectiveConfig()` to verify `oxlint --print-config`
 - **One stack, named keys** — say where code runs (`runtime`), how it is written (`style: "plain" | "effect"`), and what it uses (`frontend`, `framework`, `server`, `schema`); the kit bans every second way. A monorepo lists its `packages` by folder in one root config
 - **Prebuilt zod parsers and Effect decoders** — `coding-kit zod-prebuild` and `coding-kit effect-prebuild` write compiled validators to a source file at build time, so they run without `new Function` on Cloudflare Workers and fast in `bun compile` executables
+- **A ratchet for old code** — `coding-kit ratchet-diff` fails when a branch adds suppressions, `TODO`s or a linter's findings to the files that it touches, and `--shadow` tries a stricter rule without stopping anyone
+- **Pull request size** — `coding-kit pr-stats` counts code, tests and docs from git, so nobody has to trust a number that was written by hand
 - **Peer version ranges** — tracks the newest stable toolchain releases while letting you install only the optional tools you actually use
 - **Vendor-friendly** — use `"coding-kit/plugin"` directly or copy rules together with `src/plugin/ast.ts` into a local plugin
 
@@ -78,6 +80,21 @@ export default defineCodingKitConfig({
   ],
 });
 ```
+
+An `override()` or an ignore is permanent unless you give it an end. With `expires`, `defineCodingKitConfig()` throws from the day after that date, and names the files, the rules, the issue and what it waited for. `expires` needs `issue` and `deleteWhen` beside it:
+
+```typescript
+override({
+  files: ["src/legacy-client.ts"],
+  rules: { "typescript/no-explicit-any": "off" },
+  reason: "The v1 client has no types.",
+  expires: "2027-01-20", // the last day it holds, in UTC, at most 30 days ahead
+  issue: "#42", // or owner/repo#42, or an https:// link
+  deleteWhen: "Remove once the v1 client is gone",
+});
+```
+
+A disable comment ends the same way: `-- expires: 2027-01-20 (#42) remove once the v1 client is gone` ([`disable-needs-reason`](docs/rules/disable-needs-reason.md)).
 
 For a monorepo with one root config (`oxlint --disable-nested-config`), list each package by folder:
 
@@ -175,6 +192,8 @@ import { defineConfig } from "vite-plus";
 
 export default defineConfig(defineVitePlusCodingKit({ lint: { runtime: ["node"], style: "plain" } }));
 ```
+
+`vp build` reads that file too, so an exception that is past its `expires` doesn't throw there, and an old release still builds. `defineVitePlusCodingKit()` leaves the exception out instead: `vp check` reports what it hid, and `checkEffectiveConfig()` names the exception. `defineCodingKitConfig()` throws in every file, so keep it out of `vite.config.ts`.
 
 ## Stack 🧩
 
@@ -488,6 +507,37 @@ const decodeUser = Schema.decodeUnknownSync(User);
 - Effect marks `SchemaAOTCompiler` unstable. Run the command again after you change a schema or upgrade effect; the file records the effect version it was built with.
 - The default lint and format configs ignore `*.effect.gen.js` and `*.effect.gen.d.ts`, and `cloudflare-workers` and `bun-compile` ban importing `SchemaJITCompiler`.
 
+## Ratchet what a branch adds 📉
+
+A strict rule in an old repository finds hundreds of old problems. `coding-kit ratchet-diff` lets them be, and stops new ones. It counts in the files that a branch touches, now and where the branch started: 3 → 3 and 3 → 2 pass, 3 → 4 and a new file with 1 fail.
+
+```bash
+# Suppressions (oxlint-disable, @ts-expect-error, noqa, nolint, #[allow(…)]) and TODO or FIXME markers
+pnpm exec coding-kit ratchet-diff --base origin/main
+# Each rule of a stricter config, as a trial: it says what it would stop, and exits 0
+pnpm exec coding-kit ratchet-diff --shadow --config oxlint.shadow.config.ts \
+  --command "oxlint --config=oxlint.shadow.config.ts --format=json"
+```
+
+```text
+error: src/cart.ts: suppressions 3 -> 4 (+1)
+ratchet-diff: suppressions 3 -> 4 (+1) in the files that this branch touches, against origin/main. Fix the code, or turn the rule off for the file in the linter's config and say why there.
+```
+
+- **Code can move.** Each count is the sum over the touched files, so a renamed file or one that is split in two passes. It lists what moved. So a file that you delete or clean up also makes room for as many suppressions in another.
+- **A comment counts once,** also when a branch adds a rule to it, or makes it turn all of them off.
+- **`--command`** runs your linter in the working tree and in a copy of the files where the branch started, without a shell. It reads the JSON of Oxlint, Ruff and golangci-lint, or a map that you print: `{ "src/a.ts": { "no-console": 2 } }`. Name the config files that this branch adds or changes with `--config`, by their path from the root of the repository. Then both runs have the same rules, and a rule that you turn on stops only what is new.
+- **Lift the limits of golangci-lint.** It prints only 3 findings with the same text, and 50 of a linter, so 3 → 9 looks like 3 → 3:
+
+  ```bash
+  pnpm exec coding-kit ratchet-diff --command "golangci-lint run --max-same-issues=0 --max-issues-per-linter=0 --output.json.path=stdout --show-stats=false ./..."
+  ```
+
+- **`--metrics overrides`** counts the rules that an Oxlint, ESLint, Biome or html-validate config turns off. It isn't counted unless you ask, since a config can say why.
+- **Not counted:** generated, vendored and minified files, fixtures, and `@ts-expect-error` in a test, which asserts that code doesn't compile. It reads text, and no syntax, so a suppression inside a template string counts.
+- **Exit codes:** `1` when a count went up, `2` when it could not compare, also with `--shadow`. `--json` prints the counts. In a GitHub job, what went up is also in the summary of the run.
+- **In CI,** copy [`ratchet-diff.yml`](https://github.com/WolfieLeader/coding-kit/blob/main/kits/github-actions/templates/ratchet-diff.yml): one job that stops a pull request, and one that only reports. A repository without npm copies [the same code as a script](https://github.com/WolfieLeader/coding-kit/blob/main/kits/repo/verify/ratchet-diff.ts).
+
 ## Compiled Bun services 🥟
 
 `runtime: ["bun-compile"]` is for programs built with `bun compile`. Three steps keep the build, the tests and production the same program:
@@ -516,6 +566,31 @@ For a CPU-bound Effect program, also measure `bun compile --no-aot`: on Bun 1.5.
 
 Source: [Bun dependency survey](https://github.com/WolfieLeader/coding-kit/blob/main/atlases/bun/dependencies.md).
 
+## Pull request size 📏
+
+```bash
+# What this branch changed since it left origin/main: paste it into the pull request
+pnpm exec coding-kit pr-stats
+# Another base and limit, as JSON
+pnpm exec coding-kit pr-stats --base origin/develop --max-app-lines 300 --json
+```
+
+```markdown
+**Size:** `███▓▓▓▓▓░░` █ app +47 / -15 · ▓ tests +90 / -10 · ░ docs +38 / -0 · 5 files
+
+| Area | App | Tests | Docs | Files |
+| --- | --- | --- | --- | --- |
+| `src/billing` | +45 / -15 | +90 / -10 | 0 | 3 |
+| `src/orders` | +2 / -0 | 0 | 0 | 1 |
+| `(root)` | 0 | 0 | +38 / -0 | 1 |
+
+**Read:** `src/billing/charge.ts` (+30 / -10), `src/billing/refund.ts` (+15 / -5), `src/orders/list.ts` (+2 / -0)
+```
+
+- It reads commits, so commit first. In CI, fetch the base and its history.
+- `tests` are test files and what they read, such as fixtures and snapshots. `docs` are Markdown, folders of docs, licenses and lockfiles. Everything else is `app`, also generated code and settings.
+- Above 500 added and deleted `app` lines it adds a warning. It ends with 2 when it can't compare, and never fails for the size.
+
 ## Type Exports 🏷️
 
 ```typescript
@@ -534,6 +609,7 @@ import type {
   RuleDecision,
   RuleModule,
   StylelintConfigOptions,
+  TemporaryException,
 } from "coding-kit";
 ```
 

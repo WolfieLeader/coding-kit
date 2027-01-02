@@ -162,7 +162,7 @@ class ServerWebRulesTest {
             }
             suspend fun safeRelative(call: Any) {
                 val next = call.request.queryParameters["next"] ?: "/"
-                if (next.startsWith("/") && !next.startsWith("//")) {
+                if (next.startsWith("/") && !next.startsWith("//") && next.none { it == '\\' || it.isISOControl() }) {
                     call.respondRedirect(next)
                 }
             }

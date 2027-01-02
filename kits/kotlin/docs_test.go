@@ -12,7 +12,7 @@ import (
 	"github.com/WolfieLeader/coding-kit/internal/ruledocs"
 )
 
-// TestDocs runs Opengrep 2.2.0 over every bad and good example in RULES.md and
+// TestDocs runs Opengrep 2.3.0 over every bad and good example in RULES.md and
 // fails unless each bad example triggers its own check alone and each good
 // example stays silent.
 func TestDocs(t *testing.T) {

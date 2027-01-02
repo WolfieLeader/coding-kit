@@ -47,8 +47,8 @@ rules:
     state: off
     why: "hadolint DL3025 owns it."
   - rule: LegacyKeyValueFormat
-    state: on
-    why: "The kit's one current-form rule: ENV key value and ARG key value are the legacy form, which Docker's build-check reference calls deprecated, and the current form is key=value."
+    state: off
+    why: "ENV key value and ENV key=value set the same variable. Docker calls the first form deprecated and still builds it, so this is layout: 14 reports on public Dockerfiles, and nothing was wrong in one."
   - rule: MaintainerDeprecated
     state: off
     why: "hadolint DL4000 owns it."
@@ -65,8 +65,8 @@ rules:
     state: off
     why: "hadolint DL3063 owns it."
   - rule: SecretsUsedInArgOrEnv
-    state: on
-    why: "An ARG or ENV value is stored in the image's config or history, where anyone who pulls the image reads it; a build secret (RUN --mount=type=secret) is not."
+    state: off
+    why: "The kit's secret-arg-env owns it: it looks for the same names, also without a Docker daemon, and it passes an empty value and a name such as TOKEN_COOKIE_NAME, which this check reports."
   - rule: StageNameCasing
     state: off
     why: "Stage names are matched without regard to case: the case is layout."

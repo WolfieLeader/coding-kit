@@ -1,3 +1,5 @@
+// want package:"opensSqlite"
+
 // Package local keeps its data in SQLite, which runs in the program itself, and can sync with PostgreSQL.
 package local
 

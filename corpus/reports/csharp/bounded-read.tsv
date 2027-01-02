@@ -1,0 +1,7 @@
+false	bitwarden/server/bitwarden_license/src/Sso/Utilities/Saml2/Saml2OptionsExtensions.cs:80:27	The address of a request holds 8 KB at most, which unpacks to about 6 MB
+false	btcpayserver/btcpayserver/BTCPayServer.Common/ZipUtils.cs:26:28	The program's own data, which it packed itself
+false	btcpayserver/btcpayserver/BTCPayServer.Data/Data/PaymentRequestData.Migration.cs:64:20	The program's own data, which it packed itself
+false	duplicati/duplicati/Duplicati/Library/SourceProvider/Builtin/ChangeTracking/FolderMap.cs:243:24	Unpacks the program's own data, or a backup that its owner made
+false	duplicati/duplicati/Duplicati/UnitTest/BasicSetupHelperTests.cs:76:39	Unpacks the program's own data, or a backup that its owner made
+false	duplicati/duplicati/Duplicati/UnitTest/GoogleWorkspace/GoogleRestoreTestSupport.cs:86:17	Unpacks the program's own data, or a backup that its owner made
+false	duplicati/duplicati/Duplicati/WebserverCore/Middlewares/StaticFilesMiddleware.Debug.cs:72:17	Unpacks the program's own data, or a backup that its owner made

@@ -93,6 +93,60 @@ class CorpusRegressionTest {
         )
     }
 
+    @Test
+    fun aSleepThatPlaysASlowPeerIsTheCase() {
+        silentEach(
+            "test-clock",
+            "answers of a mock" to clockTest("every { recorder.read() } answers { Thread.sleep(1); 1 }"),
+            "doAnswer" to clockTest("on { resolve(any()) } doAnswer { Thread.sleep(10_000); listOf(host) }"),
+            "an override" to clockTest("val slow = object : Source { override fun read() { Thread.sleep(1_000) } }"),
+            "a callback by name" to clockTest("val device = FakeDevice(onShell = { Thread.sleep(200); \"ok\" })"),
+            "a late writer" to clockTest("thread { Thread.sleep(200); file.writeText(report) }"),
+            "a late peer" to clockTest("Thread { Thread.sleep(1000); server.enqueue(answer) }.start()"),
+            "a check in the other branch" to clockTest("val device = FakeDevice(open = { if (it == first) { Thread.sleep(200) } else { check(it in known) } })"),
+            "the work of a task" to clockTest("queue.schedule(\"task\") { Thread.sleep(250); backend.shutdown() }"),
+        )
+        flagsEach(
+            "test-clock",
+            "a check in the thread" to clockTest("thread { Thread.sleep(50); assertTrue(cache.isExpired) }"),
+            "a check in the callback" to clockTest("call.enqueue(object : Callback { override fun done() { Thread.sleep(500); assertEquals(1, size) } })"),
+            "the test's own coroutine" to clockTest("withContext(Dispatchers.IO) { delay(50) }\n assertEquals(1, size)"),
+            "a helper of the test" to clockTest("fun settle() { Thread.sleep(50) }\n settle()\n assertEquals(1, size)"),
+        )
+    }
+
+    @Test
+    fun aWaitThatShowsThatNothingChangedHasNoSignal() {
+        silentEach(
+            "test-clock",
+            "read again" to clockTest("val first = startTime()\n Thread.sleep(10)\n val second = startTime()\n assertEquals(\"stays\", first, second)"),
+            "read again in a loop" to clockTest("val first = queue.run().id\n repeat(2) { Thread.sleep(50)\n queue\n .run()\n .id.assert\n .isEqualTo(first) }"),
+            "the length of a race" to clockTest("val reader = thread { while (running.get()) { read() } }\n Thread.sleep(500)\n running.set(false)\n reader.join()"),
+            "the length of a loop" to clockTest("val reader = thread { while (running) { read() } }\n Thread.sleep(500)\n running = false\n reader.join()"),
+            "still nothing" to clockTest("assertNull(mail.last())\n Thread.sleep(50)\n assertNull(mail.last())"),
+            "the same check again" to clockTest("assertEquals(2, size)\n Thread.sleep(50)\n assertEquals(2, size)"),
+            "a value from before" to clockTest("val before = commands.toList()\n delay(100)\n assertThat(commands).isEqualTo(before)"),
+            "a count from before" to clockTest("val before = calls()\n change()\n Thread.sleep(50)\n calls().assert.isEqualTo(before)"),
+            "the same check after the signal" to clockTest("waitFor { assertEquals(1, size) }\n Thread.sleep(50)\n assertEquals(1, size)"),
+        )
+        flagsEach(
+            "test-clock",
+            "a result" to clockTest("save()\n Thread.sleep(50)\n assertEquals(1, cache.size)"),
+            "a list that fills" to clockTest("Thread.sleep(50)\n assertFalse(calls.isEmpty())"),
+            "a state that flips" to clockTest("assertThat(peer.isUp()).isTrue()\n Thread.sleep(1000)\n assertThat(peer.isUp()).isFalse()"),
+            "one more than before" to clockTest("val before = calls()\n change()\n Thread.sleep(50)\n assertEquals(before + 1, calls())"),
+            "another value than before" to clockTest("val before = stamp()\n Thread.sleep(50)\n assertNotEquals(before, stamp())"),
+            "an expected value" to clockTest("val wanted = listOf(1)\n Thread.sleep(50)\n assertEquals(wanted, calls)"),
+            "no check" to clockTest("start()\n Thread.sleep(50)\n stop()"),
+        )
+    }
+
+    @Test
+    fun aLoopThatLooksBeforeEachPauseIsPolling() {
+        silentEach("test-clock", "a number of tries" to clockTest("repeat(50) { if (owner.id != null) { System.gc(); Thread.sleep(10) } }"))
+        flagsEach("test-clock", "a look at the count" to clockTest("var i = 0\n repeat(50) { i++; if (i > 3) { Thread.sleep(10) } }"))
+    }
+
     // --- suppress ---
 
     private fun suppresses(path: String, id: String = "CAST_NEVER_SUCCEEDS"): Boolean =
@@ -200,11 +254,195 @@ class CorpusRegressionTest {
         )
         flagsEach(
             "secret-compare",
-            "literal" to """fun a(token: String?) = when (token) { null -> 1; "s3cret" -> 2; else -> 3 }""",
-            "literal beside null" to """fun a(token: String?) = when (token) { null, "s3cret" -> 1; else -> 3 }""",
+            "literal" to """fun a(password: String?) = when (password) { null -> 1; "s3cret" -> 2; else -> 3 }""",
+            "literal beside null" to """fun a(password: String?) = when (password) { null, "s3cret" -> 1; else -> 3 }""",
             "variable" to "fun a(token: String?, stored: String) = when (token) { null -> 1; stored -> 2; else -> 3 }",
             "guard" to "fun a(token: String?, stored: String) = when (token) { null -> 1; else if token == stored -> 2; else -> 3 }",
         )
+    }
+
+    @Test
+    fun aTypeTestReadsNoSecret() {
+        silentEach(
+            "secret-compare",
+            "only types" to "fun a(credentials: Credentials) = when (credentials) { is Basic -> 1; is Bearer -> 2 }",
+            "types and null" to "fun a(token: Token?) = when (token) { null -> 0; is Team -> 1; !is Space -> 2 }",
+        )
+        flagsEach("secret-compare", "a type and a text" to """fun a(password: Any) = when (password) { is Typed -> 1; "letmein" -> 2; else -> 3 }""")
+    }
+
+    @Test
+    fun aTextThatOpensNothingIsNoSecret() {
+        silentEach(
+            "secret-compare",
+            "a sign" to """fun a(token: String) = token == ".."""",
+        )
+        flagsEach(
+            "secret-compare",
+            "a password" to """fun a(password: String) = password == "letmein"""",
+            "a key" to """fun a(token: String) = token == "a81bc81bdead4e5d"""",
+            "a header" to """fun a(authorization: String) = authorization == "Bearer abc"""",
+            "a constant" to "fun a(given: String) = given == API_KEY",
+        )
+    }
+
+    // --- safe-logs ---
+
+    @Test
+    fun aFactAboutASecretMayBeLogged() {
+        silentEach(
+            "safe-logs",
+            "is it there" to "fun a(password: String?) = logger.info(\"password set: \${password.isNullOrBlank()}\")",
+            "compared with null" to "fun a(token: String?) = logger.info(\"has token: \${token != null}\")",
+            "its length" to "fun a(token: String) = logger.info(\"token of \${token.length}\")",
+            "a mask by its first word" to "fun a(token: String) = logger.info(\"token \${maskToken(token)}\")",
+        )
+        flagsEach(
+            "safe-logs",
+            "a part of it" to "fun a(token: String) = logger.info(\"token \${token.take(8)}\")",
+            "a helper that uncovers it" to "fun a(token: String) = logger.info(\"token \${unmask(token)}\")",
+            "a map of it" to "fun a(token: String) = logger.info(\"token \${hashMapOf(1 to token)}\")",
+            "a helper that only has a good name" to "fun a(token: String) = logger.info(\"token \${sensitive(token)}\")",
+        )
+    }
+
+    // --- mobile-insecure-storage ---
+
+    @Test
+    fun aPushTokenIsNoStoredSecret() {
+        silentEach(
+            "mobile-insecure-storage",
+            "a push token" to "fun a(pushToken: String) = prefs.edit { putString(\"push_token\", pushToken) }",
+        )
+        flagsEach(
+            "mobile-insecure-storage",
+            "a login token" to "fun a(twoFactorToken: String) = prefs.edit { putString(\"two_factor\", twoFactorToken) }",
+        )
+    }
+
+    // --- bounded-read ---
+
+    @Test
+    fun aStreamThatIsNoBodyOfAPeer() {
+        silentEach(
+            "bounded-read",
+            "a child process" to "fun a() = ProcessBuilder(\"uname\").start().let { process -> String(process.inputStream.readBytes()) }",
+            "a resource" to "fun a() = ClassPathResource(\"icon.svg\").inputStream.readAllBytes()",
+            "an upload that the framework limits" to "fun a(files: List<MultipartFile>) = files.map { it.inputStream.readAllBytes() }",
+        )
+        flagsEach(
+            "bounded-read",
+            "a connection" to "fun a(url: URL) { val c = url.openConnection()\n use(c.inputStream.readBytes()) }",
+            "a connection by type" to "fun a(connection: HttpURLConnection) = connection.inputStream.readBytes()",
+            "the connection itself" to "fun a(url: URL) = url.openConnection().inputStream.readAllBytes()",
+            "a request" to "fun a(request: HttpServletRequest) = request.inputStream.readAllBytes()",
+        )
+    }
+
+    // --- SQL ---
+
+    @Test
+    fun aQueryThatReadsAWholeObjectNamesItsColumns() {
+        silentEach(
+            "select-columns",
+            "Room" to "@Dao interface D { @Query(\"SELECT * FROM notes WHERE id = :id\") fun find(id: Int): Note }",
+            "a native query of an entity" to "interface R { @Query(value = \"select * from notes\", nativeQuery = true) fun all(): List<Note> }",
+            "a migration" to "val FIRST = object : Migration(1, 2) { override fun migrate(db: Db) { db.query(\"SELECT * FROM notes\") } }",
+        )
+        flagsEach(
+            "select-columns",
+            "a plain query" to "fun a(db: Db) = db.query(\"SELECT * FROM notes\")",
+            "a statement" to "fun a(c: Connection) = c.prepareStatement(\"SELECT * FROM notes\")",
+        )
+    }
+
+    @Test
+    fun aWriteOfEveryRowThatSaysSo() {
+        silentEach(
+            "write-needs-where",
+            "by its condition" to "@Dao interface D { @Query(\"DELETE FROM notes WHERE 1\") suspend fun deleteAll() }",
+            "a migration" to "class Third : AutoMigrationSpec { override fun onPostMigrate(db: Db) { db.execSQL(\"UPDATE notes SET kind = NULL\") } }",
+        )
+        flagsEach(
+            "write-needs-where",
+            "one row" to "@Dao interface D { @Query(\"DELETE FROM notes\") fun delete(id: Int) }",
+            "all of one owner" to "@Dao interface D { @Query(\"DELETE FROM notes\") fun deleteAll(owner: Int) }",
+            "a column that is cleared" to "fun clearToken() = db.execute(\"UPDATE users SET token = NULL\")",
+            "only by its name" to "@Dao interface D { @Query(\"DELETE FROM notes\") suspend fun deleteAll() }",
+        )
+    }
+
+    // --- fail-open ---
+
+    @Test
+    fun aYesOfASecurityCheck() {
+        fun check(onFailure: String) = "fun a(s: String) { try { verifySignature(s) } catch (e: BadSignature) { $onFailure }\n finish() }"
+        silentEach(
+            "fail-open",
+            "no answer about a right" to "fun shouldShowHint(): Boolean { return prefs.hint ?: true }",
+        )
+        flagsEach(
+            "fail-open",
+            "a name that sounds strict" to "fun shouldAskPermission(): Boolean { return prefs.ask ?: true }",
+            "only logged" to check("logger.error(e)"),
+            "only noted" to check("lastError = e"),
+            "a yes by default" to "fun isAdmin(id: Int): Boolean = roles[id] ?: true",
+            "a yes by default, returned" to "fun isAllowed(id: Int): Boolean { return rights.find(id)?.allowed ?: true }",
+            "the framework's own handler, and on" to check("unsuccessfulAuthentication(request, response, e)"),
+            "a yes of a second try" to "fun isValid(s: String): Boolean { try { return parse(s) } catch (e: Bad) { try { list(s); return true } catch (e: Bad) { return false } } }",
+            "a yes in the second catch" to "fun isValid(s: String): Boolean { try { return parse(s) } catch (e: Bad) { try { log(s) } catch (e: Bad) { return true } }\n return false }",
+        )
+    }
+
+    // --- failable-tests ---
+
+    private fun testBody(body: String) = "class OneTest {\n@Test fun one() $body\n}"
+
+    @Test
+    fun aTestThatOnlyRunsCode() {
+        silentEach(
+            "failable-tests",
+            "a message before the values" to testBody("{ assertEquals(\"the buffer keeps its size\", 2, buffer.size) }"),
+            "no throw" to testBody("{ handler.handle(error)\n assertTrue(true) }"),
+        )
+        flagsEach(
+            "failable-tests",
+            "empty" to testBody("{ }"),
+            "a constant" to testBody("{ assertTrue(true) }"),
+            "two constants and a message" to testBody("{ assertEquals(\"one\", 1, 1) }"),
+            "a teardown by mistake" to testBody("{ clock.now = null }"),
+        )
+    }
+
+    // --- mobile ---
+
+    @Test
+    fun codeThatNeverRunsOnTheMainThread() {
+        val job = "runBlocking { load() }"
+        silentEach(
+            "android-runblocking-on-main",
+            "a listener of the watch" to "class L : WearableListenerService() { override fun onMessageReceived(e: Event) { $job } }",
+            "push messages" to "class L : FirebaseMessagingService() { override fun onMessageReceived(m: Message) { $job } }",
+            "a preview" to "@Preview @Composable fun P() { $job }",
+            "a bridge beside a listener" to "class W : OnTouchListener { fun eval(): String { return $job } }",
+        )
+        flagsEach(
+            "android-runblocking-on-main",
+            "another function of such a service" to "class L : WearableListenerService() { private fun save() { $job } }",
+            "a service" to "class L : TileService() { override fun onTileRemoved() { $job } }",
+            "a composable" to "@Composable fun P() { $job }",
+            "the listener's own callback" to "class W : OnTouchListener { override fun onTouch(): Boolean { $job } }",
+        )
+    }
+
+    // --- plain-http ---
+
+    @Test
+    fun aPreviewOpensNoConnection() {
+        val call = "val url = URL(\"http://files.example.com/a\")"
+        silentEach("plain-http", "a preview" to "@Preview @Composable fun P() { $call }")
+        flagsEach("plain-http", "a composable" to "@Composable fun P() { $call }")
+        assertTrue(isTestPath("app/src/screenshotTest/kotlin/demo/Screens.kt"))
     }
 
     // --- File discovery ---
@@ -222,7 +460,7 @@ class CorpusRegressionTest {
     }
 
     private val template = "package demo\nclass \${name} {{{\n"
-    private val weak = "package demo\nfun digest() = java.security.MessageDigest.getInstance(\"MD5\")\n"
+    private val weak = "package demo\nfun cipher() = javax.crypto.Cipher.getInstance(\"DES\")\n"
 
     @Test
     fun templatesInResourcesAreNotSource(@TempDir dir: Path) {
@@ -278,5 +516,66 @@ class CorpusRegressionTest {
         for (target in listOf("app", "app/src/main/kotlin/common/test")) {
             assertEquals(1, scan(dir, target).first, "$target holds production code")
         }
+    }
+
+    @Test
+    fun aSessionCookieInEachFramework() {
+        fun ktor(cookie: String) = "fun Application.module() { install(Sessions) { $cookie } }"
+        fun servlet(lines: String) = "fun a(response: HttpServletResponse, id: String) { val cookie = Cookie(\"SESSION\", id)\n$lines\n response.addCookie(cookie) }"
+        flagsEach(
+            "session-cookie",
+            "a session of Ktor" to ktor("""cookie<UserSession>("SESSION")"""),
+            "a session by its type" to ktor("""cookie<UserSession>("APP_ID")"""),
+            "a session of Ktor with a path" to ktor("""cookie<UserSession>("SESSION") { cookie.path = "/" }"""),
+            "a session of Ktor over plain HTTP" to ktor("""cookie<UserSession>("SESSION") { cookie.secure = false; cookie.extensions["SameSite"] = "lax" }"""),
+            "a session that scripts read" to
+                ktor("""cookie<UserSession>("SESSION") { cookie.httpOnly = false; cookie.secure = true; cookie.extensions["SameSite"] = "lax" }"""),
+            "Spring without Secure" to """fun a(id: String) = ResponseCookie.from("session", id).httpOnly(true).sameSite("Lax").build()""",
+            "a servlet with a path" to servlet("cookie.path = \"/\""),
+            "a servlet that protects another cookie" to servlet("other.isHttpOnly = true\n other.secure = true\n other.setAttribute(\"SameSite\", \"Lax\")"),
+        )
+        silentEach(
+            "session-cookie",
+            "a session of Ktor" to ktor("""cookie<UserSession>("SESSION", storage) { cookie.secure = !developmentMode; cookie.extensions["SameSite"] = "lax" }"""),
+            "a theme of Ktor" to ktor("""cookie<Theme>("theme")"""),
+            "Spring" to """fun a(id: String) = ResponseCookie.from("session", id).httpOnly(true).secure(true).sameSite("Lax").path("/").build()""",
+            "Spring with a setting" to """fun a(id: String) = ResponseCookie.from("session", id).httpOnly(true).secure(config.https).sameSite("Strict").build()""",
+            "Spring takes it away" to """fun a() = ResponseCookie.from("session", "").path("/").maxAge(0).build()""",
+            "a servlet" to servlet("cookie.isHttpOnly = true\n cookie.secure = true\n cookie.setAttribute(\"SameSite\", \"Lax\")"),
+            "a servlet takes it away" to servlet("cookie.maxAge = 0"),
+            "a servlet in one expression" to
+                """fun a(id: String) = Cookie("SESSION", id).apply { isHttpOnly = true; secure = true; setAttribute("SameSite", "Lax") }""",
+            "a setting of Ktor" to
+                """fun a(call: Call, id: String) = call.response.cookies.append("session", id, httpOnly = true, secure = prod, extensions = mapOf("SameSite" to "lax"))""",
+            "a token that the page reads" to """fun a(call: Call, t: String) = call.response.cookies.append("csrf_token", t, secure = true)""",
+        )
+    }
+
+    @Test
+    fun whatSpringAndKtorHaveAnOwnTypeFor() {
+        fun go(body: String) = "@Controller class A { @GetMapping(\"/go\") fun go(@RequestParam next: String) = $body }"
+        flagsEach(
+            "redirect-target",
+            "a view name" to go("\"redirect:\$next\""),
+            "a view name in two pieces" to go("\"redirect:\" + next"),
+            "a view" to go("RedirectView(next)"),
+            "an answer" to go("ResponseEntity.status(HttpStatus.FOUND).location(URI.create(next)).build<Void>()"),
+        )
+        silentEach(
+            "redirect-target",
+            "a path of ours" to go("\"redirect:/orders/\$next\""),
+            "a view of ours" to go("RedirectView(PAGES[next] ?: \"/\")"),
+            "a hole in an address of ours" to
+                go("ResponseEntity.status(HttpStatus.FOUND).location(UriComponentsBuilder.fromUriString(\"https://img.example.com/{id}\").buildAndExpand(next).toUri()).build<Void>()"),
+            "the place of a new thing" to go("ResponseEntity.created(URI.create(\"/orders/\$next\")).build<Void>()"),
+        )
+        fun reset(header: String) = "@RestController class A { @PostMapping(\"/reset\") fun reset(@RequestHeader(\"$header\") value: String) = mail(\"https://\$value/reset\") }"
+        flagsEach("own-address", "the Host header" to reset("Host"), "the Host of a proxy" to reset("X-Forwarded-Host"))
+        silentEach("own-address", "another header" to reset("X-Region"))
+        fun me(control: String) = "class A { @GetMapping(\"/me\") fun me(@AuthenticationPrincipal user: User) = ResponseEntity.ok().cacheControl($control).body(user) }"
+        fun ktor(visibility: String) =
+            "fun a(call: Call) { val s = call.sessions.get<S>()\n call.response.cacheControl(CacheControl.MaxAge(60, visibility = CacheControl.Visibility.$visibility)) }"
+        flagsEach("shared-cache", "Spring" to me("CacheControl.maxAge(60, SECONDS).cachePublic()"), "Ktor" to ktor("Public"))
+        silentEach("shared-cache", "Spring" to me("CacheControl.maxAge(60, SECONDS).cachePrivate()"), "Ktor" to ktor("Private"))
     }
 }

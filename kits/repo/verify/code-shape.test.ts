@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -8,7 +8,11 @@ import { afterAll, describe, expect, it } from "vitest";
 import {
   FILE_FAIL,
   FILE_WARN,
+  FOLDER_FAIL,
+  FOLDER_WARN,
+  countCodeLines,
   evaluateCodeShape,
+  evaluateFolderShape,
   isSourceFile,
   isTestFile,
   parseExceptions,
@@ -44,6 +48,16 @@ describe("code-shape ratcheting file-size guard", () => {
     "tests/test_pay.py",
     "src/pay_test.py",
     "src/test_pay.py",
+    "src/orders_tests.rs",
+    "Tests/AppTests/Helpers.swift",
+    "App/OrdersTests.swift",
+    "app/src/androidTest/kotlin/Helpers.kt",
+    "app/src/main/kotlin/OrdersTest.kt",
+    "Shop.Tests/Helpers.cs",
+    "src/OrdersTests.cs",
+    "src/orders_test.blood",
+    "src/orders_tests.blood",
+    "tests/helpers.blood",
   ])("warns about a long test, and fails none: %s", (file) => {
     expect(isTestFile(file)).toBe(true);
     expect(evaluateCodeShape(new Map([[file, repeatLines(FILE_FAIL + 10)]])).tests).toHaveLength(1);
@@ -58,6 +72,15 @@ describe("code-shape ratcheting file-size guard", () => {
       "src/out/a.ts",
       "internal/build/a.go",
       "apps/web/src/dist/a.ts",
+      "App/Orders.swift",
+      "app/src/main/kotlin/Orders.kt",
+      "app/build.gradle.kts",
+      "src/Orders.cs",
+      "src/orders.blood",
+      // No tests: a word that ends the same way, and Go builds `_tests.go` into the package.
+      "src/Contest.kt",
+      "src/Latest.cs",
+      "internal/load_tests.go",
     ];
     expect(source.filter((file) => !isSourceFile(file) || isTestFile(file))).toStrictEqual([]);
     const built = [
@@ -68,6 +91,10 @@ describe("code-shape ratcheting file-size guard", () => {
       "vendor/a/a.go",
       "src/a.gen.ts",
       "src/client.min.js",
+      "Pods/Alamofire/Source/Session.swift",
+      "src/orders.pb.swift",
+      "src/Form1.Designer.cs",
+      "src/Migrations/ShopContextModelSnapshot.cs",
     ];
     expect(built.filter(isSourceFile)).toStrictEqual([]);
   });
@@ -104,6 +131,146 @@ describe("code-shape ratcheting file-size guard", () => {
     expect(raised.get("src/new-offender.ts")).toBe(1550);
     expect(raised.get("src/grew.ts")).toBe(1700);
   });
+
+  it("reads the ceiling of a path with a space in it", () => {
+    expect([...parseExceptions("My App/Main View.swift 1600 # from before\nMy App/ 70\n")]).toStrictEqual([
+      ["My App/Main View.swift", 1600],
+      ["My App/", 70],
+    ]);
+  });
+});
+
+describe("Rust's inline tests", () => {
+  /** Each example is a file of which these lines are code. */
+  it.each([
+    ["a test module", 2, "fn a() {}\n\n#[cfg(test)]\nmod tests {\n    fn b() {}\n}\n"],
+    ["code after it", 2, "fn a() {}\n#[cfg(test)]\nmod tests {\n    fn b() { if x { y() } }\n}\nfn c() {}\n"],
+    ["attributes between", 1, '#[cfg(test)]\n#[path = "a]{.rs"]\n#[allow(dead_code)]\nmod tests;\nfn a() {}\n'],
+    ["a brace in a string", 1, '#[cfg(test)]\nmod tests {\n    const A: &str = "}";\n    fn b() {}\n}\nfn a() {}\n'],
+    [
+      "a brace in a raw string",
+      1,
+      '#[cfg(test)]\nmod tests {\n    const A: &str = r#"}"}"#;\n    fn b() {}\n}\nfn a() {}\n',
+    ],
+    [
+      "a brace in a comment",
+      1,
+      "#[cfg(test)]\nmod tests {\n    // }\n    /* } /* } */ } */\n    fn b() {}\n}\nfn a() {}\n",
+    ],
+    [
+      "a brace in a character, beside a lifetime",
+      1,
+      "#[cfg(test)]\nmod tests {\n    fn b<'a>(x: &'a str) { f('}', '\\'', '\\u{7D}') }\n    fn c() {}\n}\nfn a() {}\n",
+    ],
+    ["a use with braces", 1, "#[cfg(test)]\nuse a::{\n    B,\n    C,\n};\nfn a() {}\n"],
+    ["a function with two types", 1, "#[cfg(test)]\nfn b<A, B>(a: A, b: B) {\n    c();\n}\nfn a() {}\n"],
+    ["an array", 1, "#[cfg(test)]\nconst A: [u8; 2] = [\n    1,\n    2,\n];\nfn a() {}\n"],
+    ["tests with a feature", 1, '#[cfg(all(test, feature = "db"))]\nmod tests {\n    fn b() {}\n}\nfn a() {}\n'],
+  ])("leaves out %s", (_, code, text) => {
+    expect(countCodeLines("src/a.rs", text)).toBe(code);
+  });
+
+  it.each([
+    [
+      "a field, and not what follows its struct",
+      5,
+      "struct A {\n    #[cfg(test)]\n    calls: Vec<u8>,\n    b: u8,\n}\nimpl A {\n}\n",
+    ],
+    ["the last field", 4, "struct A {\n    #[cfg(test)]\n    calls: u8\n}\nimpl A {\n}\n"],
+  ])("leaves out %s", (_, code, text) => {
+    expect(countCodeLines("src/a.rs", text)).toBe(code);
+  });
+
+  it.each([
+    ["code that tests leave out", "#[cfg(not(test))]\nfn a() {\n}\n"],
+    ["code that a feature also builds", '#[cfg(any(test, feature = "testing"))]\nfn a() {\n}\n'],
+    ["an attribute in a string", 'const A: &str = "\n#[cfg(test)]\n";\n'],
+    ["an attribute in a comment", "/*\n#[cfg(test)]\n*/\nfn a() {}\n"],
+  ])("counts %s", (_, text) => {
+    expect(countCodeLines("src/a.rs", text)).toBe(text.trimEnd().split("\n").length);
+  });
+
+  it("reads the attribute in Rust only", () => {
+    const text = "fn a() {}\n#[cfg(test)]\nmod tests {\n}\n";
+    expect(countCodeLines("src/a.ts", text)).toBe(4);
+  });
+
+  it("passes a file that is long because of its tests, and fails it once the code is", () => {
+    const tests = `#[cfg(test)]\nmod tests {\n${repeatLines(FILE_FAIL)}}\n`;
+    expect(evaluateCodeShape(new Map([["src/a.rs", `fn a() {}\n${tests}`]])).files).toStrictEqual([]);
+    expect(evaluateCodeShape(new Map([["src/a.rs", `${repeatLines(FILE_FAIL + 1)}${tests}`]])).files).toStrictEqual([
+      { path: "src/a.rs", lines: FILE_FAIL + 1, fails: true },
+    ]);
+  });
+});
+
+describe("folder shape", () => {
+  const folder = (dir: string, count: number, suffix = ".ts"): string[] =>
+    Array.from({ length: count }, (_, i) => `${dir}file${String(i)}${suffix}`);
+
+  it("warns about a wide folder, fails a wider one, and counts each folder by itself", () => {
+    const report = evaluateFolderShape([
+      ...folder("src/ok/", FOLDER_WARN),
+      ...folder("src/wide/", FOLDER_WARN + 1),
+      ...folder("src/wider/", FOLDER_FAIL + 1),
+      ...folder("src/wide/sub/", FOLDER_WARN),
+      ...folder("", FOLDER_FAIL + 2),
+    ]);
+    expect(report.folders).toStrictEqual([
+      { path: "./", files: FOLDER_FAIL + 2, fails: true },
+      { path: "src/wider/", files: FOLDER_FAIL + 1, fails: true },
+      { path: "src/wide/", files: FOLDER_WARN + 1, fails: false },
+    ]);
+  });
+
+  it("counts no tests, no generated files, and no folder whose files stand alone", () => {
+    const files = [
+      ...folder("src/", FOLDER_WARN),
+      ...folder("src/", FOLDER_FAIL, ".test.ts"),
+      ...folder("src/", FOLDER_FAIL, ".gen.ts"),
+      ...folder("src/", FOLDER_FAIL, ".json"),
+      ...folder("examples/", FOLDER_FAIL + 1, ".rs"),
+      ...folder("src/bin/", FOLDER_FAIL + 1, ".rs"),
+      ...folder("shop/migrations/", FOLDER_FAIL + 1, ".py"),
+      ...folder("src/database/migration/", FOLDER_FAIL + 1),
+      ...folder("alembic/versions/", FOLDER_FAIL + 1, ".py"),
+      ...folder("Shop/Migrations/", FOLDER_FAIL + 1, ".cs"),
+    ];
+    expect(evaluateFolderShape(files).folders).toStrictEqual([]);
+  });
+
+  it("holds a folder to its ceiling", () => {
+    const exceptions = parseExceptions(`src/ ${String(FOLDER_FAIL + 5)}\n`);
+    expect(evaluateFolderShape(folder("src/", FOLDER_FAIL + 5), exceptions)).toMatchObject({
+      folders: [],
+      excepted: 1,
+    });
+    expect(evaluateFolderShape(folder("src/", FOLDER_FAIL + 6), exceptions).folders).toStrictEqual([
+      { path: "src/", files: FOLDER_FAIL + 6, fails: true },
+    ]);
+  });
+
+  it.each([
+    ["Rust", ["src/order.rs", "src/order_items.rs", "src/order_totals.rs"]],
+    ["Python", ["src/order.py", "src/order_items.py", "src/order_totals.py"]],
+    ["Blood", ["src/order.blood", "src/order_items.blood", "src/order_totals.blood"]],
+  ])("warns about a file beside two that take its name, in %s", (_, files) => {
+    const ext = files[0]?.slice("src/order".length) ?? "";
+    expect(evaluateFolderShape(files).families).toStrictEqual([{ path: `src/order${ext}`, files: 2 }]);
+  });
+
+  it.each([
+    ["one beside it", ["src/order.rs", "src/order_items.rs"]],
+    ["a test beside it", ["src/order.rs", "src/order_items.rs", "src/order_test.rs"]],
+    ["no file of the name", ["src/order_items.rs", "src/order_totals.rs"]],
+    ["another folder", ["src/order.rs", "src/a/order_items.rs", "src/a/order_totals.rs"]],
+    ["another language", ["src/order.rs", "src/order_items.py", "src/order_totals.py"]],
+    ["a longer word", ["src/order.rs", "src/orders_items.rs", "src/orders_totals.rs"]],
+    // A folder is a package in Go, and `_linux` says where a file builds: neither can move.
+    ["Go", ["net/dial.go", "net/dial_linux.go", "net/dial_windows.go"]],
+  ])("says nothing with %s", (_, files) => {
+    expect(evaluateFolderShape(files).families).toStrictEqual([]);
+  });
 });
 
 describe("code-shape on a repository", () => {
@@ -138,5 +305,35 @@ describe("code-shape on a repository", () => {
     writeFileSync(join(dir, ".gitignore"), "cache.ts\n");
     expect(run().stdout).toContain("new.ts");
     expect(run().stdout).not.toContain("cache.ts");
+  });
+
+  it("writes down a folder that is too wide, and lets the number only go down", () => {
+    const list = join(dir, "scripts/folder-shape-exceptions.txt");
+    // The first test had no wide folder, so there is no list to keep.
+    expect(existsSync(list)).toBe(false);
+    for (const file of ["big.ts", "new.ts"]) rmSync(join(dir, file), { force: true });
+    mkdirSync(join(dir, "my routes"));
+    const fill = (from: number, to: number): void => {
+      for (let i = from; i < to; i += 1) writeFileSync(join(dir, `my routes/r${String(i)}.ts`), "");
+    };
+
+    fill(0, FOLDER_FAIL + 5);
+    const wide = run();
+    expect(wide.status).toBe(1);
+    expect(wide.stdout).toMatch(/^FAIL +65 files +my routes\/ /m);
+    expect(run("--update-exceptions").status).toBe(0);
+    expect(run().status).toBe(1);
+    expect(run("--update-exceptions", "--allow-raise").status).toBe(0);
+    expect(readFileSync(list, "utf8")).toContain("\nmy routes/ 65\n");
+    expect(run()).toMatchObject({ status: 0, stdout: "" });
+
+    fill(FOLDER_FAIL + 5, FOLDER_FAIL + 6);
+    expect(run().status).toBe(1);
+    expect(run("--update-exceptions").status).toBe(0);
+    expect(readFileSync(list, "utf8")).toContain("\nmy routes/ 65\n");
+
+    for (const i of [0, 1, 2]) rmSync(join(dir, `my routes/r${String(i)}.ts`));
+    expect(run("--update-exceptions").status).toBe(0);
+    expect(readFileSync(list, "utf8")).toContain("\nmy routes/ 63\n");
   });
 });

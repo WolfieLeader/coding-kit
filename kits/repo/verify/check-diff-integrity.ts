@@ -34,7 +34,7 @@ const DECIDES_RE = new RegExp(
   [
     String.raw`^\.github/(?:workflows|actions|scripts|rulesets)/`,
     String.raw`^\.(?:githooks|husky)/`,
-    String.raw`^scripts/(?:verify|verify-cli|verify-tla|feature-map|suite-lock|code-shape|install-blood|install-rust|check-[^/]+)\.(?:[cm]?[tj]s|sh)$`,
+    String.raw`^scripts/(?:verify|verify-cli|verify-tla|feature-map|suite-lock|code-shape|ratchet-diff|install-blood|install-rust|check-[^/]+)\.(?:[cm]?[tj]s|sh)$`,
     String.raw`^scripts/file-size-exceptions\.txt$`,
     // Where the kit keeps them: a link such as `.githooks` runs them from here.
     String.raw`^kits/repo/(?:claude|githooks|verify)/`,
@@ -182,7 +182,9 @@ const CONFLICT_RE = /^\+(?:<{7}|>{7}) \S/;
 function parseDiff(diff: string): FileDiff[] {
   const files: FileDiff[] = [];
   for (const line of diff.split("\n")) {
-    const [, from, file] = /^diff --git "?a\/(.+?)"? "?b\/(.+?)"?$/.exec(line) ?? [];
+    // The same name twice first: in `a/plan b/x.ts b/plan b/x.ts` the first ` b/` is no second name.
+    const [, from, file] =
+      /^diff --git "?a\/(.+?)"? "?b\/(\1)"?$/.exec(line) ?? /^diff --git "?a\/(.+?)"? "?b\/(.+?)"?$/.exec(line) ?? [];
     const current = files.at(-1);
     if (from !== undefined && file !== undefined)
       files.push({ from, file, isDeleted: false, hasConflict: false, added: [], removed: [] });

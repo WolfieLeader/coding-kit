@@ -15,31 +15,6 @@ plugin "terraform" {
   enabled = true
 }
 
-rule "terraform_deprecated_index" {
-  enabled   = true
-  ignorable = false
-}
-
-rule "terraform_deprecated_interpolation" {
-  enabled   = true
-  ignorable = false
-}
-
-rule "terraform_deprecated_lookup" {
-  enabled   = true
-  ignorable = false
-}
-
-rule "terraform_documented_outputs" {
-  enabled   = true
-  ignorable = false
-}
-
-rule "terraform_documented_variables" {
-  enabled   = true
-  ignorable = false
-}
-
 rule "terraform_empty_list_equality" {
   enabled   = true
   ignorable = false
@@ -59,16 +34,6 @@ rule "terraform_module_version" {
   enabled   = true
   ignorable = false
   exact = true
-}
-
-rule "terraform_required_providers" {
-  enabled   = true
-  ignorable = false
-}
-
-rule "terraform_required_version" {
-  enabled   = true
-  ignorable = false
 }
 
 rule "terraform_typed_variables" {

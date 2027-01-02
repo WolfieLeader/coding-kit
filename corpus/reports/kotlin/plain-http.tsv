@@ -1,0 +1,6 @@
+real	lysine-dev/okhttp/samples/guide/src/main/java/okhttp3/recipes/kt/AsynchronousGet.kt:32:14	A sample that people copy calls a host that answers on HTTPS too
+real	lysine-dev/okhttp/samples/guide/src/main/java/okhttp3/recipes/kt/Authenticate.kt:56:14	A sample that people copy sends a password over plain HTTP
+real	lysine-dev/okhttp/samples/guide/src/main/java/okhttp3/recipes/kt/CacheResponse.kt:42:14	A sample that people copy calls a host that answers on HTTPS too
+real	lysine-dev/okhttp/samples/guide/src/main/java/okhttp3/recipes/kt/CancelCall.kt:32:14	A sample that people copy calls a host that answers on HTTPS too
+real	lysine-dev/okhttp/samples/guide/src/main/java/okhttp3/recipes/kt/ConfigureTimeouts.kt:36:14	A sample that people copy calls a host that answers on HTTPS too
+real	lysine-dev/okhttp/samples/guide/src/main/java/okhttp3/recipes/kt/PerCallSettings.kt:30:14	A sample that people copy calls a host that answers on HTTPS too

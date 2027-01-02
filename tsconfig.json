@@ -21,6 +21,7 @@
     "./kits/repo/githooks/*.ts",
     "./kits/repo/tools/*.ts",
     "./kits/repo/verify/**/*.ts",
+    "./kits/sql/templates/*.ts",
     "./kits/typescript/templates/**/*.ts"
   ]
 }

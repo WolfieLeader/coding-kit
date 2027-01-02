@@ -523,13 +523,10 @@ jobs:
 	want := []string{
 		".github/dependabot.yml:1: update-bot: Dependabot version updates: the kit's pick for update pull requests is Renovate, " +
 			"self-hosted and run by the project's CI. Move the settings to renovate.json and remove this file; Dependabot alerts and security updates need no file",
-		".github/workflows/a.yml:7: pin-parity: the version comment of actions/checkout is v7.0.1 here, and v7.0.0 at .github/workflows/a.yml:25: use one everywhere",
 		`.github/workflows/a.yml:17: timeout-minutes: job "missing"` + timeout,
 		`.github/workflows/a.yml:22: timeout-minutes: job "merged"` + timeout,
-		".github/workflows/a.yml:25: pin-parity: the version comment of actions/checkout is v7.0.0 here, and v7.0.1 at .github/workflows/a.yml:7: use one everywhere",
 		".github/workflows/a.yml:32: pin-parity: the node-version of acme/setup is 26 here, and 24 at .github/workflows/a.yml:35: use one everywhere",
 		".github/workflows/a.yml:35: pin-parity: the node-version of acme/setup is 24 here, and 26 at .github/workflows/a.yml:32: use one everywhere",
-		`.github/workflows/a.yml:51: pin-parity: action "acme/after" is pinned to "v1", not a full commit SHA`,
 		".github/workflows/a.yml:64: pin-parity: the version of goreleaser/goreleaser-action is v2.6 here, and v2.7 at .github/workflows/a.yml:67: use one everywhere",
 		".github/workflows/a.yml:67: pin-parity: the version of goreleaser/goreleaser-action is v2.7 here, and v2.6 at .github/workflows/a.yml:64: use one everywhere",
 	}

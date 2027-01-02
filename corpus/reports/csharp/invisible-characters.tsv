@@ -1,0 +1,6 @@
+real	actions/runner/src/Sdk/WorkflowParser/ObjectTemplating/EmptyTraceWriter.cs:3:1	A byte order mark in the middle of the file, before the first line of code
+real	actions/runner/src/Sdk/WorkflowParser/ObjectTemplating/Schema/DefinitionType.cs:3:1	A byte order mark in the middle of the file, before the first line of code
+real	actions/runner/src/Sdk/WorkflowParser/ObjectTemplating/TemplateConstants.cs:4:1	A byte order mark in the middle of the file, before the first line of code
+real	actions/runner/src/Sdk/WorkflowParser/ObjectTemplating/Tokens/TokenType.cs:3:1	A byte order mark in the middle of the file, before the first line of code
+real	bitwarden/server/src/Core/Billing/Services/Implementations/LicensingService.cs:35:55	A left-to-right mark inside the thumbprint of a certificate
+real	duplicati/duplicati/Duplicati/Library/Backend/TencentCOS/Strings.cs:37:102	Zero-width spaces in a text that users read and copy

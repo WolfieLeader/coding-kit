@@ -34,11 +34,63 @@ describe("coding-kit", () => {
     return path.join(dir, "src/bin/coding-kit.ts");
   };
 
-  it.each([["--help"], ["-h"], ["zod-prebuild --help"], ["effect-prebuild -h"]])("prints its usage for %s", (args) => {
-    expect(run(args.split(" "))).toStrictEqual({
-      status: 0,
-      stdout: expect.stringMatching(/^usage: coding-kit zod-prebuild .*\nusage: coding-kit effect-prebuild .*\n$/),
-      stderr: "",
+  it.each([["--help"], ["-h"], ["zod-prebuild --help"], ["effect-prebuild -h"], ["pr-stats --help"]])(
+    "prints its usage for %s",
+    (args) => {
+      expect(run(args.split(" "))).toStrictEqual({
+        status: 0,
+        stdout: expect.stringMatching(
+          /^usage: coding-kit zod-prebuild .*\nusage: coding-kit effect-prebuild .*\nusage: coding-kit pr-stats .*\nusage: coding-kit ratchet-diff .*\n$/,
+        ),
+        stderr: "",
+      });
+    },
+  );
+
+  describe("pr-stats", () => {
+    const git = (...args: readonly string[]): void => {
+      const identity = ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"];
+      const { status, stderr } = spawnSync("git", [...identity, ...args], {
+        cwd: dir,
+        encoding: "utf8",
+        env: { ...process.env, GIT_CONFIG_GLOBAL: os.devNull },
+      });
+      expect(status, stderr).toBe(0);
+    };
+    beforeEach(() => {
+      git("init", "--quiet", "--initial-branch=main");
+      fs.writeFileSync(path.join(dir, "a.ts"), "one\ntwo\nthree\nfour\n");
+      git("add", "--all");
+      git("commit", "--quiet", "-m", "chore: start");
+      git("switch", "--quiet", "--create", "feature");
+      fs.mkdirSync(path.join(dir, "src"));
+      git("mv", "a.ts", "src/é.ts");
+      fs.appendFileSync(path.join(dir, "src/é.ts"), "five\n");
+      fs.writeFileSync(path.join(dir, "src/a.test.ts"), "one\n");
+      git("add", "--all");
+      git("commit", "--quiet", "-m", "feat: more");
+    });
+
+    it("counts what the branch changed since it left the base", () => {
+      const { status, stdout, stderr } = run(["pr-stats", "--base", "main"]);
+      expect({ status, stderr }).toStrictEqual({ status: 0, stderr: "" });
+      expect(stdout).toContain("█ app +1 / -0 · ▓ tests +1 / -0 · ░ docs +0 / -0 · 2 files\n");
+      expect(stdout).toContain("**Read:** `src/é.ts` (+1 / -0)\n");
+      expect(JSON.parse(run(["pr-stats", "--base=main", "--json"]).stdout)).toMatchObject({ files: 2 });
+    });
+
+    it.each([
+      ["a base that isn't there", ["--base=gone"], "gone...HEAD"],
+      ["a base that reads as an option of git", ["--base=--output=x"], "--output=x...HEAD"],
+      ["an option that it doesn't know", ["--bse=main"], "usage: coding-kit pr-stats"],
+    ])("ends with 2 for %s", (_, args, says) => {
+      const { status, stdout, stderr } = run(["pr-stats", ...args]);
+      expect({ status, stdout, stderr }).toStrictEqual({
+        status: 2,
+        stdout: "",
+        stderr: expect.stringContaining(says),
+      });
+      expect(fs.readdirSync(dir).toSorted()).toStrictEqual([".git", "src"]);
     });
   });
 
@@ -92,5 +144,52 @@ describe("coding-kit", () => {
     const { status, stderr } = prebuild("zod", `import "./sub/${file}";`);
     expect({ status, stderr }).toStrictEqual({ status: 2, stderr: expect.stringContaining(says) });
     expect(stderr).not.toMatch(/^\s+at /m);
+  });
+
+  describe("ratchet-diff", () => {
+    const git = (...args: readonly string[]): void => {
+      expect(spawnSync("git", args, { cwd: dir, encoding: "utf8" })).toMatchObject({ status: 0 });
+    };
+    /** A branch that turns one suppression into this many. */
+    const branchWith = (count: number): void => {
+      const write = (times: number): void => {
+        fs.writeFileSync(path.join(dir, "a.ts"), "// oxlint-disable-next-line no-console -- why\n".repeat(times));
+      };
+      git("init", "-q", "-b", "main");
+      git("config", "user.name", "Test");
+      git("config", "user.email", "test@example.com");
+      write(1);
+      git("add", ".");
+      git("commit", "-q", "--no-verify", "-m", "a");
+      git("checkout", "-q", "-b", "topic");
+      write(count);
+    };
+
+    it.each([
+      ["passes a count that stays", 1, [], 0, "no count went up"],
+      ["fails one that goes up", 2, [], 1, "error: a.ts: suppressions 1 -> 2 (+1)\n"],
+      ["only reports it with --shadow", 2, ["--shadow"], 0, "shadow: a.ts: suppressions 1 -> 2 (+1)\n"],
+      ["prints JSON with --json", 2, ["--json"], 1, '"delta":1'],
+    ])("%s", (_, count, args, status, says) => {
+      branchWith(count);
+      expect(run(["ratchet-diff", "--base", "main", ...args])).toStrictEqual({
+        status,
+        stdout: expect.stringContaining(says),
+        stderr: "",
+      });
+    });
+
+    it("explains its options, and exits 2 when it can't compare", () => {
+      expect(run(["ratchet-diff", "--help"])).toStrictEqual({
+        status: 0,
+        stdout: expect.stringMatching(/^usage: coding-kit ratchet-diff .*\n[\s\S]* {2}--shadow /),
+        stderr: "",
+      });
+      expect(run(["ratchet-diff", "--base", "main"])).toStrictEqual({
+        status: 2,
+        stdout: "",
+        stderr: expect.stringMatching(/^coding-kit ratchet-diff: .*not a git repository/),
+      });
+    });
   });
 });
