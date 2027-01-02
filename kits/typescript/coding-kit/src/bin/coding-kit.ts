@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 import { formatPrStats, PR_STATS_USAGE, readPrStatsArgs } from "./pr-stats.ts";
+import { ratchetDiff, ratchetUsage } from "./ratchet-diff.ts";
 
 interface Generated {
   readonly js: string;
@@ -53,12 +54,15 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   },
 };
 
+const RATCHET = "coding-kit ratchet-diff";
+
 const USAGE = [
   ...Object.entries(COMMANDS).map(([name, { suffix, canAssertOnly }]) => {
     const flags = canAssertOnly === true ? "[--assert-only] [--check]" : "[--check]";
     return `usage: coding-kit ${name} <schemas-module> --out <file>${suffix} ${flags}`;
   }),
   PR_STATS_USAGE,
+  ratchetUsage(RATCHET),
 ].join("\n");
 
 function fail(message: string, code: number): never {
@@ -179,6 +183,14 @@ async function prebuild(name: string, command: Command, args: readonly string[])
   process.stdout.write(`${result.report(path.relative(process.cwd(), jsFile))}\n`);
 }
 
+function ratchet(args: readonly string[]): void {
+  const { code, stdout, stderr } = ratchetDiff(RATCHET, args, { cwd: process.cwd(), env: process.env });
+  process.stdout.write(stdout);
+  process.stderr.write(stderr);
+  // An exit here could cut off a long answer on its way through a pipe.
+  process.exitCode = code;
+}
+
 function readStatsArgs(args: readonly string[]) {
   try {
     return readPrStatsArgs(args);
@@ -206,7 +218,9 @@ function prStats(args: readonly string[]): void {
 
 const [name, ...rest] = process.argv.slice(2);
 if (name === "--help" || name === "-h") help();
-if (name === "pr-stats") {
+if (name === "ratchet-diff") {
+  ratchet(rest);
+} else if (name === "pr-stats") {
   prStats(rest);
 } else {
   const command = name !== undefined && Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;

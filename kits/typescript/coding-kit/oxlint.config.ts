@@ -17,6 +17,14 @@ export default defineCodingKitConfig({
       reason: "Declaration merging into lib.es5 Date/DateConstructor requires method signature syntax.",
     }),
     override({
+      files: ["src/bin/coding-kit.ts"],
+      rules: {
+        "coding-kit/env-only-in-config": "off",
+      },
+      reason:
+        "The command is where the environment comes in: ratchet-diff takes its base from it, and hands it on to Git and the linter.",
+    }),
+    override({
       files: ["src/zod/prebuild.ts"],
       rules: {
         "coding-kit/no-module-state": "off",

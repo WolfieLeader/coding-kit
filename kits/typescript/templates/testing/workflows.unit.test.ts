@@ -466,6 +466,28 @@ describe("CI workflow & container guards", () => {
     ).toStrictEqual([]);
   });
 
+  it("verifies kits/github-actions/templates/ratchet-diff.yml has one job that stops a pull request and one that only reports", () => {
+    const path = fileURLToPath(new URL("../../../github-actions/templates/ratchet-diff.yml", import.meta.url));
+    const yaml = readFileSync(path, "utf8");
+
+    expect(
+      checkWorkflowContract(yaml, {
+        expectedTriggers: ["merge_group", "pull_request"],
+        expectedJobs: ["ratchet", "shadow"],
+        allowedRunners: ["ubuntu-24.04-arm"],
+        requireJobTimeouts: true,
+        requireCheckoutNoPersistCredentials: true,
+        forbidWorkflowLevelPrPaths: true,
+      }),
+    ).toStrictEqual([]);
+
+    const [ratchet = "", shadow = ""] = withoutComments(yaml).split("\n  shadow:\n");
+    expect(ratchet).toContain("run: node scripts/ratchet-diff.ts\n");
+    expect(ratchet).not.toMatch(/--shadow|continue-on-error/);
+    expect(shadow).toContain("node scripts/ratchet-diff.ts --shadow");
+    expect(shadow).toContain("\n    continue-on-error: true\n");
+  });
+
   // promote-prod.yml deploys a commit of main only when its Verify run and its image are there. In a group that
   // main shares, the next push cancels them.
   it.each(["verify", "image"])("gives each commit of main a %s.yml run that no later push cancels", (name) => {

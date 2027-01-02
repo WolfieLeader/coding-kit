@@ -34,7 +34,7 @@ const DECIDES_RE = new RegExp(
   [
     String.raw`^\.github/(?:workflows|actions|scripts|rulesets)/`,
     String.raw`^\.(?:githooks|husky)/`,
-    String.raw`^scripts/(?:verify|verify-cli|verify-tla|feature-map|suite-lock|code-shape|install-blood|install-rust|check-[^/]+)\.(?:[cm]?[tj]s|sh)$`,
+    String.raw`^scripts/(?:verify|verify-cli|verify-tla|feature-map|suite-lock|code-shape|ratchet-diff|install-blood|install-rust|check-[^/]+)\.(?:[cm]?[tj]s|sh)$`,
     String.raw`^scripts/file-size-exceptions\.txt$`,
     // Where the kit keeps them: a link such as `.githooks` runs them from here.
     String.raw`^kits/repo/(?:claude|githooks|verify)/`,
