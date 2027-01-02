@@ -14,11 +14,14 @@ import (
 
 const asCommand = "CODING_KIT_TEST_AS_COMMAND"
 
-// TestMain runs the command itself when a test starts this binary again.
+// TestMain runs the command itself when a test starts this binary again, and when the command does for a unit.
 func TestMain(m *testing.M) {
-	if os.Getenv(asCommand) != "" {
+	switch as := os.Getenv(asCommand); {
+	case as == asChecker:
+		checker()
+	case as != "", strings.HasSuffix(os.Args[len(os.Args)-1], ".cfg"):
 		main()
-	} else {
+	default:
 		m.Run()
 	}
 }
