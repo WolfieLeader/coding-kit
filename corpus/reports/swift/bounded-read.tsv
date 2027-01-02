@@ -1,0 +1,5 @@
+false	Ranchero-Software/NetNewsWire/Modules/Account/Sources/Account/CloudKit/CloudKitArticlesZoneDelegate.swift:146:45	The app itself packed this text, and it comes back from the private store of the same user
+false	Ranchero-Software/NetNewsWire/Modules/Account/Sources/Account/CloudKit/CloudKitArticlesZoneDelegate.swift:153:45	The app itself packed this text, and it comes back from the private store of the same user
+false	vapor/vapor/Sources/Vapor/Client/ClientResponse.swift:61:40	The source of Vapor itself, where a call without a limit stops at 16 KB
+false	vapor/vapor/Sources/Vapor/Request/Request.swift:140:31	The source of Vapor itself, where a call without a limit stops at 16 KB
+false	vapor/vapor/Sources/Vapor/Validation/Validations.swift:59:36	The source of Vapor itself, where a call without a limit stops at 16 KB

@@ -363,7 +363,7 @@ struct CoreRulesTests {
       @Test func slow() async throws {
         try await Task.sleep(for: .seconds(1))
         Thread.sleep(forTimeInterval: 0.5)
-        #expect(true == false)
+        #expect(ready)
       }
       """
     #expect(check("test-clock", bad, path: "Tests/ClockTests.swift").count == 2)
@@ -444,11 +444,10 @@ struct CoreRulesTests {
     let bad = """
       func upload(request: Request, packed: Data) async throws {
         _ = try await request.body.collect(upTo: .max)
-        _ = try await request.body.collect()
         _ = try packed.decompressed(using: .zlib)
       }
       """
-    #expect(check("bounded-read", bad).count == 3)
+    #expect(check("bounded-read", bad).count == 2)
 
     let good = """
       func upload(request: Request, packed: Data) async throws {

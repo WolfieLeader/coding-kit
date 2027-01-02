@@ -1,0 +1,11 @@
+false	Ranchero-Software/NetNewsWire/Modules/RSCore/Sources/RSCore/Data+RSCore.swift:15:16	Names articles and images, and guards nothing
+false	Ranchero-Software/NetNewsWire/Modules/RSCore/Sources/RSCore/String+RSCore.swift:52:16	Names articles and images, and guards nothing
+false	expo/expo/packages/expo-asset/ios/AssetModule.swift:61:17	Names a file in the cache after its address, and guards nothing
+false	expo/expo/packages/expo-crypto/ios/DigestAlgorithm.swift:46:14	The caller asks for this hash by name
+false	expo/expo/packages/expo-crypto/ios/DigestAlgorithm.swift:48:14	The caller asks for this hash by name
+false	expo/expo/packages/expo-crypto/ios/DigestAlgorithm.swift:50:14	The caller asks for this hash by name
+false	expo/expo/packages/expo-crypto/ios/DigestAlgorithm.swift:52:14	The caller asks for this hash by name
+false	expo/expo/packages/expo-file-system/ios/ExpoFileSystem/FileSystemFile.swift:62:41	The caller asks for this hash by name
+false	expo/expo/packages/expo-file-system/ios/ExpoFileSystem/FileSystemFile.swift:64:41	The caller asks for this hash by name
+false	expo/expo/packages/expo-modules-core/ios/ExpoModulesCore/Uuidv5/Uuidv5.swift:15:59	A UUID of version 5 is made with SHA-1
+false	nextcloud/ios/iOSClient/Extensions/String+Extension.swift:50:22	Names a picture in the cache and picks a color, and guards nothing

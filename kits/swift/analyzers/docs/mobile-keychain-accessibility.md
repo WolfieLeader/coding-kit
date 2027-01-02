@@ -20,4 +20,4 @@ let attrs: [String: Any] = [kSecAttrAccessible as String: kSecAttrAccessibleWhen
 
 ## Details
 
-A `case` that only recognizes an old item passes.
+A `case` that only recognizes an old item passes, and so does `Constant("ALWAYS") { ... }` of Expo, which only gives JavaScript the raw value.

@@ -1,0 +1,2 @@
+false	Ranchero-Software/NetNewsWire/Shared/Article Rendering/WebViewConfiguration.swift:59:4	Says whether an article may run JavaScript, and lets nobody in
+false	nextcloud/ios/iOSClient/Networking/NCClientIdentity.swift:15:53	Chooses a way to upload, and lets nobody in

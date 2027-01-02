@@ -1,0 +1,2 @@
+false	nextcloud/ios/iOSClient/Networking/NCNetworkingProcess.swift:307:17	The method tidies up stuck transfers, and answers nothing
+false	nextcloud/ios/iOSClient/SceneDelegate.swift:720:13	The method tidies up stuck transfers, and answers nothing

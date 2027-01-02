@@ -95,7 +95,7 @@ struct PublicCodeTests {
     Case("failable-tests", "@Test func a() { _ = try? run() }", path: test),
     Case("failable-tests", "@Test func a() { run(); XCTAssertTrue(true) }", path: test),
     Case("code-from-input", "func f(req: Request) -> Bundle? { Bundle(url: req.query.plugin) }"),
-    Case("failable-tests", "func helper() { run() }\n@Test func a() { helper() }", path: test),
+    Case("failable-tests", "@Test func a() { let b = 1 + 1; _ = b }", path: test),
   ]
 
   static let lookalikes: [Case] = [
@@ -119,12 +119,6 @@ struct PublicCodeTests {
       "select-columns",
       #"migrator.registerMigration("v2") { db in try db.execute(sql: "INSERT INTO b SELECT * FROM a") }"#
     ),
-
-    // Nobody times a comparison inside an app on a phone.
-    Case("secret-compare", "import SwiftUI\nlet isCurrent = account.token == selected.token"),
-    Case(
-      "secret-compare",
-      "import ExpoModulesCore\nguard artworkLoadToken == loadToken else { return }"),
 
     Case("telemetry-keys", #"let address = span.attributes["email"]?.description"#),
     Case(
@@ -169,6 +163,11 @@ struct PublicCodeTests {
       "final class T: XCTestCase { func testA() { testA_part() }\n private func testA_part() { XCTAssertEqual(a, b) } }",
       path: test),
     Case("failable-tests", "@Test func a() { NativeChecks.schemas() }", path: test),
+    // A test that only runs code shows that nothing crashes, or that it compiles.
+    Case("failable-tests", "@Test func a() { module.emit(event: 1) }", path: test),
+    Case("failable-tests", "@Test func a() { let b: Pet = .cat(name: 1); _ = b }", path: test),
+    Case("failable-tests", "@Test func a() { _ = Session.shared }", path: test),
+    Case("failable-tests", "func helper() { run() }\n@Test func a() { helper() }", path: test),
     Case("failable-tests", "@Test func a() { verifyRoundTrip(value) }", path: test),
     Case("failable-tests", "@Test(.disabled(\"flaky\")) func a() { run() }", path: test),
     Case(

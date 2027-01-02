@@ -128,6 +128,16 @@ public enum MobileNativeRules {
 
   /// True when a label, a type, or the call around `.always` says that it sets Keychain access.
   private static func setsKeychainAccess(_ member: MemberAccessExprSyntax) -> Bool {
+    // `Constant("ALWAYS") { Accessible.always.rawValue }` of Expo gives JavaScript a value.
+    if let raw = member.parent?.as(MemberAccessExprSyntax.self),
+      raw.declName.baseName.text == "rawValue",
+      let closure = raw.parent?.parent?.parent?.as(ClosureExprSyntax.self),
+      closure.statements.count == 1,
+      closure.parent?.as(FunctionCallExprSyntax.self)?.calledExpression.trimmedDescription
+        == "Constant"
+    {
+      return false
+    }
     func isAccess(_ words: [String]) -> Bool {
       words.contains("accessible") || words.contains("accessibility")
     }
