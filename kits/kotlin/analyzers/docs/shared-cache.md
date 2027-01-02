@@ -4,6 +4,8 @@
 
 Setting `Cache-Control: public` or a positive `s-maxage` on an authenticated or cookie-setting response causes CDNs and reverse proxies to serve one visitor's response to another. Use `private, no-store`.
 
+The typed forms count as well: `CacheControl.maxAge(60, SECONDS).cachePublic()` of Spring, and `visibility = CacheControl.Visibility.Public` of Ktor.
+
 ❌ `public` cache header on a session-backed route:
 
 ```kotlin
