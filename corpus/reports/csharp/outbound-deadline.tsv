@@ -1,0 +1,39 @@
+false	actions/runner/src/Sdk/WebApi/WebApi/RawHttpClientBase.cs:66:13	The handler behind the client cancels each request after its SendTimeout
+false	actions/runner/src/Sdk/WebApi/WebApi/VssHttpClientBase.cs:76:13	The handler behind the client cancels each request after its SendTimeout
+real	btcpayserver/btcpayserver/BTCPayServer/Hosting/BTCPayServerServices.cs:107:17	The deadline is off for each client of that name, and nothing here gives a request a limit
+real	duplicati/duplicati/Duplicati/CommandLine/ServerUtil/Connection.cs:263:22	No request of this client has a limit, so a server that hangs holds the command
+false	duplicati/duplicati/Duplicati/Library/AutoUpdater/UpdaterManager.cs:286:29	The function that gets the client also gets a token with a limit
+false	duplicati/duplicati/Duplicati/Library/AutoUpdater/UpdaterManager.cs:455:33	The function that gets the client also gets a token with a limit
+false	duplicati/duplicati/Duplicati/Library/Backend/AzureBlob/AzureBlobWrapper.cs:123:13	The Azure SDK puts its own network timeout on each try
+false	duplicati/duplicati/Duplicati/Library/Backend/Backblaze/B2.cs:255:9	Each request gets its limit from a helper in another class
+false	duplicati/duplicati/Duplicati/Library/Backend/Box/BoxBackend.cs:91:17	Each request gets its limit from a helper in another class
+false	duplicati/duplicati/Duplicati/Library/Backend/DrimeCloud/DrimeBackend.cs:1243:21	Each request gets its limit from a helper in another class
+false	duplicati/duplicati/Duplicati/Library/Backend/DrimeCloud/DrimeBackend.cs:265:23	Each request gets its limit from a helper in another class
+false	duplicati/duplicati/Duplicati/Library/Backend/DrimeCloud/DrimeBackend.cs:573:9	Each request gets its limit from a helper in another class
+false	duplicati/duplicati/Duplicati/Library/Backend/Duplicati/DuplicatiBackend.cs:272:19	Each request gets its limit from a helper in another class
+false	duplicati/duplicati/Duplicati/Library/Backend/Filejump/Filejump.cs:155:13	Each request gets its limit from a helper in another class
+false	duplicati/duplicati/Duplicati/Library/Backend/Filejump/Filejump.cs:169:24	Only the tests use this constructor, with a handler that answers by itself
+false	duplicati/duplicati/Duplicati/Library/Backend/Filejump/Filejump.cs:215:13	Each request gets its limit from a helper in another class
+real	duplicati/duplicati/Duplicati/Library/Backend/Filen/FilenBackend.cs:121:13	Most requests get a limit from a helper, and some pass only the caller's token
+real	duplicati/duplicati/Duplicati/Library/Backend/GoogleServices/AccessTokenHttpClient.cs:41:13	Most requests get a limit from a helper, and some pass only the caller's token
+real	duplicati/duplicati/Duplicati/Library/Backend/GoogleServices/ServiceAccountHttpClient.cs:38:13	Most requests get a limit from a helper, and some pass only the caller's token
+false	duplicati/duplicati/Duplicati/Library/Backend/Idrivee2/Idrivee2Backend.cs:64:13	Each request gets its limit from a helper in another class
+false	duplicati/duplicati/Duplicati/Library/Backend/Internxt/InternxtBackend.cs:84:9	Each request gets its limit from a helper in another class
+real	duplicati/duplicati/Duplicati/Library/Backend/Jottacloud/JottacloudAuthHelper.cs:51:13	Most requests get a limit from a helper, and some pass only the caller's token
+real	duplicati/duplicati/Duplicati/Library/Backend/OAuthHelper/OAuthHelperHttpClient.cs:76:9	Most requests get a limit from a helper, and some pass only the caller's token
+real	duplicati/duplicati/Duplicati/Library/Backend/OAuthHelper/OAuthHttpClient.cs:50:13	Most requests get a limit from a helper, and some pass only the caller's token
+real	duplicati/duplicati/Duplicati/Library/Backend/OpenStack/OpenStackStorage.cs:172:9	Most requests get a limit from a helper, and some pass only the caller's token
+false	duplicati/duplicati/Duplicati/Library/Backend/OpenStack/OpenStackStorage.cs:186:24	Only the tests use this constructor, with a handler that answers by itself
+false	duplicati/duplicati/Duplicati/Library/Backend/TahoeLAFS/TahoeBackend.cs:131:26	Only the tests use this constructor, with a handler that answers by itself
+false	duplicati/duplicati/Duplicati/Library/Backend/TahoeLAFS/TahoeBackend.cs:358:9	Each request gets its limit from a helper in another class
+false	duplicati/duplicati/Duplicati/Library/Backend/WEBDAV/WEBDAV.cs:247:31	Only the tests use this constructor, with a handler that answers by itself
+real	duplicati/duplicati/Duplicati/Library/Backend/WEBDAV/WEBDAV.cs:510:17	Most requests get a limit from a helper, and some pass only the caller's token
+false	duplicati/duplicati/Duplicati/Library/Backend/pCloud/pCloudBackend.cs:194:9	Each request gets its limit from a helper in another class
+false	duplicati/duplicati/Duplicati/Library/Backend/pCloud/pCloudBackend.cs:209:23	Only the tests use this constructor, with a handler that answers by itself
+false	duplicati/duplicati/Duplicati/UnitTest/GoogleDriveListTimeoutTests.cs:98:12	A handler of the test answers, and no request leaves the test
+false	duplicati/duplicati/Duplicati/UnitTest/InternxtBackendTests.cs:500:38	A handler of the test answers, and no request leaves the test
+false	duplicati/duplicati/Duplicati/UnitTest/McpBridgeTests.cs:171:22	A handler of the test answers, and no request leaves the test
+false	duplicati/duplicati/Duplicati/UnitTest/Office365TestSupport.cs:55:9	A handler of the test answers, and no request leaves the test
+false	duplicati/duplicati/proprietary/GoogleWorkspace/PerAttemptTimeoutHandler.cs:61:9	The handler behind the client ends each try by itself
+false	duplicati/duplicati/proprietary/Office365/APIHelper.cs:164:9	Each request gets its limit from a helper in another class
+false	restsharp/RestSharp/src/RestSharp/RestClient.cs:100:13	The client puts its own deadline on each request

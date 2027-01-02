@@ -1,0 +1,2 @@
+false	bitwarden/server/bitwarden_license/test/Services/Pam.Test/AccessConnector/Api/Authorization/ManageAccessConnectorRequirementTests.cs:101:19	The check of a substitute, or a test of the check itself
+false	bitwarden/server/bitwarden_license/test/Services/Pam.Test/Api/Authorization/ManageAccessRulesRequirementTests.cs:91:19	The check of a substitute, or a test of the check itself

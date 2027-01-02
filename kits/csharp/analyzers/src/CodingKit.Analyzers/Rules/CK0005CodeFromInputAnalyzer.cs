@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using CodingKit.Analyzers.Diagnostics;
 using CodingKit.Analyzers.Helpers;
 using Microsoft.CodeAnalysis;
@@ -53,14 +54,7 @@ public sealed class CK0005CodeFromInputAnalyzer : DiagnosticAnalyzer
                         continue;
                     }
 
-                    var sym = OperationHelpers.GetReferencedSymbol(inputArg);
-                    if (sym is not null && OperationHelpers.IsAllowlistedAtSink(block, sym, inv, localMap))
-                    {
-                        continue;
-                    }
-
-                    if (OperationHelpers.Unwrap(inputArg) is IInterpolatedStringOperation interp &&
-                        AllInterpolationsAllowlisted(block, interp, inv, localMap))
+                    if (IsAllowlisted(block, inputArg, inv, localMap))
                     {
                         continue;
                     }
@@ -115,25 +109,19 @@ public sealed class CK0005CodeFromInputAnalyzer : DiagnosticAnalyzer
         return OperationHelpers.GetArgument(inv.Arguments, null, 0);
     }
 
-    private static bool AllInterpolationsAllowlisted(
-        IOperation block,
-        IInterpolatedStringOperation interp,
-        IOperation sinkOp,
-        Dictionary<ILocalSymbol, List<IOperation>> localMap)
+    /// <summary>A checked name, or a text that is fixed but for checked names.</summary>
+    private static bool IsAllowlisted(IOperation block, IOperation value, IOperation sinkOp, Dictionary<ILocalSymbol, List<IOperation>> localMap)
     {
-        foreach (var part in interp.Parts)
-        {
-            if (part is IInterpolationOperation hole && !OperationHelpers.IsConstantOrLiteral(hole.Expression, localMap))
-            {
-                var sym = OperationHelpers.GetReferencedSymbol(hole.Expression);
-                if (sym is null || !OperationHelpers.IsAllowlistedAtSink(block, sym, sinkOp, localMap))
-                {
-                    return false;
-                }
-            }
-        }
+        bool IsSafe(IOperation part) =>
+            OperationHelpers.IsConstantOrLiteral(part, localMap) || IsAllowlisted(block, part, sinkOp, localMap);
 
-        return true;
+        return OperationHelpers.Unwrap(value) switch
+        {
+            IInterpolatedStringOperation text => text.Parts.OfType<IInterpolationOperation>().All(hole => IsSafe(hole.Expression)),
+            IBinaryOperation { OperatorKind: BinaryOperatorKind.Add } sum => IsSafe(sum.LeftOperand) && IsSafe(sum.RightOperand),
+            var single => OperationHelpers.GetReferencedSymbol(single) is { } symbol &&
+                          OperationHelpers.IsAllowlistedAtSink(block, symbol, sinkOp, localMap),
+        };
     }
 
     private static bool IsDynamicCodeSink(IMethodSymbol method, KnownTypes known)

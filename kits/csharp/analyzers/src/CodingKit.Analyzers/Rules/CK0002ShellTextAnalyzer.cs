@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using CodingKit.Analyzers.Diagnostics;
 using CodingKit.Analyzers.Helpers;
 using Microsoft.CodeAnalysis;
@@ -80,7 +81,14 @@ public sealed class CK0002ShellTextAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        if (OperationHelpers.IsDynamicStringExpression(block, argsOp, inv, localMap))
+        // `new[] { "-c", "ls | wc -l" }` is as fixed as its parts.
+        var parts = OperationHelpers.Unwrap(argsOp) switch
+        {
+            IArrayCreationOperation { Initializer: { } list } => list.ElementValues,
+            ICollectionExpressionOperation list => list.Elements,
+            _ => [argsOp],
+        };
+        if (parts.Any(part => OperationHelpers.IsDynamicStringExpression(block, part, inv, localMap)))
         {
             context.ReportDiagnostic(Diagnostic.Create(
                 DiagnosticDescriptors.CK0002ShellText,

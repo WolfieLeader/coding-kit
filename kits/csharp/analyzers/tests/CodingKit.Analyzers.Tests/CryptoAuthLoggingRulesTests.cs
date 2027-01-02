@@ -415,7 +415,7 @@ public sealed class CryptoAuthLoggingRulesTests
     // --- CK0017 outbound-deadline ---
 
     [Fact]
-    public async Task CK0017_Bad_DefaultOrInfiniteHttpClient_Reports()
+    public async Task CK0017_Bad_SwitchedOffDeadline_Reports()
     {
         const string source = """
             using System;
@@ -423,7 +423,6 @@ public sealed class CryptoAuthLoggingRulesTests
             using System.Threading;
             public class Clients
             {
-                public HttpClient Bare() => new HttpClient();
                 public HttpClient InfiniteInit() => new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
                 public void SetZero(HttpClient client) { client.Timeout = TimeSpan.Zero; }
             }
@@ -431,9 +430,8 @@ public sealed class CryptoAuthLoggingRulesTests
 
         await AnalyzerTestHelper.VerifyAsync<CK0017OutboundDeadlineAnalyzer>(
             source,
-            AnalyzerTestHelper.Warning("CK0017").WithSpan(6, 33, 6, 49).WithArguments("HttpClient"),
-            AnalyzerTestHelper.Warning("CK0017").WithSpan(7, 41, 7, 94).WithArguments("HttpClient"),
-            AnalyzerTestHelper.Warning("CK0017").WithSpan(8, 46, 8, 76).WithArguments("HttpClient.Timeout"));
+            AnalyzerTestHelper.Warning("CK0017").WithSpan(6, 41, 6, 94).WithArguments("HttpClient"),
+            AnalyzerTestHelper.Warning("CK0017").WithSpan(7, 46, 7, 76).WithArguments("HttpClient.Timeout"));
     }
 
     [Fact]

@@ -1,0 +1,44 @@
+false	actions/runner/src/Test/L0/RunnerWebProxyL0.cs:381:52	Asks which proxy an address gets, and sends nothing
+false	actions/runner/src/Test/L0/RunnerWebProxyL0.cs:382:52	Asks which proxy an address gets, and sends nothing
+false	actions/runner/src/Test/L0/RunnerWebProxyL0.cs:406:94	Asks which proxy an address gets, and sends nothing
+false	actions/runner/src/Test/L0/RunnerWebProxyL0.cs:407:94	Asks which proxy an address gets, and sends nothing
+false	actions/runner/src/Test/L0/RunnerWebProxyL0.cs:536:52	Asks which proxy an address gets, and sends nothing
+false	actions/runner/src/Test/L0/RunnerWebProxyL0.cs:539:52	Asks which proxy an address gets, and sends nothing
+false	actions/runner/src/Test/L0/RunnerWebProxyL0.cs:542:94	Asks which proxy an address gets, and sends nothing
+false	actions/runner/src/Test/L0/RunnerWebProxyL0.cs:543:94	Asks which proxy an address gets, and sends nothing
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:111:46	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:129:35	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:161:53	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:165:35	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:173:53	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:176:46	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:191:35	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:200:46	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:204:46	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:209:46	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:221:46	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:225:46	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:229:35	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:240:46	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:254:46	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:269:53	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:272:63	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:287:53	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:290:63	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:303:53	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:306:63	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:320:53	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:323:63	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:336:53	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:339:46	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:363:53	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:366:46	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:381:46	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:390:46	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:405:46	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:409:46	A fake handler answers, and no request leaves the test
+false	bitwarden/server/test/Libraries/SsrfProtection.Test/SsrfProtectionHandlerTests.cs:414:63	A fake handler answers, and no request leaves the test
+false	btcpayserver/btcpayserver/BTCPayServer.Tests/FastTests.cs:1918:40	A made-up address that the test takes apart, and nobody calls it
+false	btcpayserver/btcpayserver/BTCPayServer.Tests/FastTests.cs:1919:42	A made-up address that the test takes apart, and nobody calls it
+false	duplicati/duplicati/Duplicati/UnitTest/HttpProxySettingsTests.cs:183:49	A test of settings or of a parsed address: nothing is sent
+false	duplicati/duplicati/Duplicati/UnitTest/HttpProxySettingsTests.cs:214:53	A test of settings or of a parsed address: nothing is sent

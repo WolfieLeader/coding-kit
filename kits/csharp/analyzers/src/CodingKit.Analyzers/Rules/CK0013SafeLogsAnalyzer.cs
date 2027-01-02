@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Text.RegularExpressions;
 using CodingKit.Analyzers.Diagnostics;
 using CodingKit.Analyzers.Helpers;
@@ -43,6 +44,7 @@ public sealed class CK0013SafeLogsAnalyzer : DiagnosticAnalyzer
         {
             // Single O(N) pass to classify sensitive locals (headers / body / env) once per block.
             var sensitiveLocals = CollectSensitiveLocals(block, known);
+            var localMap = OperationHelpers.BuildLocalAssignmentMap(block);
 
             foreach (var op in block.DescendantsAndSelf())
             {
@@ -51,7 +53,7 @@ public sealed class CK0013SafeLogsAnalyzer : DiagnosticAnalyzer
                     continue;
                 }
 
-                CheckLogInvocation(context, inv, known, sensitiveLocals, secretTypeCache);
+                CheckLogInvocation(context, inv, known, sensitiveLocals, localMap, secretTypeCache);
             }
         }
     }
@@ -108,6 +110,7 @@ public sealed class CK0013SafeLogsAnalyzer : DiagnosticAnalyzer
         IInvocationOperation inv,
         KnownTypes known,
         Dictionary<ILocalSymbol, string> sensitiveLocals,
+        Dictionary<ILocalSymbol, List<IOperation>> localMap,
         ConcurrentDictionary<INamedTypeSymbol, bool> secretTypeCache)
     {
         var templatePlaceholders = ExtractTemplatePlaceholders(inv);
@@ -118,12 +121,12 @@ public sealed class CK0013SafeLogsAnalyzer : DiagnosticAnalyzer
             var argOp = OperationHelpers.Unwrap(valueArgs[i]);
             var placeholder = i < templatePlaceholders.Count ? templatePlaceholders[i] : null;
 
-            if (IsSafeRedactedOrMetadataValue(argOp))
+            if (IsSafeRedactedOrMetadataValue(argOp) || HttpHelpers.IsBool(argOp.Type))
             {
                 continue;
             }
 
-            var badReason = InspectLoggedValue(argOp, placeholder, known, sensitiveLocals, secretTypeCache);
+            var badReason = InspectLoggedValue(argOp, placeholder, known, sensitiveLocals, localMap, secretTypeCache);
             if (badReason is not null)
             {
                 context.ReportDiagnostic(Diagnostic.Create(
@@ -230,11 +233,17 @@ public sealed class CK0013SafeLogsAnalyzer : DiagnosticAnalyzer
         string? placeholder,
         KnownTypes known,
         Dictionary<ILocalSymbol, string> sensitiveLocals,
+        Dictionary<ILocalSymbol, List<IOperation>> localMap,
         ConcurrentDictionary<INamedTypeSymbol, bool> secretTypeCache)
     {
         if (IsRawHeaders(op, known))
         {
             return "Request.Headers";
+        }
+
+        if (known.RequestCookies.Matches(op.Type))
+        {
+            return "Request.Cookies";
         }
 
         if (IsFullUrlOrQuery(op, known))
@@ -252,28 +261,86 @@ public sealed class CK0013SafeLogsAnalyzer : DiagnosticAnalyzer
             return headerName;
         }
 
+        if (GetSecretKey(op, known) is { } secretKey)
+        {
+            return secretKey;
+        }
+
         if (placeholder is not null && SensitiveNames.IsSecret(placeholder))
         {
             return placeholder;
         }
 
         var symName = OperationHelpers.GetSymbolName(op);
-        if (symName is not null && !IsNumericCountType(op.Type) && SensitiveNames.IsSecret(symName))
+        if (symName is not null && !IsNumericCountType(op.Type) && (SensitiveNames.IsSecret(symName) || (!HttpHelpers.HoldsNoText(op.Type, known) && NamesSecret(symName))))
         {
             return symName;
         }
 
-        if (op.Type is INamedTypeSymbol named && secretTypeCache.GetOrAdd(named, type => HasUnredactedSecretProperty(type, known)))
+        foreach (var type in LoggedTypes(op.Type, known))
         {
-            return named.Name;
+            if (secretTypeCache.GetOrAdd(type, type => HasUnredactedSecretProperty(type, known)))
+            {
+                return type.Name;
+            }
         }
 
-        if (op is ILocalReferenceOperation local && sensitiveLocals.TryGetValue(local.Local, out var localReason))
+        if (op is not ILocalReferenceOperation local)
+        {
+            return null;
+        }
+
+        if (sensitiveLocals.TryGetValue(local.Local, out var localReason))
         {
             return localReason;
         }
 
-        return null;
+        // `var text = password;` is the password still, until something else goes into `text`.
+        return local.Type?.SpecialType != SpecialType.System_String
+            ? null
+            : OperationHelpers.ReachingAssignments(localMap, local.Local, local)
+                .Select(static value => OperationHelpers.GetSymbolName(value))
+                .FirstOrDefault(static name => name is not null && NamesSecret(name));
+    }
+
+    /// <summary>A secret, a one-time code, the hash of a password, or a key as PEM text.</summary>
+    private static bool NamesSecret(string name) =>
+        SensitiveNames.IsSecretOrPasscode(name) ||
+        (name.EndsWith("Pem", StringComparison.Ordinal) && SensitiveNames.IsSecret(name.Substring(0, name.Length - 3)));
+
+    /// <summary>The logger writes each element of a list, and each value of a dictionary, so their type counts too.</summary>
+    private static IEnumerable<INamedTypeSymbol> LoggedTypes(ITypeSymbol? type, KnownTypes known)
+    {
+        IEnumerable<INamedTypeSymbol> lists = type?.AllInterfaces ?? [];
+        if (type is INamedTypeSymbol named)
+        {
+            yield return named;
+            lists = lists.Prepend(named);
+        }
+
+        foreach (var list in lists)
+        {
+            if (list.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T && list.TypeArguments[0] is INamedTypeSymbol element)
+            {
+                yield return known.KeyValuePair.IsExactly(element) && element.TypeArguments[1] is INamedTypeSymbol value ? value : element;
+            }
+        }
+    }
+
+    /// <summary>The key of <c>r.Cookies["session"]</c> or of <c>fields["token"]</c> in a dictionary.</summary>
+    private static string? GetSecretKey(IOperation op, KnownTypes known)
+    {
+        if (op is not IPropertyReferenceOperation { Arguments.Length: 1, Instance: { } owner } read ||
+            HttpHelpers.HoldsNoText(op.Type, known) ||
+            OperationHelpers.GetConstantString(read.Arguments[0].Value) is not { } key)
+        {
+            return null;
+        }
+
+        return (known.Dictionary.Matches(owner.Type) && SensitiveNames.IsSecret(key)) ||
+               (known.RequestCookies.Matches(owner.Type) && SensitiveNames.IsSessionCookieName(key))
+            ? key
+            : null;
     }
 
     private static bool IsNumericCountType(ITypeSymbol? type) =>
@@ -357,6 +424,7 @@ public sealed class CK0013SafeLogsAnalyzer : DiagnosticAnalyzer
             if (member is IPropertySymbol prop &&
                 prop.DeclaredAccessibility == Accessibility.Public &&
                 !prop.IsStatic &&
+                !HttpHelpers.IsBool(prop.Type) &&
                 (SensitiveNames.IsPassword(prop.Name) || SensitiveNames.IsPasswordHash(prop.Name)) &&
                 !known.RedactionAttribute.MatchesAnyAttribute(prop) &&
                 !HasOwnRedactionAttribute(prop))

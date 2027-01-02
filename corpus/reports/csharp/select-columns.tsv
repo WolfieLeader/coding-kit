@@ -1,0 +1,5 @@
+false	btcpayserver/btcpayserver/BTCPayServer.Data/Data/EmailRuleData.cs:85:11	EF Core needs each column of the entity
+false	btcpayserver/btcpayserver/BTCPayServer.Data/Data/EmailRuleData.cs:91:11	EF Core needs each column of the entity
+false	btcpayserver/btcpayserver/BTCPayServer/Plugins/Monetization/MonetizationHostedService.cs:348:30	Each part above names its columns, and the star joins them
+real	btcpayserver/btcpayserver/BTCPayServer/Services/Invoices/InvoiceRepository.cs:313:27	The query reads each column of the log into a class
+false	duplicati/duplicati/Duplicati/WebserverCore/Endpoints/V1/LogData.cs:94:9	Dumps each column of a log table for the page that shows it
