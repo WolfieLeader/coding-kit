@@ -97,7 +97,7 @@ open_rls_policy="this policy opens every row to every role, for more than readin
 locks_whole_table="every write to the table waits until the migration commits, and in ACCESS EXCLUSIVE mode, the default, every read too: let each statement take the lock it needs, add the CHECK of a new column by itself, as NOT VALID, and make an UNLOGGED table, or one with an EXCLUDE, as a new one"
 validate_under_lock="VALIDATE CONSTRAINT scans its table, and until the scan ends every write to the locked table waits, and after most ALTER TABLEs every read too: put it in a migration before the lock, or after it in a later deploy with Drizzle, whose migrator runs all that a deploy brings in one transaction, or in a file of its own with goose"
 unread_sql="these checks cannot see what this runs or shows: write a DO block's statements out in PL/pgSQL, with no EXECUTE and no E'' or U&'' string, a trigger instead of a rule, and a view with security_invoker = true or a table instead of a materialized view"
-sqlite_drop_table="DROP TABLE deletes the table's rows for good: take it out, or list it as a reviewed exception once nothing reads the table. A rebuild passes, in one migration and this order: CREATE TABLE new, INSERT INTO new SELECT from old, DROP TABLE old, ALTER TABLE new RENAME TO old"
+sqlite_drop_table="DROP TABLE deletes the table's rows for good: take it out, or list it as a reviewed exception once nothing reads the table. A rebuild passes, in one migration and this order: CREATE TABLE new, INSERT INTO new SELECT from old, DROP TABLE old, ALTER TABLE new RENAME TO old. It fails with PRAGMA defer_foreign_keys = ON, or with PRAGMA foreign_keys = OFF inside a transaction, which don't stop ON DELETE CASCADE or SET NULL: turn foreign_keys off before BEGIN, or on D1 rebuild every table that refers to it and those that refer to them, dropping the outermost first"
 sqlite_drop_column="DROP COLUMN deletes the column's values for good, and fails the code that still reads it: take it out, or list it as a reviewed exception once nothing does"
 
 while [ "$#" -gt 0 ]; do
@@ -1327,7 +1327,7 @@ sqlite_statements() {
 			if (trigger && !ends) closed = 1
 			else statement()
 		}
-		function statement(verb, name, to, source, some, k, is_temp, schema_prefix, pval) {
+		function statement(verb, name, to, source, some, k, is_temp, schema_prefix, pval, off) {
 			flush_pending(0)
 			verb = 1
 			if (word[1] == "WITH") while (verb < count && (word[verb] !~ /^(DELETE|UPDATE|INSERT|REPLACE|SELECT|VALUES)$/ || word[verb + 1] == "AS")) verb++
@@ -1344,18 +1344,20 @@ sqlite_statements() {
 				name = tolower(value[word[2] == "SAVEPOINT" && count > 2 ? 3 : 2])
 				for (k = savepoints; k > 0 && savepoint[k] != name; k--) continue
 				if (k) savepoints = k - 1
-				if (!savepoints && savepoint_tx) in_tx = fk_off_in_tx = savepoint_tx = 0
+				if (!savepoints && savepoint_tx) in_tx = fk_off_in_tx = defer_fk = savepoint_tx = 0
 			} else if (word[1] ~ /^(COMMIT|END)$/ || (word[1] == "ROLLBACK" && word[2] != "TO" && word[3] != "TO")) {
-				in_tx = fk_off_in_tx = savepoint_tx = savepoints = 0
+				in_tx = fk_off_in_tx = defer_fk = savepoint_tx = savepoints = 0
 			} else if (word[1] == "PRAGMA") {
-				if (tolower(value[2]) == "foreign_keys") {
-					pval = value[3] == "=" ? tolower(value[4]) : pragma_arg
-				} else if (value[3] == "." && tolower(value[4]) == "foreign_keys") {
-					pval = value[5] == "=" ? tolower(value[6]) : pragma_arg
-				} else {
-					pval = ""
+				if (value[3] == ".") i = 4
+				name = tolower(value[i])
+				pval = value[i + 1] == "=" ? tolower(value[i + 2]) : pragma_arg
+				off = pval !~ /^(on|yes|true|0*[1-9][0-9]*)$/
+				if (pval != "") {
+					# Inside a transaction foreign_keys does nothing. defer_foreign_keys lasts until it ends.
+					if (name == "defer_foreign_keys") defer_fk = !off
+					else if (name == "foreign_keys" && !in_tx) fk_off_outside_tx = off
+					else if (name == "foreign_keys" && off) fk_off_in_tx = 1
 				}
-				if (in_tx && pval ~ /^(off|0|false|no)$/) fk_off_in_tx = 1
 			} else if (word[1] == "CREATE") {
 				is_temp = 0
 				while (word[i] ~ /^(TEMP|TEMPORARY|VIRTUAL)$/) {
@@ -1382,7 +1384,8 @@ sqlite_statements() {
 				if (!(name in made) || !fresh[made[name]]) {
 					report("sqlite-drop-table", m_table)
 					dropped[findings] = name
-					if (!fk_off_in_tx) {
+					# A deferred check stops no ON DELETE CASCADE or SET NULL: the DROP still changes rows that refer to the table.
+					if (fk_off_outside_tx || !(fk_off_in_tx || defer_fk)) {
 						for (k = 1; k <= tables; k++) if ((k, name) in copied) copy[findings, k] = 1
 					}
 				}

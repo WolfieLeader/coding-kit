@@ -142,12 +142,15 @@ sh scripts/check-migrations.sh --sqlite d1/migrations
 
 | Check | Fails on |
 | --- | --- |
-| [`sqlite-drop-table`](RULES.md#sqlite-drop-table) | a `DROP TABLE`, other than of a table that the same migration made |
+| [`sqlite-drop-table`](RULES.md#sqlite-drop-table) | a `DROP TABLE`, other than of a table that the same migration made, and a rebuild that relies on `PRAGMA defer_foreign_keys = ON` |
 | [`sqlite-drop-column`](RULES.md#sqlite-drop-column) | `ALTER TABLE ... DROP COLUMN`, also without the word `COLUMN` |
 | [`all-rows`](RULES.md#all-rows) | a `DELETE` or an `UPDATE` with no `WHERE` of its own. Write `WHERE true` when every row is meant |
 
 - **A table rebuild passes,** the one that SQLite's docs give and that `drizzle-kit` writes, in one migration and in this order: `CREATE TABLE new`, `INSERT INTO new SELECT ... FROM old`, `DROP TABLE old`, `ALTER TABLE new RENAME TO old`. It doesn't compare the columns, or read a `WHERE` in the copy, so a rebuild that leaves something behind passes too.
-- ⚠️ **A rebuild can empty the tables that refer to the old one.** With foreign keys on, `DROP TABLE` first deletes every row, and `ON DELETE CASCADE` [deletes theirs too](https://sqlite.org/foreignkeys.html#fk_schemacommands). `PRAGMA foreign_keys=OFF` does [nothing inside a transaction](https://sqlite.org/pragma.html#pragma_foreign_keys), so run it before the `BEGIN`. The check can't see how your migrator runs the file.
+- ⚠️ **A rebuild can empty the tables that refer to the old one.** With foreign keys on, `DROP TABLE` first deletes every row, and `ON DELETE CASCADE` [deletes theirs too](https://sqlite.org/foreignkeys.html#fk_schemacommands). `PRAGMA foreign_keys=OFF` does [nothing inside a transaction](https://sqlite.org/pragma.html#pragma_foreign_keys), so on SQLite run it before the `BEGIN`, check that `PRAGMA foreign_keys` then returns `0`, and turn it on again in a `finally`. The check can't see how your migrator runs the file.
+- ⚠️ **`PRAGMA defer_foreign_keys = ON` doesn't prevent that.** It [delays the check](https://sqlite.org/pragma.html#pragma_defer_foreign_keys) of a foreign key, not its `ON DELETE CASCADE` or `ON DELETE SET NULL` action. Cascading child rows are gone (or their foreign keys set to `NULL`), and `PRAGMA foreign_key_check` returns no rows, because nothing is left that refers to a missing parent. A rebuild that relies on it fails `sqlite-drop-table`.
+- **On D1, foreign keys [stay on](https://developers.cloudflare.com/d1/sql-api/foreign-keys/),** and `PRAGMA foreign_keys=OFF` does nothing, though the check passes it. This includes a rebuild with both pragmas, as Prisma writes it. Prefer `ALTER TABLE ... ADD COLUMN`. When a rebuild is the only way, [rebuild the tables that refer to it, and those that refer to them, dropping the outermost first](RULES.md#sqlite-drop-table), and fail the migration when a table's row count or non-null reference count changes.
+- ⚠️ **D1's `batch()` rolls back on an error alone.** It runs [in one transaction](https://developers.cloudflare.com/d1/worker-api/d1-database/#batch), and an `UPDATE ... WHERE credits > 0` that matches no row is no error: the statements after it still run and commit. Let the database refuse instead, with a `CHECK` constraint or a `BEFORE INSERT` trigger that calls `RAISE(ABORT, ...)`.
 - **What isn't run by the migration passes:** a `-- +goose Down` section, the body of a trigger, and what a string, a comment or a quoted name says.
 - **When you mean it,** list the statement as a [reviewed exception](#reviewed-exceptions).
 - With `SKIP_HISTORY_CHECK=1` it can't tell which migrations are merged, and reads them all.
@@ -240,6 +243,11 @@ Drizzle 1.0.0-rc.6 has no helper for three of them:
 | `uuidv7()` | `uuid("id").primaryKey().default(sql\`uuidv7()\`)` |
 | A virtual column | `.generatedAlwaysAs(sql\`price * 100\`)` in the schema, then change `STORED` to `VIRTUAL` in the generated `migration.sql` |
 | `RETURNING old/new` | ``db.execute(sql`UPDATE orders SET status = ${status} WHERE id = ${id} RETURNING old.status, new.status`)`` |
+
+## PostgreSQL races that no check sees
+
+- **Lock first, and check in the next statement.** Under `READ COMMITTED`, a statement sees [what was committed before it began](https://www.postgresql.org/docs/18/transaction-iso.html#XACT-READ-COMMITTED). One that takes a row lock or `pg_advisory_xact_lock(...)` and checks another table too reads that table as it was before the wait. Take the lock, then check in a statement of its own. Every writer must take the same lock, and under `REPEATABLE READ` the second statement reads the old snapshot too.
+- **Backfill with `IS DISTINCT FROM`, not `IS NULL`.** To replace a column while old code runs: add the new column, write both, wait until no old writer is left, run `UPDATE ... WHERE new_col IS DISTINCT FROM old_col`, move the readers, stop writing the old column, and drop it a release later. `IS NULL` misses a row that new code filled and old code then changed.
 
 ## Query rules (`sqlc vet`)
 

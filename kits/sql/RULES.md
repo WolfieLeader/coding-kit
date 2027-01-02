@@ -550,6 +550,16 @@ DROP TABLE orders;
 ALTER TABLE new_orders RENAME TO orders;
 ```
 
+❌ Each row that refers to this table with `ON DELETE CASCADE` goes too, and `ON DELETE SET NULL` clears its reference. [`defer_foreign_keys`](https://sqlite.org/pragma.html#pragma_defer_foreign_keys) delays the check of a foreign key, not what it does, and `PRAGMA foreign_key_check` then finds nothing wrong:
+
+```sql
+PRAGMA defer_foreign_keys = ON;
+CREATE TABLE new_orders (id INTEGER PRIMARY KEY, total INTEGER NOT NULL);
+INSERT INTO new_orders (id, total) SELECT id, total FROM orders;
+DROP TABLE orders;
+ALTER TABLE new_orders RENAME TO orders;
+```
+
 ✅ Copy the rows before the old table goes, all in one migration:
 
 ```sql
@@ -557,6 +567,32 @@ CREATE TABLE new_orders (id INTEGER PRIMARY KEY, total INTEGER NOT NULL);
 INSERT INTO new_orders (id, total) SELECT id, total FROM orders;
 DROP TABLE orders;
 ALTER TABLE new_orders RENAME TO orders;
+```
+
+✅ On SQLite, when other tables refer to it, turn foreign keys off before the transaction. Inside one, the `PRAGMA` does [nothing](https://sqlite.org/pragma.html#pragma_foreign_keys):
+
+```sql
+PRAGMA foreign_keys = OFF;
+BEGIN;
+CREATE TABLE new_orders (id INTEGER PRIMARY KEY, total INTEGER NOT NULL);
+INSERT INTO new_orders (id, total) SELECT id, total FROM orders;
+DROP TABLE orders;
+ALTER TABLE new_orders RENAME TO orders;
+COMMIT;
+PRAGMA foreign_keys = ON;
+```
+
+✅ On D1, where they stay on, rebuild the tables that refer to it — and the tables that refer to those, and so on — in the same migration, dropping the outermost first (two tables that refer to each other need `PRAGMA defer_foreign_keys = ON` on D1 and belong in the [reviewed exceptions](README.md#reviewed-exceptions)):
+
+```sql
+CREATE TABLE new_orders (id INTEGER PRIMARY KEY, total INTEGER NOT NULL);
+INSERT INTO new_orders (id, total) SELECT id, total FROM orders;
+CREATE TABLE new_items (id INTEGER PRIMARY KEY, order_id INTEGER REFERENCES new_orders (id) ON DELETE CASCADE);
+INSERT INTO new_items (id, order_id) SELECT id, order_id FROM items;
+DROP TABLE items;
+DROP TABLE orders;
+ALTER TABLE new_orders RENAME TO orders;
+ALTER TABLE new_items RENAME TO items;
 ```
 
 ## sqlite-drop-column
