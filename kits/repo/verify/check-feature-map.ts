@@ -139,7 +139,7 @@ function valuesOf(constants: ReadonlySet<string>, files: ReadonlyMap<string, str
  * they start, with code or nothing behind it: a text in a test can have such a line too.
  */
 const RUST_TESTS_RE =
-  /^([ \t]*)#\[cfg\(test\)\]\s+(?:#\[.*\]\s+)*(?:pub(?:\(\w+\))?\s+)?mod\s+\w+\s*\{(?:[ \t]*\}|[\s\S]*?\n\1\}(?=\s*(?:[\w#/}]|(?![\s\S]))))/gm;
+  /^([ \t]*)#\[cfg\(test\)\]\s+(?:#\[[^\]\n]*\]\s+)*(?:pub(?:\(\w+\))?\s+)?mod\s+\w+\s*\{(?:[ \t]*\}|[\s\S]*?\n\1\}(?=\s*(?:[\w#/}]|(?![\s\S]))))/gm;
 
 /** Empties the tests in a Rust file, and each line that is a comment, so that the numbers stay right. */
 function ownCode(file: string, text: string): string {
