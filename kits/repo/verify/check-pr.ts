@@ -113,9 +113,13 @@ interface Release {
   readonly numstat: string;
 }
 
-const MIGRATION_RE = /(?:^|\/)(?:migrations?|drizzle)\/|\.sql$/i;
-const INFRA_RE =
-  /\.(?:tf|tofu|tfvars)$|(?:^|\/)(?:infra|terraform|helm|charts|k8s|kubernetes)\/|(?:^|\/)(?:Dockerfile(?:\.[\w-]+)?|[\w-]+\.Dockerfile|(?:docker-)?compose(?:\.[\w-]+)?\.ya?ml|wrangler\.(?:toml|jsonc?))$|^\.github\/workflows\//;
+const MIGRATION_PATTERNS: readonly RegExp[] = [/(?:^|\/)(?:migrations?|drizzle)\//i, /\.sql$/i];
+const INFRA_PATTERNS: readonly RegExp[] = [
+  /\.(?:tf|tofu|tfvars)$/,
+  /(?:^|\/)(?:infra|terraform|helm|charts|k8s|kubernetes)\//,
+  /(?:^|\/)(?:Dockerfile(?:\.[\w-]+)?|[\w-]+\.Dockerfile|(?:docker-)?compose(?:\.[\w-]+)?\.ya?ml|wrangler\.(?:toml|jsonc?))$/,
+  /^\.github\/workflows\//,
+];
 
 /** The first draft of a release's description: what git knows, and a box for each question that a person answers. */
 export function releaseBrief({ range, commits, bodies, numstat }: Release): string {
@@ -123,9 +127,9 @@ export function releaseBrief({ range, commits, bodies, numstat }: Release): stri
   const breaking = new Set([...commits.map(({ message }) => message), ...bodies].flatMap(breakingLines));
   const list = (items: readonly string[], none: string): string =>
     items.length === 0 ? `${none}\n` : items.map((item) => `- ${item}`).join("\n");
-  const paths = (re: RegExp, what: string): string =>
+  const paths = (patterns: readonly RegExp[], what: string): string =>
     list(
-      files.filter(({ path }) => re.test(path)).map(({ path }) => `\`${path}\``),
+      files.filter(({ path }) => patterns.some((re) => re.test(path))).map(({ path }) => `\`${path}\``),
       `No changed file looks like ${what}.`,
     );
   const own = commits.filter(({ isMerge }) => !isMerge);
@@ -146,12 +150,12 @@ ${String(appLines(numstat))} app lines in ${count}.
 
 ## Migrations
 
-${paths(MIGRATION_RE, "a migration")}
+${paths(MIGRATION_PATTERNS, "a migration")}
 - [ ] Each one is safe while the last release still runs, and after a rollback.
 
 ## Infra
 
-${paths(INFRA_RE, "infrastructure")}
+${paths(INFRA_PATTERNS, "infrastructure")}
 - [ ] What has to change before the deploy: settings, secrets, queues, DNS.
 
 ## Security
