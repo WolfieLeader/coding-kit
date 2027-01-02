@@ -79,6 +79,21 @@ export default defineCodingKitConfig({
 });
 ```
 
+An `override()` or an ignore is permanent unless you give it an end. With `expires`, `defineCodingKitConfig()` throws from the day after that date, and names the files, the rules, the issue and what it waited for. `expires` needs `issue` and `deleteWhen` beside it:
+
+```typescript
+override({
+  files: ["src/legacy-client.ts"],
+  rules: { "typescript/no-explicit-any": "off" },
+  reason: "The v1 client has no types.",
+  expires: "2027-01-20", // the last day it holds, in UTC, at most 30 days ahead
+  issue: "#42", // or owner/repo#42, or an https:// link
+  deleteWhen: "Remove once the v1 client is gone",
+});
+```
+
+A disable comment ends the same way: `-- expires: 2027-01-20 (#42) remove once the v1 client is gone` ([`disable-needs-reason`](docs/rules/disable-needs-reason.md)).
+
 For a monorepo with one root config (`oxlint --disable-nested-config`), list each package by folder:
 
 ```typescript
@@ -175,6 +190,8 @@ import { defineConfig } from "vite-plus";
 
 export default defineConfig(defineVitePlusCodingKit({ lint: { runtime: ["node"], style: "plain" } }));
 ```
+
+`vp build` reads that file too, so an exception that is past its `expires` doesn't throw there, and an old release still builds. `defineVitePlusCodingKit()` leaves the exception out instead: `vp check` reports what it hid, and `checkEffectiveConfig()` names the exception. `defineCodingKitConfig()` throws in every file, so keep it out of `vite.config.ts`.
 
 ## Stack 🧩
 
@@ -534,6 +551,7 @@ import type {
   RuleDecision,
   RuleModule,
   StylelintConfigOptions,
+  TemporaryException,
 } from "coding-kit";
 ```
 

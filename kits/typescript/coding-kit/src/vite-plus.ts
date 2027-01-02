@@ -1,6 +1,6 @@
 import { oxfmtConfig } from "./oxfmt/index.ts";
 import type { OxfmtConfigOptions } from "./oxfmt/index.ts";
-import { defineCodingKitConfig } from "./oxlint/index.ts";
+import { buildCodingKitConfig } from "./oxlint/index.ts";
 import type { CodingKitConfigOptions } from "./oxlint/index.ts";
 
 export { boundaries, coreOnlyImports, domainPurity } from "./oxlint/boundaries.ts";
@@ -20,7 +20,7 @@ export interface VitePlusCodingKitOptions {
 }
 
 export interface VitePlusCodingKitConfig {
-  readonly lint: ReturnType<typeof defineCodingKitConfig>;
+  readonly lint: ReturnType<typeof buildCodingKitConfig>;
   readonly fmt: ReturnType<typeof oxfmtConfig>;
 }
 
@@ -28,10 +28,13 @@ export interface VitePlusCodingKitConfig {
  * Builds `{ lint, fmt }` blocks ready to spread into a Vite+ `vite.config.ts`
  * (`defineConfig({ ...defineVitePlusCodingKit({ lint: { ... } }) })`) with zero
  * runtime dependency on `vite-plus`.
+ *
+ * `vp build` reads the same file, so a temporary exception that is past its date doesn't throw here: an old release still
+ * builds. The exception is left out instead, and `vp check` reports what it hid.
  */
 export function defineVitePlusCodingKit(options: VitePlusCodingKitOptions): VitePlusCodingKitConfig {
   return {
-    lint: defineCodingKitConfig({ ...options.lint, typeCheck: options.lint.typeCheck ?? true }),
+    lint: buildCodingKitConfig({ ...options.lint, typeCheck: options.lint.typeCheck ?? true }, "leave out"),
     fmt: oxfmtConfig(options.fmt),
   };
 }
