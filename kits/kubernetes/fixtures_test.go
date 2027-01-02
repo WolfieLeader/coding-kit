@@ -509,6 +509,58 @@ func TestMovingCharts(t *testing.T) {
 	}
 }
 
+// TestProbePorts holds that the name a probe asks is one of its own container's ports. A number can be a port that the
+// container doesn't list.
+func TestProbePorts(t *testing.T) {
+	t.Parallel()
+
+	const (
+		lists  = "ports: [{name: http, containerPort: 8080}], "
+		beside = "}, {name: proxy, ports: [{name: admin, containerPort: 9901}]"
+	)
+
+	dir := project(t, "clean")
+
+	var pods, want []string
+
+	for name, tc := range map[string]struct{ container, want string }{
+		"misspelt":    {lists + "livenessProbe: {httpGet: {port: htpp}}", `livenessProbe asks port "htpp"`},
+		"none-listed": {"readinessProbe: {tcpSocket: {port: http}}", `readinessProbe asks port "http"`},
+		"of-another":  {lists + "startupProbe: {httpGet: {port: admin}}" + beside, `startupProbe asks port "admin"`},
+
+		"ok-name":        {lists + "startupProbe: {httpGet: {port: http}}", ""},
+		"ok-number":      {lists + "livenessProbe: {httpGet: {port: 10254}}", ""},
+		"ok-none-listed": {"livenessProbe: {tcpSocket: {port: 9090}}", ""},
+		"ok-grpc":        {lists + "livenessProbe: {grpc: {port: 9090}}", ""},
+		"ok-command":     {lists + "livenessProbe: {exec: {command: [/health]}}", ""},
+	} {
+		pods = append(pods, "apiVersion: v1\nkind: Pod\nmetadata: {name: "+name+"}\nspec: {containers: [{name: app, "+tc.container+"}]}\n")
+
+		if tc.want != "" {
+			want = append(want, name+": "+tc.want)
+		}
+	}
+
+	ruledocs.Example{Files: map[string]string{"manifests/probes.yaml": strings.Join(pods, "---\n")}}.Write(t, filepath.Join(dir, "deploy"))
+
+	var got []string
+
+	for _, line := range goTest(t, dir) {
+		if m := probeFinding.FindStringSubmatch(line); m != nil {
+			got = append(got, m[1]+": "+m[2])
+		}
+	}
+
+	slices.Sort(want)
+	slices.Sort(got)
+
+	if !slices.Equal(got, want) {
+		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+var probeFinding = regexp.MustCompile(`Pod/(\S+): probe-port: the (\w+ asks port "\w+")`)
+
 // TestValuesFilesAreRendered holds that a listed file goes to Helm: the chart's schema refuses its key.
 func TestValuesFilesAreRendered(t *testing.T) {
 	t.Parallel()
@@ -622,3 +674,66 @@ func TestUnread(t *testing.T) {
 		})
 	}
 }
+
+// TestAutoscaledReplicas holds when an autoscaler and spec.replicas disagree. A Deployment at 0 pauses a
+// HorizontalPodAutoscaler whose minimum is higher (concepts/workloads/autoscaling/horizontal-pod-autoscale, Implicit
+// maintenance-mode deactivation). KEDA scales it up to its own minimum again. An object with no namespace is in default.
+func TestAutoscaledReplicas(t *testing.T) {
+	t.Parallel()
+
+	const (
+		deployment = "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: %s%s}\nspec:\n  replicas: %d\n  selector: {matchLabels: {app: a}}\n" +
+			"  template: {metadata: {labels: {app: a}}, spec: {containers: [{name: app}]}}\n"
+		target = "metadata: {name: %[1]s%[2]s}\nspec: {scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: %[1]s}, %[3]smaxReplica"
+		hpa    = "apiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\n" + target + "s: 9}\n"
+		keda   = "apiVersion: keda.sh/v1alpha1\nkind: ScaledObject\n" + target + "Count: 9, triggers: []}\n"
+		shop   = ", namespace: shop"
+		home   = ", namespace: default"
+	)
+
+	dir := project(t, "clean")
+
+	var objects, want []string
+
+	for name, tc := range map[string]struct {
+		replicas                     int
+		at, scaler, scalerAt, limits string
+		isFlagged                    bool
+	}{
+		"set":             {2, "", hpa, "", "minReplicas: 4, ", true},
+		"scales-to-zero":  {0, "", hpa, "", "minReplicas: 0, ", true},
+		"keda-at-zero":    {0, "", keda, "", "minReplicaCount: 2, ", true},
+		"scaler-says":     {2, "", hpa, home, "", true},
+		"deployment-says": {2, home, hpa, "", "", true},
+
+		"ok-paused":           {0, "", hpa, "", "minReplicas: 4, ", false},
+		"ok-paused-at-one":    {0, "", hpa, "", "", false},
+		"ok-other-namespace":  {2, "", hpa, shop, "", false},
+		"ok-other-namespaces": {2, home, hpa, shop, "", false},
+	} {
+		objects = append(objects, fmt.Sprintf(deployment, name, tc.at, tc.replicas), fmt.Sprintf(tc.scaler, name, tc.scalerAt, tc.limits))
+
+		if tc.isFlagged {
+			want = append(want, name)
+		}
+	}
+
+	ruledocs.Example{Files: map[string]string{"manifests/scaled.yaml": strings.Join(objects, "---\n")}}.Write(t, filepath.Join(dir, "deploy"))
+
+	var got []string
+
+	for _, line := range goTest(t, dir) {
+		if m := scaledFinding.FindStringSubmatch(line); m != nil {
+			got = append(got, m[1])
+		}
+	}
+
+	slices.Sort(want)
+	slices.Sort(got)
+
+	if !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+var scaledFinding = regexp.MustCompile(`manifests/scaled\.yaml: Deployment/(?:default/)?(\S+): autoscaled-replicas: `)
