@@ -1,5 +1,14 @@
 import { createHash } from "node:crypto";
-import { appendFileSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  closeSync,
+  constants,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { setTimeout as wait } from "node:timers/promises";
@@ -342,11 +351,15 @@ function writeNew(file: string, text: string): boolean {
   }
 }
 
-/** An earlier start wrote the same copy, all of it. */
+/** An earlier start wrote the same copy, all of it. Opens with O_NOFOLLOW to avoid symlink races. */
 function isSaved(raw: string, backup: string): boolean {
+  let fd: number | undefined;
   try {
-    return lstatSync(backup).isFile() && readFileSync(backup, "utf8") === raw;
+    fd = openSync(backup, constants.O_RDONLY | constants.O_NOFOLLOW);
+    return fstatSync(fd).isFile() && readFileSync(fd, "utf8") === raw;
   } catch {
     return false;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
   }
 }
