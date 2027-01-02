@@ -296,7 +296,7 @@ function readRegularFile(full: string): string {
   let fd: number | undefined;
   try {
     // A link leads to a file that counts for itself, and a submodule is a folder.
-    fd = openSync(full, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    fd = openSync(full, constants.O_RDONLY | constants.O_NOFOLLOW);
     return fstatSync(fd).isFile() ? readFileSync(fd, "utf8") : "";
   } catch {
     return "";
