@@ -5,6 +5,7 @@
  * - what throws work away: `git reset --hard` and `--merge`, `git clean -f`, `git rm -f`, `git stash drop` and `clear`, a forced
  *   `git switch`, and a `git restore` or `git checkout` that writes over files;
  * - a package published to a registry, and a release or a workflow run made with `gh`;
+ * - a commit signed off, by a script named `signoff` or a status written with `gh api`, and an extension of `gh` that changes or runs;
  * - broad process kills: `pkill`, `killall`, `kill $(pgrep …)`, `kill -1` and `kill 0`.
  *
  * It asks before `git branch -D`, `git worktree remove --force`, and a pull request merged with `gh`.
@@ -905,27 +906,57 @@ function partsOfEndpoint(raw: string): readonly string[] {
     .filter(Boolean);
 }
 
+/** Whether a part of an endpoint can be anything, since a variable holds it. */
+const isOpen = (part: string | undefined): boolean => part?.includes("$") === true;
+
+/** What an endpoint names below its repository, such as `git/refs`. With a variable in it there can be two answers. */
+function belowRepository([root, ...parts]: readonly string[]): readonly (readonly string[])[] {
+  if (root === "repositories") return [parts.slice(1)];
+  if (root !== "repos") return [];
+  const [owner, name, ...rest] = parts;
+  if (!isOpen(owner) || (isOpen(name) && rest.length > 0)) return [rest];
+  // `$REPO` is the owner and the name, or the owner alone. What stands behind a word such as `issues` is its number.
+  return [[name ?? "", ...rest], ...(isOpen(rest[0]) ? [] : [rest])];
+}
+
 /** Whether an endpoint holds tags, releases or the starts of workflows, or can with what a variable holds. */
 function isReleaseEndpoint(parts: readonly string[]): boolean {
-  const isOpen = (part: string | undefined): boolean => part?.includes("$") === true;
   if (isOpen(parts[0]) || parts.includes("..")) return true;
-  const holds = ([kind, next, ...more]: readonly string[]): boolean =>
-    isOpen(kind) ||
-    (kind === "git" && (next === "refs" || isOpen(next))) ||
-    (kind === "releases" && next !== "generate-notes") ||
-    kind === "dispatches" ||
-    (kind === "actions" && more.at(-1) === "dispatches");
-  if (parts[0] === "repositories") return holds(parts.slice(2));
-  if (parts[0] !== "repos") return false;
-  const [owner, name, ...rest] = parts.slice(1);
-  if (!isOpen(owner) || (isOpen(name) && rest.length > 0)) return holds(rest);
-  // `$REPO` is the owner and the name, or the owner alone. What stands behind a word such as `issues` is its number.
-  return holds([name ?? "", ...rest]) || (!isOpen(rest[0]) && holds(rest));
+  return belowRepository(parts).some(
+    ([kind, next, ...more]) =>
+      isOpen(kind) ||
+      (kind === "git" && (next === "refs" || isOpen(next))) ||
+      (kind === "releases" && next !== "generate-notes") ||
+      kind === "dispatches" ||
+      (kind === "actions" && more.at(-1) === "dispatches"),
+  );
+}
+
+/** Whether an endpoint holds what says that the checks of a commit passed. */
+function isCheckEndpoint(parts: readonly string[]): boolean {
+  return belowRepository(parts).some(([kind]) => kind === "statuses" || kind === "check-runs");
 }
 
 /** `repos/o/r/pulls/12/merge`, also with `$REPO` for the owner and the name, and with the number of the repository. */
 const MERGE_ENDPOINT_RE = /^repos(?:itories)?(?:\/[^/]+){1,2}\/pulls\/[^/]+\/merge$/;
 const MERGE = "changes the main branch: a person decides when.";
+
+/** What can stand behind `signoff` in the name of a task or a script: `:e2e`, `-e2e`, `/e2e.sh`, and no `.test.ts`. */
+const SIGNOFF_END_RE = /^(?::|(?:[-/][^.]*)?(?:\.(?:[cm]?[jt]s|sh))?$)/;
+/**
+ * `signoff`, `signoff-e2e`, `web#signoff` and `scripts/signoff.ts`, and neither `--signoff` nor `signoff.test.ts`. Text
+ * and a variable, as in `FILE=scripts/signoff.ts`, name nothing that runs.
+ */
+function isSignoff(word: string): boolean {
+  const at = word.lastIndexOf("signoff");
+  if (at === -1 || /^-|^\w+=|\s/.test(word)) return false;
+  return (
+    (at === 0 || "-_./:!#".includes(word.charAt(at - 1))) && SIGNOFF_END_RE.test(word.slice(at + "signoff".length))
+  );
+}
+const SIGNOFF =
+  "signoff is the word of a person that the checks passed on this commit: push the branch, and ask them to run it.";
+const GH_EXTENSION_COMMANDS = new Set(["exec", "install", "remove", "upgrade"]);
 
 function lossOfGh(args: readonly string[]): Loss | undefined {
   if (args.includes("--help") || args.includes("-h")) return undefined;
@@ -944,6 +975,11 @@ function lossOfGh(args: readonly string[]): Loss | undefined {
         "gh api write requests to git/refs, releases or dispatches can make or move a release: use a read-only GET, or leave it to a release workflow.",
       );
     }
+    if (endpoints.some(isCheckEndpoint)) {
+      return deny(
+        "gh api write requests to statuses or check-runs say that a commit passed its checks: leave them to CI or a person. To read the checks, use gh pr checks.",
+      );
+    }
     return endpoints.some((parts) => MERGE_ENDPOINT_RE.test(parts.join("/")))
       ? ask(`gh api with pulls/<number>/merge ${MERGE}`)
       : undefined;
@@ -953,6 +989,16 @@ function lossOfGh(args: readonly string[]): Loss | undefined {
   }
   if (group === "workflow" && action === "run") {
     return deny("gh workflow run can release or deploy: ask a person to start the workflow.");
+  }
+  if (/^ext(?:ensions?)?$/.test(group) && GH_EXTENSION_COMMANDS.has(action)) {
+    return deny(
+      `gh extension ${action} changes or runs code from outside this repository with your login at GitHub: leave it to a person.`,
+    );
+  }
+  // `gh alias set so 'signoff -f'` gives it another name.
+  const isAlias = group === "alias" && action === "set";
+  if (isSignoff(group) || (isAlias && names.slice(2).some((name) => name.split(/\s+/).some(isSignoff)))) {
+    return deny(SIGNOFF);
   }
   if (group !== "pr" || action !== "merge") return undefined;
   return options.some(([name]) => name === "--admin")
@@ -1041,6 +1087,82 @@ function lossOfPublish(words: readonly string[], at: number, program: string): L
   );
 }
 
+/** Words of package tools in front of the script or the program that they start. */
+const STARTS = new Set(["dlx", "exec", "foreach", "recursive", "run", "run-script", "task", "workspaces", "x"]);
+
+/** The same for `mise` and `vp`. For npm, `r` removes a package. */
+const TASK_STARTS = new Set(["exec", "r", "run", "t", "tasks", "w", "watch", "x"]);
+
+/** What a package tool starts: `signoff` for `pnpm --filter web run signoff e2e`. */
+function startedBy(tool: string, args: readonly string[], starts = STARTS): string | undefined {
+  for (let at = 0; at < args.length; at += 1) {
+    const arg = args[at] ?? "";
+    const next = args[at + 1] ?? "";
+    // `-p` and `-w` always have a value. After an unknown option, `signoff` can be the script.
+    const takesNext = isOpenOption(arg, [tool]) && !next.startsWith("-") && (/^-[pw]$/.test(arg) || !isSignoff(next));
+    if (NAME_OPTION_RE.test(arg) || arg === "workspace" || takesNext) at += 1;
+    else if (!arg.startsWith("-") && !starts.has(arg)) return arg;
+  }
+  return undefined;
+}
+
+/** Programs that run a file of JavaScript. */
+const NODES = new Set(["node", "ts-node", "tsx"]);
+/** Their options with a value behind them. */
+const NODE_TAKES = new Set(
+  "-C -P -e -p -r --conditions --cwd --disable-warning --env-file --env-file-if-exists --eval --experimental-loader --ignore --import --include --input-type --loader --print --project --require --run --title --tsconfig --watch-path".split(
+    " ",
+  ),
+);
+const MAKE_SPEC: Spec = { takes: "CfIWo", longs: "directory file include-dir makefile new-file old-file" };
+/** Programs that run each task they name, and their options with a value. `just --show` and `--list` run none. */
+const TASK_TOOLS: ReadonlyMap<string, Spec> = new Map([
+  ["gmake", MAKE_SPEC],
+  // https://github.com/casey/just/blob/master/src/arguments.rs
+  ["just", { takes: "EFdfls", longs: "dotenv-filename dotenv-path justfile list set shell show working-directory" }],
+  ["make", MAKE_SPEC],
+  // https://taskfile.dev/docs/reference/cli
+  ["task", { takes: "CIdot", longs: "concurrency dir interval output sort taskfile" }],
+  // https://turborepo.dev/docs/reference/run
+  ["turbo", { takes: "F", longs: "cache-dir concurrency cwd env-mode filter log-order output-logs team token" }],
+]);
+/** Programs that run one task, and give it the words behind it: https://mise.jdx.dev/tasks/running-tasks.html */
+const TASK_RUNNERS = new Set(["mise", "vp", "vpr"]);
+
+/** Whether `node` or `tsx` runs a script that signs a commit off. What stands behind the first script is for that one. */
+function runsSignoffInNode(program: string, args: readonly string[]): boolean {
+  let at = afterOptions(args, 0, NODE_TAKES);
+  if (program !== "node" && args[at] === "watch") at = afterOptions(args, at + 1, NODE_TAKES);
+  const own = args.slice(0, at);
+  const task = own.find((arg, index) => own[index - 1] === "--run" || arg.startsWith("--run="));
+  if (task !== undefined) return isSignoff(task.replace(/^--run=/, ""));
+  // It only reads the file. With `--run`, Node ignores it.
+  const isCheck = program === "node" && own.some((arg) => arg === "--check" || arg === "-c");
+  return !isCheck && isSignoff(args[at] ?? "");
+}
+
+/** Whether a program runs a script or a target that signs a commit off: `node scripts/signoff.ts`, `make signoff`. */
+function runsSignoff(program: string, args: readonly string[]): boolean {
+  if (PACKAGE_TOOLS.has(program)) return isSignoff(startedBy(program, args) ?? "");
+  if (NODES.has(program)) return runsSignoffInNode(program, args);
+  const spec = TASK_TOOLS.get(program);
+  if (spec !== undefined) {
+    const { names } = parse(args, spec);
+    const isLook = program === "turbo" && /^(?:docs|gen|generate|info|ls|prune|query)$/.test(names[0] ?? "");
+    return !isLook && names.some(isSignoff);
+  }
+  if (TASK_RUNNERS.has(program)) {
+    // `-w` and `-r` of `vp` are those of pnpm, with no value.
+    const task = startedBy(program === "mise" ? program : "pnpm", args, TASK_STARTS) ?? "";
+    // `mise run lint ::: signoff` runs two.
+    return isSignoff(task) || args.some((arg, at) => args[at - 1] === ":::" && isSignoff(arg));
+  }
+  if (!SHELLS.has(program)) return false;
+  const takesNext = /^(?:[-+]\w*[oO]|--(?:init-file|rcfile))$/;
+  const script = args.find((arg, at) => !/^[-+]/.test(arg) && !takesNext.test(args[at - 1] ?? ""));
+  return isSignoff(script ?? "");
+}
+
 const KILLERS = new Set(["kill", "killall", "pkill"]);
 
 /** Whether `kill` gets every process with a name: `kill $(pgrep node)`, and not `kill -0 …` or the children of one. */
@@ -1076,6 +1198,8 @@ function lossOfKill(
 
 /** The code that `sh -c`, `eval`, `env -S` and `trap` run. */
 function codeOf(program: string, args: readonly string[]): string | undefined {
+  // For `node`, `-c` is `--check`.
+  if (NODES.has(program)) return undefined;
   if (program === "eval") return args.join(" ");
   if (program === "trap") return args.find((arg) => !arg.startsWith("-"));
   const option = program === "env" ? /^(?:-\w*S|--split-string)$/ : /^-[^-]*c/;
@@ -1106,6 +1230,13 @@ function endOfText(words: readonly string[], at: number, program: string): numbe
   return runs === undefined ? words.indexOf(";", at) : words.findIndex((word, index) => index > at && runs.test(word));
 }
 
+/** Programs, and words of the shell, that run what stands behind them. */
+const RUNS_NEXT = new Set(
+  "! . caffeinate command do doas else env exec if nice noglob nohup source stdbuf sudo then time timeout until while xargs {".split(
+    " ",
+  ),
+);
+
 /** Far more programs than one command names. Each one can have to read all the words behind it. */
 const MAX_PROGRAMS = 50;
 const PROGRAMS = new Set([
@@ -1115,10 +1246,16 @@ const PROGRAMS = new Set([
   "git",
   "trap",
   ...KILLERS,
+  ...NODES,
   ...PACKAGE_TOOLS,
   ...SHELLS,
+  ...TASK_RUNNERS,
+  ...TASK_TOOLS.keys(),
   ...UPLOADS.keys(),
 ]);
+/** Whether this reads the arguments of a program. In `deno task test signoff`, `task` is a word of Deno, and no program. */
+const isKnown = (program: string, before = ""): boolean =>
+  PROGRAMS.has(program) && !(program === "task" && programOf(before) === "deno");
 
 /**
  * What the commands in these words do. It looks at each word that names a program, because the words before it can be any
@@ -1129,15 +1266,24 @@ function* lossesOfWords(words: readonly string[], context: Context): Generator<L
   let { isElsewhere } = context;
   let programs = 0;
   let codeAt = -1;
+  // Whether a word is what the command runs. `cat scripts/signoff.sh` only reads it.
+  let isFirst = true;
   for (let at = 0; at < words.length; at += 1) {
     if (at === codeAt) continue;
-    const program = programOf(words[at] ?? "");
+    const word = words[at] ?? "";
+    const program = programOf(word);
+    const isValue = NAME_OPTION_RE.test(words[at - 1] ?? "");
+    if (isFirst && !isValue && isSignoff(word)) yield deny(SIGNOFF);
+    isFirst &&= isValue || RUNS_NEXT.has(program) || /^(?:-|\d|\w+=)/.test(word);
     getsMore ||= program === "xargs";
     isElsewhere ||= ELSEWHERE_RE.test(program);
     const end = endOfText(words, at, program);
     if (end === -1) return;
-    if (end !== undefined) at = end;
-    if (end !== undefined || !PROGRAMS.has(program)) continue;
+    if (end !== undefined) {
+      at = end;
+      isFirst = true;
+    }
+    if (end !== undefined || !isKnown(program, words[at - 1])) continue;
     programs += 1;
     if (programs > MAX_PROGRAMS) throw new RangeError("it names too many programs");
     if (program === "git") {
@@ -1150,6 +1296,7 @@ function* lossesOfWords(words: readonly string[], context: Context): Generator<L
       if (loss !== undefined) yield loss;
       return;
     }
+    if (runsSignoff(program, args)) yield deny(SIGNOFF);
     if (KILLERS.has(program)) {
       const loss = isElsewhere ? undefined : lossOfKill(program, args, getsMore, context.before);
       if (loss !== undefined) yield loss;

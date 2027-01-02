@@ -345,6 +345,7 @@ describe("auditDiff", () => {
     "scripts/feature-map.ts",
     "scripts/verify-tla.ts",
     "scripts/ratchet-diff.ts",
+    "scripts/signoff.ts",
     // How long a file may be, and which install scripts and new releases may run.
     "scripts/file-size-exceptions.txt",
     "pnpm-workspace.yaml",
