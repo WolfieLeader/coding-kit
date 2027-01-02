@@ -54,7 +54,7 @@ direct() {
 }
 
 squawk=https://github.com/sbdchd/squawk/releases/download/v2.77.0
-opengrep=https://github.com/opengrep/opengrep/releases/download/v2.2.0
+opengrep=https://github.com/opengrep/opengrep/releases/download/v2.3.0
 terraform=https://releases.hashicorp.com/terraform/1.17.3
 tofu=https://github.com/opentofu/opentofu/releases/download/v1.13.14
 linters=https://github.com/terraform-linters
@@ -63,7 +63,7 @@ machete=https://github.com/bnjbvr/cargo-machete/releases/download/v0.10.1
 
 if [ "$arch" = arm64 ]; then
 	direct squawk v2.77.0 "$squawk/squawk-darwin-arm64" 056e34f00423f8865a8f6620a926b21c99d90428e4dd39842fdb059b3a7e5af4 ""
-	direct opengrep v2.2.0 "$opengrep/opengrep_osx_arm64" d7883ca87e3f6370cf3c86719ac478c688bbc91a6a959b52ed513b4e55f26618 ""
+	direct opengrep v2.3.0 "$opengrep/opengrep_osx_arm64" c402e38a0c79ce4bc5c809a4fa32763a88177917e8fdb55a6f92da1603ffa8ce ""
 	direct terraform 1.17.3 "$terraform/terraform_1.17.3_darwin_arm64.zip" 1ec818694f4905a016f34daf131ea6e8a058d1c8fb031eca3b63a19d1f22d184 terraform
 	direct opentofu 1.13.14 "$tofu/tofu_1.13.14_darwin_arm64.tar.gz" 69c4cf501e9baf654238978d96f5fef4d08c9be5e012d22a7c259f3928114047 tofu
 	direct tflint 0.66.0 "$linters/tflint/releases/download/v0.66.0/tflint_darwin_arm64.zip" 859b26af07ead7e65cee7eec9d050b2e2571dc28395b7a39191cae088cd67803 tflint
@@ -76,7 +76,7 @@ if [ "$arch" = arm64 ]; then
 	direct cargo-machete 0.10.1 "$machete/cargo-machete-v0.10.1-aarch64-apple-darwin.tar.gz" 0659860970e26179d730d1a2e99fc6513e41fea122ad5451d7ae43234fc1ebab cargo-machete-v0.10.1-aarch64-apple-darwin/cargo-machete
 else
 	direct squawk v2.77.0 "$squawk/squawk-darwin-x64" cb4db3085c04657a28fbc6e3b3208dfce3d40385349b8731fd3afd1f7b662864 ""
-	direct opengrep v2.2.0 "$opengrep/opengrep_osx_x86" 764387bef0eab6ce0ce211c4e7c515530a772c1bd08c28e6863963bbe77035fc ""
+	direct opengrep v2.3.0 "$opengrep/opengrep_osx_x86" 335c2640a4467d5c19793385fdeb384a9637d012cfece3830d59d5173eb71e16 ""
 	direct terraform 1.17.3 "$terraform/terraform_1.17.3_darwin_amd64.zip" f5dc415ff9368b0856f3c97c90191bf4715f9f9cfcbd6e9c9926515cd1f9f2c4 terraform
 	direct opentofu 1.13.14 "$tofu/tofu_1.13.14_darwin_amd64.tar.gz" 67c6dd9c31f2856225837f2d2bfebf282fb9d58c89a03afcc5fc3f834b11ac5b tofu
 	direct tflint 0.66.0 "$linters/tflint/releases/download/v0.66.0/tflint_darwin_amd64.zip" e2d98b60adb2602a252ee9efb036e237edf13c8fda91f4d513d3357e1a01a889 tflint

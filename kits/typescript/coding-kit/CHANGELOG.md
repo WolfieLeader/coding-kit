@@ -7,9 +7,14 @@ All notable changes to `coding-kit` are documented in this file.
 ### Added
 - **`coding-kit ratchet-diff`** compares the files that a branch touches with where the branch started, and fails when it adds suppressions (`oxlint-disable`, `@ts-expect-error`, `noqa`, `nolint`, `#[allow(…)]`) or `TODO` and `FIXME` markers. Old ones stop nobody: 3 to 3 passes, 3 to 4 fails. With `--command` it counts each rule that a linter reports, and `--shadow` reports without failing, to try a stricter rule on real pull requests first.
 - **The same check as a script and as a workflow to copy:** `repo/verify/ratchet-diff.ts`, and `github-actions/templates/ratchet-diff.yml` with one job that stops a pull request and one that only reports.
+- **`coding-kit pr-stats`** writes the size part of a pull request's description from `git diff --numstat`: lines of code, tests and docs, a ten-block bar, a table by folder, and the files to read first. It warns above 500 lines of code (`--max-app-lines`), and `--json` prints the same for a script.
+- **A pull request template, `repo/pull_request_template.md`,** that a reviewer reads in ten seconds: what changes for people, the size, before and after, confidence, risk, and the checks with their commit. Copy it to `.github/`.
+- **`repo/verify/check-pr.ts`** refuses a title that is no Conventional Commit or names two scopes, and warns about the size, or fails with `--strict-size`. `--release-brief` drafts the description of a release, with each `Breaking:` line of its commits.
+- **Dated temporary exceptions on `override()`, `ignorePatterns`, and inline disables:** `override()` and `ignorePatterns` accept optional `expires` (`YYYY-MM-DD`, at most 30 days ahead), `issue` (`#N` or URL), and `deleteWhen` (deletion trigger). `defineCodingKitConfig()` fails once `expires` passes (UTC), while `defineVitePlusCodingKit()` omits expired entries so builds and rollbacks keep working and `checkEffectiveConfig()` reports them. `coding-kit/disable-needs-reason` validates inline `expires: YYYY-MM-DD (#N) <deletion trigger>` markers (`maxExpiryDays` cap 30; `today` refused in committed configs) while keeping permanent documented exceptions unchanged.
 
 ### Changed
 - **`repo/verify/check-diff-integrity.ts` lists changes to `scripts/ratchet-diff.ts`,** as it does for the other scripts that decide what passes.
+- **`OverrideInput` and `ReasonedIgnore` are union types** so TypeScript refuses `expires` without `issue` and `deleteWhen` at compile time (`interface X extends OverrideInput` no longer compiles; use type intersection or `satisfies`).
 
 ## 0.6.1
 

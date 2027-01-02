@@ -34,13 +34,63 @@ describe("coding-kit", () => {
     return path.join(dir, "src/bin/coding-kit.ts");
   };
 
-  it.each([["--help"], ["-h"], ["zod-prebuild --help"], ["effect-prebuild -h"]])("prints its usage for %s", (args) => {
-    expect(run(args.split(" "))).toStrictEqual({
-      status: 0,
-      stdout: expect.stringMatching(
-        /^usage: coding-kit zod-prebuild .*\nusage: coding-kit effect-prebuild .*\nusage: coding-kit ratchet-diff .*\n$/,
-      ),
-      stderr: "",
+  it.each([["--help"], ["-h"], ["zod-prebuild --help"], ["effect-prebuild -h"], ["pr-stats --help"]])(
+    "prints its usage for %s",
+    (args) => {
+      expect(run(args.split(" "))).toStrictEqual({
+        status: 0,
+        stdout: expect.stringMatching(
+          /^usage: coding-kit zod-prebuild .*\nusage: coding-kit effect-prebuild .*\nusage: coding-kit pr-stats .*\nusage: coding-kit ratchet-diff .*\n$/,
+        ),
+        stderr: "",
+      });
+    },
+  );
+
+  describe("pr-stats", () => {
+    const git = (...args: readonly string[]): void => {
+      const identity = ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"];
+      const { status, stderr } = spawnSync("git", [...identity, ...args], {
+        cwd: dir,
+        encoding: "utf8",
+        env: { ...process.env, GIT_CONFIG_GLOBAL: os.devNull },
+      });
+      expect(status, stderr).toBe(0);
+    };
+    beforeEach(() => {
+      git("init", "--quiet", "--initial-branch=main");
+      fs.writeFileSync(path.join(dir, "a.ts"), "one\ntwo\nthree\nfour\n");
+      git("add", "--all");
+      git("commit", "--quiet", "-m", "chore: start");
+      git("switch", "--quiet", "--create", "feature");
+      fs.mkdirSync(path.join(dir, "src"));
+      git("mv", "a.ts", "src/é.ts");
+      fs.appendFileSync(path.join(dir, "src/é.ts"), "five\n");
+      fs.writeFileSync(path.join(dir, "src/a.test.ts"), "one\n");
+      git("add", "--all");
+      git("commit", "--quiet", "-m", "feat: more");
+    });
+
+    it("counts what the branch changed since it left the base", () => {
+      const { status, stdout, stderr } = run(["pr-stats", "--base", "main"]);
+      expect({ status, stderr }).toStrictEqual({ status: 0, stderr: "" });
+      expect(stdout).toContain("█ app +1 / -0 · ▓ tests +1 / -0 · ░ docs +0 / -0 · 2 files\n");
+      expect(stdout).toContain("**Read:** `src/é.ts` (+1 / -0)\n");
+      expect(JSON.parse(run(["pr-stats", "--base=main", "--json"]).stdout)).toMatchObject({ files: 2 });
+    });
+
+    it.each([
+      ["a base that isn't there", ["--base=gone"], "gone...HEAD"],
+      ["a base that reads as an option of git", ["--base=--output=x"], "--output=x...HEAD"],
+      ["an option that it doesn't know", ["--bse=main"], "usage: coding-kit pr-stats"],
+    ])("ends with 2 for %s", (_, args, says) => {
+      const { status, stdout, stderr } = run(["pr-stats", ...args]);
+      expect({ status, stdout, stderr }).toStrictEqual({
+        status: 2,
+        stdout: "",
+        stderr: expect.stringContaining(says),
+      });
+      expect(fs.readdirSync(dir).toSorted()).toStrictEqual([".git", "src"]);
     });
   });
 

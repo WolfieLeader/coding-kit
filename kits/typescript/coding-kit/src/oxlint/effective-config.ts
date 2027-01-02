@@ -1,10 +1,12 @@
 import { posix } from "node:path";
 
+import { MAX_EXCEPTION_WINDOW_DAYS } from "../plugin/expiry.ts";
 import { DEFAULT_LOCKED_RULES } from "../plugin/rules/disable-needs-reason.ts";
 import { DEFAULT_SENSITIVE_WORDS } from "../plugin/rules/no-sensitive-output.ts";
 import { layerSpecs } from "./layers.ts";
 import { normalizeMeaningfulReason } from "./reason.ts";
 import { canonicalizeOxlintRuleName } from "./rule-names.ts";
+import { exceptionEndProblem, exceptionPlace, expiredProblem } from "./temporary-exception.ts";
 import type { CodingKitExceptionRecord } from "./types.ts";
 
 /**
@@ -394,6 +396,8 @@ function extractKitSettings(printedConfig: Record<string, unknown>): {
   readonly managed: boolean;
   readonly exceptions: CodingKitExceptionRecord[];
   readonly invalidReasonCount: number;
+  /** What is wrong with the end of each exception that is out of date, or has no real one. */
+  readonly expiryProblems: readonly string[];
   readonly packageLifts: ReadonlyMap<string, ReadonlySet<string>>;
   /** The globs of `paths.scripts`. */
   readonly scripts: readonly string[];
@@ -401,15 +405,25 @@ function extractKitSettings(printedConfig: Record<string, unknown>): {
   const settings = asRecord(printedConfig["settings"]);
   const kitSettings = settings === undefined ? undefined : asRecord(settings["coding-kit"]);
   if (kitSettings === undefined) {
-    return { managed: false, exceptions: [], invalidReasonCount: 0, packageLifts: new Map(), scripts: [] };
+    return {
+      managed: false,
+      exceptions: [],
+      invalidReasonCount: 0,
+      expiryProblems: [],
+      packageLifts: new Map(),
+      scripts: [],
+    };
   }
   const managed = kitSettings["managed"] === true;
   const packageLifts = extractPackageLifts(kitSettings);
   const scripts = asStringArray(kitSettings["scripts"]);
   const raw = kitSettings["exceptions"];
-  if (!Array.isArray(raw)) return { managed, exceptions: [], invalidReasonCount: 0, packageLifts, scripts };
+  if (!Array.isArray(raw)) {
+    return { managed, exceptions: [], invalidReasonCount: 0, expiryProblems: [], packageLifts, scripts };
+  }
 
   const result: CodingKitExceptionRecord[] = [];
+  const expiryProblems: string[] = [];
   let invalidReasonCount = 0;
   for (const item of raw) {
     const rec = asRecord(item);
@@ -422,9 +436,11 @@ function extractKitSettings(printedConfig: Record<string, unknown>): {
       invalidReasonCount += 1;
       continue;
     }
+    const problem = exceptionEndProblem(rec) ?? expiredProblem(rec);
+    if (problem !== undefined) expiryProblems.push(`${exceptionPlace(files, rules)}: ${problem}`);
     result.push({ files, rules, reason: normalizedReason, isBan: rec["isBan"] === true });
   }
-  return { managed, exceptions: result, invalidReasonCount, packageLifts, scripts };
+  return { managed, exceptions: result, invalidReasonCount, expiryProblems, packageLifts, scripts };
 }
 
 function sameStringList(a: readonly string[], b: readonly string[]): boolean {
@@ -477,6 +493,17 @@ function checkSecurityRuleOptions(
     checkReplacedList(location, ruleName, "sensitiveWords", opt, DEFAULT_SENSITIVE_WORDS, violations);
   } else if (ruleName === "coding-kit/disable-needs-reason") {
     checkReplacedList(location, ruleName, "lockedRules", opt, DEFAULT_LOCKED_RULES, violations);
+    if (opt["today"] !== undefined) {
+      violations.push(
+        `${location} weakens '${ruleName}' by setting \`today\`: its clock stops, and no disable comment expires.`,
+      );
+    }
+    const maxDays = opt["maxExpiryDays"];
+    if (typeof maxDays === "number" && maxDays > MAX_EXCEPTION_WINDOW_DAYS) {
+      violations.push(
+        `${location} weakens '${ruleName}' by setting \`maxExpiryDays: ${String(maxDays)}\`: a temporary exception lasts at most ${String(MAX_EXCEPTION_WINDOW_DAYS)} days.`,
+      );
+    }
   } else if (ruleName === "coding-kit/no-plain-secret-compare") {
     const allowLiterals = asStringArray(opt["allowLiterals"]);
     if (allowLiterals.length > 0 && isRoot) {
@@ -855,7 +882,7 @@ export function checkEffectiveConfig(
   }
 
   const violations: string[] = [];
-  const { managed, exceptions, invalidReasonCount, packageLifts, scripts } = extractKitSettings(root);
+  const { managed, exceptions, invalidReasonCount, expiryProblems, packageLifts, scripts } = extractKitSettings(root);
   const required = new Set<string>((options.requiredRules ?? []).map(canonicalizeOxlintRuleName));
   const expectedPluginSpecifier = options.expectedPluginSpecifier ?? "coding-kit/plugin";
 
@@ -868,6 +895,10 @@ export function checkEffectiveConfig(
     violations.push(
       `settings["coding-kit"].exceptions contains ${String(invalidReasonCount)} entry/entries with a missing or non-meaningful reason.`,
     );
+  }
+
+  for (const problem of expiryProblems) {
+    violations.push(`settings["coding-kit"].exceptions ${problem}`);
   }
 
   checkEffectiveJsPlugins(root, expectedPluginSpecifier, violations);

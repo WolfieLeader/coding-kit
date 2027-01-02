@@ -4,6 +4,8 @@
 
 Internal exceptions carry SQL schema names, hostnames, and stack traces. Log exceptions internally and return a fixed user-safe message to HTTP callers.
 
+The text of a `NumberFormatException` is fine: it repeats what the caller sent.
+
 ❌ Sending `e.message` in an HTTP response:
 
 ```kotlin

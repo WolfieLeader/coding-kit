@@ -1,6 +1,6 @@
 # Rust kit
 
-Targets Rust `1.101.0`, Edition `2024`, Clippy `0.1.101`, `rustfmt`, `cargo-deny 0.22.3`, `cargo-nextest 0.9.155`, `cargo-llvm-cov 0.9.4`, `cargo-machete 0.10.1`, `opengrep v2.2.0`, and `osv-scanner v2.8.1`.
+Targets Rust `1.101.0`, Edition `2024`, Clippy `0.1.101`, `rustfmt`, `cargo-deny 0.22.3`, `cargo-nextest 0.9.155`, `cargo-llvm-cov 0.9.4`, `cargo-machete 0.10.1`, `opengrep v2.3.0`, and `osv-scanner v2.8.1`.
 
 | Path | What it is |
 | --- | --- |
@@ -9,8 +9,8 @@ Targets Rust `1.101.0`, Edition `2024`, Clippy `0.1.101`, `rustfmt`, `cargo-deny
 | [`clippy.yaml`](clippy.yaml) | All 841 Clippy 0.1.101 lints decided explicitly across all 9 categories with zero bare `pedantic`/`restriction`/`nursery` enables. |
 | [`picks.yaml`](picks.yaml) | One pick per job, rendering `deny.toml` crate bans and `clippy.toml` `disallowed-*` bans. |
 | [`checks.yaml`](checks.yaml) | The kit's 6 Opengrep security and reliability checks with severities and rationales. |
-| [`opengrep/request-input.yaml`](opengrep/request-input.yaml) | Opengrep 2.2.0 rules for SQL injection, command injection, SSRF, path traversal, TLS verification off, and unbounded HTTP clients. |
-| [`analyzers/`](analyzers/README.md) | The Rust analyzers, `cargo coding-kit`: 34 rules for what `rustc` and Clippy accept, 3 of them off by default ([a page for each](analyzers/docs/README.md)), plus `cargo coding-kit compare` for cross-language rewrite verification. On crates.io as `coding-kit`. |
+| [`opengrep/request-input.yaml`](opengrep/request-input.yaml) | Opengrep 2.3.0 rules for SQL injection, command injection, SSRF, path traversal, TLS verification off, and unbounded HTTP clients. |
+| [`analyzers/`](analyzers/README.md) | The Rust analyzers, `cargo coding-kit`: 34 rules for what `rustc` and Clippy accept, 4 of them off by default ([a page for each](analyzers/docs/README.md)), plus `cargo coding-kit compare` for cross-language rewrite verification. On crates.io as `coding-kit`. |
 | `profiles/{service,library,cli,desktop}/` | Generated `Cargo.lints.toml`, `clippy.toml`, `deny.toml`, `rustfmt.toml`, `rust-toolchain.toml`, and `.cargo/config.toml` per role (`desktop` is experimental for native Rune workspaces). |
 | [`RULES.md`](RULES.md) | Severity, rationale, bad code, and good code for each kit check, verified by `docs_test.go`. |
 | [`templates/Makefile`](templates/Makefile) | Copy-and-adapt verification `Makefile` (`make verify`, `make full`, `make fix`). |

@@ -7,6 +7,8 @@ RUN --mount=type=cache,target=/root/.cache echo build > app
 FROM scratch
 COPY --from=build /src/app /app
 COPY --from=0 /src/app /app2
+# A digest names one image for good, also beside latest.
+COPY --from=registry.example.com/tool:latest@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef /tool /tool
 COPY --from=registry.example.com/base:1.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef /etc/passwd /etc/passwd
 USER 65532:65532
 ENTRYPOINT ["/app"]

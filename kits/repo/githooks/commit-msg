@@ -18,21 +18,29 @@ fi
 msg_file=$1
 first_line=$(awk '!/^#/ && NF { print; exit }' "$msg_file")
 
-# Allow fixup!/squash!/amend! prefixes on top of Conventional Commits, and the
-# subjects git merge and git revert write.
-subject=$(printf '%s' "$first_line" | sed -E 's/^(fixup|squash|amend)! //')
-if ! printf '%s\n' "$subject" | grep -Eq '^((feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-zA-Z0-9._/-]+\))?!?: .+|Merge (branch(es)?|remote-tracking branch(es)?|tags?|commits?|pull request) .+|(Revert|Reapply) ".+")$'; then
+# Allow fixup!/squash!/amend! prefixes on top of Conventional Commits (git writes one more for a fixup of a fixup),
+# and the subjects git merge and git revert write. A scope can be a package, or more than one: fix(@acme/web,api).
+subject=$(printf '%s' "$first_line" | sed -E 's/^((fixup|squash|amend)! )+//')
+if ! printf '%s\n' "$subject" | grep -Eq '^((feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^() ][^()]*\))?!?: .+|Merge (branch(es)?|remote-tracking branch(es)?|tags?|commits?|pull request) .+|(Revert|Reapply) ".+")$'; then
 	echo "commit-msg: subject must follow Conventional Commits (e.g. feat(scope): description)" >&2
 	echo "  got: $first_line" >&2
 	exit 1
 fi
 
-# Strip comment lines and git commit -v scissors diff before checking trailers. Claude is a person's name too, so in
-# front of an email it needs a second sign: nothing beside it, or a word or a version of the tool.
+# Strip comment lines and git commit -v scissors diff before checking trailers. Claude is a person's name too, so in front
+# of an email it needs a second sign: nothing beside it, or a word or a version of the tool.
 body=$(awk '/^# ------------------------ >8 ------------------------$/ { exit } !/^#/ { print }' "$msg_file")
 by='^(co-authored|assisted|generated)-by:'
-if printf '%s\n' "$body" | grep -Eiq \
-	-e 'generated with \[?(claude|ai|copilot|codex|gemini)([^a-z]|$)' \
+# "Generated with" and a tool is attribution, whatever was made: tests, a patch, these changes. Two kinds of sentences say
+# what a product does, so they are taken out first: "show summaries generated with AI", and "are generated with Gemini in
+# the build". Only the words of that sentence go, and the rest of the line still counts.
+tool='\[?(claude( code)?|ai|copilot|codex|gemini)'
+shows='(detect|display|flag|hide|label|mark|refuse|reject|render|show)s?'
+when='(in|at|during|on) (the |a |an |each |every )?(build|deploy|install|request|run ?time|startup)'
+said=$(printf '%s\n' "$body" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C sed -E \
+	-e "s/(^|[^a-z])$shows ([a-z-]+ ){1,5}generated with $tool([^a-z]|\$)/\1/g" \
+	-e "s/(is|are) generated with $tool $when([^a-z]|\$)//g")
+if printf '%s\n' "$said" | grep -Eq "generated with $tool([^a-z]|\$)" || printf '%s\n' "$body" | grep -Eiq \
 	-e "$by.*(anthropic|openai|codex|copilot|gemini|cursor|gpt|\[bot\])" \
 	-e "$by(([^<]*[^[:alnum:]<])?(&|and|via|with)[[:space:]])?[^[:alnum:]<]*claude[[:punct:][:space:]]*(<|\$)" \
 	-e "$by([^<]*[^a-z<-])?claude([^[:alnum:]<]+v?[0-9]|[^[:alnum:]<]*(agent|ai|code|desktop|fable|haiku|mythos|opus|sonnet|via)([^a-z]|\$))" \

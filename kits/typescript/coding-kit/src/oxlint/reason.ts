@@ -9,6 +9,9 @@ export const overrideReason = Symbol("coding-kit/override-reason");
 // `coding-kit/import-boundaries` instead of clobbering Oxlint's `eslint/no-restricted-imports`.
 export const boundaryPolicySymbol = Symbol("coding-kit/boundary-policy");
 
+// Carries the end of an `override()` that has one to the record of exceptions.
+export const temporaryException = Symbol("coding-kit/temporary-exception");
+
 export interface AttachedBoundaryPolicy {
   readonly files: readonly string[];
   readonly excludeFiles?: readonly string[];

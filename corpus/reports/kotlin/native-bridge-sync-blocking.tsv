@@ -1,0 +1,7 @@
+false	expo/expo/packages/expo-modules-core/android/src/main/java/expo/modules/kotlin/ExpoBridgeModule.kt:23:17	JavaScript calls this @ReactMethod once at its start, and can't go on without what it installs
+real	expo/expo/packages/expo-modules-core/android/src/main/java/expo/modules/kotlin/defaultmodules/CoreModule.kt:139:7	The JavaScript thread waits for the main thread
+real	expo/expo/packages/expo-video/android/src/main/java/expo/modules/video/VideoModule.kt:112:11	The JavaScript thread waits for the main thread
+real	expo/expo/packages/expo-video/android/src/main/java/expo/modules/video/VideoModule.kt:124:11	The JavaScript thread waits for the main thread
+real	expo/expo/packages/expo-video/android/src/main/java/expo/modules/video/VideoModule.kt:179:11	The JavaScript thread waits for the main thread
+real	expo/expo/packages/expo-video/android/src/main/java/expo/modules/video/VideoModule.kt:238:11	The JavaScript thread waits for the main thread
+real	expo/expo/packages/expo-video/android/src/main/java/expo/modules/video/VideoModule.kt:255:11	The JavaScript thread waits for the main thread

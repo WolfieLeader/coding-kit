@@ -2,7 +2,7 @@
 
 Give every `UPDATE` and `DELETE` a `WHERE` that is always there.
 
-**Severity:** 🔴 Critical · **Stack:** Databases · **Runs:** Outside tests and migrations
+**Severity:** 🔴 Critical · **Stack:** Databases · **Runs:** Outside tests and migrations, when you turn it on
 
 ## Why
 
@@ -77,6 +77,12 @@ fn stop(conn: &mut PgConnection, id: i64) -> QueryResult<usize> {
 ```
 
 ## Details
+
+**Off by default:** on public code, none of 17 labeled reports was right. Half of them write to a table that holds one row, such as the settings of a server, and the others empty or rewrite a whole table on purpose. A file can't show either, and Diesel has no short way to say `WHERE true`. Turn it on where every write should say which rows it means: a forgotten `WHERE` looks the same, and costs every row.
+
+```sh
+cargo coding-kit --enable write-needs-where .
+```
 
 Reports a `DELETE FROM` or an `UPDATE ... SET` with no `WHERE` of its own, also inside a CTE. The `WHERE` of a subquery, of a text or of a comment is none. When a write means every row, `WHERE true` says so.
 

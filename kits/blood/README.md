@@ -1,15 +1,15 @@
 # Blood kit
 
-**Experimental, and thin on purpose.** [Blood](https://blood-lang.org/) already has most of what a kit adds: a compiler that refuses hidden file, network and clock access, a linter, a test runner, a package manager, and a skill that ships with each release. This kit adds what Blood `0.0.28` misses, and it is a Blood package itself.
+**Experimental, and thin on purpose.** [Blood](https://blood-lang.org/) already has most of what a kit adds: a compiler that refuses hidden file, network and clock access, a linter, a test runner, a package manager, and a skill that ships with each release. This kit adds what Blood `0.0.30` misses, and it is a Blood package itself.
 
-**The one rule:** pin the compiler, and don't ship it to production yet. Blood calls itself "early pre-alpha", deletes old syntax without a deprecation, and says its own [TLS and cryptography are unaudited](https://github.com/anomalyco/blood/blob/c3b7430d145ebedb7248e0b92a86780d14c8c211/.github/SECURITY.md#L36-L48). It tells you to put Caddy, nginx or Cloudflare in front of a server.
+**The one rule:** pin the compiler, and don't ship it to production yet. Blood calls itself "early pre-alpha", deletes old syntax without a deprecation, and says its own [TLS and cryptography are unaudited](https://github.com/anomalyco/blood/blob/c28f09053cb2fdabfd3bd6ee6aa8222ad3614309/.github/SECURITY.md#L36-L48). It tells you to put Caddy, nginx or Cloudflare in front of a server.
 
 | What | What it does |
 | --- | --- |
 | [The package `coding_kit`](src/kit.blood) | 36 checks for mistakes that `blood check` and `blood lint` both accept: 11 in SQL, 19 more for attacks. Also holds a rewrite to the program it replaces |
-| [`blood-lint.json`](blood-lint.json) | Turns off the 30 lint rules that are about taste, retired, or about Blood's own source |
+| [`blood-lint.json`](blood-lint.json) | Turns off the 44 lint rules that are about taste, retired, or about Blood's own source |
 | [`scripts/install-blood.sh`](scripts/install-blood.sh) | Installs the pinned release after checking its SHA-256: Linux x86-64 and arm64, macOS arm64 |
-| [`decisions.yaml`](decisions.yaml) | All 70 lint rules on or off, and the 36 checks, each with a reason |
+| [`decisions.yaml`](decisions.yaml) | All 85 lint rules on or off, and the 36 checks, each with a reason |
 
 ## Quick start
 
@@ -18,8 +18,10 @@
    ```sh
    sh scripts/install-blood.sh
    export PATH="$HOME/.local/bin:$PATH"
-   blood toolchain use 0.0.28
+   blood toolchain use 0.0.30
    ```
+
+   Blood `0.0.30` stops with exit code 2 in a project that pins an older version. The last line moves the pin, and `blood pkg update` moves the packages.
 
 2. The kit reads your queries with Blood's own SQLite. Allow that in `package.blood`, unless a `Grant` there already ends in `"bsqlite"`:
 
@@ -32,11 +34,11 @@
 3. Add the kit. `--test` keeps it out of the program you ship, and `package.lock` holds the exact commit:
 
    ```sh
-   blood pkg add https://github.com/WolfieLeader/coding-kit.git --tag kits/blood/v0.6.0 \
+   blood pkg add https://github.com/WolfieLeader/coding-kit.git --tag kits/blood/v0.6.1 \
      --path kits/blood --name coding_kit --test --caps Clock,Env,Fs,Process,Random,Stdio
    ```
 
-   A tag `kits/blood/vX.Y.Z` is a release of this kit, with its notes in [CHANGELOG.md](CHANGELOG.md). Each release is for one version of Blood, which its notes name: `v0.5.0` is for `0.0.23`, and Blood `0.0.27` and later refuse it.
+   A tag `kits/blood/vX.Y.Z` is a release of this kit, with its notes in [CHANGELOG.md](CHANGELOG.md). Each release is for one version of Blood, which its notes name: `v0.6.0` is for `0.0.28`. Blood `0.0.27` and later refuse `v0.5.0`.
 
 4. Add one test, with your own namespace in the first line:
 
@@ -59,13 +61,13 @@
    blood test
    ```
 
-   The project must be a Git repository: the kit reads the files that Git doesn't ignore, new ones too. A mistake fails the test, and prints as `users.blood:12: sql-all-rows: ...`. `blood test` needs Clang. Without your namespace, `blood lint` also reports the packages you fetched.
+   The project must be a Git repository: the kit reads the files that Git doesn't ignore, new ones too. A mistake fails the test, and prints as `users.blood:12: sql-all-rows: ...`. `blood test` needs Clang 16 or later. On Linux arm64 it needs Clang 18, and on a Mac Apple Clang 17. Without your namespace, `blood lint` also reports the packages you fetched.
 
 6. Give your agent Blood's own skill, which knows the exact version you run:
 
    ```sh
    mkdir -p .claude/skills
-   cp -R "$HOME/.local/blood-0.0.28/share/skill" .claude/skills/blood
+   cp -R "$HOME/.local/blood-0.0.30/share/skill" .claude/skills/blood
    ```
 
 To turn a check off, pass `["--allow", "secret-type"]` in place of `[]`, with a comment that says why. In one file only, name it too: `["--allow", "sql-required-column:src/db.blood"]`. That is the way for a migration that has already run, which Blood refuses once it changes.
@@ -112,7 +114,7 @@ To turn a check off, pass `["--allow", "secret-type"]` in place of `[]`, with a 
 | [`deadline-off`](RULES.md#deadline-off) | 🟠 High | `http.ClientTimeout` with `total_ms: 0` and no `idle_ms` beside it | A limit, `ClientTimeout.streaming()`, or an `idle_ms` for a stream |
 | [`stop-signal`](RULES.md#stop-signal) | 🟡 Medium | `Signals.open` that has `.Int` and no `.Term` | `[.Int, .Term]` |
 | [`metric-label`](RULES.md#metric-label) | 🟡 Medium | A metric label such as `user_id` or `request_id` | A log field or a trace |
-| [`toolchain-pin`](RULES.md#toolchain-pin) | ⚪ Low | A project with no `toolchain` | `blood toolchain use 0.0.28` |
+| [`toolchain-pin`](RULES.md#toolchain-pin) | ⚪ Low | A project with no `toolchain` | `blood toolchain use 0.0.30` |
 | [`store-in-git`](RULES.md#store-in-git) | 🟡 Medium | Tracked files under `.blood/`, where Blood before `0.0.23` kept its store | `.blood/` in `.gitignore` |
 
 **The checks of attacks run your code, and don't guess from its words.** The kit gives each part of a request the texts that an attacker would send, and follows them through your conditions, loops and functions to the file, the address or the page. Only a text that gets through is a finding, and the report shows it. This one is a redirect that refuses `//` and `/\`, and forgot that a browser skips a tab:
@@ -136,7 +138,7 @@ Nothing happens for real: the kit reads the function step by step, and opens no 
 | An error caught and dropped, an unused result | `blood lint` |
 | A test filter that matches nothing | `blood test`: it exits 2 |
 
-`blood lint` exits 1 on a warning only. It prints advice and exits 0, so read its output. The rules that Blood keeps for its own source ask for `"lexicon"`, `"blood_repo"` or `"cache_keys"` in `blood-lint.json`. `lexicon` works in any project: it reports names such as `NetCfg`, `RunCtx` and `make_port`. To use it, set `"lexicon": true` and take `banned_knob_name` and the `lex_` rules out of `allow`. For an invisible character in the source, use the Repo kit's [`check-unicode.ts`](../repo/verify/check-unicode.ts).
+`blood lint` exits 1 on a warning only. It prints advice and exits 0, so read its output. The rules that Blood keeps for its own source ask for `"lexicon"`, `"blood_repo"` or `"cache_keys"` in `blood-lint.json`. `lexicon` works in any project: it reports names such as `NetCfg`, `RunCtx` and `make_port`, and since `0.0.29` also a function with 12 parameters or one that only calls another. To use it, set `"lexicon": true` and take the rules that you want out of `allow`, such as `banned_knob_name`, `too_many_params` and the `lex_` rules. For an invisible character in the source, use the Repo kit's [`check-unicode.ts`](../repo/verify/check-unicode.ts).
 
 ## Rewriting a program
 
@@ -171,7 +173,7 @@ Nothing happens for real: the kit reads the function step by step, and opens no 
 
 Run it on every pull request until the old program is gone. In a Blood project a test does it: `assert coding_kit.run(".", ["compare", "port.json"]) == 0`. [`compare.blood`](src/compare.blood) has the details, and [blood-ports.md](../../atlases/craft-orgs/blood-ports.md) has the rewrites it learned from.
 
-## Traps in 0.0.28
+## Traps in 0.0.30
 
 Each compiles, in safe code. Drop a line when its issue closes.
 
@@ -180,8 +182,8 @@ Each compiles, in safe code. Drop a line when its issue closes.
 | Let the last use of a `Vec` be the C call that keeps its pointer | It is freed after its last use, not at the end of the scope | [#717](https://github.com/anomalyco/blood/issues/717) |
 | Pass `v` and `mut v` in one call, as in `f(v, g(mut v))` | `f` sees the changed `v`, with no error | [#917](https://github.com/anomalyco/blood/issues/917) |
 | Use `Map` for keys that a user chooses | Its hash is predictable, so a few chosen keys make it slow. `std.SecureMap` is for that | [#1482](https://github.com/anomalyco/blood/issues/1482) |
-| Let real secrets pass through `tls.Unaudited` or `crypto.Unaudited` | Blood calls both not for production. Behind a proxy that does TLS, `tls.Disabled` refuses every TLS connection. `tls.awslc` and `crypto.awslc` are AWS-LC, through a binding that nobody has audited either | [unaudited.blood](https://github.com/anomalyco/blood/blob/c3b7430d145ebedb7248e0b92a86780d14c8c211/pkg/crypto/unaudited.blood#L50-L54) |
-| Read `requires` and `ensures` as proofs | They are checks at run time | [SECURITY.md](https://github.com/anomalyco/blood/blob/c3b7430d145ebedb7248e0b92a86780d14c8c211/.github/SECURITY.md#L31) |
+| Let real secrets pass through `tls.Unaudited` or `crypto.Unaudited` | Blood calls both not for production. Behind a proxy that does TLS, `tls.Disabled` refuses every TLS connection. `tls.awslc` and `crypto.awslc` are AWS-LC, through a binding that nobody has audited either | [unaudited.blood](https://github.com/anomalyco/blood/blob/c28f09053cb2fdabfd3bd6ee6aa8222ad3614309/pkg/crypto/unaudited.blood#L50-L55) |
+| Read `requires` and `ensures` as proofs | They are checks at run time | [SECURITY.md](https://github.com/anomalyco/blood/blob/c28f09053cb2fdabfd3bd6ee6aa8222ad3614309/.github/SECURITY.md#L31) |
 
 ## Known limits
 
@@ -225,6 +227,7 @@ The facts behind this page are in [atlases/craft-orgs/blood.md](../../atlases/cr
 1. Change the version in [`decisions.yaml`](decisions.yaml), [`package.blood`](package.blood), the `clean` and `forms` fixtures and this page, and the version and its three sums in [`install-blood.sh`](scripts/install-blood.sh). The release page lists the sums.
 2. Run `blood pkg lock` in this folder and in the three fixtures, and `sh refresh-rules.sh`.
 3. Run `blood test`. Decide each rule it names as new or gone, and drop each check that Blood now has.
+4. Look in the release's `api-diff.txt` for a new way to read a request, or to run SQL or a program. The checks know these by name, so each one needs a case in `testdata/fixtures/forms`.
 
 ## OWASP Top 10:2025 coverage
 

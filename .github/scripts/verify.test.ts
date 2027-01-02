@@ -19,7 +19,6 @@ const always = new Set(["betterleaks", "diff integrity", "lychee", "unicode safe
 // agent harness settings, issue forms and the banner.
 const unchecked = new Set([
   ".agents/skills",
-  ".claude/hooks",
   ".claude/skills",
   ".githooks",
   ".codex/config.toml",
@@ -140,6 +139,9 @@ describe("selectSteps", () => {
     ["kits/python/analyzers/src/coding_kit/names.py", "invariants"],
     ["kits/rust/analyzers/src/names.rs", "corpus & invariants unit tests"],
     ["kits/rust/analyzers/src/names.rs", "invariants"],
+    ["kits/swift/analyzers/Sources/CodingKitSwift/Names.swift", "corpus & invariants unit tests"],
+    ["kits/kotlin/analyzers/src/main/kotlin/dev/codingkit/kotlin/Names.kt", "corpus & invariants unit tests"],
+    ["kits/csharp/analyzers/src/CodingKit.Analyzers/Helpers/SensitiveNames.cs", "corpus & invariants unit tests"],
     // They take their lint settings from these two.
     ["kits/python/templates/app/pyproject.toml", "python analyzers ruff"],
     ["kits/rust/profiles/cli/clippy.toml", "rust analyzers clippy"],
@@ -149,6 +151,7 @@ describe("selectSteps", () => {
     ["kits/csharp/meziantou.yaml", "go test (root)"],
     ["kits/swift/templates/swift-format.json", "swift analyzers format"],
     ["kits/swift/scripts/check-apple-config.ts", "templates tests"],
+    ["kits/sql/templates/pg-migration-runner.ts", "templates tests"],
     // Attack proof and eval harness triggers.
     ["invariants/attacks/manifest.json", "attack proof coverage"],
     ["invariants/attacks/manifest.json", "attack proof"],
@@ -158,6 +161,9 @@ describe("selectSteps", () => {
     ["kits/repo/betterleaks.toml", "verify unit tests"],
     [".betterleaks.toml", "verify unit tests"],
     // The guards that people copy also read this repository.
+    [".claude/hooks", "templates tests"],
+    [".claude/settings.json", "templates tests"],
+    ["SKILLS.md", "skills & agents unit tests"],
     [".mcp.json", "mcp servers"],
     ["package.json", "npm dependencies (root)"],
     ["pnpm-lock.yaml", "npm dependencies (root)"],
@@ -174,10 +180,11 @@ describe("selectSteps", () => {
     expect(selectSteps([file]).map((step) => step.name)).toContain(name);
   });
 
-  // A kit script is copied into other repositories, so it is checked as strictly as the templates.
-  it("typechecks and lints a kit's script when it changes", () => {
+  // These are copied into other repositories, so they are checked as strictly as the TypeScript kit's templates.
+  it("typechecks and lints a kit's script, and a SQL template in TypeScript, when it changes", () => {
     for (const file of [
       "kits/github-actions/scripts/check-workflows.ts",
+      "kits/sql/templates/drizzle-schema-drift.test.ts",
       "kits/terraform/scripts/check-terraform.ts",
     ]) {
       const names = selectSteps([file]).map((step) => step.name);
@@ -383,6 +390,22 @@ describe("selectSteps", () => {
       (file) => !unchecked.has(file) && selectSteps([file]).every((step) => always.has(step.name)),
     );
     expect(missed).toEqual([]);
+  });
+
+  it("runs every TypeScript test that it has, and runs each one when it changes", () => {
+    const needsDatabase = ["kits/sql/templates/drizzle-schema-drift.test.ts"];
+    // The npm package's own config finds its tests, and scaffolds.test.ts runs the last one.
+    const isElsewhere = (file: string) =>
+      file.startsWith("kits/typescript/coding-kit/") ||
+      file.includes("/testdata/") ||
+      file.endsWith("/db-posture.test.ts");
+    const tests = tracked.filter((file) => /\.test\.[cm]?tsx?$/.test(file) && !isElsewhere(file));
+    const runs = (test: string) =>
+      selectSteps([test]).some(
+        ({ program, args }) =>
+          program.endsWith("/vitest") && args.some((arg) => test === arg || test.startsWith(`${arg}/`)),
+      );
+    expect(tests.filter((test) => !runs(test))).toStrictEqual(needsDatabase);
   });
 
   it("lists only tracked files as unchecked", () => {

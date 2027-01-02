@@ -182,7 +182,9 @@ const CONFLICT_RE = /^\+(?:<{7}|>{7}) \S/;
 function parseDiff(diff: string): FileDiff[] {
   const files: FileDiff[] = [];
   for (const line of diff.split("\n")) {
-    const [, from, file] = /^diff --git "?a\/(.+?)"? "?b\/(.+?)"?$/.exec(line) ?? [];
+    // The same name twice first: in `a/plan b/x.ts b/plan b/x.ts` the first ` b/` is no second name.
+    const [, from, file] =
+      /^diff --git "?a\/(.+?)"? "?b\/(\1)"?$/.exec(line) ?? /^diff --git "?a\/(.+?)"? "?b\/(.+?)"?$/.exec(line) ?? [];
     const current = files.at(-1);
     if (from !== undefined && file !== undefined)
       files.push({ from, file, isDeleted: false, hasConflict: false, added: [], removed: [] });

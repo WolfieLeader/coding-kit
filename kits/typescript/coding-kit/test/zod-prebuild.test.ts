@@ -505,7 +505,7 @@ describe("coding-kit zod-prebuild", () => {
       const { code, output } = run(args);
       expect(code, args.join(" ")).toBe(2);
       expect(output, args.join(" ")).toMatch(
-        /^(?:.+\n)?usage: coding-kit zod-prebuild .*\nusage: coding-kit effect-prebuild .*\nusage: coding-kit ratchet-diff .*\n$/u,
+        /^(?:.+\n)?usage: coding-kit zod-prebuild .*\nusage: coding-kit effect-prebuild .*\nusage: coding-kit pr-stats .*\nusage: coding-kit ratchet-diff .*\n$/u,
       );
     }
   });

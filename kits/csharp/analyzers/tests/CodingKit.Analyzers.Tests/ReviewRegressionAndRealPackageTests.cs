@@ -823,6 +823,14 @@ public sealed class ReviewRegressionAndRealPackageTests
                     var m = Substitute.For<ISender>();
                     m.DidNotReceive().Send("a");
                 }
+
+                [Fact]
+                public void SendsInOrder()
+                {
+                    var m = Substitute.For<ISender>();
+                    m.Send("a");
+                    Received.InOrder(() => m.Send("a"));
+                }
             }
             """;
 

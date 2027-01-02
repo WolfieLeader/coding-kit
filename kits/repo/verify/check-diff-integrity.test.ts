@@ -219,6 +219,12 @@ describe("auditDiff", () => {
     expect(auditDiff(renamed("src/pay.ts", "src/billing/pay.ts"))).toStrictEqual([]);
   });
 
+  it("reads the name of a file in a folder with a space", () => {
+    for (const dir of ["my app", "plan b", "a b/b b"]) {
+      expect(auditDiff(deleted(`${dir}/pay.test.ts`))).toStrictEqual([`test files deleted: ${dir}/pay.test.ts`]);
+    }
+  });
+
   it("reads what skips a JavaScript test as plain code in Rust", () => {
     expect(auditDiff(change("src/model.rs", "+let line = model.fit(&points);"))).toStrictEqual([]);
   });

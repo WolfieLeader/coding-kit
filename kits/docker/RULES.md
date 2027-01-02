@@ -8,7 +8,7 @@ Each check of [`check-docker.ts`](scripts/check-docker.ts): why it's there, what
 
 **Severity:** 🟠 High
 
-A tag moves when its publisher pushes again, so the same Dockerfile builds other code tomorrow. A digest names one image for good, and the tag beside it says which release it is.
+A tag moves when its publisher pushes again, so the same Dockerfile builds other code tomorrow. A digest names one image for good, also beside `latest`, and the tag says which release it is.
 
 BuildKit reads the `# syntax=` image even after a leading UTF-8 byte order mark. Pin that image too.
 
@@ -75,7 +75,7 @@ ENTRYPOINT ["/server"]
 
 **Severity:** 🔴 Critical
 
-With no ignore file—or one that does not exclude `.git` and `.env`—the whole folder goes to the build. `COPY . .` then puts `.env` and `.git` in the image.
+With no ignore file—or one that does not exclude `.git` and `.env`—the whole folder goes to the build. `COPY . .` then puts `.env` and `.git` in the image. A file that many builds read is reported once.
 
 ❌ Nothing keeps `.env` out:
 
@@ -140,7 +140,7 @@ ENTRYPOINT ["/server"]
 
 **Severity:** 🔴 Critical
 
-`ARG` and `ENV` values are persisted in image metadata and build history, where anyone who can inspect or pull the image can read them. Checking secret-like names in `check-docker.ts` enforces this statically even without a running BuildKit daemon.
+`ARG` and `ENV` values are persisted in image metadata and build history, where anyone who can inspect or pull the image can read them. The check goes by the name, and needs no Docker daemon. An `ENV` set to nothing, `true` or `false` holds no secret and passes. An `ARG` with such a default is reported, because `--build-arg NPM_TOKEN=…` still puts a real token there.
 
 ❌ Passes a secret through `ARG` or `ENV`:
 
@@ -235,7 +235,7 @@ services:
 
 [Published ports](https://docs.docker.com/engine/network/port-publishing/) listen on all host addresses by default. Omitting the host port only lets Docker choose one. Other services on the Compose network can connect to `db:5432` without a published port.
 
-The check looks at the container port, even when the host port differs. It covers PostgreSQL (5432), MySQL (3306), Redis and Valkey (6379), MongoDB (27017), Kafka (9092), NATS (4222), OpenSearch and Elasticsearch (9200), and Memcached (11211). A different service using one of these ports also matches. ClickHouse's 8123 and 9000 are left out, because Home Assistant, MinIO and SonarQube use them too.
+The check looks at the container port, even when the host port differs. It covers PostgreSQL (5432), MySQL (3306), SQL Server (1433), Oracle (1521), Redis and Valkey (6379), MongoDB (27017), CouchDB (5984), Cassandra (9042), etcd (2379), Kafka (9092), NATS (4222), RabbitMQ (5672), OpenSearch and Elasticsearch (9200), and Memcached (11211). A different service using one of these ports also matches. ClickHouse's 8123 and 9000 are left out, because Home Assistant, MinIO and SonarQube use them too.
 
 ❌ The host address is missing or set to a wildcard (`0.0.0.0` or `::`):
 
@@ -397,7 +397,7 @@ services:
 
 **Severity:** 🟡 Medium
 
-Another time zone skips an hour and repeats one each year, so logs go out of order and a daily job runs twice.
+Another time zone skips an hour and repeats one each year, so logs go out of order and a daily job runs twice. `ARG TZ` with `ENV TZ=$TZ` is reported too, because then each build chooses the zone. With `ARG TZ=UTC` it passes.
 
 ❌ The container lives in New York:
 

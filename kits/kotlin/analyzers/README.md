@@ -3,7 +3,7 @@
 Standalone Kotlin 2.5.0 PSI analyzer (`coding-kit-kotlin`) enforcing **34 rules** that `kotlinc`, `detekt`, `ktlint`, Android Lint, and Opengrep leave open:
 
 - **14 core invariant rules** (all 5 profiles): `invisible-characters`, `bounded-read`, `cipher-nonce`, `fail-open`, `failable-tests`, `guessable-token`, `password-hash`, `plain-http`, `safe-logs`, `secret-compare`, `telemetry-keys`, `test-clock`, `token-check`, `weak-crypto`. (No custom `check-answer`: `kotlinc 2.5.0 -Xreturn-value-checker=full` owns it natively.)
-- **16 server invariant rules** (`service` profile; `select-columns` and `write-needs-where` also run in `mobile` for Room/SQLDelight): `code-from-input`, `error-text`, `known-origin`, `own-address`, `pooled-session`, `redirect-target`, `secret-answer`, `select-columns`, `server-html`, `session-cookie`, `shared-cache`, `stale-write`, `stop-signal`, `transaction-handle`, `websocket-origin`, `write-needs-where`.
+- **16 server invariant rules:** 15 run in the `service` profile, and `select-columns` also in `mobile` for Room/SQLDelight. [`write-needs-where`](docs/write-needs-where.md) is off by default, and `--rule` runs it. They are `code-from-input`, `error-text`, `known-origin`, `own-address`, `pooled-session`, `redirect-target`, `secret-answer`, `select-columns`, `server-html`, `session-cookie`, `shared-cache`, `stale-write`, `stop-signal`, `transaction-handle`, `websocket-origin`, `write-needs-where`.
 - **4 mobile and React Native bridge rules** (`mobile` / `native-module` profiles): `mobile-insecure-storage`, `android-runblocking-on-main`, `native-bridge-sync-blocking`, `native-bridge-activity-leak`.
 
 See [docs/README.md](docs/README.md) for the rule catalog.
@@ -28,10 +28,10 @@ java -jar kits/kotlin/analyzers/build/libs/coding-kit-kotlin-*-all.jar --profile
 Options:
 
 - `--profile <service|mobile|native-module|library|cli>` — choose the rule set (default: `service`).
-- `--rule <name>` — run only the specified rule (repeatable).
+- `--rule <name>` — run only the specified rule, on or off by default (repeatable). It replaces the rules of the profile, so a rule that is off by default needs a run of its own. Give that run the same `--profile`, which also says what `@Suppress` may hide.
 - `--allow <rule[:path]>` — suppress a rule globally or for one file (repeatable).
 - `--json` — print machine-readable JSON output.
-- `--list-rules` — print all 34 rules and their active profiles.
+- `--list-rules` — print all 34 rules, and the profiles that run each.
 - `--version` / `--help` — show version or usage.
 
 Inline exceptions use `// coding-kit: allow[RULE] -- the reason` on the same line or the line above. Unknown rules, missing reasons, and stale exceptions fail the scan.

@@ -47,6 +47,7 @@ export type {
   ReasonedIgnore,
   ReasonedOverride,
   RuleDecision,
+  TemporaryException,
 } from "./oxlint/index.ts";
 export { defaultOxfmtConfig, oxfmtConfig } from "./oxfmt/index.ts";
 export type { OxfmtConfigOptions } from "./oxfmt/index.ts";

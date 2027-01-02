@@ -1,4 +1,4 @@
-# The Docker kit's settings for hadolint v2.16.1. Copy this file to the top of your repository
+# The Docker kit's settings for hadolint v2.20.0. Copy this file to the top of your repository
 # and run `hadolint --config .hadolint.yaml Dockerfile`.
 #
 # A finding of any level fails, inline `# hadolint ignore=` comments are not read, and the

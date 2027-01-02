@@ -434,6 +434,8 @@ func (c *checker) call(call *ast.CallExpr, result int, joined bool) source {
 		c.join(c.parts(call)[0], 0)
 
 		return c.most(call.Args, joined)
+	case strings.HasPrefix(name, "(*regexp.Regexp).ReplaceAll") && c.leavesPlain(c.parts(call)[0], call.Args[1]):
+		return ours
 	case handsOn.MatchString(name):
 		return c.most(c.parts(call), joined)
 	case plain.MatchString(path):
@@ -460,6 +462,12 @@ func (c *checker) call(call *ast.CallExpr, result int, joined bool) source {
 		default:
 			src = max(src, c.text(call.Args[p.At], 0, joined))
 		}
+	}
+
+	// A folder of the settings, made by a method. What is known of the method counts first: the OrderBy() of
+	// ListOptions can be the request's.
+	if src == unknown && recv != nil && len(call.Args) == 0 && settings.MatchString(typeutil.TypeName(recv.Type())) {
+		return ours
 	}
 
 	return src
@@ -526,6 +534,26 @@ func (c *checker) opensAtVerb(format ast.Expr, i int, open byte) []byte {
 	}
 
 	return around
+}
+
+// leavesPlain reports a pattern of ours that leaves nothing in a text that can change the query: between quotes all but
+// a quote, and outside of them a number. There, what it puts back counts too: "1;;" with a dash for each sign is 1--.
+func (c *checker) leavesPlain(pattern, with ast.Expr) bool {
+	v := c.varOf(pattern)
+	if v == nil || len(c.holds[v]) != 1 || v.Exported() {
+		return false
+	}
+
+	leaves, puts := leavesNoQuote, c.constant(with)
+	if c.open == 0 {
+		leaves = leavesDigits
+	}
+
+	compiled, ok := ast.Unparen(c.holds[v][0].expr).(*ast.CallExpr)
+
+	return ok && typeutil.IsFunc(typeutil.CalleeFunc(c.pass.TypesInfo, compiled), "regexp", "MustCompile") &&
+		leaves.MatchString(c.constant(compiled.Args[0])) && c.pass.TypesInfo.Types[with].Value != nil &&
+		(puts == "" || c.open != 0 && !strings.ContainsAny(puts, "'\"`$\\ ;()"))
 }
 
 // replacesOpen reports a strings.NewReplacer that escapes the quote around the text: '
