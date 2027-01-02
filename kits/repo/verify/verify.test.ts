@@ -23,6 +23,7 @@ import {
   detectChangedFiles,
   findDisallowedDisables,
   localGoPackages,
+  shouldRunFull,
   localWorkerLimit,
   OutputTail,
   parseArgs,
@@ -1720,6 +1721,15 @@ describe("copied checks", { timeout: 30_000 }, () => {
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
+    });
+  });
+
+  describe("shouldRunFull", () => {
+    it("promotes to full when verify scripts, verify.yml, or tools.tsv change", () => {
+      expect(shouldRunFull(["scripts/verify.ts"])).toBe(true);
+      expect(shouldRunFull([".github/workflows/verify.yml"])).toBe(true);
+      expect(shouldRunFull(["tools/tools.tsv"])).toBe(true);
+      expect(shouldRunFull(["README.md", "src/app.ts"])).toBe(false);
     });
   });
 });

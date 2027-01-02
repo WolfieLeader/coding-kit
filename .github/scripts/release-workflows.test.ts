@@ -158,22 +158,35 @@ describe("release workflows", () => {
     const steps = (file: string) =>
       readJob(file, "verify")
         .text.split("\n      - ")
-        .filter((step) => step.startsWith("name: ") && /^ {8}run:/m.test(step))
+        .filter((step) => step.startsWith("name: ") && /^ {8}run:/m.test(step) && !step.includes("Run this part of the "))
         .map((step) => step.trimEnd().replaceAll(/^(?:name:| *#).*\n/gm, ""));
     const kit = steps("kit.yml");
 
-    expect(kit).toHaveLength(11);
+    expect(kit).toHaveLength(10);
     expect(kit.filter((step) => !steps("publish.yml").includes(step))).toEqual([]);
   });
 
-  it.each(["kit.yml", "publish.yml"])("runs every part of the verification in %s", (file) => {
-    const { text } = readJob(file, "verify");
+  it("runs every part of the verification in publish.yml unconditionally", () => {
+    const { text } = readJob("publish.yml", "verify");
     expect(/^ {8}part: \[(.+)\]$/m.exec(text)?.[1]?.split(", ")).toEqual(VERIFY_PARTS);
     expect(text).toMatch(
       /^ {6}- name: .+\n {8}run: node --run verify:full -- "--part=\$PART"\n {8}env:\n {10}PART: \$\{\{ matrix\.part \}\}$/m,
     );
     expect(text).not.toMatch(/continue-on-error|^ {8}(?:include|exclude):/m);
-    expect(text.match(/^ {4}if:.*$/gm) ?? []).toEqual(file === "publish.yml" ? [ON_MAIN] : []);
+    expect(text.match(/^ {4}if:.*$/gm) ?? []).toEqual([ON_MAIN]);
+  });
+
+  it("selects affected parts for pull requests in kit.yml and runs every part full on push and merge_group", () => {
+    const choose = readJob("kit.yml", "choose").text;
+    expect(choose).toContain("node .github/scripts/verify.ts --choose-parts");
+    expect(choose).toContain("node .github/scripts/verify.ts --full --choose-parts");
+    const { text } = readJob("kit.yml", "verify");
+    expect(text).toContain("\n    needs: choose\n");
+    expect(text).toContain("        part: ${{ fromJSON(needs.choose.outputs.parts) }}\n");
+    expect(text).toContain('node --run verify -- "--part=$PART"');
+    expect(text).toContain('node --run verify:full -- "--part=$PART"');
+    expect(text).not.toMatch(/continue-on-error|^ {8}(?:include|exclude):/m);
+    expect(text.match(/^ {4}if:.*$/gm) ?? []).toEqual([]);
   });
 
   it.each([
@@ -389,30 +402,36 @@ function stepScript(workflow: string, name: string): string {
 }
 
 describe("the check that the branch rules require", () => {
-  it("waits for the only other job, and runs also when that failed", () => {
+  it("waits for both choose and verify, and runs also when either failed", () => {
     const ruleset = readFileSync(join(root, ".github/rulesets/main.json"), "utf8");
     const { text, ids } = readJob("kit.yml", "check");
     const context = /^ {4}name: (.+)$/m.exec(text)?.[1];
     expect([...ruleset.matchAll(/"context": "(.+)"/g)].map((match) => match[1])).toEqual([context]);
-    // It reads the result of this one job, so another job's failure would pass.
-    expect(ids).toEqual(["verify", "check"]);
-    expect(text).toMatch(/^ {4}needs: verify$/m);
+    // It reads the result of every other job, so a failure in choose or verify can never pass.
+    expect(ids).toEqual(["choose", "verify", "check"]);
+    expect(text).toMatch(/^ {4}needs: \[choose, verify\]$/m);
     // The job's own condition is the only one: a step that is skipped, or may fail, leaves the job green.
     expect(text.match(/^.*\bif: .+$/gm)).toEqual(["    if: always()"]);
     expect(text).not.toContain("continue-on-error");
-    expect(text).toMatch(/^ {10}RESULT: \$\{\{ needs\.verify\.result \}\}$/m);
+    expect(text).toMatch(/^ {10}CHOOSE_RESULT: \$\{\{ needs\.choose\.result \}\}$/m);
+    expect(text).toMatch(/^ {10}VERIFY_RESULT: \$\{\{ needs\.verify\.result \}\}$/m);
   });
 
   it.each([
-    ["success", 0],
-    ["failure", 1],
-    ["cancelled", 1],
-    ["skipped", 1],
-    ["", 1],
-  ])("turns the result '%s' into exit code %i", (result, status) => {
+    ["success", "success", 0],
+    ["failure", "skipped", 1],
+    ["success", "failure", 1],
+    ["success", "cancelled", 1],
+    ["success", "skipped", 1],
+    ["", "success", 1],
+    ["success", "", 1],
+  ])("turns choose='%s' verify='%s' into exit code %i", (choose, verify, status) => {
     const script = stepScript(".github/workflows/kit.yml", "Fail unless every part passed");
-    expect(script).toContain("$RESULT");
-    expect(spawnSync("bash", ["-e", "-c", script], { env: { RESULT: result } }).status).toBe(status);
+    expect(script).toContain("$CHOOSE_RESULT");
+    expect(script).toContain("$VERIFY_RESULT");
+    expect(
+      spawnSync("bash", ["-e", "-c", script], { env: { CHOOSE_RESULT: choose, VERIFY_RESULT: verify } }).status,
+    ).toBe(status);
   });
 });
 
@@ -482,9 +501,11 @@ describe("what the workflows keep between runs", () => {
 
 describe("what the workflows compare with", () => {
   // In an expression 0 is false, so `matrix.part == 'repo' && 0 || 1` is 1 for every part.
-  it("fetches the whole history for the part that reads it, and one commit for the others", () => {
+  it("fetches the whole history for repo and pull requests, and one commit for other full push parts", () => {
     const { text } = readJob("kit.yml", "verify");
-    expect(text).toContain("          fetch-depth: ${{ matrix.part != 'repo' && 1 || 0 }}\n");
+    expect(text).toContain(
+      "          fetch-depth: ${{ matrix.part != 'repo' && github.event_name != 'pull_request' && 1 || 0 }}\n",
+    );
     // Each step is in one part alone.
     const names = selectSteps(undefined, "repo").map(({ name }) => name);
     expect(names).toEqual(expect.arrayContaining(["betterleaks", "diff integrity"]));

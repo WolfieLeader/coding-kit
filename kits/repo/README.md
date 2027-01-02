@@ -110,9 +110,9 @@ On your computer, a check whose tool isn't installed prints `skip`. In CI and wi
 
 ## Hybrid CI with local signoff
 
-CI runs `verify --full` for each push and each layer of a stack. In a small team, a run on your own computer can be enough for a pull request: `pnpm signoff` runs the checks, and tells GitHub that they passed.
+CI runs diff-aware `verify` on pull requests and `verify --full` on `main`, deploys, and releases. In a small team, a run on your own computer can be enough for a pull request: `pnpm signoff` runs the checks, and tells GitHub that they passed.
 
-**What it runs** is `verify` with `CI=true`: the checks of the files that the branch changed, where a missing tool fails and isn't skipped. It fetches the branch that the pull request merges into, compares with its newest commit, and drops variables that make the checks read less (`SKIP_*`, `VERIFY_BASE`, `TURBO_SCM_BASE`). That is less than CI runs. For the same, pass `--verify "pnpm verify --full"`. The status says which command passed, so everyone who can read the repository sees it: put no secret in it.
+**What it runs** is `verify` with `CI=true`: the checks of the files that the branch changed, where a missing tool fails and isn't skipped. It fetches the branch that the pull request merges into, compares with its newest commit, and drops variables that make the checks read less (`SKIP_*`, `VERIFY_BASE`, `TURBO_SCM_BASE`). For the full suite, pass `--verify "pnpm verify --full"`. The status says which command passed, so everyone who can read the repository sees it: put no secret in it.
 
 | Step | What has to pass | Who runs it |
 | --- | --- | --- |

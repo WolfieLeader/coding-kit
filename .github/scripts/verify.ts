@@ -128,6 +128,16 @@ function partOf(step: string): VerifyPart {
   return "repo";
 }
 
+const FULL_PARTS_RE =
+  /^(?:\.github\/(?:workflows\/kit\.yml|scripts\/verify\.ts)$|kits\/repo\/verify\/verify\.ts$|kits\/repo\/tools\/tools\.tsv$)/;
+
+/** The parts whose steps a diff needs. Always keeps `repo`, and runs all parts when the diff cannot narrow them. */
+export function selectParts(changed: readonly string[] | undefined): readonly VerifyPart[] {
+  if (changed === undefined || changed.some((file) => FULL_PARTS_RE.test(file))) return VERIFY_PARTS;
+  const needed = new Set<VerifyPart>(["repo", ...selectSteps(changed).map((step) => partOf(step.name))]);
+  return VERIFY_PARTS.filter((part) => needed.has(part));
+}
+
 /** Whether a step runs a tool of the npm packages, or reads them: the invariants lint their cases with Oxlint. */
 export function needsPackages(steps: readonly Step[]): boolean {
   const reads = /^(?:invariants\/(?:attacks\/)?check|\.github\/scripts\/check-effective-config)\.ts$/;
@@ -763,9 +773,14 @@ async function main(): Promise<void> {
   // Strict: ignored, a mistyped --full would run the small check and look like the big one.
   const { values } = parseArgs({
     args: process.argv.slice(2).filter((arg) => arg !== "--"),
-    options: { full: { type: "boolean" }, quiet: { type: "boolean" }, part: { type: "string" } },
+    options: {
+      full: { type: "boolean" },
+      quiet: { type: "boolean" },
+      part: { type: "string" },
+      "choose-parts": { type: "boolean" },
+    },
   });
-  const { full = false, quiet = false } = values;
+  const { full = false, quiet = false, "choose-parts": chooseParts = false } = values;
   const part = VERIFY_PARTS.find((name) => name === values.part);
   if (part === undefined && values.part !== undefined) {
     console.error(`verify: unknown part "${values.part}" (available: ${VERIFY_PARTS.join(", ")})`);
@@ -773,7 +788,12 @@ async function main(): Promise<void> {
   }
 
   const { fallbackFull, files } = full ? { fallbackFull: true, files: [] } : detectChangedFiles(baseRef());
-  const changed = fallbackFull || (process.env["CI"] !== undefined && files.length === 0) ? undefined : files;
+  const forceFull = fallbackFull || files.some((file) => FULL_PARTS_RE.test(file));
+  const changed = forceFull || (process.env["CI"] !== undefined && files.length === 0) ? undefined : files;
+  if (chooseParts) {
+    console.log(JSON.stringify(selectParts(changed)));
+    return;
+  }
   const steps = selectSteps(changed, part);
   if (needsPackages(steps) && !existsSync(PACKAGES)) {
     console.error("verify: these checks need the npm packages: run pnpm install --frozen-lockfile, then this again");
