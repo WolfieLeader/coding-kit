@@ -36,14 +36,33 @@ const COMPUTER_RES: readonly RegExp[] = [
   /(?<![A-Za-z])[A-Za-z]:(?:[\\]{1,2}|[/])[Uu]sers(?:[\\]{1,2}|[/])(?!(?:Public|Default|All Users|runner|runneradmin|me|you|[Uu]ser|[Uu]sername|someone|test|example)(?![\w.-]))\w/,
 ];
 
-const LEAKS: readonly { readonly what: string; readonly res: readonly RegExp[] }[] = [
-  { what: "a path on someone's computer", res: COMPUTER_RES },
-  { what: "a host of a Tailscale network", res: [/[a-z0-9](?<!(?<![\w-])(?:example|tailnet))\.ts\.net\b/i] },
+function hasTailnetHost(text: string): boolean {
+  for (const [token] of text.matchAll(/[A-Za-z0-9._-]+/g)) {
+    const host = token.toLowerCase().replace(/^\.+|\.+$/g, "");
+    if (!host.endsWith(".ts.net")) continue;
+    const prefix = host.slice(0, -".ts.net".length);
+    if (prefix === "" || prefix.endsWith(".")) continue;
+    const label = prefix.split(".").at(-1) ?? "";
+    if (label === "" || label === "example" || label === "tailnet") continue;
+    return true;
+  }
+  return false;
+}
+
+const LEAKS: readonly { readonly what: string; readonly matches: (text: string) => boolean }[] = [
+  {
+    what: "a path on someone's computer",
+    matches: (text) => COMPUTER_RES.some((re) => re.test(text)),
+  },
+  { what: "a host of a Tailscale network", matches: hasTailnetHost },
   // OpenCode's. It starts with the time in hexadecimal, and a made-up one often has no digit.
-  { what: "an agent's session ID", res: [/(?<![A-Za-z0-9])ses_(?=[A-Za-z]*\d)[A-Za-z0-9]{20}/] },
+  {
+    what: "an agent's session ID",
+    matches: (text) => /(?<![A-Za-z0-9])ses_(?=[A-Za-z]*\d)[A-Za-z0-9]{20}/.test(text),
+  },
 ];
 const leaksIn = (text: string): readonly string[] =>
-  LEAKS.filter(({ res }) => res.some((re) => re.test(text))).map(({ what }) => what);
+  LEAKS.filter(({ matches }) => matches(text)).map(({ what }) => what);
 
 /** Nothing in a diff starts with a space, outside of its hunks. */
 const MESSAGE_INDENT = "    ";
@@ -107,7 +126,15 @@ export function auditPublicHygiene(diff: string): readonly HygieneFinding[] {
 /** Git ends a name that has a space in it with a tab. */
 const NAME_RE = /^(?:diff --git a\/(.+) b\/\1|\+\+\+ b\/(.+?)\t?|(?:rename|copy) to (.+))$/;
 const QUOTED_NAME_RE = /^(?:diff --git "a\/(.+)" "b\/\1"|\+\+\+ "b\/(.+)"|(?:rename|copy) to "(.+)")$/;
-const ESCAPES: Readonly<Record<string, string>> = { a: "\x07", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v" };
+const ESCAPES: Readonly<Record<string, string>> = {
+  a: "\x07",
+  b: "\b",
+  f: "\f",
+  n: "\n",
+  r: "\r",
+  t: "\t",
+  v: "\v",
+};
 
 /** Git writes a name that has a quote, a `\` or a control character as a string of C. */
 function unquote(name: string): string {
@@ -136,7 +163,10 @@ function parseCli(): { readonly ignore: readonly string[]; readonly ref: string 
       options: { ignore: { type: "string", multiple: true } },
       allowPositionals: true,
     });
-    return { ignore: values.ignore ?? [], ref: positionals[0] ?? process.env["VERIFY_BASE"] ?? "origin/main" };
+    return {
+      ignore: values.ignore ?? [],
+      ref: positionals[0] ?? process.env["VERIFY_BASE"] ?? "origin/main",
+    };
   } catch (error) {
     return fail(error instanceof Error ? error.message : String(error));
   }
