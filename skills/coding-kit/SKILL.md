@@ -37,7 +37,7 @@ Set up each kit whose files the repository has, and follow its `## Quick start`:
 | `.blood` files | `kits/blood/README.md` |
 | A program being rewritten in another language | "Rewriting a program" in `kits/blood/README.md` |
 
-Python (30 rules) and Rust (34) also have analyzers, for mistakes that the language's own tools accept. Run them beside the kit:
+Python (31 rules) and Rust (34) also have analyzers, for mistakes that the language's own tools accept. Run them beside the kit:
 
 ```sh
 uv add --dev coding-kit && uv run coding-kit .                       # Python
