@@ -50,7 +50,7 @@ cargo coding-kit --allow guessable-token .
 
 ## Optional rules
 
-Three of the 34 rules are off by default, because one file rarely shows whether their reports are right: [`blocking-in-async`](docs/blocking-in-async.md), [`detached-spawn`](docs/detached-spawn.md) and [`unbounded-channel`](docs/unbounded-channel.md). Turn each one on by name:
+Four of the 34 rules are off by default, because one file rarely shows whether their reports are right: [`blocking-in-async`](docs/blocking-in-async.md), [`detached-spawn`](docs/detached-spawn.md), [`unbounded-channel`](docs/unbounded-channel.md) and [`write-needs-where`](docs/write-needs-where.md). Turn each one on by name:
 
 ```sh
 cargo coding-kit --enable blocking-in-async --enable detached-spawn .

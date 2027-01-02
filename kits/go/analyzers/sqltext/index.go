@@ -393,6 +393,13 @@ func (c *checker) proof(cond ast.Expr, yes bool, scope span, replaced []string) 
 		default:
 			c.comparison(e, yes, scope, replaced)
 		}
+	case *ast.Ident: // the answer of a check, kept in a variable, also as its opposite
+		from, _ := c.answer(e)
+		if no, ok := from.(*ast.UnaryExpr); ok && no.Op == token.NOT {
+			c.proof(no.X, !yes, scope, replaced)
+		} else if yes {
+			c.vouch(e, scope, replaced)
+		}
 	default:
 		if yes {
 			c.vouch(e, scope, replaced)
@@ -521,9 +528,9 @@ func (c *checker) vouch(e ast.Expr, scope span, replaced []string) {
 			return
 		}
 		switch {
-		case typeutil.IsFunc(fn, "slices", "Contains"), typeutil.IsFunc(fn, "slices", "Index"):
-			if len(x.Args) == 2 && accept(x.Args[1]) {
-				c.lookups = append(c.lookups, lookup{scope, x.Args[0], x.Args[1]})
+		case typeutil.IsFunc(fn, "slices", "Contains"), typeutil.IsFunc(fn, "slices", "Index"), c.isLookup(fn):
+			if list, key := c.listAndKey(x.Args); list != nil && accept(key) {
+				c.lookups = append(c.lookups, lookup{scope, list, key})
 			}
 		case typeutil.IsFunc(fn, "errors", "Join"): // nil when all of them are
 			for _, err := range x.Args {
@@ -537,6 +544,71 @@ func (c *checker) vouch(e ast.Expr, scope span, replaced []string) {
 			}
 		}
 	}
+}
+
+// isLookup reports a function of the package that is one loop over a list, and says yes only where an item == the value.
+// What it is called proves nothing: containsAny(s, list) can look for a part of the text.
+func (c *checker) isLookup(fn *types.Func) bool {
+	var body []ast.Stmt
+
+	for _, f := range c.pass.Files {
+		for _, d := range f.Decls {
+			if decl, ok := d.(*ast.FuncDecl); ok && decl.Body != nil && c.pass.TypesInfo.Defs[decl.Name] == fn.Origin() {
+				body = decl.Body.List
+			}
+		}
+	}
+
+	if len(body) != 2 || !answers(body[1], "false") {
+		return false
+	}
+
+	loop, ok := body[0].(*ast.RangeStmt)
+	if !ok || len(loop.Body.List) != 1 {
+		return false
+	}
+
+	test, ok := loop.Body.List[0].(*ast.IfStmt)
+	if !ok || test.Init != nil || test.Else != nil || len(test.Body.List) != 1 || !answers(test.Body.List[0], "true") {
+		return false
+	}
+
+	same, ok := ast.Unparen(test.Cond).(*ast.BinaryExpr)
+	if !ok || same.Op != token.EQL {
+		return false
+	}
+
+	named := func(e ast.Expr) types.Object {
+		id, _ := e.(*ast.Ident)
+
+		return c.pass.TypesInfo.ObjectOf(id)
+	}
+	params, item := fn.Origin().Signature().Params(), named(loop.Value)
+	isParam := func(e ast.Expr) bool {
+		return params.Len() == 2 && (named(e) == params.At(0) || named(e) == params.At(1))
+	}
+
+	return item != nil && isParam(loop.X) && (named(same.X) == item && isParam(same.Y) || isParam(same.X) && named(same.Y) == item)
+}
+
+// answers reports return true, or return false.
+func answers(stmt ast.Stmt, with string) bool {
+	ret, ok := stmt.(*ast.ReturnStmt)
+
+	return ok && len(ret.Results) == 1 && types.ExprString(ret.Results[0]) == with
+}
+
+// listAndKey returns what a function such as slices.Contains looks in, and for. A helper can take the list last.
+func (c *checker) listAndKey(args []ast.Expr) (list, key ast.Expr) {
+	if len(args) != 2 {
+		return nil, nil
+	}
+
+	if _, isList := typeutil.Under[*types.Slice](c.pass.TypesInfo.TypeOf(args[0])); isList {
+		return args[0], args[1]
+	}
+
+	return args[1], args[0]
 }
 
 // guards notes what a call that stands alone checks, when it gives no answer or says that it must: a bad
@@ -746,7 +818,7 @@ func (c *checker) fields(lit *ast.CompositeLit) {
 }
 
 // isOurs reports a list with values written in the code. One that starts empty
-// remembers what came by.
+// remembers what came by. So is a parameter that the package gives only such lists.
 func (c *checker) isOurs(list ast.Expr) bool {
 	written := func(val value) bool {
 		lit, ok := ast.Unparen(val.expr).(*ast.CompositeLit)
@@ -760,7 +832,13 @@ func (c *checker) isOurs(list ast.Expr) bool {
 		})
 	}
 
-	return written(value{expr: list}) || slices.ContainsFunc(c.holds[c.varOf(list)], written)
+	v := c.varOf(list)
+	isOther := func(given value) bool {
+		return !c.pass.TypesInfo.Types[given.expr].IsNil() && !slices.ContainsFunc(c.holds[c.varOf(given.expr)], written)
+	}
+
+	return written(value{expr: list}) || slices.ContainsFunc(c.holds[v], written) ||
+		len(c.holds[v]) > 0 && c.from[v] == ours && !slices.ContainsFunc(c.holds[v], isOther)
 }
 
 // callees returns the signatures of the functions in this package that call may run.

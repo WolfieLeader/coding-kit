@@ -34,7 +34,7 @@ Effect.logInfo("worker ready");
 
 ## Details
 
-Require structured fields + static messages, and refuse logging `req.headers`, a whole request URL, or a field whose name ends in a secret (`authToken`, `x-api-key`) unless a redacting or hashing call hides it. A command may use `console`, and a page `console.error` and `console.warn`.
+Require structured fields + static messages, and refuse logging `req.headers`, a whole request URL, or a field whose name ends in a secret (`authToken`, `x-api-key`) unless a redacting or hashing call hides it. A command may use `console` and the `log` of `@clack/prompts`, and a page `console.error` and `console.warn`.
 
 Two options name fields that a log must have. Both are empty at first, and neither is about Effect's logs, which get their fields from `Effect.annotateLogs`:
 

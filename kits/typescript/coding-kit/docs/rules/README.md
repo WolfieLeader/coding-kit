@@ -199,7 +199,7 @@ The kit's own 103 rules, by stack. Each page says why, with a bad and a good exa
 | [`drizzle-write-needs-where`](drizzle-write-needs-where.md) | 🔴 Critical | Give every Drizzle `update` and `delete` a `.where(...)` that is always set. | Backend (prod) |
 | [`no-append-only-writes`](no-append-only-writes.md) | 🟠 High | Only add rows to a table that is a history. | Opt-in (Drizzle) |
 | [`no-query-in-loop`](no-query-in-loop.md) | 🟡 Medium | Read all the rows in one query, not one query for each row. | Opt-in (prod) |
-| [`no-stale-write`](no-stale-write.md) | 🟠 High | Let the database count. Don't write a number that you read before. | Prod only |
+| [`no-stale-write`](no-stale-write.md) | 🟠 High | Let the database count, and let it say who came first. Don't write what you read before. | Prod only |
 | [`require-select-columns`](require-select-columns.md) | 🟡 Medium | Ask the database for the columns you use. | Backend (prod) |
 | [`schema-table-exports`](schema-table-exports.md) | ⚪ Low | Keep queries and helpers out of the schema files. | Opt-in (Drizzle) |
 

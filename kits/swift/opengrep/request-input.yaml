@@ -1,5 +1,5 @@
 # Security and reliability rules for Swift services, apps, native modules, libraries, and CLIs
-# enforced via Opengrep 2.2.0.
+# enforced via Opengrep 2.3.0.
 #
 #   opengrep scan --config kits/swift/opengrep/request-input.yaml --no-rewrite-rule-ids --error .
 rules:

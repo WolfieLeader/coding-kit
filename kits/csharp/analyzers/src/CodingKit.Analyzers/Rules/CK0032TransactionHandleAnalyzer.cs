@@ -107,7 +107,8 @@ public sealed class CK0032TransactionHandleAnalyzer : DiagnosticAnalyzer
                     if (inv.TargetMethod.Name is "CreateCommand" or "CreateDbCommand")
                     {
                         var cmdLocal = FindAssignedLocal(inv);
-                        if (cmdLocal is null || !CommandAssignsTransaction(block, cmdLocal, scope.TxSymbol))
+                        if (!PassesTransaction(inv, known, scope.TxSymbol, localMap) &&
+                            (cmdLocal is null || !CommandAssignsTransaction(block, cmdLocal, scope.TxSymbol)))
                         {
                             context.ReportDiagnostic(Diagnostic.Create(
                                 DiagnosticDescriptors.CK0032TransactionHandle,

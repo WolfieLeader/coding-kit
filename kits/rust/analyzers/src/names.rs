@@ -39,6 +39,30 @@ pub const OPENS_NOTHING: &[&str] = &[
 ];
 /// They come before an address that is ours, and not a visitor's.
 pub const OWN_MACHINES: &[&str] = &["server", "host", "node", "pod"];
+/// Last words for how a secret is written, what holds it, who has it, or which one of two it is: `token_bytes`,
+/// `secret_val`, `signature_header`, `secret_previous`. Without types, `token_sent` is as likely a flag.
+#[rustfmt::skip]
+const FORMS: &[&str] = &[
+    "bytes", "string", "str", "text", "plain", "plaintext", "hex", "base64", "b64", "raw", "value", "sum", "input",
+    "encoded", "decoded", "clear", "utf8", "val", "buf",
+    "header", "hdr", "param", "given", "provided", "received", "expected", "stored", "confirm", "confirmation",
+    "candidate", "guess", "supplied", "presented", "got", "want", "wanted", "actual", "computed",
+    "current", "previous", "prev", "old", "new", "live", "prod", "primary", "secondary",
+];
+/// They start what a name says of where a secret is from, or what it is for: `token_from_env`, `password_to_check`.
+const JOINS: &[&str] = &["from", "for", "to", "of", "by", "with", "in"];
+/// What a secret stands in, and what the code does with one. Without types, `in` and `to` count only before these:
+/// `token_in_use` is a yes or no, and `token_to_usd` a price.
+#[rustfmt::skip]
+const STANDS_IN: &[&str] = &[
+    "body", "config", "cookie", "env", "form", "header", "headers", "param", "params", "query", "request", "url",
+];
+#[rustfmt::skip]
+const DONE_WITH: &[&str] = &[
+    "check", "compare", "hash", "match", "send", "set", "store", "test", "try", "use", "validate", "verify",
+];
+/// What a person picks, or a code of few digits: whoever has the hash finds it with a list of guesses.
+const PICKED: &[&str] = &["password", "passwd", "passphrase", "pin", "otp"];
 
 /// Cuts a name into lower-case words: `user.email`, `userEmail` and `user_email` are all `user`, `email`.
 ///
@@ -124,6 +148,58 @@ pub fn is_password_hash(name: &str) -> bool {
     !has(&["has", "is"], &words[0])
         && (has(PASSWORD_HASHES, &words[last])
             || last > 0 && has(PASSWORD_HASHES, &words[last - 1..].concat()))
+}
+
+/// A name without what leaves its secret as it is: a number (`token2`), its form (`token_bytes`), and where it is from
+/// (`token_from_env`). What is left is `token`.
+///
+/// A joining word counts only when a secret stands before it, and something after it: `sign_in_token` is whole, and so
+/// is the `token_in` of a swap.
+#[must_use]
+pub fn core(name: &str, is_secret: impl Fn(&str) -> bool) -> String {
+    let words = words(name);
+    let last = words.len() - 1;
+    let is_join = |at: usize| match words[at].as_str() {
+        "in" => has(STANDS_IN, &words[at + 1]),
+        "to" => has(DONE_WITH, &words[at + 1]),
+        word => has(JOINS, word),
+    };
+    // `token_to_id` is a vocabulary.
+    (1..last)
+        .filter(|&at| is_join(at) && words[last] != "id")
+        .map(|at| without_form(&words[..at]))
+        .find(|before| is_secret(before))
+        .unwrap_or_else(|| without_form(&words))
+}
+
+fn without_form(mut words: &[String]) -> String {
+    let digits = |letter: char| letter.is_ascii_digit();
+    while let [rest @ .., last] = words
+        && let Some(before) = rest.last()
+    {
+        let is_form = has(FORMS, last) || last.chars().all(digits);
+        if !is_form && (before != "key" || last != "base") || before == "auth" && last == "header" {
+            break;
+        }
+        words = rest;
+    }
+    words.join("_").trim_end_matches(digits).to_owned()
+}
+
+/// Whether a name is that of a hash of one of these: `pin_hash`, `password_digest`, `hashed_pin`.
+#[must_use]
+pub fn is_hash_of(name: &str, listed: &[&str]) -> bool {
+    let words = words(name);
+    let (last, before) = (&words[words.len() - 1], &words[..words.len() - 1]);
+    let is_hash = has(&["hash", "digest"], last) && before.iter().any(|word| has(listed, word));
+    !has(&["has", "is"], &words[0]) && (is_hash || words[0] == "hashed" && has(listed, last))
+}
+
+/// Whether something with this name holds the hash of what a person picked, or of a short code: `pin_hash` does, and
+/// `token_hash` doesn't.
+#[must_use]
+pub fn is_picked_hash(name: &str) -> bool {
+    is_password_hash(name) || is_hash_of(name, PICKED)
 }
 
 /// Whether something with this name holds a secret or personal data.

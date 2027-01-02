@@ -48,7 +48,7 @@ export const load = createServerFn({ method: "POST" }).handler(async ({ data }) 
   return fetch(data.url);
 });
 
-// Opengrep 2.2.0 crashes when a rule looks into an `if` that starts like this one, and then leaves out the whole file.
+// Opengrep 2.3.0 crashes when a rule looks into an `if` that starts like this one, and then leaves out the whole file.
 export function label(node, text) {
   if (text) (node.first ?? node).title = text;
 }

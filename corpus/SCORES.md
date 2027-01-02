@@ -8,18 +8,18 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 
 | Rule | Verdict | False per 1,000 files | Reports | Labeled | Real | Dropped |
 | --- | --- | --- | --- | --- | --- | --- |
-| `no-real-time-wait-in-tests` | 🔧 noisy | 10.9 | 391 | 27 | 66% | 2 |
-| `env-only-in-config` | 🔧 noisy | 10.4 | 668 | 27 | 81% |  |
-| `require-fetch-deadline` | 🔧 noisy | 5.3 | 169 | 24 | 62% | 3 |
-| `require-catch-binding` | 🔧 noisy | 5.3 | 293 | 14 | 78% | 12 |
+| `env-only-in-config` | 🔧 noisy | 10.0 | 643 | 27 | 81% |  |
+| `no-real-time-wait-in-tests` | 🔧 noisy | 6.2 | 343 | 46 | 78% | 3 |
+| `require-catch-binding` | 🔧 noisy | 4.4 | 293 | 28 | 82% | 12 |
+| `require-fetch-deadline` | 🔧 noisy | 4.4 | 156 | 36 | 66% | 3 |
 | `no-pending-disabled` | 🔧 noisy | 3.1 | 206 | 36 | 91% | 1 |
 | `require-select-columns` | 🔧 noisy | 2.9 | 167 | 86 | 79% | 2 |
 | `design-system-footguns` | 🔧 noisy | 1.6 | 76 | 58 | 87% | 8 |
 | `no-junk-drawer-folders` | 🔧 noisy | 1.5 | 91 | 52 | 80% | 19 |
-| `structured-logs` | ✅ trusted | 1.00 | 553 | 46 | 97% |  |
-| `safe-redirect` | 🔧 noisy | 1.00 | 23 | 23 | 47% |  |
 | `react-effect-discipline` | ✅ quiet | 0.98 | 13 | 12 | 58% |  |
+| `structured-logs` | ✅ trusted | 0.98 | 540 | 46 | 97% |  |
 | `no-sensitive-output` | ✅ quiet | 0.9 | 22 | 22 | 50% |  |
+| `safe-redirect` | ✅ quiet | 0.9 | 22 | 22 | 50% |  |
 | `no-unguarded-throwing-builtin` | ✅ quiet | 0.7 | 17 | 17 | 52% |  |
 | `bounded-decompress` | ⚠️ quiet (0 real) | 0.7 | 8 | 8 | 0% |  |
 | `no-raw-html-sinks` | ⚠️ quiet (0 real) | 0.6 | 7 | 7 | 0% |  |
@@ -114,15 +114,14 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 
 | Noisy rule | Why it stays on |
 | --- | --- |
-| `no-real-time-wait-in-tests` | 2 in 3 make a test slow or flaky. The others wait on purpose: to show that nothing happens, or for a real server's clock. |
 | `env-only-in-config` | A convention: one module reads the environment. 4 in 5 reports are right, in repositories that never adopted it. |
-| `require-fetch-deadline` | 3 in 5 can hang for good. The others load the page's own files, or make no request at all. |
-| `require-catch-binding` | 4 in 5 hide a failure without a word. In the others the failure means "no", and a comment inside the `catch` answers the rule. |
+| `no-real-time-wait-in-tests` | 3 in 4 make a test slow or flaky. In the others the test shows that nothing happens, or a fake is slow on purpose, and the code around the wait doesn't say which. |
+| `require-catch-binding` | 4 in 5 hide a failure, or log it without its cause. In the others the failure means "no", and a comment inside the `catch` answers the rule. |
+| `require-fetch-deadline` | 2 in 3 can hang for good. In the others a page asks its own site, or another file shows that the address is the program's own. |
 | `no-pending-disabled` | 9 in 10 are right. It is noisy only because it finds so many. |
 | `require-select-columns` | 8 in 10 load columns that no caller reads, or send all of them to a client: one sends a connected app's access token, another every bank account's routing number and its encrypted account number. In the others the table is small, or its callers need most of the row, and the file with the query shows neither. |
 | `design-system-footguns` | 51 of 58 reports catch issues such as content hidden behind phone toolbars or transitions on every property. Most false reports are on desktop-only pages. |
 | `no-junk-drawer-folders` | 8 in 10 are right. One app keeps 37 files on billing, teams and signing in a single `lib/utils/`, where nobody looks for them. The false ones hold one subject, which the folder above names. |
-| `safe-redirect` | Half of them let a stranger pick the site, or run a script URL. In the others another file wrote the address or checked it, and a saved `returnTo` looks the same either way. |
 
 ## Go
 
@@ -136,15 +135,15 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `httpclienttimeout` | ✅ quiet | 0.8 | 13 | 12 | 16% | 2 |
 | `secretequal` | ✅ quiet | 0.6 | 12 | 12 | 33% |  |
 | `pgxrowsaffected` | ✅ quiet | 0.4 | 10 | 10 | 40% | 1 |
-| `boundedio` | ✅ quiet | 0.3 | 23 | 23 | 82% | 2 |
+| `boundedio` | ✅ quiet | 0.3 | 24 | 24 | 79% | 2 |
 | `mainrootctx` | ✅ quiet | 0.3 | 5 | 5 | 20% |  |
 | `unreadcase` | ✅ quiet | 0.2 | 22 | 22 | 86% |  |
 | `shutdown` | ✅ quiet | 0.2 | 6 | 6 | 50% |  |
 | `slogsafe` | ⚠️ quiet (0 real) | 0.2 | 3 | 3 | 0% |  |
-| `sqltext` | ⚠️ quiet (0 real) | 0.2 | 3 | 3 | 0% |  |
 | `queryloop` | ✅ quiet | 0.2 | 59 | 59 | 94% |  |
 | `unfailabletest` | ✅ quiet | 0.1 | 7 | 7 | 71% |  |
 | `scannererr` | ✅ quiet | 0.1 | 10 | 10 | 80% |  |
+| `sqltext` | ✅ quiet | 0.1 | 1 | 1 | 0% |  |
 | `connectvalidate` | ➖ no report |  | 0 | 0 |  |  |
 | `connstream` | ➖ no report |  | 0 | 0 |  |  |
 | `droppedcheck` | ➖ no report |  | 0 | 0 |  |  |
@@ -196,6 +195,7 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `transaction-handle` | ✅ quiet | 0.2 | 1 | 1 | 0% |  |
 | `write-needs-where` | ✅ quiet | 0.2 | 1 | 1 | 0% |  |
 | `failable-tests` | ✅ quiet | 0.0 | 2 | 2 | 100% |  |
+| `dead-session` | ✅ quiet | 0.0 | 1 | 1 | 100% |  |
 | `session-cookie` | ❔ label it |  | 1 | 0 |  |  |
 | `check-answer` | ➖ no report |  | 0 | 0 |  |  |
 | `cipher-nonce` | ➖ no report |  | 0 | 0 |  |  |
@@ -223,11 +223,10 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 
 | Rule | Verdict | False per 1,000 files | Reports | Labeled | Real | Dropped |
 | --- | --- | --- | --- | --- | --- | --- |
-| `write-needs-where` | ⚠️ noisy (0 real) | 5.5 | 17 | 17 | 0% |  |
 | `test-clock` | 🔧 noisy | 1.9 | 23 | 23 | 73% |  |
-| `safe-logs` | 🔧 noisy | 1.4 | 7 | 5 | 40% |  |
 | `error-text` | ✅ quiet | 0.96 | 11 | 11 | 72% |  |
 | `secret-compare` | ✅ quiet | 0.96 | 8 | 8 | 62% |  |
+| `safe-logs` | ✅ quiet | 0.96 | 7 | 7 | 57% |  |
 | `bounded-read` | ✅ quiet | 0.96 | 3 | 2 | 0% |  |
 | `query-in-loop` | ✅ quiet | 0.6 | 3 | 3 | 33% |  |
 | `token-check` | ✅ quiet | 0.6 | 2 | 2 | 0% |  |
@@ -257,9 +256,8 @@ Written by `node corpus/run.ts`. [README.md](README.md#score) says how to read i
 | `transaction-handle` | ➖ no report |  | 0 | 0 |  |  |
 | `unbounded-channel` | ⏸ not run |  | 0 | 0 |  |  |
 | `websocket-origin` | ➖ no report |  | 0 | 0 |  |  |
+| `write-needs-where` | ⏸ not run |  | 0 | 0 |  |  |
 
 | Noisy rule | Why it stays on |
 | --- | --- |
-| `write-needs-where` | All 17 reports are false: 8 write to a table that holds one row, such as the settings of a server, and 9 empty or rewrite a whole table on purpose, to rebuild or reset it. None of them says so with `WHERE true` or an allow comment, and the file cannot show it. A forgotten `WHERE` looks exactly the same and costs every row of the table, so the rule asks for a word instead of staying silent. |
 | `test-clock` | 3 in 4 make a test slow or flaky, and could poll, wait for a signal or move a clock. The others have nothing to wait for: they let a task queue behind a lock or block on a full pipe, pace a workload, or show that nothing more comes. |
-| `safe-logs` | 2 of 5 labeled reports are right: they write the whole URL of every request to a log, with any key in its query. The false ones run only in development, or behind a setting whose whole point is to log tokens, and the file with the log line rarely shows that. |

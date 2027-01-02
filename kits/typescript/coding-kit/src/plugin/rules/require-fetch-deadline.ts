@@ -1,4 +1,5 @@
 import {
+  calledFunction,
   enclosingFunction,
   createModuleImportTracker,
   findVariable,
@@ -12,7 +13,10 @@ import {
   isGlobalOrBareIdentifier,
   isShadowedIdentifier,
   isUndefinedNode,
+  nameOf,
+  pickedFrom,
   resolveConstExpr,
+  returnedValues,
   unwrapExpression,
   type AstNode,
   type RuleContext,
@@ -225,33 +229,99 @@ function sendsKeptSecret(context: RuleContext, init: AstNode | undefined): boole
   );
 }
 
-const OWN_BASE = /(?:^|\.)(?:location(?:\.(?:href|origin))?|baseURI|(?:req|request)\.url)$|^import\.meta\.url$/;
+/**
+ * Whether `self` in `self.location.href` is the one of the browser. A parameter can be named `document`, and a
+ * `const self = this` is an object of this file. `declare const self: ServiceWorkerGlobalScope` only gives it a type.
+ */
+function startsGlobal(context: RuleContext, node: AstNode): boolean {
+  let root = unwrapExpression(node);
+  while (root?.type === "MemberExpression") root = unwrapExpression(root.object);
+  const defs = root?.type === "Identifier" ? (findVariable(root, context)?.defs ?? []) : undefined;
+  return defs?.every((def) => def.node?.parent?.declare === true) === true;
+}
 
-/** The start of the address, when it is written here: `/api/` in `/api/${id}`. */
-function addressStart(context: RuleContext, node: AstNode | undefined, seen = new Set<AstNode>()): string {
+const OWN_BASE = /(?:^|\.)(?:location(?:\.(?:href|origin))?|baseURI|(?:req|request)\.url)$|^import\.meta\.url$/;
+/** What a page and its service worker say about themselves. */
+const OWN_START =
+  /^(?:(?:document|globalThis|self|window)\.)?location\.(?:href|origin|pathname)$|^self\.registration\.scope$/;
+
+/** `/api/users`, `./logo.svg`, `i18n/en.json` and `data:…`: none of them names another site. */
+function areOwn(starts: readonly string[]): boolean {
+  return starts.length > 0 && starts.every((start) => /^(?:\/(?!\/)|\.{1,2}\/|[\w-]+[./]|data:)/.test(start));
+}
+
+/** Each start that the address can have: `/api/` for `/api/${id}`. An empty one is a start that the code doesn't show. */
+function addressStarts(
+  context: RuleContext,
+  node: AstNode | null | undefined,
+  known = new Map<AstNode, readonly string[]>(),
+): readonly string[] {
   const target = resolveConstExpr(node, context);
-  // `const url = new URL(url)` leads back to itself.
-  if (target === undefined || seen.has(target)) return "";
-  seen.add(target);
-  if (target.type === "TemplateLiteral") return target.quasis?.[0]?.value.cooked ?? "";
-  if (target.type === "BinaryExpression") return addressStart(context, target.left ?? undefined, seen);
-  if (target.type === "NewExpression" && getIdentifierName(unwrapExpression(target.callee)) === "URL") {
-    const [path, base] = target.arguments ?? [];
-    // The base picks the host: `new URL("/users", API_URL)`.
-    return base === undefined || OWN_BASE.test(context.sourceCode.getText(base))
-      ? addressStart(context, path, seen)
-      : "";
+  if (target === undefined) return [""];
+  const found = known.get(target);
+  if (found !== undefined) return found;
+  // `const url = new URL(url)` leads back to itself, and adds no other start.
+  known.set(target, []);
+  const starts = [...new Set(startsOf(context, target, (part) => addressStarts(context, part, known)))];
+  known.set(target, starts);
+  return starts;
+}
+
+function startsOf(
+  context: RuleContext,
+  target: AstNode,
+  starts: (part: AstNode | null | undefined) => readonly string[],
+): readonly string[] {
+  const text = getStringValue(target);
+  if (text !== undefined) return [text];
+  const { getText } = context.sourceCode;
+  switch (target.type) {
+    case "TemplateLiteral": {
+      const head = target.quasis?.[0]?.value.cooked ?? "";
+      return head === "" ? starts(target.expressions?.[0]) : [head];
+    }
+    case "BinaryExpression":
+      return starts(target.left);
+    case "ConditionalExpression":
+      return [...starts(isAstNode(target.consequent) ? target.consequent : undefined), ...starts(target.alternate)];
+    case "NewExpression": {
+      const [path, base] = target.arguments ?? [];
+      if (nameOf(target.callee) !== "URL") return [""];
+      // The base picks the host: `new URL("/users", API_URL)`.
+      const isOwn = base === undefined || OWN_BASE.test(getText(base)) || areOwn(starts(base));
+      return isOwn ? starts(path) : [""];
+    }
+    case "CallExpression": {
+      const made = calledFunction(target, context);
+      return made === undefined ? [""] : returnedValues(made).flatMap(starts);
+    }
+    default:
+      return [OWN_START.test(getText(target)) && startsGlobal(context, target) ? "/" : ""];
   }
-  return getStringValue(target) ?? "";
 }
 
 /** `fetch("/logo.svg")` is a page asking its own site, where the visitor sees the wait and can leave. */
 function asksOwnSite(context: RuleContext, node: AstNode | undefined): boolean {
   return (
-    /^(?:\/(?!\/)|\.{1,2}\/|[\w-]+[./]|data:)/.test(addressStart(context, node)) ||
+    areOwn(addressStarts(context, node)) ||
     // A browser extension reads its own package.
     /^(?:browser|chrome)\.runtime\.getURL\(/.test(context.sourceCode.getText(resolveConstExpr(node, context) ?? node))
   );
+}
+
+/** `event.request` in a service worker's `fetch` event: the page asks for it, and stops when the visitor leaves. */
+function isPageRequest(context: RuleContext, arg: AstNode | undefined): boolean {
+  const value = resolveConstExpr(arg, context);
+  const picked = pickedFrom(arg, context);
+  const event = picked?.key === "request" ? picked.owner : getMemberPropertyName(value) === "request" && value?.object;
+  const handler = isAstNode(event) ? findVariable(event, context)?.defs?.[0]?.node : undefined;
+  const { callee, arguments: given } = handler?.parent ?? {};
+  const listen = unwrapExpression(callee);
+  if (listen === undefined || getStringValue(given?.[0]) !== "fetch" || given?.[1] !== handler) return false;
+  // `const worker = self as unknown as ServiceWorkerGlobalScope`. Another object's `fetch` event is none of a page.
+  const on = listen.type === "MemberExpression" ? resolveConstExpr(listen.object, context) : undefined;
+  const isOnWorker = on === undefined || /^(?:globalThis|self)$/.test(getIdentifierName(on) ?? "");
+  return isOnWorker && nameOf(listen) === "addEventListener" && startsGlobal(context, on ?? listen);
 }
 
 /**
@@ -355,7 +425,7 @@ export const requireFetchDeadline: RuleModule = {
         const args = node.arguments ?? [];
         if (args.length === 0) return;
         if (args.length === 1 && isWorkerPassthrough(args[0], node)) return;
-        if (asksOwnSite(context, args[0])) return;
+        if (isPageRequest(context, args[0]) || asksOwnSite(context, args[0])) return;
 
         const problem =
           args.length === 1

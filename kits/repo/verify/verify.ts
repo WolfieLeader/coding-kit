@@ -135,11 +135,12 @@ export function buildStepEnv(
 
 const STEP_ENV = buildStepEnv();
 
+/** What git prints, line by line. A list of files needs `-z`, since git quotes an odd name without it. */
 function gitLines(
   gitArgs: readonly string[],
   cwd: string = process.cwd(),
 ): { readonly ok: boolean; readonly lines: string[] } {
-  const res = spawnSync("git", ["-c", "core.quotePath=false", ...gitArgs], {
+  const res = spawnSync("git", gitArgs, {
     encoding: "utf8",
     cwd,
     env: STEP_ENV,
@@ -150,10 +151,7 @@ function gitLines(
   }
   return {
     ok: true,
-    lines: res.stdout
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0),
+    lines: res.stdout.split(gitArgs.includes("-z") ? "\0" : "\n").filter(Boolean),
   };
 }
 
@@ -162,7 +160,7 @@ function gitLines(
  * since it would read as "nothing to check".
  */
 export function repoFiles(...globs: readonly string[]): readonly string[] {
-  const { ok, lines } = gitLines(["ls-files", "--cached", "--others", "--exclude-standard", "--", ...globs]);
+  const { ok, lines } = gitLines(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...globs]);
   if (!ok) throw new Error("verify: git ls-files failed. Is this a Git repository?");
   return [...new Set(lines)].filter((file) => existsSync(file));
 }
@@ -184,9 +182,9 @@ export function detectChangedFiles(baseRef: string, cwd: string = process.cwd())
   if (!mergeBaseRes.ok || mergeBase === undefined) {
     return { fallbackFull: true, files: [] };
   }
-  // `--no-renames` reports both old and new paths; include `D` so deletions still trigger checks.
-  const trackedRes = gitLines(["diff", "--name-only", "--no-renames", "--diff-filter=ACMRD", mergeBase], cwd);
-  const untrackedRes = gitLines(["ls-files", "--others", "--exclude-standard"], cwd);
+  // Every kind of change: a deletion, a link that became a file, and with `--no-renames` both names of a moved file.
+  const trackedRes = gitLines(["diff", "--name-only", "-z", "--no-renames", mergeBase], cwd);
+  const untrackedRes = gitLines(["ls-files", "-z", "--others", "--exclude-standard"], cwd);
   if (!trackedRes.ok || !untrackedRes.ok) {
     return { fallbackFull: true, files: [] };
   }
@@ -570,7 +568,7 @@ export function warnOnToolVersionDrift(quiet: boolean, toolsFile = "tools/tools.
   if (existsSync(toolsFile)) {
     sources.push(readFileSync(toolsFile, "utf8"));
   }
-  const workflowFiles = gitLines(["ls-files", ".github/workflows/*.yml", ".github/workflows/*.yaml"]).lines;
+  const workflowFiles = gitLines(["ls-files", "-z", ".github/workflows/*.yml", ".github/workflows/*.yaml"]).lines;
   for (const wf of workflowFiles) {
     if (existsSync(wf)) {
       sources.push(readFileSync(wf, "utf8"));

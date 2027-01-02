@@ -67,6 +67,7 @@ data class AllowDirective(
 data class RuleSpec(
     val name: String,
     val summary: String,
+    /** The profiles that run it. A rule without one is off by default, and `--rule` runs it. */
     val profiles: Set<Profile>,
     val check: (KotlinSource) -> List<Report>,
 )
@@ -116,6 +117,8 @@ class KotlinSource(
     private val lineStarts: IntArray = computeLineStarts(text)
 
     val scopes: List<AnalysisScope> by lazy { ktFile.analysisScopes() }
+
+    internal val facts: FileFacts by lazy { FileFacts(ktFile) }
 
     fun lineAndColumn(offset: Int): Pair<Int, Int> {
         val clamped = offset.coerceIn(0, text.length)
@@ -266,6 +269,7 @@ private val TEST_SOURCE_SET_DIRS = setOf(
     "jvmTest",
     "androidUnitTest",
     "androidInstrumentedTest",
+    "screenshotTest",
     "testFixtures",
 )
 

@@ -1,0 +1,117 @@
+real	actions/runner/src/Test/L0/DotnetsdkDownloadScriptL0.cs:14:27	The only assertion is commented out
+real	actions/runner/src/Test/L0/DotnetsdkDownloadScriptL0.cs:44:27	The only assertion is commented out
+false	actions/runner/src/Test/L0/Util/IOUtilL0.cs:867:21	Checks that the call does not throw, and fails when it does
+false	actions/runner/src/Test/L0/Worker/ContainerOperationProviderL0.cs:105:21	The substitutes throw when the wrong one is called
+false	actions/runner/src/Test/L0/Worker/DapDebuggerL0.cs:528:27	Checks that the call does not throw, and fails when it does
+real	actions/runner/src/Test/L0/Worker/DapMessagesL0.cs:221:13	Repeats the constants, and runs no code
+false	bitwarden/server/bitwarden_license/test/Commercial.Core.Test/Billing/Providers/Services/ProviderBillingServiceTests.cs:1317:23	A function of the project gets the result, and asserts
+false	bitwarden/server/bitwarden_license/test/Commercial.Core.Test/SecretsManager/AuthorizationHandlers/Projects/ProjectAuthorizationHandlerTests.cs:76:23	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/bitwarden_license/test/Commercial.Core.Test/SecretsManager/AuthorizationHandlers/Secrets/SecretAuthorizationHandlerTests.cs:77:23	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/bitwarden_license/test/Commercial.Core.Test/SecretsManager/AuthorizationHandlers/ServiceAccounts/ServiceAccountAuthorizationHandlerTests.cs:70:23	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/bitwarden_license/test/SSO.Test/Utilities/SsoRedirectUrlBuilderTests.cs:150:9	Pins a value that clients read or a database stores, so a careless edit fails
+false	bitwarden/server/bitwarden_license/test/SSO.Test/Utilities/SsoRedirectUrlBuilderTests.cs:161:9	Pins a value that clients read or a database stores, so a careless edit fails
+false	bitwarden/server/bitwarden_license/test/SSO.Test/Utilities/SsoRedirectUrlBuilderTests.cs:172:9	Pins a value that clients read or a database stores, so a careless edit fails
+false	bitwarden/server/bitwarden_license/test/Services/Pam.Test/Services/AccessAuditEventEmitterTests.cs:142:23	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/test/Api.Test/AdminConsole/Controllers/OrganizationAuthRequestsControllerTests.cs:31:23	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/test/Api.Test/AdminConsole/Controllers/OrganizationAuthRequestsControllerTests.cs:42:23	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/test/Api.Test/AdminConsole/Controllers/OrganizationConnectionsControllerTests.cs:38:17	Asserts through a delegate that holds Assert.True or Assert.False
+real	bitwarden/server/test/Api.Test/AdminConsole/Controllers/OrganizationConnectionsControllerTests.cs:400:23	The last line calls the substitute without Received(), so it checks nothing
+false	bitwarden/server/test/Api.Test/Auth/Controllers/AccountsControllerTests.cs:1121:23	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/test/Core.Test/AdminConsole/OrganizationAuth/Models/BatchAuthRequestUpdateProcessorTests.cs:16:17	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/test/Core.Test/AdminConsole/OrganizationFeatures/OrganizationDomains/OrganizationDomainAllowEmailChangeQueryTests.cs:133:23	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/test/Core.Test/AdminConsole/OrganizationFeatures/Organizations/OrganizationSignUp/CloudOrganizationSignUpCommandTests.cs:439:23	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/test/Core.Test/AdminConsole/OrganizationFeatures/Organizations/OrganizationSignUp/CloudOrganizationSignUpCommandTests.cs:465:23	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/test/Core.Test/AdminConsole/OrganizationFeatures/Organizations/OrganizationSignUp/CloudOrganizationSignUpCommandTests.cs:491:23	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/test/Core.Test/AdminConsole/Services/OrganizationServiceTests.cs:1094:23	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/test/Core.Test/AdminConsole/Services/OrganizationServiceTests.cs:1158:23	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/test/Core.Test/AdminConsole/Services/OrganizationServiceTests.cs:1187:23	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/test/Core.Test/AdminConsole/Services/OrganizationServiceTests.cs:1273:23	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/test/Core.Test/AdminConsole/Services/OrganizationServiceTests.cs:266:23	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/test/Core.Test/AdminConsole/Services/OrganizationServiceTests.cs:301:23	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/test/Core.Test/AdminConsole/Services/OrganizationServiceTests.cs:398:23	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/test/Core.Test/Auth/Identity/DuoUniversalTwoFactorTokenProviderTests.cs:100:23	A function of the project gets the result, and asserts
+false	bitwarden/server/test/Core.Test/Auth/Identity/DuoUniversalTwoFactorTokenProviderTests.cs:82:32	A function of the project gets the result, and asserts
+false	bitwarden/server/test/Core.Test/Auth/Models/Api/Request/Accounts/MarketingInitiativeConstantsSnapshotTests.cs:16:9	Pins a value that clients read or a database stores, so a careless edit fails
+false	bitwarden/server/test/Core.Test/Auth/Services/SsoConfigServiceTests.cs:127:23	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/test/Core.Test/Auth/Sso/SamlSigningAlgorithmsTests.cs:15:9	Pins a value that clients read, so a careless edit fails
+real	bitwarden/server/test/Core.Test/Auth/Sso/SamlSigningAlgorithmsTests.cs:26:9	Repeats the constant, and runs no code
+false	bitwarden/server/test/Core.Test/Billing/Organizations/Commands/AddSecretsManagerSubscriptionCommandTests.cs:203:23	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/test/Core.Test/Billing/Organizations/PlanMigration/ValueObjects/MigrationPathIdsSnapshotTests.cs:36:9	Pins a value that clients read or a database stores, so a careless edit fails
+false	bitwarden/server/test/Core.Test/Billing/Services/SubscriberServiceTests.cs:1102:23	A function of the project gets the result, and asserts
+false	bitwarden/server/test/Core.Test/Billing/Services/SubscriberServiceTests.cs:1114:23	A function of the project gets the result, and asserts
+false	bitwarden/server/test/Core.Test/Billing/Services/SubscriberServiceTests.cs:690:23	A function of the project gets the result, and asserts
+false	bitwarden/server/test/Core.Test/Billing/Services/SubscriberServiceTests.cs:702:23	A function of the project gets the result, and asserts
+false	bitwarden/server/test/Core.Test/Dirt/Services/EventIntegrationEventWriteServiceTests.cs:105:9	Pins a value that clients read or a database stores, so a careless edit fails
+false	bitwarden/server/test/Core.Test/Pam/Services/PartialCipherWriteGuardTests.cs:81:23	Checks that the call does not throw, and fails when it does
+real	bitwarden/server/test/Core.Test/Platform/Mail/DomainClaimedEmailRenderTest.cs:159:23	Renders a mail for a substitute, and nobody reads it
+false	bitwarden/server/test/Core.Test/Platform/Mail/DomainClaimedEmailRenderTest.cs:94:23	A tool that a person starts, which sends a mail to look at
+false	bitwarden/server/test/Core.Test/Services/PlayIdServiceTests.cs:203:17	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/test/Core.Test/Tools/Services/LocalSendStorageServiceTests.cs:120:23	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/test/Core.Test/Tools/Services/SendValidationServiceTests.cs:182:23	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/test/Core.Test/Tools/Services/SendValidationServiceTests.cs:201:23	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/test/Core.Test/Tools/Services/SendValidationServiceTests.cs:317:23	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/test/Core.Test/Tools/Services/SendValidationServiceTests.cs:543:23	Checks that the call does not throw, and fails when it does
+real	bitwarden/server/test/Core.Test/Utilities/EventIntegrationsCacheConstantsTests.cs:98:9	Repeats the constant, and runs no code
+false	bitwarden/server/test/Core.Test/Vault/Services/CipherServiceTests.cs:2435:23	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/test/Core.Test/Vault/Services/CipherServiceTests.cs:2798:23	Checks that the call does not throw, and fails when it does
+false	bitwarden/server/test/Core.Test/Vault/Services/CipherServiceTests.cs:2846:23	Checks that the call does not throw, and fails when it does
+real	bitwarden/server/test/EventsProcessor.Test/PlaceholderUnitTest.cs:7:17	The test is empty
+false	bitwarden/server/test/Identity.Test/IdentityServer/SendAccess/SendConstantsSnapshotTests.cs:17:9	Pins a value that clients read or a database stores, so a careless edit fails
+false	bitwarden/server/test/Identity.Test/IdentityServer/SendAccess/SendConstantsSnapshotTests.cs:24:9	Pins a value that clients read or a database stores, so a careless edit fails
+false	bitwarden/server/test/Identity.Test/IdentityServer/SendAccess/SendConstantsSnapshotTests.cs:34:9	Pins a value that clients read or a database stores, so a careless edit fails
+false	bitwarden/server/test/Identity.Test/IdentityServer/SendAccess/SendConstantsSnapshotTests.cs:43:9	Pins a value that clients read or a database stores, so a careless edit fails
+false	bitwarden/server/test/Identity.Test/IdentityServer/SendAccess/SendConstantsSnapshotTests.cs:51:9	Pins a value that clients read or a database stores, so a careless edit fails
+real	bitwarden/server/test/Identity.Test/IdentityServer/SendAccess/SendConstantsSnapshotTests.cs:59:9	Repeats the constant, and runs no code
+real	bitwarden/server/test/Identity.Test/IdentityServer/SendAccess/SendConstantsSnapshotTests.cs:68:9	Repeats the constant, and runs no code
+false	bitwarden/server/test/Libraries/Invoicing.Test/StripeConstantsPurchasableReferenceTests.cs:10:64	Pins a value that clients read or a database stores, so a careless edit fails
+false	bitwarden/server/test/Libraries/Invoicing.Test/StripeConstantsPurchasableReferenceTests.cs:11:57	Pins a value that clients read or a database stores, so a careless edit fails
+false	bitwarden/server/test/Libraries/Invoicing.Test/StripeConstantsPurchasableReferenceTests.cs:12:77	Pins a value that clients read or a database stores, so a careless edit fails
+false	bitwarden/server/test/Libraries/Invoicing.Test/StripeConstantsPurchasableReferenceTests.cs:13:62	Pins a value that clients read or a database stores, so a careless edit fails
+false	bitwarden/server/test/Libraries/Invoicing.Test/StripeConstantsPurchasableReferenceTests.cs:8:64	Pins a value that clients read or a database stores, so a careless edit fails
+false	bitwarden/server/test/Libraries/Invoicing.Test/StripeConstantsPurchasableReferenceTests.cs:9:58	Pins a value that clients read or a database stores, so a careless edit fails
+false	bitwarden/server/test/Libraries/MailDelivery.Test/MailKitSmtpMailDeliveryServiceIntegrationTests.cs:123:23	Waits for the mail to arrive, and fails after five seconds
+false	bitwarden/server/test/Libraries/MailDelivery.Test/MailKitSmtpMailDeliveryServiceIntegrationTests.cs:252:23	Waits for the mail to arrive, and fails after five seconds
+false	bitwarden/server/test/Libraries/MailDelivery.Test/MailKitSmtpMailDeliveryServiceIntegrationTests.cs:300:23	Waits for the mail to arrive, and fails after five seconds
+false	btcpayserver/btcpayserver/BTCPayServer.Tests/DatabaseTests.cs:28:27	Checks that the call does not throw, and fails when it does
+false	btcpayserver/btcpayserver/BTCPayServer.Tests/GreenfieldAPITests.cs:1277:27	A function of the project gets the result, and asserts
+false	btcpayserver/btcpayserver/BTCPayServer.Tests/GreenfieldAPITests.cs:1317:27	A function of the project gets the result, and asserts
+false	btcpayserver/btcpayserver/BTCPayServer.Tests/GreenfieldAPITests.cs:395:27	A function of the project gets the result, and asserts
+false	btcpayserver/btcpayserver/BTCPayServer.Tests/GreenfieldAPITests.cs:418:27	A function of the project gets the result, and asserts
+false	btcpayserver/btcpayserver/BTCPayServer.Tests/GreenfieldAPITests.cs:438:27	A function of the project gets the result, and asserts
+false	btcpayserver/btcpayserver/BTCPayServer.Tests/GreenfieldAPITests.cs:458:27	A function of the project gets the result, and asserts
+false	btcpayserver/btcpayserver/BTCPayServer.Tests/GreenfieldAPITests.cs:493:27	A function of the project gets the result, and asserts
+false	btcpayserver/btcpayserver/BTCPayServer.Tests/LightningTests.cs:716:23	A function of the project gets the result, and asserts
+false	btcpayserver/btcpayserver/BTCPayServer.Tests/LightningTests.cs:724:23	A function of the project gets the result, and asserts
+false	btcpayserver/btcpayserver/BTCPayServer.Tests/UtilitiesTests.cs:137:27	A tool that a person starts, which writes a file
+false	btcpayserver/btcpayserver/BTCPayServer.Tests/UtilitiesTests.cs:289:27	A tool that a person starts, which writes a file
+false	duplicati/duplicati/Duplicati/UnitTest/ChangeTrackingSourceProviderTests.cs:929:23	A function of the project gets the result, and asserts
+false	duplicati/duplicati/Duplicati/UnitTest/CompactBlockVolumeIdConstraintTests.cs:42:27	Checks that the call does not throw, and fails when it does
+false	duplicati/duplicati/Duplicati/UnitTest/DiskImage/IntegrationTests/RestoreTestDiskImageTests.cs:22:17	A function of the project gets the result, and asserts
+false	duplicati/duplicati/Duplicati/UnitTest/DiskImage/IntegrationTests/RestoreTestDiskImageTests.cs:26:17	A function of the project gets the result, and asserts
+false	duplicati/duplicati/Duplicati/UnitTest/DiskImage/IntegrationTests/RestoreTestDiskImageTests.cs:30:17	A function of the project gets the result, and asserts
+false	duplicati/duplicati/Duplicati/UnitTest/DiskImage/IntegrationTests/RestoreTestDiskImageTests.cs:34:17	A function of the project gets the result, and asserts
+false	duplicati/duplicati/Duplicati/UnitTest/DiskImage/UnitTests/ImageFileRestoreTests.cs:1479:23	Checks that the call does not throw, and fails when it does
+false	duplicati/duplicati/Duplicati/UnitTest/FolderStatusServiceTests.cs:321:9	Pins a value that clients read or a database stores, so a careless edit fails
+false	duplicati/duplicati/Duplicati/UnitTest/RcloneExitCodeTests.cs:70:23	Checks that the call does not throw, and fails when it does
+false	duplicati/duplicati/Duplicati/UnitTest/RestoreCallbackModuleTests.cs:195:27	Passing null must not throw, and Assert.Pass ends the test
+false	duplicati/duplicati/Duplicati/UnitTest/SQLiteTests.cs:58:27	Checks that the call does not throw, and fails when it does
+false	duplicati/duplicati/Duplicati/UnitTest/SecretProviderSetSecretTests.cs:477:23	A function of the project gets the result, and asserts
+real	duplicati/duplicati/Duplicati/UnitTest/TarZstdCompressionTests.cs:683:21	Prints two sizes, and compares nothing
+false	jellyfin/jellyfin/tests/Jellyfin.Providers.Tests/MediaInfo/AtlFlacRegressionTests.cs:10:17	Checks that the parser ends, and never ends when it does not
+false	jellyfin/jellyfin/tests/Jellyfin.Server.Integration.Tests/Controllers/UserControllerTests.cs:68:27	A function of the project gets the result, and asserts
+false	jellyfin/jellyfin/tests/Jellyfin.Server.Integration.Tests/Controllers/UserLibraryControllerTests.cs:36:23	A function of the project gets the result, and asserts
+false	restsharp/RestSharp/test/RestSharp.Tests.Integrated/DefaultParameterTests.cs:33:23	Checks that the call does not throw, and fails when it does
+false	restsharp/RestSharp/test/RestSharp.Tests.Integrated/RequestBodyTests.cs:33:17	A function of the project gets the result, and asserts
+false	restsharp/RestSharp/test/RestSharp.Tests.Integrated/RequestBodyTests.cs:36:17	A function of the project gets the result, and asserts
+false	restsharp/RestSharp/test/RestSharp.Tests.Integrated/RequestBodyTests.cs:39:17	A function of the project gets the result, and asserts
+false	restsharp/RestSharp/test/RestSharp.Tests.Integrated/RequestBodyTests.cs:42:17	A function of the project gets the result, and asserts
+false	restsharp/RestSharp/test/RestSharp.Tests.Integrated/RequestBodyTests.cs:45:17	A function of the project gets the result, and asserts
+false	restsharp/RestSharp/test/RestSharp.Tests.Integrated/RequestBodyTests.cs:48:17	A function of the project gets the result, and asserts
+false	restsharp/RestSharp/test/RestSharp.Tests.Integrated/RequestBodyTests.cs:51:17	A function of the project gets the result, and asserts
+false	restsharp/RestSharp/test/RestSharp.Tests.Integrated/RequestBodyTests.cs:54:17	A function of the project gets the result, and asserts
+false	restsharp/RestSharp/test/RestSharp.Tests.Integrated/RequestBodyTests.cs:70:17	A function of the project gets the result, and asserts
+false	restsharp/RestSharp/test/RestSharp.Tests.Integrated/RequestBodyTests.cs:73:17	A function of the project gets the result, and asserts
+false	restsharp/RestSharp/test/RestSharp.Tests/Headers/HeaderRangeTests.cs:16:23	Checks that the call does not throw, and fails when it does
+false	restsharp/RestSharp/test/RestSharp.Tests/Headers/HeaderRangeTests.cs:5:23	Checks that the call does not throw, and fails when it does
+false	restsharp/RestSharp/test/RestSharp.Tests/Headers/HostHeaderTests.cs:46:17	Checks that the call does not throw, and fails when it does
+false	restsharp/RestSharp/test/RestSharp.Tests/RestClientTests.cs:29:23	Checks that the call does not throw, and fails when it does

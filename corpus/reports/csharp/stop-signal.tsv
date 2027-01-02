@@ -1,0 +1,3 @@
+false	actions/runner/src/Runner.Common/Terminal.cs:37:13	The listener handles SIGTERM in Runner.cs, through the Unloading event
+false	actions/runner/src/Runner.PluginHost/Program.cs:20:13	The worker that starts it sends SIGINT first, and SIGTERM only when that fails
+false	duplicati/duplicati/Duplicati/Server/Program.cs:432:17	The web server of the same process handles SIGTERM, in another project

@@ -101,7 +101,7 @@ What does each common job in a .NET service, as of 2026-12-30. Snapshot basis an
 | [Verify.TUnit](https://www.nuget.org/packages/Verify.TUnit) | 33.9.4 (2026-12-17) | MIT | 1,359,184 |
 
 - TUnit finds its tests with a source generator, runs them in parallel by default, supports Native AOT, and is built on Microsoft.Testing.Platform ([README](https://github.com/thomhurst/TUnit#readme)).
-- [Verify](https://github.com/VerifyTests/Verify) compares a result with a stored `.verified.` file, and writes a `.received.` file when they differ.
+- [Verify](https://github.com/VerifyTests/Verify) compares a result with a stored `.verified.` file, and writes a `.received.` file when they differ. Packages released after 2026-09-01 are under a [maintenance fee](https://github.com/VerifyTests/Verify#open-source-maintenance-fee) for organizations with revenue, $5 to $100 a month by size, and a build stops until the project declares a sponsorship or an exemption (read 2027-01-01).
 - [coverlet.collector](https://www.nuget.org/packages/coverlet.collector) is at 10.1.1.
 
 ## Command lines

@@ -36,9 +36,17 @@ const SECRET_BINDING =
 const CONFIG_MODULE = /(?:^|[/.-])(?:config|env)(?:\/[^/]+)?(?:\.[cm]?[jt]s)?$/;
 const ASTRO_BUILTIN_ENV_KEYS = new Set([...VITE_BUILTIN_ENV_KEYS, "SITE", "ASSETS_PREFIX"]);
 const ASTRO_ENV_SOURCES = new Set(["import.meta.env", "process.env", "node:process.env"]);
-/** What a shell or a terminal says about itself. A project's settings have no such value to check at startup. */
+/**
+ * What a shell, a terminal, the system or npm says about itself. A project's settings have no such value to check at
+ * startup. `CI` is none of them: a project turns its own checks off with it.
+ */
 const MACHINE_ENV_KEY =
-  /^(?:COLORTERM|EDITOR|FORCE_COLOR|HOME|LANG|LC_\w+|LOGNAME|NO_COLOR|PATH|SHELL|STY|TERM|TERM_PROGRAM|TERM_PROGRAM_VERSION|TMPDIR|TMUX|USER|USERPROFILE|VISUAL|WT_SESSION|XDG_\w+|ZDOTDIR)$/;
+  /^(?:COLORTERM|DISPLAY|EDITOR|FORCE_COLOR|HOME|LANG|LC_\w+|LOGNAME|NO_COLOR|PWD|SHELL|SSH_(?:CLIENT|CONNECTION|TTY)|STY|TE?MP|TERM|TERM_PROGRAM|TERM_PROGRAM_VERSION|TMPDIR|TMUX|USER|VISUAL|WAYLAND_DISPLAY|XDG_\w+|ZDOTDIR|npm_(?:config_user_agent|execpath|lifecycle_event))$/;
+/** Windows takes their names in any case: `windir`, `Path` and `PATH`. */
+const WINDOWS_ENV_KEY =
+  /^(?:APPDATA|COMSPEC|LOCALAPPDATA|PATH|PATHEXT|PROGRAMDATA|PROGRAMFILES(?:\(X86\))?|SYSTEMROOT|USERPROFILE|WINDIR|WSL_DISTRO_NAME|WT_SESSION)$/i;
+/** Bundlers replace these where they stand, so they can't move to a config module. */
+const REPLACED_ENV_KEY = /^(?:NODE_ENV|NEXT_RUNTIME)$/;
 const WORKERS_CONTEXT_NAMES = new Set(["c", "ctx", "context"]);
 
 function isSpreadForwardingEnv(node: AstNode): boolean {
@@ -67,9 +75,8 @@ function getEnvSource(node: AstNode, builtinKeys: ReadonlySet<string>): string |
   if (obj === undefined) return undefined;
 
   if (prop === "env") {
-    // Bundlers replace `process.env.NODE_ENV` where it stands, so it can't move to a config module.
-    const read = node.parent?.type === "MemberExpression" ? getMemberPropertyName(node.parent) : undefined;
-    if (read === "NODE_ENV" || MACHINE_ENV_KEY.test(read ?? "")) return undefined;
+    const read = node.parent?.type === "MemberExpression" ? (getMemberPropertyName(node.parent) ?? "") : "";
+    if ([REPLACED_ENV_KEY, MACHINE_ENV_KEY, WINDOWS_ENV_KEY].some((keys) => keys.test(read))) return undefined;
     for (const host of ENV_HOSTS) {
       if (isGlobalOrBareIdentifier(obj, host)) {
         return `${host}.env`;

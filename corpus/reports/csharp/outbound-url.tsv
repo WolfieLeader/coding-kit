@@ -1,0 +1,4 @@
+false	bitwarden/server/src/Core/Dirt/Services/Implementations/DatadogIntegrationHandler.cs:17:23	An administrator sets the address, and the client has the guard against private addresses
+false	bitwarden/server/src/Core/Dirt/Services/Implementations/WebhookIntegrationHandler.cs:19:23	An administrator sets the address, and the client has the guard against private addresses
+false	jellyfin/jellyfin/Jellyfin.Api/Helpers/FileStreamResponseHelpers.cs:35:36	The address comes from the media library, and not from this request
+false	oqtane/oqtane.framework/Oqtane.Server/Controllers/PackageController.cs:214:38	A private helper, and each caller takes the host from the settings
