@@ -8,7 +8,7 @@
 #
 # The `request-input*` files beside this one hold each rule's cases: `opengrep test` checks them.
 #
-# Opengrep 2.2.0 is fast when it can leave out the files without the words of a source or a sink. `pnpm verify` fails when
+# Opengrep 2.3.0 is fast when it can leave out the files without the words of a source or a sink. `pnpm verify` fails when
 # it can't. To keep it that way:
 # - `javascript` comes before `typescript`. The other way round, Opengrep runs each rule twice on TypeScript.
 # - Each `patterns` multiplies the combinations of words by the number of its parts. Past 50,000 for the sources and sinks
@@ -60,7 +60,7 @@ rules:
                   metavariable: $WORD
                   regex: ^(?:(?:Astro|c|ctx|context|event)\.)?(?:req|request)(?:\.(?:query|params|body)\s+as\s[\s\S]*)?$
           # Input with a name of its own: a parameter, or a part taken out of the request. It is found by that name,
-          # because Opengrep 2.2.0 mixes it up with a field of the same name in any inline type of the function, such as
+          # because Opengrep 2.3.0 mixes it up with a field of the same name in any inline type of the function, such as
           # `const { url } = request.query as { url: string }`. `{ ... }` is any body of an arrow function, and
           # `export function` also an `export const` with one.
           - patterns:
@@ -384,7 +384,7 @@ rules:
       #   `ALLOWED.has(host) || host.endsWith("example.com")` or `inside.startsWith("..") || (isWin && isAbsolute(inside))`.
       # - A condition that is so long that the rule passes Opengrep's limit of 5 seconds for a file.
       # - Everything in a file where, after a check, the body of an `if`, a loop or a `try` starts with `(a as B).c = …`.
-      #   Opengrep 2.2.0 crashes on it and leaves the file out.
+      #   Opengrep 2.3.0 crashes on it and leaves the file out.
       # And they report two safe uses: between a second check in the same words and a third URL, and after
       # `if (a) { if (b) { url = … } if (!ALLOWED.has(url.hostname)) return }`, with the change deeper than its check.
       - patterns:

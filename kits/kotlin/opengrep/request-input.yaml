@@ -1,4 +1,4 @@
-# Security and reliability rules for Kotlin enforced via Opengrep 2.2.0.
+# Security and reliability rules for Kotlin enforced via Opengrep 2.3.0.
 #
 #   opengrep scan --config kits/kotlin/opengrep/request-input.yaml --no-rewrite-rule-ids --error .
 #

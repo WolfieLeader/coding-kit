@@ -1,6 +1,6 @@
 # Swift kit
 
-Targets Swift `6.4.4` (`swift-6.4.4-RELEASE`), `swift-syntax 604.0.0`, `swift-format 604.0.0` (bundled `swift format`), SwiftLint `0.65.1`, Opengrep `v2.2.0`, and OSV-Scanner `v2.8.1`.
+Targets Swift `6.4.4` (`swift-6.4.4-RELEASE`), `swift-syntax 604.0.0`, `swift-format 604.0.0` (bundled `swift format`), SwiftLint `0.65.1`, Opengrep `v2.3.0`, and OSV-Scanner `v2.8.1`.
 
 | Path | What it is |
 | --- | --- |
@@ -8,7 +8,7 @@ Targets Swift `6.4.4` (`swift-6.4.4-RELEASE`), `swift-syntax 604.0.0`, `swift-fo
 | [`swiftlint.yaml`](swiftlint.yaml) | All 256 SwiftLint `0.65.1` built-in rules decided explicitly (101 on, 155 off; zero SourceKit rules in default profiles). |
 | [`picks.yaml`](picks.yaml) | One pick per job across server, mobile, native-module, library, and CLI profiles; renders custom SwiftLint rules and [`STACK.md`](STACK.md). |
 | [`checks.yaml`](checks.yaml) | The kit's 6 Opengrep security and reliability checks with severities and rationales. |
-| [`opengrep/request-input.yaml`](opengrep/request-input.yaml) | Opengrep `2.2.0` taint and pattern rules for SQL injection, shell injection, SSRF, path traversal, TLS verification, and outbound deadlines. |
+| [`opengrep/request-input.yaml`](opengrep/request-input.yaml) | Opengrep `2.3.0` taint and pattern rules for SQL injection, shell injection, SSRF, path traversal, TLS verification, and outbound deadlines. |
 | [`analyzers/`](analyzers/README.md) | Pure `SwiftSyntax` CLI (`coding-kit-swift`, `swift-syntax 604.0.0`): 35 rules (31 share their names with the other kits + 4 for mobile and native modules), [a page for each](analyzers/docs/README.md), zero SourceKit dependency. |
 | `profiles/{service,mobile,native-module,library,cli}/` | Generated `.swiftlint.yml`, `swift-format.json`, `SwiftSettings.swift`, and `profile.json` per role. |
 | [`LINTERS.md`](LINTERS.md) | Generated table explaining layer ownership and all 256 SwiftLint decisions. |

@@ -32,6 +32,14 @@
 # The zizmor, hadolint, lychee and rumdl rows were moved to their newest releases on 2026-12-30: each sha256
 # matches GitHub's digest for the asset and the download, and the publisher's checksum file (zizmor publishes
 # none). lychee 0.25.0 has no musl builds; its glibc ones need glibc 2.39, which Ubuntu 24.04 has.
+# The hadolint rows were moved to 2.20.0 on 2027-01-01: each sha256 was computed from the download, and matches
+# GitHub's digest for the asset and the publisher's checksums.sha256.
+# The opengrep rows were moved to 2.3.0 on 2027-01-01, as were the builds in macos.sh: each sha256 was computed from
+# the download, and matches GitHub's digest for the asset.
+# The rumdl rows were moved to 0.5.0 on 2027-01-01: each sha256 was computed from the download, and matches GitHub's
+# digest for the asset and the publisher's .sha256 file.
+# The typos-cli rows were moved to 1.54.0 on 2027-01-01, before the release was a day old and with a maintainer's
+# approval: each sha256 was computed from the download, and matches GitHub's digest (typos publishes no checksum file).
 go	go1.27.5	amd64	https://go.dev/dl/go1.27.5.linux-amd64.tar.gz	174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91	go
 go	go1.27.5	arm64	https://go.dev/dl/go1.27.5.linux-arm64.tar.gz	6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb	go
 ripgrep	16.0.0	amd64	https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz	54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0	ripgrep-16.0.0-x86_64-unknown-linux-musl/rg
@@ -58,18 +66,18 @@ shellcheck	v0.12.0	amd64	https://github.com/koalaman/shellcheck/releases/downloa
 shellcheck	v0.12.0	arm64	https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.aarch64.tar.gz	67c620344c90f87fe229844d537bc45499c9e6bb93efeb136d0ccf05b6f51aed	shellcheck-v0.12.0/shellcheck
 shfmt	v3.15.0	amd64	https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_linux_amd64	f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41	
 shfmt	v3.15.0	arm64	https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_linux_arm64	80d76b688845a088c186a33842ab92678de473535e8c4a52a8777d0c69bd435a	
-hadolint	v2.19.0	amd64	https://github.com/hadolint/hadolint/releases/download/v2.19.0/hadolint-linux-x86_64	be87c92c3ffa61ebaaa241784b133250fdc024f3c15c3b86a02137d967af599c	
-hadolint	v2.19.0	arm64	https://github.com/hadolint/hadolint/releases/download/v2.19.0/hadolint-linux-arm64	368ae353a7d9f473ec00c641b0d4940de3ee81f51396b8b6aec1e13201b7d89d	
+hadolint	v2.20.0	amd64	https://github.com/hadolint/hadolint/releases/download/v2.20.0/hadolint-linux-x86_64	dd80566ef40c34262073b2a01cef83e1d7c7aabafcc389723cc8e2d8a1688c3a	
+hadolint	v2.20.0	arm64	https://github.com/hadolint/hadolint/releases/download/v2.20.0/hadolint-linux-arm64	9c0791d5c7321fcfdf12ff0371bbda9ae21af41e64abd2b9fda2a2cc43b421f6	
 checkmake	v0.3.2	amd64	https://github.com/checkmake/checkmake/releases/download/v0.3.2/checkmake-v0.3.2.linux.amd64	e2effb876913f3ee2caef0ba35f6202c5e8a3cd55a077d8d2b9ce2034257b6af	
 checkmake	v0.3.2	arm64	https://github.com/checkmake/checkmake/releases/download/v0.3.2/checkmake-v0.3.2.linux.arm64	409167c4abb99407bd232c3bbd351b8a39df57997feafde5a08bddffb0f2dcb4	
 betterleaks	v2.0.3	amd64	https://github.com/betterleaks/betterleaks/releases/download/v2.0.3/betterleaks_2.0.3_linux_x64.tar.gz	08300905d9c526a19712779ba05084a734ed9fdcc633da72a8ec4a708a6ba2ac	betterleaks
 betterleaks	v2.0.3	arm64	https://github.com/betterleaks/betterleaks/releases/download/v2.0.3/betterleaks_2.0.3_linux_arm64.tar.gz	8790663ed57553f56aa8b750773c745fc900a5bf88055a224317fea37f096927	betterleaks
-typos-cli	v1.53.0	amd64	https://github.com/crate-ci/typos/releases/download/v1.53.0/typos-v1.53.0-x86_64-unknown-linux-musl.tar.gz	e9f7ad767336661a22b4977e929bdb8fef3d3d1ddb630e0cace651058e762681	./typos
-typos-cli	v1.53.0	arm64	https://github.com/crate-ci/typos/releases/download/v1.53.0/typos-v1.53.0-aarch64-unknown-linux-musl.tar.gz	836dc050ba38f728ec8ed35ecb6d47d2959a8a6a9f22003c2dac0e08e605f7e6	./typos
+typos-cli	v1.54.0	amd64	https://github.com/crate-ci/typos/releases/download/v1.54.0/typos-v1.54.0-x86_64-unknown-linux-musl.tar.gz	12111285386a5aac0785547f4472f20d82194b95fe0db5bdf525eae20bb9c52b	./typos
+typos-cli	v1.54.0	arm64	https://github.com/crate-ci/typos/releases/download/v1.54.0/typos-v1.54.0-aarch64-unknown-linux-musl.tar.gz	a3a39e4f0c108e27ec38a984f9b0c7fab28f2beca5152b764c9df7e77b3c9242	./typos
 lychee	lychee-v0.25.0	amd64	https://github.com/lycheeverse/lychee/releases/download/lychee-v0.25.0/lychee-x86_64-unknown-linux-gnu.tar.gz	740b9737c542a8fb3f78e1c56542b72963b510c7183c2af15730d6f050d6481f	lychee-x86_64-unknown-linux-gnu/lychee
 lychee	lychee-v0.25.0	arm64	https://github.com/lycheeverse/lychee/releases/download/lychee-v0.25.0/lychee-aarch64-unknown-linux-gnu.tar.gz	1efac07014185d7e4b14e7f06348648694ecad6b52dcd0fe2478201773d70d8b	lychee-aarch64-unknown-linux-gnu/lychee
-rumdl	v0.4.5	amd64	https://github.com/rvben/rumdl/releases/download/v0.4.5/rumdl-v0.4.5-x86_64-unknown-linux-musl.tar.gz	cd9ed81739ea8d076383b9d70a3e13a760dd6ff26332e00a4298416cf19e31cf	rumdl
-rumdl	v0.4.5	arm64	https://github.com/rvben/rumdl/releases/download/v0.4.5/rumdl-v0.4.5-aarch64-unknown-linux-musl.tar.gz	c3343408caa76247b6d04e58e09456daa08d36d0dddfec4b871ee184b90bc60a	rumdl
+rumdl	v0.5.0	amd64	https://github.com/rvben/rumdl/releases/download/v0.5.0/rumdl-v0.5.0-x86_64-unknown-linux-musl.tar.gz	f660601f20a11ed80117a208ecee1d63cf8a7dae5296710353e42c15cc9c52b4	rumdl
+rumdl	v0.5.0	arm64	https://github.com/rvben/rumdl/releases/download/v0.5.0/rumdl-v0.5.0-aarch64-unknown-linux-musl.tar.gz	a07301e82731e438f6cec0d688b215775ba19df85acce8c867cba4c1ab75fc51	rumdl
 buf	v1.76.0	amd64	https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Linux-x86_64	a5207dc47826c273d84ce310b803e802c44d5de7d00e999ab3f240905696a0b8	
 buf	v1.76.0	arm64	https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Linux-aarch64	fdb1d5ab6aedbc5b87974e6266ac45c34335fc68675682809871185d0df8ed49	
 sqlc	v1.32.0	amd64	https://github.com/sqlc-dev/sqlc/releases/download/v1.32.0/sqlc_1.32.0_linux_amd64.tar.gz	5e7d5d0b13627b92b57f742a7ffeec3bcbf55ffbd99d7df3b70db4a38546fd91	sqlc
@@ -80,8 +88,8 @@ squawk	v2.77.0	amd64	https://github.com/sbdchd/squawk/releases/download/v2.77.0/
 squawk	v2.77.0	arm64	https://github.com/sbdchd/squawk/releases/download/v2.77.0/squawk-linux-musl-arm64	8b007bdb7848921630d1da85e67bf7d091f4da6262d73f46abcdacbf31c3c5e0	
 osv-scanner	v2.8.1	amd64	https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64	57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f	
 osv-scanner	v2.8.1	arm64	https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_arm64	883a9bd165b837e92a745ec87d7a307d663420009f553d1a78415a399a7d63fc	
-opengrep	v2.2.0	amd64	https://github.com/opengrep/opengrep/releases/download/v2.2.0/opengrep_linux_x86	c5c4eaa125fb86348107e90faedee4fb8dfcd69b02eede3d035a7dd798e73a74	
-opengrep	v2.2.0	arm64	https://github.com/opengrep/opengrep/releases/download/v2.2.0/opengrep_linux_aarch64	135a399a546e555f386dec49fd66ccd4a569245d0e304b0109974c98d97470ca	
+opengrep	v2.3.0	amd64	https://github.com/opengrep/opengrep/releases/download/v2.3.0/opengrep_linux_x86	d4bbf1f13eb9d56aca7b4d61a1976fa81008bfe948745852c9d42f93053e9f07	
+opengrep	v2.3.0	arm64	https://github.com/opengrep/opengrep/releases/download/v2.3.0/opengrep_linux_aarch64	421c14870117f5d49d39ff9b0b1104a66b43ab377b7f6e314ad39271fd1d48cd	
 scc	v4.1.0	amd64	https://github.com/boyter/scc/releases/download/v4.1.0/scc_Linux_x86_64.tar.gz	c7328436d3027f4357d3d7853f7dc3ac2bbcb4ca08f1adad91a27c593884079b	scc
 scc	v4.1.0	arm64	https://github.com/boyter/scc/releases/download/v4.1.0/scc_Linux_arm64.tar.gz	6e0d2a1f8d3540ba7df185477dec40bb7340f1b214bfd303147de5cad2bd7b8b	scc
 helm	v4.3.3	amd64	https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz	6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656	linux-amd64/helm

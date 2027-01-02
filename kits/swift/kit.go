@@ -1,5 +1,5 @@
 // Package swift holds the Swift kit's decisions: pinned Swift 6.4.4,
-// swift-syntax 604.0.0, swift-format 604.0.0, SwiftLint 0.65.1, Opengrep 2.2.0,
+// swift-syntax 604.0.0, swift-format 604.0.0, SwiftLint 0.65.1, Opengrep 2.3.0,
 // and OSV-Scanner 2.8.1 releases; every SwiftLint built-in rule decided with a
 // reason; one pick per job; and the kit's Opengrep checks. It renders the five
 // profile configs under profiles/{service,mobile,native-module,library,cli}/
