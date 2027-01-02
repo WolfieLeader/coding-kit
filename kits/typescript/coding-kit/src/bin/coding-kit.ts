@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+
+import { formatPrStats, PR_STATS_USAGE, readPrStatsArgs } from "./pr-stats.ts";
 
 interface Generated {
   readonly js: string;
@@ -51,12 +53,13 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   },
 };
 
-const USAGE = Object.entries(COMMANDS)
-  .map(([name, { suffix, canAssertOnly }]) => {
+const USAGE = [
+  ...Object.entries(COMMANDS).map(([name, { suffix, canAssertOnly }]) => {
     const flags = canAssertOnly === true ? "[--assert-only] [--check]" : "[--check]";
     return `usage: coding-kit ${name} <schemas-module> --out <file>${suffix} ${flags}`;
-  })
-  .join("\n");
+  }),
+  PR_STATS_USAGE,
+].join("\n");
 
 function fail(message: string, code: number): never {
   process.stderr.write(`${message}\n`);
@@ -176,8 +179,37 @@ async function prebuild(name: string, command: Command, args: readonly string[])
   process.stdout.write(`${result.report(path.relative(process.cwd(), jsFile))}\n`);
 }
 
+function readStatsArgs(args: readonly string[]) {
+  try {
+    return readPrStatsArgs(args);
+  } catch (err: unknown) {
+    return fail(`${err instanceof Error ? err.message : String(err)}\n${USAGE}`, 2);
+  }
+}
+
+function prStats(args: readonly string[]): void {
+  const { base, help: isHelp, ...options } = readStatsArgs(args);
+  if (isHelp) help();
+  // After `--end-of-options`, a base that starts with a dash is no option of git.
+  const diff = ["diff", "--numstat", "--find-renames", "--end-of-options", `${base}...HEAD`, "--"];
+  try {
+    const numstat = execFileSync("git", ["-c", "core.quotePath=false", ...diff], {
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    process.stdout.write(`${formatPrStats(numstat, options)}\n`);
+  } catch (err: unknown) {
+    fail(`coding-kit pr-stats can't compare with ${base}: ${err instanceof Error ? err.message : String(err)}`, 2);
+  }
+}
+
 const [name, ...rest] = process.argv.slice(2);
 if (name === "--help" || name === "-h") help();
-const command = name !== undefined && Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
-if (name === undefined || command === undefined) fail(USAGE, 2);
-await prebuild(name, command, rest);
+if (name === "pr-stats") {
+  prStats(rest);
+} else {
+  const command = name !== undefined && Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
+  if (name === undefined || command === undefined) fail(USAGE, 2);
+  await prebuild(name, command, rest);
+}

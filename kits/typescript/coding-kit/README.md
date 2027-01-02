@@ -25,6 +25,7 @@
 - **Reason-enforced exceptions** — `defineCodingKitConfig()` enforces `override({ files, rules, reason })` and `ignorePatterns: [{ files, reason }]`, records exceptions in `settings["coding-kit"].exceptions`, and ships `checkEffectiveConfig()` to verify `oxlint --print-config`
 - **One stack, named keys** — say where code runs (`runtime`), how it is written (`style: "plain" | "effect"`), and what it uses (`frontend`, `framework`, `server`, `schema`); the kit bans every second way. A monorepo lists its `packages` by folder in one root config
 - **Prebuilt zod parsers and Effect decoders** — `coding-kit zod-prebuild` and `coding-kit effect-prebuild` write compiled validators to a source file at build time, so they run without `new Function` on Cloudflare Workers and fast in `bun compile` executables
+- **Pull request size** — `coding-kit pr-stats` counts code, tests and docs from git, so nobody has to trust a number that was written by hand
 - **Peer version ranges** — tracks the newest stable toolchain releases while letting you install only the optional tools you actually use
 - **Vendor-friendly** — use `"coding-kit/plugin"` directly or copy rules together with `src/plugin/ast.ts` into a local plugin
 
@@ -532,6 +533,31 @@ const decodeUser = Schema.decodeUnknownSync(User);
 For a CPU-bound Effect program, also measure `bun compile --no-aot`: on Bun 1.5.0, Effect programs ran 1.3x to 2x slower compiled ahead of time.
 
 Source: [Bun dependency survey](https://github.com/WolfieLeader/coding-kit/blob/main/atlases/bun/dependencies.md).
+
+## Pull request size 📏
+
+```bash
+# What this branch changed since it left origin/main: paste it into the pull request
+pnpm exec coding-kit pr-stats
+# Another base and limit, as JSON
+pnpm exec coding-kit pr-stats --base origin/develop --max-app-lines 300 --json
+```
+
+```markdown
+**Size:** `███▓▓▓▓▓░░` █ app +47 / -15 · ▓ tests +90 / -10 · ░ docs +38 / -0 · 5 files
+
+| Area | App | Tests | Docs | Files |
+| --- | --- | --- | --- | --- |
+| `src/billing` | +45 / -15 | +90 / -10 | 0 | 3 |
+| `src/orders` | +2 / -0 | 0 | 0 | 1 |
+| `(root)` | 0 | 0 | +38 / -0 | 1 |
+
+**Read:** `src/billing/charge.ts` (+30 / -10), `src/billing/refund.ts` (+15 / -5), `src/orders/list.ts` (+2 / -0)
+```
+
+- It reads commits, so commit first. In CI, fetch the base and its history.
+- `tests` are test files and what they read, such as fixtures and snapshots. `docs` are Markdown, folders of docs, licenses and lockfiles. Everything else is `app`, also generated code and settings.
+- Above 500 added and deleted `app` lines it adds a warning. It ends with 2 when it can't compare, and never fails for the size.
 
 ## Type Exports 🏷️
 
